@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomationStudioLlmProviderError } from "../../../../../../../runtime/models/failures/index.ts";
 import { complete, LOOK_TOOL, READ_LOANS, RENEW_LOAN, runNode, scriptedAttempt, toolCall } from "../../fake-library.ts";
 import { LOAN_STEP, LOAN_TASK, PERMITTED, READ_STEP, repeatOverRows } from "../../honest-attempts.ts";
+import { LOANS_OUTPUT } from "../../fake-library-engine.ts";
 import { laterAttempts, readLoans } from "../../later-attempts.ts";
 import { ATLAS, forwardFrom, TITLES } from "../../library-site.ts";
 import { outcomeRead, taskKept } from "../saved-read.ts";
@@ -22,6 +23,14 @@ const TIGHT = { instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERM
 /** The first attempt's honest work up to its repeat, with no forward run and no completion: what a budget that goes mid-round leaves. */
 const written = () => [readLoans(), runNode("first", RENEW_LOAN, { title: ATLAS }, ["modify_existing"], { add: true }), repeatOverRows()];
 type Read = Parameters<typeof outcomeRead>[0];
+/**
+ * The lane's read with its page given as a word where the node declares a number. The call runs and reads every loan:
+ * only a parameter the node does not declare is refused before it is sent (t1096, `runtime/llm/node-tools/parameters/refusal.ts`),
+ * and a value is held to its declared type when the Flow is assembled (`runtime/flow-authoring/bootstrap/plan/validation.ts`),
+ * so the draft is refused there. It once named `recordOutput` where the plain target declared none, which t1096 refuses
+ * unsent, so the read never ran and no step reached the draft (t1101).
+ */
+const unassembled = () => runNode("read", READ_LOANS, { recordOutput: LOANS_OUTPUT, page: "the last one" }, [], { add: true });
 
 async function expectKept(read: Read, state: "partly_works" | "notes_only") {
   const outcome = await outcomeRead(read);
@@ -109,8 +118,8 @@ describe("every ending keeps the best attempt where it is read", () => {
   });
 
   it("steps that could not be assembled stay as notes, and saved says so", async () => {
-    // The lane's read names a column this plain target's node does not take, so the draft is refused: a real refusal of a real check.
-    const attempt = await scriptedAttempt({ instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, script: [readLoans(), complete("Listed.")] }, cleanups);
+    // The read gives its page as a word, so the draft is refused: a real refusal of a real check.
+    const attempt = await scriptedAttempt({ instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, script: [unassembled(), complete("Listed.")] }, cleanups);
     const answer = expectEnded(attempt, "achieved");
     expect(answer.candidateId).toBeUndefined();
     const { row } = await expectKept(attempt, "notes_only");
@@ -122,7 +131,7 @@ describe("every ending keeps the best attempt where it is read", () => {
     const attempt = await scriptedAttempt({
       instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 }, resolver: { maxTotalEstimatedCostUsd: 0.3 },
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }), keepLooking: true,
-      script: [readLoans()]
+      script: [unassembled()]
     }, cleanups);
     const answer = expectEnded(attempt, "budget_out");
     expect(answer.candidateId).toBeUndefined();

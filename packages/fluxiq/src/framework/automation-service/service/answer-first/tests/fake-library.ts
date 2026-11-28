@@ -36,10 +36,37 @@ const node = (id: string, label: string, over: Partial<AutomationStudioNodeDefin
   ...over
 });
 
+/**
+ * What a read takes. Core refuses, unsent, a call naming a parameter its node does not declare (t1096,
+ * `runtime/llm/node-tools/parameters/refusal.ts`), so every parameter a test's read names is declared here, as a real
+ * domain's read declares its own: `recordOutput` as Core's action and the web domain's list read declare it, `shape`
+ * and `page` read by the fake itself, and the rest the tests use to tell one read from another, such as the read a
+ * fault answers (a list asked `from` somewhere, a `second` read, a new `revision`, a rerun's own `pass`, a read's
+ * conditions `where` and its list's `handle`). The card's press takes a `title` for the same reason. A step that
+ * must fail to assemble gives a declared parameter a value its type refuses, which is checked when the Flow is
+ * assembled and never before the call (`saved-on-every-ending.test.ts`).
+ */
+const READ_PARAMETERS: AutomationStudioNodeDefinition["parameters"] = [
+  { id: "recordOutput", label: "Record output", valueType: "object", required: false },
+  { id: "shape", label: "Shape", valueType: "string", required: false },
+  { id: "page", label: "Page", valueType: "number", required: false },
+  { id: "from", label: "The list read from", valueType: "string", required: false },
+  { id: "all", label: "Every page", valueType: "boolean", required: false },
+  { id: "first", label: "The first read", valueType: "boolean", required: false },
+  { id: "second", label: "The second read", valueType: "boolean", required: false },
+  { id: "again", label: "Read again", valueType: "boolean", required: false },
+  { id: "revision", label: "Revision", valueType: "number", required: false },
+  { id: "pass", label: "Pass", valueType: "string", required: false },
+  { id: "where", label: "Conditions", valueType: "array", required: false },
+  { id: "handle", label: "The list's handle", valueType: "string", required: false },
+  { id: "asking", label: "Asking", valueType: "number", required: false },
+  { id: "checked", label: "A checked read", valueType: "boolean", required: false }
+];
+
 const NODES: AutomationStudioNodeDefinition[] = [
-  node(READ_LOANS, "Read loans", { outputs: [{ id: "success", label: "Success", valueType: "any" }, { id: "records", label: "Records", valueType: "array" }], parameters: [{ id: "shape", label: "Shape", valueType: "string", required: false }] }),
+  node(READ_LOANS, "Read loans", { outputs: [{ id: "success", label: "Success", valueType: "any" }, { id: "records", label: "Records", valueType: "array" }], parameters: READ_PARAMETERS }),
   node(RENEW_LOAN, "Renew loan", { inputs: [{ id: "in", label: "In", valueType: "any", required: false }, { id: "item", label: "Item", valueType: "any", required: false }] }),
-  node(RENEW_CARD, "Renew card", { parameters: [] })
+  node(RENEW_CARD, "Renew card", { parameters: [{ id: "title", label: "Title", valueType: "string", required: false }] })
 ];
 
 /** A library's state, and the record of everything done to it. */
