@@ -300,6 +300,14 @@ the build loop, not only in the model's instructions.
 
 ## Validation
 
+**Preview limits never limit captured data** (user, 2026-11-28): "this should ONLY apply to what hte model sees. The flows
+that read list for instance should ALWAYS be capturing 100% of this data no matter what. At runtime, epxloration,
+whatever." Model-input projection must never change full source reads, fields, stored datasets or replay coverage.
+Incomplete source coverage must be explicit. The user wants token-based triggering before lists are collapsed,
+not unconditional fixed-record previews; estimate-based counts must be named as estimates. The model should be
+encouraged to author Flows against complete datasets without seeing every record, test the whole Flow when it
+should work, then inspect processed output and repair against the task. Domain capture semantics stay downstream.
+
 **Full suites run at most twice a day (user, 2026-10-01; reaffirmed
 2026-10-31).** This applies to `pnpm check`, `pnpm test`, `pnpm build`
 and Core's whole vitest run, including paired downstream sweeps. Do not run

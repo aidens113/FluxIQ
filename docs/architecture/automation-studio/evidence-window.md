@@ -33,87 +33,37 @@ then the latest earlier one, and the call may name `round`. Its restored payload
 independent tool-qualified group and does not replace current client groups.
 Clients with no declared view keys retain their whole historical results.
 
-## The page channel
+## Whole target views and legacy channel declarations
 
-A domain may declare a page channel on its evidence-runtime binding
-(`pageChannel`: `member`, optional `budgetChars`, optional `fullPage`;
-`runtime/llm/view-channel/`). A tool result then carries its page under `member`
-as a keyed-line view, `{ key, lines: [{ key, text, extra? }] }`: the page key the
-domain names, and its lines in page order with a key stable for the run while the
-line is the same thing on the page. Core compares keys and texts for equality only
-and never parses a text.
+Every decision carries the latest complete domain-declared target view through
+`core.current_view`. Core treats that payload as opaque. The domain owns any
+model-display projection and its coverage metadata; original execution evidence
+remains separate and unchanged. Historical views remain immutable references to
+their own source calls. Earlier target text is not repeated as an accumulating
+stack of views.
 
-With a channel, each result's page is delivered over the window's own records
-(`automationStudioLlmPageChannelProjection`):
+The public `pageChannel` declaration and helper types remain deprecated source
+compatibility surfaces. Its `member` is added to `observedStateKeys`.
+`budgetChars` and `fullPage` are accepted but have no delivery effect: the
+binding offers no capture tool and the callback is never called. The compatibility
+projection returns the generic current-view tail and an empty split map. No runtime
+difference, split-delivery or byte-budget state remains. Historical identifiers
+and helper exports are retained for old clients and recorded evidence.
 
-- whole (`whole`) the first time the window meets the page key, and whenever a fresh
-  window does not hold its earlier views;
-- afterwards only what changed since the last delivery of that key (`since`,
-  `changes`, git style: each group opens with the unchanged line before it after two
-  spaces, then `- ` left, `+ ` arrived, `~ ` now reads as shown), or `unchanged`;
-- whole again once the changes since its last whole view would outgrow that view,
-  or would take that page's own deliveries past the budget;
-- in parts past the budget (default `AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS`, 20,000
-  characters), cut at line boundaries with a note of the lines left and the part to
-  ask for.
+Route situations retain their separate screened projection: a baseline plus later
+updates and removed keys. This does not change the current target-view payload.
+Immutable results precede passing notes and current-view/current-Flow, decision
+history, draft and budget tails. Stable provider schemas remain before evidence.
+Tests inspect serialized requests and immutable history; they do not prove provider
+cache-hit rates or live model performance.
 
-**Results keep a note; the deliveries sit in one trailing entry (t1080).** Each
-result's member becomes a short note of its delivery, fixed when the record is first
-projected and read from earlier records only: `{ key, shown: "whole", in:
-"core.page_window" }`, `{ key, shown: "changes", since, in }`, `{ key, since,
-unchanged: true }`, a part answer `{ key, from, shown: "part 2 of 3", in }` or
-`{ key, missing }`, a recall `{ key, recalled: true, shown: "whole", in }`. The
-deliveries themselves go in one entry after every result, `core.page_window`:
-`{ read?, pages: [{ key, recalled?, current?, shown: [{ call, whole | since and
-changes | part, from, rest }] }], letGo?: [{ key, at }] }`, its pages in the order they
-were last delivered, so the page the work is on comes last and is marked `current`.
-Appending a record never changes a byte of an earlier one, so the request's cached
-prefix only grows. Until t1080 the deliveries sat in the results and an earlier copy
-was rewritten into `{ key, replacedBy }` or `{ key, droppedAt }`; live run
-`run-mwytbimp-e0c33977` went between two results pages of one key, each visit rewrote
-the other's copy, and 10 of its 28 decisions read the cache back only to the system
-prompt.
-
-The budget holds for the whole request, across pages: the page text the trailing
-entry holds stays within it. A page shown whole again drops that key's earlier
-deliveries from it (D7). When a new delivery would take it over, the deliveries of the
-least recently delivered other pages leave, oldest first, until it fits, and their keys
-are named under `letGo` until they are held again. The page being delivered is never
-let go (reading a later part may let its own earlier parts go), and a page let go is
-delivered whole when the work comes back to it. The budget bounds what a request
-carries; it ends or resets nothing. The trailing entry is re-sent, uncached, on every
-request: the cost of a per-request budget over an append-only history. Marking it for
-the cache when it is unchanged was measured on two recorded runs (t1080) and saves
-nothing, because a new result almost always lands before it.
-
-Lines marked `extra` show in their own delivery and never enter the state a later
-view is compared with. The member takes no view reference and no current-view tail;
-other declared view keys, such as held read rows, keep both. Without a channel the
-window is exactly as described above.
-
-With `fullPage`, the loop is offered `core.full_page` from its first decision, so
-the tool list never changes. Without `part` it runs the domain's full capture and
-the window shows it whole as the key's new state; with `part` it captures nothing and
-the window answers from the current page's latest delivery in parts. A part that
-does not exist, or a capture the domain could not take, is answered, never an
-ending. A recalled page (`core.recall_result`) is shown whole as the page that call
-ended on and does not change the current page's state.
-
-The loop receives the channel as `pageChannel` beside `tools` and
-`observedStateKeys`, from the registry's loop binding.
-
-Route situations have a separate append-only screened projection. The first
-situation carries `state`; later situations identify `baseSituation` and contain
-only `updates` and `removed` keys. Model-facing deltas are computed after
-screening, while full execution state and existing route equality remain intact.
-
-Historical tool and route entries, with any page notes, precede Core's passing
-notes, then the changing page-window, current-view/current-Flow, history, draft and
-budget tails. Stable provider schemas
-remain before evidence; actual offer changes can still change that earlier prefix.
-Owning request tests capture the provider's serialized body and measure common
-prefixes in UTF8 bytes, including non-ASCII text and JSON escaping. This proves
-request stability, not provider cache-hit rates or live model performance.
+A domain may supply `validateActionContinuation`, a neutral host hook comparing
+its private captured target identities between ordered actions. The framework
+passes original published evidence and trusted project/Flow scope, never a model's
+identity claim. The hook returns permission to continue or a closed reason:
+`target_changed`, `target_unavailable` or `source_unavailable`. Single-call
+execution remains compatible when no hook is supplied. The host owns what target
+identity and reference availability mean.
 
 ## What the prompt cache reads
 
@@ -122,7 +72,7 @@ request sends again byte for byte. One place names the entries that change
 between one call and the next (`runtime/llm/evidence-moves/evidence-that-moves.ts`),
 and a new Core entry that is rewritten, replaced or taken away belongs there:
 
-- written afresh for every decision: `core.page_window`, `core.current_view`, `core.current_flow`,
+- written afresh for every decision: `core.current_view`, `core.current_flow`,
   `core.evidence_history`, `core.flow_draft`, `core.budget`, and the list of calls
   `core.run_nodes` may run again;
 - Core's passing notes, which a newer one or a later call takes away and whose call

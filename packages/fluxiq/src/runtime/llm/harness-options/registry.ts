@@ -111,9 +111,8 @@ export type AutomationStudioHarnessOptionLoopBinding = {
    */
   observedStateKeys?: readonly string[];
   /**
-   * The bound domain's page channel, when it declared one: each result's page
-   * is shown whole once and as changes after (`../view-channel/`). A caller
-   * passes it on to the loop with `tools` and `observedStateKeys`.
+   * Deprecated compatibility declaration. Its member joins observedStateKeys
+   * and receives the same whole current-view projection as other view members.
    */
   pageChannel?: AutomationStudioLlmPageChannel;
   validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
