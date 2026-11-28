@@ -281,7 +281,7 @@ describe("credentials and failures", () => {
     await gateway.close();
   });
 
-  it("records text that did not parse only by its size and digest, with its error's kind, and still throws to the caller", async () => {
+  it("records a source-free parse failure and throws a generic error to the caller", async () => {
     const scope = traceScope();
     const trace = openTrace("trace.failures");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
@@ -289,13 +289,13 @@ describe("credentials and failures", () => {
     scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
 
     const malformed = "{\"type\":\"client.hello\",\"payload\":{\"token\":\"held-back-value\"";
-    await expect(gateway.receiveRaw(client.sessionId, malformed)).rejects.toThrow();
+    await expect(gateway.receiveRaw(client.sessionId, malformed)).rejects.toThrow("Invalid protocol message.");
     const events = await trace.events();
     const unparsed = events.filter((event) => event.kind === "inbound" && event.messageType === null);
-    expect(unparsed[0]?.payload).toMatchObject({ encoding: "json", value: { unparsed: { byteLength: malformed.length, sha256: expect.stringMatching(/^[0-9a-f]{64}$/u) } } });
+    expect(unparsed[0]?.payload).toMatchObject({ encoding: "json", value: { unparsed: { byteLength: "[unparseable protocol message]".length, sha256: expect.stringMatching(/^[0-9a-f]{64}$/u) } } });
     expect(unparsed[0]?.redactions).toEqual([{ path: "", reason: "secret" }]);
     const disposition = ofKind(events, "disposition").find((event) => event.correlation.causationEventId === unparsed[0]?.eventId);
-    expect(disposition?.payload).toMatchObject({ encoding: "json", value: { disposition: "parse_failed", error: "SyntaxError" } });
+    expect(disposition?.payload).toMatchObject({ encoding: "json", value: { disposition: "parse_failed", error: "Error" } });
     expect(JSON.stringify(events)).not.toContain("held-back-value");
     await gateway.close();
   });

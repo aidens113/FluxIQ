@@ -1,4 +1,4 @@
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, parseAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { parseAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema, type AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioFlowDraftStepIsAction, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioResultEvidenceBundle } from "../../../../../runtime/result-verification/index.ts";
@@ -7,12 +7,13 @@ import { stableJson } from "../../stable-json.ts";
 import { automationStudioAnswerFirstResultIntermediate, automationStudioAnswerFirstResultVersionOf } from "./read-of.ts";
 import type { AutomationStudioAnswerFirstResultFeed } from "./feed.ts";
 import { readAutomationStudioAnswerFirstResultEvidence } from "./read-evidence.ts";
+import { automationStudioRecordSourceLineage } from "../../../../../engine/automation/records/source/index.ts";
 
 /** Restore exact contributing pages; preview rows, positions and newly inferred schemas cannot stand in for source provenance. */
 export function automationStudioAnswerFirstRestoreResult(input: {
   evidence: AutomationStudioResultEvidenceBundle | undefined;
   steps: readonly AutomationStudioFlowDraftStep[];
-  batches: readonly { datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number }[];
+  batches: readonly { datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number; source?: AutomationStudioRecordSourceLineage }[];
   source(datasetId: string): { schema?: AutomationStudioRecordSchema; rows: readonly JsonObject[] } | undefined;
 }): { ok: true; entries: Parameters<AutomationStudioAnswerFirstResultFeed["restored"]>[0] } | { ok: false; reason: string; entries: Parameters<AutomationStudioAnswerFirstResultFeed["restored"]>[0]; evidence?: AutomationStudioResultEvidenceBundle } {
   const evidence = readAutomationStudioAnswerFirstResultEvidence(input.evidence);
@@ -63,13 +64,22 @@ export function automationStudioAnswerFirstRestoreResult(input: {
       issues.push(`The full retained schema for contributing source ${page.source} (${datasetId}) is unavailable or invalid.`);
       continue;
     }
-    const checked = validateAutomationStudioRecords(page.rows, source.schema, { maxRecords: AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling });
+    const checked = validateAutomationStudioRecords(page.rows, source.schema);
     const actual = new Set(source.rows.map(stableJson));
     if (checked.invalidCount || checked.truncated || stableJson(checked.rows) !== stableJson(page.rows) || page.rows.some((row) => !actual.has(stableJson(row)))) {
       issues.push(`Contributing page ${page.source} disagrees with its copied full original records or schema. Restore the actual source evidence instead of a projection.`);
       continue;
     }
-    entries.push({ step, version: page.version, schema: source.schema, datasetId, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }), read: { source: page.source, version, kept: page.rows, carried: true, ...(invalidCount === undefined ? {} : { invalidCount }), ...(page.place === undefined ? {} : { place: page.place }), ...(page.where === undefined ? {} : { where: page.where }) } });
+    let sourceCapture = page.sourceCapture ?? matching.find(entry => entry.source)?.source;
+    if (page.sourceCapture && matching.some(entry => entry.source)) {
+      try { sourceCapture = automationStudioRecordSourceLineage.merge([page.sourceCapture, ...matching.map(entry => entry.source)]); }
+      catch {
+        issues.push(`Contributing page ${page.source} has conflicting original capture receipts.`);
+        continue;
+      }
+    }
+    const read = { source: page.source, version, kept: page.rows, carried: true, ...(invalidCount === undefined ? {} : { invalidCount }), ...(page.place === undefined ? {} : { place: page.place }), ...(page.where === undefined ? {} : { where: page.where }), ...(sourceCapture ? { sourceCapture } : {}) };
+    entries.push({ step, version: page.version, schema: source.schema, datasetId, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }), read });
   }
   for (const datasetId of new Set(datasetOf.values())) {
     const batches = input.batches.filter((entry) => entry.datasetId === datasetId);

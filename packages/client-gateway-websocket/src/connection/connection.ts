@@ -186,6 +186,10 @@ export class FluxIQClientGatewayConnection {
    * may not receive it, so it waits in the queue like any other.
    */
   readonly send: ClientGatewayConnectionSender = async (type, payload) => {
+    if (type === "client.dataset_capture") {
+      await (this.sendLive as LooseSend)(type, payload);
+      return;
+    }
     const client = this.current?.ready ? this.current.client : undefined;
     if (client?.connected) {
       await (client.send as LooseSend)(type, payload);
@@ -197,6 +201,13 @@ export class FluxIQClientGatewayConnection {
     const binding = clientGatewayOutboxBinding(message, await this.lineage(), context);
     this.queueSize = await this.options.outbox.enqueue(message, binding);
     this.options.emitStatus();
+  };
+
+  /** A ready socket only. Private transient messages never enter the durable outbox. */
+  readonly sendLive: ClientGatewayConnectionSender = async (type, payload) => {
+    const client = this.current?.ready ? this.current.client : undefined;
+    if (!client?.connected) throw new Error("client_gateway.live_transport_unavailable");
+    await (client.send as LooseSend)(type, payload);
   };
 
   /**

@@ -13,7 +13,7 @@
 // row, in the answer's order. Where every such field is already an asked column there is nothing to add, and nothing is
 // returned.
 import { automationStudioRecordAnyOfFields, automationStudioRecordDerivedValues, automationStudioRecordFieldComparisonFields, type AutomationStudioRecordProcessing } from "@fluxiq/contracts/automation";
-import { isJsonValue } from "@fluxiq/contracts/fluxnode";
+import { copyAutomationStudioRecordJson } from "@fluxiq/contracts/records";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 
 /** Each kept row with its asked columns and the values the processing read on it; `undefined` where those add nothing. */
@@ -47,6 +47,5 @@ export function automationStudioAnswerFirstKeptKeyRows(rows: readonly Readonly<R
  * records, so every other cell is JSON already.
  */
 function jsonCell(value: unknown): JsonValue {
-  if (value === undefined || !isJsonValue(value)) return null;
-  return typeof value === "object" && value !== null ? structuredClone(value) : value;
+  return copyAutomationStudioRecordJson(value) ?? null;
 }

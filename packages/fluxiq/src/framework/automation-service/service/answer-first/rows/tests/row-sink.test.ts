@@ -37,11 +37,11 @@ describe("a page store never chooses the attempt's result", () => {
     expect(read).toMatchObject({ invalidCount: 1, rows: [item(1), item(2)] });
     expect(store.batches[0]?.schema.fields.map((field) => field.id)).toEqual(["title", "price"]);
   });
-  it("reports declared record-output truncation honestly", async () => {
+  it("retains the full typed read past former infrastructure defaults", async () => {
     const { sink } = setup();
     const read = await sink.fromCall(call("one"), liveAnswer(Array.from({ length: 10001 }, (_, index) => item(index))));
-    expect(read).toMatchObject({ truncated: true });
-    expect(sink.summary("read.one").rows).toHaveLength(10000);
+    expect(read).toMatchObject({ truncated: false });
+    expect(sink.summary("read.one").rows).toHaveLength(10001);
   });
   it.each([
     ["input", { rows: [item(1)] }, { kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: false }],

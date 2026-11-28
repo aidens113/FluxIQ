@@ -10,6 +10,7 @@
 // - **The rows** are the ones the row sink stored from the answer: what the read kept, copied by the schema (D3).
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioRecordBatch } from "../../../../../engine/automation/contracts.ts";
+import { automationStudioDatasetCaptureData, automationStudioRecordSourceLineage } from "../../../../../engine/automation/records/source/index.ts";
 import { automationStudioRecordReadListKey, automationStudioRecordReadPlace } from "../../../../../engine/automation/records/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
@@ -45,15 +46,17 @@ export function automationStudioAnswerFirstResultReadOfCall(
   const listKey = automationStudioRecordReadListKey(answer.evidence, path);
   const evidence = automationStudioAnswerFirstReadEvidenceOf(call, answer, readRowsKey);
   const place = automationStudioRecordReadPlace(answer.evidence, path);
-  return {
+  const data = automationStudioDatasetCaptureData.of(answer);
+  return stagedRead(answer, {
     source: call.callId,
+    ...(data ? { sourceCapture: automationStudioRecordSourceLineage.of(data) } : {}),
     version: automationStudioAnswerFirstResultVersionOf(step?.input ?? call.value, listKey),
     ...(place === undefined ? {} : { place }),
     kept: kept.map((row) => ({ ...row })),
     ...(invalidCount === undefined ? {} : { invalidCount }),
     ...(evidence.leftOut ? { leftOut: evidence.leftOut } : {}),
     ...(evidence.list === undefined ? {} : { where: evidence.list }),
-  };
+  });
 }
 
 /** A saved Flow's record batch, as the read of the draft step its node stands for. */
@@ -61,15 +64,25 @@ export function automationStudioAnswerFirstResultReadOfBatch(batch: AutomationSt
   const at = batch.location === undefined ? undefined : automationStudioAnswerFirstAddressSplit(batch.location);
   const place = batch.place;
   const leftOut = automationStudioAnswerFirstBatchLeftOut(batch.leftOut);
-  return {
+  return stagedRead(batch, {
     source: batch.batchKey,
+    ...(batch.source ? { sourceCapture: batch.source } : {}),
     version: automationStudioAnswerFirstResultVersionOf(step.input, batch.listKey),
     ...(place === undefined ? {} : { place }),
     kept: batch.rows.map((row) => ({ ...row })),
     invalidCount: batch.invalidCount,
     ...(leftOut ? { leftOut } : {}),
     ...(at ? { where: at.view } : {}),
-  };
+  });
+}
+
+function stagedRead(from: unknown, read: AutomationStudioAnswerFirstResultRead): AutomationStudioAnswerFirstResultRead {
+  const stage = automationStudioDatasetCaptureData.stageOf(from);
+  if (stage) {
+    read.sourceStage = stage;
+    automationStudioDatasetCaptureData.stage(read, stage);
+  }
+  return read;
 }
 
 function isObject(value: unknown): value is JsonObject {

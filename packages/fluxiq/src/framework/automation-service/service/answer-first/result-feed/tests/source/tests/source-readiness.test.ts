@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { JsonObject } from "../../../../../../core/index.ts";
-import type { AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
-import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed, type AutomationStudioAnswerFirstResultFeed } from "../index.ts";
-import { automaticFeed, REFERENCE, SCHEMA } from "./automatic-support.ts";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed, type AutomationStudioAnswerFirstResultFeed } from "../../../index.ts";
+import { automaticFeed, REFERENCE, SCHEMA } from "../../automatic-support.ts";
 
 function replace(feed: AutomationStudioAnswerFirstResultFeed, step: AutomationStudioFlowDraftStep, source: string, place: string, rows: JsonObject[]) {
   feed.expect({ kind: "rerun", step });

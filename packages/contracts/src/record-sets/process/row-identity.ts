@@ -3,6 +3,7 @@
 // by its JSON, and a missing, `null` or blank value as empty.
 
 import { cellOf, foldedText } from "./cell-text.ts";
+import { serializeAutomationStudioRecordJson } from "../json/index.ts";
 
 /**
  * The row's identity under the fields `by`, or `undefined` when every one of
@@ -13,7 +14,7 @@ export function automationStudioRecordRowIdentity(values: Readonly<Record<string
   const compared = by.map((field) => {
     const cell = cellOf(values, field);
     if (cell === undefined || cell === null) return "";
-    return typeof cell === "string" ? foldedText(cell) : JSON.stringify(cell);
+    return typeof cell === "string" ? foldedText(cell) : serializeAutomationStudioRecordJson(cell);
   });
   return compared.every((value) => value === "") ? undefined : JSON.stringify(compared);
 }

@@ -143,6 +143,7 @@ async function executed(
   const conversations = collaborators.conversations();
   const base = automationStudioRunGraphOptions({
     inputs, referenceNow: startedAt, signal: abort.signal, ...executor, authorizedDomainIds: [],
+    datasetCaptureReader: datasets.datasetCaptureReader(projectId),
     ...(datasets.available ? { onRecordBatch: datasets.recordBatchHandler(projectId, runId) } : {}),
     ...(conversations.available ? { parking: conversations.parkingPort({ projectId, subject: { kind: "run", id: runId } }) } : {})
   });

@@ -1,4 +1,4 @@
-import type { ClientGatewayCommandContext, ClientGatewayCommandLedgerLease } from "../../../../client-gateway/service/command-ledger/index.ts";
+import { ClientGatewayCommandContext, type ClientGatewayCommandLedgerLease } from "../../../../client-gateway/service/command-ledger/index.ts";
 import { AutomationStudioCommandRunController, type AutomationStudioCommandRunScope, type AutomationStudioCommandRunOwner, type AutomationStudioCommandEffectProvenance } from "../command-run/index.ts";
 import { AutomationStudioNodeAttemptExecution } from "../../../../engine/automation/node-execution/index.ts";
 import type { AutomationStudioExecutorCommandRun } from "../../../../engine/automation/command-scope/index.ts";
@@ -35,6 +35,15 @@ export class AutomationStudioCommandExecutionController {
     const pending = this.openStored(owner); this.track(pending, this.openings); return pending;
   }
   owns(context: ClientGatewayCommandContext): boolean { return this.contexts.has(context); }
+  /** The issued effect's actual owner; copied at transport issuance, never reconstructed from client fields. */
+  captureOwner(context: ClientGatewayCommandContext): Readonly<{ projectId: string; runId: string; nodeId: string; attemptId: string }> {
+    const registered = this.contexts.get(context);
+    const effect = registered && this.effects.get(registered.capability);
+    if (!registered || !effect) throw new Error("command_execution.foreign_context");
+    this.live(registered.state);
+    const owner = ClientGatewayCommandContext.owner(context);
+    return Object.freeze({ projectId: owner.projectId, runId: owner.runId, nodeId: effect.provenance.nodeId, attemptId: effect.provenance.attemptId });
+  }
   async resolve(context: ClientGatewayCommandContext): Promise<ClientGatewayCommandLedgerLease> {
     const registered = this.contexts.get(context);
     if (!registered) throw new Error("command_execution.foreign_context");

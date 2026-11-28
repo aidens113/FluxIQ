@@ -64,10 +64,10 @@ describe("parseAutomationStudioRecordOutput", () => {
     expect(issuesOf({ ...VALID, datasetId: "a.b_c:d-1" })).toEqual([]);
   });
 
-  it("rejects maxRecords above the ceiling or malformed", () => {
+  it("accepts deprecated capture declarations without a ceiling and refuses malformed counts", () => {
     expect(AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling).toBe(10_000);
     expect(issuesOf({ ...VALID, maxRecords: 10_000 })).toEqual([]);
-    expect(issuesOf({ ...VALID, maxRecords: 10_001 })).toEqual(["record_output.max_records_above_ceiling"]);
+    expect(issuesOf({ ...VALID, maxRecords: 100_001 })).toEqual([]);
     for (const maxRecords of [0, -1, 1.5, "10", Number.NaN]) {
       expect(issuesOf({ ...VALID, maxRecords })).toEqual(["record_output.invalid_max_records"]);
     }
@@ -153,7 +153,8 @@ describe("parseAutomationStudioRecordOutput process", () => {
 
   it("refuses a limit outside 1 to 10,000 and a bad minRows", () => {
     expect(processIssues({ limit: 10_000 })).toEqual([]);
-    for (const limit of [0, -1, 1.5, 10_001, "5"]) expect(processIssues({ limit })).toEqual(["record_output.process_invalid_limit"]);
+    expect(processIssues({ limit: 100_001 })).toEqual([]);
+    for (const limit of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "5"]) expect(processIssues({ limit })).toEqual(["record_output.process_invalid_limit"]);
     for (const minRows of [-1, 0.5, "1"]) expect(processIssues({ minRows })).toEqual(["record_output.process_invalid_min_rows"]);
   });
 

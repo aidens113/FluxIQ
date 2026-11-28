@@ -5,6 +5,7 @@ import type { ClientGatewayEnvelope } from "../protocol/index.ts";
 import type { ClientGatewayReconcileAnswer } from "../reconcile/index.ts";
 import type { ClientGatewayAppendRecordingEntryRequest, ClientGatewayRecordingEvent, ClientGatewaySnapshot, ClientGatewayStartRecordingRequest, ClientGatewayStopRecordingRequest } from "../recording/index.ts";
 import type { ClientGatewayCapability, ClientGatewayClientHello, ClientGatewayStateUpdate } from "../session/index.ts";
+import type { ClientGatewayDatasetCaptureRequest } from "../dataset-capture/index.ts";
 
 export type ClientGatewayClientMessage =
   | ClientGatewayEnvelope<"client.hello", ClientGatewayClientHello>
@@ -20,6 +21,7 @@ export type ClientGatewayClientMessage =
   | ClientGatewayEnvelope<"client.action_result", ClientGatewayReportedActionResult>
   // `ClientGatewayActionProgress`: a running command waits on something a person should be told about; an older Core ignores it.
   | ClientGatewayEnvelope<"client.action_progress", ClientGatewayActionProgress>
+  | ClientGatewayEnvelope<"client.dataset_capture", ClientGatewayDatasetCaptureRequest>
   | ClientGatewayEnvelope<"client.reconcile_result", ClientGatewayReconcileAnswer>
   // The person pressed Forget in this browser: its trust ends. An older Core ignores it, and the browser still drops its credential.
   | ClientGatewayEnvelope<"client.forget_pairing", Record<string, never>>

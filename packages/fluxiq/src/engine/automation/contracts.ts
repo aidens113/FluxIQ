@@ -1,5 +1,5 @@
 import type { AutomationStudioFailureRecord, AutomationStudioTargetActionabilityRecord } from "@fluxiq/contracts/runtime";
-import type { AutomationStudioRecordProcessing, AutomationStudioRecordSchema, AutomationStudioRecordWriteMode } from "@fluxiq/contracts/records";
+import type { AutomationStudioRecordProcessing, AutomationStudioRecordSchema, AutomationStudioRecordWriteMode, AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 import type { JsonObject, JsonValue } from "../../core/index.ts";
 import type { AutomationStudioFlowRunHandlerExecutionRecord } from "../../flows/executable/execution/index.ts";
 import type { AutomationNodeTargetResolution } from "../../components/automation/index.ts";
@@ -670,6 +670,8 @@ export type AutomationStudioGraphExecutionTrace = {
  * copy, so it holds `include` fields only, in schema order.
  */
 export type AutomationStudioRecordBatch = {
+  /** Verified immutable originals behind this derived batch, including incomplete source coverage. */
+  source?: AutomationStudioRecordSourceLineage;
   /** Private capture provenance for verification, kept beside a batch and excluded from Data/export cells. */
   evidence?: JsonObject;
   nodeId: string;

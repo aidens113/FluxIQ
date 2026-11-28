@@ -26,6 +26,7 @@ export function fakeCollaborators(options: { binding?: AutomationStudioLlmEviden
   const session = { runId: "run.1" } as unknown as AutomationStudioRuntimeSession;
   const batch = async () => ({ datasetId: "dataset.1" });
   const parking = { park: async () => undefined };
+  const captureReader = { getReceipt: async () => null, chunks: async function* () {} };
   const collaborators = {
     getFlow: async (projectId: string, flowId: string) => {
       seen("getFlow", projectId, flowId);
@@ -49,6 +50,10 @@ export function fakeCollaborators(options: { binding?: AutomationStudioLlmEviden
     executor: () => ({ io: undefined, runtimeService: undefined, nativeNodeRuntime: undefined, hostRuntime: undefined }),
     runDatasets: () => ({
       available: true,
+      datasetCaptureReader: (projectId: string) => {
+        seen("datasetCaptureReader", projectId);
+        return captureReader;
+      },
       recordBatchHandler: (projectId: string, runId: string) => {
         seen("recordBatchHandler", projectId, runId);
         return batch;
@@ -71,5 +76,5 @@ export function fakeCollaborators(options: { binding?: AutomationStudioLlmEviden
     }),
     binding: () => options.binding
   } as unknown as AutomationStudioServiceTrialCollaborators;
-  return { collaborators, calls, session, batch, parking };
+  return { collaborators, calls, session, batch, parking, captureReader };
 }

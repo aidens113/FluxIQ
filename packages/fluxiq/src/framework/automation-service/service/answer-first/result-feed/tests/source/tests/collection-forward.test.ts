@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
-import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
-import { runAutomationStudioFlowDraftPart } from "../../../../../../runtime/llm/node-tools/run/index.ts";
-import { automaticFeed, SCHEMA } from "./automatic-support.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../../../../runtime/flow-authoring/draft/index.ts";
+import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../../../runtime/llm/index.ts";
+import { runAutomationStudioFlowDraftPart } from "../../../../../../../../runtime/llm/node-tools/run/index.ts";
+import { automaticFeed, SCHEMA } from "../../automatic-support.ts";
 
 it("only an actual fresh forward read plus observed paginator end replaces unavailable originals", async () => {
   const p = automaticFeed({ columns: ["title"] });

@@ -18,6 +18,7 @@
 import { parseAutomationStudioRecordsPath } from "@fluxiq/contracts/records";
 import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationNodePort } from "../../../components/automation/index.ts";
+import { automationStudioDatasetCaptureProvenance as source } from "../records/source/index.ts";
 
 /** The values `ports` declare by `resultPath`, read off `outputs.result`; empty when none is found (header). */
 export function automationStudioResultPathOutputs(
@@ -29,7 +30,10 @@ export function automationStudioResultPathOutputs(
     if (port.role !== "data" || port.resultPath === undefined || Object.hasOwn(outputs, port.id)) continue;
     const segments = parseAutomationStudioRecordsPath(port.resultPath);
     const value = segments ? valueAtPath(outputs.result, segments) : undefined;
-    if (value !== undefined) found[port.id] = value;
+    if (value !== undefined) {
+      found[port.id] = value;
+      source.set(found, port.id, source.path(outputs, "result", segments!));
+    }
   }
   return found;
 }
@@ -37,7 +41,8 @@ export function automationStudioResultPathOutputs(
 function valueAtPath(value: JsonValue | undefined, segments: readonly string[]): JsonValue | undefined {
   let current = value;
   for (const segment of segments) {
-    if (!current || typeof current !== "object" || Array.isArray(current) || !Object.hasOwn(current, segment)) return undefined;
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, segment)) return undefined;
+    if (Array.isArray(current) && (!/^(?:0|[1-9][0-9]*)$/u.test(segment) || !Number.isSafeInteger(Number(segment)) || Number(segment) >= current.length)) return undefined;
     current = (current as Record<string, JsonValue>)[segment];
   }
   return current;

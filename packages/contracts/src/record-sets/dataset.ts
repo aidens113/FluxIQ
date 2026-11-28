@@ -1,20 +1,18 @@
 import type { JsonObject } from "../core.ts";
 import type { AutomationStudioRecordProcessingAccount } from "./process/index.ts";
 import type { AutomationStudioRecordSchema } from "./schema.ts";
+import type { AutomationStudioRecordSourceLineage } from "./source-lineage.ts";
 
 /** Formats a run dataset can be exported as. */
 export const AUTOMATION_STUDIO_RUN_DATASET_EXPORT_FORMATS = Object.freeze(["csv", "json"] as const);
 
 export type AutomationStudioRunDatasetExportFormat = (typeof AUTOMATION_STUDIO_RUN_DATASET_EXPORT_FORMATS)[number];
 
-/** Caps on exporting a run dataset. */
+/** Inline response thresholds; larger exports stream without a total-data ceiling. */
 export const AUTOMATION_STUDIO_RUN_DATASET_EXPORT_LIMITS = Object.freeze({
   /** Above either inline cap the export answers `tooLarge` with a streaming link instead. */
   inlineMaxRows: 10_000,
-  inlineMaxBytes: 5 * 1024 * 1024,
-  /** A stream that reaches either cap ends and records `export_truncated`. */
-  streamMaxRows: 100_000,
-  streamMaxBytes: 256 * 1024 * 1024
+  inlineMaxBytes: 5 * 1024 * 1024
 });
 
 /** One dataset stored by one run. */
@@ -28,8 +26,12 @@ export type AutomationStudioRunDatasetSummary = {
   schemaDigest: string;
   /** Rows a reader gets: the answer's when the dataset is processed (`processing.kept`), else the collected rows'. */
   recordCount: number;
-  /** True when rows past `maxRowsPerDatasetPerRun` were dropped. */
+  /** Historical or producer-reported truncation; storage never drops rows to enforce a count ceiling. */
   truncated: boolean;
+  /** Original source coverage, independent of derived answer row counts. */
+  sourceState?: AutomationStudioRecordSourceLineage["sourceState"];
+  /** Distinct original captures referenced by the dataset's current batches. */
+  sourceCaptureCount?: number;
   /** Rows refused by `validateAutomationStudioRecords`. */
   invalidCount: number;
   /** Epoch milliseconds. */

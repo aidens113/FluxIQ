@@ -1,7 +1,7 @@
 import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
-import type { JsonObject } from "../../../../../../core/index.ts";
-import type { AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
-import type { AutomationStudioAnswerFirstResultFeed } from "../index.ts";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../../../../runtime/flow-authoring/draft/index.ts";
+import type { AutomationStudioAnswerFirstResultFeed } from "../../../index.ts";
 
 /** A real validated reread of one explicit kept source, including its original rejection count. */
 export function reread(feed: AutomationStudioAnswerFirstResultFeed, step: AutomationStudioFlowDraftStep, callId: string, originals: JsonObject[], schema: AutomationStudioRecordSchema, place: string) {

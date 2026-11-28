@@ -150,14 +150,14 @@ describe("a repeat over a list, in the build's test", () => {
     expect(replayed.verdict.ok).toBe(true);
   });
 
-  it("fails every member, sending none, when the list has more rows than a For Each takes", async () => {
+  it("replays every finite-list row beyond the retired For Each safety default", async () => {
     const executor = host({ rows: Array.from({ length: 101 }, (_, index) => ({ name: `r${index}` })) });
     const replayed = await test(loopDraft(), executor);
-    expect(executor.calls.some((call) => call.callId.includes(".pass."))).toBe(false);
-    expect(replayed.verdict.ok).toBe(false);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.2.pass.")).length).toBe(101);
+    expect(replayed.verdict.ok).toBe(true);
     expect(replayed.verdict.outcomes.filter((outcome) => outcome.step === 2 || outcome.step === 3).map((outcome) => [outcome.status, outcome.resultCode])).toEqual([
-      ["failed", AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE],
-      ["failed", AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE]
+      ["replayed", REPLAYED],
+      ["replayed", REPLAYED]
     ]);
   });
 });

@@ -17,6 +17,7 @@ type ParameterResolutionScope = {
   missingPaths: string[];
   /** Values on the current descent path, so a cycle stops instead of repeating. */
   ancestors: Set<object>;
+  observe?: ((binding: { parameterPath: readonly string[]; holder: object; key: string; segments: readonly string[] }) => void) | undefined;
 };
 
 type ResolvedParameterValue = { present: true; value: JsonValue } | { present: false };
@@ -92,23 +93,27 @@ export function isAutomationNodeParameterStateBinding(value: unknown): value is 
  */
 export function resolveAutomationNodeParameterValues(
   parameterValues: Record<string, JsonValue>,
-  state: Record<string, JsonValue>
+  state: Record<string, JsonValue>,
+  observe?: ParameterResolutionScope["observe"]
 ): { values: Record<string, JsonValue>; missingPaths: string[] } {
-  const scope: ParameterResolutionScope = { state, missingPaths: [], ancestors: new Set<object>([parameterValues]) };
+  const scope: ParameterResolutionScope = { state, missingPaths: [], ancestors: new Set<object>([parameterValues]), observe };
   const values: Record<string, JsonValue> = {};
   for (const [parameterId, value] of Object.entries(parameterValues)) {
-    const resolved = resolveParameterValue(value, scope, 0);
+    const resolved = resolveParameterValue(value, scope, 0, [parameterId]);
     if (resolved.present) values[parameterId] = resolved.value;
   }
   return { values, missingPaths: scope.missingPaths };
 }
 
-function resolveParameterValue(value: JsonValue, scope: ParameterResolutionScope, depth: number): ResolvedParameterValue {
+function resolveParameterValue(value: JsonValue, scope: ParameterResolutionScope, depth: number, parameterPath: readonly string[]): ResolvedParameterValue {
   if (isAutomationNodeParameterStateBinding(value)) {
     // What state supplies is a value, never another binding: a resolved result
     // is not walked again, so state data cannot name a further path to read.
     const resolved = readAutomationStatePath(scope.state, value.$state.path);
-    if (resolved.found) return { present: true, value: resolved.value };
+    if (resolved.found) {
+      scope.observe?.({ parameterPath, holder: resolved.holder, key: resolved.key, segments: resolved.segments });
+      return { present: true, value: resolved.value };
+    }
     if (value.$state.fallback !== undefined) return { present: true, value: value.$state.fallback };
     scope.missingPaths.push(value.$state.path);
     return { present: false };
@@ -117,16 +122,16 @@ function resolveParameterValue(value: JsonValue, scope: ParameterResolutionScope
   if (depth >= MAXIMUM_PARAMETER_VALUE_DEPTH || scope.ancestors.has(value)) return { present: true, value };
   scope.ancestors.add(value);
   const descended = Array.isArray(value)
-    ? resolveParameterArray(value, scope, depth + 1)
-    : resolveNestedParameterRecord(value, scope, depth + 1);
+    ? resolveParameterArray(value, scope, depth + 1, parameterPath)
+    : resolveNestedParameterRecord(value, scope, depth + 1, parameterPath);
   scope.ancestors.delete(value);
   return { present: true, value: descended };
 }
 
-function resolveParameterArray(values: JsonValue[], scope: ParameterResolutionScope, depth: number): JsonValue[] {
+function resolveParameterArray(values: JsonValue[], scope: ParameterResolutionScope, depth: number, parameterPath: readonly string[]): JsonValue[] {
   let changed = false;
-  const resolved = values.map((element) => {
-    const item = resolveParameterValue(element, scope, depth);
+  const resolved = values.map((element, index) => {
+    const item = resolveParameterValue(element, scope, depth, [...parameterPath, String(index)]);
     // Position is part of an array's shape, so an unresolved element keeps its
     // place instead of renumbering the elements after it. The node still fails:
     // the path is already in `missingPaths`.
@@ -137,11 +142,11 @@ function resolveParameterArray(values: JsonValue[], scope: ParameterResolutionSc
   return changed ? resolved : values;
 }
 
-function resolveNestedParameterRecord(record: Record<string, JsonValue>, scope: ParameterResolutionScope, depth: number): Record<string, JsonValue> {
+function resolveNestedParameterRecord(record: Record<string, JsonValue>, scope: ParameterResolutionScope, depth: number, parameterPath: readonly string[]): Record<string, JsonValue> {
   let changed = false;
   const resolved: Record<string, JsonValue> = {};
   for (const [key, value] of Object.entries(record)) {
-    const item = resolveParameterValue(value, scope, depth);
+    const item = resolveParameterValue(value, scope, depth, [...parameterPath, key]);
     if (!item.present) {
       changed = true;
       continue;
@@ -154,7 +159,9 @@ function resolveNestedParameterRecord(record: Record<string, JsonValue>, scope: 
   return changed ? resolved : record;
 }
 
-function readAutomationStatePath(state: Record<string, JsonValue>, path: string): { found: true; value: JsonValue } | { found: false } {
+type StatePathReading = { found: true; value: JsonValue; holder: object; key: string; segments: readonly string[] } | { found: false };
+
+function readAutomationStatePath(state: Record<string, JsonValue>, path: string): StatePathReading {
   const normalizedPath = path.trim();
   if (!normalizedPath) return { found: false };
   const candidates: unknown[] = [state, state.state];
@@ -175,30 +182,30 @@ function readAutomationStatePath(state: Record<string, JsonValue>, path: string)
  * the key a path starts with can hold dots too. A shorter prefix is tried only
  * when the rest of the path is not under a longer one.
  */
-function readRecordPath(value: unknown, path: string): { found: true; value: JsonValue } | { found: false } {
+function readRecordPath(value: unknown, path: string): StatePathReading {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { found: false };
   const record = value as Record<string, unknown>;
-  if (Object.prototype.hasOwnProperty.call(record, path)) return jsonValueResult(record[path]);
+  if (Object.prototype.hasOwnProperty.call(record, path)) return jsonValueResult(record[path], record, path, []);
   const segments = path.split(".");
   for (let length = segments.length - 1; length >= 1; length -= 1) {
     const key = segments.slice(0, length).join(".");
     if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
     const found = readSegments(record[key], segments.slice(length));
-    if (found.found) return found;
+    if (found.found) return { ...found, holder: record, key, segments: segments.slice(length) };
   }
   return { found: false };
 }
 
-function readSegments(root: unknown, segments: readonly string[]): { found: true; value: JsonValue } | { found: false } {
+function readSegments(root: unknown, segments: readonly string[]): StatePathReading {
   let current = root;
   for (const segment of segments) {
     if (!current || typeof current !== "object" || Array.isArray(current) || !Object.prototype.hasOwnProperty.call(current, segment)) return { found: false };
     current = (current as Record<string, unknown>)[segment];
   }
-  return jsonValueResult(current);
+  return jsonValueResult(current, root as object, "", segments);
 }
 
-function readStateSnapshotPath(value: unknown, path: string): { found: true; value: JsonValue } | { found: false } {
+function readStateSnapshotPath(value: unknown, path: string): StatePathReading {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { found: false };
   const namespaces = (value as Record<string, unknown>).namespaces;
   if (!namespaces || typeof namespaces !== "object" || Array.isArray(namespaces)) return { found: false };
@@ -210,12 +217,12 @@ function readStateSnapshotPath(value: unknown, path: string): { found: true; val
   const stateValue = readRecordPath(namespaceValues, path.slice(separator + 1));
   if (!stateValue.found) return stateValue;
   if (stateValue.value && typeof stateValue.value === "object" && !Array.isArray(stateValue.value) && Object.prototype.hasOwnProperty.call(stateValue.value, "value")) {
-    return jsonValueResult((stateValue.value as Record<string, unknown>).value);
+    return jsonValueResult((stateValue.value as Record<string, unknown>).value, stateValue.holder, stateValue.key, [...stateValue.segments, "value"]);
   }
   return stateValue;
 }
 
-function jsonValueResult(value: unknown): { found: true; value: JsonValue } | { found: false } {
+function jsonValueResult(value: unknown, holder: object, key: string, segments: readonly string[]): StatePathReading {
   if (value === undefined || typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") return { found: false };
-  return { found: true, value: value as JsonValue };
+  return { found: true, value: value as JsonValue, holder, key, segments };
 }

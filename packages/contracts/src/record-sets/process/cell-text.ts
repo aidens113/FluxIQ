@@ -5,6 +5,7 @@
 // with runs of whitespace collapsed and the ends trimmed. A blank cell, `null`
 // and a missing one all mean the value was not there. A number or boolean reads
 // as its own text, and any other value as its JSON.
+import { serializeAutomationStudioRecordJson } from "../json/index.ts";
 
 /** The value's text with its layout removed. */
 export function collapsedText(value: string): string {
@@ -21,7 +22,7 @@ export function cellText(cell: unknown): string | undefined {
   if (cell === undefined || cell === null) return undefined;
   if (typeof cell === "string") return collapsedText(cell) === "" ? undefined : cell;
   if (typeof cell === "number" || typeof cell === "boolean") return String(cell);
-  return JSON.stringify(cell);
+  return serializeAutomationStudioRecordJson(cell);
 }
 
 /** A row's own value for a field, never one inherited from its prototype. */

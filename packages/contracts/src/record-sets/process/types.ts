@@ -148,7 +148,7 @@ export type AutomationStudioRecordProcessing = {
   /** Comparisons between two columns of a row (t970). */
   compare?: AutomationStudioRecordFieldComparison[];
   sort?: AutomationStudioRecordSortKey[];
-  /** 1 to `limitCeiling`. */
+  /** A positive safe integer; applied after complete source capture. */
   limit?: number;
   /** The stored columns the answer keeps, in this order, each listed once; a filter may test one it leaves out. */
   columns?: string[];

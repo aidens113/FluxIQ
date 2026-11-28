@@ -46,13 +46,15 @@ describe("a build's trial environment from the service's collaborators", () => {
   });
 
   it("gives each trial's run the executor options a run gets, with its datasets' batch handler and its parking", () => {
-    const { environment, calls, batch, parking } = environmentOf();
+    const { environment, calls, batch, parking, captureReader } = environmentOf();
     const signal = new AbortController().signal;
     const options = environment.graphOptions({ runId: "run.7", signal });
     expect(options.signal).toBe(signal);
     expect(options.onRecordBatch).toBe(batch);
     expect(options.parking).toBe(parking);
+    expect(options.datasetCaptureReader).toBe(captureReader);
     expect(calls).toEqual([
+      { name: "datasetCaptureReader", args: [PROJECT] },
       { name: "recordBatchHandler", args: [PROJECT, "run.7"] },
       { name: "parkingPort", args: [{ projectId: PROJECT, subject: { kind: "run", id: "run.7" } }] }
     ]);

@@ -1,4 +1,5 @@
-// Both judges send this same declared evidence shape. Screen values individually; never cut pages or records.
+// Source reads are reference/count metadata for the model; trusted processed output is screened separately.
+// Presentation never selects the private records computation consumes.
 //
 // **What comes out is JSON (t974, F22).** The bundle is held in memory, where a read's `leftOut.found` keeps `undefined`
 // for each condition the read said nothing of, aligned with `where` (`../flow-less/read-left-out.ts`). An object member
@@ -11,31 +12,100 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { screenAutomationStudioLlmEvidence } from "../../llm/index.ts";
 import type { AutomationStudioResultEvidenceBundle } from "./types.ts";
+import { automationStudioDatasetCaptureData } from "../../../engine/automation/records/source/index.ts";
 
 export function automationStudioResultEvidenceScreen(bundle: AutomationStudioResultEvidenceBundle | Readonly<Record<string, unknown>>, deniedKeys: readonly string[]): { value: JsonObject; withheld: boolean } {
   let withheld = false;
-  const visit = (raw: unknown): JsonValue => {
-    if (raw === undefined) return null;
+  let value: JsonValue = null;
+  const active = new WeakSet<object>();
+  type Task = { raw: unknown; put: (value: JsonValue) => void; safe?: boolean | undefined } | { leave: object };
+  const tasks: Task[] = [{ raw: bundle, put: result => { value = result; } }];
+  while (tasks.length) {
+    const task = tasks.pop()!;
+    if ("leave" in task) {
+      active.delete(task.leave);
+      continue;
+    }
+    const { raw, put } = task;
+    if (raw === undefined) {
+      put(null);
+      continue;
+    }
     if (typeof raw === "function" || typeof raw === "symbol" || typeof raw === "bigint") {
       withheld = true;
-      return "(withheld)";
+      put("(withheld)");
+      continue;
     }
-    if (Array.isArray(raw)) return raw.map(visit);
-    if (raw !== null && typeof raw === "object") return Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined).map(([key, value]) => {
-      // Check the key independently so an unsafe cell never removes its safe siblings or page provenance.
-      const named = screenAutomationStudioLlmEvidence({ [key]: null }, deniedKeys);
-      if (named.deniedKey || named.secretShaped) {
+    if (raw !== null && typeof raw === "object") {
+      if (active.has(raw)) {
         withheld = true;
-        return ["withheld", "(withheld)"];
+        put("(withheld)");
+        continue;
       }
-      return [key, visit(value)];
-    }));
+      active.add(raw);
+      tasks.push({ leave: raw });
+      if (Array.isArray(raw)) {
+        const length = task.safe ? Object.getOwnPropertyDescriptor(raw, "length")?.value : raw.length;
+        if (!Number.isSafeInteger(length) || length < 0) {
+          withheld = true;
+          put("(withheld)");
+          continue;
+        }
+        const array: JsonValue[] = new Array(length);
+        put(array);
+        for (let index = length - 1; index >= 0; index -= 1) {
+          const descriptor = task.safe ? Object.getOwnPropertyDescriptor(raw, index) : undefined;
+          if (task.safe && descriptor && !("value" in descriptor)) withheld = true;
+          tasks.push({ raw: task.safe ? descriptor?.value : raw[index], safe: task.safe, put: item => { array[index] = item; } });
+        }
+      } else {
+        const record: JsonObject = {};
+        put(record);
+        const page = raw as Record<string, unknown>;
+        const sourceDescriptor = Object.getOwnPropertyDescriptor(page, "sourceCapture");
+        const source = sourceDescriptor?.value;
+        const captures = source && typeof source === "object" ? Object.getOwnPropertyDescriptor(source, "datasetCaptures")?.value : undefined;
+        const reference = source && typeof source === "object" ? Object.getOwnPropertyDescriptor(source, "recordsCapture")?.value : undefined;
+        const sourceBacked = !!sourceDescriptor && (!("value" in sourceDescriptor) || reference !== undefined || Array.isArray(captures) && Object.getOwnPropertyDescriptor(captures, "length")?.value > 0);
+        const rowsDescriptor = sourceBacked ? Object.getOwnPropertyDescriptor(page, "rows") : undefined;
+        let fields: Array<[string, unknown]>;
+        const safe = task.safe || sourceBacked;
+        if (safe) {
+          fields = Object.entries(Object.getOwnPropertyDescriptors(page)).filter(([, descriptor]) => descriptor.enumerable).map(([key, descriptor]) => {
+            if (!("value" in descriptor)) {
+              withheld = true;
+              return [key, "(withheld)"];
+            }
+            return [key, descriptor.value];
+          });
+        } else fields = Object.entries(page);
+        if (sourceBacked && (automationStudioDatasetCaptureData.stageOf(page) !== "processed" || rowsDescriptor && !("value" in rowsDescriptor))) {
+          const stage = automationStudioDatasetCaptureData.stageOf(page) === "read" ? "read" : "unknown";
+          const kept: unknown = Object.getOwnPropertyDescriptor(page, "kept")?.value;
+          const rows: unknown = rowsDescriptor?.value;
+          const length: unknown = Array.isArray(rows) ? Object.getOwnPropertyDescriptor(rows, "length")?.value : undefined;
+          const count = typeof length === "number" && Number.isSafeInteger(length) ? length : typeof kept === "number" && Number.isSafeInteger(kept) && kept >= 0 ? kept : null;
+          fields = fields.filter(([key]) => key !== "rows" && key !== "sourceStage" && key !== "sourcePreview");
+          fields.push(["rows", []], ["sourceStage", stage], ["sourcePreview", { totalCount: count, shownCount: 0, omittedCount: count, requiresInspection: true, stage }]);
+          if (count !== 0) withheld = true;
+        }
+        for (const [key, item] of fields.reverse()) {
+          if (item === undefined) continue;
+          const named = screenAutomationStudioLlmEvidence({ [key]: null }, deniedKeys);
+          if (named.deniedKey || named.secretShaped) {
+            withheld = true;
+            Object.defineProperty(record, "withheld", { value: "(withheld)", enumerable: true, configurable: true });
+          }
+          else tasks.push({ raw: item, safe, put: result => { Object.defineProperty(record, key, { value: result, enumerable: true, configurable: true }); } });
+        }
+      }
+      continue;
+    }
     const screened = screenAutomationStudioLlmEvidence(raw, deniedKeys);
     if (screened.deniedKey || screened.secretShaped || (typeof raw === "number" && !Number.isFinite(raw))) {
       withheld = true;
-      return "(withheld)";
-    }
-    return raw as JsonValue;
-  };
-  return { value: visit(bundle) as JsonObject, withheld };
+      put("(withheld)");
+    } else put(raw as JsonValue);
+  }
+  return { value: value as unknown as JsonObject, withheld };
 }

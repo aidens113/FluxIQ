@@ -59,6 +59,7 @@ type RunGraphOptionsInput = {
   hostRuntime?: AutomationStudioGraphExecutionOptions["hostRuntime"];
   maxSteps?: number | undefined;
   onRecordBatch?: AutomationStudioGraphExecutionOptions["onRecordBatch"];
+  datasetCaptureReader?: AutomationStudioGraphExecutionOptions["datasetCaptureReader"];
   parking?: AutomationStudioGraphExecutionOptions["parking"];
   /** Where the run's clock, waits and randomness come from; absent, the live environment. */
   environment?: AutomationStudioRunEnvironment | undefined;
@@ -116,6 +117,7 @@ function runGraphOptions(input: RunGraphOptionsInput): AutomationStudioGraphExec
   if (input.hostRuntime) options.hostRuntime = input.hostRuntime;
   if (input.maxSteps !== undefined) options.maxSteps = input.maxSteps;
   if (input.onRecordBatch) options.onRecordBatch = input.onRecordBatch;
+  if (input.datasetCaptureReader) options.datasetCaptureReader = input.datasetCaptureReader;
   if (input.parking) options.parking = input.parking;
   if (input.humanness !== undefined) options.humanness = input.humanness;
   if (input.inputUse) options.inputUse = input.inputUse;

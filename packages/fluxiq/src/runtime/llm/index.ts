@@ -62,6 +62,7 @@ export {
 export { releaseAutomationStudioSessionDeepSeekKey, type AutomationStudioSessionKeyOptions, type AutomationStudioSessionKeyPorts } from "./deepseek/index.ts";
 export * from "./failure-disposition.ts";
 export * from "./evidence-loop.ts";
+export { automationStudioLlmEvidenceParseToolExecutionResult } from "./evidence-loop-decision.ts";
 // What a reply that could not be read is said as, and what the build's ending is told of them (`unreadable-reply.ts`).
 // No count of them ends a loop (t1056).
 export {

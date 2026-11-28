@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { automaticFeed, SCHEMA } from "./automatic-support.ts";
+import { automaticFeed, SCHEMA } from "../../automatic-support.ts";
 import { reread } from "./source-validation-support.ts";
 
 const row = { id: "a", title: "A" };

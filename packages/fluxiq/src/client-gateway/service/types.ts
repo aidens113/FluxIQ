@@ -17,6 +17,8 @@ export type ClientGatewayTrustedClientStore = {
 
 /** Construction options for `ClientGatewayService`. */
 export type ClientGatewayServiceOptions = {
+  /** Command-bound source writers supplied by the trusted host; never from session focus or client metadata. */
+  datasetCaptures?: import("./dataset-capture/index.ts").ClientGatewayDatasetCapturePorts;
   enabled?: boolean;
   publicUrl?: string;
   pairingTtlMs?: number;

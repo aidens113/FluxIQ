@@ -66,7 +66,7 @@ describe("capturing the rows a record output declares", () => {
       ? capture(effect(declaration), answer({ page: { items: records } }))
       : captureAutomationStudioWrittenRecords({ nodeId: "write", attemptId: "write.1", effect: { type: "records.write", payload: { recordOutput: declaration, records } } });
     const declaration = { ...recordOutput, purpose: "intermediate" };
-    for (const captured of [run(declaration, [{ name: EXTRACTED }, { price: 4 }]), run({ ...declaration, maxRecords: 1 }, [{ name: EXTRACTED }, { name: "second" }])]) {
+    for (const captured of [run(declaration, [{ name: EXTRACTED }, { price: 4 }])]) {
       expect(captured.result).toMatchObject({ status: "failed", failure: { code: "record_output.intermediate_incomplete" } });
       expect(captured.batch).toBeUndefined();
       expect(JSON.stringify(captured)).not.toContain(EXTRACTED);
@@ -133,10 +133,10 @@ describe("capturing the rows a record output declares", () => {
     expect(dispatched).toEqual(before);
   });
 
-  it("carries the label and keeps no more rows than maxRecords, marking the batch truncated", () => {
+  it("carries the label and treats deprecated maxRecords as compatibility metadata", () => {
     const { batch } = capture(effect({ ...recordOutput, label: "Products", maxRecords: 1 }), answer(extractedPayload()));
 
-    expect(batch).toMatchObject({ label: "Products", rows: [{ name: EXTRACTED, price: 3 }], invalidCount: 0, truncated: true });
+    expect(batch).toMatchObject({ label: "Products", rows: validatedRows, invalidCount: 1, truncated: false });
   });
 
   it("carries the record output's process declaration on the batch, as parsed", () => {

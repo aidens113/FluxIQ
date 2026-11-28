@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed, readAutomationStudioAnswerFirstResultEvidence } from "../index.ts";
-import { automaticFeed, REFERENCE, SCHEMA } from "./automatic-support.ts";
+import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed, readAutomationStudioAnswerFirstResultEvidence } from "../../../index.ts";
+import { automaticFeed, REFERENCE, SCHEMA } from "../../automatic-support.ts";
 import { reread } from "./source-validation-support.ts";
 
 const schema = { ...SCHEMA, fields: SCHEMA.fields.map((field) => field.id === "promoted" ? { ...field, required: true } : field) };

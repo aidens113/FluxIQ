@@ -1,10 +1,15 @@
 import type { AutomationStudioRecordProcessingHiddenSortKey } from "@fluxiq/contracts/automation";
+import type { AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowLessReadLeftOut } from "../flow-less/index.ts";
 import type { AutomationStudioResultEvidenceSourceReplacements } from "./replacement/index.ts";
 
 /** A contributing read, kept whole with its source and current authored version. Shared by both judges. */
 export type AutomationStudioResultEvidencePage = {
+  /** Durable annotation only; disclosure of processed source data requires the backend's opaque stage capability. */
+  sourceStage?: "read" | "processed";
+  /** Exact durable originals and coverage; page.source remains the producer call ID. */
+  sourceCapture?: AutomationStudioRecordSourceLineage;
   source: string;
   /** Actual retained dataset observed for this source; storage chunk keys may change on carry-on. */
   datasetId?: string;

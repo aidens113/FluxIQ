@@ -9,6 +9,51 @@ import type { AutomationStudioRunState } from "../index.ts";
 import { automationStudioRuntimeRepeatDigest } from "../../../runtime/repeat/index.ts";
 import { automationStudioRuntimeRepeatExecutionKind } from "../../../runtime/repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatEvidence } from "../../../runtime/repeat/index.ts";
+import { automationStudioRecordJsonFragments, createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/records";
+
+const immutableDigests = new WeakMap<object, string>();
+const immutableJson = new WeakSet<object>();
+
+/** Verify deep immutability once; a shallow frozen collection cannot hide mutable dependencies. */
+function immutableDigest(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || !Object.isFrozen(value)) return undefined;
+  const known = immutableDigests.get(value);
+  if (known !== undefined) return known;
+  const active = new WeakSet<object>();
+  const checked: object[] = [];
+  const pending: Array<{ value: unknown } | { leave: object }> = [{ value }];
+  while (pending.length) {
+    const task = pending.pop()!;
+    if ("leave" in task) {
+      active.delete(task.leave);
+      continue;
+    }
+    const item = task.value;
+    if (item === null || typeof item === "string" || typeof item === "boolean" || typeof item === "number" && Number.isFinite(item)) continue;
+    if (!item || typeof item !== "object" || active.has(item) || !Object.isFrozen(item)) return undefined;
+    if (immutableJson.has(item)) continue;
+    const array = Array.isArray(item);
+    const prototype = Object.getPrototypeOf(item);
+    if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return undefined;
+    const keys = Reflect.ownKeys(item);
+    if (keys.some(key => typeof key !== "string")) return undefined;
+    const fields = keys.filter((key): key is string => typeof key === "string" && (!array || key !== "length"));
+    const descriptors = Object.getOwnPropertyDescriptors(item);
+    if (fields.some(key => !descriptors[key]!.enumerable || !Object.hasOwn(descriptors[key]!, "value"))) return undefined;
+    if (array && (fields.length !== item.length || fields.some(key => !/^(0|[1-9][0-9]*)$/u.test(key) || Number(key) >= item.length))) return undefined;
+    active.add(item);
+    checked.push(item);
+    pending.push({ leave: item });
+    for (const key of fields) pending.push({ value: descriptors[key]!.value });
+  }
+  const digest = createAutomationStudioDatasetCaptureDigest();
+  const encoder = new TextEncoder();
+  for (const fragment of automationStudioRecordJsonFragments(value, true)) digest.update(encoder.encode(fragment));
+  const result = digest.digestHex();
+  for (const item of checked) immutableJson.add(item);
+  immutableDigests.set(value, result);
+  return result;
+}
 
 /** Actual cycle dependencies, never the merged bag of earlier output/receipt/capture metadata. */
 export function automationStudioRuntimeRepeatCheckpoint(flow: AutomationStudioFlowDocument, nodes: readonly AutomationStudioFlowNode[], values: Record<string, JsonValue>, options: AutomationStudioGraphExecutionOptions, state: AutomationStudioRunState): AutomationStudioRuntimeRepeatEvidence<string> {
@@ -22,8 +67,9 @@ export function automationStudioRuntimeRepeatCheckpoint(flow: AutomationStudioFl
       const definition = getAutomationNodeDefinition(node.definitionId);
       if ((definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable") && typeof resolved.values.name !== "string") return { kind: "unavailable", reason: "unsupported" };
       const collected = collectNodeInputs(flow, node, values);
+      const iteration = definition?.id === "builtin.control.for-each" ? state.loops.get(node.id) : undefined;
       const inputs = automationStudioRuntimeRepeatExecutionKind(definition) === "transparent"
-        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, constantInput(flow, node, port.id, values, options, state) ?? present(collected[port.id])]))
+        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, port.id === "items" && iteration ? present(iteration.items) : constantInput(flow, node, port.id, values, options, state) ?? present(collected[port.id])]))
         : { ...(options.inputs ?? {}), ...collectWiredNodeInputs(flow, node, values) };
       const variable = definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable"
         ? typeof resolved.values.name === "string" ? present(state.variables.get(resolved.values.name.trim())) : { present: false }
@@ -37,8 +83,10 @@ export function automationStudioRuntimeRepeatCheckpoint(flow: AutomationStudioFl
   }
 }
 
-function present(value: JsonValue | undefined): { present: false } | { present: true; value: JsonValue } {
-  return value === undefined ? { present: false } : { present: true, value };
+function present(value: JsonValue | undefined): unknown {
+  if (value === undefined) return { present: false };
+  const digest = immutableDigest(value);
+  return digest === undefined ? { present: true, value } : { present: true, immutableJson: digest };
 }
 
 // A canonical Constant's value is its resolved literal, not a changing cache slot

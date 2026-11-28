@@ -8,3 +8,4 @@ export * from "./trace-matcher/index.ts";
 export * from "./trace-state/index.ts";
 export { ClientGatewayCommandContext, ClientGatewayRequiredCommandContext } from "./service/command-ledger/index.ts";
 export type { ClientGatewayDurableActionOptions, ClientGatewayDurableActionResponse, ClientGatewayCommandLedgerLease } from "./service/command-ledger/index.ts";
+export type { ClientGatewayDatasetCaptureOwner, ClientGatewayDatasetCaptureScope, ClientGatewayDatasetCaptureLease, ClientGatewayDatasetCapturePorts } from "./service/dataset-capture/index.ts";

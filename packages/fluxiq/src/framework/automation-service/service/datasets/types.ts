@@ -10,8 +10,9 @@ export type { AutomationStudioDatasetSnapshot, AutomationStudioDatasetSnapshotPa
 export type AutomationStudioRunDatasetExportLimits = {
   readonly inlineMaxRows: number;
   readonly inlineMaxBytes: number;
-  readonly streamMaxRows: number;
-  readonly streamMaxBytes: number;
+  /** Optional explicit host limits fail a stream rather than silently returning a partial export. */
+  readonly streamMaxRows?: number | undefined;
+  readonly streamMaxBytes?: number | undefined;
 };
 
 export type AutomationStudioRunDatasetsRunRequest = { projectId: string; runId: string };

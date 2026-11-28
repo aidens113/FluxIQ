@@ -1,5 +1,6 @@
 import type { JsonObject, JsonValue } from "../core.ts";
 import type { AutomationStudioRecordField, AutomationStudioRecordSchema } from "./schema.ts";
+import { serializeAutomationStudioRecordJson } from "./json/index.ts";
 
 /** Leading characters a spreadsheet may read as the start of a formula. */
 const FORMULA_PREFIXES: ReadonlySet<string> = new Set(["=", "+", "-", "@", "\t", "\r"]);
@@ -39,7 +40,7 @@ function cellText(field: AutomationStudioRecordField, value: JsonValue | undefin
   // Numbers and booleans in their own column render from the value, never from page text, so they cannot carry a formula.
   if ((field.valueType === "number" && typeof value === "number") || (field.valueType === "boolean" && typeof value === "boolean")) return String(value);
   // A `json` cell is JSON text. Any other string is written as it is. Datetime is escaped too: Date.parse accepts strings such as "@SUM(1) 2020".
-  const text = field.valueType !== "json" && typeof value === "string" ? value : JSON.stringify(value);
+  const text = field.valueType !== "json" && typeof value === "string" ? value : serializeAutomationStudioRecordJson(value);
   return escapeFormula(text);
 }
 

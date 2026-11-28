@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { automationStudioAnswerFirstResultFeed } from "../index.ts";
-import type { AutomationStudioResultEvidenceSourceRef } from "../../../../../../runtime/result-verification/index.ts";
-import { automaticFeed, REFERENCE, SCHEMA } from "./automatic-support.ts";
+import { automationStudioAnswerFirstResultFeed } from "../../../index.ts";
+import type { AutomationStudioResultEvidenceSourceRef } from "../../../../../../../../runtime/result-verification/index.ts";
+import { automaticFeed, REFERENCE, SCHEMA } from "../../automatic-support.ts";
 import { reread } from "./source-validation-support.ts";
 
 const source = (name: string, step = "old") => ({ source: name, step, version: 1, datasetId: `read.${name}` });

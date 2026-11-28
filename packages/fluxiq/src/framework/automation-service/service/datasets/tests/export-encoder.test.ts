@@ -5,6 +5,7 @@ import {
   type AutomationStudioRunDatasetExportFormat
 } from "@fluxiq/contracts/automation";
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioRunDatasetExportEncoder } from "../export-encoder.ts";
 
 const SCHEMA: AutomationStudioRecordSchema = {
@@ -17,6 +18,25 @@ const SCHEMA: AutomationStudioRecordSchema = {
 };
 
 describe("automationStudioRunDatasetExportEncoder", () => {
+  it("exports deep JSON and an own prototype-named field without loss", () => {
+    const text = "retained cell".repeat(10_000);
+    let value: JsonObject = { text };
+    for (let depth = 0; depth < 12_000; depth += 1) value = { child: value };
+    const schema: AutomationStudioRecordSchema = { schemaVersion: "0.1", fields: [
+      { id: "value", label: "Value", valueType: "json" },
+      { id: "__proto__", label: "Original field", valueType: "string" }
+    ] };
+    const row: JsonObject = { value };
+    Object.defineProperty(row, "__proto__", { value: "retained own field", enumerable: true });
+    const encoder = automationStudioRunDatasetExportEncoder(schema, "json");
+    const restored = JSON.parse(encoder.header() + encoder.row(row, 0) + encoder.footer(1)) as JsonObject[];
+    expect(Object.hasOwn(restored[0]!, "__proto__")).toBe(true);
+    expect(restored[0]!["__proto__"]).toBe("retained own field");
+    let nested = restored[0]!.value as JsonObject;
+    for (let depth = 0; depth < 12_000; depth += 1) nested = nested.child as JsonObject;
+    expect(nested.text).toBe(text);
+  });
+
   it("encodes CSV with the contract encoders and no footer", () => {
     const encoder = automationStudioRunDatasetExportEncoder(SCHEMA, "csv");
     const row = { title: "=SUM(1)", price: 2 };

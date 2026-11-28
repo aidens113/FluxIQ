@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, encodeAutomationStudioRecordsCsvHeader, encodeAutomationStudioRecordsCsvRows, type AutomationStudioRecordProcessing, type AutomationStudioRecordSchema, type AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
+import { encodeAutomationStudioRecordsCsvHeader, encodeAutomationStudioRecordsCsvRows, type AutomationStudioRecordProcessing, type AutomationStudioRecordSchema, type AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS, AutomationStudioProjectAdministration } from "../../../administration.ts";
 import { AutomationStudioProjectDatabasePool } from "../../../database.ts";
@@ -15,7 +15,6 @@ import { AutomationStudioSchemaMigrationRunner } from "../../../../schema-migrat
 // deleted and overwrote each other's data.
 let rootDir = "";
 const PROJECT = "project.datasets";
-const MAX_ROWS = AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRowsPerDatasetPerRun;
 const CURSOR_MISMATCH = "Paging cursor does not match this query.";
 
 const SCHEMA: AutomationStudioRecordSchema = {
@@ -103,13 +102,13 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     const triggers = await query<{ name: string }>(pool, "select name from sqlite_master where type = 'trigger' and tbl_name = 'run_datasets' order by name");
     expect(triggers.map((row) => row.name)).toEqual(["fk_run_datasets_run_id_insert", "fk_run_datasets_run_id_update"]);
     const batchColumns = await query<{ name: string }>(pool, "pragma table_info(run_dataset_batches)");
-    expect(batchColumns.map((column) => column.name)).toEqual(["run_id", "dataset_id", "batch_key", "attempt_id", "node_id", "row_count", "invalid_count", "truncated", "created_at_ms", "updated_at_ms", "evidence_json", "receipt_digest", "captured_fields_json"]);
+    expect(batchColumns.map((column) => column.name)).toEqual(["run_id", "dataset_id", "batch_key", "attempt_id", "node_id", "row_count", "invalid_count", "truncated", "created_at_ms", "updated_at_ms", "evidence_json", "receipt_digest", "captured_fields_json", "source_json"]);
     const rowColumns = await query<{ name: string }>(pool, "pragma table_info(run_dataset_rows)");
     expect(rowColumns.map((column) => column.name)).toEqual(["run_id", "dataset_id", "ordinal", "attempt_id", "batch_key", "row_json"]);
 
     const legacyPool = new AutomationStudioProjectDatabasePool({ rootDir: path.join(rootDir, "legacy") });
     const lease = await legacyPool.acquire("project.legacy");
-    await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.filter((migration) => migration.id !== "0019_run_datasets" && migration.id !== "0024_run_dataset_answers" && migration.id !== "0036_run_dataset_evidence" && migration.id !== "0040_run_dataset_exclusions" && migration.id !== "0041_run_dataset_captured_fields") }).migrate();
+    await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.filter((migration) => migration.id !== "0019_run_datasets" && migration.id !== "0024_run_dataset_answers" && migration.id !== "0036_run_dataset_evidence" && migration.id !== "0040_run_dataset_exclusions" && migration.id !== "0041_run_dataset_captured_fields" && migration.id !== "0043_dataset_source_lineage") }).migrate();
     await expect(lease.database.get("select name from sqlite_master where name = 'run_datasets'")).resolves.toBeUndefined();
     const legacyStore = await AutomationStudioProjectRunDatasetStore.open({ pool: legacyPool, projectId: "project.legacy" });
     await expect(lease.database.get("select migration_id from automation_schema_migrations where migration_id = '0019_run_datasets'")).resolves.toEqual({ migration_id: "0019_run_datasets" });
@@ -124,7 +123,7 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     const evidence = { pages: [{ source: "capture.one", step: "read", version: 1, fields: { title: ".name" }, conditions: [], rows: items(2), kept: 2, place: "page=1" }], coverage: [], working: [], looks: [] };
     await store.appendBatch(batch({ rows: items(2), evidence }));
     await store.processRunDatasets("run.a");
-    expect(await store.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount, evidence }]);
+    expect(await store.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount, source: { datasetCaptures: [], sourceState: "legacy_unknown" }, evidence }]);
     await store.close();
     const reopened = await AutomationStudioProjectRunDatasetStore.open({ pool, projectId: PROJECT });
     fixture!.store = reopened;
@@ -132,7 +131,7 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     expect((await reopened.getPage({ runId: "run.a", datasetId: "listings", limit: 10 }))?.rows).toEqual(items(2));
     // A retried batch that genuinely carries no provenance must not inherit an older snapshot.
     await reopened.appendBatch(batch({ rows: items(1) }));
-    expect(await reopened.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount }]);
+    expect(await reopened.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount, source: { datasetCaptures: [], sourceState: "legacy_unknown" } }]);
   });
 
   it("rolls back replacement rows and their evidence together when the provenance write fails", async () => {
@@ -143,15 +142,15 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     try { await lease.database.run("create trigger refuse_evidence_update before insert on run_dataset_batches when new.evidence_json is not null begin select raise(abort, 'fixture refuses evidence'); end"); } finally { await lease.release(); }
     await expect(store.appendBatch(batch({ writeMode: "replace", rows: items(3), evidence: { pages: [{ source: "replacement" }] } }))).rejects.toThrow(/fixture refuses evidence/u);
     expect((await store.getPage({ runId: "run.a", datasetId: "listings", limit: 10 }))?.rows).toEqual(items(1));
-    expect(await store.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount, evidence }]);
+    expect(await store.readBatchEvidence("run.a")).toEqual([{ datasetId: "listings", batchKey: batch().batchKey, nodeId: batch().nodeId, invalidCount: batch().invalidCount, source: { datasetCaptures: [], sourceState: "legacy_unknown" }, evidence }]);
   });
 
   it("assigns ordinals 1..N on the first append and continues from N+1", async () => {
     const { pool, store } = await openFixture([{ runId: "run.a", flowId: "flow.a" }]);
     const first = await store.appendBatch(batch({ label: "Listings", rows: items(3) }));
-    expect(first).toEqual({ runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 3, truncated: false, invalidCount: 0, updatedAt: 1_000 });
+    expect(first).toEqual({ runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 3, truncated: false, sourceState: "legacy_unknown", sourceCaptureCount: 0, invalidCount: 0, updatedAt: 1_000 });
     const second = await store.appendBatch(batch({ attemptId: "attempt.2", nodeId: "node.loop", rows: items(2, "more"), invalidCount: 1, now: 2_000 }));
-    expect(second).toEqual({ runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract", "node.loop"], schemaDigest: "sha256:schema-a", recordCount: 5, truncated: false, invalidCount: 1, updatedAt: 2_000 });
+    expect(second).toEqual({ runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract", "node.loop"], schemaDigest: "sha256:schema-a", recordCount: 5, truncated: false, sourceState: "legacy_unknown", sourceCaptureCount: 0, invalidCount: 1, updatedAt: 2_000 });
     expect(await storedOrdinals(pool, "run.a", "listings")).toEqual([1, 2, 3, 4, 5]);
     await expect(store.readRows({ runId: "run.a", datasetId: "listings", afterOrdinal: 3 })).resolves.toEqual({ rows: [{ title: "more 1", price: 1 }, { title: "more 2", price: 2 }], lastOrdinal: 5, hasMore: false });
     await expect(store.listDatasets("run.a")).resolves.toEqual([second]);
@@ -269,28 +268,22 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     expect((await store.listProjectDatasets()).datasets[0]).toMatchObject({ latestRecordCount: 2, schemaDigest: "sha256:schema-b" });
   });
 
-  it("refuses a row with a key outside the stored schema, or over the row size, and writes nothing", async () => {
+  it("refuses a row with a key outside the stored schema and writes nothing", async () => {
     const { pool, store } = await openFixture([{ runId: "run.a", flowId: "flow.a" }]);
     await expect(store.appendBatch(batch({ rows: [{ title: "ok" }, { title: "bad", secret: "x" }] }))).rejects.toThrow("Run dataset row holds a key that is not in the stored schema.");
-    await expect(store.appendBatch(batch({ rows: [{ title: "x".repeat(AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.rowMaxBytes) }] }))).rejects.toThrow("Run dataset row exceeds the row size limit.");
     expect(await storedOrdinals(pool, "run.a", "listings")).toEqual([]);
     await expect(store.listDatasets("run.a")).resolves.toEqual([]);
     await expect(store.listProjectDatasets()).resolves.toEqual({ datasets: [], nextCursor: null });
   });
 
-  it("stops at the per-run dataset cap and marks the dataset truncated", async () => {
+  it("retains every row across batches beyond the former100000 cumulative ceiling", async () => {
     const { pool, store } = await openFixture([{ runId: "run.a", flowId: "flow.a" }]);
-    // Seed the stored count near the cap instead of writing 100,000 rows.
-    await store.appendBatch(batch({ datasetId: "exact", rows: items(1) }));
-    await setRecordCount(pool, "run.a", "exact", MAX_ROWS - 4);
-    await expect(store.appendBatch(batch({ datasetId: "exact", attemptId: "attempt.2", rows: items(4, "fit") }))).resolves.toMatchObject({ recordCount: MAX_ROWS, truncated: false });
-    await expect(store.appendBatch(batch({ datasetId: "exact", attemptId: "attempt.3", rows: items(1, "over") }))).resolves.toMatchObject({ recordCount: MAX_ROWS, truncated: true });
-    expect(await storedOrdinals(pool, "run.a", "exact")).toEqual([1, 2, 3, 4, 5]);
-
-    await store.appendBatch(batch({ datasetId: "partial", rows: items(1) }));
-    await setRecordCount(pool, "run.a", "partial", MAX_ROWS - 2);
-    await expect(store.appendBatch(batch({ datasetId: "partial", attemptId: "attempt.2", rows: items(5, "part") }))).resolves.toMatchObject({ recordCount: MAX_ROWS, truncated: true });
-    expect(await storedOrdinals(pool, "run.a", "partial")).toEqual([1, 2, 3]);
+    await store.appendBatch(batch({ rows: items(60_001) }));
+    const tail = batch({ attemptId: "attempt.2", rows: items(40_001, "second") });
+    await expect(store.appendBatch(tail)).resolves.toMatchObject({ recordCount: 100_002, truncated: false, sourceState: "legacy_unknown" });
+    await expect(store.appendBatch(tail)).resolves.toMatchObject({ recordCount: 100_002, truncated: false });
+    expect(await query(pool, "select count(*) as count from run_dataset_rows")).toEqual([{ count: 100_002 }]);
+    expect((await store.readRows({ runId: "run.a", datasetId: "listings", afterOrdinal: 100_000 })).rows).toEqual(items(40_001, "second").slice(-2));
   });
 
   it("pages rows by ordinal with a clamped limit and a cursor bound to its run and dataset", async () => {
@@ -434,7 +427,7 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
 
     const first = await store.listDatasetRuns({ flowId: "flow.a", datasetId: "listings", limit: 2 });
     expect(first.runs.map((run) => run.runId)).toEqual(["run.c", "run.b"]);
-    expect(first.runs[1]).toEqual({ runId: "run.b", datasetId: "listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 3, truncated: false, invalidCount: 0, updatedAt: 2_000, flowId: "flow.a", runStatus: "failed", runStartedAt: 20 });
+    expect(first.runs[1]).toEqual({ runId: "run.b", datasetId: "listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 3, truncated: false, sourceState: "legacy_unknown", sourceCaptureCount: 0, invalidCount: 0, updatedAt: 2_000, flowId: "flow.a", runStatus: "failed", runStartedAt: 20 });
     expect(first.runs[0]).toMatchObject({ runStatus: "queued", runStartedAt: null });
     const second = await store.listDatasetRuns({ flowId: "flow.a", datasetId: "listings", limit: 2, cursor: first.nextCursor });
     expect(second.runs.map((run) => run.runId)).toEqual(["run.a"]);
@@ -496,7 +489,7 @@ describe("AutomationStudioProjectRunDatasetStore", () => {
     await store.appendBatch(batch({ attemptId: "attempt.2", rows: lettered("C", "D"), now: 2_000 }));
 
     const processing = { collected: 5, duplicates: 1, filteredOut: 0, cut: 0, kept: 4, passes: [{ node: "node.extract", pass: 1, rows: 3, newRows: 3 }, { node: "node.extract", pass: 2, rows: 2, newRows: 1 }] };
-    const expected: AutomationStudioRunDatasetSummary = { runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 4, truncated: false, invalidCount: 0, updatedAt: 2_000, processing };
+    const expected: AutomationStudioRunDatasetSummary = { runId: "run.a", datasetId: "listings", label: "Listings", nodeIds: ["node.extract"], schemaDigest: "sha256:schema-a", recordCount: 4, truncated: false, sourceState: "legacy_unknown", sourceCaptureCount: 0, invalidCount: 0, updatedAt: 2_000, processing };
     await expect(store.processRunDatasets("run.a", { now: 5_000 })).resolves.toEqual([expected]);
 
     const answer = lettered("A", "B", "C", "D");
@@ -686,13 +679,4 @@ async function expectSummaryMatchesBatches(pool: AutomationStudioProjectDatabase
   expect(summary.recordCount).toBe(counts.reduce((sum, item) => sum + item.row_count, 0));
   const stored = await query<{ batch_key: string; total: number }>(pool, "select batch_key, count(*) as total from run_dataset_rows where run_id = ? and dataset_id = ? group by batch_key order by batch_key", [summary.runId, summary.datasetId]);
   expect(stored).toEqual(counts.filter((item) => item.row_count > 0).map((item) => ({ batch_key: item.batch_key, total: item.row_count })));
-}
-
-async function setRecordCount(pool: AutomationStudioProjectDatabasePool, runId: string, datasetId: string, recordCount: number): Promise<void> {
-  const lease = await pool.acquire(PROJECT);
-  try {
-    await lease.database.run("update run_datasets set record_count = ? where run_id = ? and dataset_id = ?", [recordCount, runId, datasetId]);
-  } finally {
-    await lease.release();
-  }
 }

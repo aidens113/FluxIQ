@@ -8,6 +8,8 @@ import {
   type AutomationStudioRunDatasetSummary
 } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../core/index.ts";
+import type { AutomationStudioDatasetCaptureReader, AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
+import { automationStudioDatasetCaptureReader } from "./source-reader.ts";
 import {
   AutomationStudioProjectRunDatasetStore,
   type AutomationStudioProjectDatabasePool,
@@ -19,6 +21,7 @@ import type { AutomationStudioRecordBatch } from "../../executor/index.ts";
 import type { AutomationStudioProjectStore } from "../projects/index.ts";
 import { automationStudioRunDatasetExportBody } from "./export-body.ts";
 import { AutomationStudioDatasetSnapshots } from "./snapshots.ts";
+import { AutomationStudioDatasetCaptureWriters } from "./captures/index.ts";
 import { automationStudioRunDatasetExportEncoder, type AutomationStudioRunDatasetExportEncoder } from "./export-encoder.ts";
 import { automationStudioRecordSchemaDigest } from "./schema-digest.ts";
 import type {
@@ -48,6 +51,7 @@ const NOTHING_WRITTEN = Object.freeze({ rowCount: 0, byteCount: 0 });
  */
 export class AutomationStudioRunDatasets {
   private readonly snapshots: AutomationStudioDatasetSnapshots;
+  readonly datasetCaptureWriters: AutomationStudioDatasetCaptureWriters;
   /** False without a project database pool. Every method then throws, and the service binds no record-batch hook. */
   readonly available: boolean;
 
@@ -58,6 +62,7 @@ export class AutomationStudioRunDatasets {
   ) {
     this.available = pool !== undefined;
     this.snapshots = new AutomationStudioDatasetSnapshots(projects, pool);
+    this.datasetCaptureWriters = new AutomationStudioDatasetCaptureWriters(projects, pool);
   }
 
   /**
@@ -71,6 +76,11 @@ export class AutomationStudioRunDatasets {
     return (batch) => this.storeBatch(projectId, runId, batch, false);
   }
 
+  /** A host-authorized project source reader. Never constructed from a model-selected capture owner. */
+  datasetCaptureReader(projectId: string): AutomationStudioDatasetCaptureReader {
+    return automationStudioDatasetCaptureReader({ projectId, projects: this.projects, pool: this.pool });
+  }
+
   /** Snapshot source occurrences independently of a run. Only the returned opaque id belongs in task memory. */
   createImmutableSnapshot(input: { projectId: string; rows: readonly { occurrenceId: string; row: JsonObject }[] }) {
     return this.snapshots.create(input);
@@ -81,7 +91,7 @@ export class AutomationStudioRunDatasets {
   }
 
   /** Verification-only provenance, separate from the public dataset page/export. */
-  readRunDatasetEvidence(input: { projectId: string; runId: string }): Promise<Array<{ datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number; evidence?: JsonObject }>> {
+  readRunDatasetEvidence(input: { projectId: string; runId: string }): Promise<Array<{ datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number; evidence?: JsonObject; source?: AutomationStudioRecordSourceLineage }>> {
     return this.withProjectStore(input.projectId, (store) => store.readBatchEvidence(input.runId));
   }
 
@@ -288,10 +298,9 @@ export class AutomationStudioRunDatasets {
 
   /**
    * The dataset as a CSV or JSON stream, read in 500-row pages, or null when the
-   * run stored no such dataset. The body ends on a whole row at `streamMaxRows`
-   * or `streamMaxBytes`. One audit event is written when the stream settles:
-   * `exported` when the body completes, `export_truncated` when a cap ended it,
-   * and `export_failed` when reading fails or the consumer stops early.
+   * run stored no such dataset. Streams have no default total-data ceiling.
+   * Explicit host limits fail the export; only a complete body is `exported`.
+   * Reading failures and consumers that stop early record `export_failed`.
    */
   async streamRunDataset(input: AutomationStudioRunDatasetExportRequest): Promise<AutomationStudioRunDatasetStream | null> {
     const format = requiredExportFormat(input.format);
@@ -323,6 +332,7 @@ export class AutomationStudioRunDatasets {
     const store = await this.openStore(projectId);
     try {
       return await store.appendBatch({
+        source: batch.source,
         evidence: batch.evidence,
         runId,
         datasetId: batch.datasetId,
@@ -349,7 +359,7 @@ export class AutomationStudioRunDatasets {
     if (!found) return null;
     if (found.summary.recordCount > this.limits.inlineMaxRows) return tooLargeExport(input, format, found.summary.recordCount);
     const encoder = automationStudioRunDatasetExportEncoder(found.schema, format);
-    const chunks = automationStudioRunDatasetExportBody({ source: store, runId: input.runId, datasetId: input.datasetId, encoder, maxRows: this.limits.inlineMaxRows, maxBytes: this.limits.inlineMaxBytes });
+    const chunks = automationStudioRunDatasetExportBody({ source: store, runId: input.runId, datasetId: input.datasetId, encoder, maxRows: this.limits.inlineMaxRows, maxBytes: this.limits.inlineMaxBytes, overflow: "truncate" });
     let body = "";
     let step = await chunks.next();
     while (!step.done) {

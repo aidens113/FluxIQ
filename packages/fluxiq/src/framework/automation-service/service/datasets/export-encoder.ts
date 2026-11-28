@@ -5,6 +5,7 @@ import {
   type AutomationStudioRunDatasetExportFormat
 } from "@fluxiq/contracts/automation";
 import type { AutomationStudioRunDatasetRow } from "../../../persistence/automation/index.ts";
+import { serializeAutomationStudioRecordJson } from "@fluxiq/contracts/records";
 
 /** Turns a run dataset into export text a piece at a time. Every call depends only on its arguments. */
 export type AutomationStudioRunDatasetExportEncoder = {
@@ -49,7 +50,7 @@ function jsonEncoder(schema: AutomationStudioRecordSchema): AutomationStudioRunD
     format: "json",
     contentType: "application/json; charset=utf-8",
     header: () => "[",
-    row: (row, index) => `${index === 0 ? "\n" : ",\n"}${JSON.stringify(storedFields(row, fieldIds))}`,
+    row: (row, index) => `${index === 0 ? "\n" : ",\n"}${serializeAutomationStudioRecordJson(storedFields(row, fieldIds))}`,
     footer: (rowCount) => (rowCount === 0 ? "]" : "\n]"),
     footerMaxBytes: 2
   };
@@ -58,7 +59,7 @@ function jsonEncoder(schema: AutomationStudioRecordSchema): AutomationStudioRunD
 // An allowlist copy by the stored field ids, in schema order, so a key the
 // schema does not declare is never written even if a row carries one.
 function storedFields(row: AutomationStudioRunDatasetRow, fieldIds: readonly string[]): AutomationStudioRunDatasetRow {
-  const stored: AutomationStudioRunDatasetRow = {};
+  const stored: AutomationStudioRunDatasetRow = Object.create(null) as AutomationStudioRunDatasetRow;
   for (const id of fieldIds) {
     const value = Object.hasOwn(row, id) ? row[id] : undefined;
     if (value !== undefined) stored[id] = value;

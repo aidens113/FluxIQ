@@ -214,8 +214,8 @@ export function parseAutomationStudioRecordProcessing(value: unknown, schema: Au
   }
 
   if (value.limit !== undefined) {
-    if (!isIntegerWithin(value.limit, 1, AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS.limitCeiling)) {
-      refuse("record_output.process_invalid_limit", "limit", `must be a whole number from 1 to ${AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS.limitCeiling}.`);
+    if (typeof value.limit !== "number" || !Number.isSafeInteger(value.limit) || value.limit < 1) {
+      refuse("record_output.process_invalid_limit", "limit", "must be a positive safe integer.");
     } else processing.limit = value.limit;
   }
 

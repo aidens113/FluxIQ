@@ -15,21 +15,25 @@ const READ_PAGE_ROWS = 500;
 /**
  * One run dataset's export body in ordinal order: the header, one chunk per
  * 500-row page read from the store, then the footer, each chunk carrying running
- * totals. It stops before the first row that would pass `maxRows`, or whose bytes
- * plus the largest footer would pass `maxBytes`, so the body ends on a whole row,
- * stays valid CSV or JSON, and never passes `maxBytes`; the returned totals then
- * say `truncated`. It writes no audit event; its callers do.
+ * totals. No total row or byte ceiling applies by default. An explicit limit
+ * fails the stream; only an inline-response probe may request truncation so its
+ * caller can route the complete download to streaming instead.
  */
 export async function* automationStudioRunDatasetExportBody(input: {
   source: AutomationStudioRunDatasetExportSource;
   runId: string;
   datasetId: string;
   encoder: AutomationStudioRunDatasetExportEncoder;
-  maxRows: number;
-  maxBytes: number;
+  maxRows?: number | undefined;
+  maxBytes?: number | undefined;
+  overflow?: "error" | "truncate";
 }): AsyncGenerator<AutomationStudioRunDatasetExportChunk, AutomationStudioRunDatasetExportTotals, undefined> {
   const { encoder } = input;
   const header = encoder.header();
+  for (const limit of [input.maxRows, input.maxBytes]) {
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new Error("dataset.export_invalid_limit");
+  }
+  if (input.maxBytes !== undefined && utf8Bytes(header) + encoder.footerMaxBytes > input.maxBytes) throw new Error("dataset.export_limit_exceeded");
   let byteCount = utf8Bytes(header);
   let rowCount = 0;
   let truncated = false;
@@ -40,13 +44,15 @@ export async function* automationStudioRunDatasetExportBody(input: {
     const page = await input.source.readRows({ runId: input.runId, datasetId: input.datasetId, afterOrdinal, limit: READ_PAGE_ROWS });
     let text = "";
     for (const row of page.rows) {
-      if (rowCount >= input.maxRows) {
+      if (input.maxRows !== undefined && rowCount >= input.maxRows) {
+        if (input.overflow !== "truncate") throw new Error("dataset.export_limit_exceeded");
         truncated = true;
         break;
       }
       const line = encoder.row(row, rowCount);
       const lineBytes = utf8Bytes(line);
-      if (byteCount + lineBytes + encoder.footerMaxBytes > input.maxBytes) {
+      if (input.maxBytes !== undefined && byteCount + lineBytes + encoder.footerMaxBytes > input.maxBytes) {
+        if (input.overflow !== "truncate") throw new Error("dataset.export_limit_exceeded");
         truncated = true;
         break;
       }
@@ -55,8 +61,7 @@ export async function* automationStudioRunDatasetExportBody(input: {
       rowCount += 1;
     }
     if (text) yield { text, rowCount, byteCount };
-    // An empty page ends the body even if the source claims more, so a bad answer cannot loop forever.
-    if (page.rows.length === 0) break;
+    if (page.hasMore && page.rows.length === 0 || page.rows.length > 0 && (!Number.isSafeInteger(page.lastOrdinal) || page.lastOrdinal <= afterOrdinal)) throw new Error("dataset.export_source_not_advancing");
     afterOrdinal = page.lastOrdinal;
     hasMore = page.hasMore;
   }

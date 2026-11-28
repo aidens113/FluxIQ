@@ -11,6 +11,8 @@
 
 import { createHash } from "node:crypto";
 import { parseAutomationStudioRecordSchema, type AutomationStudioRunDatasetPage, type AutomationStudioRunDatasetSummary, type AutomationStudioTaskResultRows } from "@fluxiq/contracts/automation";
+import type { AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
+import { automationStudioRecordSourceLineage } from "../../../../../engine/automation/records/source/index.ts";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioRecordBatchKey } from "../../../../../engine/automation/records/index.ts";
 import { stableJson } from "../../stable-json.ts";
@@ -23,7 +25,7 @@ const PAGE = 200;
 type Input = {
   sink: Pick<AutomationStudioAnswerFirstRowSink, "recordBatch">;
   /** The attempt's last run: its stored rows, or none where there is no store. */
-  stored: { runId: string; list(): Promise<AutomationStudioRunDatasetSummary[]>; page(input: { datasetId: string; limit: number; cursor?: string }): Promise<AutomationStudioRunDatasetPage | null> } | undefined;
+  stored: { runId: string; list(): Promise<AutomationStudioRunDatasetSummary[]>; page(input: { datasetId: string; limit: number; cursor?: string }): Promise<AutomationStudioRunDatasetPage | null>; sources?(): Promise<Array<{ datasetId: string; source?: AutomationStudioRecordSourceLineage }>> } | undefined;
   /** What the attempt's row shows as its result. */
   shown: AutomationStudioTaskResultRows | undefined;
   /** Reports only actual successful writes, so private publication ownership can follow the copied dataset. */
@@ -42,6 +44,7 @@ export async function automationStudioAnswerFirstCopyRows(input: Input): Promise
 
 async function fromStore(input: Input, stored: NonNullable<Input["stored"]>): Promise<number> {
   const datasets = (await stored.list()).reverse();
+  const sources = await stored.sources?.();
   const inOrder = [...datasets.filter((each) => each.datasetId !== input.shown?.datasetId), ...datasets.filter((each) => each.datasetId === input.shown?.datasetId)];
   let copied = 0;
   for (const dataset of inOrder) {
@@ -53,7 +56,7 @@ async function fromStore(input: Input, stored: NonNullable<Input["stored"]>): Pr
       if (!page) break;
       if (!page.rows.length && !parseAutomationStudioRecordSchema(page.schema).ok) throw new Error("The empty source has no validated retained schema.");
       const rows = page.rows.filter((row) => !seen.has(stableJson(row)) && Boolean(seen.add(stableJson(row))));
-      if (rows.length || part === 0 && page.rows.length === 0) await copy(input, stored.runId, dataset.datasetId, part, page.schema, rows, { label: dataset.label, truncated: dataset.truncated, invalidCount: part === 0 ? dataset.invalidCount : 0 });
+      if (rows.length || part === 0 && page.rows.length === 0) await copy(input, stored.runId, dataset.datasetId, part, page.schema, rows, { label: dataset.label, truncated: dataset.truncated, invalidCount: part === 0 ? dataset.invalidCount : 0, source: automationStudioRecordSourceLineage.merge((sources ?? []).filter(entry => entry.datasetId === dataset.datasetId).map(entry => entry.source)) });
       copied += rows.length;
       part += 1;
       cursor = page.nextCursor ?? undefined;
@@ -74,7 +77,7 @@ async function fromShown(input: Input, ok: boolean): Promise<{ ok: boolean; rows
   }
 }
 
-async function copy(input: Input, fromRunId: string, datasetId: string, part: number, schema: AutomationStudioRunDatasetPage["schema"], rows: readonly JsonObject[], how: { label?: string | undefined; truncated: boolean; invalidCount?: number }): Promise<void> {
+async function copy(input: Input, fromRunId: string, datasetId: string, part: number, schema: AutomationStudioRunDatasetPage["schema"], rows: readonly JsonObject[], how: { label?: string | undefined; truncated: boolean; invalidCount?: number; source?: AutomationStudioRecordSourceLineage }): Promise<void> {
   const whence = createHash("sha256").update(JSON.stringify([fromRunId, datasetId, part])).digest("hex").slice(0, 40);
   await input.sink.recordBatch({
     nodeId: AUTOMATION_STUDIO_ANSWER_FIRST_COPIED_ROW_NODE_ID,
@@ -84,6 +87,7 @@ async function copy(input: Input, fromRunId: string, datasetId: string, part: nu
     ...(how.label === undefined ? {} : { label: how.label }),
     writeMode: "append",
     schema,
+    source: how.source ?? { datasetCaptures: [], sourceState: "legacy_unknown" },
     rows: [...rows],
     invalidCount: how.invalidCount ?? 0,
     truncated: how.truncated

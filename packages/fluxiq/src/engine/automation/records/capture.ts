@@ -19,13 +19,14 @@
 // right here (`recordsRefused`). A capture that refused only some of its rows is
 // not this: it stored an answer, and the run's result verification judges what
 // it stored.
-import { parseAutomationStudioRecordOutput, parseAutomationStudioRecordsPath, storedAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordOutput, type AutomationStudioRecordValidationResult } from "@fluxiq/contracts/records";
+import { parseAutomationStudioRecordOutput, parseAutomationStudioRecordsPath, selectAutomationStudioRecordRows, storedAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordOutput, type AutomationStudioRecordValidationResult, type AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 import { type AutomationStudioFailureRecord } from "@fluxiq/contracts/runtime";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationNodeExecutionResult } from "../../../components/automation/index.ts";
 import type { AutomationStudioRecordBatch } from "../contracts.ts";
 import { AUTOMATION_STUDIO_WITHHELD_VALUE } from "../trace/index.ts";
 import { automationStudioRecordReadLeftOut, automationStudioRecordReadListKey, automationStudioRecordReadLocation, automationStudioRecordReadPlace } from "./read/index.ts";
+import { automationStudioDatasetCaptureData, freezeAutomationStudioDatasetCaptureData, type AutomationStudioDatasetCaptureDataValue } from "./source/index.ts";
 
 /** What a read's answer said beside its rows (`./read/`), retained as private provenance and never exported cells. */
 type ReadSaid = Pick<AutomationStudioRecordBatch, "location" | "leftOut" | "listKey" | "place">;
@@ -38,6 +39,9 @@ export type AutomationStudioRecordCaptureRequest = {
   attemptId: string;
   /** Attempt ids of the Call Flow attempts enclosing the capturing run, outermost first; empty or absent for a root run. */
   callFlowAttemptPath?: readonly string[];
+  /** Verified complete source data, supplied by the host's authorized reader before typed projection. */
+  sourceData?: AutomationStudioDatasetCaptureDataValue;
+  source?: AutomationStudioRecordSourceLineage;
 };
 
 export type AutomationStudioRecordCapture = {
@@ -62,7 +66,8 @@ export function captureAutomationStudioRecordBatch(request: AutomationStudioReco
   if (!parsed.ok) return { result: invalidRecordOutput(dispatched, parsed.issues) };
   const segments = parseAutomationStudioRecordsPath(parsed.output.recordsPath);
   const outputs = dispatched.outputs ?? {};
-  const found = segments ? valueAtPath(outputs.result, segments) : undefined;
+  const processed = automationStudioDatasetCaptureData.stageOf(outputs.result) === "processed";
+  const found = processed ? outputs.records : request.sourceData?.records ?? (segments ? valueAtPath(outputs.result, segments) : undefined);
   if (!segments || !Array.isArray(found)) return { result: recordsMissing(dispatched, parsed.output.recordsPath) };
   const validated = validateAutomationStudioRecords(found, parsed.output.schema, { maxRecords: parsed.output.maxRecords });
   if (parsed.output.purpose === "intermediate" && (validated.invalidCount > 0 || validated.truncated)) return { result: incompleteIntermediate(dispatched) };
@@ -71,10 +76,14 @@ export function captureAutomationStudioRecordBatch(request: AutomationStudioReco
   // asked again for a shape it does not have, so the node fails here with the
   // reason rather than reporting success over an empty dataset.
   if (validated.rows.length === 0 && validated.invalidCount > 0) return { result: recordsRefused(dispatched, validated) };
-  const rows = validated.rows;
+  const selected = processed || request.sourceData?.selection === undefined ? undefined : selectAutomationStudioRecordRows({ rows: validated.rows, schema: parsed.output.schema, selection: request.sourceData.selection });
+  const rows = selected?.rows ?? validated.rows;
+  if (request.sourceData && !processed) freezeAutomationStudioDatasetCaptureData(rows);
+  const payload = replacedAtPath(outputs.result, segments, rows);
+  if (request.sourceData && isJsonRecord(payload)) Object.defineProperty(payload, "records", { value: rows, enumerable: false, configurable: true });
   const result: AutomationNodeExecutionResult = {
     ...dispatched,
-    outputs: { ...outputs, result: replacedAtPath(outputs.result, segments, rows), records: rows }
+    outputs: { ...outputs, result: payload, records: rows }
   };
   if (parsed.output.purpose === "intermediate") return { result };
   // Where the read read, which list and where in it, and what its own conditions left out, as its answer said them:
@@ -90,7 +99,10 @@ export function captureAutomationStudioRecordBatch(request: AutomationStudioReco
     ...(place !== undefined ? { place } : {})
   };
   const parameters = isJsonRecord(effect.payload) && isJsonRecord(effect.payload.parameters) ? effect.payload.parameters : undefined;
-  return { result, batch: recordBatch(request, parsed.output, validated, said, parameters) };
+  const stage = automationStudioDatasetCaptureData.stageOf(outputs.result);
+  const batch = recordBatch(request, parsed.output, { ...validated, rows }, said, parameters, stage);
+  automationStudioDatasetCaptureData.stage(batch, stage);
+  return { result, batch };
 }
 
 // Present and not null declares a record output, the rule the policy action and
@@ -162,7 +174,7 @@ function incompleteIntermediate(dispatched: AutomationNodeExecutionResult): Auto
     { category: "output_not_observed", code: "record_output.intermediate_incomplete", retryable: false, stage: "dispatch" });
 }
 
-function recordBatch(request: Pick<AutomationStudioRecordCaptureRequest, "nodeId" | "attemptId" | "callFlowAttemptPath">, output: AutomationStudioRecordOutput, validated: AutomationStudioRecordValidationResult, said: ReadSaid = {}, asked?: JsonObject): AutomationStudioRecordBatch {
+function recordBatch(request: Pick<AutomationStudioRecordCaptureRequest, "nodeId" | "attemptId" | "callFlowAttemptPath" | "source">, output: AutomationStudioRecordOutput, validated: AutomationStudioRecordValidationResult, said: ReadSaid = {}, asked?: JsonObject, stage?: "read" | "processed"): AutomationStudioRecordBatch {
   const batch: AutomationStudioRecordBatch = {
     nodeId: request.nodeId,
     attemptId: request.attemptId,
@@ -181,11 +193,17 @@ function recordBatch(request: Pick<AutomationStudioRecordCaptureRequest, "nodeId
   if (said.place !== undefined) batch.place = said.place;
   if (output.label !== undefined) batch.label = output.label;
   if (output.process !== undefined) batch.process = output.process;
+  if (request.source !== undefined) batch.source = request.source;
   const parameters = asked ?? {};
   const read = [parameters, ...Object.values(parameters)].find((value): value is JsonObject => isJsonRecord(value) && isJsonRecord(value.fields));
   const fields = read && isJsonRecord(read.fields) ? read.fields : {};
   const conditions = read && Array.isArray(read.where) ? read.where : [];
   const page: JsonObject = { source: batch.batchKey, step: request.nodeId, version: 1, fields, conditions, rows: validated.rows, kept: validated.rows.length, ...(said.location === undefined ? {} : { where: said.location }), ...(said.place === undefined ? {} : { place: said.place }), ...(said.listKey === undefined ? {} : { listKey: said.listKey }), ...(said.leftOut === undefined ? {} : { leftOut: { reported: said.leftOut.extraction, ...(said.leftOut.parameters === undefined ? {} : { parameters: said.leftOut.parameters }) } }) };
+  if (request.source) page.sourceCapture = request.source as unknown as JsonValue;
+  if (stage) {
+    page.sourceStage = stage;
+    automationStudioDatasetCaptureData.stage(page, stage);
+  }
   batch.evidence = { pages: [page], coverage: [], working: [], looks: [] };
   return batch;
 }
@@ -219,9 +237,9 @@ function valueAtPath(root: JsonValue | undefined, segments: readonly string[]): 
 /** A copy of `root` along `segments` only, so the dispatcher's own answer is never changed. */
 function replacedAtPath(root: JsonValue | undefined, segments: readonly string[], replacement: JsonObject[]): JsonValue {
   const [segment, ...rest] = segments;
-  if (segment === undefined || !isJsonRecord(root)) return replacement;
-  const copy: JsonObject = { ...root };
-  copy[segment] = rest.length ? replacedAtPath(root[segment], rest, replacement) : replacement;
+  if (segment === undefined) return replacement;
+  const copy: JsonObject = isJsonRecord(root) ? { ...root } : {};
+  copy[segment] = rest.length ? replacedAtPath(isJsonRecord(root) ? root[segment] : undefined, rest, replacement) : replacement;
   return copy;
 }
 

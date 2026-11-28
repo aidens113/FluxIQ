@@ -6,6 +6,7 @@ import type { ClientGatewayConversationChanged, ClientGatewayProjectAccessEnded,
 import type { ClientGatewayEnvelope } from "../protocol/index.ts";
 import type { ClientGatewayReconcileRequest } from "../reconcile/index.ts";
 import type { ClientGatewayGoingAwayNotice, ClientGatewayPairingRequired, ClientGatewayRevokedNotice, ClientGatewaySessionReady } from "../session/index.ts";
+import type { ClientGatewayDatasetCaptureAck, ClientGatewayDatasetCaptureGrant } from "../dataset-capture/index.ts";
 
 export type ClientGatewayServerMessage =
   | ClientGatewayEnvelope<"server.pairing_required", ClientGatewayPairingRequired>
@@ -13,7 +14,8 @@ export type ClientGatewayServerMessage =
   | ClientGatewayEnvelope<"server.start_recording", { recordingId: string; projectId?: string | null; taskId?: string; domainId?: string }>
   | ClientGatewayEnvelope<"server.stop_recording", { recordingId?: string }>
   | ClientGatewayEnvelope<"server.capture_snapshot", { kind?: string; metadata?: JsonObject }>
-  | ClientGatewayEnvelope<"server.execute_action", ClientGatewayActionCommand & { commandId: string }>
+  | ClientGatewayEnvelope<"server.execute_action", ClientGatewayActionCommand & { commandId: string; datasetCapture?: ClientGatewayDatasetCaptureGrant }>
+  | ClientGatewayEnvelope<"server.dataset_capture_ack", ClientGatewayDatasetCaptureAck>
   | ClientGatewayEnvelope<"server.reconcile_command", ClientGatewayReconcileRequest>
   | ClientGatewayEnvelope<"server.set_active_tab", { tabId: string }>
   | ClientGatewayEnvelope<"server.activity", ClientGatewayActivity>

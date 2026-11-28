@@ -38,7 +38,7 @@ export type AutomationStudioAnswerFirstAttemptInput = {
     projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">;
     drafts: Pick<AutomationStudioFlowCandidateDraftStore, "save"> & Partial<Pick<AutomationStudioFlowCandidateDraftStore, "getAuthoritative" | "getVerificationSource">>;
     // The immutable snapshots are where a saved Flow's run seals its root inputs (`./flow-stage.ts`, `../../input-basis/`).
-    datasets: Pick<AutomationStudioRunDatasets, "available" | "recordBatchHandler" | "restartedPass" | "deleteRunDatasets" | "processEndedRunDatasets" | "listRunDatasetsForVerification" | "getRunDatasetPage" | "createImmutableSnapshot" | "readImmutableSnapshotPage"> & Partial<Pick<AutomationStudioRunDatasets, "readRunDatasetEvidence">>;
+    datasets: Pick<AutomationStudioRunDatasets, "available" | "datasetCaptureReader" | "recordBatchHandler" | "restartedPass" | "deleteRunDatasets" | "processEndedRunDatasets" | "listRunDatasetsForVerification" | "getRunDatasetPage" | "createImmutableSnapshot" | "readImmutableSnapshotPage"> & Partial<Pick<AutomationStudioRunDatasets, "readRunDatasetEvidence">>;
     openSession(input: { runId: string; metadata: NonNullable<AutomationStudioRuntimeSession["metadata"]> }): Promise<AutomationStudioRuntimeSession>;
     writeSession(session: AutomationStudioRuntimeSession): Promise<void>;
   };

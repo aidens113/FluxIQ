@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import type { AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
-import type { AutomationStudioRecordBatch } from "../../../../../../engine/automation/contracts.ts";
-import type { AutomationStudioResultEvidenceBundle } from "../../../../../../runtime/result-verification/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_COPIED_ROW_NODE_ID, automationStudioAnswerFirstCopyRows } from "../../rows/index.ts";
-import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed } from "../index.ts";
-import { automaticFeed, REFERENCE, SCHEMA } from "./automatic-support.ts";
+import type { AutomationStudioRecordBatch } from "../../../../../../../../engine/automation/contracts.ts";
+import type { AutomationStudioResultEvidenceBundle } from "../../../../../../../../runtime/result-verification/index.ts";
+import { AUTOMATION_STUDIO_ANSWER_FIRST_COPIED_ROW_NODE_ID, automationStudioAnswerFirstCopyRows } from "../../../../rows/index.ts";
+import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed } from "../../../index.ts";
+import { automaticFeed, REFERENCE, SCHEMA } from "../../automatic-support.ts";
 import { reread } from "./source-validation-support.ts";
 
 const rows = [{ id: "a", title: "A" }, { id: "b", title: "B" }];

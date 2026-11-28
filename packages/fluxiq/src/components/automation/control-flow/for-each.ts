@@ -2,15 +2,12 @@
 // (`runtime/flow-bootstrap/authoring/draft-routing.ts`) walks a listing's rows
 // through it, one pass per row, in the list's order.
 //
-// Two numbers bound it, and they mean different things. `maxIterations` is a
-// safety limit: a loop that would take more passes than it fails before the
-// first, because a list that long is a Flow doing something nobody meant.
 // `stopAfter` is part of what the Flow does -- act on the first N rows, as
 // `repeat most: N` beside `repeat over:` says -- so the loop takes at most that
 // many rows and then ends on `done`, successfully, as if the list held no
-// more. The safety limit counts the passes the loop will take, so a long list
-// cut to a few rows does not fail it. A saved Flow without `stopAfter` walks
-// every row, exactly as before it existed.
+// more. Deprecated maxIterations was a generated safety refusal, never a
+// selection of rows. Finite lists now run completely; a saved Flow without
+// stopAfter walks every row, subject to actual run budgets and cancellation.
 //
 // **`order` sorts the rows before `stopAfter` takes the first of them (t796).**
 // A listing whose node hands its rows on in the order the page shows them puts
@@ -35,12 +32,6 @@ import {
   type AutomationStudioRecordSortKey
 } from "../record-process.ts";
 import { defineBuiltinNode, numberValue } from "../shared/index.ts";
-
-/** How many items one For Each takes unless its author says otherwise. */
-const DEFAULT_MAX_ITERATIONS = 100;
-
-/** The most items one For Each may be set to take. */
-const MAX_ITERATIONS_CEILING = 10_000;
 
 /** What one `order` key may hold, and the words its direction and reading take (`../record-process.ts`). */
 const ORDER_KEY_KEYS: ReadonlySet<string> = new Set(["field", "order", "as"]);
@@ -67,10 +58,9 @@ export const forEachNode = defineBuiltinNode({
     {
       id: "maxIterations",
       label: "Maximum items",
-      description: "Safety limit: a list with more items than this fails instead of running. At most 10,000.",
+      description: "Deprecated generated safety bound, retained for old declarations. It does not limit a finite list; use Stop after for an intentional selection.",
       valueType: "number",
-      defaultValue: DEFAULT_MAX_ITERATIONS,
-      constraints: { minimum: 1, maximum: MAX_ITERATIONS_CEILING, integer: true }
+      constraints: { minimum: 1, integer: true }
     },
     {
       id: "order",
@@ -83,16 +73,15 @@ export const forEachNode = defineBuiltinNode({
     {
       id: "stopAfter",
       label: "Stop after",
-      description: "Take only the first this many items, in the list's order, then finish successfully. Unset, every item is taken. At most 10,000.",
+      description: "Take only the first this many items, in the list's order, then finish successfully. Unset, every item is taken.",
       valueType: "number",
-      constraints: { minimum: 1, maximum: MAX_ITERATIONS_CEILING, integer: true }
+      constraints: { minimum: 1, integer: true }
     },
     {
       id: "maxStepsPerIteration",
       label: "Steps per item",
-      description: "How many more steps the run may take for each item. A whole run stops at 100,000 steps.",
+      description: "Deprecated body estimate retained for old declarations. Finite iteration progress grants actual body work; an explicit run step budget remains absolute.",
       valueType: "number",
-      defaultValue: 50,
       // The executor reads the authored value to grant the steps, before any binding could be resolved.
       allowStateBinding: false,
       constraints: { minimum: 1, integer: true }
@@ -119,9 +108,8 @@ function forEachPass(context: AutomationNodeExecutionContext): AutomationNodeExe
     if (keys === null) return failedPass("for_each.order_invalid", "graph_validation_or_unknown_node", "For Each's order is a list of keys, each a field with order asc or desc and, optionally, as auto, number, date or text.");
     const ordered = keys.length ? inOrder(listed, keys, context.referenceNow ?? context.now?.() ?? Date.now()) : listed;
     const first = stopAfter(context);
-    const items = first === undefined || ordered.length <= first ? ordered : ordered.slice(0, first);
-    const limit = maxIterations(context);
-    if (items.length > limit) return failedPass("for_each.max_iterations_exceeded", "blocked_by_capability_or_policy", `For Each was given ${items.length} items, more than its limit of ${limit}.`);
+    const items = first === undefined || ordered.length <= first ? ordered.slice() : ordered.slice(0, first);
+    Object.freeze(items);
     state = { items, index: 0 };
   }
   const count = state.items.length;
@@ -154,17 +142,12 @@ function orderKeys(authored: JsonValue | undefined): AutomationStudioRecordSortK
   return keys;
 }
 
-function maxIterations(context: AutomationNodeExecutionContext): number {
-  const authored = Math.floor(numberValue(context.parameters.maxIterations, DEFAULT_MAX_ITERATIONS));
-  return Math.min(MAX_ITERATIONS_CEILING, Math.max(1, authored));
-}
-
 /** The number of items to take, or `undefined` to take them all: a saved Flow without the option walks every row. */
 function stopAfter(context: AutomationNodeExecutionContext): number | undefined {
   const authored = context.parameters.stopAfter;
   if (authored === undefined || authored === null || authored === "") return undefined;
   const first = Math.floor(numberValue(authored, Number.NaN));
-  return Number.isFinite(first) ? Math.min(MAX_ITERATIONS_CEILING, Math.max(1, first)) : undefined;
+  return Number.isFinite(first) ? Math.max(1, first) : undefined;
 }
 
 function isRow(value: JsonValue | undefined): value is { [key: string]: JsonValue } {

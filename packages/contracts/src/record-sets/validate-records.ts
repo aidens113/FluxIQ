@@ -1,25 +1,23 @@
 import type { JsonObject, JsonValue } from "../core.ts";
 import { isPlainRecord } from "./is-plain-record.ts";
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS } from "./output.ts";
+import { copyAutomationStudioRecordJson } from "./json/index.ts";
 import type { AutomationStudioRecordField, AutomationStudioRecordSchema } from "./schema.ts";
 
 export type AutomationStudioRecordValidationOptions = {
-  /** Rows kept, 1 to `maxRecordsCeiling`; `maxRecordsDefault` when absent. */
+  /** @deprecated Parsed for old callers; capture/computation always validates every row. Use process.limit for an answer limit. */
   maxRecords?: number | undefined;
 };
 
 export type AutomationStudioRecordValidationResult = {
   /** Valid rows, each a fresh object holding only `include` fields, in schema order. */
   rows: JsonObject[];
-  /** Rows refused: not an object, a required field missing, a value of the wrong type, or over `rowMaxBytes`. */
+  /** Rows refused: not an object, a required field missing or a value of the wrong type. */
   invalidCount: number;
-  /** True when the input held more than `maxRecords` rows; rows past it are neither validated nor counted. */
+  /** Compatibility field. Validation never truncates a row collection. */
   truncated: boolean;
   /** Stable codes prefixed `records.`, each listed once. Never a row value. */
   issues: string[];
 };
-
-const ROW_ENCODER = new TextEncoder();
 
 type CellResult = { ok: true; value: JsonValue | undefined } | { ok: false; issue: string };
 
@@ -32,25 +30,22 @@ type CellResult = { ok: true; value: JsonValue | undefined } | { ok: false; issu
  * otherwise. `string` accepts a string, or a finite number or boolean turned
  * into a string; `number` only a finite number; `boolean` only a boolean;
  * `url` a string that parses as an `http:` or `https:` URL; `datetime` a
- * string `Date.parse` accepts; `json` any JSON value up to `jsonCellMaxDepth`.
+ * string `Date.parse` accepts; `json` any finite, acyclic JSON tree.
  */
 export function validateAutomationStudioRecords(
   rows: unknown,
   schema: AutomationStudioRecordSchema,
   options: AutomationStudioRecordValidationOptions = {}
 ): AutomationStudioRecordValidationResult {
-  const maxRecords = options.maxRecords ?? AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsDefault;
-  if (!Number.isInteger(maxRecords) || maxRecords < 1 || maxRecords > AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling) {
+  if (options.maxRecords !== undefined && (!Number.isSafeInteger(options.maxRecords) || options.maxRecords < 1)) {
     return { rows: [], invalidCount: 0, truncated: false, issues: ["records.invalid_max_records"] };
   }
   if (!Array.isArray(rows)) return { rows: [], invalidCount: 0, truncated: false, issues: ["records.not_array"] };
-  const truncated = rows.length > maxRecords;
-  const considered = truncated ? maxRecords : rows.length;
   const fields = schema.fields.filter((field) => field.handling === undefined || field.handling === "include");
   const kept: JsonObject[] = [];
   const issues = new Set<string>();
   let invalidCount = 0;
-  for (let index = 0; index < considered; index += 1) {
+  for (let index = 0; index < rows.length; index += 1) {
     let copied: JsonObject | string;
     try {
       copied = copyRow(rows[index], fields);
@@ -64,7 +59,7 @@ export function validateAutomationStudioRecords(
       kept.push(copied);
     }
   }
-  return { rows: kept, invalidCount, truncated, issues: [...issues] };
+  return { rows: kept, invalidCount, truncated: false, issues: [...issues] };
 }
 
 /** The copied row, or the issue code that makes the row invalid. */
@@ -83,7 +78,6 @@ function copyRow(row: unknown, fields: readonly AutomationStudioRecordField[]): 
   }
   // Object.fromEntries defines own properties, so a field id can never reach a prototype.
   const copied: JsonObject = Object.fromEntries(entries);
-  if (ROW_ENCODER.encode(JSON.stringify(copied)).byteLength > AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.rowMaxBytes) return "records.row_too_large";
   return copied;
 }
 
@@ -102,7 +96,7 @@ function copyCell(value: unknown, field: AutomationStudioRecordField): CellResul
     case "datetime":
       return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? { ok: true, value } : { ok: false, issue: "records.invalid_value" };
     case "json": {
-      const copied = copyJson(value, 0);
+      const copied = copyAutomationStudioRecordJson(value);
       return copied === undefined ? { ok: false, issue: "records.invalid_value" } : { ok: true, value: copied };
     }
     default:
@@ -117,28 +111,4 @@ function isHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** A fresh copy of a JSON value, or undefined when the value is not JSON or nests past `jsonCellMaxDepth`. */
-function copyJson(value: unknown, depth: number): JsonValue | undefined {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (depth >= AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.jsonCellMaxDepth) return undefined;
-  if (Array.isArray(value)) {
-    const items: JsonValue[] = [];
-    for (let index = 0; index < value.length; index += 1) {
-      const item = Object.hasOwn(value, index) ? copyJson(value[index], depth + 1) : undefined;
-      if (item === undefined) return undefined;
-      items.push(item);
-    }
-    return items;
-  }
-  if (!isPlainRecord(value)) return undefined;
-  const entries: Array<[string, JsonValue]> = [];
-  for (const key of Object.keys(value)) {
-    const item = copyJson(value[key], depth + 1);
-    if (item === undefined) return undefined;
-    entries.push([key, item]);
-  }
-  return Object.fromEntries(entries);
 }

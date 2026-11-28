@@ -9,6 +9,10 @@ import type { AutomationStudioInputUseNodeValues } from "./values.ts";
 export class AutomationStudioInputUseNodeIntegration {
   static invoke<T>(port: unknown, request: AutomationStudioInputUseNodeRequest, call: (values: AutomationStudioInputUseNodeValues) => T): T | Promise<Awaited<T>> {
     const controller = port === undefined ? undefined : AutomationStudioGraphInputUsePort.controller(port);
-    return controller ? controller.node(request, call) : call(request.values);
+    const invoke = (prepared: AutomationStudioInputUseNodeValues) => {
+      request.observe?.(prepared);
+      return call(prepared);
+    };
+    return controller ? controller.node(request, invoke) : invoke(request.values);
   }
 }

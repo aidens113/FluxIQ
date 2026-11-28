@@ -55,8 +55,7 @@ function parseOutput(value: unknown, options: AutomationStudioRecordParseOptions
   else if (parseAutomationStudioRecordsPath(recordsPath) === null) issues.add("record_output.invalid_records_path");
   if (!isWriteMode(writeMode)) issues.add("record_output.invalid_write_mode");
   if (maxRecords !== undefined) {
-    if (typeof maxRecords !== "number" || !Number.isInteger(maxRecords) || maxRecords < 1) issues.add("record_output.invalid_max_records");
-    else if (maxRecords > AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling) issues.add("record_output.max_records_above_ceiling");
+    if (typeof maxRecords !== "number" || !Number.isSafeInteger(maxRecords) || maxRecords < 1) issues.add("record_output.invalid_max_records");
   }
   const parsedSchema = parseAutomationStudioRecordSchema(schema, options);
   if (!parsedSchema.ok) for (const issue of parsedSchema.issues) issues.add(issue);

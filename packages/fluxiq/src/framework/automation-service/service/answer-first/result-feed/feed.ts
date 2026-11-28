@@ -77,6 +77,7 @@ import { automationStudioAnswerFirstReadPlaces } from "./place-of.ts";
 import { automationStudioAnswerFirstLeftReads } from "./left-reads.ts";
 import { automationStudioAnswerFirstReturnedPages } from "./returned-pages.ts";
 import { automationStudioAnswerFirstSharedFields } from "./shared-fields.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 
 /** What the latest decision says its call is: a step the draft adds as it runs, or a rerun of a kept step. Absent: a look. */
 export type AutomationStudioAnswerFirstResultIntent =
@@ -287,7 +288,11 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     const group = port.outputGroup();
     const page = (read: AutomationStudioAnswerFirstResultRead, step: string, version: number, position?: number): AutomationStudioResultEvidencePage => {
       const leftOut = carriedLeftOut.get(read.source) ?? read.leftOut;
-      return { source: read.source, ...(datasets.has(read.source) ? { datasetId: datasets.get(read.source)! } : {}), step, version: carriedVersions.get(read.source) ?? version, ...(position === undefined ? {} : { position }), conditions: read.version.conditions, fields: read.version.fields, ...(read.version.listKey === undefined ? {} : { listKey: read.version.listKey }), ...(read.where === undefined ? {} : { where: read.where }), ...(read.place === undefined ? {} : { place: read.place }), kept: read.kept.length, rows: read.kept, ...(read.invalidCount === undefined ? {} : { invalidCount: read.invalidCount }), ...(leftOut === undefined ? {} : { leftOut }), ...(read.carried ? { carried: true } : {}) };
+      const result: AutomationStudioResultEvidencePage = { source: read.source, ...(datasets.has(read.source) ? { datasetId: datasets.get(read.source)! } : {}), step, version: carriedVersions.get(read.source) ?? version, ...(position === undefined ? {} : { position }), conditions: read.version.conditions, fields: read.version.fields, ...(read.version.listKey === undefined ? {} : { listKey: read.version.listKey }), ...(read.where === undefined ? {} : { where: read.where }), ...(read.place === undefined ? {} : { place: read.place }), kept: read.kept.length, rows: read.kept, ...(read.invalidCount === undefined ? {} : { invalidCount: read.invalidCount }), ...(leftOut === undefined ? {} : { leftOut }), ...(read.carried ? { carried: true } : {}) };
+      if (read.sourceCapture !== undefined) result.sourceCapture = read.sourceCapture;
+      if (read.sourceStage !== undefined) result.sourceStage = read.sourceStage;
+      automationStudioDatasetCaptureData.stage(result, automationStudioDatasetCaptureData.stageOf(read));
+      return result;
     };
     return {
       pages: group.flatMap((output) => output.pages.map((read) => page({ ...read, version: output.reads }, output.id, output.version, output.position))),

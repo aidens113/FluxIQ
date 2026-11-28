@@ -25,11 +25,11 @@ describe("builtin.control.for-each", () => {
     // Several steps of one body may each take the row a pass is on.
     expect(forEachNode.outputs.filter((port) => port.multiple === true).map((port) => port.id)).toEqual(["item"]);
     expect(forEachNode.inputs.find((port) => port.id === "items")).toMatchObject({ valueType: "array", required: true });
-    expect(forEachNode.parameters.find((parameter) => parameter.id === "maxIterations")).toMatchObject({ defaultValue: 100, constraints: { minimum: 1, maximum: 10_000, integer: true } });
-    expect(forEachNode.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")).toMatchObject({ defaultValue: 50, allowStateBinding: false });
+    expect(forEachNode.parameters.find((parameter) => parameter.id === "maxIterations")).not.toHaveProperty("defaultValue");
+    expect(forEachNode.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")).toMatchObject({ allowStateBinding: false });
     // Stop after has no default: a saved Flow without it walks every row.
     const stop = forEachNode.parameters.find((parameter) => parameter.id === "stopAfter");
-    expect(stop).toMatchObject({ valueType: "number", constraints: { minimum: 1, maximum: 10_000, integer: true } });
+    expect(stop).toMatchObject({ valueType: "number", constraints: { minimum: 1, integer: true } });
     expect(stop).not.toHaveProperty("defaultValue");
   });
 
@@ -63,13 +63,11 @@ describe("builtin.control.for-each", () => {
     expect((await pass({ inputs: { items: [1, 2, 3, 4] }, parameters, iteration })).outputs).toEqual({ item: 1, index: 0, count: 4 });
   });
 
-  it("counts the safety limit on the items it will take: a long list cut short runs, a stop past the limit still fails", async () => {
+  it("preserves intentional stopAfter selections past former safety defaults", async () => {
     const long = Array.from({ length: 150 }, (_, index) => index);
     expect(await pass({ inputs: { items: long }, parameters: { stopAfter: 3 }, iteration: keptPlace() })).toMatchObject({ status: "success", route: "body", outputs: { count: 3 } });
     const iteration = keptPlace();
-    const failed = await pass({ inputs: { items: long }, parameters: { stopAfter: 120 }, iteration });
-    expect(failed).toMatchObject({ status: "failed", route: "failed", message: "For Each was given 120 items, more than its limit of 100.", failure: { code: "for_each.max_iterations_exceeded" } });
-    expect(iteration.get()).toBeUndefined();
+    expect(await pass({ inputs: { items: long }, parameters: { stopAfter: 120 }, iteration })).toMatchObject({ status: "success", outputs: { count: 120 } });
   });
 
   it("hands out each item in order, by reference, then routes done and forgets its place", async () => {
@@ -104,14 +102,11 @@ describe("builtin.control.for-each", () => {
     { case: "its own limit", parameters: { maxIterations: 3 }, length: 4, limit: 3 },
     { case: "the default of 100", parameters: {}, length: 101, limit: 100 },
     { case: "the ceiling of 10,000, whatever its limit says", parameters: { maxIterations: 20_000 }, length: 10_001, limit: 10_000 }
-  ])("fails with for_each.max_iterations_exceeded, keeping no place, past $case", async ({ parameters, length, limit }) => {
+  ])("walks the complete finite input despite retired $case", async ({ parameters, length }) => {
     const iteration = keptPlace();
     const result = await pass({ inputs: { items: Array.from({ length }, (_, index) => index) }, parameters, iteration });
-    const failure = { category: "blocked_by_capability_or_policy", code: "for_each.max_iterations_exceeded", retryable: false };
-
-    expect(result).toEqual({ status: "failed", route: "failed", outputs: {}, message: `For Each was given ${length} items, more than its limit of ${limit}.`, failure });
-    expect(parseRuntimeFailureRecord(result.failure)).toEqual(failure);
-    expect(iteration.get()).toBeUndefined();
+    expect(result).toMatchObject({ status: "success", route: "body", outputs: { count: length } });
+    expect(iteration.get()?.items).toHaveLength(length);
   });
 
   it("takes a list exactly as long as its limit", async () => {

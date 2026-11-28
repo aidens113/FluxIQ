@@ -16,12 +16,15 @@ import { automationStudioAnswerFirstResultPlacePage } from "./place-order.ts";
 import { automationStudioAnswerFirstResultStepHolder, automationStudioAnswerFirstResultWithStep } from "./holder.ts";
 import { automationStudioAnswerFirstResultStepSet } from "./step-set.ts";
 import type { AutomationStudioAnswerFirstResultLedger, AutomationStudioAnswerFirstResultPage, AutomationStudioAnswerFirstResultRead, AutomationStudioAnswerFirstResultStep, AutomationStudioAnswerFirstResultStepRef } from "./types.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 
 export function automationStudioAnswerFirstResultPageSet(ledger: AutomationStudioAnswerFirstResultLedger, ref: AutomationStudioAnswerFirstResultStepRef, read: AutomationStudioAnswerFirstResultRead): AutomationStudioAnswerFirstResultLedger {
   const set = automationStudioAnswerFirstResultStepSet(ledger, ref, read.version);
   const step = automationStudioAnswerFirstResultStepHolder(set.ledger, set.holderId)!;
   const page: AutomationStudioAnswerFirstResultPage = {
     source: read.source,
+    ...(read.sourceStage === undefined ? {} : { sourceStage: read.sourceStage }),
+    ...(read.sourceCapture === undefined ? {} : { sourceCapture: read.sourceCapture }),
     place: read.place,
     spot: read.spot,
     kept: read.kept,
@@ -32,6 +35,11 @@ export function automationStudioAnswerFirstResultPageSet(ledger: AutomationStudi
     carried: read.carried === true,
     seq: set.ledger.seq,
   };
+  const stage = automationStudioDatasetCaptureData.stageOf(read);
+  if (stage) {
+    page.sourceStage = stage;
+    automationStudioDatasetCaptureData.stage(page, stage);
+  }
   const pages = automationStudioAnswerFirstResultPlacePage(step.pages, page);
   const placed = automationStudioAnswerFirstResultWithStep(set.ledger, { ...step, pages });
   return { ...superseded(placed, step, page), seq: set.ledger.seq + 1 };
