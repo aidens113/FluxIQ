@@ -47,7 +47,7 @@ import { automationStudioAnswerFirstStuckQuestion, automationStudioAnswerFirstSt
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
 import { automationStudioAnswerFirstRound } from "./round.ts";
 import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
-import { automationStudioAnswerFirstSay } from "./say.ts";
+import { automationStudioAnswerFirstModelServiceWait, automationStudioAnswerFirstSay } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 import { automationStudioAnswerFirstStuckAsking, type AutomationStudioAnswerFirstStuckAsking } from "./stuck-ask.ts";
 
@@ -118,9 +118,8 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, asking: Automa
     // "Build failed: the model provider refused the request: <its message>", so nothing here says it a second time.
     if (next.kind === "refused") throw end.kind === "thrown" ? end.error : new Error(next.why);
     if (next.kind === "backoff") {
-      automationStudioAnswerFirstSay("Waiting for the model service", next.say);
       run.backoffs += 1;
-      await wait(run, next.waitMs);
+      await automationStudioAnswerFirstModelServiceWait({ say: next.say, waitMs: next.waitMs, sleep: () => wait(run, next.waitMs) });
       continue;
     }
     // Loop detection's last rung: steered onto a different way, never parked (header, R7).

@@ -73,6 +73,7 @@ import type { AutomationStudioFlowInstruction } from "../../../flows/authoring/m
 import { automationStudioLlmBuildTrace, automationStudioLlmStepLogNote, type AutomationStudioLlmTaskResult } from "../../llm/index.ts";
 import { AUTOMATION_STUDIO_LLM_FLOW_LESS_JUDGE_SOURCE } from "../../llm/verification-checked/index.ts";
 import { automationStudioLlmUnboundedJsonAt } from "../../llm/provider-task/index.ts";
+import { automationStudioWhileThinking } from "../../automation-activity/index.ts";
 import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
 import { automationStudioResultVerificationDeadlineMs, automationStudioResultVerificationWithinDeadline } from "../deadline.ts";
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
@@ -177,7 +178,7 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       const bounded = await automationStudioResultVerificationWithinDeadline({
         deadlineMs: 0,
         signal,
-        judge: () => input.run({
+        judge: () => automationStudioWhileThinking({ role: "result_check", label: "Checking the result", phase: "verifying" }, () => input.run({
           taskKind: "loop_verification",
           projectId: input.projectId,
           flowId: input.flowId,
@@ -195,7 +196,7 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
           // A judge continuing the decider's conversation says so, for its routing and its adapter (`./types.ts`, t965), until
           // an unreadable reply keeps it in that conversation, the reply answered there, on the same model (header, t979, t1065).
           metadata: { source: SOURCE, expectedOutput: "diagnosis", ...automationStudioResultUnreadableRouting(unreadable, input.continuesDecider === true) }
-        })
+        }))
       });
       if (input.signal?.aborted) throw input.signal.reason ?? cancelled();
       if (!bounded.settled || expiry.signal.aborted) {

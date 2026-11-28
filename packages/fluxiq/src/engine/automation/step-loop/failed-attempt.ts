@@ -5,7 +5,7 @@ import { automationStudioAssessAttemptFault, automationStudioContinuationAfterFa
 import { chooseAutomationStudioEdge, missingTargetTrace } from "../graph-navigation/index.ts";
 import { runAutomationStudioRecoveryLadder } from "../recovery/index.ts";
 import { executeAutomationStudioNode } from "../node-execution/index.ts";
-import { automationStudioPaceAfterRateLimit, automationStudioRunWait } from "../pacing/index.ts";
+import { automationStudioPaceAfterRateLimit } from "../pacing/index.ts";
 import { recoveryBudgetState } from "../recovery/index.ts";
 import { automationStudioRecoveryPathEdge, failureMessageForRecoveryStop } from "../recovery/index.ts";
 import { recordRegionTransition } from "../regions/index.ts";
@@ -20,6 +20,7 @@ import type { AutomationStudioStepLoopContext } from "./loop-context.ts";
 import type { AutomationStudioStepOutcome } from "./loop-outcome.ts";
 import { automationStudioStepFailHandlerInScope, automationStudioStepOnFail } from "./on-fail.ts";
 import { automationStudioStepOnRetry } from "./on-retry.ts";
+import { automationStudioStepRetryWait } from "./retry-wait.ts";
 import { automationStudioOutcomeUncertainTrace, automationStudioStepChildOutcomeStop } from "./uncertain-stop.ts";
 
 /**
@@ -159,7 +160,7 @@ export async function automationStudioStepFailedAttempt(
     automationStudioRecordDefendedFault(runState, failedNode.id, attempts[attemptIndex]!, ctx.arrival.attempts, fault, "retried", wait.waitMs);
     ctx.pendingRetry = { attemptNumber: ctx.arrival.attempts + 1, maxAttempts: retryPolicy.maxAttempts, backoffMs: wait.waitMs, rung: ladder.rung, previousAttemptId: attempt.attemptId, ...(hint ? { hintedWaitMs: hint.askedMs, creditedMs: hint.creditedMs } : {}), ...(attempt.failure?.certainNoEffect ? { repress: true as const } : {}) };
     await options.commandRun?.checkpoint();
-    await automationStudioRunWait(options, wait.waitMs);
+    await automationStudioStepRetryWait(options, { waitMs: wait.waitMs, rung: ladder.rung, siteAsked: siteAsked.slowedDown === true });
     await options.commandRun?.checkpoint();
     if (options.signal?.aborted) return { kind: "return", trace: automationStudioEndedTrace(ctx, "cancelled", failedNode.id, "Run cancelled.") };
     return { kind: "retry" };

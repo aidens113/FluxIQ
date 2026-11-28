@@ -1,4 +1,18 @@
-import type { ClientGatewayActivityPhase } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActivityPhase, ClientGatewayActivityStatusKind } from "@fluxiq/contracts/client-gateway";
+
+/** What a live status is: Core's wait kinds, plus FluxIQ acting (no wait) and the client's send-start. */
+export type ActivityStatusKind = ClientGatewayActivityStatusKind | "acting" | "starting";
+
+/** The live status: one plain sentence, and when it began on the pacer's clock. */
+export type ActivityDisplayStatus = {
+  kind: ActivityStatusKind;
+  /** The whole sentence in plain words. */
+  text: string;
+  /** The pacer clock's time when this kind and text began; kept while they continue, so a timer is true even when the pacer shows it late. */
+  sinceMs: number;
+  /** The wait's length in whole seconds, when Core knew it before the wait began. */
+  seconds?: number;
+};
 
 /**
  * The status a person sees, paced from Core's raw events by the background
@@ -61,4 +75,10 @@ export type ActivityDisplay = {
   sequence: number;
   /** What the newest event folded in was; absent reads as `action`. */
   kind?: "action" | "thought" | "starting";
+  /**
+   * The live status, set from every event (thoughts included) and paced like
+   * `detail`; `person` shows at once. Null once the work settles. Optional so an
+   * older producer still compiles; a reader falls back to `detail` when absent.
+   */
+  status?: ActivityDisplayStatus | null;
 };
