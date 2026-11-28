@@ -18,6 +18,7 @@ The downstream web-extension index is at `F:\!FluxIQWebExtension\docs\working\RE
 | --- | --- | --- | --- | --- |
 | [agent-working-doc-protocol.md](./agent-working-doc-protocol.md) | Senior supervisor agent | 521 | How the supervisor and workers use `docs/working/` as durable memory and as the coordination substrate for multi-agent work. | `agent-working-doc-protocol.md` |
 | [data-first-simplification-plan.md](./data-first-simplification-plan.md) | Senior supervisor agent | 216 | Shared Flow authoring, permissions, judging, retained data, deterministic processing and replay for FluxNodes and extension clients. | `data-first-simplification-plan.md` |
+| [full-page-model-input-plan.md](./full-page-model-input-plan.md) | Senior supervisor agent | 36 | Domain-neutral current observation delivery; browser rendering and expansion are downstream. | `full-page-model-input-plan.md` |
 
 ## Paused
 
@@ -88,5 +89,5 @@ detail`. Retained for evidence. Do not plan current work from them.
 | [automation-studio-load-performance-plan.md](./automation-studio-load-performance-plan.md) | Automation Studio | 346 | Summary-first load performance for project open, pane switching, runtime debug, and Flow browsing. | none |
 | [automation-studio-ui-lag-root-cause-audit.md](./automation-studio-ui-lag-root-cause-audit.md) | Automation Studio | 513 | Root-cause audit of Automation Studio UI lag; audit complete, remediation tracked elsewhere. | none |
 
-⚠ marks documents over the 800-line compaction threshold (12 of 53 here).
+⚠ marks documents over the 800-line compaction threshold (12 of 54 here).
 Compact them the next time work touches them; do not schedule a bulk rewrite.
