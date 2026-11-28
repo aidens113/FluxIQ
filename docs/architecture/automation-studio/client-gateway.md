@@ -164,6 +164,39 @@ instructions or invalid supporting evidence and can open the correct editor.
     storage. This is not wired to gateway, executor, Runtime or domain paths;
     actual invocation issuance, outcome consumption and every progression,
     recovery and resume fence remain required before Flow durability is enabled.
+- `client.action_progress` (`ClientGatewayActionProgress`, t1099) is a running
+  command saying what it waits on, so a person's live status line can tell it:
+  `{ commandId, kind, reason?, seconds? }`, `kind` one of `humanness`,
+  `page_loading`, `site_pace`, `retrying` or `acting` (the wait is over), and
+  `reason` a closed set Core words; it never carries page data. A client sends
+  one only for a wait still going after about 400 ms; the command's
+  `client.action_result` ends every wait, and an older Core ignores the message.
+  The gateway reads it into the contract's closed shape
+  (`client-gateway/service/action-progress/reading.ts`): no non-empty
+  `commandId` or an unknown `kind` drops it, while an unknown `reason`, or a
+  `seconds` that is not 0..600 once rounded, drops only that field. It is
+  relayed (`ClientGatewayService.actionProgress.subscribe`) only when it names a
+  command the gateway still awaits from the session that sent it -- an
+  ordinary pending command, or a durable one in its `waiting` phase -- and is
+  otherwise dropped without a word to the client; it is not a gateway event
+  and nothing waits on it. The runtime transport (`ClientGatewayRuntimeTransport`)
+  remembers, for each command it sends, the unit of work (build or run) whose
+  async context sent it (`runtime/automation-activity/progress/`,
+  `bindAutomationStudioActivityStatus`, which captures the whole context so
+  the event names the same agent) and forgets it once the command settles. A
+  progress on a remembered command becomes a status-only activity event on
+  that unit (`emitAutomationStudioActivityStatus`: no `detail`, the unit's last
+  phase) in Core's words: "Waiting for the new tab to load" with `status:
+  { kind: "page_loading", text: "a new tab opened" }`, "Trying again: the page
+  changed before the press", "Slowing down: spacing page loads on this site";
+  `humanness` has no text, and the client's `seconds` is carried. `acting`
+  after a wait sends a `status`-less event labelled with the row the unit had
+  started (its step or act), else "Working on the page". A repeat of the last
+  thing said for the command adds no event. Under a trace the message is
+  recorded with the trace its command was sent from, its disposition
+  `progress_relayed` or `progress_dropped` from the gateway's state alone, so
+  replay records the same; the matcher and the state engine feed it back in
+  recorded order like any input and never read it as the command's answer.
 - `server.start_recording` and `server.stop_recording` are mirrored to the
   client while the canonical `RecordingSession` remains owned by FluxIQ.
   `server.start_recording` also acknowledges a start the client asked for, as
@@ -810,6 +843,21 @@ Node API, used by the extension's background and by `apps/web` alike.
   does not echo the person's answer, cuts the detail at a word within 160
   characters (`cutAtWord`), does not reopen a settled unit for late rows, and
   applies the supervisor-ending detail.
+- **Live status**: every display carries `status: { kind, text, sinceMs, seconds? } | null`
+  (`ActivityDisplay`, optional so an older producer still compiles), set from
+  every event, model thoughts included. The event's own `status` gives the kind
+  and its sentence (`activityStatusWords`, `status/words.ts`: "Thinking about
+  the next step", "Waiting for the page to finish loading", "Trying again: the
+  page changed before the press"); with none, a `waiting_permission` phase or a
+  waiting outcome is `person` in the host's words, and anything else is `acting`
+  with the display's detail. `sinceMs` is the pacer clock when that kind and
+  text began and is kept while they continue; the status follows the detail's
+  1.6 s pace except `person`, which shows at once; it is null once the work
+  settles. The work header reads it as "Step N of M · <text>…" for a wait and
+  "<text> · 4s" for an act, adds the time once the status has lasted 2 s ("… 3s
+  of 10s" when Core knew the length), ticks with its one-second clock, and
+  hides the ticking time from screen readers. Without a `status` the header
+  falls back to the detail line.
 - **Wording**: `activityWording` gives the detail's words (a step that finished
   well drops "— done"), with `isInternalStep`, `isModelThought`,
   `isHeadlineEcho`, `stepRecovery`, `stepSkip`, `notTriedOutcome`,

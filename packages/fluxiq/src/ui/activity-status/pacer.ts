@@ -125,11 +125,12 @@
 
 import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import { activityActionOf } from "../activity-action/index.ts";
-import type { ActivityDisplay } from "./activity-display.ts";
+import type { ActivityDisplay, ActivityDisplayStatus } from "./activity-display.ts";
 import { activityAttemptFinished } from "./attempt/index.ts";
 import { cutAtWord } from "./cut-at-word.ts";
 import { activityWithoutHeadline } from "./headline-echo.ts";
 import { isModelThought } from "./model-thought.ts";
+import { activityStatusWords } from "./status/index.ts";
 import { activityWording } from "./wording.ts";
 import type { TrialState } from "./candidate-trial.ts";
 import type { ActivityClock, ActivityTimer } from "./clock.ts";
@@ -226,6 +227,8 @@ export class ActivityPacer {
   private readonly focus = new AgentFocus(AGENT_FOCUS_HOLD_MS);
   private readonly retry = new RunRetry();
   private readonly ending = new SupervisorEnding();
+  /** The live status last put on a display, and when its kind and text began. */
+  private statusSince: { readonly id: string; readonly since: number } | null = null;
   /** The shown display came from a decision still being made, whatever line it holds. */
   private shownDeciding = false;
   private timer: ActivityTimer | undefined;
@@ -277,9 +280,10 @@ export class ActivityPacer {
     const reading: Reading = { unit, retry, trial, preparation, recorded, counted, sameAgent: this.shownKey === key };
     // A refusal said verbatim -- Core's own sentence, not a line of FluxIQ's own such as a test's failed step.
     const quiet = isModelThought(event) || REFUSED.test(sentenceFor(event, reading, because) ?? "");
-    const next = quiet
+    const made = quiet
       ? quietDisplayFor(event, latest, reading, this.options.hostWords, isModelThought(event) ? "thought" : "action")
       : holdMeaningfulLine(event, displayFor(event, this.shown, reading, this.options.hostWords, because), latest);
+    const next = this.withStatus(made, event, now);
     if (!this.focus.admits(key, now, this.urgent(next, key))) {
       if (!quiet) this.park({ display: next, deciding: isDeciding(event), key }, now);
       return;
@@ -288,6 +292,18 @@ export class ActivityPacer {
     if (isSettled(next)) this.settled(next);
     if (quiet) this.acceptQuiet(next, key, now);
     else this.offer({ display: next, deciding: isDeciding(event), key }, now);
+  }
+
+  /** `display` with its live status: the event's own, else the person's wait, else FluxIQ acting; null once settled. `sinceMs` holds while the kind and text do. */
+  private withStatus(display: ActivityDisplay, event: ClientGatewayActivity, now: number): ActivityDisplay {
+    const status = statusOf(display, event, this.options.hostWords);
+    if (status === null) {
+      this.statusSince = null;
+      return { ...display, status: null };
+    }
+    const id = `${display.activityId}|${status.kind}|${status.text}`;
+    if (this.statusSince?.id !== id) this.statusSince = { id, since: now };
+    return { ...display, status: { ...status, sinceMs: this.statusSince.since } };
   }
 
   /** Stops a waiting change; the display keeps what it last showed. */
@@ -310,7 +326,7 @@ export class ActivityPacer {
   private acceptQuiet(next: ActivityDisplay, key: string, now: number): void {
     const latest = this.pending?.display ?? this.shown;
     const deciding = this.pending !== undefined ? this.pending.deciding : this.shownDeciding;
-    if (this.headedAsShown(next) && !this.urgent(next, key) && latest !== null && next.detail === latest.detail) {
+    if (this.headedAsShown(next) && !this.urgent(next, key) && latest !== null && next.detail === latest.detail && sameStatus(next.status, latest.status)) {
       if (this.pending === undefined) this.show({ display: next, deciding, key }, now);
       return;
     }
@@ -350,6 +366,7 @@ export class ActivityPacer {
   private urgent(next: ActivityDisplay, key: string): boolean {
     const shown = this.shown;
     if (shown === null || this.isNewUnit(next.activityId)) return true;
+    if (next.status?.kind === "person" && shown.status?.kind !== "person") return true;
     // What the person is waited on for changed: a question, a check, a hold.
     if (next.outcome === "waiting" && shown.outcome === "waiting") return next.headline !== shown.headline;
     if (next.outcome === shown.outcome) return false;
@@ -623,8 +640,31 @@ function withReason(sentence: string, reason: string): string {
   return `${said}. ${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?…]$/u.test(why) ? "" : "."}`;
 }
 
+/** The live status of `display` before its start time: null when settled or the kind is unknown. */
+function statusOf(display: ActivityDisplay, event: ClientGatewayActivity, words: ActivityHostWords): Omit<ActivityDisplayStatus, "sinceMs"> | null {
+  if (isSettled(display)) return null;
+  const given = event.status;
+  const seconds = given?.seconds !== undefined && Number.isFinite(given.seconds) && given.seconds >= 0 ? { seconds: Math.floor(given.seconds) } : {};
+  if (given !== undefined && given.kind !== "person") {
+    const text = activityStatusWords(given);
+    if (text !== null) return { kind: given.kind, text, ...seconds };
+    // An unknown kind is ignored: read the event as one with no status.
+  }
+  if ((given !== undefined && given.kind === "person") || event.phase === "waiting_permission" || display.outcome === "waiting") {
+    const text = display.outcome === "waiting" ? display.headline : words.answer;
+    return { kind: "person", text, ...seconds };
+  }
+  const text = display.detail?.trim() || display.headline.trim();
+  return text === "" ? null : { kind: "acting", text };
+}
+
+function sameStatus(a: ActivityDisplay["status"], b: ActivityDisplay["status"]): boolean {
+  return (a ?? null) === (b ?? null) || (a != null && b != null && a.kind === b.kind && a.text === b.text && a.seconds === b.seconds);
+}
+
 function visiblyDiffers(a: ActivityDisplay, b: ActivityDisplay): boolean {
-  return a.activityId !== b.activityId
+  return !sameStatus(a.status, b.status)
+    || a.activityId !== b.activityId
     || a.headline !== b.headline
     || a.detail !== b.detail
     || a.phase !== b.phase

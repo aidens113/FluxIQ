@@ -19,7 +19,7 @@ export type AutomationStudioActivityScope = {
 export type AutomationStudioActivityInput = Omit<ClientGatewayActivity, "sequence" | "at">;
 
 /** What an emission site says; the scope it runs under supplies the rest. */
-export type AutomationStudioActivityEmission = Pick<ClientGatewayActivity, "phase" | "label" | "step" | "detail" | "final" | "stopped" | "request">;
+export type AutomationStudioActivityEmission = Pick<ClientGatewayActivity, "phase" | "label" | "step" | "detail" | "status" | "final" | "stopped" | "request">;
 
 export type AutomationStudioActivityListener = (event: ClientGatewayActivity) => void;
 
@@ -31,4 +31,16 @@ export type AutomationStudioActivitySnapshot = { current: ClientGatewayActivity 
  * once its session is admitted, so a run frame starts `pending` and emits
  * nothing until it is bound.
  */
-export type AutomationStudioActivityFrame = { scope: AutomationStudioActivityScope; pending: boolean };
+export type AutomationStudioActivityFrame = {
+  scope: AutomationStudioActivityScope;
+  pending: boolean;
+  /** The phase of the last event this unit of work published, so a status-only event keeps it (`./status/`, t1099). */
+  lastPhase?: ClientGatewayActivity["phase"];
+  /**
+   * The label of the last row this unit of work started (a `detail` with
+   * `status: "started"`: a step or an act), so the end of a wait inside it can
+   * say again what FluxIQ is doing (`./status/bind-status.ts`, t1099).
+   * Status-only events never change it.
+   */
+  lastStartedLabel?: string;
+};

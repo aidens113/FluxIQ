@@ -14,6 +14,7 @@ export * from "./loop-context.ts";
 export * from "./loop-outcome.ts";
 export * from "./on-fail.ts";
 export * from "./on-retry.ts";
+export * from "./retry-wait.ts";
 export * from "./state-route.ts";
 export * from "./step-timing.ts";
 export * from "./success-check.ts";

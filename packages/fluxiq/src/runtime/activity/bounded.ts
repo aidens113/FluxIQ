@@ -1,10 +1,13 @@
 import {
   type ClientGatewayActivityAgent,
+  type ClientGatewayActivityStatus,
   CLIENT_GATEWAY_ACTIVITY_RECOVERY_EVENTS,
   CLIENT_GATEWAY_ACTIVITY_RECOVERY_KINDS,
   CLIENT_GATEWAY_ACTIVITY_RECOVERY_OUTCOMES,
   CLIENT_GATEWAY_ACTIVITY_RESOLUTIONS,
-  CLIENT_GATEWAY_ACTIVITY_SKIP_REASONS
+  CLIENT_GATEWAY_ACTIVITY_SKIP_REASONS,
+  CLIENT_GATEWAY_ACTIVITY_STATUS_KINDS,
+  CLIENT_GATEWAY_ACTIVITY_THINKING_ROLES
 } from "@fluxiq/contracts/client-gateway";
 import { cutAtWord } from "../../ui/index.ts";
 import type { AutomationStudioActivityInput } from "./contracts.ts";
@@ -18,6 +21,8 @@ const RECOVERY_KINDS: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_REC
 const RECOVERY_OUTCOMES: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_RECOVERY_OUTCOMES);
 const RECOVERY_EVENTS: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_RECOVERY_EVENTS);
 const SKIP_REASONS: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_SKIP_REASONS);
+const STATUS_KINDS: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_STATUS_KINDS);
+const THINKING_ROLES: ReadonlySet<unknown> = new Set(CLIENT_GATEWAY_ACTIVITY_THINKING_ROLES);
 /** An id a recovery may lead to: no whitespace, at most 200 characters. */
 const TARGET_ID = /^[^\s]{1,200}$/u;
 /** A run of hex as long as a digest's: never a brief id the chat is shown (the extension hides rows that show one). */
@@ -124,21 +129,47 @@ function boundedStep(step: Step): Step {
 }
 
 /**
+ * The live status in the contract's closed shape (t1099), or `undefined` when
+ * its kind is not one the contract names, so the event goes without it. `role`
+ * is kept only on `thinking` and only when the contract names it; `text` is
+ * trimmed, left out when empty and cut at a word to its bound; `seconds` is
+ * kept as whole seconds within its bound, else left out. Unknown fields are
+ * never copied.
+ */
+function boundedStatus(status: unknown): ClientGatewayActivityStatus | undefined {
+  if (typeof status !== "object" || status === null || Array.isArray(status)) return undefined;
+  const { kind, role, text, seconds } = status as Record<string, unknown>;
+  if (!STATUS_KINDS.has(kind)) return undefined;
+  const limits = AUTOMATION_STUDIO_ACTIVITY_LIMITS;
+  const said = typeof text === "string" ? text.trim() : "";
+  const whole = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) + 0 : undefined;
+  return {
+    kind: kind as ClientGatewayActivityStatus["kind"],
+    ...(kind === "thinking" && THINKING_ROLES.has(role) ? { role: role as NonNullable<ClientGatewayActivityStatus["role"]> } : {}),
+    ...(said ? { text: clip(said, limits.statusText) } : {}),
+    ...(whole !== undefined && whole >= 0 && whole <= limits.statusSeconds ? { seconds: whole } : {})
+  };
+}
+
+/**
  * The event with every string cut to its bound. Only the strings the contract
  * bounds are touched (the step's authored label, and the row a list loop's
  * pass is on, are held to the title's bound); ids pass through as the emission
  * site wrote them. The agent it names is kept only in the contract's closed
- * shape (`boundedAgent`), and is left off the event when its role is unknown.
+ * shape (`boundedAgent`), and is left off the event when its role is unknown;
+ * likewise its live status (`boundedStatus`), left off when its kind is unknown.
  */
 export function boundedAutomationStudioActivity(input: AutomationStudioActivityInput): AutomationStudioActivityInput {
   const limits = AUTOMATION_STUDIO_ACTIVITY_LIMITS;
-  const { agent, ...rest } = input;
+  const { agent, status, ...rest } = input;
   const named = agent === undefined ? undefined : boundedAgent(agent);
+  const waiting = status === undefined ? undefined : boundedStatus(status);
   return {
     ...rest,
     label: clip(input.label, limits.label),
     ...(input.step ? { step: boundedStep(input.step) } : {}),
     ...(input.detail ? { detail: boundedDetail(input.detail) } : {}),
-    ...(named ? { agent: named } : {})
+    ...(named ? { agent: named } : {}),
+    ...(waiting ? { status: waiting } : {})
   };
 }
