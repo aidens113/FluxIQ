@@ -1,5 +1,5 @@
 import type { JsonObject } from "../../core.js";
-import type { ClientGatewayReportedActionResult } from "../action/index.ts";
+import type { ClientGatewayActionProgress, ClientGatewayReportedActionResult } from "../action/index.ts";
 import type { ClientGatewayFocusProjectRequest } from "../project-focus/index.ts";
 import type { ClientGatewayEnvelope } from "../protocol/index.ts";
 import type { ClientGatewayReconcileAnswer } from "../reconcile/index.ts";
@@ -18,6 +18,8 @@ export type ClientGatewayClientMessage =
   | ClientGatewayEnvelope<"client.recording_event", ClientGatewayRecordingEvent>
   | ClientGatewayEnvelope<"client.snapshot", ClientGatewaySnapshot>
   | ClientGatewayEnvelope<"client.action_result", ClientGatewayReportedActionResult>
+  // `ClientGatewayActionProgress`: a running command waits on something a person should be told about; an older Core ignores it.
+  | ClientGatewayEnvelope<"client.action_progress", ClientGatewayActionProgress>
   | ClientGatewayEnvelope<"client.reconcile_result", ClientGatewayReconcileAnswer>
   // The person pressed Forget in this browser: its trust ends. An older Core ignores it, and the browser still drops its credential.
   | ClientGatewayEnvelope<"client.forget_pairing", Record<string, never>>

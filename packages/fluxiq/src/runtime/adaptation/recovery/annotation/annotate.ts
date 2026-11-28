@@ -55,7 +55,7 @@ import {
   type AutomationStudioRuntimeSessionLlm
 } from "../../../llm/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../action-permission-requests/index.ts";
-import { emitAutomationStudioActivityThought } from "../../../automation-activity/index.ts";
+import { automationStudioWhileThinking, emitAutomationStudioActivityThought } from "../../../automation-activity/index.ts";
 import { automationStudioMarkRunAdapting } from "../../../../framework/automation-service/run-control/index.ts";
 import type { executeAutomationStudioRuntimePatch } from "../../live-patch.ts";
 import { flowRunSummaryWithInterventionSummaries } from "../../../../framework/automation-service/service/index.ts";
@@ -145,6 +145,7 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
   // The run is adapting from here, which the chat shows, until it takes a step again.
   automationStudioMarkRunAdapting(input.graphOptions?.runControl);
   if (!input.context) return input.detail;
+  const { context } = input;
   if (input.detail.summary.status !== "failed") return input.detail;
   // A person who asked the model into this run is held to the run's own budget
   // -- the Flow's configured cost ceiling, else the resolver's default -- rather
@@ -403,10 +404,10 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
     adaptations: input.context.recentAdaptations
   });
   const now = () => input.detail.summary.updatedAt || Date.now();
-  const result = await runAutomationStudioLlmHarness({
+  const result = await automationStudioWhileThinking({ role: "diagnosis", label: "Working out what went wrong", phase: "repairing" }, () => runAutomationStudioLlmHarness({
     taskKind: "runtime_diagnosis", stage: "gather",
-    projectId: input.context.projectId,
-    flowId: input.context.flowId,
+    projectId: context.projectId,
+    flowId: context.flowId,
     runId: input.detail.summary.runId,
     ...(input.subflowId ? { subflowId: input.subflowId } : {}),
     ...(failedAttempt?.nodeId ? { nodeId: failedAttempt.nodeId } : {}),
@@ -415,7 +416,7 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
     ...(failureEvidence ? { failureEvidence } : {}), ...(ports.llmEvidenceRuntime?.deniedEvidenceKeys ? { deniedEvidenceKeys: ports.llmEvidenceRuntime.deniedEvidenceKeys } : {}), recoveryContext,
     ...(resultSummary ? { resultSummary } : {}), ...(conversation.length ? { conversation } : {}),
     ...(reusableContextResult?.packet ? { reusableContext: reusableContextResult.packet } : {}),
-    policy: input.context.policy,
+    policy: context.policy,
     // The diagnosis plans what the recovery may do, so it is told what the
     // gate permits rather than the side-effect flag the gate has replaced.
     ...(permissions ? { actionPermissions: permissions.summary() } : {}),
@@ -427,7 +428,7 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
     ...(input.graphOptions?.signal ? { signal: input.graphOptions.signal } : {}),
     now,
     metadata: { source: "runRuntimeSession", expectedOutput: "diagnosis", ...executionPurpose }
-  });
+  }));
   emitAutomationStudioActivityThought({ phase: "repairing", title: "Working out what went wrong", text: result.response?.kind === "diagnosis" ? result.response.summary : undefined, max: 480 });
   // Stage B: the plan decides whether a patch is asked for at all, from the structured diagnosis and the policy, with no provider call.
   // Held in place, the plan also offers a handler and a unit's replacement (C6 step 8).
@@ -604,10 +605,10 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
   const patchSkippedCode = heldForPermission ? "llm.runtime_patch_permission_required" : heldForPerson ? "llm.runtime_patch_person_needed" : plannedPatchSkippedCode;
   const patchSkippedRung: AutomationStudioRuntimeRecoveryRung | undefined = heldForPermission || heldForPerson ? "exploration" : plannedPatchSkippedRung;
   const patchResult = patchWillFollow && !heldForPermission && !heldForPerson && provider && input.runtimeFlow && input.failedTraceAttempt
-    ? await runAutomationStudioLlmHarness({
+    ? await automationStudioWhileThinking({ role: "repair", label: "Working out how to fix it", phase: "repairing" }, () => runAutomationStudioLlmHarness({
       taskKind: "runtime_patch", stage: "implement", previousStage: "plan",
-      projectId: input.context.projectId,
-      flowId: input.context.flowId,
+      projectId: context.projectId,
+      flowId: context.flowId,
       runId: input.detail.summary.runId,
       ...(input.subflowId ? { subflowId: input.subflowId } : {}),
       ...(failedAttempt?.nodeId ? { nodeId: failedAttempt.nodeId } : {}),
@@ -620,7 +621,7 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
       ...(result.response?.kind === "diagnosis" && result.response.diagnosis ? { diagnosis: result.response.diagnosis } : {}),
       ...(explorationEvidence ? { explorationEvidence } : {}),
       ...(reusableContextResult?.packet ? { reusableContext: reusableContextResult.packet } : {}),
-      policy: input.context.policy,
+      policy: context.policy,
       // A repair that may run is judged by the gate, not by the side-effect
       // flag, so it is told what the gate permits and that anything else is
       // asked of the person. A proposal runs nothing, and keeps the policy.
@@ -641,7 +642,7 @@ async function annotateRunDetail(input: AutomationStudioRuntimeRecoveryAnnotatio
       // and no others. It was shown all five and wrote kinds the plan refused
       // (t193 wK, C3): a patch the model is never shown cannot be one it wastes the call on.
       metadata: { source: "runRuntimeSession", expectedOutput: "runtime_patch", allowedPatchKinds: [...plan.allowedPatchKinds], ...executionPurpose }
-    })
+    }))
     : null;
   // The model's own refusal: an answer to the patch call rather than a failure
   // of it. It proposes nothing and changes nothing, and is recorded beside the

@@ -346,7 +346,7 @@ export async function verifyAutomationStudioRunResult(request: AutomationStudioR
       }
     };
   }
-  emitAutomationStudioActivity({ phase: "verifying", label: "Checking the result answers the request", detail: { kind: "check", title: "Result check started", status: "started" } });
+  emitAutomationStudioActivity({ phase: "verifying", label: "Checking the result answers the request", detail: { kind: "check", title: "Result check started", status: "started" }, status: { kind: "thinking", role: "result_check" } });
   const confirmAnswer = request.confirmAnswer === true;
   const interventions: AutomationStudioFlowIntervention[] = [];
   // How the yes was reached, recorded as the calls are made (`./first-ask/`, t677).

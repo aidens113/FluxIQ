@@ -172,6 +172,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const sentTo: string[] = [];
     const gateway = {
       onEvent: () => () => undefined,
+      actionProgress: { subscribe: () => () => undefined },
       snapshot: () => ({ sessions: [orphan, live], pairings: [], trustedClients: [], auditLog: [], enabled: true }),
       executeAction: (sessionId: string, command: { commandId?: string }) => {
         sentTo.push(sessionId);

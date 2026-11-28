@@ -174,6 +174,10 @@ export class ClientGatewayInbound {
       await this.emit(delivery, { type: "client.action_result", session: eventSession, message: eventMessage });
       return disposition;
     }
+    if (message.type === "client.action_progress") {
+      // Display only (t1099): told to the command's dispatcher when Core still awaits that command from this session, else dropped without a word.
+      return this.commands.relayProgress(sessionId, message.payload);
+    }
     if (message.type === "client.reconcile_result") {
       // An answer to Core's own question about a command (C8, B3). It settles
       // only the question; an answer nobody asked for is dropped and audited.
