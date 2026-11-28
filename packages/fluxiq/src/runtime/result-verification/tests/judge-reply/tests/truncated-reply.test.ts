@@ -21,6 +21,7 @@ import type { AutomationStudioFlowInstruction } from "../../../../../flows/autho
 import { verifyAutomationStudioRunResult } from "../../../verify.ts";
 import { REQUEST_WORDS_HANDLE, REQUEST_WORDS_REQUEST_TWO_EXCLUSIONS, requestWordsRunSummary } from "../../../request-rows/tests/request-words-fixture.ts";
 import { createAutomationStudioDeepSeekProvider } from "../../../../llm/deepseek/index.ts";
+import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../../automation-activity/index.ts";
 
 const instruction: AutomationStudioFlowInstruction = {
   schemaVersion: "0.1", instructionId: "instruction.flow.goal", title: "Collect the catalogue", body: REQUEST_WORDS_REQUEST_TWO_EXCLUSIONS,
@@ -158,6 +159,22 @@ describe("a judge reply cut off before its verdict was whole", () => {
 
 // Round 2: the verification decides on the adapter's typed mark, never on words.
 describe("what marks a reply as cut after its verdict", () => {
+  it("does not present the adapter's replacement summary as the judge's own message", async () => {
+    const messages: string[] = [];
+    const unsubscribe = automationStudioActivityHub.subscribe((event) => {
+      if (event.detail?.kind === "thought" && event.detail.text) messages.push(event.detail.text);
+    });
+    try {
+      const report = await runWithAutomationStudioActivity({ kind: "run", id: "run-1", projectId: "project-1" }, () => verify([cutAfter(UNKNOWN), cutAfter(UNKNOWN)]));
+      expect(report.outcome).toMatchObject({ performed: true, verdict: "unsure" });
+      expect(cut(report)).toEqual([true, true]);
+      expect(report.calls).toBe(2);
+      expect(messages).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("is not the summary's words: a whole reply whose summary is the adapter's sentence is judged whole", async () => {
     // A whole yes lacking its quotes is held for them, as any whole reply is; read as cut it would be unavailable.
     const report = await verify([whole(YES_BARE, { summary: CUT_SENTENCE }), whole(YES_QUOTING), whole(YES_QUOTING)]);

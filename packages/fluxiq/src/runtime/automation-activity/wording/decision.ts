@@ -37,5 +37,6 @@ export function automationStudioActivityDecision(
     return { phase: "building", title: automationStudioActivityToolCall({ callId: "", toolId: AUTOMATION_STUDIO_FLOW_DRAFT_TOOL_ID }).title };
   }
   if (record.kind === "complete") return { phase: "verifying", title: COMPLETE };
+  if (record.kind === "action_batch") return { phase: "exploring", title: "Working through the next steps" };
   return undefined;
 }

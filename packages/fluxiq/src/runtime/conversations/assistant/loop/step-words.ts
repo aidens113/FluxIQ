@@ -18,7 +18,7 @@ export function panelAssistantStepTitle(tool: AssistantToolEntry): string {
 /** One step message: what is being done, why in the model's words where it gave any, and how it went. */
 export function panelAssistantStepText(input: { title: string; why: string; outcome: string }): string {
   const why = input.why.trim().replace(/[.!]+$/u, "");
-  return `**${input.title}**${why ? ` — ${why}.` : "."} ${input.outcome}`.trim();
+  return `**${input.title}**${why ? `: ${why}.` : "."} ${input.outcome}`.trim();
 }
 
 /** The plain sentences a message's other steps and endings are written in. */

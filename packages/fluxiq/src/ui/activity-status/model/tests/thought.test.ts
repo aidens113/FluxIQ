@@ -1,10 +1,11 @@
-// Coverage of model-thought.ts: which of Core's rows are the model's words (a
+// Coverage of thought.ts: which of Core's rows are the model's words (a
 // reason, a refusal, a recovery choice) and which are status: Core's own
 // deciding row, with or without text, and every tool, note or check row.
 
 import { expect, test } from "vitest";
 
-import { isModelThought, type ClientGatewayActivity } from "../index.ts";
+import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
+import { isModelThought } from "../index.ts";
 
 function event(detail: ClientGatewayActivity["detail"], label = "Clicking “Set as my store”"): ClientGatewayActivity {
   return { activityId: "build:b1", sequence: 1, subject: { kind: "build", id: "b1", projectId: "p" }, phase: "exploring", label, at: "2026-10-03T00:00:00.000Z", ...(detail ? { detail } : {}) };

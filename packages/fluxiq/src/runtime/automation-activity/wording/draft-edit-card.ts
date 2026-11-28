@@ -75,7 +75,7 @@ export function automationStudioActivityDraftEditCard(answer: Answer, changed?: 
   const because = outcome === "not done" ? activityActionOf({ phase: "building", detail })?.refused?.because : undefined;
   return {
     phase: "building",
-    label: outcome === "not done" ? `Not done: ${title.charAt(0).toLowerCase()}${title.slice(1)}${because ? ` — ${because}` : ""}` : `${title} — ${outcome}${words ? `: ${words}` : ""}`,
+    label: outcome === "not done" ? `Not done: ${title.charAt(0).toLowerCase()}${title.slice(1)}${because ? `: ${because}` : ""}` : `${title}: ${outcome}${words ? `: ${words}` : ""}`,
     detail
   };
 }

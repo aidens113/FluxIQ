@@ -75,9 +75,9 @@ test("core.run_node is named by the node it runs, when the event says which", ()
 });
 
 test("a node's result code names the step when nothing else does", () => {
-  expect(activityWording(tool("core.run_node", "succeeded", "web.inspect.succeeded")).sentence).toBe("Looking at the page — done");
-  expect(activityWording(tool("core.run_node", "succeeded", "core.replay.replayed")).sentence).toBe("Trying the Flow out — done");
-  expect(activityWording(tool("core.run_node", "succeeded", "web.action.succeeded")).sentence).toBe("Trying a step on the page — done");
+  expect(activityWording(tool("core.run_node", "succeeded", "web.inspect.succeeded")).sentence).toBe("Looking at the page: done");
+  expect(activityWording(tool("core.run_node", "succeeded", "core.replay.replayed")).sentence).toBe("Trying the Flow out: done");
+  expect(activityWording(tool("core.run_node", "succeeded", "web.action.succeeded")).sentence).toBe("Trying a step on the page: done");
 });
 
 test("result codes become a short outcome, never the code", () => {
@@ -102,19 +102,19 @@ test("result codes become a short outcome, never the code", () => {
     const input = tool("web.detect_repeating_structure", status, code);
     const wording = activityWording(input);
     expect(wording.outcome, input.label).toBe(outcome);
-    expect(wording.sentence, input.label).toBe(`Looking for the list of items — ${outcome}`);
+    expect(wording.sentence, input.label).toBe(`Looking for the list of items: ${outcome}`);
     assertHuman(wording, input.label);
   }
 });
 
 test("the draft tool's end reads as the Flow changed", () => {
-  expect(activityWording(tool("core.flow_draft", "succeeded")).sentence).toBe("Changing the Flow — done");
-  expect(activityWording(tool("core.flow_draft", "failed")).sentence).toBe("Changing the Flow — that didn't work");
+  expect(activityWording(tool("core.flow_draft", "succeeded")).sentence).toBe("Changing the Flow: done");
+  expect(activityWording(tool("core.flow_draft", "failed")).sentence).toBe("Changing the Flow: that didn't work");
 });
 
 test("an event that carries only Core's sentence is read from it", () => {
   expect(activityWording(event({ phase: "exploring", label: "Using core.run_node" })).sentence).toBe("Trying a step on the page");
-  expect(activityWording(event({ phase: "exploring", label: "Using web.detect_repeating_structure: web.action.rejected.target_unobserved" })).sentence).toBe("Looking for the list of items — not tried: the step named something it hadn't seen on the page");
+  expect(activityWording(event({ phase: "exploring", label: "Using web.detect_repeating_structure: web.action.rejected.target_unobserved" })).sentence).toBe("Looking for the list of items: not tried: the step named something it hadn't seen on the page");
   expect(activityWording(event({ phase: "building", label: "Amending the draft Flow" })).sentence).toBe("Changing the Flow");
   expect(activityWording(event({ phase: "thinking", label: "Deciding the next step" })).sentence).toBe("Thinking about the next step");
 });
@@ -128,8 +128,8 @@ test("decisions and the completion check", () => {
   expect(activityWording(event({ phase: "thinking", label: "The AI model provider did not answer", detail: { kind: "thought", title: "Deciding the next step", status: "failed", text: "The AI model provider did not answer this request. Asking it again; the build stops if it keeps not answering." } })).sentence).toBe("The AI model provider did not answer this request. Asking it again; the build stops if it keeps not answering.");
   const check = (status: "started" | "succeeded" | "failed", label: string) => activityWording(event({ phase: "verifying", label, detail: { kind: "check", title: "Completion check", status, ...(status === "failed" ? { text: "bootstrap.instructed_act_missing" } : {}) } }));
   expect(check("started", "Checking the proposed result").sentence).toBe("Checking the Flow does what you asked");
-  expect(check("succeeded", "The proposed result passed its check").sentence).toBe("Checking the Flow does what you asked — done");
-  expect(check("failed", "The proposed result was refused").sentence).toBe("Checking the Flow does what you asked — not yet, trying another way");
+  expect(check("succeeded", "The proposed result passed its check").sentence).toBe("Checking the Flow does what you asked: done");
+  expect(check("failed", "The proposed result was refused").sentence).toBe("Checking the Flow does what you asked: not yet, trying another way");
   expect(activityWording(event({ phase: "verifying", label: "The proposed result was refused" })).outcome).toBe("not yet, trying another way");
 });
 
@@ -184,9 +184,9 @@ test("Core's own words for a call are used as they come, with the outcome read f
   const started = activityWording(named({ phase: "exploring", title: "Clicking “Get a free quote”", label: "Clicking “Get a free quote”", status: "started" }));
   expect(started).toStrictEqual({ action: "Clicking “Get a free quote”", outcome: null, sentence: "Clicking “Get a free quote”", internal: false });
   const ended = activityWording(named({ phase: "exploring", title: "Opening a page", label: "Opening a page — done", status: "succeeded", text: "Result: web.action.succeeded · Node: web.output.browser-navigate" }));
-  expect(ended.sentence).toBe("Opening a page — done");
+  expect(ended.sentence).toBe("Opening a page: done");
   const refused = activityWording(named({ phase: "exploring", title: "Clicking on the page", label: "Clicking on the page — didn't work", status: "succeeded", text: "Result: web.action.rejected.target_unobserved · Node: web.output.dom-click" }));
-  expect(refused.sentence).toBe("Clicking on the page — not tried: the step named something it hadn't seen on the page");
+  expect(refused.sentence).toBe("Clicking on the page: not tried: the step named something it hadn't seen on the page");
   for (const wording of [started, ended, refused]) assertHuman(wording, wording.sentence);
 });
 
@@ -197,8 +197,8 @@ test("a dry run reads as trying the Flow from the start, and a step that did not
   expect(started.outcome, "a started call whose sentence has a colon has not ended").toBe(null);
   const changed = activityWording(named({ phase: "verifying", title: "Clicking “Get a free quote”", label: `${label} — didn't work the same way again`, status: "succeeded", text: "Result: core.replay.unreproducible · Node: web.output.dom-click" }));
   // Core's reason for the code (`fluxiq/ui` `activityActionFailureReason`), as the step's card says it (t174-lead-1003).
-  expect(changed.sentence).toBe(`${label} — the page wasn't in the same state when the test got there`);
-  expect(activityWording(named({ phase: "verifying", title: "Running a step", label: "Trying the Flow from the start: running a step — done", status: "succeeded", text: "Result: core.replay.replayed" })).sentence).toBe("Trying the Flow from the start: running a step — done");
+  expect(changed.sentence).toBe(`${label}: the page wasn't in the same state when the test got there`);
+  expect(activityWording(named({ phase: "verifying", title: "Running a step", label: "Trying the Flow from the start: running a step — done", status: "succeeded", text: "Result: core.replay.replayed" })).sentence).toBe("Trying the Flow from the start: running a step: done");
 });
 
 // t193 1002-M (`run-murzln6g-11debe1d`, C10): the overlay said "done" for a step
@@ -209,15 +209,15 @@ test("a dry run reads as trying the Flow from the start, and a step that did not
 test("a dry run step the test only checked, found already done, or passed over says what the test did, in Core's words", () => {
   const label = "Trying the Flow from the start: clicking “Add to cart”";
   const said = (outcome: string, text: string) => activityWording(named({ phase: "verifying", title: "Clicking “Add to cart”", label: `${label} — ${outcome}`, status: "succeeded", text })).sentence;
-  expect(said("checked, not pressed", "Result: core.replay.verified · Node: web.output.dom-click")).toBe(`${label} — checked, not pressed`);
-  expect(said("already done on the site", "Result: core.replay.present · Node: web.output.dom-click")).toBe(`${label} — already done on the site`);
-  expect(said("already done on the site", "Result: core.replay.remembered · Node: web.output.dom-click")).toBe(`${label} — already done on the site`);
-  expect(said("skipped: not there, optional", "Result: core.replay.failed · Excused: interruption · Node: web.output.dom-click")).toBe(`${label} — skipped: not there, optional`);
+  expect(said("checked, not pressed", "Result: core.replay.verified · Node: web.output.dom-click")).toBe(`${label}: checked, not pressed`);
+  expect(said("already done on the site", "Result: core.replay.present · Node: web.output.dom-click")).toBe(`${label}: already done on the site`);
+  expect(said("already done on the site", "Result: core.replay.remembered · Node: web.output.dom-click")).toBe(`${label}: already done on the site`);
+  expect(said("skipped: not there, optional", "Result: core.replay.failed · Excused: interruption · Node: web.output.dom-click")).toBe(`${label}: skipped: not there, optional`);
   // A step that did not hold and is not excused reads as before.
-  expect(said("didn't work the same way again", "Result: core.replay.unreproducible · Node: web.output.dom-click")).toBe(`${label} — the page wasn't in the same state when the test got there`);
-  expect(said("didn't work the same way again", "Result: core.replay.changed · Node: web.output.dom-click")).toBe(`${label} — it did nothing this time, where it did something before`);
+  expect(said("didn't work the same way again", "Result: core.replay.unreproducible · Node: web.output.dom-click")).toBe(`${label}: the page wasn't in the same state when the test got there`);
+  expect(said("didn't work the same way again", "Result: core.replay.changed · Node: web.output.dom-click")).toBe(`${label}: it did nothing this time, where it did something before`);
   // An older Core, whose sentence said only "done", is read as it was.
-  expect(said("done", "Result: core.replay.verified · Node: web.output.dom-click")).toBe(`${label} — done`);
+  expect(said("done", "Result: core.replay.verified · Node: web.output.dom-click")).toBe(`${label}: done`);
 });
 
 test("Core's bookkeeping calls are marked internal, and nothing else is", () => {
@@ -234,9 +234,9 @@ test("Core's bookkeeping calls are marked internal, and nothing else is", () => 
 test("a passed completion check says, in plain words, that the Flow looks right and is tested next", () => {
   const check = (status: "started" | "succeeded" | "failed", label: string) => activityWording(event({ phase: "verifying", label, detail: { kind: "check", title: "Completion check", status } })).sentence;
   expect(check("started", "Checking the proposed Flow")).toBe("Checking the Flow does what you asked");
-  expect(check("succeeded", "The proposed Flow’s plan checks out; it still has to run cleanly")).toBe("Checking the Flow does what you asked — looks right, testing it next");
+  expect(check("succeeded", "The proposed Flow’s plan checks out; it still has to run cleanly")).toBe("Checking the Flow does what you asked: looks right, testing it next");
   expect(check("succeeded", "The proposed Flow’s plan checks out; it still has to run cleanly")).not.toMatch(/\bplan\b|run cleanly/u);
-  expect(check("failed", "The proposed Flow was sent back to be fixed")).toBe("Checking the Flow does what you asked — not yet, trying another way");
+  expect(check("failed", "The proposed Flow was sent back to be fixed")).toBe("Checking the Flow does what you asked: not yet, trying another way");
   expect(activityWording(event({ phase: "verifying", label: "The proposed Flow was sent back to be fixed" })).outcome).toBe("not yet, trying another way");
 });
 
@@ -264,16 +264,16 @@ test("a call Core rejected before sending it says it was not tried, and why when
   const read = "Trying again: reading the list of “name, price, rating and 3 more”";
   const rejected = (title: string, label: string, text: string) => activityWording(named({ phase: "repairing", title, label: `${label} — didn't work`, status: "succeeded", text }));
   const list = rejected("Reading the list of “name, price, rating and 3 more”", read, "Result: web.action.rejected.target_unobserved · Reason: malformed_handle · Node: web.output.dom-extract_list");
-  expect(list.sentence).toBe(`${read} — not tried: the step didn't name its list the way FluxIQ needs`);
+  expect(list.sentence).toBe(`${read}: not tried: the step didn't name its list the way FluxIQ needs`);
   const click = rejected("Clicking “Add to cart”", "Clicking “Add to cart”", "Result: web.action.rejected.target_unobserved · Reason: target_not_a_handle · Node: web.output.dom-click");
-  expect(click.sentence).toBe("Clicking “Add to cart” — not tried: the step didn't name its control the way FluxIQ needs");
+  expect(click.sentence).toBe("Clicking “Add to cart”: not tried: the step didn't name its control the way FluxIQ needs");
   const older = rejected("Clicking “Add to cart”", "Clicking “Add to cart”", "Result: web.action.rejected.target_unobserved · Reason: handle_from_older_view · Node: web.output.dom-click");
-  expect(older.sentence).toBe("Clicking “Add to cart” — not tried: FluxIQ was looking at an older view of the page");
+  expect(older.sentence).toBe("Clicking “Add to cart”: not tried: FluxIQ was looking at an older view of the page");
   const bare = rejected("Clicking “Add to cart”", "Clicking “Add to cart”", "Result: web.action.rejected.target_unobserved · Node: web.output.dom-click");
-  expect(bare.sentence).toBe("Clicking “Add to cart” — not tried: the step named something it hadn't seen on the page");
+  expect(bare.sentence).toBe("Clicking “Add to cart”: not tried: the step named something it hadn't seen on the page");
   // A repeat whose first refusal Core did not see says it is the same as before (t277 lead).
   const again = rejected("Clicking “Add to cart”", "Clicking “Add to cart”", "Result: web.action.rejected.target_unobserved · Reason: answered_the_same_again · Node: web.output.dom-click");
-  expect(again.sentence).toBe("Clicking “Add to cart” — not tried, for the same reason as the time before");
+  expect(again.sentence).toBe("Clicking “Add to cart”: not tried, for the same reason as the time before");
   for (const wording of [list, click, older, bare, again]) {
     expect(wording.sentence).not.toMatch(/couldn't find|wasn't on the page|trying another way/u);
     assertHuman(wording, wording.sentence);
@@ -290,14 +290,23 @@ test("a failed or refused call never says what FluxIQ does next", () => {
     label: "Not done: saving the Flow's steps",
     detail: { kind: "tool", title: "Saving the Flow's steps", status: "failed", ref: "core.submit_candidate", text: "Result: llm_evidence_loop.repeat_refused · Reason: failed" }
   }));
-  expect(resent.sentence).toMatch(/^Not done: saving the Flow's steps — \S/u);
-  expect(resent.sentence).not.toMatch(/trying another way|— not done/u);
+  expect(resent.sentence).toMatch(/^Not done: saving the Flow's steps: \S/u);
+  expect(resent.sentence).not.toMatch(/trying another way|(?:\u2014|:) not done/u);
   assertHuman(resent, resent.sentence);
   const slowed = activityWording(tool("core.run_node", "failed", "web.action.rate_limited"));
   expect(slowed.outcome ?? "").toMatch(/^that didn't work: /u);
   for (const wording of [slowed, activityWording(tool("core.flow_draft", "failed")), activityWording(tool("core.run_node", "failed", "web.action.failed"))]) {
     expect(wording.sentence).not.toMatch(/trying another way/u);
   }
+});
+
+test("current labels use their declared title without splitting punctuation inside its subject", () => {
+  const title = 'Choosing “A: B”';
+  const label = `Trying the saved steps: ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+  const input = event({ phase: "verifying", label: `${label}: checked, not pressed`, detail: { kind: "tool", title, status: "succeeded", ref: "core.run_node", text: "Result: core.replay.verified" } });
+  const original = structuredClone(input);
+  expect(activityWording(input)).toMatchObject({ action: label, outcome: "checked, not pressed", sentence: `${label}: checked, not pressed` });
+  expect(input).toEqual(original);
 });
 
 // t423: a Flow sent back because a step answering a popup pressed its offer, not its way out.
@@ -332,8 +341,8 @@ test("a failed build's ending says its reason under the headline, never only the
 // back", where no box existed).
 test("a clear or typing step whose text did not change says so, never done or not tried", () => {
   const clear = (code: string) => activityWording(named({ phase: "exploring", title: "Clearing “Quantity”", label: "Clearing “Quantity”", status: "succeeded", text: `Result: ${code} · Node: web.output.dom-clear` }));
-  expect(clear("web.validation.output_not_observed").sentence).toBe("Clearing “Quantity” — that didn't work: it ran, but the text there didn't change the way it should have");
-  expect(clear("web.action.rejected.output_not_observed").sentence).toBe("Clearing “Quantity” — that didn't work: it ran, but the text there didn't change the way it should have");
+  expect(clear("web.validation.output_not_observed").sentence).toBe("Clearing “Quantity”: that didn't work: it ran, but the text there didn't change the way it should have");
+  expect(clear("web.action.rejected.output_not_observed").sentence).toBe("Clearing “Quantity”: that didn't work: it ran, but the text there didn't change the way it should have");
   const typed = activityWording(named({ phase: "exploring", title: "Typing \"3\" into “Quantity”", label: "Typing \"3\" into “Quantity”", status: "succeeded", text: "Result: web.validation.output_not_observed · Node: web.output.dom-type" }));
   expect(typed.outcome).toBe("that didn't work: it ran, but the text there didn't change the way it should have");
   const press = activityWording(named({ phase: "exploring", title: "Clicking “collect the store coupon”", label: "Clicking “collect the store coupon”", status: "succeeded", text: "Result: web.validation.output_not_observed · Node: web.output.dom-click" }));

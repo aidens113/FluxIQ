@@ -78,7 +78,7 @@ function card(held: Held, outcome: string): void {
   const detail = { kind: words.kind, title: words.title, status: "failed" as const, ref: held.call.toolId, text };
   const because = own ?? activityActionOf({ phase: words.phase, detail })?.refused?.because;
   const action = `${words.title.charAt(0).toLowerCase()}${words.title.slice(1)}`;
-  emitAutomationStudioActivity({ phase: words.phase, label: `Not done: ${action}${because ? ` — ${because}` : ""}`, detail });
+  emitAutomationStudioActivity({ phase: words.phase, label: `Not done: ${action}${because ? `: ${because}` : ""}`, detail });
 }
 
 /**

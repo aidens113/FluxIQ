@@ -40,11 +40,11 @@ test("a card that named nothing says no target, never \"the page\"", () => {
 // run-mwbadi79-d928f922, attempt 2: a Post the run did not press again read "Click · Post — Done".
 test("an already-done card says what was not done again, by its kind, and never plain Done", () => {
   const said = (kind: ActionCard["kind"]) => cardWords(card({ kind, target: "Post", already: true }), false);
-  assert.deepEqual([said("click").state, said("click").outcome], ["done", "Already done — not pressed again"]);
-  assert.equal(said("click").label, "Click, Post: Already done — not pressed again");
-  assert.equal(said("type").outcome, "Already done — not typed again");
-  assert.equal(said("navigate").outcome, "Already done — not opened again");
-  assert.equal(said("other").outcome, "Already done — not repeated");
+  assert.deepEqual([said("click").state, said("click").outcome], ["done", "Already done: not pressed again"]);
+  assert.equal(said("click").label, "Click, Post: Already done: not pressed again");
+  assert.equal(said("type").outcome, "Already done: not typed again");
+  assert.equal(said("navigate").outcome, "Already done: not opened again");
+  assert.equal(said("other").outcome, "Already done: not repeated");
 });
 
 test("a failure says why in words: Core's reason first, else its sentence; a check passes or does not", () => {
@@ -214,7 +214,7 @@ test("a done card says what it came to after Done, and a test step says both wha
   assert.equal(cardWords(card({ kind: "read", target: null, result: "13 rows from 5 pages" }), false).outcome, "Done: 13 rows from 5 pages");
   assert.equal(cardWords(card({ kind: "draft", target: null, result: "Removed step 9, Add to cart" }), false).outcome, "Done: removed step 9, Add to cart");
   assert.equal(cardWords(card({ kind: "read", target: null, result: "13 rows from 5 pages" }), false).label, "Read list: Done: 13 rows from 5 pages");
-  assert.equal(cardWords(card({ kind: "read", target: null, testing: true, tested: "Already done on the site", result: "8 rows" }), false).outcome, "Already done on the site — 8 rows");
+  assert.equal(cardWords(card({ kind: "read", target: null, testing: true, tested: "Already done on the site", result: "8 rows" }), false).outcome, "Already done on the site: 8 rows");
   assert.equal(cardWords(card({ kind: "person_check", target: null, answer: "You pressed Continue.", result: "ignored" }), false).outcome, "Done. You pressed Continue.", "a settled wait says how it was settled");
   assert.equal(cardWords(card({ kind: "read", target: null, result: "  " }), false).outcome, "Done", "an empty result says nothing");
   assert.equal(cardWords(card({ kind: "read", target: null, outcome: "working", result: "8 rows" }), true).outcome, "Working on it");

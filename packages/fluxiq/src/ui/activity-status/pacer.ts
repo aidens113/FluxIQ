@@ -51,18 +51,14 @@
 //   UI review). It shows only when nothing meaningful is up yet. A decision
 //   takes the model's time, so the step it chose is almost always past the
 //   interval and shows when its card does (D7 of the t174 review).
-// - The model's words -- its reason for a step, a refused edit, a recovery
-//   choice (`isModelThought`) -- are never the detail. The chat tells them;
-//   the status keeps the unit's last action line, phase and step, and the
-//   display is marked `kind: "thought"`. Such an event is not a change of the
-//   detail: it neither starts the interval nor takes the place of an action
-//   still waiting for it, so the action after a thought is not held back (D6
-//   and D13 of the run-musp4h2f-72e8ed99 UI review). It still settles,
-//   headlines and opens a unit of work like any other event, and it still
-//   passes through `UnitSituation` and `RunRetry`.
+// - A returned model message supplies the detail, with the unit's actual
+//   headline, phase and step retained. Structured retry, loading and person
+//   states keep priority. Narration does not restart the action interval,
+//   so the next action can show promptly. Thoughts still pass through
+//   `UnitSituation` and `RunRetry`; their prose establishes no result.
 // - A guard's refusal ("Not done: opening ... — it was already tried exactly
 //   this way") is never the detail either: the newest card already says it,
-//   and the line keeps what it said, as for a thought (t753).
+//   and the line keeps the previous action detail (t753).
 // - A check that stood and cleared before anyone was asked, which Core tells
 //   after the fact as a wait and its end (`activity/ask/cleared-wait.ts`),
 //   changes nothing on the line: it read "Waiting for you" for a moment, then
@@ -129,7 +125,7 @@ import type { ActivityDisplay, ActivityDisplayStatus } from "./activity-display.
 import { activityAttemptFinished } from "./attempt/index.ts";
 import { cutAtWord } from "./cut-at-word.ts";
 import { activityWithoutHeadline } from "./headline-echo.ts";
-import { isModelThought } from "./model-thought.ts";
+import { isModelThought, modelMessageText } from "./model/index.ts";
 import { activityStatusWords } from "./status/index.ts";
 import { activityWording } from "./wording.ts";
 import type { TrialState } from "./candidate-trial.ts";
@@ -185,7 +181,7 @@ const OUTCOME_DONE = "done";
 const CLEARED_WAIT_TITLE = "Waited for a check to clear";
 
 /** A sentence saying a call was refused before it was made: "Not done: ...", or an outcome "— not done: ...". */
-const REFUSED = /^not done\b|— not done\b/iu;
+const REFUSED = /^not done\b|(?:\u2014|:) not done\b/iu;
 
 /** A run's step row in Core's words, and the action after it (`activity/step/started.ts`). */
 const RUN_STEP = /^Running step \d+(?: of \d+)?(?: on page \d+)?(?:: (.+))?$/u;
@@ -320,8 +316,8 @@ export class ActivityPacer {
    * says of the work itself. A change of headline or outcome is offered like
    * any change, carrying any waiting action with it; an event that leaves the
    * line as it is is folded in quietly, and a waiting action keeps its place
-   * and its turn. Only a run's retry line coming or going changes the detail
-   * on a thought, and that change is paced like any other.
+   * and its turn. A returned model message may replace the detail; its display
+   * does not restart the interval for the next actual action.
    */
   private acceptQuiet(next: ActivityDisplay, key: string, now: number): void {
     const latest = this.pending?.display ?? this.shown;
@@ -444,7 +440,7 @@ export class ActivityPacer {
     this.shownKey = next.key;
     this.rememberUnit(next.display.activityId);
     if (previous !== null && !visiblyDiffers(previous, next.display)) return;
-    this.changedAt = now;
+    if (next.display.kind !== "thought") this.changedAt = now;
     if (previous === null || previous.headline !== next.display.headline) this.headlineSince = now;
     this.options.onChange(next.display);
   }
@@ -523,11 +519,9 @@ function sentenceFor(event: ClientGatewayActivity, reading: Reading, because: Su
 
 /**
  * The display for one of the model's thoughts, or a refusal (`kind`): the
- * unit's headline, working state and outcome from the event, and the detail,
- * phase and step of `base`, the action line it keeps -- or none, when the
- * event opens the unit. A run's retry line is FluxIQ's own status, not the
- * model's words: a recovery choice keeps it up, and the thought that ends the
- * retry takes it down.
+ * unit's actual headline and outcome remain authoritative. A model message
+ * supplies the detail unless a structured retry is active. Without a usable
+ * message, the previous action or deterministic state remains visible.
  */
 function quietDisplayFor(event: ClientGatewayActivity, base: ActivityDisplay | null | undefined, reading: Reading, words: ActivityHostWords, kind: "thought" | "action"): ActivityDisplay {
   const { unit, retry, trial, preparation } = reading;
@@ -535,7 +529,8 @@ function quietDisplayFor(event: ClientGatewayActivity, base: ActivityDisplay | n
   const own = displayFor(event, kept, reading, words);
   const keptLine = kept && kept.detail !== retry.ended ? kept.detail : null;
   // A test's opening line is FluxIQ's own words too (`candidate-trial.ts`), said as the decision to test begins it.
-  const line = retry.line ?? (trial.startedNow || trial.calledNow ? trial.line : null) ?? keptLine;
+  const narrated = kind === "thought" ? bounded(modelMessageText(event.detail?.text) ?? "", MAX_DETAIL) : null;
+  const line = retry.line ?? narrated ?? (trial.startedNow || trial.calledNow ? trial.line : null) ?? keptLine;
   return {
     ...own,
     phase: kept?.phase ?? own.phase,
@@ -645,14 +640,16 @@ function statusOf(display: ActivityDisplay, event: ClientGatewayActivity, words:
   if (isSettled(display)) return null;
   const given = event.status;
   const seconds = given?.seconds !== undefined && Number.isFinite(given.seconds) && given.seconds >= 0 ? { seconds: Math.floor(given.seconds) } : {};
-  if (given !== undefined && given.kind !== "person") {
-    const text = activityStatusWords(given);
-    if (text !== null) return { kind: given.kind, text, ...seconds };
-    // An unknown kind is ignored: read the event as one with no status.
-  }
   if ((given !== undefined && given.kind === "person") || event.phase === "waiting_permission" || display.outcome === "waiting") {
     const text = display.outcome === "waiting" ? display.headline : words.answer;
     return { kind: "person", text, ...seconds };
+  }
+  const narrated = isModelThought(event) ? modelMessageText(event.detail?.text) : undefined;
+  if (narrated !== undefined && display.detail !== null && (given === undefined || given.kind === "thinking")) return { kind: given?.kind ?? "acting", text: display.detail, ...seconds };
+  if (given !== undefined) {
+    const text = activityStatusWords(given);
+    if (text !== null) return { kind: given.kind, text, ...seconds };
+    // An unknown kind is ignored: read the event as one with no status.
   }
   const text = display.detail?.trim() || display.headline.trim();
   return text === "" ? null : { kind: "acting", text };

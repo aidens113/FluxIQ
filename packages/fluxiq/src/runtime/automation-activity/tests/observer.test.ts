@@ -195,7 +195,7 @@ describe("observeAutomationStudioEvidenceLoop", () => {
     for (const [thrown, label, title, said] of [
       [new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"]), "The AI model provider did not answer", "Deciding the next step", "The AI model provider didn't answer, so FluxIQ is asking it again. If it keeps not answering, the build stops."],
       [new AutomationStudioLlmUnusableDecisionError(["llm.provider_malformed_response"]), "The AI model's answer couldn't be used", "Deciding the next step", "The AI model's answer didn't make sense, so FluxIQ is asking it again. If that keeps happening, the build stops."],
-      [new Error("anything else"), "Deciding the next step — stopped", "Deciding the next step", undefined]
+      [new Error("anything else"), "Deciding the next step: stopped", "Deciding the next step", undefined]
     ] as const) {
       seen = [];
       const observed = observeAutomationStudioEvidenceLoop(loopInput({ decide: async () => { throw thrown; } }));
@@ -257,7 +257,7 @@ describe("a call the bound domain describes", () => {
     }));
     await inScope(() => observed.executeTool({ callId: "rerun.10.2", toolId: "core.run_node", value: press }));
     expect(seen.map((event) => event.detail?.title)).toEqual(["Clicking on the page", "Clicking “Quantity”"]);
-    expect(seen[1]!.label).toBe("Trying again: clicking “Quantity” — done");
+    expect(seen[1]!.label).toBe("Trying again: clicking “Quantity”: done");
     expect(activityActionOf(seen[1]!)?.target).toBe("Quantity");
   });
 
@@ -309,7 +309,7 @@ describe("an edit to the draft", () => {
     });
     expect(thoughts()).toEqual([["Changing the Flow", ADDING, "succeeded"]]);
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]).toMatchObject({ phase: "building", label: "Not done: changing the Flow — the Flow already does that", detail: { title: "Changing the Flow", status: "failed", text: "Result: llm_evidence_loop.draft_amendments_refused · Reason: already_so" } });
+    expect(cards()[0]).toMatchObject({ phase: "building", label: "Not done: changing the Flow: the Flow already does that", detail: { title: "Changing the Flow", status: "failed", text: "Result: llm_evidence_loop.draft_amendments_refused · Reason: already_so" } });
     expect(activityActionOf(cards()[0]!)).toMatchObject({ kind: "draft", outcome: "failed", refused: { all: true, because: "the Flow already does that" } });
     expect(activityActionOf(cards()[0]!)).not.toHaveProperty("result");
     // The card comes right after the decision it answers, before the next decision's own row.
@@ -329,7 +329,7 @@ describe("an edit to the draft", () => {
       next = { kind: "complete", result: {} } as never;
       await observed.decide(request(11, [refused(10, ["act_already_named", "bind_new_key", "made_up_reason"], 1)]));
     });
-    expect(cards()[0]).toMatchObject({ label: "Changing the Flow — partly done", detail: { status: "succeeded", text: "Result: llm_evidence_loop.draft_amendments_refused · Reason: act_already_named,bind_new_key · Applied: 1" } });
+    expect(cards()[0]).toMatchObject({ label: "Changing the Flow: partly done", detail: { status: "succeeded", text: "Result: llm_evidence_loop.draft_amendments_refused · Reason: act_already_named,bind_new_key · Applied: 1" } });
     expect(activityActionOf(cards()[0]!)).toMatchObject({ outcome: "done", refused: { all: false, because: "that step already does that; and that step has no such value to make vary" } });
   });
 
@@ -352,7 +352,7 @@ describe("an edit to the draft", () => {
       expect(cards()).toHaveLength(1);
       expect(cards()[0]).toMatchObject({ detail: { title: "Running the step again", status: "failed" } });
       // U-8: said as not done, with Core's reason, never as the work under way.
-      expect(cards()[0]!.label).toMatch(/^Not done: running the step again — .*already tried exactly this way/u);
+      expect(cards()[0]!.label).toMatch(/^Not done: running the step again: .*already tried exactly this way/u);
       expect(activityActionOf(cards()[0]!)).toMatchObject({ kind: "draft", target: "run the step again", outcome: "failed", refused: { all: true } });
       expect(activityActionOf(cards()[0]!)?.refused?.because).toMatch(/already tried exactly this way/u);
     }
@@ -378,8 +378,8 @@ describe("an edit to the draft", () => {
     expect(JSON.stringify(seen)).not.toContain(ADDING);
     expect(cards()).toEqual([]);
     expect(seen.filter((event) => event.detail?.status === "failed").map((event) => [event.label, event.detail?.title])).toEqual([
-      ["Deciding the next step — didn't work", "Deciding the next step"],
-      ["Deciding the next step — didn't work", "Deciding the next step"]
+      ["Deciding the next step: didn't work", "Deciding the next step"],
+      ["Deciding the next step: didn't work", "Deciding the next step"]
     ]);
   });
 
@@ -409,7 +409,7 @@ describe("an edit to the draft", () => {
     });
     expect(thoughts()).toEqual([["Changing the Flow", ADDING, "succeeded"]]);
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]).toMatchObject({ label: "Changing the Flow — done: made step 14 repeat over step 12", detail: { title: "Changing the Flow", status: "succeeded", text: "Changed: made step 14 repeat over step 12" } });
+    expect(cards()[0]).toMatchObject({ label: "Changing the Flow: done: made step 14 repeat over step 12", detail: { title: "Changing the Flow", status: "succeeded", text: "Changed: made step 14 repeat over step 12" } });
     expect(activityActionOf(cards()[0]!)).toMatchObject({ kind: "draft", outcome: "done", why: null, result: "made step 14 repeat over step 12" });
     // It comes before the next decision's own row.
     expect(seen.findIndex((event) => event.detail?.kind === "tool" && event.detail.title === "Changing the Flow")).toBeLessThan(seen.map((event) => event.detail?.title).lastIndexOf("Deciding the next step"));
@@ -428,7 +428,7 @@ describe("an edit to the draft", () => {
     expect(seen[1]!.detail?.title).toBe("Changing the Flow");
     expect(cards()).toEqual([]);
     expect(seen.filter((event) => event.detail?.kind === "tool").map((event) => event.detail?.ref)).toEqual(["core.run_node", "core.run_node"]);
-    expect(JSON.stringify(seen)).not.toContain("Changing the Flow — done");
+    expect(JSON.stringify(seen)).not.toContain("Changing the Flow: done");
   });
 
   // U2, live run `run-muw60unq-591e23bd` (steps 0059-0060): the build dropped
@@ -458,7 +458,7 @@ describe("an edit to the draft", () => {
       await observed.decide(request(4, [draft, { callId: "core.amendment_check.3", toolId: "core.amendment_check", value: { ok: false, refused: [{ step: 11, reason: "no_such_position" }], applied: 1 } as never }]));
     });
     expect(cards().map((card) => activityActionOf(card)?.result)).toEqual(["removed \"Add to cart\"", "added \"Get coupon\""]);
-    expect(cards()[0]!.label).toBe("Changing the Flow — done: removed \"Add to cart\"");
+    expect(cards()[0]!.label).toBe("Changing the Flow: done: removed \"Add to cart\"");
     // A step is named, never numbered: the draft's numbers are not what the person sees (U-3).
     expect(JSON.stringify(cards())).not.toMatch(/step \d/u);
     // The keep of a step already in the Flow changed nothing, and is not said.
@@ -572,7 +572,7 @@ describe("a completion check that throws", () => {
     await expect(inScope(async () => await observed.checkCompletion!({}, { steps: [] }))).rejects.toBe(error);
     expect(seen.map((event) => [event.label, event.detail?.status])).toEqual([
       ["Checking the proposed Flow", "started"],
-      ["Checking the proposed Flow — stopped", "failed"]
+      ["Checking the proposed Flow: stopped", "failed"]
     ]);
     expect(JSON.stringify(seen)).not.toContain("check broke");
   });
@@ -585,7 +585,7 @@ describe("a completion check that throws", () => {
       await inScope(() => observed.executeTool(call("core.run_node")));
       const ended = seen.at(-1)!;
       expect(ended.detail?.status).toBe("failed");
-      expect(ended.label).toMatch(/— not done$/u);
+      expect(ended.label).toMatch(/: not done$/u);
       expect(ended.detail?.text).toMatch(/Declined: /u);
       expect(ended.detail?.text).not.toMatch(/act-15|internal/u);
       expect(activityActionOf(ended)?.outcome).toBe("failed");
@@ -595,6 +595,6 @@ describe("a completion check that throws", () => {
   it("still says a call that ran and was done as done", async () => {
     const observed = observeAutomationStudioEvidenceLoop(loopInput({ executeTool: async () => ({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: true, targetsUnchanged: false, resultCode: "tool.ok" }) }));
     await inScope(() => observed.executeTool(call("core.run_node")));
-    expect(seen.at(-1)!.label).toMatch(/— done$/u);
+    expect(seen.at(-1)!.label).toMatch(/: done$/u);
   });
 });

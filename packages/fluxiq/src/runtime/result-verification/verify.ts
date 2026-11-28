@@ -220,7 +220,7 @@ import { automationStudioResultReaskNarrowingNo } from "./unsure-doubts/index.ts
 import { automationStudioResultVerdict } from "./verdict/index.ts";
 import { automationStudioResultAdviceKept, automationStudioResultExclusionEvidenceRecheck } from "./exclusion-evidence/index.ts";
 import { automationStudioResultFirstAskConfirmed, automationStudioResultModelSaid } from "./first-ask/index.ts";
-import { emitAutomationStudioActivity } from "../automation-activity/index.ts";
+import { emitAutomationStudioActivity, emitAutomationStudioActivityThought } from "../automation-activity/index.ts";
 import { AUTOMATION_STUDIO_RESULT_SIZE_REFUSED, automationStudioResultSummaryFormForWindow, automationStudioResultTrailFitting } from "./run-trail/index.ts";
 import { automationStudioLlmUnreadableReplySaid } from "../models/failures/index.ts";
 import { automationStudioJudgeEvidenceCapability, type AutomationStudioJudgeEvidenceProjector } from "../llm/harness-options/index.ts";
@@ -581,6 +581,7 @@ async function askOnce(
   const intervention = { ...result.intervention, metadata: { ...(result.intervention.metadata ?? {}), source: VERIFICATION_SOURCE, verificationCheck: check, ...(ask > 1 ? { verificationAsk: ask } : {}), ...(reask ? { verificationReask: true } : {}), ...(evidenceRecheck ? { verificationEvidenceRecheck: true } : {}), ...(truncatedAfterVerdict ? { truncatedAfterVerdict: true } : {}), ...(unreadable.inARow > 0 ? { verificationAfterUnreadable: unreadable.inARow } : {}), ...(unreadable.repeat ? { verificationUnreadableRepeats: unreadable.repeat.repeats } : {}), ...(unread !== undefined ? { verificationUnreadable: true } : {}) } };
   if (aborted) return { verification, intervention, temporary: false };
   if (unread !== undefined) return { verification, intervention, temporary: false, unread };
+  if (response && !truncatedAfterVerdict) emitAutomationStudioActivityThought({ phase: "verifying", title: "Checking the result", text: response.summary, max: 600 });
   return { verification, intervention, temporary: !response && askAgainAfter(firstError(result.diagnostics)) };
 }
 
