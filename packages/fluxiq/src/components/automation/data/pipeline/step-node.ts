@@ -1,6 +1,6 @@
 import { dataStepSchema } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
-import { PipelineError, executeDataStep, type PipelineRecord } from "../../../../framework/automation-service/service/pipelines/index.ts";
+import { PipelineError, executePureDataStep, type ProcessingRecord, type PureDataStep } from "../processing/index.ts";
 import { defineBuiltinNode, emptyResult, failedResult } from "../../shared/index.ts";
 import { pipelineNodeContext } from "./node-context.ts";
 import { pipelineNodeRecords } from "./node-records.ts";
@@ -30,15 +30,17 @@ export const pipelineStepNode = defineBuiltinNode({
     const input = pipelineNodeRecords(context.inputs.records);
     if (input === undefined) return { ...failedResult(), message: "The pipeline step needs the records before it as a list of records with their lineage." };
     const step = parsed.data;
-    const earlier = new Map<string, PipelineRecord[]>();
+    let rightRecords: ProcessingRecord[] | undefined;
     if (step.kind === "join" && "step" in step.with) {
       const right = pipelineNodeRecords(context.inputs.right);
       if (right === undefined) return { ...failedResult(), message: "The join needs the records of the step it joins on its Right side." };
-      earlier.set(step.with.step, right);
+      rightRecords = right;
     }
     try {
-      const outcome = await executeDataStep(step, input, earlier, pipelineNodeContext(context.inputs));
-      return emptyResult({ records: outcome.records });
+      // The full public pipeline grammar is parsed above; the pure dispatcher
+      // rejects its I/O variants at runtime before executing an operation.
+      const records = executePureDataStep(step as PureDataStep, input, pipelineNodeContext(context.inputs, context.signal), rightRecords);
+      return emptyResult({ records });
     } catch (error) {
       if (error instanceof PipelineError) return { ...failedResult(), message: error.message };
       throw error;

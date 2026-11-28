@@ -2,7 +2,7 @@ import type { DataStep, DatasetRef } from "@fluxiq/contracts/fluxnode";
 import { PipelineError } from "../errors.ts";
 import { mapStep } from "../map/index.ts";
 import { deliverSink } from "../sinks/index.ts";
-import { aggregateStep, dedupeStep, filterStep, joinStep, limitStep, sortStep, transformStep, validateStep } from "../steps/index.ts";
+import { aggregateStep, dedupeStep, expandStep, filterStep, joinStep, jsonSelectStep, limitStep, regexStep, sortStep, transformStep, validateStep } from "../steps/index.ts";
 import type { PipelineRecord, PipelineRunContext } from "../types.ts";
 
 export type StepOutcome = { records: PipelineRecord[]; dataset?: DatasetRef };
@@ -32,6 +32,9 @@ export async function executeDataStep(step: DataStep, input: readonly PipelineRe
     case "limit": return { records: limitStep(step, input) };
     case "aggregate": return { records: aggregateStep(step, input, context) };
     case "validate": return { records: validateStep(step, input) };
+    case "json_select": return { records: jsonSelectStep(step, input, context) };
+    case "expand": return { records: expandStep(step, input, context) };
+    case "regex": return { records: regexStep(step, input, context) };
     case "sink": {
       const dataset = await deliverSink(step.id, step.to, input, context);
       return dataset === undefined ? { records: [...input] } : { records: [...input], dataset };

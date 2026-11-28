@@ -86,6 +86,33 @@ describe("parseJsonTypeSchema", () => {
     expect(codes({ const: undefined })).toEqual(["/const type_schema.not_json"]);
   });
 
+  it.each(["bad_type", "unknown_format", "keyword_type_mismatch"] as const)("reports complete deep JSON in a %s diagnostic", (code) => {
+    const depth = 12000;
+    let value: unknown = { z: 2, a: 1 };
+    for (let index = 0; index < depth; index += 1) {
+      value = { child: value };
+    }
+    const input = code === "unknown_format"
+      ? { type: "string", format: value }
+      : code === "keyword_type_mismatch" ? { type: [value], minLength: 1 } : { type: [value] };
+    const parsed = parseJsonTypeSchema(input);
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    const issue = parsed.issues.find((entry) => entry.code === `type_schema.${code}`);
+    const text = '{"child":'.repeat(depth) + '{"a":1,"z":2}' + "}".repeat(depth);
+    expect(issue?.path).toBe(code === "unknown_format" ? "/format" : code === "bad_type" ? "/type/0" : "/minLength");
+    expect(issue?.message).toContain(code === "keyword_type_mismatch" ? `[${text}]` : text);
+  });
+
+  it("keeps non-JSON diagnostic values as explicit parser refusals", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic["self"] = cyclic;
+    for (const value of [undefined, 1n, Symbol("invalid"), cyclic]) {
+      expect(codes({ type: [value] })).toEqual(["/type/0 type_schema.bad_type"]);
+      expect(codes({ type: "string", format: value })).toEqual(["/format type_schema.unknown_format"]);
+    }
+  });
+
   it("refuses a required name that properties does not declare", () => {
     expect(codes({ type: "object", properties: { a: {} }, required: ["a", "b"] })).toEqual(["/required/1 type_schema.required_not_declared"]);
   });
