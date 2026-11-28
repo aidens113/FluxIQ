@@ -9,6 +9,7 @@ import type { AutomationStudioHandlerDispositionKind, AutomationStudioLifecycleE
 import type { AutomationStudioFlowDraftAmendment } from "../../flow-authoring/draft/index.ts";
 import type { AutomationStudioLlmEvidenceLoopDecision } from "../evidence-loop/index.ts";
 
+/** Every response's summary is its human message; structured members alone determine decisions and results. */
 export type AutomationStudioLlmStructuredResponse =
   | { kind: "flow_bootstrap"; summary: string; plan: AutomationStudioFlowBootstrapPlan; metadata?: JsonObject }
   | { kind: "evidence_tool_decision"; summary: string; decision: Omit<Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>, "usage"> | Omit<Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "action_batch" }>, "usage"> | { kind: "complete"; result: JsonObject } | { kind: "amend_draft"; amendments: AutomationStudioFlowDraftAmendment[] }; metadata?: JsonObject }

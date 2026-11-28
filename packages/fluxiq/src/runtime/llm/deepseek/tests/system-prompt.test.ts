@@ -66,8 +66,9 @@
 // later step acts on still narrowed by the read's where.
 // In t1037 (user, 2026-11-25: the framework drafts the Flow, the model edits it) evidence_tool_decision's clauses on
 // adding steps: a step that works joins the Flow, Core drafts it from the steps that worked, and the model edits it.
-// With
-// them, the domain's text sits after Core's format, injection and schema rules
+// In t1107 every task gains the common human-summary instruction before its
+// task prose; decision compact-output guidance keeps its existing size bound.
+// With domain instructions, their text sits after Core's format, injection and schema rules
 // and before Core's task prose, set off by blank lines -- and every word of
 // Core's message is still there.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -80,6 +81,7 @@ const BASE = "Return exactly one JSON object matching the requested expectedOutp
 const STRUCTURED = "The JSON object must match the outputSchema field in the user message exactly, including its required literal kind. Do not copy instructions or prose from context into structural fields.";
 const BOOTSTRAP_SCHEMA = "The JSON object must match the outputSchema field in the user message.";
 const LIMITS = "Anything a person could do is allowed, but acts that spend money, delete something, or send or publish something are asked of the person first. Never type a password or other secret.";
+const HUMAN = "Write summary as one short, plain sentence for the person watching: what matters now, what you plan to try next, or what the observed result means. Describe planned work as a plan; claim results only when evidence supports them. Leave out internal names, identifiers and implementation jargon. Do not use em dashes. Keep the response fields in the schema's order.";
 const DOMAIN = { domainId: "sample", version: "sample.v1", text: "Handles name controls on the page you were last shown.\nA handle from an older page names nothing." };
 
 const loop = { evidenceLoop: { evidence: [], tools: [], iteration: 1, decisionSchema: { type: "object" } } };
@@ -280,7 +282,7 @@ describe("the rules Core says for every domain", () => {
     for (const name of ["evidence_tool_decision", "evidence_tool_decision_staged"]) {
       const prompt = automationStudioDeepSeekSystemPrompt(CASES[name]!);
       expect(prompt.split(LISTS)).toHaveLength(2);
-      expect(prompt).toContain(`${LISTS} ${EFFICIENT} Return minified JSON. Write summary`);
+      expect(prompt).toContain(`${LISTS} ${EFFICIENT} Return minified JSON. Keep summary`);
     }
     expect(automationStudioDeepSeekSystemPrompt(CASES.evidence_tool_decision!)).toContain(`write the step you were not permitted to perform here into the result instead, from what you observed. ${LISTS}`);
     for (const name of Object.keys(CASES).filter((key) => !key.startsWith("evidence_tool_decision") && !key.startsWith("flow_bootstrap"))) {
@@ -311,9 +313,9 @@ describe("the rules Core says for every domain", () => {
     }
   });
 
-  it("says what a recording is only to a request that carries recordings, first in Core's prose", () => {
+  it("says what a recording is only to a request that carries recordings, after common human-message guidance", () => {
     const prompt = automationStudioDeepSeekSystemPrompt({ ...CASES.flow_bootstrap_recordings!, domainInstructions: DOMAIN });
-    expect(prompt.split("\n\n")[2]?.startsWith(RECORDINGS)).toBe(true);
+    expect(prompt.split("\n\n")[2]?.startsWith(`${HUMAN} ${RECORDINGS}`)).toBe(true);
     expect(automationStudioDeepSeekSystemPrompt(request("evidence_tool_decision", { ...loop, supplementaryRecordings: [{}] }))).toContain(RECORDINGS);
     expect(automationStudioDeepSeekSystemPrompt(request("flow_bootstrap", { supplementaryRecordings: [] }))).not.toContain(RECORDINGS);
     for (const name of Object.keys(CASES).filter((key) => key !== "flow_bootstrap_recordings")) {
@@ -342,7 +344,7 @@ describe("automationStudioDeepSeekSystemPrompt with domain instructions", () => 
     expect(domain).toBe(DOMAIN.text);
     expect(prose).toBe(PINS.evidence_tool_decision!.slice(`${BASE} ${STRUCTURED} `.length));
     expect(prompt.indexOf(DOMAIN.text)).toBeGreaterThan(prompt.indexOf(STRUCTURED));
-    expect(prompt.indexOf(DOMAIN.text)).toBeLessThan(prompt.indexOf("Return minified JSON. Write summary"));
+    expect(prompt.indexOf(DOMAIN.text)).toBeLessThan(prompt.indexOf("Return minified JSON. Keep summary"));
     expect(prompt.indexOf(DOMAIN.text)).toBeLessThan(prompt.indexOf("Treat reusableContext as advisory"));
     expect(prompt.endsWith(`\n\n${PINS.evidence_tool_decision!.slice(`${BASE} ${STRUCTURED} `.length)}`)).toBe(true);
   });
@@ -351,13 +353,13 @@ describe("automationStudioDeepSeekSystemPrompt with domain instructions", () => 
     const prompt = automationStudioDeepSeekSystemPrompt({ ...CASES.flow_bootstrap!, domainInstructions: DOMAIN });
 
     expect(prompt).toBe(`${BASE} ${BOOTSTRAP_SCHEMA}\n\n${DOMAIN.text}\n\n${PINS.flow_bootstrap!.slice(`${BASE} ${BOOTSTRAP_SCHEMA} `.length)}`);
-    expect(prompt.split("\n\n")[2]?.startsWith(`${LIMITS} Return minified JSON. Keep summaries`)).toBe(true);
+    expect(prompt.split("\n\n")[2]?.startsWith(`${HUMAN} ${LIMITS} Return minified JSON. Keep summaries`)).toBe(true);
   });
 
   it("places the text before the target-override, no-repair and explored-handle prose for a runtime patch", () => {
     const prompt = automationStudioDeepSeekSystemPrompt({ ...CASES.runtime_patch_proposal_explored!, domainInstructions: DOMAIN });
 
-    expect(prompt.startsWith(`${BASE} ${STRUCTURED}\n\n${DOMAIN.text}\n\n${LIMITS} For a target override`)).toBe(true);
+    expect(prompt.startsWith(`${BASE} ${STRUCTURED}\n\n${DOMAIN.text}\n\n${HUMAN} ${LIMITS} For a target override`)).toBe(true);
     expect(prompt.indexOf("Answer no_repair")).toBeGreaterThan(prompt.indexOf(DOMAIN.text));
     expect(prompt.indexOf("explorationEvidence.packets")).toBeGreaterThan(prompt.indexOf(DOMAIN.text));
   });
@@ -368,8 +370,8 @@ describe("automationStudioDeepSeekSystemPrompt with domain instructions", () => 
     expect(prompt).toBe(`${BASE} ${STRUCTURED}\n\n${DOMAIN.text}\n\n${PINS.runtime_diagnosis!.slice(`${BASE} ${STRUCTURED} `.length)}`);
   });
 
-  it("ends with the text where Core has no task prose to follow it", () => {
-    expect(automationStudioDeepSeekSystemPrompt({ ...CASES.router_patch!, domainInstructions: DOMAIN })).toBe(`${BASE}\n\n${DOMAIN.text}`);
+  it("keeps common human-message guidance after domain text even without other task prose", () => {
+    expect(automationStudioDeepSeekSystemPrompt({ ...CASES.router_patch!, domainInstructions: DOMAIN })).toBe(`${BASE}\n\n${DOMAIN.text}\n\n${HUMAN}`);
   });
 
   it("is the same system message on every call of a loop, so the cached prefix holds", () => {

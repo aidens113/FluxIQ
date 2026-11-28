@@ -67,7 +67,7 @@ test("the detail changes at most once per interval; the newest waiting sentence 
   h.pacer.accept(event({ phase: "exploring", label: "Using core.run_node: web.inspect.succeeded" }));
   expect(h.details(), "nothing more inside the interval").toStrictEqual(["Reading your request"]);
   h.clock.advanceTo(1_000 + ACTIVITY_DETAIL_INTERVAL_MS);
-  expect(h.details(), "latest wins, the ones in between are skipped").toStrictEqual(["Reading your request", "Looking at the page — done"]);
+  expect(h.details(), "latest wins, the ones in between are skipped").toStrictEqual(["Reading your request", "Looking at the page: done"]);
   expect(h.shown[1]!.at).toBe(1_000 + ACTIVITY_DETAIL_INTERVAL_MS);
   expect(h.pacer.display()?.phase, "the phase moves with the detail").toBe("exploring");
   expect(h.clock.pending(), "nothing is left waiting: no stale sentence stays up").toBe(0);
@@ -237,7 +237,7 @@ test("a long sentence is bounded where a word ends, never inside one", () => {
 test("no tool id or result code ever reaches the detail", () => {
   const h = harness();
   h.pacer.accept(event({ phase: "exploring", label: "Using core.run_node: web.action.rejected.not_at_start_location", detail: { kind: "tool", title: "Using core.run_node", status: "succeeded", ref: "core.run_node", text: "Result: web.action.rejected.not_at_start_location" } }));
-  expect(h.pacer.display()?.detail).toBe("Trying a step on the page — not tried");
+  expect(h.pacer.display()?.detail).toBe("Trying a step on the page: not tried");
   expect(h.pacer.display()?.detail ?? "").not.toMatch(/\b[a-z]+\.[a-z_]+/u);
 });
 
@@ -620,7 +620,7 @@ test("U9: a decision being made holds the last meaningful line instead of flashi
   h.clock.advance(ACTIVITY_DETAIL_INTERVAL_MS);
   h.pacer.accept(deciding("run"));
   h.clock.advance(ACTIVITY_DETAIL_INTERVAL_MS);
-  expect(h.details(), "the stage, then the step it ran, held through every decision: never the flash, never the model's reasons").toStrictEqual([repair, "Clicking “Search”"]);
+  expect(h.details(), "the model explains each returned decision while a pending decision keeps the latest meaningful line").toStrictEqual([repair, first, second, "Clicking “Search”", first]);
   expect(h.shown.every((entry) => entry.display.headline === "Fixing your Flow")).toBeTruthy();
 });
 
@@ -637,7 +637,7 @@ test("U9: 'Deciding the next step' shows when nothing meaningful is up, and neve
   h.clock.advance(100);
   h.pacer.accept(deciding());
   h.clock.advance(ACTIVITY_DETAIL_INTERVAL_MS);
-  expect(h.details(), "the waiting line still reaches the screen, and the reason never does").toStrictEqual(["Deciding the next step", "Clicking “Search”", "Clicking “Next page”"]);
+  expect(h.details(), "the latest returned model message replaces an older queued action line").toStrictEqual(["Deciding the next step", "Clicking “Search”", "Reading the results list next."]);
 });
 
 // D6 and D13 of the run-musp4h2f-72e8ed99 UI review: the status showed a
@@ -646,16 +646,16 @@ test("U9: 'Deciding the next step' shows when nothing meaningful is up, and neve
 // to an interval. A thought is said in the chat; the status keeps the action.
 const reasonRow = (text: string, title = "Clicking “Set as my store”") => ({ kind: "thought" as const, title, text, status: "succeeded" as const });
 
-test("a model's thought or refusal is never the detail, and does not count as a change of it", () => {
+test("model words take the detail without delaying the next actual action", () => {
   const h = harness();
   h.pacer.accept(event({ phase: "exploring", label: "Clicking “Change store”", detail: { kind: "tool", title: "Clicking “Change store”", status: "started", ref: "core.run_node" } }));
   h.clock.advance(ACTIVITY_DETAIL_INTERVAL_MS + 300);
   h.pacer.accept(event({ phase: "exploring", label: "Clicking “Set as my store”", detail: reasonRow("Store chooser is open; I'll press “Set as my store” for Millbrook.") }));
   h.clock.advance(50);
   h.pacer.accept(event({ phase: "building", label: "Didn't change the Flow", detail: reasonRow("That step has no such value to make vary; so this was not done: adding the pape…", "Didn't change the Flow") }));
-  expect(h.pacer.display()?.detail, "the action line stays").toBe("Clicking “Change store”");
+  expect(h.pacer.display()?.detail, "the latest returned message is shown").toBe("That step has no such value to make vary; so this was not done: adding the pape…");
   expect(h.pacer.display()?.kind, "the display says its newest event was a thought").toBe("thought");
-  expect(h.details().every((detail) => !/Store chooser|no such value/u.test(detail ?? "")), `no prose ever shown: ${JSON.stringify(h.details())}`).toBeTruthy();
+  expect(h.details().some((detail) => /Store chooser/u.test(detail ?? ""))).toBe(true);
   h.clock.advance(50);
   h.pacer.accept(event({ phase: "exploring", label: "Clicking “Set as my store”", detail: { kind: "tool", title: "Clicking “Set as my store”", status: "started", ref: "core.run_node" } }));
   expect(h.shown.at(-1)?.display.detail, "the action shows at once: the thoughts did not restart the interval").toBe("Clicking “Set as my store”");
@@ -663,7 +663,7 @@ test("a model's thought or refusal is never the detail, and does not count as a 
   expect(h.pacer.display()?.kind).toBe("action");
 });
 
-test("a thought while an action waits for the interval leaves that action waiting, and it still shows", () => {
+test("a returned model message takes precedence over an older queued action line", () => {
   const h = harness();
   h.pacer.accept(event({ phase: "exploring", label: "Clicking “A”" }));
   h.clock.advance(100);
@@ -671,13 +671,13 @@ test("a thought while an action waits for the interval leaves that action waitin
   h.clock.advance(100);
   h.pacer.accept(event({ phase: "exploring", label: "Clicking “C”", detail: reasonRow("Because C is next.", "Clicking “C”") }));
   h.clock.advanceTo(1_000 + ACTIVITY_DETAIL_INTERVAL_MS);
-  expect(h.details()).toStrictEqual(["Clicking “A”", "Clicking “B”"]);
+  expect(h.details()).toStrictEqual(["Clicking “A”", "Because C is next."]);
 });
 
-test("a unit of work whose first event is a thought shows its headline with no detail; Core's deciding row is still the action", () => {
+test("a first model message explains the work; a later provider failure remains explicit", () => {
   const h = harness();
   h.pacer.accept(event({ phase: "thinking", label: "Clicking “Go”", detail: reasonRow("The form is behind it.", "Clicking “Go”") }, "build", "fresh"));
-  expect([h.pacer.display()?.headline, h.pacer.display()?.detail, h.pacer.display()?.working]).toStrictEqual(["Building your Flow", null, true]);
+  expect([h.pacer.display()?.headline, h.pacer.display()?.detail, h.pacer.display()?.working]).toStrictEqual(["Building your Flow", "The form is behind it.", true]);
   h.clock.advance(ACTIVITY_DETAIL_INTERVAL_MS);
   const outage = "The AI model provider did not answer this request. Asking it again; the build stops if it keeps not answering.";
   h.pacer.accept(event({ phase: "thinking", label: "The AI model provider did not answer", detail: { kind: "thought", title: "Deciding the next step", status: "failed", text: outage } }, "build", "fresh"));

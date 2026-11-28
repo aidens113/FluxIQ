@@ -88,7 +88,7 @@ describe("a whole Flow sent again unchanged (lane C)", () => {
     const cards = seen.filter((event) => event.detail?.kind !== "thought" && event.detail?.status === "failed" && event.detail.text?.includes("repeat_refused"));
     expect(cards).toHaveLength(2);
     for (const card of cards) {
-      expect(card.label).toMatch(/^Not done: .* — the same Flow was sent again unchanged, so it was not checked again$/u);
+      expect(card.label).toMatch(/^Not done: .*: the same Flow was sent again unchanged, so it was not checked again$/u);
       expect(card.detail?.text).toMatch(/ · Declined: the same Flow was sent again unchanged, so it was not checked again$/u);
       expect(card.label).not.toContain("already tried");
     }

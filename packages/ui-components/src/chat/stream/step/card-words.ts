@@ -146,8 +146,8 @@ function outcomeOf(card: ActionCard, current: boolean): [CardWords["state"], str
     case "done":
       if (card.answer !== undefined) return ["done", `Done. ${card.answer}`];
       // A step whose act this run had already done: skipped, and no failure (`already-done.ts`).
-      if (card.already) return ["done", `Already done — ${ALREADY_NOT_AGAIN[card.kind] ?? "not repeated"}`];
-      if (card.tested !== undefined) return ["done", resultOf(card) === undefined ? card.tested : `${card.tested} — ${resultOf(card)}`];
+      if (card.already) return ["done", `Already done: ${ALREADY_NOT_AGAIN[card.kind] ?? "not repeated"}`];
+      if (card.tested !== undefined) return ["done", resultOf(card) === undefined ? card.tested : `${card.tested}: ${resultOf(card)}`];
       if (card.retried !== undefined) return ["done", retriedWords(card.retried, resultOf(card))];
       return ["done", card.check ? joined("Passed", card.said) : joined("Done", resultOf(card))];
     case "failed":

@@ -149,7 +149,7 @@ export function automationStudioActivityDraftEdit(): {
     const { answer } = heard;
     if (answer.kind === "unusable") {
       // Nothing was done: said as the decision that didn't work, as one that never came is (`../observer.ts`).
-      emitAutomationStudioActivity({ phase: "thinking", label: `${DECIDING} — didn't work`, detail: { kind: "thought", title: DECIDING, status: "failed" } });
+      emitAutomationStudioActivity({ phase: "thinking", label: `${DECIDING}: didn't work`, detail: { kind: "thought", title: DECIDING, status: "failed" } });
       return;
     }
     const changed = answer.kind === "landed" || (answer.kind === "refused" && answer.applied > 0)

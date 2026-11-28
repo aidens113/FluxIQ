@@ -282,14 +282,6 @@
     "file-lines": {
       "packages/fluxiq/src/framework/automation-service/service.ts": 4304
     },
-    "human-wording-em-dash": {
-      "packages/fluxiq/src/runtime/automation-activity/wording/draft-edit-card.ts::70ad889c09c58536e8f57a589b3f836838e71f751531bca9e6ef30643ccf99cf": 2,
-      "packages/fluxiq/src/ui/activity-status/wording.ts::70ad889c09c58536e8f57a589b3f836838e71f751531bca9e6ef30643ccf99cf": 2,
-      "packages/fluxiq/src/runtime/conversations/assistant/loop/step-words.ts::ae0768c4d134ceca2b51382df61c68b7778097afb60ede9aa2a8b4e42206be47": 1,
-      "packages/ui-components/src/chat/stream/step/card-words.ts::2078a39ce01ee3fb424dd9ac8cc704d36527443c5b117541b78790cb8ace4192": 1,
-      "packages/ui-components/src/chat/stream/step/card-words.ts::70ad889c09c58536e8f57a589b3f836838e71f751531bca9e6ef30643ccf99cf": 1,
-      "packages/ui-components/src/chat/view/step-message-view.ts::70ad889c09c58536e8f57a589b3f836838e71f751531bca9e6ef30643ccf99cf": 1
-    },
     "import-cycles": {
       "packages/fluxiq/src/runtime/llm/index.ts": 11,
       "apps/web/src/features/automation-studio/views/canonical-view-definitions.tsx": 10,

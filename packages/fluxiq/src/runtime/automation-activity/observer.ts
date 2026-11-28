@@ -155,7 +155,7 @@ function decisionFailed(error: unknown): void {
     ? { phase: "thinking", label: "The AI model provider did not answer", detail: { kind: "thought", title, status: "failed", text: "The AI model provider didn't answer, so FluxIQ is asking it again. If it keeps not answering, the build stops." } }
     : unusable
       ? { phase: "thinking", label: "The AI model's answer couldn't be used", detail: { kind: "thought", title, status: "failed", text: "The AI model's answer didn't make sense, so FluxIQ is asking it again. If that keeps happening, the build stops." } }
-      : { phase: "thinking", label: `${title} — stopped`, detail: { kind: "thought", title, status: "failed" } });
+      : { phase: "thinking", label: `${title}: stopped`, detail: { kind: "thought", title, status: "failed" } });
 }
 
 /** The call a `tool_call` decision makes, read by shape; nothing for any other decision. */
@@ -213,7 +213,7 @@ function toolActivity(
   ].filter(Boolean).join(" · ");
   emitAutomationStudioActivity({
     phase: words.phase,
-    label: status === "started" ? words.label : `${words.label} — ${said?.outcome ?? outcomeOf(status, resultCode, excused, words.title)}`,
+    label: status === "started" ? words.label : `${words.label}: ${said?.outcome ?? outcomeOf(status, resultCode, excused, words.title)}`,
     detail: { kind: words.kind, title: words.title, status, ref: call.toolId, ...(record ? { text: record } : {}) }
   });
 }
@@ -245,7 +245,7 @@ function checkThrew(error: unknown): Parameters<typeof emitAutomationStudioActiv
   const nothingToChange = (error as { name?: unknown } | null)?.name === "AutomationStudioReauthorNothingToChangeEnding";
   return nothingToChange
     ? { phase: "verifying", label: "The repair found nothing in the Flow to change", detail: { kind: "note", title: "Completion check", status: "succeeded" } }
-    : { phase: "verifying", label: "Checking the proposed Flow — stopped", detail: { kind: "note", title: "Completion check", status: "failed" } };
+    : { phase: "verifying", label: "Checking the proposed Flow: stopped", detail: { kind: "note", title: "Completion check", status: "failed" } };
 }
 
 /**
