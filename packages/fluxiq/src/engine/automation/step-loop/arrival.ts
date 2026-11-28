@@ -68,7 +68,7 @@ export async function automationStudioStepArrival(
   const arrivalPauseMs = ctx.arrival.attempts === 1 ? automationStudioArrivalPauseMs(options, node, ctx.arrival.ordinal) : 0;
   if (arrivalPauseMs > 0) await automationStudioAnnouncedWait(options, arrivalPauseMs, { kind: "humanness", label: "Pausing like a person would" });
   // A node's pace holds each arrival at it, never a retry of one (`pacing/pace-keeper.ts`).
-  const paced = ctx.arrival.attempts === 1 ? await runState.pace.before(node, now, (ms) => automationStudioAnnouncedWait(options, ms, { kind: "site_pace", label: "Slowing down: spacing steps on this site", text: "spacing steps on this site" })) : undefined;
+  const paced = ctx.arrival.attempts === 1 ? await runState.pace.before(node, now, (ms) => automationStudioAnnouncedWait(options, ms, { kind: "site_pace", label: "Slowing down: spacing steps for this service", text: "spacing steps for this service" })) : undefined;
   // On Before, retries included, before the readiness gate; its record rides on the attempt it cleared the way for.
   const before = await automationStudioStepLifecycle(ctx, { event: "before", node, attemptNumber: ctx.arrival.attempts, attemptId: `${node.id}.attempt.${ctx.nextAttemptNumber()}` });
   if (before.kind === "return" || before.kind === "route") return before.kind === "return" ? before : { kind: "next", node: before.node };

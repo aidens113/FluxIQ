@@ -1,7 +1,7 @@
 // Core's words for what a running command waits on, from its client's
 // `client.action_progress` (t1099): the event's label, for a client that does
 // not read `status`, and the status's `text`, the specifics a client says after
-// the kind's own sentence ("Trying again: the page changed before the press",
+// the kind's own sentence ("Trying again: the target changed before the action",
 // `ui/activity-status/status-words.ts`). Product UI text, not model guidance:
 // plain, generic, never a site's or a scenario's names, never a code.
 
@@ -13,8 +13,8 @@ type Said = { readonly label: string; readonly text?: string };
 /** What each wait says when no reason of its own applies. A record, so a kind added to the contract fails to compile here until it is worded. */
 const BY_KIND: Readonly<Record<WaitKind, Said>> = Object.freeze({
   humanness: { label: "Pausing like a person would" },
-  page_loading: { label: "Waiting for the page to finish loading" },
-  site_pace: { label: "Slowing down: the site asked FluxIQ to wait" },
+  page_loading: { label: "Waiting for loading to finish" },
+  site_pace: { label: "Slowing down: the service asked FluxIQ to wait" },
   retrying: { label: "Trying the step again" }
 });
 
@@ -28,27 +28,27 @@ const BY_KIND: Readonly<Record<WaitKind, Said>> = Object.freeze({
 function reasonSaid(reason: ClientGatewayActionProgressReason): Said & { readonly kind: WaitKind } {
   switch (reason) {
     case "loading":
-      return { kind: "page_loading", label: "Waiting for the page to finish loading" };
+      return { kind: "page_loading", label: "Waiting for loading to finish" };
     case "new_tab":
-      return { kind: "page_loading", label: "Waiting for the new tab to load", text: "Waiting for the new tab to load" };
+      return { kind: "page_loading", label: "Waiting for the new destination to load", text: "Waiting for the new destination to load" };
     case "navigation":
-      return { kind: "page_loading", label: "Waiting for the next page to load", text: "Waiting for the next page to load" };
+      return { kind: "page_loading", label: "Waiting for the destination to load", text: "Waiting for the destination to load" };
     case "page_busy":
-      return { kind: "page_loading", label: "Waiting for the page to finish what it is doing", text: "Waiting for the page to finish what it is doing" };
+      return { kind: "page_loading", label: "Waiting for the target to finish what it is doing", text: "Waiting for the target to finish what it is doing" };
     case "rate_limited":
-      return { kind: "site_pace", label: "Slowing down: the site asked FluxIQ to wait", text: "the site asked FluxIQ to wait" };
+      return { kind: "site_pace", label: "Slowing down: the service asked FluxIQ to wait", text: "the service asked FluxIQ to wait" };
     case "loads_spaced":
-      return { kind: "site_pace", label: "Slowing down: spacing page loads on this site", text: "spacing page loads on this site" };
+      return { kind: "site_pace", label: "Slowing down: spacing requests to this service", text: "spacing requests to this service" };
     case "target_missing":
-      return { kind: "retrying", label: "Trying again: what to press was not on the page yet", text: "what to press was not on the page yet" };
+      return { kind: "retrying", label: "Trying again: the action target was not available yet", text: "the action target was not available yet" };
     case "page_changed":
-      return { kind: "retrying", label: "Trying again: the page changed before the press", text: "the page changed before the press" };
+      return { kind: "retrying", label: "Trying again: the target changed before the action", text: "the target changed before the action" };
     case "in_the_way":
-      return { kind: "retrying", label: "Trying again: something on the page was in the way", text: "something on the page was in the way" };
+      return { kind: "retrying", label: "Trying again: something was blocking the action", text: "something was blocking the action" };
     case "control_disabled":
       return { kind: "retrying", label: "Trying again: the control was not ready to use", text: "the control was not ready to use" };
     case "ignored_press":
-      return { kind: "retrying", label: "Trying again: the page did not answer the press", text: "the page did not answer the press" };
+      return { kind: "retrying", label: "Trying again: the target did not respond to the action", text: "the target did not respond to the action" };
     default: {
       const unworded: never = reason;
       return unworded;
@@ -57,7 +57,7 @@ function reasonSaid(reason: ClientGatewayActionProgressReason): Said & { readonl
 }
 
 /** What FluxIQ says while it acts with no wait named and no row of its own to repeat. */
-const ACTING_LABEL = "Working on the page";
+const ACTING_LABEL = "Carrying out the action";
 
 /**
  * The label and live status for a client's progress on a running command.

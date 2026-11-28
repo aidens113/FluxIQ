@@ -32,7 +32,7 @@ describe("a running command's progress said on the unit of work that sent it (t1
     expect(progress.receive({ commandId: "command.run", kind: "page_loading", reason: "navigation", seconds: 3 })).toBe(true);
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ activityId: "run:run.progress", phase: "running", label: "Waiting for the next page to load", status: { kind: "page_loading", text: "Waiting for the next page to load", seconds: 3 } });
+    expect(events[0]).toMatchObject({ activityId: "run:run.progress", phase: "running", label: "Waiting for the destination to load", status: { kind: "page_loading", text: "Waiting for the destination to load", seconds: 3 } });
     expect(events[0]).not.toHaveProperty("detail");
   });
 
@@ -58,7 +58,7 @@ describe("a running command's progress said on the unit of work that sent it (t1
     expect(progress.receive({ commandId: "command.1", kind: "acting" })).toBe(true);
 
     expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({ status: { kind: "retrying", text: "the page changed before the press" } });
+    expect(events[0]).toMatchObject({ status: { kind: "retrying", text: "the target changed before the action" } });
     expect(events[1]).toMatchObject({ phase: "running", label: "Running step 2 of 5: Pressing “Next page”" });
     expect(events[1]).not.toHaveProperty("status");
     expect(events[1]).not.toHaveProperty("detail");
@@ -73,7 +73,7 @@ describe("a running command's progress said on the unit of work that sent it (t1
     events = [];
     progress.receive({ commandId: "command.1", kind: "humanness" });
     progress.receive({ commandId: "command.1", kind: "acting" });
-    expect(events.map((event) => event.label)).toEqual(["Pausing like a person would", "Working on the page"]);
+    expect(events.map((event) => event.label)).toEqual(["Pausing like a person would", "Carrying out the action"]);
   });
 
   it("adds no event for a repeat of the last thing said", () => {
