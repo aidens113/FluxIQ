@@ -86,6 +86,8 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     tools: automationStudioAnswerFirstResultProcessingTools(options.tools),
     observedStateKeys: options.observedStateKeys,
     pageChannel: options.pageChannel,
+    validateActionContinuation: options.validateActionContinuation,
+    actionContinuationScope: { projectId: input.projectId, flowId: input.flowId },
     ...(binding.readRowsKey ? { readRowsKey: binding.readRowsKey } : {}),
     deniedEvidenceKeys: binding.deniedEvidenceKeys,
     controlParameterKeys: input.controlParameterKeys,

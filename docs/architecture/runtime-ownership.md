@@ -232,6 +232,12 @@ The native runtime holds the hooks per domain (`getTargetHooks`) and refuses a s
 
 ### How a hook reaches its reader
 
+The evidence runtime binding separately supplies `validateActionContinuation`
+for [ordered action batches](./automation-studio/action-batches.md). Core passes
+the original host observations and a trusted project/Flow scope, and the host
+validates source and remaining target identity. Missing authority refuses
+continuation; no domain address or target shape is interpreted in Core.
+
 Where the caller knows the domain, it asks `getTargetHooks` and passes the hook as an argument or a loop input: `recordedStepReader`, `stateElementKindReader` and `controlParameterKeys`, the last through the build's loops and the recovery ports.
 
 `activityControlReader` and `controlWordsReader` are asked for far below anything that knows a domain: by the executor, a state route, a script check, a trial's feedback and a result's check. They travel in the async context, as the activity presentation does (`runtime/domain-readings`). A run, a build and a trial each enter their own domain's readings, and a host seam that works outside them (`automationStudioProjectSingleSubflowRebuild`) takes them as input.

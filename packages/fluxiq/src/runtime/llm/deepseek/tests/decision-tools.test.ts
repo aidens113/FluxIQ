@@ -55,7 +55,7 @@ describe("an evidence decision sent to DeepSeek as tools", () => {
     const { provider, sent } = adapter([() => reply([call("core_run_node", { summary: "Run it.", callId: "call.1", input: { node: "a.press" } })])]);
     await provider.runTask(decider());
     const wire = sent[0]!;
-    expect(wire.tools!.map((tool) => tool.function.name)).toEqual(["complete", "amend_draft", "core_run_node", "web_read_list"]);
+    expect(wire.tools!.map((tool) => tool.function.name)).toEqual(["complete", "amend_draft", "core_run_node", "web_read_list", "action_batch"]);
     expect(wire.tools!.every((tool) => tool.type === "function")).toBe(true);
     expect(wire.tool_choice).toBe("required");
     expect(wire.response_format).toBeUndefined();
@@ -83,6 +83,7 @@ describe("an evidence decision sent to DeepSeek as tools", () => {
     const wrappers = [
       { kind: "evidence_tool_decision", summary: "Run it.", decision: { kind: "tool_call", callId: "call.1", toolId: "core.run_node", input: { node: "a.press" } } },
       { kind: "evidence_tool_decision", summary: "Read it.", decision: { kind: "tool_call", callId: "call.2", toolId: "web.read_list", input: { target: "t1" } } },
+      { kind: "evidence_tool_decision", summary: "Run the two actions in order.", decision: { kind: "action_batch", actions: [{ kind: "tool_call", callId: "call.3", toolId: "core.run_node", input: { node: "a.press" } }, { kind: "tool_call", callId: "call.4", toolId: "core.run_node", input: { node: "a.type", parameters: { text: "Value" } } }] } },
       { kind: "evidence_tool_decision", summary: "Done.", decision: { kind: "complete", result: { summary: "All read." } } }
     ];
     const offer = automationStudioLlmRequestDecisionTools(decider())!;

@@ -231,6 +231,8 @@ export async function runAutomationStudioRecoveryExploration(
   const clearedLooks = new Map<string, string>();
   const loop: AutomationStudioHarnessOptionLoopBinding = {
     tools: registryLoop.tools,
+    ...(registryLoop.observedStateKeys ? { observedStateKeys: registryLoop.observedStateKeys } : {}),
+    validateActionContinuation: registryLoop.validateActionContinuation,
     // The page channel, as a build has it (header): each result's page whole the
     // first time this exploration meets its page, then only what changed, and
     // `core.full_page` among the tools when the domain can capture a page whole.
@@ -267,6 +269,7 @@ export async function runAutomationStudioRecoveryExploration(
   });
   const exploration = await runAutomationStudioRuntimeExploration({
     loop,
+    actionContinuationScope: { projectId: input.context.projectId, flowId: input.context.flowId },
     controlParameterKeys: input.controlParameterKeys,
     ...(input.stepLogPageText ? { stepLogPageText: input.stepLogPageText } : {}),
     decide: (decision) => explorationDecision(input, decision, (code) => { runBudgetRefusal ??= code; }),
@@ -378,6 +381,7 @@ function explorationRegistryBinding(binding: AutomationStudioLlmEvidenceRuntimeB
     tools: [],
     harnessOptions: binding.harnessOptions,
     ...(binding.pageChannel ? { pageChannel: binding.pageChannel } : {}),
+    ...(binding.validateActionContinuation ? { validateActionContinuation: binding.validateActionContinuation } : {}),
     executeTool: (call) => binding.executeTool(call)
   };
 }

@@ -6,6 +6,7 @@ import { AutomationStudioLlmProviderError, type AutomationStudioLlmProviderPrefl
 import { automationStudioFlowBootstrapOutputSchema } from "../../flow-authoring/bootstrap/plan/index.ts";
 import { automationStudioFlowBootstrapSizeLimitsOfContext } from "../../flow-authoring/bootstrap/plan/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../evidence-loop-decision.ts";
+import { automationStudioLlmActionBatchAdmissionContext } from "../action-batch/index.ts";
 import { automationStudioLlmTaskExpectedOutput } from "./output-schema.ts";
 import { isRecord } from "../provider-transport/index.ts";
 import { automationStudioLlmUnboundedJsonAt } from "./unbounded-json.ts";
@@ -121,10 +122,11 @@ function validEvidenceLoopContext(context: AutomationStudioLlmTaskRequest["conte
   // still refuses is the thing it was written to refuse: a schema that is not
   // Core's, over tools that were not offered.
   const written = JSON.stringify(loop.decisionSchema);
+  const hostTools = automationStudioLlmActionBatchAdmissionContext.tools(loop.tools);
   // And, since 2026-09-30, with and without the fields a call authors the draft
   // with (`add`, `act`), which a loop offers only where the model authors it.
   return [false, true].some((allowAmend) => [false, true].some((authoring) =>
-    written === JSON.stringify(buildAutomationStudioLlmEvidenceLoopDecisionSchema(loop.tools, loop.completionSchema, loop.canComplete, allowAmend, authoring))));
+    written === JSON.stringify(buildAutomationStudioLlmEvidenceLoopDecisionSchema(loop.tools, loop.completionSchema, loop.canComplete, allowAmend, authoring, hostTools))));
 }
 
 function containsForbiddenBootstrapKey(root: unknown): boolean {

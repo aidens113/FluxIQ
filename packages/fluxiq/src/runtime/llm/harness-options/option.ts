@@ -125,6 +125,7 @@ export function automationStudioHarnessOptionIssues(option: AutomationStudioHarn
   if (option.effect !== undefined && option.effect !== "observe" && option.effect !== "mutate") issues.push("harness_option.effect_invalid");
   if (option.repeatPolicy !== undefined && (option.repeatPolicy !== "after_mutation" || option.effect !== "observe")) issues.push("harness_option.repeat_policy_invalid");
   if (option.perCallEffect !== undefined && typeof option.perCallEffect !== "boolean") issues.push("harness_option.per_call_effect_invalid");
+  if (option.batchable !== undefined && option.batchable !== true) issues.push("harness_option.batchable_invalid");
   if (option.actionInputKey !== undefined && (typeof option.actionInputKey !== "string" || !ACTION_INPUT_KEY.test(option.actionInputKey))) issues.push("harness_option.action_input_key_invalid");
   // A free first look is a look. That is an option that only observes -- or one
   // whose calls declare their own effect, whose initial argument the host
@@ -160,6 +161,7 @@ export function automationStudioHarnessOptionTool(option: AutomationStudioHarnes
     inputSchema: option.inputSchema,
     ...(option.effect !== undefined ? { effect: option.effect } : {}),
     ...(option.perCallEffect === true ? { perCallEffect: true } : {}),
+    ...(option.batchable === true ? { batchable: true as const } : {}),
     ...(option.actionInputKey !== undefined ? { actionInputKey: option.actionInputKey } : {}),
     ...(option.repeatPolicy !== undefined ? { repeatPolicy: option.repeatPolicy } : {}),
     ...(option.initialObservation !== undefined ? { initialObservation: option.initialObservation } : {})
