@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Structure audit: runs every rule under scripts/structure-audit/rules/ and
+// Structure audit: runs every top-level rule and feature-owned *.rule.mjs under
+// scripts/structure-audit/rules/ and
 // fails the build on any violation not covered by the ratcheted baseline.
 //
 // Usage:
@@ -42,7 +43,14 @@ if (adopt.length > 0) {
 }
 
 const rulesDir = path.join(repoRoot, "scripts", "structure-audit", "rules");
-const ruleFiles = readdirSync(rulesDir).filter((name) => name.endsWith(".mjs")).sort();
+function ruleModules(directory, prefix = "") {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return entry.name === "tests" ? [] : ruleModules(path.join(directory, entry.name), relative);
+    return entry.isFile() && (prefix ? entry.name.endsWith(".rule.mjs") : entry.name.endsWith(".mjs")) ? [relative] : [];
+  });
+}
+const ruleFiles = ruleModules(rulesDir).sort();
 const rules = [];
 for (const name of ruleFiles) {
   const mod = await import(pathToFileURL(path.join(rulesDir, name)).href);

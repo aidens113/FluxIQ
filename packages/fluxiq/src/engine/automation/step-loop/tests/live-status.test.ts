@@ -8,6 +8,7 @@ import { automationStudioActivityHub, emitAutomationStudioActivity, runWithAutom
 import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
 import { runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions } from "../../index.ts";
 import type { AutomationStudioFlowDocument } from "../../tests/fixture-contracts.ts";
+import { automationStudioStepRetryWait } from "../retry-wait.ts";
 
 let seen: ClientGatewayActivity[] = [];
 let unsubscribe: () => void = () => undefined;
@@ -76,17 +77,28 @@ describe("the humanness pause's live status", () => {
 });
 
 describe("a site's pace's live status", () => {
-  it("says it is spacing steps on this site while it holds the next start, then ends the wait", async () => {
+  it("says it is spacing steps for this service while it holds the next start, then ends the wait", async () => {
     const { clock, options } = simulated();
     await inUnit(() => runAutomationStudioGraph(twice, { ...options, effectDispatcher: ok }));
     expect(clock.waits).toEqual([1_000]);
     const [start, end] = seen.filter((event) => event.detail === undefined);
-    expect(start?.status).toEqual({ kind: "site_pace", text: "spacing steps on this site", seconds: 1 });
+    expect(start?.status).toEqual({ kind: "site_pace", text: "spacing steps for this service", seconds: 1 });
     expect(end?.status).toBeUndefined();
   });
 });
 
 describe("a step retry's live status", () => {
+  it.each([
+    ["await_recorded_state", "the target was not ready for the step yet"],
+    ["clear_interference", "something was blocking the action"]
+  ] as const)("explains %s without changing the announced wait", async (rung, reason) => {
+    const { clock, options } = simulated();
+    await inUnit(() => automationStudioStepRetryWait(options, { waitMs: 1_000, rung, siteAsked: false }));
+    expect(clock.waits).toEqual([1_000]);
+    expect(seen[0]?.status).toEqual({ kind: "retrying", text: reason, seconds: 1 });
+    expect(seen[1]?.status).toBeUndefined();
+  });
+
   it("says it is trying again with the reason when the wait is its own, then ends the wait", async () => {
     const { clock, options } = simulated();
     await inUnit(() => runAutomationStudioGraph(single, { ...options, effectDispatcher: refused(refusal({}), 2) }));
@@ -105,7 +117,7 @@ describe("a step retry's live status", () => {
   it("says the site asked to slow down, with the wait, when the failure carried a wait", async () => {
     const { clock, options } = simulated();
     await inUnit(() => runAutomationStudioGraph(single, { ...options, effectDispatcher: refused(refusal({ retryAfterMs: 5_000 })) }));
-    const waiting = seen.filter((event) => event.status?.kind === "site_pace" && event.status.text === "the site asked FluxIQ to wait");
+    const waiting = seen.filter((event) => event.status?.kind === "site_pace" && event.status.text === "the service asked FluxIQ to wait");
     expect(clock.waits).toContain(5_000);
     expect(waiting).toHaveLength(1);
     expect(waiting[0]?.status?.seconds).toBe(5);
