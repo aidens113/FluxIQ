@@ -7,10 +7,11 @@ import type { AutomationStudioFactCondition } from "../../../engine/automation/l
 import type { AutomationStudioHandlerDispositionKind, AutomationStudioLifecycleEvent } from "../../../components/automation/control-flow/index.ts";
 
 import type { AutomationStudioFlowDraftAmendment } from "../../flow-authoring/draft/index.ts";
+import type { AutomationStudioLlmEvidenceLoopDecision } from "../evidence-loop/index.ts";
 
 export type AutomationStudioLlmStructuredResponse =
   | { kind: "flow_bootstrap"; summary: string; plan: AutomationStudioFlowBootstrapPlan; metadata?: JsonObject }
-  | { kind: "evidence_tool_decision"; summary: string; decision: { kind: "tool_call"; callId: string; toolId: string; input: JsonObject; add?: true; act?: string; place?: string } | { kind: "complete"; result: JsonObject } | { kind: "amend_draft"; amendments: AutomationStudioFlowDraftAmendment[] }; metadata?: JsonObject }
+  | { kind: "evidence_tool_decision"; summary: string; decision: Omit<Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>, "usage"> | Omit<Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "action_batch" }>, "usage"> | { kind: "complete"; result: JsonObject } | { kind: "amend_draft"; amendments: AutomationStudioFlowDraftAmendment[] }; metadata?: JsonObject }
   | {
     kind: "diagnosis"; summary: string; confidence?: number; diagnosis?: AutomationStudioLlmDiagnosisFields; metadata?: JsonObject;
     /**

@@ -38,7 +38,8 @@ describe("an evidence decision's tools", () => {
       ["complete", { kind: "complete" }],
       ["amend_draft", { kind: "amend_draft" }],
       ["core_run_node", { kind: "tool_call", toolId: "core.run_node" }],
-      ["web_read_list", { kind: "tool_call", toolId: "web.read_list" }]
+      ["web_read_list", { kind: "tool_call", toolId: "web.read_list" }],
+      ["action_batch", { kind: "action_batch" }]
     ]);
     for (const tool of offer.tools) expect(tool.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/u);
   });

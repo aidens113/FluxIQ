@@ -77,6 +77,7 @@ function descriptionOf(variant: AutomationStudioLlmDecisionToolVariant, own: unk
     ? `Calls the offered tool ${variant.toolId} (evidenceLoop.tools describes it); its input goes in input.`
     : variant.kind === "complete" ? "Finishes the task with its result."
       : variant.kind === "amend_draft" ? "Changes the Flow draft by the amendments given."
+        : variant.kind === "action_batch" ? "Runs the ordered new executable actions, stopping when a result requires a fresh decision."
         : `Decides ${variant.kind}.`;
   return [said, typeof own === "string" && own.trim() ? own : undefined].filter(Boolean).join(" ");
 }

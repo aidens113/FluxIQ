@@ -13,7 +13,7 @@ import {
   AutomationStudioLlmDecisionContextRecorder,
   automationStudioLlmDecisionContextShown,
   automationStudioLlmDecisionContextSignature,
-  automationStudioLlmDecisionContextSupersede
+  automationStudioLlmDecisionContextSupersede, automationStudioLlmEvidenceViewGroups
 } from "./decision-context/index.ts";
 // What the loop does with each kind of answer it gives the model, handed the loop's state as one context object (`decision-handlers/`).
 import {
@@ -83,6 +83,7 @@ import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, automationStudioLl
 import { createAutomationStudioLlmRerunProvenance, type AutomationStudioLlmRerunScope } from "./rerun-provenance/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODES_TOOL_ID } from "./node-reruns/index.ts";
 import { automationStudioLlmEvidenceBatchMember, automationStudioLlmEvidenceToolAdmission, automationStudioLlmPriorNodesLoop, automationStudioLlmPriorNodesSettlementContext, automationStudioLlmPriorNodesUnsettled } from "./prior-nodes/index.ts";
+import { automationStudioLlmActionBatchAdmissionContext, automationStudioLlmActionBatchRun } from "./action-batch/index.ts";
 export * from "./repeat-guard/loop-detection/index.ts"; // Loop detection's facts, its replay over a saved log (the Lab's `loop-replay/`) and the attempt's record.
 /** What a loop may be configured with, in `loop-configuration.ts` with the arithmetic that reads it. */
 export type { AutomationStudioLlmEvidenceLoopInput } from "./loop-configuration.ts";
@@ -202,9 +203,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   const statesOf = (execution: { stateDigests?: { before?: string; after?: string } }, before: string | undefined, after: string | undefined): { before: string | undefined; after: string | undefined } =>
     hook ? { before, after } : { before: execution.stateDigests?.before, after: execution.stateDigests?.after };
   const accounting = automationStudioLlmEvidenceLoopEmptyAccounting(); const purse = automationStudioLlmEvidenceLoopPurse(input.budget, accounting, input.purse); // Each decision's worst case held against the build's purse, or the loop's own at its cost budget, before it is sent: the only cost authority (`./evidence-loop/cost-purse.ts`).
-  // The caller's tools, with `core.run_flow` after them where the loop drafts and runs its dry run: part of the Flow
-  // run again, never its test. Fixed for the whole loop, so read once (`./node-tools/loop-tools.ts`).
-  // The build's lasting acts, read once, whichever of the dry run, a part run or a rerun's put-back first sends steps again (`./node-tools/replay-draft.ts`).
   let lasting: Promise<ReadonlySet<string>> | undefined; const readLasting = input.lastingActs; const lastingActs = readLasting ? () => (lasting ??= readLasting()) : undefined;
   const toolSet = automationStudioLlmEvidenceLoopToolSet({ tools: input.tools, executeTool: input.executeTool, steps: draftSteps, enabled: drafting && (input.dryRun !== false || input.forwardRun !== undefined), ...(input.forwardRun ? { forward: input.forwardRun, ...(input.observedStateKeys ? { observedStateKeys: input.observedStateKeys } : {}) } : {}), ...(lastingActs ? { lastingActs } : {}), ...(input.nodeOf ? { nodeOf: input.nodeOf } : {}), ...(input.definitionOf ? { definitionOf: input.definitionOf } : {}), ...(input.partOf ? { partOf: input.partOf } : {}), ...(input.namedColumns ? { namedColumns: input.namedColumns } : {}) });
   if ("issue" in limits || !toolSet) return failure(draftSteps, "llm_evidence_loop.invalid_configuration", trace, accounting, undefined, undefined, undefined, "issue" in limits ? limits.issue : automationStudioLlmEvidenceLoopToolSetIssue(input.tools)); // Named: the limits' check or the tool set's (`./configuration-issue/`, t584).
@@ -376,18 +374,18 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     composeDraft
   };
   const batchHandling = automationStudioLlmPriorNodesSettlementContext(handling);
-  const eligibleNow = () => tools.filter((tool) => runFlow.offered(tool) && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch)).map(({ actionInputKey: _key, ...offered }) => offered); // `actionInputKey` is the loop's own data, which provider adapters refuse on a tool (`./deepseek/preflight.ts`).
+  const eligibleNow = () => tools.filter((tool) => runFlow.offered(tool) && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
   const admission = (decision: { toolId: string; input: JsonObject }, context: { eligibleToolIds: ReadonlySet<string>; offered: readonly AutomationStudioLlmEvidenceTool[]; withholds(toolId: string, value: JsonObject): boolean }, options: { rerunning?: boolean; priorSuccessful?: boolean } = {}) => automationStudioLlmEvidenceToolAdmission({
     toolId: decision.toolId, value: decision.input, toolsById, ...context, repeats: handling.repeats, answeredRequests, latestObservations,
     attemptEpoch: counters.attemptEpoch, mutationEpoch: counters.mutationEpoch, draftKey: draftOf(decision.toolId), discoveryOnly: input.discoveryOnly === true,
     finalDecision, remaining: lastRemaining, deadlineExpired: input.budget?.maxDurationMs !== undefined && clock() - startedAtMs >= input.budget.maxDurationMs, ...options
   });
   const priorNodes = automationStudioLlmPriorNodesLoop({ context: handling, toolIds, toolsById, provenance, currentScope, eligible: eligibleNow, admission, remaining: () => lastRemaining, purse, clock, startedAtMs, callIds, runCall: (...args) => runCall(...args) });
-  // Ordinary calls and batch members share settlement; batch members never author or recover.
   type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>;
   const runCall = async (iteration: number, callId: string, decision: ToolCall, tool: AutomationStudioLlmEvidenceTool, toolRequestSignature: string, rerun: {
     replaces?: AutomationStudioFlowDraftStep | undefined; held?: AutomationStudioLlmEvidenceRerunHeld | undefined; verifying?: Extract<AutomationStudioLlmEvidenceAnswerCheckOutcome, { kind: "verify" }> | undefined;
-    member?: ReturnType<typeof automationStudioLlmEvidenceBatchMember> | undefined
+    member?: ReturnType<typeof automationStudioLlmEvidenceBatchMember> | undefined;
+    actionBatch?: { settled(execution: ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult>, observationFailed?: boolean): void; stop(): void }
   } = {}): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> => {
     const { replaces: rerunReplaces, held: rerunHeld, verifying, member } = rerun;
     callIds.add(callId);
@@ -398,6 +396,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     let execution: ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult> | "threw";
     // Kept so a result that is not one can be refused by name (`./tool-failure.ts`).
     let ran: Awaited<ReturnType<typeof input.executeTool>> | undefined;
+    let observationFailed = false;
     let stateBefore: string | undefined;
     let stateAfter: string | undefined;
     let rerunTook = false, rerunChecked = false, rerunPlace: AutomationStudioFlowDraftStep["rerunPlace"], rerunAt: Awaited<ReturnType<typeof automationStudioNodeRerunFromItsPlace>> | undefined; // A checked rerun whose step took the new argument (run `run-murwcaj0-40e56557` R7); one sent as the dry run's check at all, which acted on nothing (run `run-mux74k5q-1c3c2127` C3): `./node-tools/rerun-check.ts`.
@@ -416,8 +415,10 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     } catch {
       // A failed observer after dispatch must not erase the real receipt.
       if (member) member.stop();
-      execution = member && ran !== undefined ? automationStudioLlmEvidenceParseToolExecutionResult(ran, tool.effect) : "threw";
+      observationFailed = ran !== undefined;
+      execution = (member || rerun.actionBatch) && ran !== undefined ? automationStudioLlmEvidenceParseToolExecutionResult(ran, tool.effect) : "threw";
     }
+    rerun.actionBatch?.settled(execution === "threw" ? undefined : execution, observationFailed);
     if (member && member.main !== "receipt") {
       automationStudioLlmPriorNodesUnsettled({ context: handling, iteration, callId, decision, tool, member, execution: execution === "threw" ? undefined : execution, stateBefore, stateAfter, useCallStates: hook === undefined });
       return undefined;
@@ -488,12 +489,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       { iteration, decision: "tool_call", callId, toolId: decision.toolId, evidenceBytes, ...settled?.row, ...(record.effect === "mutate" ? { effectApplied } : {}), ...(execution.actionability ? { actionability: execution.actionability } : {}), ...(resultCode ? { resultCode } : {}), ...callDiagnostic(execution), ...(decision.usage ? { usage: decision.usage } : {}) },
       { draftChanged: draftChanged && settled?.unchanged !== true, pageState } // A rerun that changed nothing left the draft as it was (R3-2).
     );
-    // No-progress keeps its ordinary meaning for every member (`evidence-progress/no-progress.ts`).
     const repeated = noProgress.answerRepeats({
       toolId: decision.toolId,
       answer: JSON.stringify(value),
-      // The caller's statement about *this* call, not its tool's standing
-      // declaration, which is what lets one tool run a whole library.
       mutated: record.effect === "mutate" && effectApplied,
       stateAfter,
       ...(execution.repeatedAnswer === undefined ? {} : { repeatedAnswer: execution.repeatedAnswer })
@@ -518,8 +516,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const searching = automationStudioLlmEvidenceSearchingWithoutActing(member ? batchHandling : handling, iteration) ?? automationStudioLlmEvidenceLoopRan(member ? batchHandling : handling, iteration, { decision, answer: value, execution, returned: ran, effect: record.effect, refused: refusedCall, stateBefore, stateAfter, notCounted: member !== undefined || rerunReplaces !== undefined || rerunChecked, ranWith: record.ranWith, targetWords: words?.target }); // Looks in a row first; then what the loop detector makes of this call (`./decision-handlers/loop-check.ts`). A call's landing moves the draft by itself, so the call's news is its act, page and rows; only an edit moves the draft (t1037).
     if (searching?.kind === "end") return searching.result;
     if (searching?.kind === "recover") {
-      if (member) {
-        member.stop();
+      if (member || rerun.actionBatch) {
+        member?.stop();
+        rerun.actionBatch?.stop();
         return undefined;
       }
       return recover(iteration, searching.call);
@@ -605,7 +604,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     evidence.push(resumed);
   }
   return await runAgentIterations({
-    // No count of turns ends the loop (t1056): only its result, its budget, a cancellation, or a round its caller ends.
     maxIterations: Number.POSITIVE_INFINITY,
     iterate: async (iteration): Promise<AgentIterationResult<AutomationStudioLlmEvidenceLoopResult>> => {
     if (input.signal?.aborted) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.cancelled", trace, accounting) };
@@ -650,7 +648,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     try {
       canAmend = drafting && !finalDecision && draftSteps.some(automationStudioFlowDraftStepIsProposable);
       // Amending stays in the schema when it is not on offer, as a wrap-up's tools stay listed: the schema sits in the head, so its changing re-sends everything behind it (`loop-budget.ts`, t869). That holds for a loop that declares a draft to build (`input.draft`), where amending is the work; a loop that declares none (a recovery's exploration) offers the vocabulary only when a step can be amended, as before, so its roughly 6,600 characters are not sent on every call. An amendment asked when it is not on offer is refused as it always was.
-      const decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(offered, input.completionSchema, canComplete, input.draft ? true : canAmend, drafting);
+      const decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(offered, input.completionSchema, canComplete, input.draft ? true : canAmend, drafting, tools);
       // From the second decision, when there is spending to measure it by; the first only when it is the last.
       const budgetEntry = remaining && (iteration > 1 || wrappingUp) ? automationStudioLlmEvidenceBudgetEntry(iteration, remaining, wrappingUp, input.discoveryOnly === true, input.finishingTools) : undefined;
       // Every evidence entry, and beside them the history, the draft and the
@@ -663,7 +661,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       rows.draftShown = decisionContext.draftShown;
       const shown = priorNodes.shown(decisionContext.shown, batchOffer.candidates);
       noProgress.shown(shown.map((entry) => entry.callId));
-      const raw = await purse.run(() => input.decide({ iteration, tools: offered, evidence: shown, decisionSchema, canComplete, ...(input.signal ? { signal: input.signal } : {}) }));
+      const raw = await purse.run(() => automationStudioLlmActionBatchAdmissionContext.run(offered, tools, () => input.decide({ iteration, tools: offered, evidence: shown, decisionSchema, canComplete, ...(input.signal ? { signal: input.signal } : {}) })));
       unreadable.readable(); unanswered.answered();
       const binding = drafting ? { steps: draftSteps, nodeOf: input.nodeOf } : undefined; // A written call's `$step` reads the draft it joins after its last step (P5, t270).
       decision = automationStudioLlmEvidenceParseDecision(raw, binding);
@@ -721,6 +719,15 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       const next = await automationStudioLlmEvidenceHandleCompletion(handling, iteration, decision);
       if (next.kind === "end") return { kind: "complete", result: next.result };
       return { kind: "continue" };
+    }
+    if (decision.kind === "action_batch") {
+      const ended = await automationStudioLlmActionBatchRun({ context: handling, iteration, decision, callIds,
+        controls: { check: automationStudioLlmEvidenceLoopCheck, refused: automationStudioLlmEvidenceHandleRefusedRepeat, answered: automationStudioLlmEvidenceHandleAnsweredRequest, caught: automationStudioLlmEvidenceLoopCaught, failure, viewGroups: automationStudioLlmEvidenceViewGroups },
+        admit: (call) => ({ ...admission(call, { eligibleToolIds: new Set(eligibleNow().map((tool) => tool.toolId)), offered, withholds: wrapUp.withholds }), deadline: input.budget?.maxDurationMs !== undefined && clock() - startedAtMs >= input.budget.maxDurationMs }),
+        recover: (call) => recover(iteration, call),
+        runCall: (callId, call, tool, signature, settled, stop) => runCall(iteration, callId, call, tool, signature, { actionBatch: { settled, stop } })
+      });
+      return ended ? { kind: "complete", result: ended } : { kind: "continue" };
     }
     if (decision.kind === "amend_draft") {
       const next = automationStudioLlmEvidenceHandleAmendment(handling, iteration, decision, canAmend);

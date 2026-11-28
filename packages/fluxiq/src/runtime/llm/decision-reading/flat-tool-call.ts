@@ -20,7 +20,7 @@ import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioLlmDecisionDerivedCallId } from "./derived-call-id.ts";
 import type { AutomationStudioLlmDecisionReadingTool } from "./tool.ts";
 
-const DECISION_KINDS: ReadonlySet<unknown> = new Set(["tool_call", "complete", "amend_draft"]);
+const DECISION_KINDS: ReadonlySet<unknown> = new Set(["tool_call", "action_batch", "complete", "amend_draft"]);
 /** Keys whose presence makes the decision another shape, read elsewhere or refused. */
 const OTHER_SHAPES: readonly string[] = ["toolId", "input", "result", "amendments"];
 /** A tool call's own keys beside its input. */

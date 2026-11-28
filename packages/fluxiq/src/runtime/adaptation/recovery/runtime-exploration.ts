@@ -135,6 +135,7 @@ export type AutomationStudioExplorationRefusalClassifier = (resultCode: string) 
 export type AutomationStudioRuntimeExplorationInput = {
   /** The tools and the dispatch, from the harness-option registry. */
   loop: AutomationStudioHarnessOptionLoopBinding;
+  actionContinuationScope?: AutomationStudioLlmEvidenceLoopInput["actionContinuationScope"];
   /** The parameter keys that name the control a step acts on, for a rerun of a step this exploration already did (`../../llm/node-tools/rerun-check.ts`). */
   controlParameterKeys?: ReadonlySet<string> | undefined;
   /** The domain's page reader for the step log's `page.txt` (`../../llm/step-log/page-reader.ts`). */
@@ -316,6 +317,7 @@ export async function runAutomationStudioRuntimeExploration(
       : await runAutomationStudioLlmEvidenceLoop(observeAutomationStudioEvidenceLoop({
         ...(input.stepLogPageText ? { stepLogPageText: input.stepLogPageText } : {}),
         tools: input.loop.tools, observedStateKeys: input.loop.observedStateKeys, pageChannel: input.loop.pageChannel, controlParameterKeys: input.controlParameterKeys,
+        validateActionContinuation: input.loop.validateActionContinuation, actionContinuationScope: input.actionContinuationScope,
         // An answer that could not be used is asked for again, each attempt
         // recorded and charged like any other call; what bounds a loop whose
         // answers stay unusable is the run's purse and clock, never a count

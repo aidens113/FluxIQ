@@ -22,7 +22,7 @@ import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioLlmDecisionDerivedCallId } from "./derived-call-id.ts";
 
 /** The kinds a decision may name. */
-const DECISION_KINDS: ReadonlySet<unknown> = new Set(["tool_call", "complete", "amend_draft"]);
+const DECISION_KINDS: ReadonlySet<unknown> = new Set(["tool_call", "action_batch", "complete", "amend_draft"]);
 
 const ID = /^[a-z0-9_.:-]{1,200}$/i;
 

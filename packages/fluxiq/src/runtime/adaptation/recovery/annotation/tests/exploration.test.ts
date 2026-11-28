@@ -205,12 +205,11 @@ describe("runAutomationStudioRecoveryExploration", () => {
   // t1042 (page-diff D1, D5): a recovery is given the page as a build is, whole the first time its page key is met and
   // as what changed after, with `core.full_page` among its tools when the domain can capture a page whole. Before,
   // the registry view of the binding dropped the channel and the domain had to offer a look of its own.
-  it("carries the domain's page channel: the page whole once, then its changes, and core.full_page offered", async () => {
+  it("maps the legacy view declaration to current whole views and immutable history, without a full-page tool", async () => {
     const calls: string[] = [];
     const offered: string[][] = [];
     const evidence: JsonObject[][] = [];
     const view = (texts: string[]) => ({ key: "page.one", lines: texts.map((text) => ({ key: text, text })) });
-    // Long enough that one arrived line is a change, not a reason to send the page whole again (D7).
     const lines = Array.from({ length: 12 }, (_, index) => `line ${String.fromCharCode(65 + index)} of the page as it stands`);
     const first = { schemaVersion: "test.page.v1", pageView: view(lines) };
     const second = { schemaVersion: "test.page.v1", pageView: view([...lines, "line arrived"]) };
@@ -220,7 +219,7 @@ describe("runAutomationStudioRecoveryExploration", () => {
       fullPages.push(input.callId);
       return { schemaVersion: "test.page.v1", pageView: view(whole) };
     };
-    const shownTo = recordingProvider(calls, offered, ["test.inspect", "test.reveal", "core.full_page"]);
+    const shownTo = recordingProvider(calls, offered, ["test.inspect", "test.reveal"]);
     const recording: AutomationStudioLlmProvider = {
       ...shownTo,
       runTask: async (request, execution) => {
@@ -241,23 +240,19 @@ describe("runAutomationStudioRecoveryExploration", () => {
     });
 
     expect(exploration.outcome).toBe("evidence_gathered");
-    for (const toolIds of offered) expect(toolIds).toContain("core.full_page");
-    expect(fullPages).toEqual(["call.3"]);
-    // The second decision is shown the first page whole; the third, the second page as the one line that arrived. Each
-    // result notes its delivery, and the deliveries ride in the window's one trailing page entry (t1080).
+    for (const toolIds of offered) expect(toolIds).not.toContain("core.full_page");
+    expect(fullPages).toEqual([]);
+    for (const entries of evidence) expect(entries.some((entry) => entry.toolId === "core.page_window")).toBe(false);
     const pageOf = (decision: number, callId: string) => (evidence[decision]!.find((entry) => entry.callId === callId)!.value as { pageView: JsonObject }).pageView;
-    const deliveryOf = (decision: number, callId: string) => (evidence[decision]!.find((entry) => entry.toolId === "core.page_window")!.value as { pages: Array<{ shown: JsonObject[] }> })
-      .pages.flatMap((page) => page.shown).find((delivery) => delivery.call === callId)!;
-    expect(pageOf(1, "call.1")).toEqual({ key: "page.one", shown: "whole", in: "core.page_window" });
-    expect(deliveryOf(1, "call.1")).toEqual({ call: "call.1", whole: lines.join("\n") });
-    expect(deliveryOf(2, "call.2").whole).toBeUndefined();
-    expect(JSON.stringify(deliveryOf(2, "call.2").changes)).toContain("line arrived");
-    expect(JSON.stringify(deliveryOf(2, "call.2").changes)).not.toContain("line B of the page");
-    // The whole page was captured (the domain answers with a result holding the view, as the web domain does) and shown whole.
-    const fourth = evidence[3]!.find((entry) => entry.callId === "call.3")!.value as { pageView?: JsonObject; unavailable?: string };
-    expect(fourth.unavailable).toBeUndefined();
-    expect(deliveryOf(3, "call.3").whole).toBe(whole.join("\n"));
-    // The patch is still handed the domain's own packets as they were returned, never the window's projection.
+    const currentOf = (decision: number) => (evidence[decision]!.find((entry) => entry.toolId === "core.current_view")!.value as { groups: JsonObject[] }).groups;
+    expect(pageOf(1, "call.1")).toEqual({ "core.view_reference": { callId: "call.1", group: "top" } });
+    expect(pageOf(2, "call.1")).toEqual(pageOf(1, "call.1"));
+    expect(pageOf(2, "call.2")).toEqual({ "core.view_reference": { callId: "call.2", group: "top" } });
+    expect(currentOf(1)).toEqual([{ group: "top", callId: "call.1", value: { pageView: first.pageView } }]);
+    expect(currentOf(2)).toEqual([{ group: "top", callId: "call.2", value: { pageView: second.pageView } }]);
+    expect(JSON.stringify(currentOf(2))).toContain("line B of the page");
+    expect(JSON.stringify(currentOf(2))).toContain("line arrived");
+    expect((evidence[2]!.find((entry) => entry.callId === "call.1")!.value as JsonObject).schemaVersion).toBe("test.page.v1");
     expect(explored.map((entry) => entry.packet)).toEqual([first, second]);
   });
 });

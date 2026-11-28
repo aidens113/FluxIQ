@@ -44,6 +44,7 @@ import type {
   AutomationStudioLlmEvidenceToolExecutionResult
 } from "./evidence-loop.ts";
 import type { AutomationStudioLlmEvidenceToolFailureCode, AutomationStudioLlmEvidenceToolResultCheck } from "./tool-failure.ts";
+import { automationStudioLlmActionBatchSchema, automationStudioLlmActionBatchRead } from "./action-batch/grammar/index.ts";
 
 /** Provider-neutral decision policy for bounded evidence loops. Provider adapters
  * should include this policy in their structured-decision instruction.
@@ -373,13 +374,21 @@ function readReplayRecord(value: unknown): AutomationStudioFlowDraftStepReplay |
  * the Flow and the model edits it (user, 2026-11-25). `authoring`: the loop
  * keeps a draft, so a call carries `act` and `place` as well.
  */
-export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: AutomationStudioLlmEvidenceTool[], completionSchema: JsonObject = { type: "object" }, allowComplete = true, allowAmend = false, authoring = false): JsonObject {
+export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: AutomationStudioLlmEvidenceTool[], completionSchema: JsonObject = { type: "object" }, allowComplete = true, allowAmend = false, authoring = false, hostTools: readonly AutomationStudioLlmEvidenceTool[] = tools): JsonObject {
   // `add`, `act` and `place` are explained once, on the first call that can
   // act, and offered bare on every other: the same two sentences on each variant
   // were 468 characters a tool on every decision (t235). Every call still takes
   // them. A bare `place` carries no pattern either -- it is said only where the
   // person named a route, and the parse below holds every call to the ids.
   const explainedAt = Math.max(0, tools.findIndex((tool) => automationStudioLlmToolCallBecomesStep(tool) && (tool.effect === "mutate" || tool.perCallEffect === true)));
+  const calls: JsonObject[] = tools.map((tool, index) => ({
+    type: "object", additionalProperties: false, required: ["kind", "callId", "toolId", "input"],
+    properties: {
+      kind: { const: "tool_call" }, callId: { type: "string", pattern: "^[a-zA-Z0-9_.:-]{1,200}$" },
+      toolId: { const: tool.toolId }, input: structuredClone(tool.inputSchema),
+      ...(authoring && automationStudioLlmToolCallBecomesStep(tool) ? (index === explainedAt ? AUTHORING_CALL_PROPERTIES : AUTHORING_CALL_PROPERTIES_BARE) : {})
+    }
+  }));
   return {
     oneOf: [
       ...(allowComplete ? [{
@@ -393,16 +402,8 @@ export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: Automa
           amendments: { type: "array", minItems: 1, items: structuredClone(AUTOMATION_STUDIO_FLOW_DRAFT_EDIT_SCHEMA) }
         }
       }] : []),
-      ...tools.map((tool, index) => ({
-        type: "object", additionalProperties: false, required: ["kind", "callId", "toolId", "input"],
-        properties: {
-          kind: { const: "tool_call" }, callId: { type: "string", pattern: "^[a-zA-Z0-9_.:-]{1,200}$" },
-          toolId: { const: tool.toolId }, input: structuredClone(tool.inputSchema),
-          // Offered where the framework drafts the Flow: naming the act a step does, or its place on
-          // the route, costs no decision of its own (`../flow-authoring/draft/step.ts`).
-          ...(authoring && automationStudioLlmToolCallBecomesStep(tool) ? (index === explainedAt ? AUTHORING_CALL_PROPERTIES : AUTHORING_CALL_PROPERTIES_BARE) : {})
-        }
-      }))
+      ...calls,
+      ...automationStudioLlmActionBatchSchema(tools.map((tool) => hostTools.find((host) => host.toolId === tool.toolId) ?? tool), calls)
     ]
   };
 }
@@ -439,8 +440,8 @@ const AUTHORING_CALL_PROPERTIES_BARE: JsonObject = {
   place: { type: "string" }
 };
 
-/** The three shapes a decision may take, which is also what a reply may arrive as instead of the wrapper. */
-const DECISION_KINDS = new Set(["tool_call", "complete", "amend_draft"]);
+/** Known decision kinds, also accepted as bare replies without the wrapper. */
+const DECISION_KINDS = new Set(["tool_call", "action_batch", "complete", "amend_draft"]);
 
 /**
  * A reply as the evidence-decision wrapper, with everything Core can work out
@@ -471,13 +472,9 @@ const DECISION_KINDS = new Set(["tool_call", "complete", "amend_draft"]);
  * check must not be carried onward, and dropping the field carries it onward
  * even less than refusing did.
  *
- * Nothing here relaxes what a decision may *be*: the decision itself still goes
- * through `automationStudioLlmEvidenceParseDecision` unchanged, and a `kind`
- * that names some other task's answer is still refused rather than relabelled.
- * The decision's own `kind` is passed through as written: where it names no
- * known kind but the decision can only be a tool call, the harness reads it as
- * one and says so in a warning (`./harness/provider-result.ts`,
- * `inferredEvidenceToolCall`), for every provider rather than this one alone.
+ * The decision still passes unchanged through the strict decision parser.
+ * Only the shared single-call reader infers an unknown kind that can mean one
+ * tool call; the harness records that reading as a warning for every provider.
  */
 export function automationStudioLlmEvidenceNormalizedDecisionResponse(value: unknown, maxSummaryLength: number): JsonObject | undefined {
   if (!isRecord(value)) return undefined;
@@ -504,6 +501,10 @@ function decisionSummary(summary: unknown, decision: Record<string, unknown>, ma
  */
 export function automationStudioLlmEvidenceParseDecision(value: unknown, binding?: AutomationStudioFlowDraftBindingContext): AutomationStudioLlmEvidenceLoopDecision | undefined {
   if (!isRecord(value)) return undefined;
+  if (value.kind === "action_batch" && exactKeys(value, ["kind", "actions", "usage"]) && validUsage(value.usage)) {
+    const actions = automationStudioLlmActionBatchRead(value.actions, (item) => automationStudioLlmEvidenceParseDecision(item, binding));
+    return actions ? { kind: "action_batch", actions, ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {}) } : undefined;
+  }
   if (value.kind === "complete" && exactKeys(value, ["kind", "result", "usage"]) && isJsonObject(value.result) && validUsage(value.usage)) {
     return { kind: "complete", result: value.result, ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {}) };
   }
@@ -731,6 +732,7 @@ export function automationStudioLlmEvidenceValidTools(tools: AutomationStudioLlm
     && typeof tool.description === "string" && tool.description.length > 0 && tool.description.length <= 2_000 && isJsonObject(tool.inputSchema)
     && (tool.effect === undefined || tool.effect === "observe" || tool.effect === "mutate")
     && (tool.perCallEffect === undefined || typeof tool.perCallEffect === "boolean")
+    && (tool.batchable === undefined || tool.batchable === true)
     && (tool.actionInputKey === undefined || (typeof tool.actionInputKey === "string" && /^[a-z][a-z0-9_]{0,63}$/i.test(tool.actionInputKey)))
     && (tool.repeatPolicy === undefined || (tool.repeatPolicy === "after_mutation" && tool.effect === "observe"))
     // A first look is free only where it is a look. That is a tool that only
