@@ -53,6 +53,8 @@ export const AUTOMATION_STUDIO_PROJECT_DOMAIN_TABLES = [
   "run_dataset_catalog",
   "run_dataset_batches",
   "run_dataset_answer_rows",
+  "dataset_captures",
+  "dataset_capture_chunks",
   "conversations",
   "conversation_turns",
   "conversation_asks",
