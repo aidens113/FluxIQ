@@ -4,8 +4,8 @@ import { automationStudioAnnouncedWait } from "../pacing/index.ts";
 /** Why a step is tried again, in a person's words, by the rung that chose to. */
 const REASON: Readonly<Record<AutomationStudioLadderRungKind, string>> = Object.freeze({
   skip_satisfied_node: "checking whether the step already happened",
-  await_recorded_state: "the page was not ready for the step yet",
-  clear_interference: "something on the page was in the way",
+  await_recorded_state: "the target was not ready for the step yet",
+  clear_interference: "something was blocking the action",
   retry_node: "the step did not work the first time"
 });
 
@@ -21,6 +21,6 @@ export async function automationStudioStepRetryWait(
   input: { waitMs: number; rung: AutomationStudioLadderRungKind; siteAsked: boolean }
 ): Promise<void> {
   await automationStudioAnnouncedWait(options, input.waitMs, input.siteAsked
-    ? { kind: "site_pace", label: "Slowing down: the site asked FluxIQ to wait", text: "the site asked FluxIQ to wait" }
+    ? { kind: "site_pace", label: "Slowing down: the service asked FluxIQ to wait", text: "the service asked FluxIQ to wait" }
     : { kind: "retrying", label: "Trying the step again", text: REASON[input.rung] });
 }
