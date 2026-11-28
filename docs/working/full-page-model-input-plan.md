@@ -11,6 +11,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- t1107 prepares phase 6: central human-message envelope, legacy summary compatibility, model text precedence and deterministic no-model fallbacks. Lead owns integration; transport owner will take the written downstream brief after t1106 freeze. No message code is changed yet. The concurrent t1106 source-capture unit remains separate.
+
 - User authorized execution with workers. t1103 is paired with the downstream branch.
 - Worker implementation_map owns phases 2 and 3 under the downstream written brief.
 - Reuse observedStateKeys and core.current_view for the latest whole domain-supplied view.
