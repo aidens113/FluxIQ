@@ -11,6 +11,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- t1108 phase5 unitA is assigned for reusable pure processing kernels and generic JSON/regex operators. Existing service pipeline behavior remains compatible; engine/components must not import framework services. The worker proposes neutral exports/schema before code edits. Canonical graph execution, admission, model tools, persistence and source integration remain separate dependent units. Paired downstream brief/report own coordination.
+
 - t1107 phase 6 passed lead verification: 357 Core tests, 66 shared UI tests and both package typechecks with current cache stamps. Existing summary carries screened human narration across decisions, batches, repairs and both judges; structured outcomes remain authoritative. Six punctuation baseline entries were removed by the owning script. Paired integration is next; live visual acceptance remains pending. Concurrent t1106 complete-source work remains separate.
 
 - User authorized execution with workers. t1103 is paired with the downstream branch.
