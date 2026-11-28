@@ -219,6 +219,28 @@ export const CONFIG = {
   // UI drawn with the DOM, the DOM used as a UI toolkit, and it depends on Core,
   // never the reverse, so no domain's contract carries its words. Every other
   // package counts, so a new one is checked without anyone remembering to add it.
+  // Words about the automated target are not the DOM used to draw Core's UI.
+  // Include ui-components here: DOM rendering is valid, web-domain sentences are not.
+  domainWordingPaths: [
+    "packages/fluxiq/src/runtime", "packages/fluxiq/src/engine/automation",
+    "packages/fluxiq/src/framework/automation-service", "packages/fluxiq/src/ui",
+    "packages/ui-components/src"
+  ],
+  automationAddressPaths: [
+    "packages/fluxiq/src/runtime", "packages/fluxiq/src/engine/automation",
+    "packages/fluxiq/src/framework/automation-service", "packages/fluxiq/src/ui"
+  ],
+  automationAddressExceptions: [{
+    path: "packages/fluxiq/src/runtime/flow-authoring/candidate-start-hook/from-environment.ts",
+    reason: "Deployment adapter validates its configured HTTP hook endpoint, never an automated target address."
+  }],
+  // Known person-facing wording owners; do not police arbitrary internal literals.
+  humanWordingPaths: [
+    "packages/fluxiq/src/ui/activity-status", "packages/fluxiq/src/ui/activity-action",
+    "packages/fluxiq/src/runtime/automation-activity/wording", "packages/fluxiq/src/runtime/conversations",
+    "packages/ui-components/src/chat", "packages/ui-components/src/model-access",
+    "packages/ui-components/src/project-switcher", "packages/ui-components/src/screens"
+  ],
   domainNeutralPaths: readdirSync(new URL("../../packages/", import.meta.url), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== "ui-components")
     .map((entry) => `packages/${entry.name}`),
