@@ -29,10 +29,11 @@ const WAITS: Array<[NonNullable<ClientGatewayActivity["status"]>, string]> = [
   [{ kind: "thinking", role: "repair" }, "Working out how to fix it"],
   [{ kind: "thinking", role: "plan_check" }, "Checking the proposed Flow"],
   [{ kind: "humanness" }, "Pausing like a person would (humanness setting)"],
-  [{ kind: "page_loading" }, "Waiting for the page to finish loading"],
-  [{ kind: "site_pace" }, "Slowing down: the site asked FluxIQ to wait"],
+  [{ kind: "page_loading" }, "Waiting for loading to finish"],
+  [{ kind: "site_pace" }, "Slowing down: the service asked FluxIQ to wait"],
   [{ kind: "site_pace", text: "spacing page loads on this site" }, "Slowing down: spacing page loads on this site"],
   [{ kind: "page_loading", text: "Waiting for the new tab to load" }, "Waiting for the new tab to load"],
+  [{ kind: "page_loading", text: " Waiting for the approved export to load. " }, "Waiting for the approved export to load"],
   [{ kind: "site_pace", text: "Slowing down: spacing steps on this site" }, "Slowing down: spacing steps on this site"],
   [{ kind: "retrying", text: "the page changed before the press" }, "Trying again: the page changed before the press"],
   [{ kind: "model_service" }, "Waiting for the AI service to answer"]
