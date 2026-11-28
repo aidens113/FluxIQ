@@ -43,7 +43,7 @@ export type ActivityWording = {
   action: string;
   /** How it ended, when the event says it ended: "done", "couldn't find it on the page". Null while under way. */
   outcome: string | null;
-  /** The one line a person reads: the action, and its outcome after a dash when there is one. */
+  /** The one line a person reads: the action, and its outcome after a colon when there is one. */
   sentence: string;
   /**
    * True for Core's own bookkeeping calls (the opening look, a dry run putting
@@ -129,7 +129,7 @@ const PHASE_ACTIONS: Readonly<Record<ClientGatewayActivityPhase, string>> = Obje
 /** The words a person reads for `event`. */
 export function activityWording(event: ClientGatewayActivity): ActivityWording {
   const [action, outcome] = wordsOf(event);
-  return { action, outcome, sentence: outcome ? `${action} — ${outcome}` : action, internal: isBookkeeping(event) };
+  return { action, outcome, sentence: outcome ? `${action}: ${outcome}` : action, internal: isBookkeeping(event) };
 }
 
 /** A tool call Core made for itself, which it sends as a `note` row with the tool's id. */
@@ -231,7 +231,7 @@ function toolAction(toolId: string, event: ClientGatewayActivity, code: string |
  * else the row's title. Nothing when Core sent only an id ("Using X").
  */
 function coreAction(event: ClientGatewayActivity): string | undefined {
-  for (const text of [event.label.split(" — ")[0] ?? "", event.detail?.title ?? ""]) {
+  for (const text of [labelParts(event)[0], event.detail?.title ?? ""]) {
     const said = humanOr(text, "");
     if (said && !/^Using\b/u.test(said)) return said;
   }
@@ -258,8 +258,24 @@ const EXCUSED = /(?:^|·\s*)Excused: \S/u;
  */
 function testedOutcome(event: ClientGatewayActivity, code: string | undefined): string | undefined {
   if (!code || !(TESTED_CODE.test(code) || (code.startsWith("core.replay.") && EXCUSED.test(event.detail?.text ?? "")))) return undefined;
-  const said = humanOr(event.label.split(" — ").slice(1).join(" — "), "");
+  const said = humanOr(labelParts(event)[1] ?? "", "");
   return said && said !== OUTCOME_DONE ? said : undefined;
+}
+
+/** Current labels end after the declared title; earlier labels used a dash separator. Neither wording establishes an outcome. */
+function labelParts(event: ClientGatewayActivity): readonly [string, string | undefined] {
+  const legacy = event.label.search(/ \u2014 /u);
+  if (legacy >= 0) return [event.label.slice(0, legacy), event.label.slice(legacy + 3)];
+  const detail = event.detail;
+  if (detail?.status === undefined || detail.status === "started" || !detail.title.trim()) return [event.label, undefined];
+  const title = detail.title.trim();
+  for (const variant of new Set([title, title.charAt(0).toLowerCase() + title.slice(1)])) {
+    for (let at = event.label.indexOf(variant); at >= 0; at = event.label.indexOf(variant, at + 1)) {
+      const end = at + variant.length;
+      if (event.label.slice(end, end + 2) === ": ") return [event.label.slice(0, end), event.label.slice(end + 2)];
+    }
+  }
+  return [event.label, undefined];
 }
 
 /**

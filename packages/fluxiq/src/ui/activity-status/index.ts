@@ -24,7 +24,7 @@ export { activityWithoutHeadline, isHeadlineEcho } from "./headline-echo.ts";
 export type { ActivityHostWords } from "./host-words.ts";
 export { ACTIVITY_HISTORY_LIMITS } from "./history-limits.ts";
 export { isInternalStep } from "./internal-step.ts";
-export { isModelThought } from "./model-thought.ts";
+export { isModelThought, modelMessageText } from "./model/index.ts";
 export { notTriedOutcome } from "./not-tried.ts";
 export { ACTIVITY_DETAIL_INTERVAL_MS, ACTIVITY_HEADLINE_DWELL_MS, ActivityPacer, type ActivityPacerOptions } from "./pacer.ts";
 export { activityAgent, projectCard, type ActivityAgent, type ActivityProjectCard } from "./project/index.ts";

@@ -10,7 +10,7 @@ import type { ClientGatewayActivity } from "fluxiq/ui";
 import { buildChatStream } from "../../stream/index.ts";
 import { activityEvent } from "../../tests/activity-fixture.ts";
 import { fake, withFakeDocument, type FakeElement } from "../../../testing/index.ts";
-import type { StepMessage } from "../../stream/index.ts";
+import type { ActionCard, StepMessage } from "../../stream/index.ts";
 import { createStepMessageView } from "../step-message-view.ts";
 import { createThreadView, type TurnControls } from "../thread-view.ts";
 
@@ -88,7 +88,7 @@ test("a brief's card is marked in place when its builder returns, and settles wh
     const returnCard = returned!.byClass("chat-project-card")[0]!;
     assert.equal(icon(returnCard), "git-merge");
     assert.equal(returned!.byClass("chat-step-title")[0]!.textContent, "Built Search");
-    assert.equal(returned!.byClass("chat-step-text")[0]!.textContent, " — It finds the kettle.");
+    assert.equal(returned!.byClass("chat-step-text")[0]!.textContent, ": It finds the kettle.");
     assert.equal(returnCard.byClass("chat-card-outcome")[0]!.textContent, "Spent $0.03 · 5 calls · 1 test");
   });
 });
@@ -123,12 +123,42 @@ test("a note reads as one message: its title on its own line, its words as parag
   });
 });
 
-test("a decision still reads as its title with its reason after a dash", async () => {
+test("a model decision reads as its own message once, with no canned title", async () => {
   await withFakeDocument(() => {
     const view = createStepMessageView();
     view.update({ key: "step:build-1#3", activityId: "build-1", kind: "decision", title: "Opening the form", text: "The form is behind this button.", actions: [], at: 3_000, sequence: 3, latest: true }, false);
     const root = fake(view.element);
-    assert.equal(root.byClass("chat-step-line")[0]!.textContent, "Opening the form — The form is behind this button.");
+    assert.equal(root.byClass("chat-step-line")[0]!.textContent, "The form is behind this button.");
+    assert.equal(root.byClass("chat-step-title")[0]!.hidden, true);
     assert.equal(root.byClass("chat-step-body")[0]!.hidden, true);
+  });
+});
+
+test("model repair wording is screened without changing its action outcomes or source input", async () => {
+  await withFakeDocument(() => {
+    const view = createStepMessageView();
+    const message: StepMessage = { key: "repair.one", activityId: "build.one", kind: "repair", title: "Working out what went wrong", text: "I will try the other option — the first attempt failed.", actions: [], at: 1, sequence: 1, latest: true };
+    const original = structuredClone(message);
+    view.update(message, false);
+    const root = fake(view.element);
+    assert.equal(root.byClass("chat-step-line")[0]!.textContent, "I will try the other option, the first attempt failed.");
+    assert.deepEqual(message, original);
+    view.update({ ...message, text: "-----BEGIN PRIVATE KEY----- private value" }, false);
+    assert.equal(root.byClass("chat-step-title")[0]!.textContent, message.title);
+    assert.equal(root.byClass("chat-step-text")[0]!.textContent, "");
+    assert.equal(root.textContent.includes("PRIVATE KEY"), false);
+  });
+});
+
+test("optimistic model words cannot succeed failed, pending or permission cards", async () => {
+  await withFakeDocument(() => {
+    for (const outcome of ["failed", "working", "waiting"] as const) {
+      const view = createStepMessageView();
+      const action: ActionCard = { kind: outcome === "waiting" ? "permission" : "other", target: null, outcome, why: null, key: "action.one", said: undefined, answer: undefined, check: false };
+      const message: StepMessage = { key: "message.one", activityId: "build.one", kind: "decision", title: "Choosing the next step", text: "Everything is finished.", actions: [action], at: 1, sequence: 1, latest: true };
+      view.update(message, true);
+      assert.equal(fake(view.element).byClass("chat-card")[0]!.getAttribute("data-state"), outcome);
+      assert.equal(action.outcome, outcome);
+    }
   });
 });

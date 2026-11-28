@@ -7,18 +7,8 @@
 // The sentence splitter is the chat's one (`ui/activity-action/sentences.ts`),
 // which imports nothing of the runtime.
 
-import { activityActionSentences } from "../../../ui/index.ts";
+import { activityActionSentences, modelMessageText } from "../../../ui/index.ts";
 import { automationStudioActivityPersonWords } from "./person-words.ts";
-
-/** A run of token characters this long: a candidate key, token or id. */
-const TOKEN_RUN = /[A-Za-z0-9+/_=-]{20,}/gu;
-/** Text that carries a private key is withheld whole rather than trimmed. */
-const PRIVATE_KEY = /PRIVATE KEY/u;
-
-/** A run is hidden when it holds both a letter and a digit, or is 32 characters or longer. */
-function hidden(run: string): string {
-  return run.length >= 32 || (/[0-9]/u.test(run) && /[A-Za-z]/u.test(run)) ? "…" : run;
-}
 
 // Names the model was shown and the person never is (U4, live run
 // `run-musp39u8-9ac026ab`, moments 6, 33 and 35: "extraction.4", "extract_list",
@@ -190,8 +180,8 @@ function held(text: string, max: number): string {
  * would otherwise read as words ("tool call run node").
  */
 export function automationStudioActivityReasonText(text: unknown, max = 240, screen: { decision?: boolean } = {}): string | undefined {
-  if (typeof text !== "string" || PRIVATE_KEY.test(text)) return undefined;
-  const collapsed = text.replace(TOKEN_RUN, hidden).replace(/\s+/gu, " ").trim();
+  const collapsed = modelMessageText(text);
+  if (!collapsed) return undefined;
   const kept = screen.decision ? withoutMechanics(collapsed) : collapsed;
   if (!kept || onlyCodes(kept)) return undefined;
   const shown = screened(kept).replace(/\s+/gu, " ").trim();

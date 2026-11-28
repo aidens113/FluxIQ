@@ -73,7 +73,7 @@ import type { AutomationStudioFlowInstruction } from "../../../flows/authoring/m
 import { automationStudioLlmBuildTrace, automationStudioLlmStepLogNote, type AutomationStudioLlmTaskResult } from "../../llm/index.ts";
 import { AUTOMATION_STUDIO_LLM_FLOW_LESS_JUDGE_SOURCE } from "../../llm/verification-checked/index.ts";
 import { automationStudioLlmUnboundedJsonAt } from "../../llm/provider-task/index.ts";
-import { automationStudioWhileThinking } from "../../automation-activity/index.ts";
+import { automationStudioWhileThinking, emitAutomationStudioActivityThought } from "../../automation-activity/index.ts";
 import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
 import { automationStudioResultVerificationDeadlineMs, automationStudioResultVerificationWithinDeadline } from "../deadline.ts";
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
@@ -283,6 +283,7 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   if (verdict.basis === "model_silent") return { judgement: { verdict: "not_judged", reason: NO_ANSWER, unanswered: true } };
   // A cut yes its whole fields do not carry was cut off before it could be read, and is asked again as any unreadable reply is (t979).
   if (cut && response.diagnosis?.answersRequest === "yes" && verdict.verdict !== "answers") return { judgement: unanswered(read, "llm.provider_output_truncated"), unread: automationStudioLlmUnreadableReplySaid({ issueCodes: ["llm.provider_output_truncated"] }) };
+  if (!cut) emitAutomationStudioActivityThought({ phase: "verifying", title: "Checking the result", text: response.summary, max: 600 });
   if (verdict.verdict === "answers") return { judgement: { verdict: "yes", reason: "It was judged to be what was asked for.", checkedWhat: checked(summary) } };
   if (verdict.verdict === "does_not_answer") {
     const said = readingWords(verdict.repair?.judgement);

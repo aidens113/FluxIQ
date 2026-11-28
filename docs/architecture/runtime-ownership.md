@@ -13,7 +13,7 @@ Core owns every executable capability. Automation Studio is a controller program
 | `runtime/automation-parking` | Parked-run, ask and permission-ask carry bound to the conversation |
 | `runtime/repeat`, `runtime/reference-time` | Repeat observations and a fixed execution reference time |
 | `runtime/activity` | Structured runtime activity and scoped presentation ports |
-| `runtime/automation-activity` | The live activity stream of a build or run: hub, scope, emitters, the evidence-loop observer and the model's stated reason beside each decision |
+| `runtime/automation-activity` | The live activity stream of a build or run: hub, scope, emitters, the evidence-loop observer and screened model messages for decisions, checks and repairs |
 | `runtime/conversations` | The conversation thread, its store and writer, how a person's message is read as an instruction, and the capabilities Core runs itself when chat chooses them |
 | `runtime/target-matching` | Neutral matching contracts, aggregation and state identity; domain scoring supplied explicitly |
 | `runtime/models` | Provider transports, model catalog/limits, usage/pricing, secret-resolution ports and retry/error mechanics |
@@ -258,6 +258,29 @@ Where the caller knows the domain, it asks `getTargetHooks` and passes the hook 
 - **A person's account password.** Credentials, not a control's field.
 
 `element` and `target` as parameter names are not on the audit's list: the rule's header records them as Core's own nouns. `engine/automation/target-reacquire/lineage.ts`, `runtime/adaptation/live-patch/failed-action.ts` and the authoring synonyms name those parameters and read no field inside them.
+
+## Human model messages
+
+The existing response `summary` is the model's short message for the person.
+Decision, judge and repair prompts share that instruction without adding a
+second response field or another model call. Structured verdicts and defects
+remain authoritative and precede narration; recovering a verdict from a cut
+reply never invents a complete message.
+
+`fluxiq/ui` exposes `modelMessageText` for the shared presentation boundary.
+It screens private token-shaped text and normalizes generated em dashes only
+in model narration. User text and captured data are not rewritten. Runtime
+activity applies its existing additional reason screen before publication.
+Decision batches and both result judges publish each accepted whole message
+once through the normal activity stream.
+
+The shared chat displays that message once, with the existing title as a
+fallback. Action cards, failure states, permissions and verdicts continue to
+come from structured execution. Narration cannot mark an action successful or
+restart its status clock. Actual retry, waiting and terminal states retain
+priority. Loading, pauses and saved replay without model calls use deterministic
+fallback wording. The punctuation audit has no remaining baseline allowance
+for generated em dashes in its human-facing wording owners.
 
 ## Distribution
 

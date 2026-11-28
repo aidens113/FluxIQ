@@ -1,7 +1,7 @@
 # Current Model View Delivery
 
 Status: Active
-Status detail: t1103 current-view delivery integrated; t1104 ordered action batches independently verified for paired integration.
+Status detail: Current views and ordered batches integrated; t1107 human model messages are under final verification.
 Created: 2026-11-28
 Last updated: 2026-11-28
 Owner: Senior supervisor agent
@@ -11,7 +11,7 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
-- t1107 prepares phase 6: central human-message envelope, legacy summary compatibility, model text precedence and deterministic no-model fallbacks. Lead owns integration; transport owner will take the written downstream brief after t1106 freeze. No message code is changed yet. The concurrent t1106 source-capture unit remains separate.
+- t1107 phase 6 passed lead verification: 357 Core tests, 66 shared UI tests and both package typechecks with current cache stamps. Existing summary carries screened human narration across decisions, batches, repairs and both judges; structured outcomes remain authoritative. Six punctuation baseline entries were removed by the owning script. Paired integration is next; live visual acceptance remains pending. Concurrent t1106 complete-source work remains separate.
 
 - User authorized execution with workers. t1103 is paired with the downstream branch.
 - Worker implementation_map owns phases 2 and 3 under the downstream written brief.
@@ -33,6 +33,17 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Human model messages independently verified
+- Validation: the exact 27-file `pnpm.cmd --filter fluxiq exec vitest run` matrix in downstream reports/t1107-human-messages.md -> 357 passed (lead, 53.80s).
+- Validation: `pnpm.cmd --filter @fluxiq/ui-components exec vitest run src/chat/view/tests/step-message-view.test.ts src/chat/view/tests/action-card-view.test.ts src/chat/stream/step/tests/card-words.test.ts src/chat/stream/step/tests/messages.test.ts` -> 66 passed in 4 files (lead, 10.87s).
+- Validation: `pnpm.cmd --filter fluxiq check` and `pnpm.cmd --filter @fluxiq/ui-components check` -> exit 0, inputs and outputs match their current stamps. Lead full audit initially found a stale working-document index after header edits; regeneration and rerun passed with 587 warnings and 1747 baseline entries. Downstream audit passed with 266 warnings and 580 baseline entries.
+- Changed: current architecture documents message ownership and status precedence. Versions: fluxiq 0.59.0, ui-components 0.18.0. No live model, browser, panel management or full suite was run.
+
+### 2026-11-28 - Human-message punctuation guard independently ratcheted
+- Validation: `node scripts/structure-audit.mjs --rule human-wording-em-dash --json` -> no failures, warnings or suppressed findings (lead).
+- Changed: `node scripts/structure-audit.mjs --rule human-wording-em-dash --update` -> removed all six existing fingerprints covering eight generated literal occurrences. Lead inspected the exact diff: no other rule changed; 1747 baseline entries remain.
+- Follow-up: independent response, judge and shared UI checks. No visual or live model acceptance inferred from the static rule.
 
 ### 2026-11-28 - Ordered actions verified
 - Changed: action_batch grammar/coordinator, existing action/permission/loop gates, trusted host-scope constructor forwarding, provider preflight isolation and explicit partial receipts. Fluxiq 0.58.0 is the additive feature version.

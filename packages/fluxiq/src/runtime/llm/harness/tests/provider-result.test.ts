@@ -23,3 +23,40 @@ describe("a provider's tool call", () => {
     expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain("llm_output.unexpected_field");
   });
 });
+
+describe("the existing summary envelope remains compatible", () => {
+  it("keeps narration separate from action data without rewriting either on input", () => {
+    const response = { kind: "evidence_tool_decision", summary: "I will check the other option — the first attempt failed.", decision: { kind: "tool_call", callId: "call.one", toolId: "synthetic.action", input: { text: "User value — preserved" } } };
+    const original = structuredClone(response);
+    const result = parseAutomationStudioLlmProviderResult({ response }, "evidence_tool_decision");
+    expect(result.diagnostics).toEqual([]);
+    expect(result.response).toEqual(response);
+    expect(response).toEqual(original);
+    expect(result.response?.summary).toBe(original.summary);
+  });
+
+  it("keeps the schema closed rather than introducing an extra narration field", () => {
+    const result = parseAutomationStudioLlmProviderResult({ response: { kind: "diagnosis", summary: "The result still needs a correction.", say: "A conflicting second message.", diagnosis: { answersRequest: "no" } } }, "diagnosis");
+    expect(result.response).toBeUndefined();
+    expect(result.diagnostics.map((value) => value.code)).toContain("llm_output.unexpected_field");
+  });
+
+  it("accepts a legacy blank judge summary without discarding its structured verdict", () => {
+    const result = parseAutomationStudioLlmProviderResult({ response: { kind: "diagnosis", summary: "", diagnosis: { answersRequest: "yes" } } }, "diagnosis");
+    expect(result.response).toMatchObject({ kind: "diagnosis", summary: "", diagnosis: { answersRequest: "yes" } });
+    expect(result.diagnostics.every((value) => value.severity !== "error")).toBe(true);
+  });
+
+  for (const response of [
+    { kind: "runtime_patch", summary: "I will try the other path.", patches: [{ kind: "temporary_reroute", fromNodeId: "one", toNodeId: "two", reason: "The first path was unavailable." }], riskLevel: "low" },
+    { kind: "no_repair", summary: "Only you can approve the next step.", reason: "person_required" }
+  ] as const) {
+    it(`keeps the existing summary on a ${response.kind} answer`, () => {
+      const original = structuredClone(response);
+      const result = parseAutomationStudioLlmProviderResult({ response }, "runtime_patch");
+      expect(result.diagnostics).toEqual([]);
+      expect(result.response).toEqual(original);
+      expect(response).toEqual(original);
+    });
+  }
+});
