@@ -1,11 +1,12 @@
 import type { DataLineage, DatasetRef, FlowCallTarget } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import type { ProcessingRecord } from "../../../../components/automation/data/processing/index.ts";
 
 // The vocabulary of a data pipeline run: a record with its lineage, the ports a run
 // is given instead of reaching out for them, and the context every step reads.
 
-/** One record and where each part of it came from. `lineage` holds at most `PIPELINE_LINEAGE_LIMIT` entries. */
-export type PipelineRecord = { data: JsonObject; lineage: DataLineage[] };
+/** One complete record and where each part of it came from. */
+export type PipelineRecord = ProcessingRecord;
 
 /** What a Flow call gave back: its outputs, and the lineage of those outputs (pointers into them). */
 export type FlowCallResult = { outputs: JsonValue; lineage: DataLineage[] };
@@ -69,5 +70,5 @@ export type PipelineRunContext = {
   signal?: AbortSignal | undefined;
 };
 
-/** The most lineage entries one record carries. */
+/** @deprecated Complete contributor lineage is retained; this compatibility value is not a limit. */
 export const PIPELINE_LINEAGE_LIMIT = 64;

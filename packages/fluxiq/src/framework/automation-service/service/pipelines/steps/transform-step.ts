@@ -1,6 +1,6 @@
 import { isJsonObject, type DataStep } from "@fluxiq/contracts/fluxnode";
 import { PipelineError } from "../errors.ts";
-import { evaluateExpression } from "../expression/index.ts";
+import { transformStep as transformExpressionStep } from "../../../../../components/automation/data/processing/index.ts";
 import type { PipelineRecord, PipelineRunContext } from "../types.ts";
 import { deriveRecord } from "./derive-record.ts";
 
@@ -13,12 +13,7 @@ const DEFAULT_BATCH = 1000;
  */
 export async function transformStep(step: Extract<DataStep, { kind: "transform" }>, records: readonly PipelineRecord[], context: PipelineRunContext): Promise<PipelineRecord[]> {
   if (step.expression !== undefined) {
-    const expression = step.expression;
-    return records.map((record, index) => {
-      const value = evaluateExpression(expression, { record: record.data, inputs: context.inputs });
-      if (!isJsonObject(value)) throw new PipelineError("pipeline.transform_not_object", `Step "${step.id}": the expression gave ${value === null ? "null" : typeof value}, not a record.`, step.id);
-      return deriveRecord(context, step.id, value, [`/${index}`], record.lineage);
-    });
+    return transformExpressionStep({ id: step.id, expression: step.expression }, records, context);
   }
   const sdk = context.ports.sdk;
   if (sdk === undefined || step.callback === undefined) throw new PipelineError("pipeline.no_sdk", `Step "${step.id}" needs a callback of the program, and no program is connected.`, step.id);

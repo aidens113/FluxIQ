@@ -7,8 +7,8 @@ import { fluxNodeFieldSchemas } from "../fields/index.ts";
 
 const POINTER = /^(?:\/(?:[^~/]|~[01])*)*$/u;
 
-/** A JSON Pointer, at most 1024 characters: `""` is the whole value, `/listings/0/price` one field. */
-export const jsonPointerSchema = z.string().max(1024).regex(POINTER, 'A JSON Pointer such as "/listings/0/price", or "" for the whole value.');
+/** A complete source JSON Pointer: `""` is the whole value, `/listings/0/price` one field. */
+export const jsonPointerSchema = z.string().regex(POINTER, 'A JSON Pointer such as "/listings/0/price", or "" for the whole value.');
 
 /**
  * - `read`: a step read it from the site or app; `readId` names that read in the
@@ -20,7 +20,7 @@ export const jsonPointerSchema = z.string().max(1024).regex(POINTER, 'A JSON Poi
 export const dataLineageSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("read"), readId: fluxNodeFieldSchemas.id }).strict(),
   z.object({ kind: z.literal("input"), pointer: jsonPointerSchema }).strict(),
-  z.object({ kind: z.literal("derived"), from: z.array(jsonPointerSchema).min(1).max(64) }).strict()
+  z.object({ kind: z.literal("derived"), from: z.array(jsonPointerSchema).min(1) }).strict()
 ]);
 
 /**

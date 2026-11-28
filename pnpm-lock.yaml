@@ -150,6 +150,9 @@ importers:
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
+      re2js:
+        specifier: 2.10.0
+        version: 2.10.0
       sqlite3:
         specifier: ^6.0.1
         version: 6.0.1
@@ -1711,6 +1714,10 @@ packages:
   rc@1.2.8:
     resolution: {integrity: sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==}
     hasBin: true
+
+  re2js@2.10.0:
+    resolution: {integrity: sha512-/P6FNnLbHjXJMRF1dPoZoVTyHvFcuVhbDpzml9DPMlbeErYlZ18GueAaG9GhYhAm/9AN7i7Y6crmDrLX0DeJ4Q==}
+    engines: {node: '>=20.0.0'}
 
   react-dom@19.2.8:
     resolution: {integrity: sha512-rVprimfGBG3DR+Tq0IQG2DT5PxKth1WIGDmj5yPmlzr4YBe7uyE+Du4oVqTDXZSHGGGXRtTJEGSSePyQCMBglQ==}
@@ -3384,6 +3391,8 @@ snapshots:
       ini: 1.3.8
       minimist: 1.2.8
       strip-json-comments: 2.0.1
+
+  re2js@2.10.0: {}
 
   react-dom@19.2.8(patch_hash=v4db5easgq7dk5zsilxvbslzbm)(react@19.2.8):
     dependencies:

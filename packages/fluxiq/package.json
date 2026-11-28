@@ -1,6 +1,6 @@
 {
   "name": "fluxiq",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "description": "Domain-neutral FluxIQ framework runtime for Node.js.",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -238,6 +238,7 @@
   "dependencies": {
     "@fluxiq/contracts": "workspace:*",
     "qrcode": "^1.5.4",
+    "re2js": "2.10.0",
     "sqlite3": "^6.0.1"
   },
   "devDependencies": {

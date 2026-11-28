@@ -2,6 +2,7 @@
 // object keys were written in. Spec hashes and other identities are computed over it.
 
 import type { JsonValue } from "../../core.ts";
+import { serializeJson } from "./serialize.ts";
 
 /**
  * Serialises a JSON value with object keys sorted by UTF-16 code unit order and no
@@ -9,8 +10,5 @@ import type { JsonValue } from "../../core.ts";
  * `JSON.stringify` writes them, so `-0` is `0`.
  */
 export function canonicalJson(value: JsonValue): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  const keys = Object.keys(value).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key] as JsonValue)}`).join(",")}}`;
+  return serializeJson(value, { sortKeys: true });
 }

@@ -5,7 +5,7 @@
 
 import type { JsonValue } from "../../core.ts";
 import { finishRawParse, zodFromParser, type FluxNodeIssuePath, type FluxNodeParseResult, type FluxNodeRawIssue } from "../issue/index.ts";
-import { findNonJsonPart } from "../json/index.ts";
+import { describeJsonValue, findNonJsonPart } from "../json/index.ts";
 import { dataFieldPathSchema, type DataFieldPath } from "./field-path.ts";
 
 /**
@@ -137,7 +137,7 @@ function read(value: unknown, path: FluxNodeIssuePath, depth: number, state: Sta
 }
 
 function readOperator(op: unknown, args: unknown, path: FluxNodeIssuePath, depth: number, state: State): DataExpression | null {
-  if (typeof op !== "string" || !Object.hasOwn(DATA_OPERATORS, op)) return add(state, [...path, "op"], "unknown_operator", `${JSON.stringify(op)} is not an operator. Use one of ${Object.keys(DATA_OPERATORS).join(", ")}.`);
+  if (typeof op !== "string" || !Object.hasOwn(DATA_OPERATORS, op)) return add(state, [...path, "op"], "unknown_operator", `${describeJsonValue(op)} is not an operator. Use one of ${Object.keys(DATA_OPERATORS).join(", ")}.`);
   const operator = op as DataOperator;
   const [least, most] = DATA_OPERATORS[operator];
   if (!Array.isArray(args) || args.length < least || args.length > most) {

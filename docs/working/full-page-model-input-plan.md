@@ -11,7 +11,18 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
-- t1107 phase 6 passed lead verification: 357 Core tests, 66 shared UI tests and both package typechecks with current cache stamps. Existing summary carries screened human narration across decisions, batches, repairs and both judges; structured outcomes remain authoritative. Six punctuation baseline entries were removed by the owning script. Paired integration is next; live visual acceptance remains pending. Concurrent t1106 complete-source work remains separate.
+- **UnitA accepted for integration:** final lead `pnpm.cmd --filter fluxiq check` passed171.057s; both structure audits passed (Core587warnings/1747baseline, downstream266/580). Final lead contracts78, affected service18 and public browser-import1 passed. Kernels are ready for the canonical graph unit; this is not whole-Flow or live acceptance.
+
+- **Final unitA checks:** lead independently passed78 contracts tests after removing recursive deep-value diagnostics/event encoding,18 affected pipeline compatibility tests and the actual built public browser-import proof. Earlier63 Core operation/service tests remain passing. Final package typecheck and both full structure audits are pending; canonical graph execution/tools/save/replay remain dependent work, not accepted by these kernel tests.
+
+- **UnitA verification checkpoint:** lead independently passed56 contracts tests and63 Core pure/service compatibility tests. First Core typecheck passed. Full audit found value-import cycles, an undeclared portable dependency and web-vocabulary naming; fixes use a focused errors barrel and unshipped `json_select.path`/DataJsonPath contract. The re2js browser allow-list entry waits for public-entry browser proof. Lead bumped fluxiq0.60.0/contracts0.28.0 for this unit; final checks/output refresh remain pending.
+
+- **Phase5 unitA interface frozen:** portable processing exports reuse existing expression/step behavior, preserving error identities. Strict JSON selection/expansion and pinned re2js2.10.0 regex extraction operate on complete source values. Iterative JSON validation, equality and canonicalization replace source-depth refusals without changing authored AST bounds. Public browser import and owning regressions remain acceptance gates. Both initial task branches are pushed; implementation is active.
+- **Integration checkpoint:** t1107 is merged and pushed in both repositories (downstream4e1508376, Core5eb6908ba). All four idle test lanes contain the latest downstream dev; their shared Core sync/build completed exit0. One accidental Core full-check attempt was stopped after tooling tests; no full sweep acceptance or main promotion is claimed.
+
+- t1108 phase5 unitA is assigned for reusable pure processing kernels and generic JSON/regex operators. Existing service pipeline behavior remains compatible; engine/components must not import framework services. The worker proposes neutral exports/schema before code edits. Canonical graph execution, admission, model tools, persistence and source integration remain separate dependent units. Paired downstream brief/report own coordination.
+
+- t1107 phase 6 passed lead verification: 357 Core tests, 66 shared UI tests and both package typechecks with current cache stamps. Existing summary carries screened human narration across decisions, batches, repairs and both judges; structured outcomes remain authoritative. Six punctuation baseline entries were removed by the owning script. Paired integration is complete; live visual acceptance remains pending. Concurrent t1106 complete-source work remains separate.
 
 - User authorized execution with workers. t1103 is paired with the downstream branch.
 - Worker implementation_map owns phases 2 and 3 under the downstream written brief.
@@ -33,6 +44,12 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Pure data kernels independently verified
+- Changed: portable pure processing kernels, JSON path/expansion, RE2JS extraction, complete source JSON/provenance, compatible service wrappers. Lead assigned fluxiq0.60.0/contracts0.28.0.
+- Validation: lead `pnpm.cmd exec vitest run src/fluxnode/json/tests src/fluxnode/data/tests --maxWorkers 2 --minWorkers 1` ->26passed7files after final path rename/errors-barrel fix; independent type-schema directory ->30passed4files.
+- Validation: lead owning processing/pipeline matrix including existing map and sink service regressions ->63passed12files23.30s after final source changes. Exact directories: components/automation/data/{processing/tests/execute.test.ts,processing/regex/tests,processing/json/tests,pipeline/tests} and framework/automation-service/service/pipelines/{expression,steps,run,compile,map,sinks}/tests.
+- Remaining: final public component browser proof, authorized dependency allow-list entry, lead package checks/audits, paired integration. Canonical result graph runner/tools/save-replay are dependent units; kernel checks do not prove those capabilities.
 
 ### 2026-11-28 - Merge prompt gate corrected deliberately
 - Validation: Core task finish's 70-test contract gate -> 39 passed, 31 failed because the separate pinned prompt file and ordering expectations still described the old summary instruction. Core was not merged by that failed attempt.
