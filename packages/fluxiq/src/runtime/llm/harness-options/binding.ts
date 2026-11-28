@@ -11,6 +11,7 @@
 // own options appear beside them as soon as a host port is bound.
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import type { AutomationStudioLlmActionContinuation } from "../action-continuation/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
 import type {
   AutomationStudioRuntimeTargetOverrideEvidenceValidation,
@@ -406,6 +407,8 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * brackets.
    */
   stateDigestsOnCalls?: true;
+  /** Host-owned authority to continue ordered actions against the newly observed target. */
+  validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
   captureSanitizedFailureEvidence?(input: AutomationStudioLlmFailureEvidenceCaptureInput): Promise<JsonObject | undefined>;
   /**
    * Judge a repair target against one packet this domain issued, and resolve it.
@@ -644,6 +647,7 @@ export function automationStudioHarnessOptionRegistry(input: {
     if (memory && runImplementation) bundle.implementations[AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID] = automationStudioLlmRunNodeDescribingFailures(runImplementation, memory);
     registry.register(bundle);
     registry.declarePageChannel(input.binding.pageChannel);
+    registry.declareActionContinuation(input.binding.validateActionContinuation);
     if (memory) registry.register(automationStudioLlmDescribeNodesBundle(memory));
     if (runNode && input.runPart) registry.register(input.runPart);
   }
