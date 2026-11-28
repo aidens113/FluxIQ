@@ -1,4 +1,5 @@
 export * from "./access.ts";
+export * from "./action-progress/index.ts";
 export * from "./action-result-reading.ts";
 export * from "./activity-publisher.ts";
 export * from "./audit-log.ts";

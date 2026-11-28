@@ -58,6 +58,8 @@ export type {
   ClientGatewayHostEnrolmentRequest,
   ClientGatewayHostEnrolmentTicket,
   ClientGatewayLateActionResult,
+  ClientGatewayActionProgressListener,
+  ClientGatewayActionProgressPort,
   ClientGatewayLateActionResultListener,
   ClientGatewayManagedHosts,
   ClientGatewayItemKind,
@@ -90,7 +92,7 @@ export {
   FLUXIQ_MANAGED_HOST_PRINCIPAL
 } from "./service/index.ts";
 
-import type { ClientGatewayChangesPort, ClientGatewayConversationPushPort, ClientGatewayFacadePorts, ClientGatewayProjectFocusPort, ClientGatewayItemKind, ClientGatewayManagedHosts, ClientGatewayLateActionResultListener, ClientGatewayModelAccessPushPort, ClientGatewayPairingLimits, ClientGatewayPeer, ClientGatewaySecurityEventListener, ClientGatewayServiceOptions, ClientGatewaySummaryPage, ClientGatewayTraceArtifactIntake, ClientGatewayTraceArtifactUpload } from "./service/index.ts";
+import type { ClientGatewayActionProgressPort, ClientGatewayChangesPort, ClientGatewayConversationPushPort, ClientGatewayFacadePorts, ClientGatewayProjectFocusPort, ClientGatewayItemKind, ClientGatewayManagedHosts, ClientGatewayLateActionResultListener, ClientGatewayModelAccessPushPort, ClientGatewayPairingLimits, ClientGatewayPeer, ClientGatewaySecurityEventListener, ClientGatewayServiceOptions, ClientGatewaySummaryPage, ClientGatewayTraceArtifactIntake, ClientGatewayTraceArtifactUpload } from "./service/index.ts";
 
 /**
  * The client gateway: pairing, durable client trust, session lifecycle, and the
@@ -142,6 +144,14 @@ export class ClientGatewayService {
    * own authority.
    */
   readonly changes: ClientGatewayChangesPort;
+  /**
+   * A client's progress on a command Core still awaits from it
+   * (`client.action_progress`, t1099, `service/action-progress/`), read into
+   * the contract's closed shape: what the command is waiting on, for a
+   * person's live status line. Display only; a progress on any other command
+   * never reaches a subscriber.
+   */
+  readonly actionProgress: ClientGatewayActionProgressPort;
   private readonly trace: ClientGatewayTraceTap;
   private readonly pairings: ClientGatewayPairingRegistry;
   /**
@@ -202,6 +212,7 @@ export class ClientGatewayService {
     this.managedHosts = enrolment;
     this.lifecycle = lifecycle;
     this.commands = commands;
+    this.actionProgress = commands.progress;
     this.trace = trace;
     this.access = new ClientGatewayAccess({ sessions, trustedClients, transport, audit, lifecycle, trace, facade, custody });
     const projectFocus = new ClientGatewayProjectFocus({ sessions, transport, audit, authority: options.projectFocusAuthority });

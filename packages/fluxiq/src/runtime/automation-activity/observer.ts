@@ -305,7 +305,7 @@ export function observeAutomationStudioEvidenceLoop(input: AutomationStudioLlmEv
       context.decided(request.evidence);
       edit.decided(request.evidence);
       calls.decided(request.evidence);
-      emitAutomationStudioActivity({ phase: "thinking", label: "Deciding the next step", detail: { kind: "thought", title: "Deciding the next step", status: "started" } });
+      emitAutomationStudioActivity({ phase: "thinking", label: "Deciding the next step", detail: { kind: "thought", title: "Deciding the next step", status: "started" }, status: { kind: "thinking", role: "next_step" } });
       let decision: unknown;
       try {
         decision = await decide.call(input, request);
@@ -367,7 +367,7 @@ export function observeAutomationStudioEvidenceLoop(input: AutomationStudioLlmEv
         // A note, not a check row: it reads the plan and runs nothing, and a
         // check row was a "Test run · Passed" card before any step was tested
         // (D4). With no words it is the live line only; refused, a message.
-        emitAutomationStudioActivity({ phase: "verifying", label: "Checking the proposed Flow", detail: { kind: "note", title: "Completion check", status: "started" } });
+        emitAutomationStudioActivity({ phase: "verifying", label: "Checking the proposed Flow", detail: { kind: "note", title: "Completion check", status: "started" }, status: { kind: "thinking", role: "plan_check" } });
         let check: Awaited<ReturnType<typeof checkCompletion>>;
         try {
           check = await checkCompletion.call(input, result, context);

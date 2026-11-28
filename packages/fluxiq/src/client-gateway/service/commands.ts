@@ -24,6 +24,10 @@ import type { InternalSession } from "./types.ts";
 import type { ClientGatewayHostLeaseTarget } from "./host-lease/index.ts";
 import { ClientGatewayHostLeaseAdmissionRefusal as AdmissionRefusal } from "./host-lease/index.ts";
 import type { ClientGatewayTraceTap } from "./trace-tap/index.ts";
+import { ClientGatewayActionProgressRelay, readClientGatewayActionProgress } from "./action-progress/index.ts";
+
+/** What became of a client's progress on a running command: told to its dispatcher, or dropped (malformed, unknown, settled, or from another session). */
+export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dropped";
 
 /** What became of a client's action result. `late`: it answered a command Core no longer awaited, and went to the run's evidence. */
 export type ClientGatewayResultDisposition = "settled" | "unknown_command" | "wrong_session" | "suppressed" | "late";
@@ -51,6 +55,8 @@ export class ClientGatewayCommands {
   private readonly durable: ClientGatewayDurableDispatch;
   private readonly history: ClientGatewayCommandHistory;
   private readonly reconciler: ClientGatewayCommandReconciler;
+  /** Where a relayed `client.action_progress` goes (`relayProgress`); the facade hands it out as `actionProgress`. */
+  readonly progress = new ClientGatewayActionProgressRelay();
   private readonly commandOwner: ClientGatewayServiceOptions["commandOwner"];
   private readonly hostLease: ClientGatewayServiceOptions["hostLease"];
   private readonly hostLeaseTarget: (session: InternalSession) => ClientGatewayHostLeaseTarget;
@@ -215,6 +221,26 @@ export class ClientGatewayCommands {
   /** A client's answer to `server.reconcile_command`; false when nobody asked it that. */
   answerReconcile(senderSessionId: string, payload: unknown): boolean {
     return this.reconciler.answer(this.sessions.require(senderSessionId).clientId, payload);
+  }
+
+  /**
+   * A client's `client.action_progress` (t1099): relayed to the dispatcher's
+   * listeners only when it reads in the contract's shape and names a command
+   * this gateway sent to `senderSessionId` and still awaits. Anything else is
+   * dropped without a word to the client: a progress is display only, and a
+   * late or stray one has nobody to tell. Which it was depends on the
+   * gateway's own state alone, never on who listens, so a replay of the same
+   * trace records the same disposition.
+   */
+  relayProgress(senderSessionId: string, payload: unknown): ClientGatewayProgressDisposition {
+    const progress = readClientGatewayActionProgress(payload);
+    if (progress === undefined) return "progress_dropped";
+    const live = this.durable.has(progress.commandId)
+      ? this.durable.awaitsAnswerFrom(progress.commandId, senderSessionId)
+      : this.pending.get(progress.commandId)?.sessionId === senderSessionId;
+    if (!live) return "progress_dropped";
+    this.progress.publish(progress);
+    return "progress_relayed";
   }
 
   /** Listens for results that arrive after Core stopped waiting for their command. */

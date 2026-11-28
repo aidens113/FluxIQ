@@ -72,8 +72,8 @@ type Fields = {
 type Recorded = ClientGatewayTraceRecordResult | { readonly status: "sink_threw"; readonly error: unknown };
 type Envelope = { payload: ClientGatewayTracePayloadInput; redactions: readonly ClientGatewayTraceRedaction[] };
 
-/** Results and reconcile answers belong to the trace their command was sent from. */
-const ROUTED_BY_COMMAND: ReadonlySet<string> = new Set(["client.action_result", "client.reconcile_result"]);
+/** Results, reconcile answers and a running command's progress (t1099) belong to the trace their command was sent from. */
+const ROUTED_BY_COMMAND: ReadonlySet<string> = new Set(["client.action_result", "client.reconcile_result", "client.action_progress"]);
 /** Display-only, and nothing answers it (D1): never recorded. */
 const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed"]);
 const NO_REDACTIONS: readonly ClientGatewayTraceRedaction[] = Object.freeze([]);

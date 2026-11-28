@@ -23,6 +23,8 @@ export function emitAutomationStudioActivity(emission: AutomationStudioActivityE
   try {
     const agent = currentAutomationStudioActivityAgent();
     const conversationId = scope.conversationId;
+    frame.lastPhase = emission.phase;
+    if (emission.detail?.status === "started") frame.lastStartedLabel = emission.label;
     automationStudioActivityHub.publish({
       activityId: `${scope.kind}:${scope.id}`,
       subject: { kind: scope.kind, id: scope.id, projectId: scope.projectId, ...(scope.flowId === undefined ? {} : { flowId: scope.flowId }) },
@@ -30,6 +32,7 @@ export function emitAutomationStudioActivity(emission: AutomationStudioActivityE
       label: emission.label,
       ...(emission.step === undefined ? {} : { step: emission.step }),
       ...(emission.detail === undefined ? {} : { detail: emission.detail }),
+      ...(emission.status === undefined ? {} : { status: emission.status }),
       ...(conversationId === undefined ? {} : { conversationId }),
       ...(emission.final === undefined ? {} : { final: emission.final }),
       ...(emission.stopped === true ? { stopped: true as const } : {}),

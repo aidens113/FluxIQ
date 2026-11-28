@@ -1,5 +1,5 @@
 // The chat's DOM parts: the message list and its turns, step messages with
-// their action cards, and the live line; the empty state and the
+// their action cards; the empty state and the
 // automation's context line; and following new content while the person is
 // at the bottom.
 export { createActionCardView, type ActionCardView } from "./action-card-view.ts";

@@ -12,8 +12,9 @@
 //             what it did and why ("**Clicking “Get a free quote”** — The
 //             quote form is behind this button, so I'm opening it."), with a
 //             quiet line saying how the action went. No folds, no counts.
-//             While FluxIQ works, a live line at the end says what it is
-//             doing now ("Thinking about the next step"), updated in place
+//             While FluxIQ works, the work header above the composer says what
+//             it is doing now ("Step 3 of 7 · Thinking about the next step…
+//             4s"), updated in place
 //   composer  pinned at the bottom: a growing box and a round send button
 //
 // Which thread (`open`): the latest -- the project's own open thread -- or one
@@ -24,8 +25,8 @@
 // the work's own subject (a build in its Flow's, a run in its own), which is
 // often not the thread on screen: a run started from the automations tab asks
 // in a thread no chat shows. So while the paced display says the work waits
-// for the person, every chat shows the waiting live line, and when the
-// question is in another thread the line's one button, "Show the question",
+// for the person, every chat shows the waiting work header, and when the
+// question is in another thread the header's one button, "Show the question",
 // opens that thread here (`stream/ask-thread.ts`), where its Continue and
 // Stop (or its other answers) are the thread's own ask controls, answered
 // through the same transport as any other. "‹ Latest chat" goes back.
@@ -34,7 +35,7 @@
 // the thread from `createConversationController` (Core's, read on a 4 s poll
 // and 300 ms after an activity event that names a conversation or ends the
 // work), and the activity from `createActivityFeed` (the client's,
-// read on start and pushed after). Neither is written here. The live line
+// read on start and pushed after). Neither is written here. The work header
 // renders the relay's paced `display` only; the step messages come from the
 // relay's `history`, which holds each recent unit of work whole, so a long
 // build's first decisions are still there after it settles, placed by time
