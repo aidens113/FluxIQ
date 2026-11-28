@@ -8,3 +8,6 @@ export { limitStep } from "./limit-step.ts";
 export { sortStep } from "./sort-step.ts";
 export { transformStep } from "./transform-step.ts";
 export { validateStep } from "./validate-step.ts";
+export { jsonSelectStep } from "./json-select-step.ts";
+export { expandStep } from "./expand-step.ts";
+export { regexStep } from "./regex-step.ts";

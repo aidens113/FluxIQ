@@ -1,5 +1,5 @@
-import { dataPipelineSourceSchema, type DataPipeline } from "@fluxiq/contracts/fluxnode";
-import { PipelineError, loadPipelineSource } from "../../../../framework/automation-service/service/pipelines/index.ts";
+import { dataFieldPathSteps, dataPipelineSourceSchema, formatJsonPointer, isJsonObject } from "@fluxiq/contracts/fluxnode";
+import { PipelineError, readField } from "../processing/index.ts";
 import { defineBuiltinNode, emptyResult, failedResult } from "../../shared/index.ts";
 import { pipelineNodeContext } from "./node-context.ts";
 
@@ -19,7 +19,13 @@ export const pipelineSourceNode = defineBuiltinNode({
     const source = dataPipelineSourceSchema.safeParse(context.parameters.source);
     if (!source.success) return { ...failedResult(), message: `The pipeline source is not valid: ${source.error.issues[0]?.message ?? ""}` };
     try {
-      const records = await loadPipelineSource({ source: source.data } as DataPipeline, pipelineNodeContext(context.inputs));
+      if (source.data.kind === "dataset") throw new PipelineError("pipeline.no_readDataset", "The source is a dataset, and no dataset reader was given.", "source");
+      if (source.data.kind === "flow") throw new PipelineError("pipeline.no_callFlow", "The source calls a Flow, and no caller was given.", "source");
+      const scope = pipelineNodeContext(context.inputs, context.signal);
+      const rows = readField(scope.inputs, source.data.field);
+      if (!Array.isArray(rows) || !rows.every(isJsonObject)) throw new PipelineError("pipeline.source_not_records", "The input the source names is not a list of records.", "source");
+      const steps = dataFieldPathSteps(source.data.field);
+      const records = rows.map((data, index) => ({ data, lineage: [{ pointer: "", runId: scope.runId, stepId: "source", source: { kind: "input" as const, pointer: formatJsonPointer([...steps, index]) } }] }));
       return emptyResult({ records });
     } catch (error) {
       if (error instanceof PipelineError) return { ...failedResult(), message: error.message };

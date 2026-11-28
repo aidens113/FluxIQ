@@ -73,6 +73,19 @@ describe("validateJsonValue", () => {
     expect(errorsOf(schemaOf({ const: [1, 2] }), [2, 1])).toEqual([" const"]);
   });
 
+  it.each(["const", "enum"] as const)("reports a complete deep %s literal without recursive serialization", (keyword) => {
+    const depth = 12000;
+    let literal: unknown = { z: 2, a: 1 };
+    for (let index = 0; index < depth; index += 1) {
+      literal = { child: literal };
+    }
+    const schema = schemaOf(keyword === "const" ? { const: literal } : { enum: [literal, "allowed"] });
+    expect(validateJsonValue(schema, literal)).toEqual([]);
+    const text = '{"child":'.repeat(depth) + '{"a":1,"z":2}' + "}".repeat(depth);
+    const message = keyword === "const" ? `Expected exactly ${text}.` : `Expected one of ${text}, "allowed".`;
+    expect(validateJsonValue(schema, null)).toEqual([{ path: "", code: keyword, message }]);
+  });
+
   it("checks anyOf and oneOf as one error each", () => {
     const anyOf = schemaOf({ anyOf: [{ type: "string" }, { type: "integer" }] });
     expect(errorsOf(anyOf, 1)).toEqual([]);

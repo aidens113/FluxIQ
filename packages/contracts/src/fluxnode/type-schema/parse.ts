@@ -4,7 +4,7 @@
 
 import type { JsonValue } from "../../core.ts";
 import { finishRawParse, zodFromParser, type FluxNodeIssuePath, type FluxNodeParseResult, type FluxNodeRawIssue } from "../issue/index.ts";
-import { findNonJsonPart, jsonEqual } from "../json/index.ts";
+import { describeJsonValue, findNonJsonPart, jsonEqual } from "../json/index.ts";
 import { JSON_TYPE_FORMATS, JSON_TYPE_NAMES, JSON_TYPE_SCHEMA_LIMITS as LIMITS, JSON_TYPE_SECRET_FORMAT, type JsonTypeFormat, type JsonTypeName, type JsonTypeSchema } from "./type-schema.ts";
 
 type Kind = "object" | "array" | "string" | "number";
@@ -124,7 +124,7 @@ function readSchema(value: unknown, path: FluxNodeIssuePath, depth: number, stat
     } else if (types === null) {
       add(state, [...path, key], "keyword_needs_type", `"${key}" applies to ${kind === "number" ? "numbers" : `${kind}s`}; add "type": "${kind}".`);
     } else if (!types.some((type) => KIND_OF_TYPE[type] === kind)) {
-      add(state, [...path, key], "keyword_type_mismatch", `"${key}" applies to ${kind === "number" ? "numbers" : `${kind}s`}, but type is ${JSON.stringify(value["type"])}.`);
+      add(state, [...path, key], "keyword_type_mismatch", `"${key}" applies to ${kind === "number" ? "numbers" : `${kind}s`}, but type is ${describeJsonValue(value["type"])}.`);
     }
   }
   readAnnotations(value, path, state, schema);
@@ -151,7 +151,7 @@ function readType(value: Record<string, unknown>, path: FluxNodeIssuePath, state
   }
   const names: JsonTypeName[] = [];
   raw.forEach((item, index) => {
-    if (!isName(item)) add(state, [...path, "type", index], "bad_type", `${JSON.stringify(item)} is not a kind of value. ${named}`);
+    if (!isName(item)) add(state, [...path, "type", index], "bad_type", `${describeJsonValue(item)} is not a kind of value. ${named}`);
     else if (names.includes(item)) add(state, [...path, "type", index], "duplicate", `"${item}" is listed twice.`);
     else names.push(item);
   });
@@ -286,7 +286,7 @@ function readScalarKeywords(value: Record<string, unknown>, path: FluxNodeIssueP
   if (!("format" in value)) return;
   const format = value["format"];
   if (typeof format === "string" && (JSON_TYPE_FORMATS as readonly string[]).includes(format)) schema.format = format as JsonTypeFormat;
-  else add(state, [...path, "format"], "unknown_format", `${JSON.stringify(format)} is not a supported format. Use one of ${JSON_TYPE_FORMATS.join(", ")}.`);
+  else add(state, [...path, "format"], "unknown_format", `${describeJsonValue(format)} is not a supported format. Use one of ${JSON_TYPE_FORMATS.join(", ")}.`);
   if (format === JSON_TYPE_SECRET_FORMAT) checkSecret(value, path, state);
 }
 

@@ -4,6 +4,7 @@
 // The stream closes after the `ended` event.
 
 import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
+import { serializeJson } from "../json/index.ts";
 import { fluxNodeRunEventSchema, type FluxNodeRunEvent } from "../run/index.ts";
 
 /** The stream's content type, the reconnect header, and the query parameter that does the same. */
@@ -15,7 +16,7 @@ export const FLUXNODE_EVENT_STREAM = Object.freeze({
 
 /** One event as a server-sent event frame, ending in the blank line that closes it. */
 export function formatFluxNodeEventFrame(event: FluxNodeRunEvent): string {
-  return `id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  return `id: ${event.seq}\nevent: ${event.type}\ndata: ${serializeJson(event, { omitUndefinedProperties: true })}\n\n`;
 }
 
 /**

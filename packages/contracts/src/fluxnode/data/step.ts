@@ -10,10 +10,12 @@ import { jsonTypeSchemaSchema } from "../type-schema/index.ts";
 import { datasetRefSchema } from "./dataset-ref.ts";
 import { dataExpressionSchema } from "./expression.ts";
 import { dataFieldPathSchema } from "./field-path.ts";
+import { dataJsonPathSchema } from "./json-path.ts";
+import { dataRegexFlagsSchema } from "./regex.ts";
 import { dataSinkSchema, sdkCallbackNameSchema } from "./sink.ts";
 
 /** Every kind of data step. */
-export const DATA_STEP_KINDS = Object.freeze(["map", "filter", "transform", "dedupe", "join", "sort", "limit", "aggregate", "validate", "sink"] as const);
+export const DATA_STEP_KINDS = Object.freeze(["map", "filter", "transform", "dedupe", "join", "sort", "limit", "aggregate", "validate", "sink", "json_select", "expand", "regex"] as const);
 
 export type DataStepKind = (typeof DATA_STEP_KINDS)[number];
 
@@ -84,6 +86,10 @@ const validateStep = z.object({ ...base, kind: z.literal("validate"), type: json
 
 const sinkStep = z.object({ ...base, kind: z.literal("sink"), to: dataSinkSchema }).strict();
 
+const jsonSelectStep = z.object({ ...base, kind: z.literal("json_select"), path: dataJsonPathSchema, as: fieldName, pointerAs: fieldName.optional() }).strict();
+const expandStep = z.object({ ...base, kind: z.literal("expand"), from: dataExpressionSchema, as: fieldName, indexAs: fieldName.optional() }).strict();
+const regexStep = z.object({ ...base, kind: z.literal("regex"), from: dataExpressionSchema, pattern: z.string(), flags: dataRegexFlagsSchema.default(""), mode: z.enum(["first", "all"]).default("first"), as: fieldName }).strict();
+
 /**
  * One data step:
  *
@@ -104,7 +110,7 @@ const sinkStep = z.object({ ...base, kind: z.literal("sink"), to: dataSinkSchema
  * - `sink`: sends the records to `to` and passes them on.
  */
 export const dataStepSchema = z
-  .discriminatedUnion("kind", [mapStep, filterStep, transformStep, dedupeStep, joinStep, sortStep, limitStep, aggregateStep, validateStep, sinkStep])
+  .discriminatedUnion("kind", [mapStep, filterStep, transformStep, dedupeStep, joinStep, sortStep, limitStep, aggregateStep, validateStep, sinkStep, jsonSelectStep, expandStep, regexStep])
   .superRefine((step, context) => {
     if (step.kind === "transform" && (step.expression === undefined) === (step.callback === undefined)) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "A transform has exactly one of expression and callback.", params: { code: "data_step.transform_form" } });
@@ -120,6 +126,8 @@ export const dataStepSchema = z
         }
       });
     }
+    if (step.kind === "json_select" && step.as === step.pointerAs) context.addIssue({ code: z.ZodIssueCode.custom, path: ["pointerAs"], message: "The value and pointer need distinct output fields." });
+    if (step.kind === "expand" && step.as === step.indexAs) context.addIssue({ code: z.ZodIssueCode.custom, path: ["indexAs"], message: "The value and index need distinct output fields." });
   });
 
 export type DataStep = z.infer<typeof dataStepSchema>;

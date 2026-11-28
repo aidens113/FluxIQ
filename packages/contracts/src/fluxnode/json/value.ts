@@ -6,15 +6,45 @@
 import { z } from "zod";
 import type { JsonObject, JsonValue } from "../../core.ts";
 
-/** How deep a JSON value may nest before it is refused, so a hostile value cannot exhaust the stack. */
+/** @deprecated JSON validation is iterative and no longer refuses source data by depth. */
 export const JSON_VALUE_MAX_DEPTH = 256;
 
 /**
  * The JSON Pointer steps to the first part of `value` that is not JSON, or null when
- * all of it is. A value nested past `JSON_VALUE_MAX_DEPTH` counts as not JSON there.
+ * all of it is. Traversal is iterative; valid source depth is not limited.
  */
 export function findNonJsonPart(value: unknown): Array<string | number> | null {
-  return findIn(value, [], new Set<object>());
+  type Path = { key: string | number; parent: Path | undefined };
+  type Visit = { value: unknown; path: Path | undefined } | { exit: object };
+  const pathOf = (path: Path | undefined): Array<string | number> => {
+    const keys: Array<string | number> = [];
+    for (let at = path; at; at = at.parent) keys.push(at.key);
+    return keys.reverse();
+  };
+  const ancestors = new Set<object>();
+  const pending: Visit[] = [{ value, path: undefined }];
+  while (pending.length) {
+    const item = pending.pop()!;
+    if ("exit" in item) {
+      ancestors.delete(item.exit);
+      continue;
+    }
+    const current = item.value;
+    if (current === null || typeof current === "string" || typeof current === "boolean") continue;
+    if (typeof current === "number" && Number.isFinite(current)) continue;
+    if (typeof current !== "object" || ancestors.has(current) || (!Array.isArray(current) && !isPlainObject(current))) return pathOf(item.path);
+    ancestors.add(current);
+    pending.push({ exit: current });
+    const keys: Array<string | number> = Array.isArray(current) ? Array.from({ length: current.length }, (_, index) => index) : Object.keys(current);
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      const key = keys[index]!;
+      const path = { key, parent: item.path };
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (!descriptor || !("value" in descriptor)) pending.push({ value: undefined, path });
+      else pending.push({ value: descriptor.value, path });
+    }
+  }
+  return null;
 }
 
 /** True when `value` is JSON throughout (see the file header). */
@@ -51,29 +81,4 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
-}
-
-function findIn(value: unknown, path: Array<string | number>, ancestors: Set<object>): Array<string | number> | null {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return null;
-  if (typeof value === "number") return Number.isFinite(value) ? null : path;
-  if (typeof value !== "object") return path;
-  if (path.length >= JSON_VALUE_MAX_DEPTH || ancestors.has(value)) return path;
-  if (Array.isArray(value)) {
-    ancestors.add(value);
-    for (let index = 0; index < value.length; index += 1) {
-      if (!(index in value)) return [...path, index];
-      const found = findIn(value[index], [...path, index], ancestors);
-      if (found !== null) return found;
-    }
-    ancestors.delete(value);
-    return null;
-  }
-  if (!isPlainObject(value)) return path;
-  ancestors.add(value);
-  for (const key of Object.keys(value)) {
-    const found = findIn(value[key], [...path, key], ancestors);
-    if (found !== null) return found;
-  }
-  ancestors.delete(value);
-  return null;
 }

@@ -27,6 +27,25 @@ describe("parseDataExpression", () => {
     expect(codesOf({ object: { a: { op: "eq", args: [{ field: "x" }, { nope: 1 }] } } })).toEqual(["/object/a/args/1 expression.bad_form"]);
   });
 
+  it("reports a complete deep unknown operator and explicitly refuses non-JSON operators", () => {
+    const depth = 12000;
+    let value: unknown = { leaf: 1 };
+    for (let index = 0; index < depth; index += 1) {
+      value = { child: value };
+    }
+    const parsed = parseDataExpression({ op: value, args: [] });
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.issues.map((issue) => `${issue.path} ${issue.code}`)).toEqual(["/op expression.unknown_operator"]);
+    const text = '{"child":'.repeat(depth) + '{"leaf":1}' + "}".repeat(depth);
+    expect(parsed.issues[0]?.message).toContain(text);
+    const cyclic: Record<string, unknown> = {};
+    cyclic["self"] = cyclic;
+    for (const op of [undefined, 1n, Symbol("invalid"), cyclic]) {
+      expect(codesOf({ op, args: [] })).toEqual(["/op expression.unknown_operator"]);
+    }
+  });
+
   it("refuses two forms, extra keys, bad field paths and non-JSON literals", () => {
     expect(codesOf({ field: "a", value: 1 })).toEqual([" expression.bad_form"]);
     expect(codesOf({ field: "a", note: "x" })).toEqual(["/note expression.unknown_key"]);

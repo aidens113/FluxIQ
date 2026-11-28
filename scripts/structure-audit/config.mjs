@@ -165,7 +165,7 @@ export const CONFIG = {
       "packages/ui-components/src/icons/index.ts"
     ],
     ownedElsewhere: [],
-    browserPackages: ["zod", "@noble/hashes"]
+    browserPackages: ["zod", "@noble/hashes", "re2js"]
   },
 
   // Paths whose files build values that must satisfy an external wire

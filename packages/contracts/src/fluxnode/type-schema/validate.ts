@@ -3,7 +3,7 @@
 // a declared output type is checked exactly and at no cost (plan, N3).
 
 import type { JsonValue } from "../../core.ts";
-import { findNonJsonPart, formatJsonPointer, jsonEqual } from "../json/index.ts";
+import { canonicalJson, findNonJsonPart, formatJsonPointer, jsonEqual } from "../json/index.ts";
 import { matchesJsonTypeFormat } from "./formats.ts";
 import { JSON_TYPE_SECRET_MIN_LENGTH } from "./secret-min-length.ts";
 import type { JsonTypeName, JsonTypeSchema } from "./type-schema.ts";
@@ -80,8 +80,8 @@ function check(schema: JsonTypeSchema, value: JsonValue, path: Array<string | nu
       return;
     }
   }
-  if (schema.const !== undefined && !jsonEqual(schema.const, value)) push(errors, path, "const", `Expected exactly ${JSON.stringify(schema.const)}.`);
-  if (schema.enum !== undefined && !schema.enum.some((option) => jsonEqual(option, value))) push(errors, path, "enum", `Expected one of ${schema.enum.map((option) => JSON.stringify(option)).join(", ")}.`);
+  if (schema.const !== undefined && !jsonEqual(schema.const, value)) push(errors, path, "const", `Expected exactly ${canonicalJson(schema.const)}.`);
+  if (schema.enum !== undefined && !schema.enum.some((option) => jsonEqual(option, value))) push(errors, path, "enum", `Expected one of ${schema.enum.map((option) => canonicalJson(option)).join(", ")}.`);
   if (typeof value === "string") checkString(schema, value, path, errors);
   else if (typeof value === "number") checkNumber(schema, value, path, errors);
   else if (Array.isArray(value)) checkArray(schema, value, path, errors);

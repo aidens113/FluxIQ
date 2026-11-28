@@ -41,6 +41,10 @@ A full stored Flow document is structurally assignable to the execution contract
 
 Host contracts do not import the engine. No framework area imports Studio, including erased type imports and tests: `importBoundaries` in the structure audit's configuration stops it, and only the program catalog composes Studio. Presentation is supplied per run or scoped context; pure execution can run without a panel.
 
+[Pure data processing](pure-data-processing.md) lives in the portable component
+layer. Framework pipelines reuse those operations while retaining their I/O;
+component operations never import framework pipeline services.
+
 ## Input binding and graph-entry evidence
 
 `runtime/input-basis` owns authenticated normal-input revisions; the service's
