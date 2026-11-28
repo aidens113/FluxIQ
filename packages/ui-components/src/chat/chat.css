@@ -263,34 +263,6 @@
   border-radius: 50%;
 }
 
-/* The live line: what FluxIQ is doing now, updated in place. */
-.chat-live { display: grid; gap: 6px; }
-.chat-live-status { display: flex; align-items: flex-start; gap: 10px; font-size: var(--chat-size); line-height: 1.5; }
-.chat-live-dot { flex: 0 0 auto; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--text); }
-.chat-live-copy { display: grid; gap: 1px; min-width: 0; }
-.chat-live-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; }
-.chat-live-headline { font-weight: 600; }
-.chat-live-step { color: var(--muted); font-size: 12px; }
-.chat-live-detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.chat-live[data-state="waiting"] .chat-live-dot { background: var(--warning); }
-.chat-live[data-state="waiting"] .chat-live-detail { color: var(--text); }
-/* The one action while the question waits in a thread not on screen: open it. */
-.chat-live-action {
-  justify-self: start;
-  min-height: 32px;
-  margin-top: 6px;
-  border: 1px solid var(--divider);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  padding: 4px 14px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.chat-live-action:hover { background: var(--hover); }
-.chat-live-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* Empty: an invitation, centred, with example prompts that fill the composer.
    Taller than the view, it starts at its top (`safe`, and the scroll follower
@@ -459,19 +431,8 @@
 .chat-setting-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .chat-live[data-state="working"] .chat-live-dot { animation: chat-breathe 1.6s ease-in-out infinite; }
-  .chat-live[data-state="working"] .chat-live-headline {
-    background: linear-gradient(90deg, var(--text) 0%, var(--text) 40%, var(--muted) 50%, var(--text) 60%, var(--text) 100%);
-    background-size: 250% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    animation: chat-shimmer 2.4s linear infinite;
-  }
   .chat-card[data-state="working"] .chat-card-outcome::before { animation: chat-spin .9s linear infinite; }
 }
-@keyframes chat-breathe { 0%, 100% { opacity: .45; transform: scale(.72); } 50% { opacity: 1; transform: scale(1); } }
-@keyframes chat-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 
 /* Attaching a recording: a small round button beside Send, a list above the field, and a chip naming the pick. */
@@ -587,6 +548,8 @@
 .chat-work-controls > .chat-stop-control { margin: 0; padding: 0; max-width: none; }
 .chat-work-header:has(.chat-hold-control:not([hidden])) .chat-work-controls { grid-column: 1 / -1; justify-content: flex-start; }
 .chat-work-now { grid-column: 1 / -1; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.chat-work-now-timer { font-variant-numeric: tabular-nums; }
+.chat-work-now-words { overflow-wrap: anywhere; }
 .chat-work-header[data-state="waiting"] .chat-work-now { color: var(--text); }
 .chat-work-saved { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .chat-work-action {

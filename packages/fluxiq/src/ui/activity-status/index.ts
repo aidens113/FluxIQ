@@ -9,7 +9,8 @@
 // The wire types the API is written in are re-exported here, so a client
 // needs no dependency on `@fluxiq/contracts` to use it.
 export type { ClientGatewayActivity, ClientGatewayActivityPhase } from "@fluxiq/contracts/client-gateway";
-export type { ActivityDisplay } from "./activity-display.ts";
+export type { ActivityDisplay, ActivityDisplayStatus, ActivityStatusKind } from "./activity-display.ts";
+export { activityStatusWords } from "./status/index.ts";
 export { CandidateTrial, type TrialState } from "./candidate-trial.ts";
 export { systemActivityClock, type ActivityClock, type ActivityTimer } from "./clock.ts";
 export { ACTIVITY_ATTEMPT_WORDS, activityAttemptHeadline, opensActivityAttempt } from "./attempt/index.ts";

@@ -4,6 +4,7 @@ import type { ClientGatewayActivityProjectCard } from "./project-card.ts";
 import type { ClientGatewayActivityRecovery } from "./recovery/index.ts";
 import type { ClientGatewayActivityResolution } from "./resolution.ts";
 import type { ClientGatewayActivitySkip } from "./skip.ts";
+import type { ClientGatewayActivityStatus } from "./status.ts";
 
 /**
  * One activity event: the current status of one unit of work (a build or a
@@ -81,6 +82,13 @@ export type ClientGatewayActivity = {
     /** On a `note` row only: a card of the supervisor's work (plan, brief, return, receipt). */
     project?: ClientGatewayActivityProjectCard;
   };
+  /**
+   * What the work is waiting on right now (`ClientGatewayActivityStatus`):
+   * a model call, a humanness pause, the page, the site's pace, a retry, the
+   * model service or the person. Absent when it waits on none of these.
+   * Optional and additive.
+   */
+  status?: ClientGatewayActivityStatus;
   /** Which of a build's agents the event comes from; absent on a build with one agent. */
   agent?: ClientGatewayActivityAgent;
   /** The conversation this work speaks through, when it has one. */

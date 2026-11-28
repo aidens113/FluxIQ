@@ -31,7 +31,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA } from "../completion/index.ts";
 import { automationStudioAnswerFirstResultIntermediate, type AutomationStudioAnswerFirstResultIntent } from "../result-feed/index.ts";
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
-import { automationStudioAnswerFirstSay } from "./say.ts";
+import { automationStudioAnswerFirstModelServiceWait } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 
 const BALANCE_CODE = "llm.provider_balance_exhausted";
@@ -89,10 +89,9 @@ async function waitedOut(run: AutomationStudioAnswerFirstAttemptRun, codes: read
   const error = new AutomationStudioLlmProviderError(code, "The model service gave no answer.", false, code === SERVER_ERROR_CODE ? 503 : undefined);
   const next = automationStudioAnswerFirstNext({ end: { kind: "thrown", error }, aborted: false, purseRefused: false, achieved: false, backoffs: run.backoffs });
   if (next.kind !== "backoff") return false;
-  automationStudioAnswerFirstSay("Waiting for the model service", next.say);
   run.backoffs += 1;
   run.waitedMs += next.waitMs;
-  await run.ports.sleep(next.waitMs, signal);
+  await automationStudioAnswerFirstModelServiceWait({ say: next.say, waitMs: next.waitMs, sleep: () => run.ports.sleep(next.waitMs, signal) });
   run.input.cancellation.checkpoint();
   return true;
 }

@@ -2,7 +2,7 @@
 // "Waiting for you", "Sending your message"), the one short line of what it is
 // doing now, the cost segment and, while the work waits on a question held in
 // another thread, the one button that opens it. It replaces the Stop row and
-// the live line (`view/live-line-model.ts`). The elapsed time is not here: it
+// the live line the chat used to carry. The elapsed time is not here: it
 // ticks, and the view reads it from the clock. No DOM.
 //
 // The line beneath is the current step only, never a second copy of a step
@@ -13,6 +13,7 @@
 
 import type { ActivityDisplay } from "fluxiq/ui";
 import { costWords } from "./cost-words.ts";
+import { statusLineText, type StatusLine } from "./status-line.ts";
 
 /** What the host knows of the unit of work's time and spend; every field optional. */
 export type WorkMeter = { startedAtMs?: number; usd?: number; budgetUsd?: number };
@@ -41,6 +42,8 @@ export type WorkHeaderModel = {
   state: "working" | "waiting" | "sending";
   label: string;
   now: string;
+  /** The live status behind `now` while working, for the view to time; null when `now` is a plain line. */
+  status: StatusLine | null;
   cost: string;
   limit: string;
   action: string;
@@ -64,8 +67,13 @@ export function workHeaderModel(input: WorkHeaderInput): WorkHeaderModel | null 
     const step = display.step !== null && display.step !== undefined && Number.isInteger(display.step.index) && display.step.index >= 1
       ? display.step.count >= display.step.index ? `Step ${display.step.index} of ${display.step.count}` : `Step ${display.step.index}`
       : "";
+    const live = display.status;
+    if (live !== null && live !== undefined && live.text.trim() !== "") {
+      const status: StatusLine = { step, kind: live.kind, text: live.text.trim(), sinceMs: live.sinceMs, ...(live.seconds !== undefined ? { seconds: live.seconds } : {}) };
+      return { state: "working", label: "Working", now: statusLineText(status, status.sinceMs), status, cost: cost.text, limit: cost.limit, action: "", saved: input.usingSaved ?? "" };
+    }
     const said = display.detail?.trim() || display.headline.trim();
-    return { state: "working", label: "Working", now: [step, said].filter(Boolean).join(" · "), cost: cost.text, limit: cost.limit, action: "", saved: input.usingSaved ?? "" };
+    return { state: "working", label: "Working", status: null, now: [step, said].filter(Boolean).join(" · "), cost: cost.text, limit: cost.limit, action: "", saved: input.usingSaved ?? "" };
   }
   if (display?.outcome === "waiting") {
     const headline = display.headline.trim();
@@ -75,14 +83,15 @@ export function workHeaderModel(input: WorkHeaderInput): WorkHeaderModel | null 
       state: "waiting",
       label: display.phase === "paused" ? "Paused" : "Waiting for you",
       now: input.questionHere === true ? QUESTION_ABOVE : now || (display.detail?.trim() ?? ""),
+      status: null,
       cost: cost.text,
       limit: cost.limit,
       action: input.questionElsewhere === true ? SHOW_QUESTION : "",
       saved: ""
     };
   }
-  if (sending) return { state: "sending", label: SENDING, now: "", cost: "", limit: "", action: "", saved: "" };
-  if (input.stopOffered === true) return { state: "working", label: "Working", now: "", cost: cost.text, limit: cost.limit, action: "", saved: input.usingSaved ?? "" };
+  if (sending) return { state: "sending", label: SENDING, now: "", status: null, cost: "", limit: "", action: "", saved: "" };
+  if (input.stopOffered === true) return { state: "working", label: "Working", now: "", status: null, cost: cost.text, limit: cost.limit, action: "", saved: input.usingSaved ?? "" };
   return null;
 }
 

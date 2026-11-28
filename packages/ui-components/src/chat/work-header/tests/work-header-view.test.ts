@@ -150,3 +150,20 @@ test("the live regions carry the state and the line, and never the time or the c
     view.destroy();
   });
 });
+
+test("the live status line ticks with the header's clock: the time appears at 2 s, and screen readers hear the words only", async () => {
+  await withFakeDocument(() => {
+    const { view, stop, text, root } = mount();
+    const status = { kind: "page_loading" as const, text: "Waiting for the page to finish loading", sinceMs: clock, seconds: 10 };
+    render(view, stop, activity(), display({ step: { index: 3, count: 7 }, status }));
+    assert.equal(text("chat-work-now"), "Step 3 of 7 · Waiting for the page to finish loading…");
+    tick(1_000);
+    assert.equal(text("chat-work-now"), "Step 3 of 7 · Waiting for the page to finish loading…");
+    tick(2_000);
+    assert.equal(text("chat-work-now"), "Step 3 of 7 · Waiting for the page to finish loading… 3s of 10s");
+    assert.equal(root.byClass("chat-work-now")[0]!.getAttribute("aria-live"), "polite");
+    assert.equal(root.byClass("chat-work-now-timer")[0]!.getAttribute("aria-hidden"), "true");
+    assert.equal(root.byClass("chat-work-now-words")[0]!.textContent, "Step 3 of 7 · Waiting for the page to finish loading…");
+    view.destroy();
+  });
+});

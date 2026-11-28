@@ -24,6 +24,7 @@ export { automationStudioActivityInBuild } from "../activity/index.ts";
 export { AUTOMATION_STUDIO_ACTIVITY_LIMITS } from "../activity/index.ts";
 export { automationStudioActivityLoopWords, type AutomationStudioActivityLoopPass } from "./loop/index.ts";
 export { observeAutomationStudioEvidenceLoop } from "./observer.ts";
+export { automationStudioWhileThinking } from "./thinking-status.ts";
 export {
   automationStudioProjectCardWords,
   automationStudioProjectSubflowName,

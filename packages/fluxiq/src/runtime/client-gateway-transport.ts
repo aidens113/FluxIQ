@@ -1,5 +1,6 @@
 import { parseRuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import { readRuntimeTargetActionability } from "./result-control/index.ts";
+import { AutomationStudioActivityCommandProgress } from "./automation-activity/progress/index.ts";
 import { ClientGatewayCommandContext, ClientGatewayCommandOutcome } from "../client-gateway/service/command-ledger/index.ts";
 import type {
   ClientGatewayActionCommand,
@@ -33,6 +34,8 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
   readonly kind = "websocket" as const;
   private readonly gateway: ClientGatewayService;
   private readonly handlers = new Set<FluxIQRuntimeEventHandler>();
+  /** Which unit of work each command in flight was sent from, so its client's progress is said there (t1099). */
+  private readonly progress = new AutomationStudioActivityCommandProgress();
 
   constructor(options: ClientGatewayRuntimeTransportOptions) {
     this.gateway = options.gateway;
@@ -40,6 +43,9 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
     this.label = options.label ?? "Client Gateway";
     this.gateway.onEvent((event) => {
       void this.forwardGatewayEvent(event);
+    });
+    this.gateway.actionProgress.subscribe((progress) => {
+      this.progress.receive(progress);
     });
   }
 
@@ -62,7 +68,8 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
     if (command.kind === "execute_action") {
       if (Object.hasOwn(context, "commandContext")) {
         ClientGatewayCommandContext.owner(context.commandContext!);
-        const outcome = await this.gateway.executeAction(session.sessionId, actionCommandFromRuntime(command), { context: context.commandContext!, ...(context.signal ? { signal: context.signal } : {}) }).result;
+        const durable = this.gateway.executeAction(session.sessionId, actionCommandFromRuntime(command), { context: context.commandContext!, ...(context.signal ? { signal: context.signal } : {}) });
+        const outcome = await this.awaitTracked(durable.commandId, durable.result);
         if (outcome.status === "refused_unsent") return {
           commandId: command.commandId ?? "unknown",
           status: context.signal?.aborted ? "cancelled" : "failed",
@@ -74,7 +81,7 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
       }
       const response = this.gateway.executeAction(session.sessionId, actionCommandFromRuntime(command));
       // The client is untrusted: its failure record survives only when it parses.
-      const { failure: reported, clearedWait: reportedWait, ...result }: ClientGatewayActionResult = await response.result;
+      const { failure: reported, clearedWait: reportedWait, ...result }: ClientGatewayActionResult = await this.awaitTracked(response.commandId, response.result);
       const clearedWait = readableClearedWait(reportedWait);
       const failure = parseRuntimeFailureRecord(reported);
       return hostResultFromGateway({ ...result, ...(failure ? { failure } : {}), ...(clearedWait ? { clearedWait } : {}) });
@@ -95,6 +102,20 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
   async dispatchWithCommandContext(command: FluxIQRuntimeCommand, context: FluxIQRuntimeDispatchContext): Promise<FluxIQRuntimeCommandResult> {
     if (!Object.hasOwn(context, "commandContext")) throw new Error("runtime.required_context_missing");
     return await this.dispatch(command, context);
+  }
+
+  /**
+   * Waits for a command's `result` while its client's progress on it is said
+   * on the unit of work that sent it (t1099); forgotten once it settles --
+   * answered, timed out, cancelled or refused -- so a late progress says nothing.
+   */
+  private async awaitTracked<T>(commandId: string, result: Promise<T>): Promise<T> {
+    const forget = this.progress.track(commandId);
+    try {
+      return await result;
+    } finally {
+      forget();
+    }
   }
 
   onEvent(handler: FluxIQRuntimeEventHandler): () => void {

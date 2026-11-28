@@ -75,6 +75,15 @@ describe("the result check in the chat (C11)", () => {
   });
 });
 
+describe("the result check's live status (t1099)", () => {
+  it("says it is checking the result on the start row, and the verdict row after it ends the wait", async () => {
+    await check(["yes"]);
+    expect(seen[0]).toMatchObject({ label: "Checking the result answers the request", status: { kind: "thinking", role: "result_check" } });
+    expect(seen.slice(1).every((event) => event.status === undefined)).toBe(true);
+    expect(seen.at(-1)?.detail?.status).toBe("succeeded");
+  });
+});
+
 describe("the reason two agreeing noes settle on (C6)", () => {
   it("keeps an unmeasured quantity claim unsure and says nothing about every step succeeding", async () => {
     const report = await check(["no", "no"]);

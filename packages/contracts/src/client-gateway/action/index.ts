@@ -2,6 +2,7 @@
 export * from "./command.ts";
 export * from "./host-lease-refusal-codes.ts";
 export * from "./host-lease.ts";
+export * from "./progress.ts";
 export * from "./reported-action-result.ts";
 export * from "./reported-action-status.ts";
 export * from "./result-status.ts";

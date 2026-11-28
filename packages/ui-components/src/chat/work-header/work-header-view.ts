@@ -12,7 +12,7 @@
 //
 // The elapsed time ticks once a second while the header shows, in tabular
 // numerals so its width holds. State changes are announced politely (the state
-// words and the line beneath); the time and the cost are not in a live region,
+// words and the line beneath, whose own ticking time is hidden from screen readers); the time and the cost are not in a live region,
 // so nothing is read out every second. The element is updated in place and
 // hidden between units of work; text goes in through `textContent` only.
 
@@ -20,6 +20,7 @@ import type { ActivityDisplay, ClientGatewayActivity } from "fluxiq/ui";
 import { createElement } from "../../dom/index.ts";
 import { createElapsedClock } from "./elapsed-clock.ts";
 import { formatElapsed } from "./format-elapsed.ts";
+import { statusLineParts } from "./status-line.ts";
 import { workHeaderModel, type WorkHeaderInput, type WorkHeaderModel } from "./work-header-model.ts";
 
 /** What the host passes on each render: the model's inputs and the raw live activity the clock reads. */
@@ -61,7 +62,10 @@ export function createWorkHeaderView(options: WorkHeaderOptions): WorkHeaderView
   const limit = createElement("span", { className: "chat-work-limit" });
   const status = createElement("div", { className: "chat-work-status" }, [label, time, cost, limit]);
   const controls = createElement("div", { className: "chat-work-controls" }, [...options.controls]);
-  const line = createElement("p", { className: "chat-work-now", attrs: { "aria-live": "polite" } });
+  // The words are announced when they change; the ticking time beside them is hidden from screen readers.
+  const lineWords = createElement("span", { className: "chat-work-now-words" });
+  const lineTimer = createElement("span", { className: "chat-work-now-timer", attrs: { "aria-hidden": "true" } });
+  const line = createElement("p", { className: "chat-work-now", attrs: { role: "status", "aria-live": "polite" } }, [lineWords, lineTimer]);
   const saved = createElement("p", { className: "chat-work-saved", hidden: true });
   const action = createElement("button", { className: "chat-work-action", hidden: true, attrs: { type: "button" } });
   action.addEventListener("click", () => options.onAction?.());
@@ -85,7 +89,16 @@ export function createWorkHeaderView(options: WorkHeaderOptions): WorkHeaderView
     return ms === null ? "" : formatElapsed(ms);
   }
 
+  /** The line beneath: a live status carries its own ticking time; any other line is as the model made it. */
+  function showLine(): void {
+    if (model === null) return;
+    const parts = model.status === null ? { words: model.now, timer: "" } : statusLineParts(model.status, now());
+    setText(lineWords, parts.words);
+    setText(lineTimer, parts.timer);
+  }
+
   function showTime(): void {
+    showLine();
     const text = elapsed();
     setText(time, text);
     setHidden(time, text === "");
@@ -105,7 +118,7 @@ export function createWorkHeaderView(options: WorkHeaderOptions): WorkHeaderView
       setAttr(element, "data-state", model.state);
       setAttr(controls, "data-ask-has-stop", next.askHasStop === true ? "true" : "false");
       setText(label, model.label);
-      setText(line, model.now);
+      showLine();
       setHidden(line, model.now === "");
       setText(saved, model.saved);
       setHidden(saved, model.saved === "");

@@ -1,6 +1,9 @@
 // A person's question on this path has no clock: the ask is written with none and waited on with
 // no deadline, however the gate asks, and only the signal it hands on (a Stop) ends the wait.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
+import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../../../../runtime/automation-activity/index.ts";
+import { automationStudioAnswerFirstModelServiceWait } from "../say.ts";
 import { automationStudioPermissionAskOutcome, type AutomationStudioParkingPort } from "../../../../../../runtime/automation-parking/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../../person-waits/index.ts";
 import { automationStudioAnswerFirstAnswerOnStop, automationStudioAnswerFirstHoldAnswer } from "../stop-answer.ts";
@@ -59,5 +62,32 @@ describe("a Stop's answer", () => {
 
   it("rethrows for a call whose attempt never ended", () => {
     expect(() => automationStudioAnswerFirstAnswerOnStop({}, abort)).toThrow(abort);
+  });
+});
+
+// The model service's silence is announced with the wait's length and ended when the wait is (t1099).
+let serviceWaitSeen: ClientGatewayActivity[] = [];
+let unsubscribe: () => void = () => undefined;
+beforeEach(() => {
+  serviceWaitSeen = [];
+  unsubscribe = automationStudioActivityHub.subscribe((event) => serviceWaitSeen.push(event));
+});
+afterEach(() => unsubscribe());
+
+const inUnit = <T>(fn: () => Promise<T>) => runWithAutomationStudioActivity({ kind: "build", id: "b1", projectId: "p1" }, fn);
+
+describe("waiting for the model service", () => {
+  it("says the wait with its seconds on the note's own row, and ends the status once the wait is over", async () => {
+    await inUnit(() => automationStudioAnswerFirstModelServiceWait({ say: "The AI service is not answering; asking again shortly.", waitMs: 4_000, sleep: async () => { serviceWaitSeen.push({ label: "slept" } as ClientGatewayActivity); } }));
+    expect(serviceWaitSeen[0]).toMatchObject({ label: "Waiting for the model service", detail: { kind: "note" }, status: { kind: "model_service", seconds: 4 } });
+    expect(serviceWaitSeen.map((event) => event.label)).toEqual(["Waiting for the model service", "slept", "Waiting for the model service"]);
+    expect(serviceWaitSeen[2]?.status).toBeUndefined();
+    expect(serviceWaitSeen[2]?.detail).toBeUndefined();
+  });
+
+  it("ends the status when the wait is cut short by a throw", async () => {
+    await inUnit(() => automationStudioAnswerFirstModelServiceWait({ say: "x", waitMs: 800, sleep: async () => { throw new Error("cancelled"); } }).catch(() => undefined));
+    expect(serviceWaitSeen.map((event) => event.status?.kind ?? null)).toEqual(["model_service", null]);
+    expect(serviceWaitSeen[0]?.status?.seconds).toBe(1);
   });
 });

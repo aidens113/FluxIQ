@@ -89,6 +89,11 @@ export class ClientGatewayDurableDispatch {
     return { commandId, message, result: pipeline };
   }
   has(commandId: string): boolean { return this.pending.has(commandId); }
+  /** Whether `commandId` was sent to `sessionId` and still waits for its answer, so a progress from that session may be told (t1099). */
+  awaitsAnswerFrom(commandId: string, sessionId: string): boolean {
+    const entry = this.pending.get(commandId);
+    return entry !== undefined && entry.sessionId === sessionId && entry.phase === "waiting";
+  }
   /** `delivered` hears the result handed to the waiting caller, once it is committed as the command's outcome. */
   async settle(sessionId: string, input: ClientGatewayActionResult, delivered?: (result: ClientGatewayActionResult) => void): Promise<"settled" | "wrong_session" | "suppressed" | "unknown_command"> {
     const entry = this.pending.get(input?.commandId);
