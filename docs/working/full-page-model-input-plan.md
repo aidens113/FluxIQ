@@ -34,6 +34,11 @@ Real browser acceptance is downstream and must be reported separately from unit 
 
 ## Work Ledger
 
+### 2026-11-28 - Merge prompt gate corrected deliberately
+- Validation: Core task finish's 70-test contract gate -> 39 passed, 31 failed because the separate pinned prompt file and ordering expectations still described the old summary instruction. Core was not merged by that failed attempt.
+- Changed: regenerated the 12 prompt pins through `FLUXIQ_UPDATE_SYSTEM_PROMPT_PINS=1` and their owning test; updated exact domain/prose ordering assertions for the common message instruction and retained compact-output bound. A full-string comparison against the prior dev pins proved the only changes are that common instruction and the intended compact-output wording replacement.
+- Validation: `pnpm.cmd --dir packages/fluxiq exec vitest run src/runtime/llm/deepseek/tests/system-prompt.test.ts` with the explicit regeneration flag -> 45 passed. Task finish will rerun the complete contract gate.
+
 ### 2026-11-28 - Human model messages independently verified
 - Validation: the exact 27-file `pnpm.cmd --filter fluxiq exec vitest run` matrix in downstream reports/t1107-human-messages.md -> 357 passed (lead, 53.80s).
 - Validation: `pnpm.cmd --filter @fluxiq/ui-components exec vitest run src/chat/view/tests/step-message-view.test.ts src/chat/view/tests/action-card-view.test.ts src/chat/stream/step/tests/card-words.test.ts src/chat/stream/step/tests/messages.test.ts` -> 66 passed in 4 files (lead, 10.87s).
