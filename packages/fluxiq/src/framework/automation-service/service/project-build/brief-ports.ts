@@ -312,6 +312,7 @@ export function automationStudioProjectBuildBriefPorts(input: {
       return scope && !personNeeded.signal.aborted ? { ...scope, generation: permissions, authority: permissions } : undefined;
     } } : undefined;
     const loop = { ...limits, rerunAuthority, tools: harness.tools, observedStateKeys: harness.observedStateKeys, pageChannel: harness.pageChannel, executeTool: written(routing.recording(personNeeded.executeTool), togglesWritten), nodeOf: nodeDescriptions.definition, unusableDecisions: unusable(submissions), decide: delegate,
+      validateActionContinuation: harness.validateActionContinuation, actionContinuationScope: { projectId, flowId },
       // The ladder's top rung ends a builder's round as a stall does (t1056, `../flow-bootstrap-commands/loop-signal.ts`).
       ...automationStudioFlowBootstrapLoopSignal() };
     const setCompletionSchema = (schema: JsonObject | undefined) => { configuredDecide = decide(schema); };

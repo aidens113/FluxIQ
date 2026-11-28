@@ -731,6 +731,7 @@ function scopedOption(tool: AutomationStudioLlmEvidenceTool, domainId: string): 
     inputSchema: tool.inputSchema,
     ...(tool.effect !== undefined ? { effect: tool.effect } : {}),
     ...(tool.perCallEffect === true ? { perCallEffect: true as const } : {}),
+    ...(tool.batchable === true ? { batchable: true as const } : {}),
     ...(tool.actionInputKey !== undefined ? { actionInputKey: tool.actionInputKey } : {}),
     ...(tool.repeatPolicy !== undefined ? { repeatPolicy: tool.repeatPolicy } : {}),
     ...(tool.initialObservation !== undefined ? { initialObservation: tool.initialObservation } : {}),

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { automationStudioAnthropicRequest } from "../request.ts";
+import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../evidence-loop-decision.ts";
 import { decisionCall, decisionRequest, request, streamReply, toolUseStreamReply } from "./fixtures.ts";
 
 type Block = { type: "text"; text: string; cache_control?: unknown };
@@ -87,6 +88,23 @@ describe("an evidence decision sent as tools", () => {
     const { provider } = adapter([() => toolUseStreamReply([decisionCall(DECISION)], "tool_use", undefined, "I will read the shelf.")]);
     const result = await provider.runTask(decider()) as { response: unknown; usage: { outputTokens: number } };
     expect(result.response).toEqual(DECISION);
+    expect(result.usage.outputTokens).toBe(30);
+  });
+
+  it("reads one native action-batch call with ordered exact members and one usage report", async () => {
+    const task = decider();
+    const tools = [{ toolId: "core.run_node", description: "Run an executable node.", effect: "mutate" as const,
+      inputSchema: { type: "object", additionalProperties: false, required: ["node", "parameters"], properties: { node: { enum: ["a.type", "a.confirm"] }, parameters: { type: "object" } } }
+    }];
+    task.context.evidenceLoop!.tools = tools;
+    task.context.evidenceLoop!.decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools, task.context.evidenceLoop!.completionSchema, task.context.evidenceLoop!.canComplete);
+    const actions = [
+      { kind: "tool_call", callId: "enter", toolId: "core.run_node", input: { node: "a.type", parameters: { text: "Value" } } },
+      { kind: "tool_call", callId: "confirm", toolId: "core.run_node", input: { node: "a.confirm", parameters: {} } }
+    ];
+    const { provider } = adapter([() => toolUseStreamReply([{ name: "action_batch", input: { summary: "Enter the value and confirm it.", actions } }])]);
+    const result = await provider.runTask(task) as { response: unknown; usage: { outputTokens: number } };
+    expect(result.response).toEqual({ kind: "evidence_tool_decision", summary: "Enter the value and confirm it.", decision: { kind: "action_batch", actions } });
     expect(result.usage.outputTokens).toBe(30);
   });
 

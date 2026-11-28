@@ -42,6 +42,8 @@ import { automationStudioLlmDecisionValueToolId } from "./value-tool-id.ts";
  */
 export function automationStudioLlmDecisionRead(decision: unknown, tools: readonly AutomationStudioLlmDecisionReadingTool[] | undefined): { decision: unknown; readings: AutomationStudioLlmDecisionReading[] } {
   const readings: AutomationStudioLlmDecisionReading[] = [];
+  // A batch and each member keep their exact variant. Single-call compatibility readings cannot relabel them.
+  if (decision && typeof decision === "object" && "kind" in decision && decision.kind === "action_batch") return { decision, readings };
   let read: unknown = decision;
   const nulls = automationStudioLlmDecisionOwnKeyNulls(read);
   if (nulls) {

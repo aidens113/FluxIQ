@@ -46,6 +46,8 @@ export type AutomationStudioLlmEvidenceTool = {
    * it only names the key (`../llm/decision-handlers/look-withdrawal.ts`).
    */
   actionInputKey?: string;
+  /** Host-only opt-in for a directly executable action/read in an ordered decision. Never provider metadata. */
+  batchable?: true;
   /** Optional domain-declared observation that is safe to run before the first
    * provider decision. The coordinator executes at most one such declaration.
    *

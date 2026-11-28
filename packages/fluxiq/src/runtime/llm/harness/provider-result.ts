@@ -265,7 +265,7 @@ function validateUnknownDiagnosisFields(value: unknown, diagnostics: AutomationS
 }
 
 /** The kinds an evidence decision may name; the feedback for a refused kind lists the same three. */
-const EVIDENCE_DECISION_KINDS: readonly string[] = ["tool_call", "complete", "amend_draft"];
+const EVIDENCE_DECISION_KINDS: readonly string[] = ["tool_call", "action_batch", "complete", "amend_draft"];
 
 /**
  * An evidence decision as Core reads it (`../decision-reading/`, t1025), each
@@ -321,6 +321,19 @@ function validateUnknownEvidenceToolDecision(value: unknown, diagnostics: Automa
     rejectUnexpectedFields(value, ["kind", "callId", "toolId", "input", "add", "act", "place"], path, diagnostics);
     if (!validRequestIdentity(value.callId as string) || !validRequestIdentity(value.toolId as string) || !isJsonObject(value.input)) {
       diagnostics.push({ severity: "error", code: "llm_output.invalid_evidence_tool_call", message: "Evidence tool call fields are invalid.", path });
+    }
+    return;
+  }
+  if (value.kind === "action_batch") {
+    rejectUnexpectedFields(value, ["kind", "actions"], path, diagnostics);
+    const actions = value.actions;
+    const ids = new Set<string>();
+    if (!Array.isArray(actions) || actions.length === 0 || !actions.every((action) => {
+      if (!isRecord(action) || action.kind !== "tool_call" || !validRequestIdentity(action.callId as string) || !validRequestIdentity(action.toolId as string) || !isJsonObject(action.input) || ids.has(action.callId as string)) return false;
+      ids.add(action.callId as string);
+      return Object.keys(action).every((key) => ["kind", "callId", "toolId", "input", "add", "act", "place"].includes(key));
+    })) {
+      diagnostics.push({ severity: "error", code: "llm_output.invalid_action_batch", message: "An action batch requires a nonempty ordered list of exact tool calls with distinct callIds and no per-action usage.", path: `${path}.actions` });
     }
     return;
   }
