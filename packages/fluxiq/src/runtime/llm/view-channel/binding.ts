@@ -17,7 +17,7 @@ export function automationStudioLlmPageChannelBinding<L extends PageLoop>(
   loop: L,
   declared: AutomationStudioLlmPageChannelDeclaration | undefined,
   _context: { projectId: string; flowId: string }
-): L & { pageChannel?: AutomationStudioLlmPageChannel; observedStateKeys?: readonly string[] } {
+): L & { pageChannel?: AutomationStudioLlmPageChannel; observedStateKeys?: readonly string[] | undefined } {
   if (!declared) return loop;
   if (typeof declared.member !== "string" || !MEMBER.test(declared.member)) throw new Error("Automation Studio page channel member is invalid.");
   // budgetChars and fullPage remain accepted for source compatibility. Neither changes delivery or offers a tool.

@@ -20,7 +20,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 - Browser capture, rendering, list expansion and identity stay downstream.
 - Existing internal capture and saved Flow replay remain executable; look tools leave model admission.
 - Batch actions, hierarchy datasets and human messages follow as separate units.
-- No implementation validation has completed; package versions and integration belong to the lead.
+- Lead independently verified 68 owning Core tests and 227 downstream tests, both package typechecks, both structure audits and mirror/model-text checks. Fluxiq 0.57.0 carries the additive continuation hook and compatible current-view delivery.
+- Source is ready for paired integration after generated output refresh. Live browser acceptance and complete-data capture wiring remain separate pending phases.
 
 ## Validation
 
@@ -29,6 +30,12 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Current-view unit independently verified
+- Changed: latest whole observation delivery, deprecated channel compatibility, neutral action-continuation hook; downstream owns lean rendering and bounded retained ranges. No DOM interpretation added to Core.
+- Validation: owning `pnpm.cmd exec vitest run` matrix in downstream report `t1103-current-view.md` -> lead observed 68 passed in 7 files. `pnpm.cmd --filter fluxiq check` -> exit 0, cache-stamped; `node scripts/structure-audit.mjs` -> passed, 587 warnings / 1753 baselined.
+- Validation: downstream owning matrix -> 227 passed; source/test typechecks -> exit 0; structure audit -> passed; mirror -> 88 files match; model-text -> ok.
+- Limits: estimates are labelled, not actual tokenizer counts. No live browser, paid run, full sweep or dataset-cap-removal acceptance claimed.
 
 ### 2026-11-28 - Paired implementation started
 - Changed: task brief and paired working document.
