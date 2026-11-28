@@ -414,65 +414,29 @@ describe("immutable view history from its first appearance", () => {
   });
 });
 
-describe("the window with a page channel (page-diff D3, D8; t1080)", () => {
-  const view = (key: string, ...texts: string[]) => ({ key, lines: texts.map((text, index) => ({ key: `t${index}`, text })) });
-  const channelKeys = ["pageView", "read.rows"];
-  const pageChannel = { member: "pageView" };
-  const pageWindow = (window: AutomationStudioLlmEvidenceEntry[]) =>
-    window.find(({ toolId }) => toolId === AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID)?.value as { pages: Array<{ key: string; shown: JsonObject[] }> } | undefined;
-
-  it("gives each result a note of its page's delivery and the deliveries one trailing entry, with no view reference or current-view tail for the page, while held rows keep theirs", () => {
+describe("legacy channel migration to the whole current view", () => {
+  const view = (key: string, text: string) => ({ key, lines: [{ key: "record", text }] });
+  it("carries one whole latest target view alongside every retained read batch", () => {
     const log = [
-      entry("c1", { ok: true, pageView: view("~/", "PAGE one", "t1 a", "t2 b", "t3 c", "t4 d") }),
-      entry("c2", { ok: true, pageView: view("~/", "PAGE one", "t1 a", "t2 B", "t3 c", "t4 d"), read: { rows: [{ name: "x" }] } })
+      entry("a", { pageView: view("first", "earlier"), read: { rows: [{ name: "one" }], listKey: "records", place: "1", location: "opaque:first" } }),
+      entry("b", { pageView: view("second", "latest"), read: { rows: [{ name: "two" }], listKey: "records", place: "2", location: "opaque:second" } })
     ];
-    const window = automationStudioLlmEvidenceContextWindow(log, channelKeys, pageChannel);
-    expect(window.map(({ toolId }) => toolId)).toEqual(["core.run_node", "core.run_node", AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID, "core.current_view"]);
-    expect((window[0]!.value as JsonObject).pageView).toEqual({ key: "~/", shown: "whole", in: AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID });
-    expect((window[1]!.value as JsonObject).pageView).toEqual({ key: "~/", shown: "changes", since: "c1", in: AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID });
-    expect(pageWindow(window)!.pages[0]!.shown).toEqual([{ call: "c1", whole: "PAGE one\nt1 a\nt2 b\nt3 c\nt4 d" }, { call: "c2", since: "c1", changes: "  t1 a\n~ t2 B" }]);
-    expect((window[1]!.value as JsonObject).read).toEqual({ rows: reference("c2", "holder:read") });
-    expect(groups(window)).toEqual([{ group: "holder:read", callId: "c2", holder: "read", value: { rows: [{ name: "x" }] } }]);
+    const keys = ["pageView", "read.rows"];
+    const first = automationStudioLlmEvidenceContextWindow(log.slice(0, 1), keys, { member: "pageView", budgetChars: 1 });
+    const window = automationStudioLlmEvidenceContextWindow(log, keys, { member: "pageView", budgetChars: 1 });
+    expect(window[0]).toEqual(first[0]);
+    expect(window.map(({ toolId }) => toolId)).toEqual(["core.run_node", "core.run_node", "core.current_view"]);
+    expect(groups(window).filter((group) => group.holder === "read")).toHaveLength(2);
+    const target = groups(window).find((group) => group.group === "top")!;
+    expect(target.callId).toBe("b");
+    expect((target.value as JsonObject).pageView).toEqual(view("second", "latest"));
+    expect((window[0]!.value as JsonObject).pageView).toEqual(reference("a", "top"));
   });
-
-  // t1080: live run-mwytbimp-e0c33977 went between results pages 1 and 2 of one list, one page key, and the page budget
-  // fits one of them. The decider keeps both pages' rows through its reads, not by holding both pages, and no result is
-  // rewritten as the page held changes.
-  it("keeps both pages' read rows while the page budget holds one page, and appends without rewriting a result", () => {
-    const keys = ["pageView", "read.extracted"];
-    const big = (word: string) => view("~/results", `PAGE ${word}`, ...Array.from({ length: 6 }, (_, index) => `item ${word} ${index} ${"x".repeat(20)}`));
-    const read = (callId: string, word: string, place: string) => entry(callId, {
-      ok: true, pageView: big(word), read: { extracted: [{ title: `${word} 1` }, { title: `${word} 2` }], listKey: "list.results", place, url: `https://shop.test/results?page=${place}` }
-    });
-    const log = [read("read_p1", "one", "1"), entry("next", { ok: true, pageView: big("two") }), read("read_p2", "two", "2"), entry("back", { ok: true, pageView: big("one") })];
-    const channel = { member: "pageView", budgetChars: 300 };
-    let previous: AutomationStudioLlmEvidenceEntry[] = [];
-    for (let count = 1; count <= log.length; count += 1) {
-      const window = automationStudioLlmEvidenceContextWindow(log.slice(0, count), keys, channel);
-      expect(JSON.stringify(window.slice(0, previous.length)), `after ${count}`).toBe(JSON.stringify(previous));
-      previous = window.slice(0, count);
-    }
-    const window = automationStudioLlmEvidenceContextWindow(log, keys, channel);
-    expect(pageWindow(window)!.pages.map((held) => held.shown.map((delivery) => delivery.call))).toEqual([["back"]]);
-    const rows = groups(window).filter((group) => group.holder === "read").map((group) => [group.callId, (group.value as JsonObject).extracted]);
-    expect(rows).toEqual([["read_p1", [{ title: "one 1" }, { title: "one 2" }]], ["read_p2", [{ title: "two 1" }, { title: "two 2" }]]]);
-  });
-
-  it("is today's window exactly without a channel", () => {
-    const log = [entry("c1", { ok: true, page: "p1" }), entry("c2", { ok: true, page: "p2" })];
-    expect(automationStudioLlmEvidenceContextWindow(log, ["page"], undefined)).toEqual(automationStudioLlmEvidenceContextWindow(log, ["page"]));
-  });
-
-  it("keeps the history before the entries rewritten for each decision, the draft among them, so the cache marker sits after the history", () => {
-    const evidence = [entry("c1", { ok: true, pageView: view("~/", "PAGE one", "t1 a") })];
-    const recorder = new AutomationStudioLlmDecisionContextRecorder();
-    recorder.record(1, { kind: "call", signature: "s", callId: "c1", toolId: "core.run_node", actionId: "press", resultCode: "ok", changed: "yes" });
-    const step: AutomationStudioFlowDraftStep = { position: 1, iteration: 1, callId: "c1", actionId: "press", input: {}, effect: "mutate", effectApplied: true, disposition: "kept" };
-    const { shown } = automationStudioLlmDecisionContextShown({ evidence, records: recorder.records(), observedStateKeys: channelKeys, pageChannel, draft: { steps: [step] }, budgetEntry: entry("budget", { left: 1 }, "core.budget") });
-    expect(shown.map(({ toolId }) => toolId)).toEqual(["core.run_node", AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID, "core.evidence_history", "core.flow_draft", "core.budget"]);
-    expect((shown[0]!.value as JsonObject).pageView).toEqual({ key: "~/", shown: "whole", in: AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID });
-    expect(pageWindow(shown)!.pages[0]!.shown).toEqual([{ call: "c1", whole: "PAGE one\nt1 a" }]);
-    // The page's own entry rides after the cache marker, with the rest that is written afresh for each decision.
+  it("puts the whole current view after immutable results and before changing decision tails", () => {
+    const evidence = [entry("c1", { pageView: view("target", "complete text") })];
+    const { shown } = automationStudioLlmDecisionContextShown({ evidence, records: [], observedStateKeys: [], pageChannel: { member: "pageView", budgetChars: 1 }, budgetEntry: entry("budget", { left: 1 }, "core.budget") });
+    expect(shown.map(({ toolId }) => toolId)).toEqual(["core.run_node", "core.current_view", "core.budget"]);
     expect(automationStudioLlmEvidenceEntryMoves(shown[1]!)).toBe(true);
+    expect(JSON.stringify(shown[1])).toContain("complete text");
   });
 });

@@ -11,6 +11,7 @@
 // surface is unchanged and every existing consumer still reads it from there.
 
 import type { JsonObject, JsonValue } from "../../core/index.ts";
+import type { AutomationStudioLlmActionContinuation } from "./action-continuation/index.ts";
 import type { AutomationStudioLlmEvidenceFinishingTools, AutomationStudioLlmEvidenceLoopBudget } from "./loop-budget.ts";
 import { automationStudioLlmEvidenceLoopBudgetValid } from "./loop-budget.ts";
 import type { AutomationStudioLlmUsageSummary } from "./harness/index.ts";
@@ -53,6 +54,10 @@ export type AutomationStudioLlmEvidenceLoopInput = {
   finishingTools?: AutomationStudioLlmEvidenceFinishingTools | undefined;
   /** Backend-owned target revision for a tool whose request also depends on non-page state. Never provider data; unchanged targets keep the same key. */
   requestContextKey?: ((toolId: string) => string | undefined) | undefined;
+  /** Host-owned authority to continue ordered actions against the newly observed target. */
+  validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
+  /** Trusted host context for continuation validation, never a model-authored value. */
+  actionContinuationScope?: { projectId: string; flowId: string } | undefined;
   /**
    * What this attempt has already tried, shared by its loops across fresh
    * contexts and stages (`./repeat-guard/loop-detection/attempt-record.ts`).

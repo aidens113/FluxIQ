@@ -321,16 +321,15 @@ describe("the arrival a domain declares", () => {
 });
 
 describe("a bound page channel (page-diff D1, D5)", () => {
-  it("reaches the loop binding with its member and budget, and offers core.full_page, captured inside the call's build scope", async () => {
-    const view = { key: "~/", lines: [{ key: "t1", text: "t1 a" }] };
-    const fullPage = vi.fn(async () => view);
-    const registry = automationStudioHarnessOptionRegistry({ binding: { ...slot(), pageChannel: { member: "pageView", budgetChars: 9_000, fullPage } } });
+  it("maps a legacy channel member to generic view keys without offering its old capture tool", async () => {
+    const fullPage = vi.fn(async () => undefined);
+    const registry = automationStudioHarnessOptionRegistry({ binding: { ...slot(), pageChannel: { member: "pageView", budgetChars: 1, fullPage } } });
     const binding = registry.evidenceLoopBinding({ projectId: "project.one", flowId: "flow.one" }, { ...SCOPE, allowSideEffectsWithoutPolicy: true });
-    expect(binding.pageChannel).toEqual({ member: "pageView", budgetChars: 9_000 });
-    expect(binding.tools.map((tool) => tool.toolId)).toEqual(["erp.inspect", "erp.advance", "core.full_page"]);
-    const answered = await binding.executeTool({ callId: "c1", toolId: "core.full_page", value: {} }) as AutomationStudioLlmEvidenceToolExecutionResult;
-    expect(answered.evidence).toEqual({ pageView: view });
-    expect(fullPage).toHaveBeenCalledWith(expect.objectContaining({ projectId: "project.one", flowId: "flow.one", callId: "c1" }));
+    expect(binding.pageChannel).toBeUndefined();
+    expect(binding.observedStateKeys).toContain("pageView");
+    expect(binding.tools.map((tool) => tool.toolId)).toEqual(["erp.inspect", "erp.advance"]);
+    await expect(binding.executeTool({ callId: "c1", toolId: "core.full_page", value: {} })).rejects.toThrow(/not offered/u);
+    expect(fullPage).not.toHaveBeenCalled();
   });
 
   it("leaves the loop binding as it was when the domain declares none", () => {
