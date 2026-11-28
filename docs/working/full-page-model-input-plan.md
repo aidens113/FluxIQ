@@ -7,7 +7,7 @@ Last updated: 2026-11-28
 Owner: Senior supervisor agent
 Scope: Domain-neutral current observation delivery; browser rendering and expansion are downstream.
 Paired document: ../!FluxIQWebExtension/docs/working/full-page-model-input-plan.md
-Related: [downstream implementation brief](../!FluxIQWebExtension/docs/working/full-page-model-input-plan/briefs/t1103-current-view.md)
+Related: downstream implementation brief `docs/working/full-page-model-input-plan/briefs/t1103-current-view.md` in the paired checkout.
 
 ## Current State
 
