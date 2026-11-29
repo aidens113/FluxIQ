@@ -11,6 +11,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- **Final t1106 verification:** lead post-integration contracts19 and Core37 passed; earlier complete-source/storage/finite-loop matrices remain passing. Final package check passed33.321s and full structure audit passed590warnings/1747baseline. Downstream final211 extension and227 domain tests passed, preserving typed pager metadata and complete private originals while denying raw model projection. Browser public entries are registered; final downstream owning check precedes paired integration. Canonical graph execution, tools/save/replay and reviewed real-site proof remain separate pending acceptance.
+
 - **Current integration:** t1108 kernels are merged and pushed in both repositories (Core dad1d0588, downstream1143204f9). t1106 now integrates that dev: documentation histories are retained and both independently proven browser dependencies remain allowed. Capture versions advance to fluxiq0.61.0/contracts0.29.0. Reinstall/output refresh, final replay compatibility and narrow post-integration checks are next; older pending entries below describe checkpoints, not the latest verdict.
 
 - **t1106 checkpoint before kernel integration:** complete-source computation, selection, finite loops and metadata-only model projection passed lead contracts218, storage/transport35, service/evidence60 and finite5 checks. Capture/feed93 cases are covered after the one missing parser export was fixed and its owning3 tests passed. Worker final package types and normal contracts/SDK/websocket/FluxIQ/UI builds passed. Downstream capture70 and domain397 passed; final legacy replay fixture migration is active. This checkpoint is not merged acceptance or live proof.
@@ -60,6 +62,12 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Final capture integration verification
+- Validation: post-integration owning Vitest selections ->19 contracts and37 Core tests passed; downstream exact commands in paired reports/t1106-storage-integration.md ->211 extension and227 domain tests passed.
+- Validation: `pnpm.cmd --filter fluxiq check` -> exit0,33.321s. `node scripts/build-cache/cli.mjs structure-audit:check` -> passed590warnings/1747baseline,52.468s.
+- Failure and correction: prompt gate reached69/70; catalog budget rejected111 intended bytes of no-truncation guidance (5,805bytes). Test budget now5,820 and explicitly asserts that guidance; owning extraction-vocabulary.test.ts ->5/5 passed. Full70 gate remains required at merge.
+- Changed: registered the client-gateway and records public contract browser entry points used by downstream capture. Final owning extension check remains required. No full sweep or live acceptance claimed.
 
 ### 2026-11-28 - Final capture source and structure checks
 - Validation: lead contracts owning matrix ->218passed11files; SQL capture/source/gateway matrix ->35passed7files; service/source/evidence matrix ->60passed9files. Exact commands/results are in the downstream storage-integration report.
