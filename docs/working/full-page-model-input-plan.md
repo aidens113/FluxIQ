@@ -11,6 +11,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- **t1111 known-ID readback checkpoint:** lead independently passed6 contracts and16 Core cases, including10,002 records,80KiB/3,000-depth values, exact Unicode fragments, zero parts/rows, cookie-channel continuation, permission/hidden/cursor/lease boundaries. Worker package check passed85.735s; lead full audit passed590warnings/1747baseline. Public run summaries omit capture refs, so the same unit now adds an authenticated hidden metadata inventory over existing heads with signed before/after checkpoints. No new persistence model or raw model tool; final integration waits for inventory validation and normal output/import proof.
+
 - **Final t1106 verification:** lead post-integration contracts19 and Core37 passed; earlier complete-source/storage/finite-loop matrices remain passing. Final package check passed33.321s and full structure audit passed590warnings/1747baseline. Downstream final211 extension and227 domain tests passed, preserving typed pager metadata and complete private originals while denying raw model projection. Browser public entries are registered; final downstream owning check precedes paired integration. Canonical graph execution, tools/save/replay and reviewed real-site proof remain separate pending acceptance.
 
 - **Current integration:** t1108 kernels are merged and pushed in both repositories (Core dad1d0588, downstream1143204f9). t1106 now integrates that dev: documentation histories are retained and both independently proven browser dependencies remain allowed. Capture versions advance to fluxiq0.61.0/contracts0.29.0. Reinstall/output refresh, final replay compatibility and narrow post-integration checks are next; older pending entries below describe checkpoints, not the latest verdict.
@@ -62,6 +64,13 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Verified capture byte readback checkpoint
+- Validation: lead `pnpm.cmd --filter @fluxiq/contracts exec vitest run src/dataset-captures/readback/tests/parse.test.ts` ->6/6 passed,1.14s.
+- Validation: lead `pnpm.cmd --filter fluxiq exec vitest run src/framework/automation-service/service/datasets/capture-readback/tests/readback.test.ts src/framework/automation-service/service/datasets/capture-readback/tests/leases.test.ts src/framework/persistence/automation/project/dataset-capture-readback/tests/page.test.ts src/programs/automation-studio/api/handlers/capture-readback/tests/register.test.ts src/programs/automation-studio/api/handlers/capture-readback/tests/channel.test.ts --maxWorkers 2 --minWorkers 1` ->16/16 passed,46.47s.
+- Validation: worker Core owning check ->exit0,85.735s; lead `node scripts/build-cache/cli.mjs structure-audit:check` ->passed590warnings/1747baseline,36.788s. Earlier11 structural findings corrected without baseline growth.
+- Scope: actual cookie channel works; server-injected authSessionId is stripped only in the owned controller, never capture authority. No paired-client allowlist change.
+- Follow-up: signed metadata-inventory checkpoints over existing stored heads for complete run/exploration discovery; final versions/outputs/import proof and paired integration follow that scoped addition. Generic graph authoring remains Core; hierarchy interpretation remains downstream.
 
 ### 2026-11-28 - Final capture integration verification
 - Validation: post-integration owning Vitest selections ->19 contracts and37 Core tests passed; downstream exact commands in paired reports/t1106-storage-integration.md ->211 extension and227 domain tests passed.

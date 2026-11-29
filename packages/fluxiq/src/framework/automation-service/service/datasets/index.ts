@@ -5,3 +5,4 @@
 export * from "./run-datasets.ts";
 export * from "./types.ts";
 export * from "./captures/index.ts";
+export * from "./capture-readback/index.ts";

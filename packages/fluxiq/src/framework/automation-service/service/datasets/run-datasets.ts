@@ -22,6 +22,7 @@ import type { AutomationStudioProjectStore } from "../projects/index.ts";
 import { automationStudioRunDatasetExportBody } from "./export-body.ts";
 import { AutomationStudioDatasetSnapshots } from "./snapshots.ts";
 import { AutomationStudioDatasetCaptureWriters } from "./captures/index.ts";
+import { AutomationStudioDatasetCaptureReadback } from "./capture-readback/index.ts";
 import { automationStudioRunDatasetExportEncoder, type AutomationStudioRunDatasetExportEncoder } from "./export-encoder.ts";
 import { automationStudioRecordSchemaDigest } from "./schema-digest.ts";
 import type {
@@ -52,6 +53,7 @@ const NOTHING_WRITTEN = Object.freeze({ rowCount: 0, byteCount: 0 });
 export class AutomationStudioRunDatasets {
   private readonly snapshots: AutomationStudioDatasetSnapshots;
   readonly datasetCaptureWriters: AutomationStudioDatasetCaptureWriters;
+  readonly captureReadback: AutomationStudioDatasetCaptureReadback;
   /** False without a project database pool. Every method then throws, and the service binds no record-batch hook. */
   readonly available: boolean;
 
@@ -63,6 +65,7 @@ export class AutomationStudioRunDatasets {
     this.available = pool !== undefined;
     this.snapshots = new AutomationStudioDatasetSnapshots(projects, pool);
     this.datasetCaptureWriters = new AutomationStudioDatasetCaptureWriters(projects, pool);
+    this.captureReadback = new AutomationStudioDatasetCaptureReadback(projects, pool);
   }
 
   /**

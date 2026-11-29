@@ -5,6 +5,8 @@ import { openDatasetCaptureLease } from "./open-lease.ts";
 import { datasetCaptureReceipt } from "./receipt.ts";
 import { readDatasetCaptureChunks } from "./read.ts";
 import type { DatasetCaptureRow } from "./row.ts";
+import { readDatasetCaptureReadbackPage, type DatasetCaptureReadbackHead, type DatasetCaptureReadbackPosition, type DatasetCaptureReadbackSlice } from "../dataset-capture-readback/index.ts";
+import { readDatasetCaptureReadbackHead } from "./readback-head.ts";
 
 /**
  * Read-only project capability for an authorized service, including prior runs' originals.
@@ -18,6 +20,16 @@ export class AutomationStudioProjectDatasetCaptureReader implements AutomationSt
   }
 
   close(): Promise<void> { return this.lease.release(); }
+
+  async readbackHead(captureId: string): Promise<DatasetCaptureReadbackHead> {
+    try { return await readDatasetCaptureReadbackHead(this.lease.database, captureId); }
+    catch (error) { throw readbackError(error); }
+  }
+
+  async readbackPage(input: { captureId: string; fingerprint: string; position: DatasetCaptureReadbackPosition; encodedBudget: number; signal?: AbortSignal }): Promise<DatasetCaptureReadbackSlice> {
+    try { return await this.lease.database.transaction(sql => readDatasetCaptureReadbackPage(sql, input, readDatasetCaptureReadbackHead)); }
+    catch (error) { throw readbackError(error); }
+  }
 
   async getReceipt(captureId: string): Promise<AutomationStudioDatasetCaptureReceipt | null> {
     datasetCaptureIdentifier(captureId);
@@ -38,4 +50,8 @@ export class AutomationStudioProjectDatasetCaptureReader implements AutomationSt
       throw new Error("capture.storage_failed");
     }
   }
+}
+
+function readbackError(error: unknown): Error {
+  return error instanceof Error && /^capture\.[a-z_]+$/u.test(error.message) ? error : new Error("capture.storage_failed");
 }
