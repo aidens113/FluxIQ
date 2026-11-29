@@ -19,6 +19,7 @@ export const AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS = Object.freeze({
   /** Keys one `sort` may name. */
   maxSortKeys: 4,
   /** The highest `limit` a declaration may set; the lowest is 1. */
+  /** @deprecated Historical infrastructure ceiling; explicit limits accept positive safe integers. */
   limitCeiling: 10_000,
   /** Rows an answer is expected to hold when `minRows` is absent. Reported, never a failure. */
   minRowsDefault: 1

@@ -47,6 +47,7 @@ export function automationStudioServiceTrialEnvironment(collaborators: Automatio
       const conversations = collaborators.conversations();
       const options = automationStudioRunGraphOptions({
         signal, ...collaborators.executor(), authorizedDomainIds: [],
+        datasetCaptureReader: datasets.datasetCaptureReader(projectId),
         ...(datasets.available ? { onRecordBatch: datasets.recordBatchHandler(projectId, runId) } : {}),
         ...(conversations.available ? { parking: conversations.parkingPort({ projectId, subject: { kind: "run", id: runId } }) } : {})
       });

@@ -6,6 +6,7 @@
 // Nothing here is cut or capped: a page holds every row its read kept.
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioFlowLessReadLeftOut } from "../../../../../runtime/result-verification/index.ts";
+import type { AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 
 /**
  * What a read step reads: its `where` conditions as the call wrote them, its fields, and the list's identity as the
@@ -19,6 +20,8 @@ export type AutomationStudioAnswerFirstResultPaging = { verdict: "moved" } | { v
 
 /** One read as its answer handed it on: the input a page or a look is made from. */
 export type AutomationStudioAnswerFirstResultRead = {
+  sourceStage?: "read" | "processed";
+  sourceCapture?: AutomationStudioRecordSourceLineage;
   /** The read call's id, or the record batch's id for a saved Flow's run. */
   source: string;
   version: AutomationStudioAnswerFirstResultVersion;
@@ -68,6 +71,8 @@ export type AutomationStudioAnswerFirstResultEvent =
 
 /** One page of a step version, as last read at its place. */
 export type AutomationStudioAnswerFirstResultPage = {
+  sourceStage?: "read" | "processed";
+  sourceCapture?: AutomationStudioRecordSourceLineage;
   source: string;
   place: string | undefined;
   spot: string | undefined;

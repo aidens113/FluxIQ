@@ -7,6 +7,7 @@ export { recordAutomationStudioCreatedProjectOwner } from "../../persistence/aut
 export { runAutomationStudioRecordedTraceSession } from "../service/recorded-trace-session/index.ts";
 export type { AutomationStudioRecordedTraceEnvironment, AutomationStudioRecordedTraceGap, AutomationStudioRecordedTraceOutcome, AutomationStudioRecordedTraceSessionInput } from "../service/recorded-trace-session/index.ts";
 export { projectAutomationStudioFailureControlRecord } from "@fluxiq/contracts/automation";
+export type { AutomationStudioDatasetCaptureBegin, AutomationStudioDatasetCaptureChunk, AutomationStudioDatasetCaptureFailure, AutomationStudioDatasetCaptureFinish, AutomationStudioDatasetCaptureReader, AutomationStudioDatasetCaptureReceipt, AutomationStudioDatasetCaptureRef, AutomationStudioDatasetCaptureWriter } from "@fluxiq/contracts/records";
 export * from "../actionability/index.ts";
 export type { AutomationStudioChangeFeedOperation } from "../../../api-contracts/automation.ts";
 export * from "../../../runtime/recording/client-gateway/index.ts";

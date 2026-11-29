@@ -64,6 +64,12 @@ async function fixture(operation: (h: { fluxiq: FluxIQ; gateway: ClientGatewaySe
     if (!ack) queueMicrotask(answerNeverCame); else queueMicrotask(() => { void gateway.receive(session.sessionId, { id: `ack.${sends.length}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.action_result", payload: { commandId: envelope.payload.commandId, status: "succeeded", payload: { synthetic: sends.length, records: [{ name: "synthetic record" }] } } }); }); } } });
   const io = new IoRegistry(), runtime = new RuntimeService();
   const invoke = async (context: ClientGatewayCommandContext, parameters: import("../../../../../core/index.ts").JsonObject) => { contexts.push(context);
+    const issued = ClientGatewayCommandContext.owner(context);
+    const captureOwner = controller.captureOwner(context);
+    expect(captureOwner).toMatchObject({ projectId: issued.projectId, runId: issued.runId, attemptId: issued.attemptId });
+    expect(captureOwner.nodeId).toBeTypeOf("string");
+    expect(Object.isFrozen(captureOwner)).toBe(true);
+    expect(() => controller.captureOwner(structuredClone(context))).toThrow("foreign_context");
     const deadline = new AbortController();
     deadlines.push(deadline);
     return await gateway.executeAction(session.sessionId, { actionType: "synthetic.action", parameters }, { context, signal: deadline.signal }).result; };

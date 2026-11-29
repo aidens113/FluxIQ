@@ -17,6 +17,7 @@ import { ClientGatewayCommandLedgerController as Controller } from "./controller
 import { clientGatewayCommandResultDigest } from "./result-digest.ts";
 import type { ClientGatewayTraceTap } from "../trace-tap/index.ts";
 import type { ClientGatewayCommandClaim, ClientGatewayCommandLedgerLease, ClientGatewayCommandReceipt, ClientGatewayDurableActionOptions, ClientGatewayDurableActionResponse, ClientGatewayDurableDispatchResult, ClientGatewayCommandOutcomeObserver, ClientGatewayCommandCompletion } from "./contracts.ts";
+import type { ClientGatewayDatasetCaptureHandler } from "../dataset-capture/index.ts";
 
 type Answer = { result: ClientGatewayActionResult; receipt: ClientGatewayCommandReceipt };
 type Entry = {
@@ -34,7 +35,7 @@ type Entry = {
   /** The channel scope the command was dispatched in, read once at dispatch with its timers; undefined: live. Its session is admitted against this scope again just before sending. */
   scope: string | undefined;
 };
-type Ports = { config: ClientGatewayConfig; sessions: ClientGatewaySessionRegistry; transport: ClientGatewayTransport; events: ClientGatewayEventBus; resolve?: (context: ClientGatewayCommandContext) => Promise<ClientGatewayCommandLedgerLease>; reconcile?: (commandId: string, timers: ClientGatewayTimerSource | undefined) => Promise<ClientGatewayReconcileAnswer | undefined>; hostLease?: ClientGatewayServiceOptions["hostLease"]; hostLeaseTarget?: (session: InternalSession) => ClientGatewayHostLeaseTarget; channelScope?: ClientGatewayChannelScopeSource | undefined; trace: ClientGatewayTraceTap };
+type Ports = { config: ClientGatewayConfig; sessions: ClientGatewaySessionRegistry; transport: ClientGatewayTransport; events: ClientGatewayEventBus; resolve?: (context: ClientGatewayCommandContext) => Promise<ClientGatewayCommandLedgerLease>; reconcile?: (commandId: string, timers: ClientGatewayTimerSource | undefined) => Promise<ClientGatewayReconcileAnswer | undefined>; hostLease?: ClientGatewayServiceOptions["hostLease"]; hostLeaseTarget?: (session: InternalSession) => ClientGatewayHostLeaseTarget; channelScope?: ClientGatewayChannelScopeSource | undefined; trace: ClientGatewayTraceTap; captures?: ClientGatewayDatasetCaptureHandler };
 /** Explicit trusted gateway dispatch only; existing Flow/domain callers remain on the legacy path. */
 export class ClientGatewayDurableDispatch {
   private static readonly proofs = new WeakMap<object, { entry: Entry; observer: ClientGatewayCommandOutcomeObserver; value: ClientGatewayCommandCompletion }>();
@@ -68,8 +69,9 @@ export class ClientGatewayDurableDispatch {
     const claim: ClientGatewayCommandClaim = { binding: { schemaVersion: "gateway_command.v1", ...owner, commandId, clientId: session.clientId, sessionId }, requestDigest };
     Controller.validateClaim(claim);
     this.freeze(claim);
+    const datasetCapture = this.ports.captures?.issue(session, commandId, options.context, command.metadata?.datasetCaptureRequired === true);
     // Marked for capture under a traced episode after the digest, so tracing never changes what the ledger claims (`../trace-tap/`).
-    const message = this.ports.trace.stampAction(this.ports.transport.message("server.execute_action", { ...command, commandId }, session), owner);
+    const message = this.ports.trace.stampAction(this.ports.transport.message("server.execute_action", { ...command, commandId, ...(datasetCapture ? { datasetCapture } : {}) }, session), owner);
     this.freeze(message);
     let resolve!: Entry["resolve"], reject!: Entry["reject"];
     const answer = new Promise<Answer>((yes, no) => { resolve = yes;
@@ -82,7 +84,7 @@ export class ClientGatewayDurableDispatch {
     entry.detach = () => options.signal?.removeEventListener("abort", abort);
     if (options.signal?.aborted) abort();
     this.pending.set(commandId, entry);
-    const pipeline = this.run(entry, options.context, command, message);
+    const pipeline = this.run(entry, options.context, command, message).finally(() => this.ports.captures?.releaseGrants(commandId));
     entry.completion = pipeline;
     this.pipelines.add(pipeline);
     void pipeline.finally(() => this.pipelines.delete(pipeline)).catch(/* best-effort: derived observer mirrors the public failure */ () => undefined);
@@ -122,7 +124,12 @@ export class ClientGatewayDurableDispatch {
     // gateway close, and the runtime's own deadline, whose stop blocks the run
     // before the observer can accept the completion.
     entry.timer?.cancel();
-    const receipt: ClientGatewayCommandReceipt = { schemaVersion: "gateway_command_receipt.v1", commandId: entry.claim.binding.commandId, requestDigest: entry.claim.requestDigest, clientId: entry.clientId, sessionId: entry.sessionId, status: result.status, receivedAt: this.ports.config.now(), resultDigest, redaction: "receipt_only", ...(result.status === "failed" ? { failureClass: "action_failed" as const } : {}) };
+    const verified = await this.ports.captures?.settled(entry.claim.binding.commandId, result) ?? result;
+    const status = verified.status === "failed" ? "failed" : result.status;
+    result = { ...verified, status };
+    resultDigest = clientGatewayCommandResultDigest(result);
+    this.freeze(result);
+    const receipt: ClientGatewayCommandReceipt = { schemaVersion: "gateway_command_receipt.v1", commandId: entry.claim.binding.commandId, requestDigest: entry.claim.requestDigest, clientId: entry.clientId, sessionId: entry.sessionId, status, receivedAt: this.ports.config.now(), resultDigest, redaction: "receipt_only", ...(status === "failed" ? { failureClass: "action_failed" as const } : {}) };
     entry.resolve({ result, receipt });
     const completed = await entry.completion;
     if (completed.status !== "completed" || completed.receipt.resultDigest !== resultDigest) return this.suppressed(entry, "not_committed");

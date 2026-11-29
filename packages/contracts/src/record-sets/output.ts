@@ -6,7 +6,7 @@ export const AUTOMATION_STUDIO_RECORD_WRITE_MODES = Object.freeze(["append", "re
 
 export type AutomationStudioRecordWriteMode = (typeof AUTOMATION_STUDIO_RECORD_WRITE_MODES)[number];
 
-/** Caps on a record output and on the rows it captures. */
+/** Declaration bounds and deprecated historical capture limits, retained for source compatibility only. */
 export const AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS = Object.freeze({
   /** Letters, digits, `.`, `_`, `:`, and `-`, 1-200 characters; `.` and `..` are refused. */
   datasetIdPattern: /^[A-Za-z0-9._:-]{1,200}$/u,
@@ -14,15 +14,15 @@ export const AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS = Object.freeze({
   /** Dot-separated segments of letters, digits, `_`, and `-`. */
   recordsPathMaxLength: 200,
   recordsPathMaxSegments: 8,
-  /** Rows kept from one capture when `maxRecords` is not set. */
+  /** @deprecated Historical default; no capture or computation uses this bound. */
   maxRecordsDefault: 1_000,
-  /** The highest `maxRecords` a record output may set. */
+  /** @deprecated Historical ceiling; no capture or computation uses this bound. */
   maxRecordsCeiling: 10_000,
-  /** UTF-8 bytes of a row's JSON. A larger row is invalid. */
+  /** @deprecated Rows are validated without a byte ceiling. */
   rowMaxBytes: 64 * 1024,
-  /** Nesting depth of a `json` cell. A deeper value is invalid. */
+  /** @deprecated JSON is validated iteratively without a depth ceiling. */
   jsonCellMaxDepth: 32,
-  /** Rows stored per dataset per run; later rows are dropped and the dataset is marked truncated. */
+  /** @deprecated Complete dataset storage has no total row ceiling. */
   maxRowsPerDatasetPerRun: 100_000
 });
 
@@ -40,7 +40,7 @@ export type AutomationStudioRecordOutput = {
   recordsPath: string;
   schema: AutomationStudioRecordSchema;
   writeMode: AutomationStudioRecordWriteMode;
-  /** Rows kept per capture, 1 to `maxRecordsCeiling`; `maxRecordsDefault` when absent. */
+  /** @deprecated Accepted on saved declarations, never limits capture or computation. Intentional answer limits use process.limit. */
   maxRecords?: number;
   /**
    * How the dataset's collected rows become its answer when the run ends

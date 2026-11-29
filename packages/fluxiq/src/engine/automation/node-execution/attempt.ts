@@ -16,6 +16,7 @@ import { AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY, automationStudioF
 import { captureHostState, enrichAttemptWithHostState } from "../host-state/index.ts";
 import { collectWiredNodeInputs } from "../graph-navigation/index.ts";
 import { captureAutomationStudioRecordBatch, captureAutomationStudioWrittenRecords } from "../records/index.ts";
+import { bindAutomationStudioDatasetCaptureSource, automationStudioDatasetCaptureProvenance as source } from "../records/source/index.ts";
 import type { AutomationStudioRunState } from "../index.ts";
 import type { AutomationStudioTraceWithholding } from "../trace/index.ts";
 import { emitAutomationStudioActivity, emitAutomationStudioActivityClearedWait, emitAutomationStudioActivityStepInterference } from "../../../runtime/activity/index.ts";
@@ -42,6 +43,7 @@ import type { AutomationStudioParameterRefreshOverlay } from "../parameter-refre
 import { AUTOMATION_STUDIO_RUNTIME_REPEAT_STOP, automationStudioRuntimeRepeatExecutionKind } from "../../../runtime/repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatSample } from "../repeat/index.ts";
 import { AutomationStudioInputUseNodeIntegration as NodeUse } from "../input-use/index.ts";
+import type { AutomationStudioInputUseNodeValues } from "../input-use/index.ts";
 
 // `cleared` collects the layers each dispatch of the attempt says the client
 // closed over the page (`./cleared-layers.ts`), in dispatch order;
@@ -103,7 +105,11 @@ export class AutomationStudioNodeAttemptExecution {
     const executionNode = resolvedParameters.missingPaths.length ? node : { ...node, parameterValues: executionParameters };
     // Each callback below receives the pair captured just before it (t905 C1). With no input-use port, or no proof,
     // it runs at once on these very objects; one private occurrence groups this execute call's callback branches.
-    const use = { nodeId: node.id, attemptId, occurrence: Object.freeze({}), refreshed: executionParameters !== resolvedParameters.values, signal: options.signal };
+    const observe = (prepared: AutomationStudioInputUseNodeValues) => {
+      source.copiedTree(inputs, prepared.inputs);
+      source.copiedTree(executionParameters, prepared.parameters);
+    };
+    const use = { nodeId: node.id, attemptId, occurrence: Object.freeze({}), refreshed: executionParameters !== resolvedParameters.values, signal: options.signal, observe };
     // This frame's floor is resolved before any host/native/output call. On a
     // missing binding keep its raw slot; a dropped slot is not an absent value
     // to which a trusted false schema default may honestly apply.
@@ -390,7 +396,9 @@ export class AutomationStudioNodeAttemptExecution {
         };
       } else {
         const route = dispatched.route && branchRoutes.has(dispatched.route) ? { route: dispatched.route } : {};
-        result = { ...result, outputs: { ...outputs, ...automationStudioResultPathOutputs(outputs, declaredOutputs) }, ...targetResolution, ...route };
+        const mapped = automationStudioResultPathOutputs(outputs, declaredOutputs);
+        result = { ...result, outputs: { ...outputs, ...mapped }, ...targetResolution, ...route };
+        source.copy(mapped, result.outputs!);
       }
       if (issued && target.consumer && options.commandRun) {
         const handled = this.handling.get(target.consumer) ?? new Map();
@@ -474,13 +482,19 @@ export class AutomationStudioNodeAttemptExecution {
     options: AutomationStudioGraphExecutionOptions,
     target: RecordCaptureTarget
   ): Promise<AutomationNodeExecutionResult> {
+    const bound = await bindAutomationStudioDatasetCaptureSource({ effect, dispatched: answer, reader: options.datasetCaptureReader, signal: options.signal });
+    if (bound.data) target.runState.records.source(bound.data, bound.result.outputs ?? {});
+    if (bound.result.status === "failed") return bound.result;
     const { result, batch } = captureAutomationStudioRecordBatch({
       effect,
-      dispatched: answer,
+      dispatched: bound.result,
       nodeId: target.nodeId,
       attemptId: target.attemptId,
-      callFlowAttemptPath: options.callFlowAttemptPath ?? []
+      callFlowAttemptPath: options.callFlowAttemptPath ?? [],
+      ...(bound.data ? { sourceData: bound.data } : {}),
+      ...(bound.source ? { source: bound.source } : {})
     });
+    if (bound.data) target.runState.records.source(bound.data, result.outputs ?? {});
     return await this.withStoredBatch(result, batch, options, target, PERSIST_FAILED_MESSAGE);
   }
 

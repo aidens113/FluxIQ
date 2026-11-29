@@ -119,6 +119,8 @@ Global program internals use the layout described in
 - [Automation Studio Architecture](automation-studio.md)
   - [Workspace And Authoring UI](automation-studio/workspace.md)
   - [Canonical Persistence](automation-studio/persistence.md)
+  - [Dataset Source Captures](automation-studio/dataset-captures.md): immutable
+    originals, framed streaming, integrity, owner scopes and read capabilities
   - [Client Gateway](automation-studio/client-gateway.md)
   - [Flow Authoring](automation-studio/flow-authoring.md) — written steps,
     bindings and Flow inputs, and the build's test of a loop

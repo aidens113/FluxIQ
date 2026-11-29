@@ -16,6 +16,7 @@
 import type { AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/records";
 import { FLUXIQ_RUNTIME_WITHHELD_VALUE } from "../../../runtime/index.ts";
 import type { AutomationStudioRecordBatch } from "../contracts.ts";
+import { automationStudioDatasetCaptureProvenance as source, type AutomationStudioDatasetCaptureDataValue, type AutomationStudioDatasetCaptureSourceMarker } from "./source/index.ts";
 
 /** Stands in, in a saved trace, for one captured array. `recordCount` is the capture's length. */
 export type AutomationStudioDatasetMarker = { $dataset: { datasetId: string; recordCount: number; schemaDigest?: string } };
@@ -23,7 +24,7 @@ export type AutomationStudioDatasetMarker = { $dataset: { datasetId: string; rec
 /** Stands in, in a saved trace, for one captured row. `ordinal` is its position in the run's dataset, from 1. */
 export type AutomationStudioDatasetRowMarker = { $datasetRow: { datasetId: string; ordinal: number } };
 
-export type AutomationStudioRecordTraceMarker = AutomationStudioDatasetMarker | AutomationStudioDatasetRowMarker;
+export type AutomationStudioRecordTraceMarker = AutomationStudioDatasetMarker | AutomationStudioDatasetRowMarker | AutomationStudioDatasetCaptureSourceMarker;
 
 /** Every array and row a run captured, keyed by the value itself, with the marker that stands in for it. */
 export type AutomationStudioCapturedRecords = ReadonlyMap<object, AutomationStudioRecordTraceMarker>;
@@ -36,6 +37,8 @@ export type AutomationStudioRecordTraceSummary = {
    * rows after those already stored for this run.
    */
   record(batch: AutomationStudioRecordBatch, stored?: AutomationStudioRunDatasetSummary): void;
+  /** Originals and deliberate selected aliases remain executable, and become reference markers only when saved. */
+  source(data: AutomationStudioDatasetCaptureDataValue, outputs: Readonly<Record<string, unknown>>): void;
   /** Records what a Call Flow child captured. The parent executes with the child's real rows, so they can reach its trace. */
   include(captured: AutomationStudioCapturedRecords): void;
   /** A copy of everything recorded so far, for a parent run to include. */
@@ -58,6 +61,13 @@ export function automationStudioRecordTraceSummary(): AutomationStudioRecordTrac
   const markers = new Map<object, AutomationStudioRecordTraceMarker>();
   const nextOrdinals = new Map<string, number>();
   return {
+    source(data, outputs) {
+      for (const [value, marker] of source.register(data)) markers.set(value, marker);
+      if (Array.isArray(outputs.records)) {
+        for (const [value, marker] of source.register(data, outputs.records)) markers.set(value, marker);
+        source.set(outputs, "records", source.object(outputs.records));
+      }
+    },
     record(batch, stored) {
       const answer = validStoredSummary(stored);
       const firstOrdinal = firstOrdinalFor(batch, answer, nextOrdinals);
@@ -87,7 +97,7 @@ export function automationStudioRecordTraceSummary(): AutomationStudioRecordTrac
 
 /** Whether a value is a marker a record trace summary issued. */
 export function isAutomationStudioRecordTraceMarker(value: unknown): boolean {
-  return typeof value === "object" && value !== null && issuedMarkers.has(value);
+  return typeof value === "object" && value !== null && (issuedMarkers.has(value) || source.isMarker(value));
 }
 
 function issued<TMarker extends AutomationStudioRecordTraceMarker>(marker: TMarker): TMarker {
@@ -113,7 +123,7 @@ function validStoredSummary(stored: AutomationStudioRunDatasetSummary | undefine
 
 function summarizedValue(value: unknown, markers: AutomationStudioCapturedRecords, depth: number): unknown {
   if (!value || typeof value !== "object") return value;
-  const marker = markers.get(value);
+  const marker = markers.get(value) ?? source.object(value);
   if (marker) return marker;
   if (issuedMarkers.has(value)) return value;
   if (depth >= MAXIMUM_SUMMARY_DEPTH) return FLUXIQ_RUNTIME_WITHHELD_VALUE;
@@ -129,7 +139,7 @@ function summarizedValue(value: unknown, markers: AutomationStudioCapturedRecord
   let changed = false;
   const record: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    const summarized = summarizedValue(item, markers, depth + 1);
+    const summarized = item && typeof item === "object" && markers.has(item) ? summarizedValue(item, markers, depth + 1) : source.at(value, key) ?? summarizedValue(item, markers, depth + 1);
     if (summarized !== item) changed = true;
     record[key] = summarized;
   }

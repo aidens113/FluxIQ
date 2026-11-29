@@ -3,6 +3,7 @@ import type { AutomationStudioAnswerFirstResultRead } from "../result/index.ts";
 import { stableJson } from "../../stable-json.ts";
 import { readAutomationStudioAnswerFirstResultEvidence } from "./read-evidence.ts";
 import { automationStudioAnswerFirstStoredDatasetId } from "../rows/index.ts";
+import { copyAutomationStudioRecordEvidenceJson as copyEvidence, automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 
 type Missing = NonNullable<AutomationStudioResultEvidenceBundle["missingEvidence"]>[number];
 type Collection = { listKey?: string; where?: string };
@@ -20,7 +21,7 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
     hold(reason: string, original: AutomationStudioResultEvidenceBundle, current: AutomationStudioResultEvidenceBundle, preserveRestored: boolean, datasets: ReadonlyMap<string, string>) {
       const parsed = readAutomationStudioAnswerFirstResultEvidence(original);
       const missing = [...(parsed?.missingEvidence ?? [])];
-      const observed = current.pages.filter((page) => missing.some((ref) => associated(ref, page, datasets))).map((page) => ({ ...structuredClone(page), ...(datasets.has(page.source) ? { datasetId: datasets.get(page.source)! } : {}) }));
+      const observed = current.pages.filter((page) => missing.some((ref) => associated(ref, page, datasets))).map((page) => ({ ...copyEvidence(page), ...(datasets.has(page.source) ? { datasetId: datasets.get(page.source)! } : {}) }));
       // These are actual current pages from the referenced dataset, not reconstructed missing originals.
       // Keep their unresolved references so persistence records the partial evidence without claiming readiness.
       const recorded = parsed && !parsed.pages.length && observed.length ? { ...parsed, pages: observed } : parsed;
@@ -29,7 +30,7 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
       recorded?.pages.forEach((page, index) => {
         const exact = preserveRestored ? current.pages.filter((entry) => entry.carried === true && entry.invalidCount === 0 && entry.source === page.source && entry.step === page.step && entry.version === page.version && entry.place === page.place && entry.where === page.where && sameRead(page, { conditions: entry.conditions, fields: entry.fields, ...(entry.listKey === undefined ? {} : { listKey: entry.listKey }) }) && stableJson(entry.rows) === stableJson(page.rows)) : [];
         if (exact.length === 1) {
-          held!.replacements.set(index, structuredClone(exact[0]!));
+          held!.replacements.set(index, copyEvidence(exact[0]!));
           held!.remaining.delete(index);
           settle(page);
         }
@@ -38,19 +39,24 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
     validate(current: AutomationStudioResultEvidenceBundle, datasets: ReadonlyMap<string, string>) {
       if (unavailable()) return;
       held = undefined;
-      const missing = current.pages.filter((page) => page.invalidCount !== 0);
+      const missing = current.pages.filter((page) => page.invalidCount !== 0 || sourceGap(page));
       if (!missing.length) return;
-      held = { reason: `Contributing source validation is incomplete: ${missing.map((page) => `${page.source} (step ${page.step}, version ${page.version}: ${page.invalidCount === undefined ? "validation count unknown" : `${page.invalidCount} original rows rejected by schema`})`).join("; ")}. Retain the safe originals and repair/re-read the exact affected source; an unrelated read cannot replace it.`, original: structuredClone(current), replacements: new Map(), remaining: new Set(), missing: [], unidentified: false, datasets: new Map(datasets), associations: new Map() };
-      current.pages.forEach((page, index) => page.invalidCount === 0 ? held!.replacements.set(index, structuredClone(page)) : held!.remaining.add(index));
+      const gaps = missing.map(page => `${page.source} (step ${page.step}, version ${page.version}: ${sourceGap(page) ? `source coverage ${page.sourceCapture!.sourceState}` : page.invalidCount === undefined ? "validation count unknown" : `${page.invalidCount} original rows rejected by schema`})`);
+      held = { reason: `Contributing source validation is incomplete: ${gaps.join("; ")}. Retain the safe originals and repair/re-read the exact affected source; an unrelated read cannot replace it.`, original: copyEvidence(current), replacements: new Map(), remaining: new Set(), missing: [], unidentified: false, datasets: new Map(datasets), associations: new Map() };
+      current.pages.forEach((page, index) => page.invalidCount === 0 && !sourceGap(page) ? held!.replacements.set(index, copyEvidence(page)) : held!.remaining.add(index));
     },
     replace(step: string, read: AutomationStudioAnswerFirstResultRead, datasetId: string | undefined): number | undefined {
-      if (!unavailable() || !held?.original || read.invalidCount !== 0) return undefined;
+      if (!unavailable() || !held?.original || read.invalidCount !== 0 || sourceGap(read)) return undefined;
       const matches = held.original.pages.flatMap((page, index) => page.step === step && typeof page.place === "string" && page.place.trim().length > 0 && page.place === read.place && page.where === read.where && sameRead(page, read.version) ? [index] : []);
       if (matches.length !== 1) return undefined;
       const index = matches[0]!;
       const original = held.original.pages[index]!;
-      const { leftOut: _oldRead, invalidCount: _oldValidation, datasetId: _oldDataset, ...prior } = structuredClone(original);
-      const replacement = { ...prior, source: read.source, ...(datasetId === undefined ? {} : { datasetId }), conditions: structuredClone(read.version.conditions), fields: structuredClone(read.version.fields), kept: read.kept.length, rows: read.kept.map((row) => ({ ...row })), invalidCount: read.invalidCount, ...(read.leftOut === undefined ? {} : { leftOut: structuredClone(read.leftOut) }), carried: false };
+      const { leftOut: _oldRead, invalidCount: _oldValidation, datasetId: _oldDataset, sourceCapture: _oldSource, sourceStage: _oldStage, ...prior } = copyEvidence(original);
+      const replacement: AutomationStudioResultEvidencePage = { ...prior, source: read.source, ...(datasetId === undefined ? {} : { datasetId }), conditions: copyEvidence(read.version.conditions), fields: copyEvidence(read.version.fields), kept: read.kept.length, rows: read.kept.map((row) => ({ ...row })), invalidCount: read.invalidCount, ...(read.leftOut === undefined ? {} : { leftOut: copyEvidence(read.leftOut) }), carried: false };
+      if (read.sourceCapture) replacement.sourceCapture = read.sourceCapture;
+      const stage = automationStudioDatasetCaptureData.stageOf(read);
+      if (stage) replacement.sourceStage = stage;
+      automationStudioDatasetCaptureData.stage(replacement, stage);
       held.replacements.set(index, replacement);
       replaced?.(original, replacement);
       held.remaining.delete(index);
@@ -59,7 +65,7 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
     },
     /** A verified complete fresh collection supersedes unavailable originals; it never claims they were restored. */
     supersede(current: AutomationStudioResultEvidenceBundle): boolean {
-      if (!unavailable() || !current.pages.length) return false;
+      if (!unavailable() || !current.pages.length || current.pages.some(sourceGap)) return false;
       const previous = held?.original?.pages ?? [];
       if (previous.some((prior) => !current.pages.some((page) => sameCollection(prior, page)))) return false;
       for (const ref of held!.missing) {
@@ -73,9 +79,13 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
       if (!unavailable()) return current;
       if (!held?.original) return { pages: [], coverage: [], working: [], looks: [] };
       const { processing: _historical, missingEvidence: _unresolved, ...original } = held.original;
-      return { ...structuredClone(original), ...(held.missing.length ? { missingEvidence: structuredClone(held.missing) } : {}), pages: original.pages.map((page, index) => structuredClone(held!.replacements.get(index) ?? page)) };
+      return { ...copyEvidence(original), ...(held.missing.length ? { missingEvidence: copyEvidence(held.missing) } : {}), pages: original.pages.map((page, index) => copyEvidence(held!.replacements.get(index) ?? page)) };
     }
   };
+}
+
+function sourceGap(page: Pick<AutomationStudioResultEvidencePage, "sourceCapture">): boolean {
+  return !!page.sourceCapture?.datasetCaptures.length && page.sourceCapture.sourceState !== "complete";
 }
 
 /** Keep each known source tuple together; a new capture's opaque dataset id need not equal the old one. */

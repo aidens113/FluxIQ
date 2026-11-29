@@ -4,3 +4,4 @@
 // encoder, and schema digest are internal and not re-exported.
 export * from "./run-datasets.ts";
 export * from "./types.ts";
+export * from "./captures/index.ts";

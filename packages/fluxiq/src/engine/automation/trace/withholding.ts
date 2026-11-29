@@ -49,6 +49,7 @@ import { FLUXIQ_RUNTIME_WITHHELD_VALUE, fluxiqRuntimeTextWithholding, type FluxI
 import { automationStudioRunSecrets } from "../../../runtime/run-secrets/index.ts";
 import type { AutomationStudioGraphExecutionTrace } from "../contracts.ts";
 import { isAutomationStudioRecordTraceMarker } from "../records/summary.ts";
+import { automationStudioDatasetCaptureProvenance as source } from "../records/source/index.ts";
 
 /**
  * What a withheld value reads as in a persisted trace. A constant rather than a
@@ -153,17 +154,17 @@ function recordSuppliedValue(authored: JsonValue | undefined, resolved: JsonValu
   if (authored === resolved) return;
   if (depth < MAXIMUM_WITHHOLDING_DEPTH) {
     if (isPlainRecord(authored) && isPlainRecord(resolved)) {
-      for (const [key, value] of Object.entries(resolved)) recordSuppliedValue(authored[key], value, withheld, depth + 1);
+      for (const [key, value] of Object.entries(resolved)) if (!source.at(resolved, key)) recordSuppliedValue(authored[key], value, withheld, depth + 1);
       return;
     }
     // A length change means positions no longer line up, so the whole array is
     // treated as supplied rather than compared element by element.
     if (Array.isArray(authored) && Array.isArray(resolved) && authored.length === resolved.length) {
-      for (const [index, value] of resolved.entries()) recordSuppliedValue(authored[index], value, withheld, depth + 1);
+      for (const [index, value] of resolved.entries()) if (!source.at(resolved, String(index))) recordSuppliedValue(authored[index], value, withheld, depth + 1);
       return;
     }
   }
-  recordWithheldScalars(resolved, withheld, depth);
+  recordWithheldScalars(resolved, withheld, depth, true);
 }
 
 /**
@@ -173,7 +174,7 @@ function recordSuppliedValue(authored: JsonValue | undefined, resolved: JsonValu
  * are four such values in JSON, so withholding them would blank the trace's own
  * flags everywhere without protecting anything.
  */
-function recordWithheldScalars(value: JsonValue, withheld: WithheldValues, depth: number): void {
+function recordWithheldScalars(value: JsonValue, withheld: WithheldValues, depth: number, skipSource = false): void {
   if (typeof value === "string") {
     if (value) withheld.texts.add(value);
     return;
@@ -183,7 +184,8 @@ function recordWithheldScalars(value: JsonValue, withheld: WithheldValues, depth
     return;
   }
   if (!value || typeof value !== "object" || depth >= MAXIMUM_WITHHOLDING_DEPTH) return;
-  for (const item of Array.isArray(value) ? value : Object.values(value)) recordWithheldScalars(item, withheld, depth + 1);
+  if (skipSource && source.object(value)) return;
+  for (const [key, item] of Object.entries(value)) if (!skipSource || !source.at(value, key)) recordWithheldScalars(item, withheld, depth + 1, skipSource);
 }
 
 /** One `apply`'s rewrite: the shared text rule, built once for the recorded texts, and the recorded numbers. */

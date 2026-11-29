@@ -1,11 +1,13 @@
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import type { AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
 
 /** One tool call of the exploration: its id, the tool, and the input it was sent. The input is never a source of rows. */
 export type AutomationStudioAnswerFirstRowCall = { callId: string; toolId: string; value: JsonObject };
 
 /** What storing one call's answer came to. */
 export type AutomationStudioAnswerFirstRowsStored = {
+  source?: AutomationStudioRecordSourceLineage;
   /** The rows stored, as the schema kept them. Empty when none were or the store failed. */
   rows: JsonObject[];
   /** The full validated retained schema; presentation columns are separate. */

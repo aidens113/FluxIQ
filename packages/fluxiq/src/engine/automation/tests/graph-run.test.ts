@@ -438,7 +438,7 @@ describe("For Each in a graph run", () => {
     expect(trace.attempts.filter((attempt) => attempt.nodeId === "inner" && attempt.route === "done")).toHaveLength(2);
   });
 
-  it("stops a run at 100,000 steps when its caller asks for more", async () => {
+  it("honours an explicit caller budget above the former 100000 ceiling", async () => {
     const flow: AutomationStudioFlowDocument = {
       ...authoredFlow,
       flowId: "flow.step-ceiling-caller",
@@ -449,11 +449,11 @@ describe("For Each in a graph run", () => {
     const trace = await runAutomationStudioGraph(flow, { maxSteps: 100_001 });
 
     expect(trace.status).toBe("failed");
-    expect(trace.message).toBe("Maximum step count exceeded: 100000.");
-    expect(trace.attempts).toHaveLength(100_000);
+    expect(trace.message).toBe("Maximum step count exceeded: 100001.");
+    expect(trace.attempts).toHaveLength(100_001);
   }, 120_000);
 
-  it("stops a run at 100,000 steps when a For Each grants more", async () => {
+  it("does not give a cyclic body the deprecated For Each body estimate", async () => {
     const flow: AutomationStudioFlowDocument = {
       ...authoredFlow,
       flowId: "flow.step-ceiling-for-each",
@@ -468,8 +468,8 @@ describe("For Each in a graph run", () => {
     const trace = await runAutomationStudioGraph(flow);
 
     expect(trace.status).toBe("failed");
-    expect(trace.message).toBe("Maximum step count exceeded: 100000.");
-    expect(trace.attempts).toHaveLength(100_000);
+    expect(trace.message).toBe("Maximum step count exceeded: 252.");
+    expect(trace.attempts).toHaveLength(252);
   }, 120_000);
 
   it("hands each captured row to its body by reference, so each item in the saved trace is a row marker", async () => {

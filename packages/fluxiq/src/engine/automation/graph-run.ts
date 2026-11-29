@@ -14,6 +14,7 @@ import { automationStudioTraceWithSharedInputs } from "./node-execution/index.ts
 import { automationStudioPersonNeededEnding } from "./person-needed.ts";
 import { automationStudioStepAfterPersonCleared } from "./person-cleared.ts";
 import type { AutomationStudioCapturedRecords } from "./records/index.ts";
+import { automationStudioDatasetCaptureProvenance as source } from "./records/source/index.ts";
 import { executeWithRegionTimeout, policyDecisionForAttempt, recordRegionTransition } from "./regions/index.ts";
 import type { AutomationStudioCarriedIteration } from "../../runtime/parking/index.ts";
 import { automationStudioRunState, type AutomationStudioRunState } from "./state/index.ts";
@@ -36,6 +37,7 @@ import { automationStudioRuntimeRepeatStoppedTrace } from "./repeat/index.ts";
 import { automationStudioRuntimeRepeatTraceProvenance } from "./repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatSample } from "./repeat/index.ts";
 import { AutomationStudioGraphInputUseIntegration as InputUse, type AutomationStudioGraphInputUseFrame } from "./input-use/index.ts";
+import { AutomationStudioIterationAllowance } from "./iteration-allowance.ts";
 
 /**
  * What each saved trace this module returned withheld by value, keyed by that
@@ -235,7 +237,7 @@ async function runGraphWithInputs(
   // The paces it held nodes to ride beside it: a learned one is what a promotion writes back.
   const defence = runState.defence.summary(), pace = runState.pace.summary();
   const defended = automationStudioTraceWithHumanness(defence || pace ? { ...executed, ...(defence ? { defence } : {}), ...(pace ? { pace } : {}) } : executed, options);
-  const withheld = withholding.apply(automationStudioWithholdRunInputs(runState.records.apply(automationStudioTraceWithSharedInputs(defended, options.inputs ?? {})), options.inputs ?? {}));
+  const withheld = withholding.apply(automationStudioWithholdRunInputs(automationStudioTraceWithSharedInputs(runState.records.apply(defended), options.inputs ?? {}), options.inputs ?? {}));
   const saved = automationStudioTraceWithLifecycle(withheld, lifecycle, options.invocation);
   repeatTraceProvenance.copy(trace, defended);
   repeatTraceProvenance.copy(trace, saved);
@@ -285,37 +287,6 @@ function recordDeclaredStateBindings(
 function seedRunState(runState: AutomationStudioRunState, seed: AutomationStudioGraphRunSeed): void {
   for (const [name, value] of Object.entries(seed.variables)) runState.variables.set(name, value);
   for (const [nodeId, iteration] of Object.entries(seed.loops)) runState.loops.set(nodeId, { items: [...iteration.items], index: iteration.index });
-}
-
-/** The most steps one graph run takes, whatever its caller asks and however many steps its loop nodes grant. */
-const AUTOMATION_STUDIO_MAX_RUN_STEPS = 100_000;
-
-/**
- * The nodes whose body passes are granted steps of their own -- For Each and
- * Repeat -- keyed by definition id, as `graph-navigation.ts` keys Start and as
- * `state-routing/progress-guard.ts` keys the same two.
- */
-const LOOP_DEFINITION_IDS: ReadonlySet<string> = new Set(["builtin.control.for-each", "builtin.control.repeat"]);
-
-/**
- * Each For Each or Repeat pass that routes into its body grants the body
- * `maxStepsPerIteration` more steps, up to the whole-run ceiling, so how long a
- * loop may run is bounded per pass rather than by the run's own limit. Without
- * the allowance, 100 items through a three-node body need 400 steps, past the
- * default 250.
- */
-function withIterationAllowance(maxSteps: number, node: AutomationStudioFlowNode, attempt: AutomationStudioNodeAttemptTrace): number {
-  if (!LOOP_DEFINITION_IDS.has(node.definitionId) || attempt.status !== "succeeded" || attempt.route !== "body") return maxSteps;
-  return Math.min(AUTOMATION_STUDIO_MAX_RUN_STEPS, maxSteps + stepsPerIteration(node));
-}
-
-/** The authored allowance, which cannot be state-bound, or else the definition's default. */
-function stepsPerIteration(node: AutomationStudioFlowNode): number {
-  const declared = getAutomationNodeDefinition(node.definitionId)?.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")?.defaultValue;
-  for (const candidate of [node.parameterValues?.maxStepsPerIteration, declared]) {
-    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 1) return Math.floor(candidate);
-  }
-  return 1;
 }
 
 async function executeAutomationStudioGraph(
@@ -373,7 +344,7 @@ async function executeAutomationStudioGraph(
     stoppedAt: (nodeId, message) => ({ status: "succeeded", startedAt, finishedAt: now(), currentNodeId: nodeId, attempts, values, effects, regionTransitions, stopReason: "stopped_at_node", message }),
     lifecycle,
     runtimeRepeat: automationStudioRuntimeRepeatGuard(),
-    maxSteps: seed ? seed.maxSteps : Math.min(AUTOMATION_STUDIO_MAX_RUN_STEPS, Math.max(1, options.maxSteps ?? 250)),
+    maxSteps: seed ? seed.maxSteps : Math.max(1, options.maxSteps ?? 250),
     step: seed?.stepsTaken ?? 0,
     // Reset the moment the run moves to a different node, so a node reached
     // twice -- inside a For Each body, say -- gets the whole ladder again on its
@@ -396,6 +367,7 @@ async function executeAutomationStudioGraph(
     }
   }
   const { stepNumbers, loopWords, stopAfter, stoppedAt } = ctx;
+  const iterationAllowance = new AutomationStudioIterationAllowance();
   // Set only on a resumed run's first pass. The parked node is not executed
   // again: that pass does nothing but leave it by the route the answer chose,
   // so whatever the node already did happened once.
@@ -533,11 +505,13 @@ async function executeAutomationStudioGraph(
         currentNode = handedBack.node;
         continue;
       }
-      ctx.maxSteps = withIterationAllowance(ctx.maxSteps, node, attempt);
+      ctx.maxSteps = iterationAllowance.after(ctx, node, attempt);
       loopWords.settled(attempt, attempts);
       for (const [key, value] of Object.entries(attempt.outputs)) {
         values[`${node.id}.${key}`] = value;
         values[key] = value;
+        source.alias(attempt.outputs, key, values, `${node.id}.${key}`);
+        source.alias(attempt.outputs, key, values, key);
       }
       for (const effect of attempt.effects) effects.push({ ...effect, nodeId: node.id });
       if (options.signal?.aborted) return automationStudioEndedTrace(ctx, "cancelled", node.id, "Run cancelled.");

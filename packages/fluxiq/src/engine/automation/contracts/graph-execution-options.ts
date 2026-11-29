@@ -8,6 +8,7 @@ import type { AutomationStudioHostRuntimeBoundary, AutomationStudioHostStateSnap
 import type { AutomationStudioParkingPort } from "../../../runtime/parking/index.ts";
 import type { AutomationStudioRunControlGate } from "../../../runtime/automation-host/index.ts";
 import type { AutomationStudioRecoveryBudget, AutomationStudioGraphExecutionTrace, AutomationStudioRecordBatch } from "../index.ts";
+import type { AutomationStudioDatasetCaptureReader } from "@fluxiq/contracts/records";
 import type { AutomationStudioTargetRefreshResolution } from "../../../runtime/automation-host/contracts/index.ts";
 
 export type AutomationStudioGraphExecutionOptions = {
@@ -93,6 +94,8 @@ export type AutomationStudioGraphExecutionOptions = {
    * node still emits `records`, and the saved trace holds markers, not rows.
    */
   onRecordBatch?: (batch: AutomationStudioRecordBatch) => Promise<AutomationStudioRunDatasetSummary> | AutomationStudioRunDatasetSummary;
+  /** Authorized project source capability; JSON capture IDs never grant read access. */
+  datasetCaptureReader?: AutomationStudioDatasetCaptureReader;
   /**
    * Told when a repair's trial begins and when it failed, where the record hook
    * holds a trial's rows rather than storing them, so a failed trial's leave.

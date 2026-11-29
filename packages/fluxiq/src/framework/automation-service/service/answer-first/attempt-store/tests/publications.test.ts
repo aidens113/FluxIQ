@@ -8,7 +8,7 @@ import { AutomationStudioAnswerFirstAttemptStore, type AutomationStudioAnswerFir
 import { automationStudioAnswerFirstCarriedOpening } from "../../carry-on/index.ts";
 import { automationStudioAnswerFirstResultFeed } from "../../result-feed/index.ts";
 import { automaticFeed, REFERENCE } from "../../result-feed/tests/automatic-support.ts";
-import { reread } from "../../result-feed/tests/source-validation-support.ts";
+import { reread } from "../../result-feed/tests/source/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../../trail/index.ts";
 
 const roots: string[] = [];

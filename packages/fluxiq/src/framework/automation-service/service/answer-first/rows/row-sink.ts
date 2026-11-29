@@ -8,7 +8,7 @@
 // are dropped), so once the new publication is stored, every other publication this run holds is retired through
 // `retire`. That includes a carried-on copy of the earlier segment's publication (`carried`). Capture datasets (`read.*`) and a
 // saved Flow's own batches are never publications and always stay: every run's rows are collected into its datasets.
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, parseAutomationStudioRecordSchema, storedAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { serializeAutomationStudioRecordJson, selectAutomationStudioRecordRows, parseAutomationStudioRecordSchema, storedAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioRecordBatch } from "../../../../../engine/automation/contracts.ts";
 import { stableJson } from "../../stable-json.ts";
@@ -19,6 +19,8 @@ import type { AutomationStudioAnswerFirstRowsSummary } from "./rows-summary.ts";
 import type { AutomationStudioAnswerFirstRowSinkInput } from "./sink-input.ts";
 import type { AutomationStudioAnswerFirstRowSink } from "./sink-type.ts";
 import { automationStudioAnswerFirstMergedSchema } from "./merged-schema.ts";
+import { automationStudioAnswerFirstReadSourceData } from "./source-data.ts";
+import { automationStudioDatasetCaptureData, automationStudioRecordSourceLineage, freezeAutomationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 
 type Stored = { schema: AutomationStudioRecordSchema; rows: JsonObject[]; truncated: boolean };
 type IndexedBatch = Pick<Stored, "rows" | "truncated"> & { receipt: string };
@@ -68,7 +70,14 @@ export function automationStudioAnswerFirstRowSink(input: AutomationStudioAnswer
   };
   return {
     async fromCall(call, answer) {
-      const found = automationStudioAnswerFirstReadRows(answer, input.readRowsKey);
+      let data;
+      try { data = await automationStudioAnswerFirstReadSourceData(answer, input.datasetCaptureReader, input.signal); }
+      catch { return { rows: [], invalidCount: 0, truncated: false, failure: { code: "answer_first.rows_not_stored", issues: ["capture.read_failed"] } }; }
+      // A generic capture is available privately for computation, without inventing an answer schema for it.
+      if (data && answer.recordSchema === undefined) return undefined;
+      const source = data ? automationStudioRecordSourceLineage.of(data) : undefined;
+      const processed = automationStudioDatasetCaptureData.stageOf(answer) === "processed";
+      const found = processed ? automationStudioAnswerFirstReadRows(answer, input.readRowsKey) : data?.records ?? automationStudioAnswerFirstReadRows(answer, input.readRowsKey);
       if (!found) return undefined;
       if (answer.recordSchema === null) return { rows: [], invalidCount: found.length, truncated: false, failure: { code: "answer_first.rows_invalid_schema", issues: ["record_schema.invalid"] } };
       if (!found.length && answer.recordSchema === undefined) {
@@ -80,14 +89,17 @@ export function automationStudioAnswerFirstRowSink(input: AutomationStudioAnswer
       const parsed = parseAutomationStudioRecordSchema(declared);
       if (!parsed.ok) return { rows: [], invalidCount: found.length, truncated: false, failure: { code: "answer_first.rows_invalid_schema", issues: parsed.issues } };
       const schema = parsed.schema;
-      const validated = validateAutomationStudioRecords(found, schema, { maxRecords: AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling });
+      const validated = validateAutomationStudioRecords(found, schema);
+      if (!processed && data?.selection) validated.rows = selectAutomationStudioRecordRows({ rows: validated.rows, schema, selection: data.selection }).rows;
+      if (data && !processed) freezeAutomationStudioDatasetCaptureData(validated.rows);
       const datasetId = automationStudioAnswerFirstStoredDatasetId("read", call.callId);
       const batch: AutomationStudioRecordBatch = { nodeId: `exploration.${call.toolId}`, attemptId: call.callId, batchKey: `read/${encodeURIComponent(call.callId)}`, datasetId, writeMode: "replace", schema, rows: validated.rows, invalidCount: validated.invalidCount, truncated: validated.truncated };
+      if (source) batch.source = source;
       try { await input.onRecordBatch(batch); }
       catch (error) { return { rows: [], datasetId, invalidCount: validated.invalidCount, truncated: validated.truncated, failure: { code: "answer_first.rows_not_stored", ...(error instanceof Error ? { errorName: error.name } : {}) } }; }
       remember(batch);
       readsAnswered += 1;
-      return { rows: validated.rows, schema: storedAutomationStudioRecordSchema(schema), datasetId, invalidCount: validated.invalidCount, truncated: validated.truncated };
+      return { rows: validated.rows, schema: storedAutomationStudioRecordSchema(schema), datasetId, invalidCount: validated.invalidCount, truncated: validated.truncated, ...(source ? { source } : {}) };
     },
     async recordBatch(batch) {
       const schema = automationStudioAnswerFirstMergedSchema(batch.writeMode === "replace" ? undefined : datasets.get(batch.datasetId)?.schema, batch.schema);
@@ -108,7 +120,11 @@ export function automationStudioAnswerFirstRowSink(input: AutomationStudioAnswer
       const schema: AutomationStudioRecordSchema = answer.schema ?? { schemaVersion: "0.1", fields: answer.columns.map(({ id, label }) => ({ id, label, valueType: "json" })) };
       if (!schema.fields.length) return;
       publication += 1;
-      const batch: AutomationStudioRecordBatch = { nodeId: answer.datasetId, attemptId: `publication.${publication}`, batchKey: `result/${publication}`, datasetId: answer.datasetId, writeMode: "replace", schema, rows: answer.rows.map((row) => ({ ...row })), invalidCount: 0, truncated: answer.truncated, process: { dedupe: false, columns: answer.columns.map(({ id }) => id) }, ...(evidence === undefined ? {} : { evidence: JSON.parse(JSON.stringify(evidence)) as JsonObject }) };
+      const batch: AutomationStudioRecordBatch = { nodeId: answer.datasetId, attemptId: `publication.${publication}`, batchKey: `result/${publication}`, datasetId: answer.datasetId, writeMode: "replace", schema, rows: answer.rows.map((row) => ({ ...row })), invalidCount: 0, truncated: answer.truncated, process: { dedupe: false, columns: answer.columns.map(({ id }) => id) } };
+      if (evidence !== undefined) {
+        batch.evidence = JSON.parse(serializeAutomationStudioRecordJson(evidence)) as JsonObject;
+        batch.source = automationStudioRecordSourceLineage.merge(evidence.pages.map(page => page.sourceCapture));
+      }
       await (input.startOver ?? input.onRecordBatch)(batch);
       remember(batch);
       published.set(answer.datasetId, fingerprint);

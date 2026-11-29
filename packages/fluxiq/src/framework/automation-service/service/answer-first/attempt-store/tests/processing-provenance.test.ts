@@ -7,7 +7,7 @@ import { AutomationStudioAnswerFirstAttemptStore, AutomationStudioAnswerFirstAtt
 import { automationStudioAnswerFirstCarriedOpening } from "../../carry-on/index.ts";
 import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed } from "../../result-feed/index.ts";
 import { automaticFeed, REFERENCE, SCHEMA } from "../../result-feed/tests/automatic-support.ts";
-import { reread } from "../../result-feed/tests/source-validation-support.ts";
+import { reread } from "../../result-feed/tests/source/index.ts";
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 }); });

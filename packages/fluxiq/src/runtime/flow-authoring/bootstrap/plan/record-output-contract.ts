@@ -66,7 +66,6 @@ import {
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import {
   AUTOMATION_STUDIO_RECORD_FIELD_HANDLINGS,
-  AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS,
   AUTOMATION_STUDIO_RECORD_VALUE_TYPES,
   AUTOMATION_STUDIO_RECORD_WRITE_MODES,
   parseAutomationStudioRecordOutput,
@@ -310,7 +309,7 @@ export function automationStudioFlowBootstrapRecordOutputContract(definition: Au
     `${nullable ? "null, or an object" : "Required: an object"} with only these keys: datasetId, schema, writeMode, and optional label, maxRecords, recordsPath, process, purpose.`,
     "datasetId: 1-200 of A-Za-z0-9._:-.",
     `schema: {schemaVersion:"0.1", fields:[{id, label, valueType, required?, handling?}]}; ids A-Za-z0-9_-, labels unique; valueType ${valueTypes}; handling ${handlings}, where exclude: never stored, for a value that must not be kept, and not the way a field leaves the answer.`,
-    `writeMode: ${writeModes}. On a read of a list, replace says this read is the list as it now stands, and append says it adds to what this datasetId already holds; use the same datasetId for the same list. maxRecords: 1-${AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling}.`,
+    `writeMode: ${writeModes}. On a read of a list, replace says this read is the list as it now stands, and append says it adds to what this datasetId already holds; use the same datasetId for the same list. maxRecords is deprecated compatibility metadata and never cuts captured data; use process.limit for an intentional answer limit.`,
     supplied ? "recordsPath: leave out, this node supplies it." : "recordsPath: required, dot path to the rows in the result.",
     processing, purpose
   ].join(" ");
@@ -342,7 +341,7 @@ function processingText(): string {
     `matches and pattern: JavaScript regex (not PCRE), at most ${AUTOMATION_STUDIO_RECORD_PATTERN_CHARACTERS} characters; bare ignores case, /source/flags sets flags, a leading (?i), (?m) or (?s) is that flag.`,
     "A date bound is a date written with its year, as 2026-10-01 or 1 October 2026, or today|yesterday|now|<n> <unit> ago, with as:date; within:\"<n> minutes|hours|days|weeks\" keeps dates from n units before the run's now to it. It compares the date the value states, a bound with no time is its whole day, and a row stating no readable date is never kept. One condition's bounds are all numbers or all dates.",
     `sort: [{field:fieldId, order:${AUTOMATION_STUDIO_RECORD_SORT_ORDERS.join("|")}, as?:${AUTOMATION_STUDIO_RECORD_SORT_TYPES.join("|")}}]; at most ${AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS.maxSortKeys} keys; absent as means auto.`,
-    `limit: integer 1-${AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS.limitCeiling}. columns: nonempty list of distinct stored field ids, in answer order.`,
+    "limit: positive safe integer. columns: nonempty list of distinct stored field ids, in answer order.",
     `minRows: nonnegative integer, default ${AUTOMATION_STUDIO_RECORD_PROCESSING_LIMITS.minRowsDefault}; a shortfall is reported, never a failure.`,
     "anyOf: [[condition,...],...]; a row passes when every condition of any one group holds. compare: [{field:fieldId, atLeast|atMost|lessThan|greaterThan|equals:otherFieldId, as?:number|date, not?:boolean}] compares two columns of a row; a side stating no number or date fails it. derive: [{id:newId, from:fieldId, pattern?:regex, as?:text|number|date}] makes a column from the first group of pattern in another (or its whole text) before filtering; it may be filtered, compared, sorted and deduplicated by, never listed in columns.",
     "Every field id must be stored in schema, not excluded, or be a derive id. columns picks the answer's columns, so a filter, sort or dedupe may read a stored field columns leaves out.",

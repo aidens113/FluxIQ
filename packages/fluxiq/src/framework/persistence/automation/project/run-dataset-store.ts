@@ -26,6 +26,8 @@ import { automationStudioFilterHash, automationStudioPageLimit, decodeAutomation
 import { AutomationStudioSchemaMigrationRunner } from "../schema-migrations.ts";
 import { automationStudioRecordSchemaOfColumns, automationStudioRunDatasetAnswer, automationStudioRunDatasetProcessingReference, automationStudioRunDatasetRowOfColumns, type AutomationStudioRunDatasetCollectedRow, type AutomationStudioRunDatasetRowInsert } from "./run-dataset-answer/index.ts";
 import { automationStudioRunDatasetBatchReceipt, automationStudioRunDatasetCapturedFieldsJson, readAutomationStudioRunDatasetSchema as storedSchema, reconcileAutomationStudioRunDatasetSchema, serializedAutomationStudioRunDatasetRows as serializedRows } from "./run-dataset-schema/index.ts";
+import { serializeAutomationStudioRecordJson, type AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
+import { archiveAutomationStudioRunDatasetSource, readAutomationStudioRunDatasetSource, refreshAutomationStudioRunDatasetSource, verifiedAutomationStudioRunDatasetSource } from "./run-dataset-source/index.ts";
 
 /** One stored row: a JSON object keyed by the stored schema's field ids. */
 export type AutomationStudioRunDatasetRow = AutomationStudioRunDatasetPage["rows"][number];
@@ -58,6 +60,7 @@ export type AutomationStudioRunDatasetAuditEventInput = {
 
 /** One capture's rows for one dataset, already validated against `schema` by the caller. */
 export type AutomationStudioRunDatasetBatch = {
+  source?: AutomationStudioRecordSourceLineage | undefined;
   /** Private source provenance, atomically replaced with the batch; never part of an exported row. */
   evidence?: JsonObject | undefined;
   runId: string;
@@ -99,7 +102,6 @@ export type AutomationStudioRunDatasetRowBatch = { rows: AutomationStudioRunData
 
 export type AutomationStudioRunDatasetDeletion = { datasetCount: number; rowCount: number };
 
-const MAX_ROWS_PER_DATASET = AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRowsPerDatasetPerRun;
 const STREAM_READ_LIMIT = 500;
 const AUDIT_LIST_LIMIT = 500;
 const ROW_INSERT_CHUNK = 200;
@@ -108,7 +110,7 @@ const NODE_KEY_MAX_LENGTH = 1_000;
 const BATCH_KEY_MAX_LENGTH = 4_000;
 const ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/u;
 const AUDIT_EVENT_TYPES: readonly AutomationStudioRunDatasetAuditEventType[] = ["exported", "export_truncated", "export_failed", "deleted"];
-const SUMMARY_COLUMN_NAMES = ["run_id", "dataset_id", "flow_id", "label", "schema_digest", "node_ids_json", "record_count", "invalid_count", "truncated", "updated_at_ms", "processing_json"] as const;
+const SUMMARY_COLUMN_NAMES = ["run_id", "dataset_id", "flow_id", "label", "schema_digest", "node_ids_json", "record_count", "invalid_count", "truncated", "updated_at_ms", "processing_json", "source_state", "source_capture_count"] as const;
 const SUMMARY_COLUMNS = SUMMARY_COLUMN_NAMES.join(", ");
 const DATASET_RUN_COLUMNS = SUMMARY_COLUMN_NAMES.map((name) => `d.${name}`).join(", ");
 const CATALOG_LATEST_COLUMNS = ["label", "latest_run_id", "latest_updated_at_ms", "latest_record_count", "latest_truncated", "schema_digest"] as const;
@@ -119,7 +121,7 @@ const CATALOG_NEWER = "(excluded.latest_run_id = run_dataset_catalog.latest_run_
 const CATALOG_UPSERT_LATEST = CATALOG_LATEST_COLUMNS.map((column) => `${column} = case when ${CATALOG_NEWER} then excluded.${column} else run_dataset_catalog.${column} end`).join(", ");
 
 // record_count counts the collected rows; processing_json, set only while the answer is current, holds the account.
-type RunDatasetSummaryRow = { run_id: string; dataset_id: string; flow_id: string; label: string | null; schema_digest: string; node_ids_json: string; record_count: number; invalid_count: number; truncated: number; updated_at_ms: number; processing_json: string | null };
+type RunDatasetSummaryRow = { run_id: string; dataset_id: string; flow_id: string; label: string | null; schema_digest: string; node_ids_json: string; record_count: number; invalid_count: number; truncated: number; updated_at_ms: number; processing_json: string | null; source_state: AutomationStudioRecordSourceLineage["sourceState"]; source_capture_count: number };
 type RunDatasetDetailRow = RunDatasetSummaryRow & { schema_json: string; process_json: string | null; processed_at_ms: number | null; excluded_field_digests_json: string | null; answer_rows_retained: number };
 type DatasetRunRow = RunDatasetSummaryRow & { run_status: string; run_started_at_ms: number | null };
 type CatalogRow = { flow_id: string; dataset_id: string; label: string | null; latest_run_id: string; latest_updated_at_ms: number; run_count: number; latest_record_count: number; latest_truncated: number; schema_digest: string };
@@ -158,8 +160,7 @@ export class AutomationStudioProjectRunDatasetStore {
    * rows and batches first. `append` continues after the highest ordinal; a
    * batch whose `batchKey` is already stored for this dataset replaces that
    * batch, removing its rows and subtracting its row and invalid counts, so a
-   * retry is counted once. Rows past `maxRowsPerDatasetPerRun` are dropped and
-   * mark the batch and the dataset truncated. Throws, writing nothing, when the
+   * retry is counted once. All validated rows are retained. Throws, writing nothing, when the
    * schema digest differs from the one stored for this run, when a row holds a
    * key outside the stored schema, or when the run has no `runtime_runs` row.
    * A `startsOver` batch clears the dataset as `replace` does and also takes on
@@ -181,9 +182,10 @@ export class AutomationStudioProjectRunDatasetStore {
     if (typeof input.truncated !== "boolean") throw new Error("Run dataset truncated flag must be a boolean.");
     const now = nonNegativeInteger(input.now ?? Date.now(), "Run dataset timestamp");
     const rows = serializedRows(input.rows, schema);
-    const receipt = automationStudioRunDatasetBatchReceipt({ schema: input.schema, process: input.process, rows, label, nodeId, attemptId, invalidCount, truncated: input.truncated, evidence: input.evidence });
     const startsOver = input.startsOver === true;
     return this.lease.database.transaction(async (sql) => {
+      const source = await verifiedAutomationStudioRunDatasetSource(sql, input.source);
+      const receipt = automationStudioRunDatasetBatchReceipt({ schema: input.schema, process: input.process, rows, label, nodeId, attemptId, invalidCount, truncated: input.truncated, evidence: input.evidence, source: input.source === undefined ? undefined : source });
       const existing = await sql.get<RunDatasetDetailRow>(`select ${DETAIL_COLUMNS} from run_datasets where run_id = ? and dataset_id = ?`, [runId, datasetId]);
       const reconciled = reconcileAutomationStudioRunDatasetSchema({ schema: input.schema, schemaDigest: input.schemaDigest, existing, startsOver });
       const schemaDigest = reconciled.schemaDigest;
@@ -209,6 +211,7 @@ export class AutomationStudioProjectRunDatasetStore {
           [runId, datasetId, runId, label, JSON.stringify(schema), schemaDigest, now, now, processJson, reconciled.excludedFieldDigestsJson]
         );
       }
+      const sourceJson = await archiveAutomationStudioRunDatasetSource(sql, { runId, datasetId, batchKey, source, now });
       // The answer is stale once the collected rows change, until the dataset is processed again.
       await sql.run("delete from run_dataset_answer_rows where run_id = ? and dataset_id = ?", [runId, datasetId]);
       let recordCount = existing?.record_count ?? 0;
@@ -232,17 +235,16 @@ export class AutomationStudioProjectRunDatasetStore {
         }
       }
       const highest = await sql.get<{ ordinal: number | null }>("select max(ordinal) as ordinal from run_dataset_rows where run_id = ? and dataset_id = ?", [runId, datasetId]);
-      const room = Math.max(0, MAX_ROWS_PER_DATASET - recordCount);
-      const kept = rows.length > room ? rows.slice(0, room) : rows;
-      const batchTruncated = input.truncated || rows.length > room;
+      const kept = rows;
+      const batchTruncated = input.truncated;
       const firstOrdinal = (highest?.ordinal ?? 0) + 1;
       await insertRows(sql, "run_dataset_rows", runId, datasetId, kept.map((rowJson, index) => ({ ordinal: firstOrdinal + index, attemptId, batchKey, rowJson })));
       await sql.run(
-        `insert into run_dataset_batches (run_id, dataset_id, batch_key, attempt_id, node_id, row_count, invalid_count, truncated, created_at_ms, updated_at_ms, evidence_json, receipt_digest, captured_fields_json)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into run_dataset_batches (run_id, dataset_id, batch_key, attempt_id, node_id, row_count, invalid_count, truncated, created_at_ms, updated_at_ms, evidence_json, receipt_digest, captured_fields_json, source_json)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict(run_id, dataset_id, batch_key) do update set attempt_id = excluded.attempt_id, node_id = excluded.node_id, row_count = excluded.row_count,
-           invalid_count = excluded.invalid_count, truncated = excluded.truncated, updated_at_ms = excluded.updated_at_ms, evidence_json = excluded.evidence_json, receipt_digest = excluded.receipt_digest, captured_fields_json = excluded.captured_fields_json`,
-        [runId, datasetId, batchKey, attemptId, nodeId, kept.length, invalidCount, batchTruncated ? 1 : 0, now, now, input.evidence === undefined ? null : JSON.stringify(input.evidence), receipt, automationStudioRunDatasetCapturedFieldsJson(schema)]
+           invalid_count = excluded.invalid_count, truncated = excluded.truncated, updated_at_ms = excluded.updated_at_ms, evidence_json = excluded.evidence_json, receipt_digest = excluded.receipt_digest, captured_fields_json = excluded.captured_fields_json, source_json = excluded.source_json`,
+        [runId, datasetId, batchKey, attemptId, nodeId, kept.length, invalidCount, batchTruncated ? 1 : 0, now, now, input.evidence === undefined ? null : JSON.stringify(input.evidence), receipt, automationStudioRunDatasetCapturedFieldsJson(schema), sourceJson]
       );
       recordCount += kept.length;
       invalidTotal += invalidCount;
@@ -257,6 +259,7 @@ export class AutomationStudioProjectRunDatasetStore {
         "update run_datasets set label = coalesce(?, label), node_ids_json = ?, record_count = ?, invalid_count = ?, truncated = ?, updated_at_ms = max(updated_at_ms, ?), processing_json = null, processed_at_ms = null, answer_rows_retained = 0 where run_id = ? and dataset_id = ?",
         [label, JSON.stringify(withNodeId(startsOver ? undefined : existing?.node_ids_json, nodeId)), recordCount, invalidTotal, truncated ? 1 : 0, now, runId, datasetId]
       );
+      await refreshAutomationStudioRunDatasetSource(sql, runId, datasetId);
       const saved = await sql.get<RunDatasetSummaryRow>(`select ${SUMMARY_COLUMNS} from run_datasets where run_id = ? and dataset_id = ?`, [runId, datasetId]);
       if (!saved) throw new Error(`Run dataset ${datasetId} was not persisted.`);
       await upsertCatalog(sql, saved, existing ? 0 : 1);
@@ -292,6 +295,7 @@ export class AutomationStudioProjectRunDatasetStore {
           "update run_datasets set node_ids_json = ?, record_count = ?, invalid_count = ?, truncated = ?, processing_json = null, processed_at_ms = null, answer_rows_retained = 0 where run_id = ? and dataset_id = ?",
           [JSON.stringify([...new Set(left.map((batch) => batch.node_id))]), left.reduce((sum, batch) => sum + batch.row_count, 0), left.reduce((sum, batch) => sum + batch.invalid_count, 0), left.some((batch) => batch.truncated === 1) ? 1 : 0, run, datasetId]
         );
+        await refreshAutomationStudioRunDatasetSource(sql, run, datasetId);
         const saved = await sql.get<RunDatasetSummaryRow>(`select ${SUMMARY_COLUMNS} from run_datasets where run_id = ? and dataset_id = ?`, [run, datasetId]);
         if (saved) await upsertCatalog(sql, saved, 0);
       }
@@ -349,13 +353,13 @@ export class AutomationStudioProjectRunDatasetStore {
   }
 
   /** Source evidence survives processing and restart. A missing member explicitly marks a legacy/unrecorded batch. */
-  async readBatchEvidence(runId: string): Promise<Array<{ datasetId: string; batchKey: string; nodeId: string; invalidCount: number; evidence?: JsonObject }>> {
-    const rows = await this.lease.database.all<{ dataset_id: string; batch_key: string; node_id: string; invalid_count: number; evidence_json: string | null }>("select dataset_id, batch_key, node_id, invalid_count, evidence_json from run_dataset_batches where run_id = ? order by created_at_ms, rowid", [requiredId(runId, "run")]);
+  async readBatchEvidence(runId: string): Promise<Array<{ datasetId: string; batchKey: string; nodeId: string; invalidCount: number; evidence?: JsonObject; source: AutomationStudioRecordSourceLineage }>> {
+    const rows = await this.lease.database.all<{ dataset_id: string; batch_key: string; node_id: string; invalid_count: number; evidence_json: string | null; source_json: string | null }>("select dataset_id, batch_key, node_id, invalid_count, evidence_json, source_json from run_dataset_batches where run_id = ? order by created_at_ms, rowid", [requiredId(runId, "run")]);
     return rows.map((row) => {
       const evidence: unknown = row.evidence_json === null ? undefined : JSON.parse(row.evidence_json);
       if (evidence !== undefined && (typeof evidence !== "object" || evidence === null || Array.isArray(evidence))) throw new Error("Run dataset batch evidence is invalid.");
       if (typeof row.node_id !== "string" || !row.node_id.trim() || !Number.isSafeInteger(row.invalid_count) || row.invalid_count < 0) throw new Error("Run dataset source validation provenance is invalid.");
-      return { datasetId: row.dataset_id, batchKey: row.batch_key, nodeId: row.node_id, invalidCount: row.invalid_count, ...(evidence === undefined ? {} : { evidence: evidence as JsonObject }) };
+      return { datasetId: row.dataset_id, batchKey: row.batch_key, nodeId: row.node_id, invalidCount: row.invalid_count, source: readAutomationStudioRunDatasetSource(row.source_json), ...(evidence === undefined ? {} : { evidence: evidence as JsonObject }) };
     });
   }
 
@@ -604,7 +608,7 @@ function processDeclaration(json: string | null): AutomationStudioRecordProcessi
 }
 
 function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) => isPlainObject(item) ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
+  return serializeAutomationStudioRecordJson(value, true);
 }
 
 async function upsertCatalog(sql: AutomationStudioSqlExecutor, dataset: RunDatasetSummaryRow, newRuns: 0 | 1): Promise<void> {
@@ -673,6 +677,8 @@ function summaryFromRow(row: RunDatasetSummaryRow): AutomationStudioRunDatasetSu
     schemaDigest: row.schema_digest,
     recordCount: processing?.kept ?? row.record_count,
     truncated: row.truncated === 1,
+    sourceState: row.source_state,
+    sourceCaptureCount: row.source_capture_count,
     invalidCount: row.invalid_count,
     updatedAt: row.updated_at_ms
   };
@@ -718,12 +724,6 @@ function nodeIdsFromJson(value: string): string[] {
 
 function rowFromStored(row: StoredRow): AutomationStudioRunDatasetRow {
   return JSON.parse(row.row_json) as AutomationStudioRunDatasetRow;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 function requiredId(value: unknown, kind: string): string {

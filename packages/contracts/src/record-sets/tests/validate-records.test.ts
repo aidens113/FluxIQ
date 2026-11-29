@@ -106,7 +106,7 @@ describe("validateAutomationStudioRecords", () => {
     expect(accepts({ valueType: "json" }, { a: Number.NaN })).toBe("INVALID");
     expect(accepts({ valueType: "json" }, { a: undefined })).toBe("INVALID");
     expect(accepts({ valueType: "json" }, nestedArrays(AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.jsonCellMaxDepth))).toEqual(nestedArrays(AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.jsonCellMaxDepth));
-    expect(accepts({ valueType: "json" }, nestedArrays(AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.jsonCellMaxDepth + 1))).toBe("INVALID");
+    expect(accepts({ valueType: "json" }, nestedArrays(96))).toEqual(nestedArrays(96));
   });
 
   it("keeps an own __proto__ key of a json cell as data, never as a prototype", () => {
@@ -133,7 +133,7 @@ describe("validateAutomationStudioRecords", () => {
     expect(JSON.stringify(result.issues)).not.toContain("secret-price");
   });
 
-  it("passes a row of exactly 64 KiB and rejects one byte more, measured in UTF-8 bytes", () => {
+  it("keeps large JSON rows beyond the historical byte bound", () => {
     const limit = AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.rowMaxBytes;
     expect(limit).toBe(65_536);
     const schema = single({ valueType: "string" });
@@ -146,33 +146,37 @@ describe("validateAutomationStudioRecords", () => {
     expect(passing.invalidCount).toBe(0);
 
     const over = validateAutomationStudioRecords([{ v: `${exact}x` }], schema);
-    expect(over.rows).toEqual([]);
-    expect(over.invalidCount).toBe(1);
-    expect(over.issues).toEqual(["records.row_too_large"]);
+    expect(over.rows).toEqual([{ v: `${exact}x` }]);
+    expect(over.invalidCount).toBe(0);
+    expect(over.issues).toEqual([]);
   });
 
-  it("keeps N rows at maxRecords N and truncates at N+1", () => {
+  it("validates every row despite deprecated per-capture declarations and former defaults", () => {
     const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ title: `t${index}` }));
     const atLimit = validateAutomationStudioRecords(rows(3), SCHEMA, { maxRecords: 3 });
     expect(atLimit.rows).toHaveLength(3);
     expect(atLimit.truncated).toBe(false);
     const overLimit = validateAutomationStudioRecords(rows(4), SCHEMA, { maxRecords: 3 });
-    expect(overLimit.rows).toEqual(rows(3));
-    expect(overLimit.truncated).toBe(true);
+    expect(overLimit.rows).toEqual(rows(4));
+    expect(overLimit.truncated).toBe(false);
     expect(overLimit.invalidCount).toBe(0);
 
     const { maxRecordsDefault } = AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS;
     expect(validateAutomationStudioRecords(rows(maxRecordsDefault), SCHEMA, { maxRecords: undefined }).truncated).toBe(false);
     const overDefault = validateAutomationStudioRecords(rows(maxRecordsDefault + 1), SCHEMA);
-    expect(overDefault.truncated).toBe(true);
-    expect(overDefault.rows).toHaveLength(maxRecordsDefault);
+    expect(overDefault.truncated).toBe(false);
+    expect(overDefault.rows).toHaveLength(maxRecordsDefault + 1);
+    const complete = validateAutomationStudioRecords(rows(10_001), SCHEMA, { maxRecords: 1 });
+    expect(complete.rows).toHaveLength(10_001);
+    expect(complete.rows.at(-1)).toEqual({ title: "t10000" });
+    expect(complete.truncated).toBe(false);
   });
 
   it("returns an issue for a non-array input or an invalid maxRecords", () => {
     for (const input of [undefined, null, "rows", { 0: { title: "x" }, length: 1 }]) {
       expect(validateAutomationStudioRecords(input, SCHEMA)).toEqual({ rows: [], invalidCount: 0, truncated: false, issues: ["records.not_array"] });
     }
-    for (const maxRecords of [0, 1.5, AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling + 1]) {
+    for (const maxRecords of [0, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
       expect(validateAutomationStudioRecords([{ title: "x" }], SCHEMA, { maxRecords }).issues).toEqual(["records.invalid_max_records"]);
     }
   });

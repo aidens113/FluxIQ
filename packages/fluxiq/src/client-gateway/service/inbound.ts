@@ -60,22 +60,24 @@ export class ClientGatewayInbound {
    * Raw text from a client's socket. Under a trace that claims the session, or
    * the command a result answers, the text is recorded as received -- after it
    * parsed, before anything awaits -- and then what became of it
-   * (`./trace-tap/`). Text that does not parse is recorded and still throws.
+   * (`./trace-tap/`). Private capture traffic bypasses tracing. Unparseable
+   * input throws a source-free error because it cannot be classified safely.
    */
   async receiveRaw(sessionId: string, rawMessage: string): Promise<void> {
     let parsed: ClientGatewayClientMessage;
     try {
       parsed = JSON.parse(rawMessage) as ClientGatewayClientMessage;
-    } catch (error) {
-      this.trace.parseFailed(sessionId, rawMessage, error);
+    } catch {
+      const error = new Error("Invalid protocol message.");
+      this.trace.parseFailed(sessionId, "[unparseable protocol message]", error);
       throw error;
     }
-    await this.deliver(sessionId, parsed, this.trace.inboundText(sessionId, rawMessage, parsed));
+    await this.deliver(sessionId, parsed, parsed.type === "client.dataset_capture" ? undefined : this.trace.inboundText(sessionId, rawMessage, parsed));
   }
 
   /** A message handed over in process: recorded under a trace as its JSON text at entry, then handled as raw text is. */
   async receive(sessionId: string, message: ClientGatewayClientMessage): Promise<void> {
-    await this.deliver(sessionId, message, this.trace.inboundMessage(sessionId, message));
+    await this.deliver(sessionId, message, message.type === "client.dataset_capture" ? undefined : this.trace.inboundMessage(sessionId, message));
   }
 
   private async deliver(sessionId: string, message: ClientGatewayClientMessage, capture: ClientGatewayTraceInboundCapture | undefined): Promise<void> {
@@ -122,6 +124,11 @@ export class ClientGatewayInbound {
       session.capabilities = message.payload.capabilities;
       return "accepted";
     }
+    if (message.type === "client.dataset_capture") {
+      const ack = await this.commands.captures.handle(sessionId, session.clientId, message.payload);
+      await this.transport.send(sessionId, this.transport.message("server.dataset_capture_ack", ack, session));
+      return ack.ok ? "capture_acknowledged" : "capture_refused";
+    }
     if (message.type === "client.credential_received") {
       await this.lifecycle.credentialReceived(session);
       return "credential_confirmed";
@@ -166,10 +173,19 @@ export class ClientGatewayInbound {
       // A client's `interrupted` is read into Core's own status here, before
       // anything waits on it, so no caller or listener meets it.
       const reading = readClientGatewayActionResult(this.commands.isDurableCommand(message.payload?.commandId) ? structuredClone(message.payload) : message.payload);
-      const eventMessage = { ...message, payload: reading.result };
       const eventSession = this.sessions.toPublic(session);
-      const disposition = await this.commands.settle(sessionId, reading, delivery === undefined ? undefined : (result) => delivery.heardResult(result));
+      let verified: typeof reading.result | undefined;
+      const disposition = await this.commands.settle(sessionId, reading, (result) => {
+        verified = result;
+        delivery?.heardResult(result);
+      });
       if (disposition === "wrong_session" || disposition === "suppressed") return disposition;
+      const eventResult = verified ?? { ...reading.result };
+      if (!verified && eventResult.payload?.datasetCaptures !== undefined) {
+        eventResult.payload = { ...eventResult.payload };
+        delete eventResult.payload.datasetCaptures;
+      }
+      const eventMessage = { ...message, payload: eventResult };
       // Still published as a diagnostic, late or unknown alike: no listener of this event applies an outcome.
       await this.emit(delivery, { type: "client.action_result", session: eventSession, message: eventMessage });
       return disposition;

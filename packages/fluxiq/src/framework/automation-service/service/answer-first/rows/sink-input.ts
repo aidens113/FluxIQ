@@ -1,9 +1,12 @@
 import type { AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
+import type { AutomationStudioDatasetCaptureReader } from "@fluxiq/contracts/records";
 import type { AutomationStudioRecordBatch } from "../../../../../engine/automation/contracts.ts";
 import type { AutomationStudioAnswerFirstRowReader } from "./stored-rows-reader.ts";
 
 export type AutomationStudioAnswerFirstRowSinkInput = {
   runId: string;
+  datasetCaptureReader?: AutomationStudioDatasetCaptureReader | undefined;
+  signal?: AbortSignal | undefined;
   /** Where a live read's answer holds its kept rows, as the bound domain declared it. */
   readRowsKey?: string | undefined;
   /** `AutomationStudioRunDatasets.recordBatchHandler(projectId, runId)`. */

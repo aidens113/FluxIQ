@@ -142,7 +142,6 @@ const READ_ROWS_KEY: typeof AUTOMATION_STUDIO_BUILD_TEST_READ_ROWS_KEY = "readRo
 const WITHHELD_LABEL = "(withheld)";
 
 /** The For Each node the assembler builds a list loop from, whose bound the test applies. */
-const FOR_EACH_NODE_ID = "builtin.control.for-each";
 
 /** The Repeat node the assembler builds a do-while from, whose default bound the test applies. */
 const REPEAT_NODE_ID = "builtin.control.repeat";
@@ -202,10 +201,9 @@ export type AutomationStudioFlowDraftReplaySpanPlan =
   | { kind: "while"; members: AutomationStudioFlowDraftStep[]; over: AutomationStudioFlowDraftStep }
   | { kind: "do-while"; members: AutomationStudioFlowDraftStep[]; most: number };
 
-/** How many passes one span may take: the bound the executor's For Each applies when the assembler sets none. */
+/** Existing allowance for an open-ended while check. Finite list spans do not use it. */
 export function automationStudioFlowDraftReplayLoopBound(): number {
-  const bound = getAutomationNodeDefinition(FOR_EACH_NODE_ID)?.parameters.find((parameter) => parameter.id === "maxIterations")?.defaultValue;
-  return typeof bound === "number" && Number.isInteger(bound) && bound > 0 ? bound : 100;
+  return 100;
 }
 
 /**
@@ -534,8 +532,7 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     return noMore ? "no_more" : failed ? "failed" : ended ? "ended" : "passed";
   };
   if (plan.kind === "list") {
-    overBound = plan.rows.length > bound;
-    for (const [at, row] of (overBound ? [] : plan.rows).entries()) {
+    for (const [at, row] of plan.rows.entries()) {
       count = at + 1;
       // A row that already took its act sends nothing: its pass is left out and counted (`./forward.ts`).
       if (input.forward?.rowDone(row)) {

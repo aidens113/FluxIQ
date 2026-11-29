@@ -3,12 +3,12 @@ import { authenticatedModelKeyPorts, callerModelKeyChoices, localSecretKeyUseAut
 import type { SecretKeyHostProtection, SecretKeyUseAuthority } from "../secret-keys/index.ts";
 import path from "node:path";
 import { PAIRED_CLIENT_HOLDER_PREFIX } from "@fluxiq/contracts/platform";
-import { ClientGatewayService, type ClientGatewayCredentialCustody, type ClientGatewayCredentialHolder, type ClientGatewayTrustedClient, type ClientGatewayTrustedClientStore, type ClientGatewayTrustAuthority, type ClientGatewaySessionMetadataProvider } from "../../client-gateway/index.ts";
+import { ClientGatewayService, ClientGatewayCommandContext, type ClientGatewayCredentialCustody, type ClientGatewayCredentialHolder, type ClientGatewayTrustedClient, type ClientGatewayTrustedClientStore, type ClientGatewayTrustAuthority, type ClientGatewaySessionMetadataProvider } from "../../client-gateway/index.ts";
 import type { JsonObject } from "../../core/index.ts";
 import type { FluxIQHostPaths } from "../../framework/index.ts";
 import { ClientGatewayRuntimeTransport, FileRuntimeStore, RuntimeService } from "../../runtime/index.ts";
 import { AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX } from "../../runtime/conversations/commands/index.ts";
-import { AutomationStudioClientGatewayBridge, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioCandidateStartHookFromEnvironment, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioResultCheckProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
+import { AutomationStudioClientGatewayBridge, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioEvidenceBuildScope, automationStudioCandidateStartHookFromEnvironment, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioResultCheckProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
 import { registerAutomationStudioApi } from "../automation-studio/index.ts";
 import { panelAssistantOf } from "../automation-studio/api/panel-assistant/index.ts";
 import { installPairedProjectFocus, relayOwnProjectActivity, relayProjectConversationChanges } from "../automation-studio/api/project-focus/index.ts";
@@ -201,6 +201,21 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     : { ...storageOptions, ...(modelProvidersEnabled ? { resultCheckProviderResolver } : {}), ...(prepareCandidateStart ? { prepareCandidateStart } : {}) });
   const trustedClientTtlMs = positiveNumber(process.env.FLUXIQ_CLIENT_GATEWAY_TRUST_TTL_MS);
   const clientGateway = new ClientGatewayService({
+    datasetCaptures: {
+      available: () => automationStudio.runDatasets.datasetCaptureWriters.available,
+      owner: ({ context }) => {
+        if (context) {
+          if (automationStudio.commandExecution.owns(context)) return automationStudio.commandExecution.captureOwner(context);
+          const owner = ClientGatewayCommandContext.owner(context);
+          return { projectId: owner.projectId, runId: owner.runId, attemptId: owner.attemptId };
+        }
+        const build = automationStudioEvidenceBuildScope();
+        const run = automationStudioActivityRunScope();
+        if (build) return { projectId: build.projectId, ...(run?.projectId === build.projectId ? { runId: run.runId } : {}) };
+        return run;
+      },
+      open: (scope) => automationStudio.runDatasets.datasetCaptureWriters.open(scope)
+    },
     resolveCommandLedger: context => automationStudio.commandExecution.owns(context) ? automationStudio.commandExecution.resolve(context) : automationStudio.commandContexts.resolve(context),
     // The run a command is sent from, so a result that comes after Core stopped waiting is put on that run (C8).
     commandOwner: automationStudioActivityRunScope,

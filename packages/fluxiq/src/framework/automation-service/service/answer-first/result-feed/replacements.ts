@@ -1,6 +1,7 @@
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, parseAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { parseAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
 import { readAutomationStudioResultEvidenceSourceRef, readAutomationStudioResultEvidenceSourceReplacements, type AutomationStudioResultEvidenceBundle, type AutomationStudioResultEvidencePage, type AutomationStudioResultEvidenceSourceRef, type AutomationStudioResultEvidenceSourceReplacements } from "../../../../../runtime/result-verification/index.ts";
 import { stableJson } from "../../stable-json.ts";
+import { copyAutomationStudioRecordEvidenceJson as copyEvidence } from "../../../../../engine/automation/records/source/index.ts";
 
 type Receipt = AutomationStudioResultEvidenceSourceReplacements["receipts"][number];
 type Historical = { page: AutomationStudioResultEvidencePage; ambiguous: boolean; observed: boolean };
@@ -16,7 +17,7 @@ export function automationStudioAnswerFirstResultReplacements() {
       const held = history.get(key(page));
       const duplicate = pages.filter((other) => key(other) === key(page)).length !== 1;
       const reused = observed && held?.observed === true && !current.some((prior) => key(prior) === key(page));
-      history.set(key(page), { page: structuredClone(page), observed: observed || held?.observed === true, ambiguous: duplicate || reused || held?.ambiguous === true || held !== undefined && content(held.page) !== content(page) });
+      history.set(key(page), { page: copyEvidence(page), observed: observed || held?.observed === true, ambiguous: duplicate || reused || held?.ambiguous === true || held !== undefined && content(held.page) !== content(page) });
     }
   };
   const add = (receipt: Receipt): boolean => {
@@ -54,7 +55,7 @@ export function automationStudioAnswerFirstResultReplacements() {
         if (matches.length === 1 && bundle.pages.filter((entry) => key(entry) === key(matches[0]!)).length === 1 && removed.filter((entry) => samePage(entry, matches[0]!)).length === 1) page(prior, matches[0]!, schemas.get(matches[0]!.source));
       }
       remember(bundle.pages, true);
-      current = structuredClone(bundle.pages);
+      current = copyEvidence(bundle.pages);
     },
     /** Called only after the feed proves a fresh whole forward collection, including its actual coverage. */
     collection(bundle: AutomationStudioResultEvidenceBundle, schemas: ReadonlyMap<string, AutomationStudioRecordSchema>): boolean {
@@ -64,7 +65,7 @@ export function automationStudioAnswerFirstResultReplacements() {
       return prior.length > 0 && add({ kind: "collection", from: prior.map(ref), to: bundle.pages.map(ref) });
     },
     evidence(bundle: AutomationStudioResultEvidenceBundle): AutomationStudioResultEvidenceBundle {
-      return metadata === undefined ? bundle : { ...bundle, sourceReplacements: structuredClone(metadata) };
+      return metadata === undefined ? bundle : { ...bundle, sourceReplacements: copyEvidence(metadata) };
     }
   };
 }
@@ -73,12 +74,13 @@ function ref(page: AutomationStudioResultEvidenceSourceRef): AutomationStudioRes
   return { source: page.source, step: page.step, version: page.version, ...(page.datasetId === undefined ? {} : { datasetId: page.datasetId }) };
 }
 function key(page: AutomationStudioResultEvidenceSourceRef): string { return stableJson(ref(page)); }
-function content(page: AutomationStudioResultEvidencePage): string { return stableJson({ conditions: page.conditions, fields: page.fields, listKey: page.listKey, where: page.where, place: page.place, rows: page.rows, invalidCount: page.invalidCount }); }
+function content(page: AutomationStudioResultEvidencePage): string { return stableJson({ conditions: page.conditions, fields: page.fields, listKey: page.listKey, where: page.where, place: page.place, rows: page.rows, invalidCount: page.invalidCount, sourceCapture: page.sourceCapture }); }
 function sameRead(a: AutomationStudioResultEvidencePage, b: AutomationStudioResultEvidencePage): boolean { return stableJson({ conditions: a.conditions, fields: a.fields, listKey: a.listKey }) === stableJson({ conditions: b.conditions, fields: b.fields, listKey: b.listKey }); }
 function samePage(a: AutomationStudioResultEvidencePage, b: AutomationStudioResultEvidencePage): boolean { return a.step === b.step && typeof a.place === "string" && a.place.trim().length > 0 && a.place === b.place && a.where === b.where && sameRead(a, b); }
 function sameCollection(a: AutomationStudioResultEvidencePage, b: AutomationStudioResultEvidencePage): boolean { return (a.listKey !== undefined || a.where !== undefined) && (a.listKey === undefined || a.listKey === b.listKey) && (a.where === undefined || a.where === b.where); }
 function fresh(page: AutomationStudioResultEvidencePage, schema: AutomationStudioRecordSchema | undefined): boolean {
   if (!readAutomationStudioResultEvidenceSourceRef(ref(page)) || page.invalidCount !== 0 || page.carried === true || !schema || !parseAutomationStudioRecordSchema(schema).ok) return false;
-  const checked = validateAutomationStudioRecords(page.rows, schema, { maxRecords: AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.maxRecordsCeiling });
+  if (page.sourceCapture && page.sourceCapture.sourceState !== "complete") return false;
+  const checked = validateAutomationStudioRecords(page.rows, schema);
   return !checked.invalidCount && !checked.truncated && stableJson(checked.rows) === stableJson(page.rows);
 }

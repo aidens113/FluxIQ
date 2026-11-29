@@ -110,7 +110,7 @@ describe("AutomationStudioRunDatasets", () => {
     };
     const handler = datasets.recordBatchHandler(PROJECT, RUN);
     const summary = await handler(batch({ schema: declared, rows: items(2) }));
-    expect(summary).toEqual({ runId: RUN, datasetId: "listings", label: "Listings", nodeIds: ["extract"], schemaDigest: SCHEMA_DIGEST, recordCount: 2, truncated: false, invalidCount: 0, updatedAt: expect.any(Number) });
+    expect(summary).toEqual({ runId: RUN, datasetId: "listings", label: "Listings", nodeIds: ["extract"], schemaDigest: SCHEMA_DIGEST, recordCount: 2, truncated: false, sourceState: "legacy_unknown", sourceCaptureCount: 0, invalidCount: 0, updatedAt: expect.any(Number) });
     await expect(datasets.listRunDatasets({ projectId: PROJECT, runId: RUN })).resolves.toEqual([summary]);
     await expect(datasets.getRunDatasetPage({ projectId: PROJECT, runId: RUN, datasetId: "listings" })).resolves.toEqual({ summary, schema: SCHEMA, rows: items(2), nextCursor: null });
 
@@ -229,14 +229,12 @@ describe("AutomationStudioRunDatasets", () => {
     expect(pool.stats().openProjects).toBe(0);
   });
 
-  it("ends a stream on the last whole row within the byte cap and records export_truncated", async () => {
+  it("fails an explicitly byte-limited stream and records export_failed", async () => {
     const { pool, projects, datasets } = await openFixture([{ runId: RUN, flowId: "flow.a" }]);
     await datasets.recordBatchHandler(PROJECT, RUN)(batch({ rows: items(3) }));
     const capped = new AutomationStudioRunDatasets(projects, pool, limits({ streamMaxBytes: Buffer.byteLength(jsonBody(items(3))) - 1 }));
-    const text = (await collect(required(await capped.streamRunDataset({ projectId: PROJECT, runId: RUN, datasetId: "listings", format: "json", actorId: "user.1" })))).join("");
-    expect(text).toBe(jsonBody(items(2)));
-    expect(JSON.parse(text)).toEqual(items(2));
-    await expect(auditEvents(pool)).resolves.toEqual([{ eventType: "export_truncated", runId: RUN, datasetId: "listings", actorId: "user.1", format: "json", rowCount: 2, byteCount: Buffer.byteLength(text) }]);
+    await expect(collect(required(await capped.streamRunDataset({ projectId: PROJECT, runId: RUN, datasetId: "listings", format: "json", actorId: "user.1" })))).rejects.toThrow("dataset.export_limit_exceeded");
+    await expect(auditEvents(pool)).resolves.toEqual([{ eventType: "export_failed", runId: RUN, datasetId: "listings", actorId: "user.1", format: "json", rowCount: 0, byteCount: 1 }]);
   });
 
   it("opens nothing until a stream is read, and records export_failed and releases the store when the consumer stops early", async () => {

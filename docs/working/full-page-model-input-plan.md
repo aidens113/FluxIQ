@@ -1,16 +1,26 @@
-# Current Model View Delivery
+# Model Views And Complete Source Data
 
 Status: Active
-Status detail: Current views and ordered batches integrated; t1107 human model messages are under final verification.
+Status detail: Current views, ordered batches and human messages integrated; t1106 complete-source transport, read binding and processing are active.
 Created: 2026-11-28
 Last updated: 2026-11-28
 Owner: Senior supervisor agent
-Scope: Domain-neutral current observation delivery and ordered action batches; browser rendering, identity and expansion are downstream.
+Scope: Neutral observation delivery, ordered batches, immutable source captures and complete-data processing; browser capture and identity stay downstream.
 Paired document: ../!FluxIQWebExtension/docs/working/full-page-model-input-plan.md
 Related: downstream implementation brief `docs/working/full-page-model-input-plan/briefs/t1103-current-view.md` in the paired checkout.
 
 ## Current State
 
+- **Final t1106 verification:** lead post-integration contracts19 and Core37 passed; earlier complete-source/storage/finite-loop matrices remain passing. Final package check passed33.321s and full structure audit passed590warnings/1747baseline. Downstream final211 extension and227 domain tests passed, preserving typed pager metadata and complete private originals while denying raw model projection. Browser public entries are registered; final downstream owning check precedes paired integration. Canonical graph execution, tools/save/replay and reviewed real-site proof remain separate pending acceptance.
+
+- **Current integration:** t1108 kernels are merged and pushed in both repositories (Core dad1d0588, downstream1143204f9). t1106 now integrates that dev: documentation histories are retained and both independently proven browser dependencies remain allowed. Capture versions advance to fluxiq0.61.0/contracts0.29.0. Reinstall/output refresh, final replay compatibility and narrow post-integration checks are next; older pending entries below describe checkpoints, not the latest verdict.
+
+- **t1106 checkpoint before kernel integration:** complete-source computation, selection, finite loops and metadata-only model projection passed lead contracts218, storage/transport35, service/evidence60 and finite5 checks. Capture/feed93 cases are covered after the one missing parser export was fixed and its owning3 tests passed. Worker final package types and normal contracts/SDK/websocket/FluxIQ/UI builds passed. Downstream capture70 and domain397 passed; final legacy replay fixture migration is active. This checkpoint is not merged acceptance or live proof.
+
+- **Latest capture boundary review:** external group-field sources outside list items must be retained and observed alongside item roots; original source occurrence counts remain distinct from derived item counts. Saved versioned read selection, canonical receipt-only projection and sealed read/processed presentation stages are under final verification.
+- **Integration checkpoint:** t1107 is merged and pushed in both repositories (downstream4e1508376, Core5eb6908ba). All four idle test lanes contain the latest downstream dev; their shared Core sync/build completed exit0. One accidental Core full-check attempt was stopped after tooling tests; no full sweep acceptance or main promotion is claimed.
+
+- t1107 phase 6 is merged into both dev branches after 357 Core tests, 66 shared UI tests, package typechecks/audits and the final 70-test prompt gate. Existing summary carries screened human narration across decisions, batches, repairs and both judges; structured outcomes remain authoritative. Six punctuation baseline entries were removed. Live visual acceptance remains pending; t1106 complete-source work remains separate.
 - **UnitA accepted for integration:** final lead `pnpm.cmd --filter fluxiq check` passed171.057s; both structure audits passed (Core587warnings/1747baseline, downstream266/580). Final lead contracts78, affected service18 and public browser-import1 passed. Kernels are ready for the canonical graph unit; this is not whole-Flow or live acceptance.
 
 - **Final unitA checks:** lead independently passed78 contracts tests after removing recursive deep-value diagnostics/event encoding,18 affected pipeline compatibility tests and the actual built public browser-import proof. Earlier63 Core operation/service tests remain passing. Final package typecheck and both full structure audits are pending; canonical graph execution/tools/save/replay remain dependent work, not accepted by these kernel tests.
@@ -36,6 +46,14 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 - Lead independently verified 68 owning Core tests and 227 downstream tests, both package typechecks, both structure audits and mirror/model-text checks. Fluxiq 0.57.0 carries the additive continuation hook and compatible current-view delivery.
 - Live browser acceptance and complete-data capture wiring remain separate pending phases.
 - Current-view delivery is now integrated. t1104 adds ordered batches using existing execution/settlement with backend admission, trusted continuation and isolated preflight capability; lead independently passed 90 owning tests and 78 prior-call replay tests, current package typecheck and both audits. No live acceptance claimed.
+- t1104 is integrated in both repositories; lead also passed 35 ordinary-loop tests and the merge contract gate passed 70 tests.
+- t1106 storage foundation is checkpointed: immutable framed chunks, verified totals/digests, scoped writers and authorized project readers. Lead independently passed 21 SQLite/schema tests and six portable digest tests, including 100,002 records and large/deep values.
+- Active owners: implementation_map owns authenticated command-bound transport and its gateway/service seams; action_batches owns verified receipt binding and removal of typed-processing truncation; full_data_capture owns downstream hierarchy/new/legacy read adapters. Shared package compilers wait for coordinated source freezes.
+- Gateway result receipts are server-owned, bound to their actual issued command. Legacy reads retain hierarchy originals plus a generic row stream; Core never interprets the downstream hierarchy schema. Model samples are separate from complete private computation inputs.
+- Deprecated recordOutput.maxRecords remains parse-compatible but cannot truncate capture/computation. Intentional user limits belong in derived processing. Originals survive derived filtering/replacement; missing or failed captures never imply complete reads.
+- Finite-list execution is part of completeness: retire infrastructure iteration defaults/ceilings that prevent processing a complete captured list, while preserving deliberate user stop conditions. Private full-row and scalar propagation must not leak into model JSON or persisted trace inputs.
+- Current capture integration is not accepted yet: transport/read/processing checks, package types/audits and real-site exploration plus saved-Flow replay remain required. No paid calls or panel management. One unintended Core full-check attempt was stopped during merge; it is not a completed sweep.
+- Lead verified actual graph and service execution against durable complete sources: 24 engine tests plus one real service Flow regression. Typed SQL retains 100,002 actual rows and 12,000-level JSON; streaming exceeds 256 MiB. Derived dataset deletion preserves original captures and immutable source lineage. Feed/restore, finite-loop work and final package/audit checks remain active.
 
 ## Validation
 
@@ -45,6 +63,27 @@ Real browser acceptance is downstream and must be reported separately from unit 
 
 ## Work Ledger
 
+### 2026-11-28 - Final capture integration verification
+- Validation: post-integration owning Vitest selections ->19 contracts and37 Core tests passed; downstream exact commands in paired reports/t1106-storage-integration.md ->211 extension and227 domain tests passed.
+- Validation: `pnpm.cmd --filter fluxiq check` -> exit0,33.321s. `node scripts/build-cache/cli.mjs structure-audit:check` -> passed590warnings/1747baseline,52.468s.
+- Failure and correction: prompt gate reached69/70; catalog budget rejected111 intended bytes of no-truncation guidance (5,805bytes). Test budget now5,820 and explicitly asserts that guidance; owning extraction-vocabulary.test.ts ->5/5 passed. Full70 gate remains required at merge.
+- Changed: registered the client-gateway and records public contract browser entry points used by downstream capture. Final owning extension check remains required. No full sweep or live acceptance claimed.
+
+### 2026-11-28 - Final capture source and structure checks
+- Validation: lead contracts owning matrix ->218passed11files; SQL capture/source/gateway matrix ->35passed7files; service/source/evidence matrix ->60passed9files. Exact commands/results are in the downstream storage-integration report.
+- Validation: final capture/feed matrix ->92passed/1failed because the moved source-data test imported a parser absent from its public barrel. After adding the export, `pnpm.cmd exec vitest run src/framework/automation-service/service/answer-first/rows/tests/source-data.test.ts --maxWorkers 1 --minWorkers 1` ->3passed,exit0. The failed wrapper/preview-invariance assertion now actually ran.
+- Validation: actual10002-row typed capture remains complete before explicit selection; its immutable read projection is hashed once across loop indices, independently verified. `node scripts/structure-audit.mjs` -> Core passed590warnings/1747baselined; downstream passed266warnings/579baselined. No baselines expanded.
+- Remaining: finite >100000-step execution, refreshed public outputs, downstream owning regressions/types, final package checks and integration against the latest dev. No live/browser acceptance yet.
+
+### 2026-11-28 - Capture structure gate before acceptance
+- Validation: `node scripts/structure-audit.mjs --rule working-docs --update` -> baseline unchanged; generated working index refreshed.
+- Validation: `node scripts/structure-audit.mjs` -> failed with 28 violations across 6 rules. Source completeness tests are not the cause; new structural violations include packed statements and barrel imports. Core additionally flags an error-as-absence path, one test-directory limit, capture lifecycle names colliding with the facade audit and a temp cleanup guard false match.
+- Decision: correct source/test organization and explicit failure handling; do not grow baselines. Wait for the active Core compiler to finish before source corrections, then emit and run final narrow acceptance checks. No live run or main promotion.
+
+### 2026-11-28 - Human-message unit integrated and lanes synchronized
+- Validation: `pnpm.cmd task finish t1107 --skip-checks` -> required prompt contract gate 70 passed and merge completed. The flag skips the default full sweep, not the prompt gate; touched package checks and structure audits were already independently verified.
+- Validation: an earlier default `pnpm.cmd task finish t1107` passed the same 70 contracts then launched `pnpm check`; that unintended full check was stopped during tooling tests (545 passing cases visible, no complete suite result). Count it as one attempted sweep; never claim full validation or main promotion from it.
+- Changed: both t1106 branches merge latest dev. Temporary source snapshots preserve in-progress source changes; only working-document conflicts required resolution.
 ### 2026-11-28 - Pure data kernels independently verified
 - Changed: portable pure processing kernels, JSON path/expansion, RE2JS extraction, complete source JSON/provenance, compatible service wrappers. Lead assigned fluxiq0.60.0/contracts0.28.0.
 - Validation: lead `pnpm.cmd exec vitest run src/fluxnode/json/tests src/fluxnode/data/tests --maxWorkers 2 --minWorkers 1` ->26passed7files after final path rename/errors-barrel fix; independent type-schema directory ->30passed4files.
@@ -66,6 +105,27 @@ Real browser acceptance is downstream and must be reported separately from unit 
 - Validation: `node scripts/structure-audit.mjs --rule human-wording-em-dash --json` -> no failures, warnings or suppressed findings (lead).
 - Changed: `node scripts/structure-audit.mjs --rule human-wording-em-dash --update` -> removed all six existing fingerprints covering eight generated literal occurrences. Lead inspected the exact diff: no other rule changed; 1747 baseline entries remain.
 - Follow-up: independent response, judge and shared UI checks. No visual or live model acceptance inferred from the static rule.
+
+### 2026-11-28 - Complete source execution and storage independently checked
+- Validation: from packages/fluxiq, `pnpm.cmd exec vitest run src/engine/automation/tests/dataset-capture-source.test.ts src/engine/automation/records/source/tests/read-records.test.ts src/engine/automation/records/source/tests/private-data.test.ts src/engine/automation/node-execution/tests/result-path-outputs.test.ts --maxWorkers 2 --minWorkers 1` -> 24 passed in 4 files. Full source and explicit selection stay separate; private scalar aliases preserve trace markers.
+- Validation: `pnpm.cmd exec vitest run src/framework/automation-service/service/datasets/tests/service-wiring.test.ts -t 'reads complete durable source' --maxWorkers 1 --minWorkers 1` -> 1 passed. Actual service Flow hydrates an 80-KiB field from durable source through the project reader and persists verified lineage.
+- Validation: `pnpm.cmd exec vitest run src/framework/automation-service/service/datasets/tests/export-body.test.ts -t 'more than256MiB' --maxWorkers 1 --minWorkers 1` -> 1 passed. Storage/source archive and related regressions, including initial failures and repairs, are recorded in downstream reports/t1106-storage-integration.md.
+- Validation: `pnpm.cmd --filter fluxiq exec vitest run src/client-gateway/service/dataset-capture/tests/gateway.test.ts` -> 6 passed, preserving actual complete-original and failed-derived receipts regardless of missing or forged client claims.
+- Follow-up: complete source lineage through exploration/feed/restore, progress-based finite iteration, package checks and real-site acceptance. No live acceptance inferred from these unit checks.
+
+### 2026-11-28 - Authenticated capture transport independently accepted
+- Validation: `pnpm.cmd --filter fluxiq exec vitest run src/client-gateway/service/dataset-capture/tests src/client-gateway/service/command-ledger/tests/dispatch.test.ts src/client-gateway/tests/trace-tap.test.ts src/client-gateway/tests/trace-tap-references.test.ts src/framework/automation-service/service/command-execution/tests/controller.test.ts src/framework/automation-service/service/datasets/captures/tests/writers.test.ts` -> 71 passed in 8 files (lead, 82.14s), against frozen source.
+- Evidence: real SQL command ownership, server receipt authority, source-free trace handling, immutable grants, retry/failure lifecycle and writer project scope passed. Shared package types/audits and full browser-read/graph/replay acceptance remain pending.
+
+
+### 2026-11-28 - Verified private source reader independently checked
+- Validation: from packages/fluxiq, `pnpm.cmd exec vitest run src/engine/automation/records/source/tests/read-records.test.ts src/engine/automation/records/source/tests/private-data.test.ts --maxWorkers 2 --minWorkers 1` -> 11 passed in 2 files (lead), including 10,002 rows, large/deep values, integrity/state validation and private wrapper serialization.
+- Remaining: actual graph input, trace and saved replay integration; this helper checkpoint does not prove end-to-end completeness.
+
+
+### 2026-11-28 - Live-only capture transport SDK independently checked
+- Validation: `pnpm.cmd --filter @fluxiq/client-gateway-websocket exec vitest run src/connection/tests/live-send.test.ts src/connection/tests/connection.test.ts` -> 52 passed in 2 files (lead). Disconnected/racing capture sends refuse without durable outbox entries; ordinary connection regressions pass.
+- Remaining: gateway authorization, browser bridge and complete-read integration checks; no live browser acceptance.
 
 ### 2026-11-28 - Ordered actions verified
 - Changed: action_batch grammar/coordinator, existing action/permission/loop gates, trusted host-scope constructor forwarding, provider preflight isolation and explicit partial receipts. Fluxiq 0.58.0 is the additive feature version.

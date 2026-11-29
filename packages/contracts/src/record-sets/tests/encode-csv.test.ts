@@ -37,6 +37,19 @@ describe("encodeAutomationStudioRecordsCsvHeader", () => {
 });
 
 describe("encodeAutomationStudioRecordsCsvRows", () => {
+  it("preserves a large deeply nested JSON cell without recursive serialization", () => {
+    const text = "complete cell".repeat(10_000);
+    let value: JsonObject = { text };
+    for (let depth = 0; depth < 12_000; depth += 1) value = { child: value };
+    const schema: AutomationStudioRecordSchema = { schemaVersion: "0.1", fields: [{ id: "value", label: "Value", valueType: "json" }] };
+    const csv = encodeAutomationStudioRecordsCsvRows(schema, [{ value }]);
+    expect(csv.startsWith('"')).toBe(true);
+    expect(csv.endsWith('"\r\n')).toBe(true);
+    let restored = JSON.parse(csv.slice(1, -3).replaceAll('""', '"')) as JsonObject;
+    for (let depth = 0; depth < 12_000; depth += 1) restored = restored.child as JsonObject;
+    expect(restored.text).toBe(text);
+  });
+
   it("quotes cells holding quotes, commas, and newlines (RFC 4180)", () => {
     expect(titleCell("He said \"hi\", then\nleft")).toBe("\"He said \"\"hi\"\", then\nleft\"\r\n");
     expect(titleCell("line\r\nbreak")).toBe("\"line\r\nbreak\"\r\n");

@@ -22,10 +22,13 @@
 // refused it (step 0056).
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 
 /** The list a read's answer holds as its rows (each entry as the read gave it), none for a read that answered rows its conditions rejected, or `undefined` when the answer holds no list. */
 export function automationStudioAnswerFirstReadRows(answer: AutomationStudioLlmEvidenceToolExecutionResult, readRowsKey: string | undefined): unknown[] | undefined {
   if (answer.failure !== undefined || (isObject(answer.evidence) && answer.evidence.ok === false)) return undefined;
+  const data = automationStudioDatasetCaptureData.of(answer);
+  if (data) return Array.isArray(answer.outputs?.records) ? answer.outputs.records : data.records;
   const live = atKey(answer.evidence, readRowsKey);
   if (live) return answeredRejected(holderOf(answer.evidence, readRowsKey)) ? [] : live;
   const records = answer.outputs?.records;

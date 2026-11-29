@@ -6,6 +6,7 @@ import {
   type AutomationStudioRecordSchema
 } from "@fluxiq/contracts/automation";
 import { automationStudioRunDatasetCapturedFields } from "./captured-fields.ts";
+import { serializeAutomationStudioRecordJson } from "@fluxiq/contracts/records";
 import type { AutomationStudioRunDatasetCollectedRow, AutomationStudioRunDatasetRowInsert } from "./types.ts";
 
 // Carries each collected row's source through processing: the pure function returns fresh
@@ -43,7 +44,7 @@ export function automationStudioRunDatasetAnswer(collected: readonly AutomationS
   const rows = result.retainedRows.map((row, index): AutomationStudioRunDatasetRowInsert => {
     const source = (row as { [SOURCE_ROW]?: AutomationStudioRunDatasetCollectedRow })[SOURCE_ROW];
     if (source === undefined) throw new Error("Run dataset processing lost an answer row's source row.");
-    return { ordinal: index + 1, attemptId: source.attempt_id, batchKey: source.batch_key, rowJson: JSON.stringify(row) };
+    return { ordinal: index + 1, attemptId: source.attempt_id, batchKey: source.batch_key, rowJson: serializeAutomationStudioRecordJson(row) };
   });
   return { rows, account: result.account };
 }

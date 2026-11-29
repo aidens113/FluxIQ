@@ -1,11 +1,13 @@
 import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioFlowBootstrapInstructionColumns } from "../../flow-authoring/bootstrap/answerability/index.ts";
 import type { AutomationStudioResultEvidenceBundle, AutomationStudioResultEvidencePage } from "./types.ts";
+import type { AutomationStudioRecordSourceLineage } from "@fluxiq/contracts/records";
+import { automationStudioRecordSourceLineage } from "../../../engine/automation/records/source/index.ts";
 
 /** Merge source snapshots, never reconstructing a page from a processed dataset's rows or counts. */
 export function automationStudioResultEvidenceFromBatches(input: {
   datasets: readonly string[];
-  entries?: readonly { datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number; evidence?: JsonObject }[];
+  entries?: readonly { datasetId: string; batchKey: string; nodeId?: string; invalidCount?: number; evidence?: JsonObject; source?: AutomationStudioRecordSourceLineage }[];
   instructionText?: string;
 }): AutomationStudioResultEvidenceBundle {
   const pages: AutomationStudioResultEvidencePage[] = [];
@@ -32,13 +34,20 @@ export function automationStudioResultEvidenceFromBatches(input: {
       if (isObject(raw) && Object.hasOwn(raw, "datasetId") && (typeof raw.datasetId !== "string" || !raw.datasetId.trim())) throw new Error("Stored result page dataset provenance is invalid.");
       if (isObject(raw) && Object.hasOwn(raw, "invalidCount") && (!Number.isSafeInteger(raw.invalidCount) || (raw.invalidCount as number) < 0)) throw new Error("Stored result page validation provenance is invalid.");
       if (!isObject(raw) || typeof raw.source !== "string" || typeof raw.step !== "string" || !Number.isSafeInteger(raw.version) || (raw.version as number) < 1 || !isObject(raw.fields) || !Array.isArray(raw.conditions) || !Array.isArray(raw.rows) || !raw.rows.every(isObject) || raw.kept !== raw.rows.length) throw new Error("Stored result page evidence is invalid.");
+      if (raw.sourceCapture !== undefined && !automationStudioRecordSourceLineage.read(raw.sourceCapture)) throw new Error("Stored result page capture provenance is invalid.");
+      if (raw.sourceStage !== undefined && raw.sourceStage !== "read" && raw.sourceStage !== "processed") throw new Error("Stored result page stage annotation is invalid.");
     }
     const declared = bundle as unknown as AutomationStudioResultEvidenceBundle;
     if (bundle.missingEvidence !== undefined) {
       if (!Array.isArray(bundle.missingEvidence) || !bundle.missingEvidence.every((ref) => isObject(ref) && typeof ref.datasetId === "string" && ref.datasetId.trim().length > 0 && (ref.batchKey === undefined || typeof ref.batchKey === "string" && ref.batchKey.trim().length > 0))) throw new Error("Stored missing source evidence is invalid.");
       missing.push(...declared.missingEvidence!);
     }
-    pages.push(...declared.pages);
+    pages.push(...declared.pages.map(page => {
+      if (!entry.source || entry.batchKey !== page.source && entry.batchKey !== `read/${encodeURIComponent(page.source)}`) return page;
+      const source = automationStudioRecordSourceLineage.read(entry.source);
+      if (!source) throw new Error("Stored result source capture provenance is invalid.");
+      return { ...page, sourceCapture: page.sourceCapture ? automationStudioRecordSourceLineage.merge([page.sourceCapture, source]) : source };
+    }));
     coverage.push(...declared.coverage);
     working.push(...declared.working);
     looks.push(...declared.looks);

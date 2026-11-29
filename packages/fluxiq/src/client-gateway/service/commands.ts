@@ -25,6 +25,7 @@ import type { ClientGatewayHostLeaseTarget } from "./host-lease/index.ts";
 import { ClientGatewayHostLeaseAdmissionRefusal as AdmissionRefusal } from "./host-lease/index.ts";
 import type { ClientGatewayTraceTap } from "./trace-tap/index.ts";
 import { ClientGatewayActionProgressRelay, readClientGatewayActionProgress } from "./action-progress/index.ts";
+import { ClientGatewayDatasetCaptureHandler } from "./dataset-capture/index.ts";
 
 /** What became of a client's progress on a running command: told to its dispatcher, or dropped (malformed, unknown, settled, or from another session). */
 export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dropped";
@@ -44,6 +45,7 @@ type CommandCollaborators = {
   hostLeaseTarget?: (session: InternalSession) => ClientGatewayHostLeaseTarget;
   channelScope?: ClientGatewayServiceOptions["channelScope"];
   trace: ClientGatewayTraceTap;
+  datasetCaptures?: ClientGatewayServiceOptions["datasetCaptures"];
 };
 
 /**
@@ -52,6 +54,9 @@ type CommandCollaborators = {
  */
 export class ClientGatewayCommands {
   private readonly pending = new Map<string, PendingCommand>();
+  private readonly sent = new Set<string>();
+  readonly captures: ClientGatewayDatasetCaptureHandler;
+  private readonly captureCleanupErrors: unknown[] = [];
   private readonly durable: ClientGatewayDurableDispatch;
   private readonly history: ClientGatewayCommandHistory;
   private readonly reconciler: ClientGatewayCommandReconciler;
@@ -74,7 +79,9 @@ export class ClientGatewayCommands {
     this.transport = collaborators.transport;
     this.audit = collaborators.audit;
     this.trace = collaborators.trace;
-    this.durable = new ClientGatewayDurableDispatch({ ...collaborators, ...(collaborators.resolveCommandLedger ? { resolve: collaborators.resolveCommandLedger } : {}), reconcile: (commandId, timers) => this.reconcileDurable(commandId, timers) });
+    this.captures = new ClientGatewayDatasetCaptureHandler({ ...(collaborators.datasetCaptures ? { storage: collaborators.datasetCaptures } : {}), outstanding: (commandId, sessionId) => this.durable.awaitsAnswerFrom(commandId, sessionId) || (this.sent.has(commandId) && this.pending.get(commandId)?.sessionId === sessionId) });
+    collaborators.events.subscribe((event) => { if (event.type === "session.disconnected") void this.captures.releaseSessionGrants(event.session.sessionId).catch((error: unknown) => this.captureCleanupErrors.push(error)); });
+    this.durable = new ClientGatewayDurableDispatch({ ...collaborators, captures: this.captures, ...(collaborators.resolveCommandLedger ? { resolve: collaborators.resolveCommandLedger } : {}), reconcile: (commandId, timers) => this.reconcileDurable(commandId, timers) });
     this.history = new ClientGatewayCommandHistory(collaborators.config.now);
     this.reconciler = new ClientGatewayCommandReconciler({ sessions: this.sessions, transport: this.transport, audit: this.audit, answerMs: collaborators.config.reconcileAnswerMs });
     this.commandOwner = collaborators.commandOwner;
@@ -128,9 +135,10 @@ export class ClientGatewayCommands {
     if (leased.refused) return this.refuseForLease({ sessionId, session, commandId, command: input, code: leased.refused });
     const command = leased.command;
     const owner = this.readOwner();
+    const datasetCapture = this.captures.issue(session, commandId, undefined, command.metadata?.datasetCaptureRequired === true);
     this.history.opened({ commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: false, owner });
     // Under a traced episode the command is marked for capture before it is recorded and sent (`./trace-tap/`).
-    const message = this.trace.stampAction(this.transport.message("server.execute_action", { ...command, commandId }, session), owner);
+    const message = this.trace.stampAction(this.transport.message("server.execute_action", { ...command, commandId, ...(datasetCapture ? { datasetCapture } : {}) }, session), owner);
     // The client is sent the command's own timeout, unchanged, and reports its
     // own timeout when that runs out; waiting only as long would discard that
     // answer, so a sent timeout is waited on for the answer margin longer.
@@ -158,7 +166,10 @@ export class ClientGatewayCommands {
         if (JSON.stringify(final.command.lease) !== JSON.stringify(command.lease)) throw new AdmissionRefusal("host_lease.holder_mismatch");
         if (this.channelCrossing(current)) throw new AdmissionRefusal("host_lease.holder_mismatch");
       },
-      invoking: () => { invoked = true; },
+      invoking: () => {
+        invoked = true;
+        this.sent.add(commandId);
+      },
       refuse: (error) => { invoked = false;
         if (AdmissionRefusal.code(error)) throw error;
         throw new AdmissionRefusal("preparation_failed"); }
@@ -169,6 +180,8 @@ export class ClientGatewayCommands {
       const pending = this.pending.get(commandId);
       if (!pending) return;
       this.pending.delete(commandId);
+      this.sent.delete(commandId);
+      void this.captures.releaseGrants(commandId).catch((cleanupError: unknown) => this.captureCleanupErrors.push(cleanupError));
       pending.timeout.cancel();
       this.history.closed(commandId, "settled");
       const failure = code.startsWith("host_lease.") ? clientGatewayHostLeaseRefusal(commandId, code as ClientGatewayHostLeaseRefusalCode)
@@ -188,13 +201,15 @@ export class ClientGatewayCommands {
    * (a trace keeps its digest: `./trace-tap/`).
    */
   async settle(senderSessionId: string, reading: ClientGatewayActionResultReading, delivered?: (result: ClientGatewayActionResult) => void): Promise<ClientGatewayResultDisposition> {
-    const result = reading.result;
+    let result = reading.result;
     if (this.durable.has(result?.commandId)) return await this.durable.settle(senderSessionId, result, delivered);
     const pending = this.pending.get(result.commandId);
     if (!pending) return await this.settleLate(senderSessionId, reading);
     if (pending.sessionId !== senderSessionId) return "wrong_session";
     pending.timeout.cancel();
     this.pending.delete(result.commandId);
+    this.sent.delete(result.commandId);
+    result = await this.captures.settled(result.commandId, result);
     this.history.closed(result.commandId, "settled");
     delivered?.(result);
     pending.resolve(result);
@@ -260,7 +275,10 @@ export class ClientGatewayCommands {
       pending.resolve(result);
     }
     this.pending.clear();
+    this.sent.clear();
+    await this.captures.releaseGrants();
     await this.durable.drain();
+    if (this.captureCleanupErrors.length) throw new AggregateError(this.captureCleanupErrors, "capture.cleanup_failed");
   }
 
   /**
@@ -277,6 +295,8 @@ export class ClientGatewayCommands {
     const answer = await this.reconcileWith(commandId, timers);
     if (this.pending.get(commandId) !== pending) return;
     this.pending.delete(commandId);
+    this.sent.delete(commandId);
+    await this.captures.releaseGrants(commandId);
     const result = clientGatewayReconciledResult(commandId, answer, waitMs);
     this.history.closed(commandId, result.status === "timed_out" ? "timed_out" : "settled");
     if (answer) this.audit.record("command.reconciled", "A command whose answer never came was settled from what its client said became of it.", { sessionId: pending.sessionId, commandId, state: answer.state, status: result.status });

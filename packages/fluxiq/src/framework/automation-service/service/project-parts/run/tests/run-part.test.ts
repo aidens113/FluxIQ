@@ -138,7 +138,7 @@ describe("runProjectPart", () => {
             sessions.push(structuredClone(session));
           },
           executor: () => ({ hostRuntime: hostOf(page, reads), nativeNodeRuntime: nativeOf(ran, answers, seenQuery) as unknown as AutomationStudioNativeNodeRuntime }),
-          runDatasets: () => ({ available: false }) as unknown as ReturnType<Collaborators["runDatasets"]>,
+          runDatasets: () => ({ available: false, datasetCaptureReader: () => ({ getReceipt: async () => null, chunks: async function* () {} }) }) as unknown as ReturnType<Collaborators["runDatasets"]>,
           conversations: () => ({ available: false }) as unknown as ReturnType<Collaborators["conversations"]>
         }),
         openRun: () => ({ gate: { checkpoint: () => personGate.stop ? Promise.resolve({ outcome: "stop" as const, message: "Stopped by a person." }) : null }, close: () => undefined }),

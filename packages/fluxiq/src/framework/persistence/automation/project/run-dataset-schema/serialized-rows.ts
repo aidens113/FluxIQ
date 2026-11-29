@@ -1,4 +1,4 @@
-import { AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { serializeAutomationStudioRecordJson, type AutomationStudioRecordSchema } from "@fluxiq/contracts/records";
 
 /** Rows serialized under their declared stored field allowlist; validation never revives an excluded key. */
 export function serializedAutomationStudioRunDatasetRows(rows: unknown, schema: AutomationStudioRecordSchema): string[] {
@@ -10,8 +10,6 @@ export function serializedAutomationStudioRunDatasetRows(rows: unknown, schema: 
     for (const key of Object.keys(row)) {
       if (!fieldIds.has(key)) throw new Error("Run dataset row holds a key that is not in the stored schema.");
     }
-    const rowJson = JSON.stringify(row);
-    if (Buffer.byteLength(rowJson, "utf8") > AUTOMATION_STUDIO_RECORD_OUTPUT_LIMITS.rowMaxBytes) throw new Error("Run dataset row exceeds the row size limit.");
-    return rowJson;
+    return serializeAutomationStudioRecordJson(row);
   });
 }

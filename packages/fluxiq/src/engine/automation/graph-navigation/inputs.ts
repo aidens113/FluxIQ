@@ -2,6 +2,7 @@ import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowDocument } from "../../../flows/executable/graph/index.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import { automationNodeOutputReference, rewriteAutomationNodeStatePaths } from "../../../components/automation/index.ts";
+import { automationStudioDatasetCaptureProvenance as source } from "../records/source/index.ts";
 
 /**
  * What a node sees when its parameters are resolved and its attempt is traced:
@@ -9,7 +10,11 @@ import { automationNodeOutputReference, rewriteAutomationNodeStatePaths } from "
  * port names.
  */
 export function collectNodeInputs(flow: AutomationStudioFlowDocument, node: AutomationStudioFlowNode, values: Record<string, JsonValue>): Record<string, JsonValue> {
-  return { ...values, ...collectWiredNodeInputs(flow, node, values) };
+  const wired = collectWiredNodeInputs(flow, node, values);
+  const inputs = { ...values, ...wired };
+  source.copy(values, inputs);
+  source.copy(wired, inputs);
+  return inputs;
 }
 
 /**
@@ -26,7 +31,10 @@ export function collectWiredNodeInputs(flow: AutomationStudioFlowDocument, node:
   for (const edge of flow.edges.filter((candidate) => candidate.targetNodeId === node.id)) {
     if (!edge.targetPortId || edge.targetPortId === "in") continue;
     const sourceKey = edge.sourcePortId ? `${edge.sourceNodeId}.${edge.sourcePortId}` : edge.sourceNodeId;
-    if (values[sourceKey] !== undefined) inputs[edge.targetPortId] = values[sourceKey];
+    if (values[sourceKey] !== undefined) {
+      inputs[edge.targetPortId] = values[sourceKey];
+      source.alias(values, sourceKey, inputs, edge.targetPortId);
+    }
   }
   return inputs;
 }

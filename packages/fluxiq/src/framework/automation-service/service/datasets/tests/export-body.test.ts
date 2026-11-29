@@ -50,7 +50,7 @@ describe("automationStudioRunDatasetExportBody", () => {
     expect(JSON.parse(cut.text)).toEqual([{ title: "item 1", price: 1 }, { title: "item 2", price: 2 }]);
   });
 
-  it("ends on an empty page even when the source claims more rows", async () => {
+  it("refuses a source that claims more rows without advancing", async () => {
     let calls = 0;
     const stuck: AutomationStudioRunDatasetExportSource = {
       async readRows() {
@@ -58,8 +58,41 @@ describe("automationStudioRunDatasetExportBody", () => {
         return { rows: [], lastOrdinal: 0, hasMore: true };
       }
     };
-    await expect(drain(body({ source: stuck }))).resolves.toMatchObject({ text: "Title,Price\r\n", totals: { rowCount: 0, truncated: false } });
+    await expect(drain(body({ source: stuck }))).rejects.toThrow("dataset.export_source_not_advancing");
     expect(calls).toBe(1);
+  });
+
+  it("streams every row beyond the former100000 default without selecting a larger ceiling", async () => {
+    const chunks = automationStudioRunDatasetExportBody({ source: source(100_002), runId: "run.a", datasetId: "listings", encoder: automationStudioRunDatasetExportEncoder(SCHEMA, "json") });
+    let last = "";
+    let step = await chunks.next();
+    while (!step.done) {
+      if (step.value.rowCount === 100_002) last += step.value.text;
+      step = await chunks.next();
+    }
+    expect(step.value).toMatchObject({ rowCount: 100_002, truncated: false });
+    expect(last).toContain('"title":"item 100002"');
+  });
+
+  it("fails an explicitly limited stream instead of presenting a successful partial body", async () => {
+    const chunks = automationStudioRunDatasetExportBody({ source: source(3), runId: "run.a", datasetId: "listings", encoder: automationStudioRunDatasetExportEncoder(SCHEMA, "json"), maxRows: 2 });
+    await expect(drain(chunks)).rejects.toThrow("dataset.export_limit_exceeded");
+  });
+
+  it("streams more than256MiB without retaining a whole export or silently truncating it", async () => {
+    const title = "x".repeat(1024 * 1024);
+    const source: AutomationStudioRunDatasetExportSource = {
+      async readRows(input) {
+        const next = Number(input.afterOrdinal ?? 0) + 1;
+        return { rows: [{ title }], lastOrdinal: next, hasMore: next < 257 };
+      }
+    };
+    const chunks = automationStudioRunDatasetExportBody({ source, runId: "run.a", datasetId: "large", encoder: automationStudioRunDatasetExportEncoder(SCHEMA, "json") });
+    let step = await chunks.next();
+    while (!step.done) step = await chunks.next();
+    expect(step.value.rowCount).toBe(257);
+    expect(step.value.byteCount).toBeGreaterThan(256 * 1024 * 1024);
+    expect(step.value.truncated).toBe(false);
   });
 
   it("passes a read failure to the caller", async () => {
@@ -81,7 +114,8 @@ function body(input: { source: AutomationStudioRunDatasetExportSource; format?: 
     datasetId: "listings",
     encoder: automationStudioRunDatasetExportEncoder(SCHEMA, input.format ?? "csv"),
     maxRows: input.maxRows ?? 100_000,
-    maxBytes: input.maxBytes ?? 256 * 1024 * 1024
+    maxBytes: input.maxBytes ?? 256 * 1024 * 1024,
+    overflow: "truncate"
   });
 }
 

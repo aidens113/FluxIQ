@@ -211,6 +211,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const datasets = stores.datasets;
   const sink = automationStudioAnswerFirstRowSink({
     runId,
+    datasetCaptureReader: datasets.datasetCaptureReader(projectId),
+    signal: cancellation.signal(),
     readRowsKey: input.binding?.readRowsKey,
     // The columns the person named are the result's, and no others (`../rows/row-sink.ts`, run-mwb2kkv5-1baeee11).
     instructionText: input.instructionText,
@@ -380,6 +382,13 @@ async function carriedOn(run: AutomationStudioAnswerFirstAttemptRun, carried: Au
   const shown = carried.result?.rows;
   const knownPublications = new Set(carried.publications?.knownDatasetIds);
   if (shown) knownPublications.add(shown.datasetId);
+  const readSources = datasets.readRunDatasetEvidence?.bind(datasets);
+  const stored: Parameters<typeof automationStudioAnswerFirstCopyRows>[0]["stored"] = datasets.available && lastRun !== undefined ? {
+    runId: lastRun,
+    list: () => datasets.listRunDatasetsForVerification({ projectId, runId: lastRun }),
+    page: ({ datasetId, limit, cursor }) => datasets.getRunDatasetPage({ projectId, runId: lastRun, datasetId, limit, ...(cursor === undefined ? {} : { cursor }) }, { retained: "collected" })
+  } : undefined;
+  if (stored && readSources) stored.sources = () => readSources({ projectId, runId: stored.runId });
   const copied = await automationStudioAnswerFirstCopyRows({
     sink: run.sink,
     copied: (receipt) => {
@@ -387,11 +396,7 @@ async function carriedOn(run: AutomationStudioAnswerFirstAttemptRun, carried: Au
     },
     // An automatic task's preview is never an original capture or a retained schema.
     shown: carried.processing !== undefined && carried.processing.task !== null ? undefined : carried.result?.rows,
-    stored: datasets.available && lastRun !== undefined ? {
-      runId: lastRun,
-      list: () => datasets.listRunDatasetsForVerification({ projectId, runId: lastRun }),
-      page: ({ datasetId, limit, cursor }) => datasets.getRunDatasetPage({ projectId, runId: lastRun, datasetId, limit, ...(cursor === undefined ? {} : { cursor }) }, { retained: "collected" })
-    } : undefined
+    stored
   });
   // What it found so far is the answer again, as its output step's page carried from the earlier segment (`../result-feed/feed.ts`).
   // Only successful copy receipts can transfer the earlier segment's exact publication ownership into this run.

@@ -1,5 +1,6 @@
 // @fluxiq-test-group real-sql
 import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -67,14 +68,14 @@ afterEach(async () => {
 // `beforeRows` runs after the output is asked and before it answers, which is
 // the only window in which the run has loaded its Flow but has not yet stored
 // any rows.
-function startService(beforeRows?: () => Promise<void>): AutomationStudioService {
+function startService(beforeRows?: () => Promise<void>, capturedPayload?: () => JsonObject): AutomationStudioService {
   const io = new IoRegistry();
   io.registerOutput("example", {
     definition: { id: "extract-list", title: "Extract list" },
     mode: "request",
     dispatch: async (request) => {
       await beforeRows?.();
-      return { ok: true, domainId: "example", outputId: request.outputId, payload: { rows: dispatchedRows() } };
+      return { ok: true, domainId: "example", outputId: request.outputId, payload: capturedPayload?.() ?? { rows: dispatchedRows() } };
     }
   });
   const service = new AutomationStudioService({ dataDir: tempRoot }).bindIoRuntime(io, "example");
@@ -128,6 +129,39 @@ async function closeProjectStorage(service: AutomationStudioService): Promise<vo
 }
 
 describe("the run datasets the service wires into a run", () => {
+  it("reads complete durable source through the actual project's graph reader and retains its lineage", { timeout: 120_000 }, async () => {
+    let payload: JsonObject = {};
+    const service = startService(undefined, () => payload);
+    const project = await service.createProject({ name: "Source reader wiring", domainId: "example" });
+    const flow = await extractionFlow(service, project.id, "flow.source-reader");
+    const lease = await service.runDatasets.datasetCaptureWriters.open({ projectId: project.id, sessionId: "synthetic-source-session" });
+    const rows = [{ title: "retained".repeat(10_000), price: 3 }, { title: "last retained row", price: 4 }];
+    const ref = await lease.writer.begin({ datasetId: "source", sourceKey: "synthetic-command", schemaKey: "synthetic.rows.v1", mediaType: "application/json" });
+    let receipt;
+    try {
+      const hash = createHash("sha256");
+      let byteCount = 0;
+      for (const [sequence, row] of rows.entries()) {
+        const bytes = Buffer.from(JSON.stringify(row));
+        hash.update(bytes);
+        byteCount += bytes.length;
+        await lease.writer.append({ captureId: ref.captureId, sequence, recordIndex: sequence, partIndex: 0, finalPart: true, bytesBase64: bytes.toString("base64"), digest: createHash("sha256").update(bytes).digest("hex") });
+      }
+      receipt = await lease.writer.finish({ captureId: ref.captureId, recordCount: rows.length, chunkCount: rows.length, byteCount, digest: hash.digest("hex"), state: "complete", exclusions: { count: 0, reasons: [] }, issues: [] });
+    } finally { await lease.close(); }
+    payload = { recordsCapture: ref, datasetCaptures: [receipt] } as unknown as JsonObject;
+    const seen: ObservedBatch[] = [];
+    observeBatches(service, seen);
+    const run = await service.runRuntimeSession({ projectId: project.id, flowId: flow.flowId, adaptiveMode: "no_llm_intervention" });
+    expect(run.status).toBe("succeeded");
+    expect(seen[0]?.batch.rows).toEqual(rows);
+    expect(seen[0]?.batch.source).toMatchObject({ recordsCapture: ref, datasetCaptures: [receipt], sourceState: "complete" });
+    const page = await service.runDatasets.getRunDatasetPage({ projectId: project.id, runId: run.runId, datasetId: "listings" });
+    expect(page?.rows).toEqual(rows);
+    expect(page?.summary).toMatchObject({ sourceState: "complete", sourceCaptureCount: 1 });
+    expect(JSON.stringify(run.trace)).not.toContain(rows[0]!.title);
+  });
+
   it("binds no hook when there is no project storage to bind one to", () => {
     const service = new AutomationStudioService();
     services.add(service);

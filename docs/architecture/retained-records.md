@@ -95,3 +95,34 @@ Provider-free regression coverage belongs beside contracts, answer-first row
 ingestion, dataset storage and its migration. Tests use synthetic values and
 throwaway databases, including additive pages, stale-batch retries, migration,
 reopen, rollback, exclusion resurrection and export of the union schema.
+
+## Complete sources and derived datasets
+
+Typed storage retains every validated row. There is no implicit cumulative
+100,000-row ceiling or 64-KiB row ceiling. Iterative JSON serialization preserves
+large and deeply nested values in storage, retry digests, processing and exports.
+An explicitly declared selection or answer limit still selects its intended
+output; it does not delete the original captured stream.
+
+Migration `0043_dataset_source_lineage` adds verified source metadata to each
+batch and an immutable run-owned source history. Incoming receipts are compared
+with the actual captures in the authorized project's database before writing
+rows. Changed replacements archive each source version transactionally. Derived
+answer replacement, batch discard and dataset deletion leave that history and
+the original captures intact; deleting the owning run removes its history.
+Source state and capture count appear in dataset summaries. Historical batches
+without capture evidence remain `legacy_unknown`, never presumed complete.
+
+Default streaming exports have no total row or byte ceiling. Inline thresholds
+redirect callers to streaming. If a caller explicitly sets a streaming limit,
+exceeding it fails the export instead of reporting a shortened result as a
+success. A source page that reports more data without advancing also fails.
+
+Full source records travel through an opaque in-memory capability, separate from
+enumerable tool results and saved traces. Intentional read selection shapes the
+Flow's row aliases; final-answer processing shapes its output. Neither changes
+the retained original. Source-backed model evidence defaults to references and
+counts. Only a trusted host-issued processed stage permits processed row
+presentation; a serialized stage label grants no such authority. Nested values
+and trace provenance retain their exact source positions, so an unrelated equal
+control value is not treated as captured data.

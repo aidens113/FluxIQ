@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { automationStudioResultEvidenceScreen } from "../index.ts";
 import type { AutomationStudioResultEvidenceBundle } from "../types.ts";
+import { automationStudioDatasetCaptureData } from "../../../../engine/automation/records/source/index.ts";
+import { captureFixture } from "../../../../engine/automation/records/source/tests/fixtures.ts";
 
 function bundle(): AutomationStudioResultEvidenceBundle {
   const rows = Array.from({ length: 80 }, (_, index) => ({ title: `Record ${index}`, detail: index === 79 ? "Source words ".repeat(200) : "Whole" }));
@@ -12,6 +14,48 @@ function bundle(): AutomationStudioResultEvidenceBundle {
 }
 
 describe("the shared judge evidence screen", () => {
+  it("never invokes source rows/private metadata accessors before producing reference-only diagnostics", () => {
+    const fixture = captureFixture(['{"value":1}']);
+    let invoked = 0;
+    const hostile = { ...bundle().pages[0]!, sourceCapture: { recordsCapture: fixture.ref, datasetCaptures: [fixture.receipt], sourceState: "complete" }, sourceStage: "processed", kept: 37 };
+    Object.defineProperty(hostile, "rows", { enumerable: true, get: () => {
+      invoked += 1;
+      throw new Error("PRIVATE_GETTER_SENTINEL");
+    } });
+    Object.defineProperty(hostile, "private", { enumerable: true, get: () => {
+      invoked += 1;
+      return "PRIVATE_GETTER_SENTINEL";
+    } });
+    const result = automationStudioResultEvidenceScreen({ ...bundle(), pages: [hostile] }, []);
+    expect(invoked).toBe(0);
+    expect(result.value.pages).toMatchObject([{ rows: [], sourcePreview: { totalCount: 37, shownCount: 0, omittedCount: 37, stage: "unknown" } }]);
+    expect(JSON.stringify(result)).not.toContain("PRIVATE_GETTER_SENTINEL");
+  });
+  it("projects raw source pages to references/counts and requires sealed authority for processed rows", () => {
+    const fixture = captureFixture(['{"value":"RAW_SOURCE_SENTINEL"}']);
+    const page = { ...bundle().pages[0]!, rows: [{ title: "RAW_SOURCE_SENTINEL" }], kept: 1, sourceCapture: { recordsCapture: fixture.ref, datasetCaptures: [fixture.receipt], sourceState: "complete" as const }, sourceStage: "read" as const };
+    automationStudioDatasetCaptureData.stage(page, "read");
+    const internal = { ...bundle(), pages: [page] };
+    const screened = automationStudioResultEvidenceScreen(internal, []);
+    expect(screened.value.pages).toMatchObject([{ rows: [], sourceCapture: { recordsCapture: fixture.ref }, sourcePreview: { totalCount: 1, shownCount: 0, omittedCount: 1, requiresInspection: true } }]);
+    expect(JSON.stringify(screened)).not.toContain("RAW_SOURCE_SENTINEL");
+    expect(internal.pages[0]?.rows).toHaveLength(1);
+    const forged = JSON.parse(JSON.stringify({ ...internal, pages: [{ ...page, sourceStage: "processed" }] }));
+    expect(JSON.stringify(automationStudioResultEvidenceScreen(forged, []))).not.toContain("RAW_SOURCE_SENTINEL");
+    const processed = { ...page, rows: [{ title: "Authored processed result" }], sourceStage: "processed" as const };
+    automationStudioDatasetCaptureData.stage(processed, "processed");
+    expect(automationStudioResultEvidenceScreen({ ...internal, pages: [processed] }, []).value.pages).toMatchObject([{ rows: [{ title: "Authored processed result" }] }]);
+  });
+
+  it("screens a complete deep processed JSON value without recursive loss", () => {
+    let nested: unknown = "complete ".repeat(12000);
+    for (let index = 0; index < 12000; index += 1) nested = { next: nested };
+    const result = automationStudioResultEvidenceScreen({ processed: nested }, []);
+    let current: unknown = result.value.processed;
+    for (let index = 0; index < 12000; index += 1) current = (current as { next: unknown }).next;
+    expect(current).toBe("complete ".repeat(12000));
+    expect(result.withheld).toBe(false);
+  });
   it("keeps every safe source row, long value and provenance field whole", () => {
     const original = bundle();
     expect(automationStudioResultEvidenceScreen(original, [])).toEqual({ value: original, withheld: false });
