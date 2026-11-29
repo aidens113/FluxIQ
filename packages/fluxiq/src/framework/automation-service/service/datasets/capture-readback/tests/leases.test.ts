@@ -60,4 +60,21 @@ describe("capture review capability lifetime", () => {
     await expect(reader.page(request)).rejects.toThrow(/^capture\.storage_failed$/u);
     expect(lease.close).toHaveBeenCalledTimes(2);
   });
+
+  it("closes inventory leases on failed reads, cancellation and invalid continuation", async () => {
+    const lease = opened();
+    const inventorySnapshot = vi.fn(async () => { throw new Error("private inventory sentinel"); });
+    const openedLease = { ...lease, inventorySnapshot };
+    vi.spyOn(AutomationStudioProjectDatasetCaptureReader, "open").mockResolvedValue(openedLease as unknown as AutomationStudioProjectDatasetCaptureReader);
+    const reader = new AutomationStudioDatasetCaptureReadback(projects, undefined);
+    await expect(reader.inventory({ projectId: "project.one" })).rejects.toThrow(/^capture\.storage_failed$/u);
+    await expect(reader.inventory({ projectId: "project.one", cursor: "malformed" })).rejects.toThrow(/^capture\.invalid_cursor$/u);
+    const abort = new AbortController();
+    inventorySnapshot.mockImplementationOnce(async () => {
+      abort.abort();
+      throw new Error("capture.cancelled");
+    });
+    await expect(reader.inventory({ projectId: "project.one" }, { signal: abort.signal })).rejects.toThrow(/^capture\.cancelled$/u);
+    expect(lease.close).toHaveBeenCalledTimes(3);
+  });
 });

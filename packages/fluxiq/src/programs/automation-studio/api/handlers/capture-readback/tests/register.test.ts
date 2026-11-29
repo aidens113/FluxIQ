@@ -4,7 +4,7 @@ import { fixedPolicySource, recordingSink } from "../../../../../_shared/tests/i
 import { IAM_USER_ACCESS } from "../../../../../../platform/iam/predefined/index.ts";
 import type { AutomationStudioService } from "../../../../../../framework/automation-service/index.ts";
 import { AUTOMATION_STUDIO_ENDPOINTS } from "../../../../../../api-contracts/automation.ts";
-import { registerDatasetCaptureReadbackEndpoint } from "../index.ts";
+import { registerDatasetCaptureReadbackEndpoint, registerDatasetCaptureInventoryEndpoint } from "../index.ts";
 
 const actor: ProgramApiActor = { userId: "alice", sessionId: "session.alice", roleId: "viewer", permissions: ["programs.read"], channel: "panel" };
 const payload = { projectId: "project.one", captureId: "capture.one" };
@@ -14,13 +14,35 @@ function harness(hosted = false) {
   const registry = new GlobalProgramApiRegistry({ iam: hosted ? { profile: "service", source: fixedPolicySource([IAM_USER_ACCESS]), audit } : { audit } });
   registry.registerResourceOwners("project", { ownerOf: async id => id === "project.one" ? "alice" : "bob", recordOwner: async () => {} });
   const page = vi.fn(async (_input: unknown) => ({ capture: { synthetic: "review bytes intentionally only in response" } }));
+  const inventory = vi.fn(async (_input: unknown) => ({ captures: [], checkpoint: "opaque", page: { nextCursor: null, exhausted: true } }));
   const assertProjectDomainAccess = vi.fn(async (_projectId: string, _domainId?: string | null) => {});
-  const service = { runDatasets: { captureReadback: { page } }, assertProjectDomainAccess } as unknown as AutomationStudioService;
+  const service = { runDatasets: { captureReadback: { page, inventory } }, assertProjectDomainAccess } as unknown as AutomationStudioService;
   registerDatasetCaptureReadbackEndpoint({ registry, service, identityAccess: undefined, clientGatewayBridge: undefined, clientGateway: undefined });
-  return { registry, page, assertProjectDomainAccess, audit };
+  registerDatasetCaptureInventoryEndpoint({ registry, service, identityAccess: undefined, clientGatewayBridge: undefined, clientGateway: undefined });
+  return { registry, page, inventory, assertProjectDomainAccess, audit };
 }
 
 describe("authenticated original capture readback endpoint", () => {
+  it("gates inventory by authenticated project/domain and actively refuses assistant calls", async () => {
+    const h = harness();
+    const request = { programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.listDatasetCaptures, scope: { domainId: "example" }, payload: { projectId: "project.one" } };
+    expect(await h.registry.call(request)).toMatchObject({ ok: false, errorCode: "authorization.required" });
+    expect(await h.registry.call({ ...request, actor: { ...actor, permissions: [] } })).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
+    expect(await h.registry.call({ ...request, actor, via: "assistant" })).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
+    expect(h.assertProjectDomainAccess).not.toHaveBeenCalled();
+    expect(h.inventory).not.toHaveBeenCalled();
+    h.assertProjectDomainAccess.mockRejectedValueOnce(new Error("Automation Studio project is unavailable in this domain scope."));
+    expect(await h.registry.call({ ...request, actor })).toMatchObject({ ok: false });
+    expect(h.inventory).not.toHaveBeenCalled();
+    const hosted = harness(true);
+    expect(await hosted.registry.call({ ...request, actor, payload: { projectId: "project.foreign" } })).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
+    expect(hosted.assertProjectDomainAccess).not.toHaveBeenCalled();
+    expect(hosted.inventory).not.toHaveBeenCalled();
+    expect(await h.registry.call({ ...request, actor, payload: { projectId: "project.one", authSessionId: "ignored transport only" } })).toMatchObject({ ok: true });
+    expect(h.inventory).toHaveBeenCalledWith({ projectId: "project.one" });
+    const registration = h.registry.endpoints().find(value => value.endpoint === request.endpoint)!;
+    expect(registration).toMatchObject({ action: "studio:ListDatasetCaptures", accessLevel: "List", resource: { types: ["project"] }, assistant: { hidden: expect.any(String) } });
+  });
   it("declares hidden programs.read access on the actual project's dataset/capture resource", () => {
     const { registry } = harness();
     const endpoint = registry.endpoints().find(value => value.endpoint === AUTOMATION_STUDIO_ENDPOINTS.getDatasetCapturePage)!;

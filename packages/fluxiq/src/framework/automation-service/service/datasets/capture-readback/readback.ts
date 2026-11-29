@@ -4,6 +4,9 @@ import type { AutomationStudioProjectDatabasePool } from "../../../../persistenc
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
 import { DatasetCaptureReadbackCursor } from "./cursor.ts";
 import { datasetCaptureReadbackRequest } from "./request.ts";
+import { datasetCaptureInventoryRequest } from "./inventory-request.ts";
+import { readAutomationStudioDatasetCaptureInventory } from "./inventory.ts";
+import type { AutomationStudioDatasetCaptureInventoryPage } from "@fluxiq/contracts/records";
 
 /** Project-authorized review reads, independent of derived datasets and assistant disclosure. */
 export class AutomationStudioDatasetCaptureReadback {
@@ -40,6 +43,29 @@ export class AutomationStudioDatasetCaptureReadback {
       const parsed = parseAutomationStudioDatasetCaptureReadbackPage(result);
       if (!parsed.ok) throw new Error("capture.readback_corrupt");
       return parsed.page;
+    } catch (error) {
+      failed = true;
+      throw error instanceof Error && /^capture\.[a-z_]+$/u.test(error.message) ? error : new Error("capture.storage_failed");
+    } finally {
+      try { await reader.close(); }
+      catch {
+        // A secondary lease-close failure must not replace the primary safe refusal.
+        if (!failed) throw new Error("capture.storage_failed");
+      }
+    }
+  }
+
+  async inventory(value: unknown, options: { signal?: AbortSignal } = {}): Promise<AutomationStudioDatasetCaptureInventoryPage> {
+    const request = datasetCaptureInventoryRequest(value);
+    checkAbort(options.signal);
+    try { await this.projects.findProjectSummary(request.projectId); }
+    catch { throw new Error("capture.project_unavailable"); }
+    checkAbort(options.signal);
+    const reader = await AutomationStudioProjectDatasetCaptureReader.open({ pool: this.pool, projectId: request.projectId });
+    let failed = false;
+    try {
+      const input = { request, reader, cursors: this.cursors, responseBytes: this.responseBytes };
+      return await readAutomationStudioDatasetCaptureInventory(options.signal === undefined ? input : { ...input, signal: options.signal });
     } catch (error) {
       failed = true;
       throw error instanceof Error && /^capture\.[a-z_]+$/u.test(error.message) ? error : new Error("capture.storage_failed");

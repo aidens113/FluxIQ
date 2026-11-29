@@ -3,7 +3,7 @@ import type { AutomationStudioDatasetCaptureReadbackFragment } from "./fragment.
 import { captureReadbackDataRecord } from "./data-record.ts";
 import { captureReadbackDataArray } from "./data-array.ts";
 import { captureReadbackBase64Length } from "./base64-length.ts";
-import { captureReadbackReceipt } from "./receipt.ts";
+import { captureReadbackMetadata } from "./metadata.ts";
 
 /** Validates known boundary fields without evaluating arbitrary getters or source JSON. */
 export function parseAutomationStudioDatasetCaptureReadbackPage(value: unknown): { ok: true; page: AutomationStudioDatasetCaptureReadbackPage } | { ok: false; issues: ["capture.invalid_readback_page"] } {
@@ -19,16 +19,11 @@ export function parseAutomationStudioDatasetCaptureReadbackPage(value: unknown):
 
 function parse(value: unknown): AutomationStudioDatasetCaptureReadbackPage | undefined {
   const root = captureReadbackDataRecord(value, ["capture", "fragments", "page"]);
-  const capture = captureReadbackDataRecord(root?.capture, ["receipt", "owner", "source"]);
-  const receipt = captureReadbackReceipt(capture?.receipt);
-  const owner = captureReadbackDataRecord(capture?.owner, ["runId"], ["nodeId", "attemptId"]);
-  const source = captureReadbackDataRecord(capture?.source, ["sourceKey", "schemaKey", "mediaType", "createdAt", "updatedAt"]);
+  const capture = captureReadbackMetadata(root?.capture);
+  const receipt = capture?.receipt;
   const paging = captureReadbackDataRecord(root?.page, ["nextCursor", "exhausted"]);
   const items = captureReadbackDataArray(root?.fragments);
-  if (!receipt || !owner || !source || !paging || !items) return undefined;
-  if (owner.runId !== null && !identifier(owner.runId)) return undefined;
-  for (const key of ["nodeId", "attemptId"]) if (Object.hasOwn(owner, key) && !identifier(owner[key])) return undefined;
-  if (!identifier(source.sourceKey) || !identifier(source.schemaKey) || source.mediaType !== "application/json" || !integer(source.createdAt) || !integer(source.updatedAt)) return undefined;
+  if (!capture || !receipt || !paging || !items) return undefined;
   if (typeof paging.exhausted !== "boolean" || (paging.nextCursor !== null && (typeof paging.nextCursor !== "string" || paging.nextCursor.length === 0 || paging.nextCursor.length > 4096)) || paging.exhausted !== (paging.nextCursor === null)) return undefined;
   const fragments: AutomationStudioDatasetCaptureReadbackFragment[] = [];
   for (const item of items) {
@@ -47,20 +42,13 @@ function parse(value: unknown): AutomationStudioDatasetCaptureReadbackPage | und
   if (last && paging.exhausted && (last.sequence !== receipt.chunkCount - 1 || last.byteOffset + captureReadbackBase64Length(last.bytesBase64)! !== last.chunkByteCount || last.recordIndex + (last.finalPart ? 1 : 0) !== receipt.recordCount)) return undefined;
   if (last && !paging.exhausted && last.sequence === receipt.chunkCount - 1 && last.byteOffset + captureReadbackBase64Length(last.bytesBase64)! === last.chunkByteCount) return undefined;
   if (last && receipt.digest !== undefined && paging.exhausted && !last.finalPart) return undefined;
-  const result: AutomationStudioDatasetCaptureReadbackPage = { capture: { receipt, owner: { runId: owner.runId as string | null }, source: { sourceKey: source.sourceKey, schemaKey: source.schemaKey, mediaType: "application/json", createdAt: source.createdAt, updatedAt: source.updatedAt } }, fragments, page: { nextCursor: paging.nextCursor as string | null, exhausted: paging.exhausted } };
-  if (typeof owner.nodeId === "string") result.capture.owner.nodeId = owner.nodeId;
-  if (typeof owner.attemptId === "string") result.capture.owner.attemptId = owner.attemptId;
-  return result;
+  return { capture, fragments, page: { nextCursor: paging.nextCursor as string | null, exhausted: paging.exhausted } };
 }
 
 function continues(previous: AutomationStudioDatasetCaptureReadbackFragment, next: AutomationStudioDatasetCaptureReadbackFragment): boolean {
   const end = previous.byteOffset + captureReadbackBase64Length(previous.bytesBase64)!;
   if (end < previous.chunkByteCount) return next.sequence === previous.sequence && next.byteOffset === end && next.chunkByteCount === previous.chunkByteCount && next.digest === previous.digest && next.recordIndex === previous.recordIndex && next.partIndex === previous.partIndex && next.finalPart === previous.finalPart;
   return next.sequence === previous.sequence + 1 && next.byteOffset === 0 && next.recordIndex === previous.recordIndex + (previous.finalPart ? 1 : 0) && next.partIndex === (previous.finalPart ? 0 : previous.partIndex + 1);
-}
-
-function identifier(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9._:-]{1,200}$/u.test(value) && value !== "." && value !== "..";
 }
 
 function integer(value: unknown): value is number {

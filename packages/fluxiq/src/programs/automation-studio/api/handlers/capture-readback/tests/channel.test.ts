@@ -1,6 +1,6 @@
 // @fluxiq-test-group real-sql
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { parseAutomationStudioDatasetCaptureReadbackPage } from "@fluxiq/contracts/records";
+import { parseAutomationStudioDatasetCaptureReadbackPage, parseAutomationStudioDatasetCaptureInventoryPage } from "@fluxiq/contracts/records";
 import { GlobalProgramApiRegistry } from "../../../../../_shared/api.ts";
 import type { FluxIQ } from "../../../../../../framework/index.ts";
 import type { AutomationStudioService } from "../../../../../../framework/automation-service/index.ts";
@@ -9,7 +9,7 @@ import type { AutomationStudioProjectStore } from "../../../../../../framework/a
 import { beginCapture, captureChunk, captureFixture, finishCapture } from "../../../../../../framework/persistence/automation/project/dataset-captures/tests/fixture.ts";
 import { handleProgramRequest, type ProgramRouteIdentityAuthority } from "../../../../../../server/program-route/index.ts";
 import { AUTOMATION_STUDIO_ENDPOINTS, type DatasetCapturePageRequest } from "../../../../../../api-contracts/index.ts";
-import { registerDatasetCaptureReadbackEndpoint } from "../index.ts";
+import { registerDatasetCaptureReadbackEndpoint, registerDatasetCaptureInventoryEndpoint } from "../index.ts";
 
 let fixture: Awaited<ReturnType<typeof captureFixture>>;
 beforeEach(async () => { fixture = await captureFixture(); });
@@ -37,12 +37,25 @@ it("continues separate authenticated cookie calls on one service and explicitly 
     const runDatasets = new AutomationStudioRunDatasets(projects, fixture.pool);
     const service = { runDatasets, assertProjectDomainAccess: domain } as unknown as AutomationStudioService;
     registerDatasetCaptureReadbackEndpoint({ registry, service, identityAccess: undefined, clientGatewayBridge: undefined, clientGateway: undefined });
+    registerDatasetCaptureInventoryEndpoint({ registry, service, identityAccess: undefined, clientGatewayBridge: undefined, clientGateway: undefined });
     const fluxiq = { programs: { api: registry, automationStudio: service, secretKeys: { credentialUnlocks: { presentPanelSession: async () => {} } } } } as unknown as FluxIQ;
     return { fluxiq, runDatasets };
   }
   const first = server();
   const pageSpy = vi.spyOn(first.runDatasets.captureReadback, "page");
   const call = (host: ReturnType<typeof server>, payload: DatasetCapturePageRequest | Record<string, unknown>, domainId = "example", sessionId = "synthetic.panel.cookie") => handleProgramRequest({ method: "POST", url: `https://panel.example.test/api/programs/automation-studio/${AUTOMATION_STUDIO_ENDPOINTS.getDatasetCapturePage}?domainId=${domainId}`, programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.getDatasetCapturePage, sessionId, authorization: null, readJson: async () => payload }, { fluxiq: host.fluxiq, identityAuthority });
+  const inventoryCall = (payload: Record<string, unknown>) => handleProgramRequest({ method: "POST", url: `https://panel.example.test/api/programs/automation-studio/${AUTOMATION_STUDIO_ENDPOINTS.listDatasetCaptures}?domainId=example`, programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.listDatasetCaptures, sessionId: "synthetic.panel.cookie", authorization: null, readJson: async () => payload }, { fluxiq: first.fluxiq, identityAuthority });
+  const before = await inventoryCall({ projectId: "project.one" });
+  expect(before.status).toBe(200);
+  const baseline = parseAutomationStudioDatasetCaptureInventoryPage(JSON.parse(before.body).payload);
+  if (!baseline.ok) throw new Error("test.invalid_baseline");
+  const added = await beginCapture(store);
+  await store.fail({ captureId: added.captureId, issue: "source.interrupted" });
+  const after = await inventoryCall({ projectId: "project.one", afterCheckpoint: baseline.page.checkpoint });
+  expect(after.status).toBe(200);
+  const discovered = parseAutomationStudioDatasetCaptureInventoryPage(JSON.parse(after.body).payload);
+  if (!discovered.ok) throw new Error("test.invalid_inventory");
+  expect(discovered.page.captures.map(head => [head.receipt.captureId, head.receipt.state, head.owner.runId])).toEqual([[added.captureId, "failed", null]]);
   const initial = await call(first, { projectId: "project.one", captureId: ref.captureId });
   expect(initial.status).toBe(200);
   expect(Buffer.byteLength(initial.body)).toBeLessThanOrEqual(256 * 1024);

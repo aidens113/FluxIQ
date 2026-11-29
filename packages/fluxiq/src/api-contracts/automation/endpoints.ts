@@ -1,5 +1,6 @@
 export const AUTOMATION_STUDIO_ENDPOINTS = {
   getDatasetCapturePage: "get-dataset-capture-page",
+  listDatasetCaptures: "list-dataset-captures",
   runtimeBuildIdentity: "get-runtime-build-identity",
   performanceMetrics: "get-performance-metrics",
   snapshot: "snapshot",

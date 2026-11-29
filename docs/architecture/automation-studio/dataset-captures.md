@@ -138,6 +138,60 @@ receipts keep their state; an unfinished record or absent final digest is not
 fabricated into a complete source. Domain coverage remains separate from byte
 integrity. This API enables review; it does not claim live real-site acceptance.
 
+## Source inventory checkpoints
+
+`POST /api/programs/automation-studio/list-dataset-captures?domainId=<domain>`
+discovers actual stored capture metadata, including hierarchy originals,
+logical records, independent exploration sources and writing/failed captures.
+It uses `programs.read` on the project, the same domain assertion and explicit
+assistant denial. The request is
+`{projectId,afterCheckpoint?,runId?,cursor?}`. Omitting `runId` includes every
+stored scope; null selects independent sources and a string filters that
+actual stored run. Filters never grant authority or relabel an owner.
+
+`DatasetCaptureInventoryRequest` and
+`AUTOMATION_STUDIO_ENDPOINTS.listDatasetCaptures` are available through
+`fluxiq/api-contracts`. `AutomationStudioDatasetCaptureInventoryPage`,
+`AutomationStudioDatasetCaptureReadbackCapture` and the strict
+`parseAutomationStudioDatasetCaptureInventoryPage` are available through
+`@fluxiq/contracts/records`. Inventory responses contain
+`{captures,checkpoint,page:{nextCursor,exhausted}}`; each capture is the same
+metadata shape returned by byte readback. They contain no original bytes.
+
+A review client can retain the signed project checkpoint from a call before
+an attempt, then request inventory with `afterCheckpoint` after that attempt.
+The checkpoint marks the whole project fence even if the client has not yet
+exhausted older metadata pages. Every page in the new fenced inventory returns
+the same upper checkpoint. Continuations repeat the exact run-filter presence
+and value; the lower checkpoint may be repeated or inherited from the cursor.
+
+Ordering follows private stored positions, never timestamps. Each fence hashes
+the ordered capture ids and their immutable stored owner, creation and source
+identity in bounded SQL groups. Reusing a fence verifies that prefix; deletion,
+recreation, position reuse or reordering expires it explicitly. A VACUUM that
+leaves ordered identities unchanged preserves it; renumbering/reordering does
+not. Ordinary writing progress and new heads above the fence preserve earlier
+membership. Inventory snapshot membership is checked again on each page.
+This costs metadata work proportional to retained heads times inventory pages;
+it never scans original source bytes or buffers the full inventory.
+
+Inventory cursors bind project, actual-run filter, lower and upper fences,
+membership and next position. Byte-page cursors, inventory cursors and
+checkpoints use distinct authenticated kinds/versions with the same service
+key; they cannot substitute for one another. HMAC authenticates these opaque
+protocol tokens and does not encrypt them. Their payload carries only generic
+positions, public ids and digests; private owner/source fields are hashed,
+never encoded. Restart expiry remains explicit.
+
+There is no total head/page cap. The complete encoded response, including
+checkpoint/cursor metadata, stays within 256 KiB and oversized metadata fails
+instead of clipping. Head receipts are their current committed values at that
+page. Inventory exhaustion proves fenced membership was listed, not that every
+source was complete or supported the answer. Review must read and verify each
+relevant original and explicitly account for failed/incomplete or obsolete
+reads. Public run detail is not an inventory substitute: its action summaries
+intentionally omit raw attempt outputs and their capture references.
+
 ## Portable hashing and integration
 
 Browser producers import `createAutomationStudioDatasetCaptureDigest` from

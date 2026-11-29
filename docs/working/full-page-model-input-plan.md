@@ -11,6 +11,10 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- **t1111 ready to integrate:** lead independently passed public Node exports, built declaration imports and portable browser bundle proof (103 inputs); final normal-output Core package check passed19.735s. Versions are fluxiq0.62.0/contracts0.30.0. Both full audits passed without baseline growth. Paired merge/push and synchronization of active/test lanes are next; live review remains pending.
+
+- **Authenticated capture inventory independently verified:** lead8/8 portable contracts and24/24 Core cases passed, including1,002 new capture heads, actual omitted/null/run filters, immutable-prefix expiry, token-kind separation and actual cookie-route before/after discovery. Known-ID byte paging regressions remain green. Final package typecheck, version/output/public-export gates and paired integration remain; this is not live Lab acceptance.
+
 - **t1111 known-ID readback checkpoint:** lead independently passed6 contracts and16 Core cases, including10,002 records,80KiB/3,000-depth values, exact Unicode fragments, zero parts/rows, cookie-channel continuation, permission/hidden/cursor/lease boundaries. Worker package check passed85.735s; lead full audit passed590warnings/1747baseline. Public run summaries omit capture refs, so the same unit now adds an authenticated hidden metadata inventory over existing heads with signed before/after checkpoints. No new persistence model or raw model tool; final integration waits for inventory validation and normal output/import proof.
 
 - **Final t1106 verification:** lead post-integration contracts19 and Core37 passed; earlier complete-source/storage/finite-loop matrices remain passing. Final package check passed33.321s and full structure audit passed590warnings/1747baseline. Downstream final211 extension and227 domain tests passed, preserving typed pager metadata and complete private originals while denying raw model projection. Browser public entries are registered; final downstream owning check precedes paired integration. Canonical graph execution, tools/save/replay and reviewed real-site proof remain separate pending acceptance.
@@ -64,6 +68,14 @@ Verify exact request projection and stale-reference behavior before paired integ
 Real browser acceptance is downstream and must be reported separately from unit checks.
 
 ## Work Ledger
+
+### 2026-11-28 - Capture inventory and original byte review independently verified
+- Validation: `Get-Content -LiteralPath 'node_modules/.cache/t1111-public-proof.mjs' -Raw | node --input-type=module` (Core packages/fluxiq) -> lead observed `Public Node exports, built declaration types and browser bundle verified (103 portable inputs).`, exit0,6.393s. `pnpm.cmd --filter fluxiq check` against final normal outputs -> lead observed exit0,19.735s.
+- Validation: `node scripts/structure-audit.mjs` -> lead observed both passed: Core590 warnings/1747 baselined; downstream267/579. Standard Core package check passed132.543s; lead version step sets fluxiq0.62.0/contracts0.30.0 and offline ignore-scripts install passed1.8s with unchanged lockfile.
+- Validation: `pnpm.cmd --filter @fluxiq/contracts exec vitest run src/dataset-captures/readback/tests --maxWorkers 2 --minWorkers 1` -> lead observed8/8 passed,2 files,1.90s.
+- Validation: `pnpm.cmd --filter fluxiq exec vitest run src/framework/persistence/automation/project/dataset-capture-readback/tests/page.test.ts src/framework/automation-service/service/datasets/capture-readback/tests/readback.test.ts src/framework/automation-service/service/datasets/capture-readback/tests/leases.test.ts src/framework/automation-service/service/datasets/capture-readback/tests/inventory.test.ts src/framework/automation-service/service/datasets/capture-readback/tests/cursor.test.ts src/programs/automation-studio/api/handlers/capture-readback/tests/register.test.ts src/programs/automation-studio/api/handlers/capture-readback/tests/channel.test.ts --maxWorkers 2 --minWorkers 1` -> lead observed24/24 passed,7 files,78.88s.
+- Finding: metadata inventory discovers failed/writing/unbound captures omitted from public action summaries without exposing private SQL or source write authority. Original bytes remain independently paged and integrity-verifiable; exhaustion is not completeness.
+- Remaining: final owning types/outputs/public imports/audits, version update and paired integration, then downstream reviewed-run consumer. No provider/browser launch occurred.
 
 ### 2026-11-28 - Verified capture byte readback checkpoint
 - Validation: lead `pnpm.cmd --filter @fluxiq/contracts exec vitest run src/dataset-captures/readback/tests/parse.test.ts` ->6/6 passed,1.14s.

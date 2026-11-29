@@ -23,7 +23,7 @@ import { registerInstructionEndpoints } from "./instructions.ts";
 import { registerRunEndpoints } from "./runs.ts";
 import { registerAcrossProjectEndpoints } from "./across-projects/index.ts";
 import { registerRunDatasetEndpoints } from "./datasets.ts";
-import { registerDatasetCaptureReadbackEndpoint } from "./capture-readback/index.ts";
+import { registerDatasetCaptureReadbackEndpoint, registerDatasetCaptureInventoryEndpoint } from "./capture-readback/index.ts";
 import { registerAutomationStudioConversationEndpoints } from "./conversations.ts";
 import { registerAutomationStudioActivityEndpoints } from "./activity.ts";
 import { registerRouterEndpoints } from "./router.ts";
@@ -59,6 +59,7 @@ export function registerAutomationStudioApi(registry: GlobalProgramApiRegistry, 
   registerAcrossProjectEndpoints(dependencies);
   registerRunDatasetEndpoints(dependencies);
   registerDatasetCaptureReadbackEndpoint(dependencies);
+  registerDatasetCaptureInventoryEndpoint(dependencies);
   registerTaskAttemptEndpoints(dependencies);
   registerProjectTaskEndpoints(dependencies);
   registerTaskKnownFlowEndpoint(dependencies);
