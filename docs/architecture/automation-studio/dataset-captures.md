@@ -80,7 +80,119 @@ and policy exclusions before sending bytes, distinguish targeted/loaded scope
 from unavailable data, and report gaps honestly. Neither a verified digest nor
 a shortened model preview establishes source completeness.
 
-## Portable hashing and pending integration
+## Authenticated review pages
+
+An authenticated panel client can call
+`POST /api/programs/automation-studio/get-dataset-capture-page?domainId=<domain>`
+with `{projectId,captureId,cursor?,expectedRunId?}`. This uses the existing
+panel session cookie and program registry. No paired-bearer allowlist exception
+is added. The registry requires `programs.read` on the project's dataset/capture
+child resource; the handler verifies the project's domain before opening
+storage. The endpoint is hidden from assistant tools, and the registry also
+refuses an explicit assistant invocation.
+
+`AUTOMATION_STUDIO_ENDPOINTS.getDatasetCapturePage` and
+`DatasetCapturePageRequest` are public through `fluxiq/api-contracts`.
+Readback types, `parseAutomationStudioDatasetCaptureReadbackPage` and
+`automationStudioDatasetCaptureReceiptsEqual` are public through
+`@fluxiq/contracts/records`. The parser uses own data descriptors and rejects
+unknown fields/accessors without invoking getters. Receipt equality ignores
+object key order only; array order and values remain exact.
+
+Each response contains the committed receipt, opaque source/schema identity,
+storage timestamps and the actual stored owner. `owner.runId:null` truthfully
+identifies a source not bound to a run, including exploration captures. An
+optional `expectedRunId` is checked against storage, never used as an access
+grant. Runtime session identifiers, credentials and write grants remain private.
+The generic cookie route's injected `authSessionId` is discarded before strict
+capture request validation and supplies no capture authority.
+
+`fragments` retain the original chunk's capture id, sequence, record/part indexes,
+final-part marker and SHA-256. `byteOffset` and `chunkByteCount` describe decoded
+bytes; `bytesBase64` is the canonical base64 of the exact slice. A fragment may
+split a UTF-8 code point. SQL substrings use four-character base64 boundaries,
+so a huge stored chunk does not need to be buffered to serve a page. Zero-byte
+parts are retained and advance their sequence. There is no row, value, depth,
+total byte or total page cap.
+
+The complete encoded RPC response, including metadata and cursor, is bounded
+to 256 KiB. Metadata that cannot fit fails explicitly rather than being clipped.
+Each page opens and closes its project reader lease, including on failure or
+cancellation; callers retain no iterator or database lease between RPCs.
+
+Opaque HMAC cursors bind the authorized project, capture identity, committed
+head fingerprint and next sequence/byte position. One service-held readback
+collaborator creates one random in-memory key; separate calls reuse it.
+Restarting that service explicitly expires old cursors (`capture.cursor_expired`),
+requiring a deliberate restart from the first page. Changed writing snapshots
+fail `capture.snapshot_changed`. Malformed, foreign or out-of-range positions
+also refuse; no cursor silently restarts or skips data.
+
+Review consumers compare each page's receipt to the original, require contiguous
+sequence/offset and record/part framing, hash every complete chunk and the
+concatenated original byte stream, and compare byte/chunk/completed-record
+totals with the receipt at exhaustion. They decode UTF-8 across complete
+records, never independently per fragment. `page.exhausted:true` means all
+committed bytes in that snapshot were returned. Writing, incomplete and failed
+receipts keep their state; an unfinished record or absent final digest is not
+fabricated into a complete source. Domain coverage remains separate from byte
+integrity. This API enables review; it does not claim live real-site acceptance.
+
+## Source inventory checkpoints
+
+`POST /api/programs/automation-studio/list-dataset-captures?domainId=<domain>`
+discovers actual stored capture metadata, including hierarchy originals,
+logical records, independent exploration sources and writing/failed captures.
+It uses `programs.read` on the project, the same domain assertion and explicit
+assistant denial. The request is
+`{projectId,afterCheckpoint?,runId?,cursor?}`. Omitting `runId` includes every
+stored scope; null selects independent sources and a string filters that
+actual stored run. Filters never grant authority or relabel an owner.
+
+`DatasetCaptureInventoryRequest` and
+`AUTOMATION_STUDIO_ENDPOINTS.listDatasetCaptures` are available through
+`fluxiq/api-contracts`. `AutomationStudioDatasetCaptureInventoryPage`,
+`AutomationStudioDatasetCaptureReadbackCapture` and the strict
+`parseAutomationStudioDatasetCaptureInventoryPage` are available through
+`@fluxiq/contracts/records`. Inventory responses contain
+`{captures,checkpoint,page:{nextCursor,exhausted}}`; each capture is the same
+metadata shape returned by byte readback. They contain no original bytes.
+
+A review client can retain the signed project checkpoint from a call before
+an attempt, then request inventory with `afterCheckpoint` after that attempt.
+The checkpoint marks the whole project fence even if the client has not yet
+exhausted older metadata pages. Every page in the new fenced inventory returns
+the same upper checkpoint. Continuations repeat the exact run-filter presence
+and value; the lower checkpoint may be repeated or inherited from the cursor.
+
+Ordering follows private stored positions, never timestamps. Each fence hashes
+the ordered capture ids and their immutable stored owner, creation and source
+identity in bounded SQL groups. Reusing a fence verifies that prefix; deletion,
+recreation, position reuse or reordering expires it explicitly. A VACUUM that
+leaves ordered identities unchanged preserves it; renumbering/reordering does
+not. Ordinary writing progress and new heads above the fence preserve earlier
+membership. Inventory snapshot membership is checked again on each page.
+This costs metadata work proportional to retained heads times inventory pages;
+it never scans original source bytes or buffers the full inventory.
+
+Inventory cursors bind project, actual-run filter, lower and upper fences,
+membership and next position. Byte-page cursors, inventory cursors and
+checkpoints use distinct authenticated kinds/versions with the same service
+key; they cannot substitute for one another. HMAC authenticates these opaque
+protocol tokens and does not encrypt them. Their payload carries only generic
+positions, public ids and digests; private owner/source fields are hashed,
+never encoded. Restart expiry remains explicit.
+
+There is no total head/page cap. The complete encoded response, including
+checkpoint/cursor metadata, stays within 256 KiB and oversized metadata fails
+instead of clipping. Head receipts are their current committed values at that
+page. Inventory exhaustion proves fenced membership was listed, not that every
+source was complete or supported the answer. Review must read and verify each
+relevant original and explicitly account for failed/incomplete or obsolete
+reads. Public run detail is not an inventory substitute: its action summaries
+intentionally omit raw attempt outputs and their capture references.
+
+## Portable hashing and integration
 
 Browser producers import `createAutomationStudioDatasetCaptureDigest` from
 `@fluxiq/contracts/records`. Call `update(Uint8Array)` for each part, then
@@ -89,11 +201,12 @@ and keeps incremental hash state rather than concatenating the source.
 The portable records entry has been bundled for a browser platform; the helper
 is not runtime-re-exported through the Node-side `fluxiq/automation` entry.
 
-The durable foundation is implemented. Command-bound transport, source
-producers, execution/result-feed binding, processed-data graph integration and
-model receipt projection are still pending. Existing reads do not acquire
-complete retention merely because this store exists. Computation, replay and
-loop inputs must consume complete originals; infrastructure defaults that keep
-only the first 1,000 or 10,000 rows must not constrain them. Intentional user
-filters, order and output limits apply to the derived answer. Model-only
-samples may be shortened and must disclose what was shown.
+Command-bound transport, source producers, execution/result-feed binding,
+private complete-source computation and metadata-only raw model projection
+are integrated. Computation, replay and loop inputs use complete originals;
+infrastructure defaults cannot retain or process only the first 1,000 or
+10,000 rows. Deliberate read selection and processed-answer limits remain
+separate from immutable sources. Domain hierarchy interpretation remains in
+the importing domain. Further generic graph authoring has its own Core
+acceptance gate; real-site review and live browser acceptance require their
+own evidence.

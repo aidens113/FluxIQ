@@ -13,6 +13,8 @@ export * from "./instruction.ts";
 export * from "./adaptation.ts";
 export * from "./run.ts";
 export * from "./dataset.ts";
+export type { DatasetCapturePageRequest } from "./capture-readback-request.ts";
+export type { DatasetCaptureInventoryRequest } from "./capture-inventory-request.ts";
 export * from "./conversation.ts";
 export * from "./task-attempt.ts";
 export * from "./activity.ts";
