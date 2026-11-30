@@ -200,6 +200,12 @@ else) and the core generates a hash id for that element. That way each client do
 to have its own logic for that ... clients will need to be able to define all of the
 weights for each attribute type, and the model should ONLY see an id next to each
 environmental node. Also i want to standardize this language of node rather than element."
+And: "the point scoring matching algo is in core BUT the client is repsonsible for defining
+envrionmentnodes and the llm DOES NOT see the raw data, but rather just IDs & available
+actions to interact with envrionment nodes"; "when defining the environment, the CLIENT
+should determinie which envrionmentnode attributes a model sees. For instance web client
+would want visibleText visible to LLM." So an environment declares each attribute's
+matching weight and whether the model sees it (opt-in); Core never shows anything else.
 Plan: downstream `docs/working/environment-definition-plan.md`; the web move list is the
 phase 0 audit in downstream `docs/working/full-page-model-input-plan.md`; enforced by the
 `web-vocabulary` rule ratcheting to zero.
