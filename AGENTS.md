@@ -255,12 +255,21 @@ Flow.
 extremely clear that there is no situation where the offline engine should be silently
 excluded from fluxnodes. Since fluxnodes are the ONLY way to utilize fluxiq from now on
 regardless of client, every single test run will use that offline engine unless its just
-running a already created flow successfully with no required repairs/exploration." So every
-FluxNode run that explores or repairs, on any client and environment, runs its Flow through
-the offline engine; only a saved Flow that runs to its end successfully with no repair or
-exploration skips it. No setting, environment variable, authoring mode, client or code path
-turns it off, and when it cannot run, the run reports that as a failure with its cause,
-never quietly; a test proves every build and repair route goes through it.
+running a already created flow successfully with no required repairs/exploration." And:
+"a run shouldnt fail just because agent couldnt use the offline engine, unless it should
+have been able to of course, like if it just did exploration, tries offline engine runs, and
+cant then that IS a failure. Also users SHOULD be able to turn off both exploration/repair
+recordings & the offline engine if they want, but its ON by default, and ALL test runs that
+we do live will use it". So recordings and the offline engine are on by default for every
+FluxNode run on every client and environment; a person may turn either off (a panel setting,
+which a FluxNode's own options may also set). While on, every run that explores or repairs
+runs its Flow through the engine; only a saved Flow that runs to its end successfully with
+nothing to repair skips it; and if the run has its recordings and the engine still cannot
+run them, the run fails with the cause. While off, or with nothing to run it on, the run
+carries on and says so plainly in its events and result: never silently, never a failure.
+No environment variable, authoring mode or code path turns it off, only that setting. Every
+live test run keeps it on (the Lab refuses a live run with it off), and a test proves every
+build and repair route goes through it.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
