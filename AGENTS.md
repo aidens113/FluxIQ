@@ -234,6 +234,22 @@ hosted, self-hosted or cloud server with the matching credential, in a browser a
 in Node, and no client hand-writes its own connection to Core. Plan: downstream
 `docs/working/fluxnode-only-plan.md`.
 
+**One live exploration, then the offline engine, fed by every run (user):** "since we're
+switching to a one-time exploration (MUST RESULT IN DESIRED FINAL RESULT), we use internal
+state engine simulation to improve & test flow with EXACTLY same inputs as real exploration
+calls recorded" (2026-11-03). And (2026-11-30): "ANY further exploration runs/repair runs
+should be added to the recordings for that flow, and used in the offline engine to improve
+that flow now or in the future. The offline engine should be able to run the flow in the
+offline engine with every previous state recording, see results, fix problems seen in
+offline engine, and try agian till it works or something else stops model." So Core keeps
+every recording of a Flow's exploration and repair runs with that Flow; its state engine
+runs the Flow against all of them with exactly the recorded inputs, with no live actions
+and no model calls of its own; the model, which can call it as a tool, fixes what fails and
+runs again until every recording passes or the purse, the person or loop detection stops
+it; the same for every client and environment. Lead's reading, not the user's words: a
+recording the model marks as replaced by a newer one of the same place (a redesign) stops
+counting against the Flow, with the reason saved; it is kept, never deleted.
+
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
 styles change in `packages/ui-components`, never in a client; a client supplies its
