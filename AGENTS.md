@@ -206,6 +206,13 @@ actions to interact with envrionment nodes"; "when defining the environment, the
 should determinie which envrionmentnode attributes a model sees. For instance web client
 would want visibleText visible to LLM." So an environment declares each attribute's
 matching weight and whether the model sees it (opt-in); Core never shows anything else.
+
+**One engine and one path for every client: FluxNodes (user, 2026-11-30):** "the state
+based engine for automated iteration of flow building and testing works with fluxnodes in
+the exact same way on web as any otehr client right?" and "in fact the web client should
+just be using fluxnodes in general right?" So a chat request becomes a FluxNode run, and
+building, testing, offline simulation, saving and replay behave the same for every
+environment; nothing in that engine may depend on one client.
 Plan: downstream `docs/working/environment-definition-plan.md`; the web move list is the
 phase 0 audit in downstream `docs/working/full-page-model-input-plan.md`; enforced by the
 `web-vocabulary` rule ratcheting to zero.
