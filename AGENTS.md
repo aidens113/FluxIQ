@@ -246,9 +246,21 @@ every recording of a Flow's exploration and repair runs with that Flow; its stat
 runs the Flow against all of them with exactly the recorded inputs, with no live actions
 and no model calls of its own; the model, which can call it as a tool, fixes what fails and
 runs again until every recording passes or the purse, the person or loop detection stops
-it; the same for every client and environment. Lead's reading, not the user's words: a
-recording the model marks as replaced by a newer one of the same place (a redesign) stops
-counting against the Flow, with the reason saved; it is kept, never deleted.
+it; the same for every client and environment. A recording the model marks as replaced by a
+newer one of the same place (a redesign; the marking is the lead's reading) is deleted
+(user, 2026-11-30: "replaced recordings should be deleted"), with the reason noted on the
+Flow.
+
+**HARD RULE: the offline engine is never left out (user, 2026-11-30):** "I want to be
+extremely clear that there is no situation where the offline engine should be silently
+excluded from fluxnodes. Since fluxnodes are the ONLY way to utilize fluxiq from now on
+regardless of client, every single test run will use that offline engine unless its just
+running a already created flow successfully with no required repairs/exploration." So every
+FluxNode run that explores or repairs, on any client and environment, runs its Flow through
+the offline engine; only a saved Flow that runs to its end successfully with no repair or
+exploration skips it. No setting, environment variable, authoring mode, client or code path
+turns it off, and when it cannot run, the run reports that as a failure with its cause,
+never quietly; a test proves every build and repair route goes through it.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
