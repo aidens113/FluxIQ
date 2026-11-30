@@ -206,16 +206,28 @@ actions to interact with envrionment nodes"; "when defining the environment, the
 should determinie which envrionmentnode attributes a model sees. For instance web client
 would want visibleText visible to LLM." So an environment declares each attribute's
 matching weight and whether the model sees it (opt-in); Core never shows anything else.
-
-**One engine and one path for every client: FluxNodes (user, 2026-11-30):** "the state
-based engine for automated iteration of flow building and testing works with fluxnodes in
-the exact same way on web as any otehr client right?" and "in fact the web client should
-just be using fluxnodes in general right?" So a chat request becomes a FluxNode run, and
-building, testing, offline simulation, saving and replay behave the same for every
-environment; nothing in that engine may depend on one client.
 Plan: downstream `docs/working/environment-definition-plan.md`; the web move list is the
 phase 0 audit in downstream `docs/working/full-page-model-input-plan.md`; enforced by the
 `web-vocabulary` rule ratcheting to zero.
+
+**HARD RULE: FluxNodes are the only way to use FluxIQ Core (user, 2026-11-30):** "FLUXNODES
+ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD. Clients simply wrap that, there is NO
+alternative pathway." And: "All clients share the same unified sdk core system which is
+fluxnodes. Doestn matter what type of client." The chat widget "should be a WRAPPER for
+fluxnodes that also has all the UI components for chat in ts so other clients can use that
+same ui componenets package wrapper thing." Earlier the same day: "the state based engine
+for automated iteration of flow building and testing works with fluxnodes in the exact same
+way on web as any otehr client right?" and "in fact the web client should just be using
+fluxnodes in general right?" So every client (the extension, an SDK program, a FluxNode
+host, the Lab, any future client) builds, runs, tests and repairs automation only by
+running FluxNodes; `@fluxiq/ui-components`'s chat is a wrapper over FluxNode runs; building,
+testing, offline simulation, saving and replay behave the same for every client and
+environment. No second entry into the build or run engine may exist or be added, and a
+structure-audit rule that lets only the FluxNode service call that entry enforces it.
+Lead's reading, not the user's words: the panel's configuration, keys and project
+management (user, 2026-11-27) are not a way to automate and stay panel APIs; anything in
+the panel that builds or runs a Flow goes through FluxNode runs. Plan: downstream
+`docs/working/fluxnode-only-plan.md`.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
