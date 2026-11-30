@@ -180,6 +180,19 @@ area). Public entries follow: `fluxiq/automation` is the automation runtime and
 `fluxiq/automation-studio` only the controller. `fluxiq/automation-studio/dsl` keeps its
 name because saved Flow source contains that exact import.
 
+**Core automates any environment, and knows nothing of the web (user, 2026-11-30):** "we
+need to completely remove ALL mentions of web related stuff from core. Remember this will
+be used on many platforms such as mobile, pc, and other custom clients" and "Core should
+really be able to autoamte ANY environment! Given simply the input environment data (eg.
+the web page text we currently feed in + instructions), available output actions, results
+from actions, and input->output mappings for the recording". So Core's automation engine,
+contracts, model guidance, wording, fixtures and FluxNode spec name no page, site, address,
+tab, browser, DOM, selector, click or scroll: an environment domain supplies them through
+ports. Lead's reading, not the user's words: Core's own panel and HTTP API (its sessions,
+cookies, routes) are Core's own surface, not an automated environment, and stay. Plan and
+the move list: downstream `docs/working/full-page-model-input-plan.md` (phase 0 audit);
+enforced by the `web-vocabulary` rule ratcheting to zero.
+
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
 styles change in `packages/ui-components`, never in a client; a client supplies its
