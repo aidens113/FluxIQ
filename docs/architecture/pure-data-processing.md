@@ -41,3 +41,19 @@ The same iterative JSON serializer supports full-value diagnostics and event
 frames. Canonical output sorts keys; wire output preserves insertion order and
 omits optional undefined object members. Accessors, cycles and other non-JSON
 values fail explicitly rather than becoming shortened source data.
+
+That serializer is one resumable walker (`record-sets/json/walk.ts`,
+`automationStudioRecordJsonWalker`). Its memory is the open container chain,
+not every pending sibling, and `position()` returns an opaque point that shares
+that immutable chain, so a consumer can stop between any two fragments and
+resume later without re-encoding what it already emitted.
+`automationStudioRecordJsonFragments` is a thin loop over it and yields exactly
+the fragments it always did (a test keeps a frozen copy of the earlier generator
+as a byte-identity oracle, legacy digest formatting included). Two options exist
+for presentation only: `read: "frozen-own-data"` reads own data descriptors of
+frozen plain containers (`automationStudioRecordJsonOwnData`) and refuses
+accessors, inherited prototypes and mutable containers without invoking them;
+`leafUnits` encodes a long string or key in pieces cut at code points whose
+concatenation equals `JSON.stringify` of the whole, so no huge leaf is ever
+encoded whole. The token-bounded model view built on it is described in
+[Model Presentation](model-presentation.md).
