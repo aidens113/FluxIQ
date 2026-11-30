@@ -271,6 +271,18 @@ No environment variable, authoring mode or code path turns it off, only that set
 live test run keeps it on (the Lab refuses a live run with it off), and a test proves every
 build and repair route goes through it.
 
+**Any setting can be overridden; self-hosters set global values in a file** (user,
+2026-11-30): "clients/individual fluxnodes should be able to override any config setting"
+and "people who self-host their panel should be able to change all config values via a
+file", "global values that is". So every setting is declared once in Core and resolves
+through one order, lowest first: Core's default, the self-hoster's config file (global
+values), the panel (workspace, then project; the panel owns configuration, user
+2026-11-27), the client, the FluxNode, the single run. Each run records the value it used
+and where it came from. Lead's reading, not the user's words: overrides change behaviour,
+never permissions; sign-in, IAM, tenant isolation and which keys and servers exist are not
+settings a client or FluxNode can change. Plan: downstream
+`docs/working/fluxnode-only-plan.md`, phase E.
+
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
 styles change in `packages/ui-components`, never in a client; a client supplies its
