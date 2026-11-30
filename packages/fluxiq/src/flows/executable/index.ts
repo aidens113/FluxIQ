@@ -1,4 +1,5 @@
 export * from "./scope.ts";
+export * from "./result-data-graph/index.ts";
 export * from "./validation/index.ts";
 export * from "./graph/index.ts";
 export * from "./interface/index.ts";

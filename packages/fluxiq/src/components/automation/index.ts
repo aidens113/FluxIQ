@@ -8,6 +8,7 @@ export * from "./parameter-bindings.ts";
 export * from "./processing-inputs.ts";
 export * from "./record-output.ts";
 export * from "./record-process.ts";
+export * from "./data/result-graph/index.ts";
 export * from "./recording-capture.ts";
 export * from "./registry.ts";
 export * from "./data/processing/index.ts";
