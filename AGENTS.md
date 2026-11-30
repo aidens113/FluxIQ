@@ -226,7 +226,12 @@ environment. No second entry into the build or run engine may exist or be added,
 structure-audit rule that lets only the FluxNode service call that entry enforces it.
 Lead's reading, not the user's words: the panel's configuration, keys and project
 management (user, 2026-11-27) are not a way to automate and stay panel APIs; anything in
-the panel that builds or runs a Flow goes through FluxNode runs. Plan: downstream
+the panel that builds or runs a Flow goes through FluxNode runs. And (user, the same day):
+"regardless of what client is connecting to (local or hosted server or cloud server), the
+client uses the fluxnode sdk which should take in params for connecting to any type of
+server". So `@fluxiq/sdk` is the one client library: its connection settings reach a local,
+hosted, self-hosted or cloud server with the matching credential, in a browser as well as
+in Node, and no client hand-writes its own connection to Core. Plan: downstream
 `docs/working/fluxnode-only-plan.md`.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
