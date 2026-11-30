@@ -11,6 +11,8 @@ Related: downstream implementation brief `docs/working/full-page-model-input-pla
 
 ## Current State
 
+- **t1112 processed-output presentation:** isolated paired task assigned to full_data_capture via downstream brief phase5-output-presentation.md. It owns a neutral token-bounded retained JSON presenter and, if needed, bounded scalar encoding in the existing portable JSON traversal. Host collection/publication, model tools, both judge adapters and persistence remain dependent owners. t1111 is integrated (Corec07da86d1/downstream8e3b35755); t1110 graph foundation remains under final selection/privacy regression verification. This unit must not claim canonical integration until that dependency reaches dev.
+
 - **t1111 ready to integrate:** lead independently passed public Node exports, built declaration imports and portable browser bundle proof (103 inputs); final normal-output Core package check passed19.735s. Versions are fluxiq0.62.0/contracts0.30.0. Both full audits passed without baseline growth. Paired merge/push and synchronization of active/test lanes are next; live review remains pending.
 
 - **Authenticated capture inventory independently verified:** lead8/8 portable contracts and24/24 Core cases passed, including1,002 new capture heads, actual omitted/null/run filters, immutable-prefix expiry, token-kind separation and actual cookie-route before/after discovery. Known-ID byte paging regressions remain green. Final package typecheck, version/output/public-export gates and paired integration remain; this is not live Lab acceptance.
