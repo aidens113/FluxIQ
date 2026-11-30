@@ -23,14 +23,20 @@ export function copyAutomationStudioRecordJson(value: unknown): JsonValue | unde
       active.add(current);
       pending.push({ exit: current });
       if (Array.isArray(current)) {
-        copied = new Array<JsonValue>(current.length);
-        for (let index = current.length - 1; index >= 0; index -= 1) {
-          if (!Object.hasOwn(current, index)) return undefined;
-          pending.push({ value: current[index], parent: copied, key: String(index) });
+        const length: number = Object.getOwnPropertyDescriptor(current, "length")!.value;
+        copied = new Array<JsonValue>(length);
+        for (let index = length - 1; index >= 0; index -= 1) {
+          const descriptor = Object.getOwnPropertyDescriptor(current, String(index));
+          if (!descriptor || !("value" in descriptor)) return undefined;
+          pending.push({ value: descriptor.value, parent: copied, key: String(index) });
         }
       } else {
         copied = {};
-        for (const key of Object.keys(current).reverse()) pending.push({ value: (current as Record<string, unknown>)[key], parent: copied, key });
+        for (const key of Object.keys(current).reverse()) {
+          const descriptor = Object.getOwnPropertyDescriptor(current, key);
+          if (!descriptor || !("value" in descriptor)) return undefined;
+          pending.push({ value: descriptor.value, parent: copied, key });
+        }
       }
     } else return undefined;
     Object.defineProperty(task.parent, task.key, { value: copied, enumerable: true, writable: true, configurable: true });

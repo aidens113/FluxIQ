@@ -19,7 +19,7 @@ The downstream web-extension index is at `F:\!FluxIQWebExtension\docs\working\RE
 | [agent-working-doc-protocol.md](./agent-working-doc-protocol.md) | Senior supervisor agent | 521 | How the supervisor and workers use `docs/working/` as durable memory and as the coordination substrate for multi-agent work. | `agent-working-doc-protocol.md` |
 | [data-first-simplification-plan.md](./data-first-simplification-plan.md) | Senior supervisor agent | 216 | Shared Flow authoring, permissions, judging, retained data, deterministic processing and replay for FluxNodes and extension clients. | `data-first-simplification-plan.md` |
 | [environment-definition-plan.md](./environment-definition-plan.md) | Senior supervisor agent | 21 | Core's side of one `defineEnvironment` for any environment: the environment-node contracts, the identity engine that scores client-declared attributes and mints the ids the model sees, the neutral view, and the compile step into Core's existing registrations. | `environment-definition-plan.md (plan of record: the user's words, the frozen design, phases and acceptance)` |
-| [full-page-model-input-plan.md](./full-page-model-input-plan.md) | Senior supervisor agent | 166 | Neutral observation delivery, ordered batches, immutable source captures and complete-data processing; browser capture and identity stay downstream. | `full-page-model-input-plan.md` |
+| [full-page-model-input-plan.md](./full-page-model-input-plan.md) | Senior supervisor agent | 201 | Neutral observation delivery, ordered batches, immutable source captures and complete-data processing; browser capture and identity stay downstream. | `full-page-model-input-plan.md` |
 
 ## Paused
 
