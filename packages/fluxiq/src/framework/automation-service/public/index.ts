@@ -3,6 +3,9 @@
 // `fluxiq/automation-studio`, holds only the controller: endpoints, view state and
 // metadata. Node-only; browser code uses this entry's browser-safe subpaths.
 export * from "../../../api-contracts/automation.ts";
+export * from "../../../flows/executable/result-data-graph/index.ts";
+export * from "../../../engine/automation/data-graph/index.ts";
+export type { AutomationStudioSourceCapturedEvent, AutomationStudioSourceCapturedOutputBinding } from "../../../engine/automation/source-capture/index.ts";
 export { recordAutomationStudioCreatedProjectOwner } from "../../persistence/automation/ownership/index.ts";
 export { runAutomationStudioRecordedTraceSession } from "../service/recorded-trace-session/index.ts";
 export type { AutomationStudioRecordedTraceEnvironment, AutomationStudioRecordedTraceGap, AutomationStudioRecordedTraceOutcome, AutomationStudioRecordedTraceSessionInput } from "../service/recorded-trace-session/index.ts";

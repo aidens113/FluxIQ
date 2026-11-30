@@ -1,4 +1,6 @@
 export * from "./contracts.ts";
+export * from "./data-graph/index.ts";
+export type { AutomationStudioSourceCapturedEvent, AutomationStudioSourceCapturedOutputBinding } from "./source-capture/index.ts";
 export { readAutomationStudioDatasetCaptureRecords, automationStudioDatasetCaptureData, AutomationStudioDatasetCaptureReadError, type AutomationStudioDatasetCaptureDataValue } from "./records/source/index.ts";
 export { automationStudioReferenceNow } from "../../runtime/reference-time/index.ts";
 // The default defensive policy every node executes under. Exported whole because

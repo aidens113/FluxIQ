@@ -17,6 +17,7 @@ import { captureHostState, enrichAttemptWithHostState } from "../host-state/inde
 import { collectWiredNodeInputs } from "../graph-navigation/index.ts";
 import { captureAutomationStudioRecordBatch, captureAutomationStudioWrittenRecords } from "../records/index.ts";
 import { bindAutomationStudioDatasetCaptureSource, automationStudioDatasetCaptureProvenance as source } from "../records/source/index.ts";
+import { prepareAutomationStudioSourceCaptured, publishAutomationStudioSourceCaptured, automationStudioSourceCaptureRequired, automationStudioSourceCaptureOccurrences, type AutomationStudioSourceCapturedEvent } from "../source-capture/index.ts";
 import type { AutomationStudioRunState } from "../index.ts";
 import type { AutomationStudioTraceWithholding } from "../trace/index.ts";
 import { emitAutomationStudioActivity, emitAutomationStudioActivityClearedWait, emitAutomationStudioActivityStepInterference } from "../../../runtime/activity/index.ts";
@@ -32,6 +33,7 @@ import { automationStudioCallSubflow } from "../frames/index.ts";
 import { automationStudioLlmStepLogSpans } from "../../../runtime/llm/step-log/index.ts";
 import { AUTOMATION_STUDIO_CALL_SUBFLOW_DEFINITION_ID, controlFlowNodes } from "../../../components/automation/control-flow/index.ts";
 import { dataNodes } from "../../../components/automation/data/index.ts";
+import { resultGraphNodeContext } from "../../../components/automation/data/result-graph/index.ts";
 import { logicNodes } from "../../../components/automation/logic/index.ts";
 import { mathNodes } from "../../../components/automation/math/index.ts";
 import { policyNodes } from "../../../components/automation/policy/index.ts";
@@ -181,15 +183,18 @@ export class AutomationStudioNodeAttemptExecution {
         throw new Error("executor.unsupported_native_or_composite");
       }
       // Its `inputs` were resolved above, as every parameter is: each holds the value it gives the child.
-      runState.dispatchedActions.add(node.id);
       // The helper receives no input dictionary: the child's values are its resolved `inputs` parameter.
       const called = await NodeUse.invoke(options.inputUse, { ...use, consumer: "call_subflow", values: { inputs: {}, parameters: executionParameters } },
-        prepared => automationStudioCallSubflow({ node: this.withParameters(executionNode, prepared.parameters), options: this.callFlowChildOptions(options, attemptId) }));
+        prepared => {
+          options.nodeExecutionPolicy?.before({ node: executionNode, definition, execute: definition?.execute, parameters: prepared.parameters, inputs: prepared.inputs, consumer: "subflow" });
+          runState.dispatchedActions.add(node.id);
+          return automationStudioCallSubflow({ node: this.withParameters(executionNode, prepared.parameters), options: this.callFlowChildOptions(options, attemptId) });
+        });
+      options.nodeExecutionPolicy?.after({ node: executionNode, result: called.result, records: runState.records });
       return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, called.result), ...(called.childTrace ? { childTrace: called.childTrace } : {}), ...(called.subflowTarget ? { subflowTarget: called.subflowTarget } : {}) }, options, beforeAction, hostCapabilities, runState);
     }
     if (!definition?.execute) {
       const nativeExecutor = !options.commandRun ? options.nativeNodeExecutor : undefined;
-      if (nativeExecutor) runState.dispatchedActions.add(node.id);
       // The run's own Flow inputs, then what an edge brings: a declared port is
       // never filled from a bare key another node left behind (`node-inputs.ts`).
       // Flow inputs come from `options.inputs`, not `values`, where a node's
@@ -197,6 +202,8 @@ export class AutomationStudioNodeAttemptExecution {
       // hands the implementation only its declared ports.
       const native = await (nativeExecutor ? NodeUse.invoke(options.inputUse, { ...use, consumer: "native_callback", values: { inputs: { ...(options.inputs ?? {}), ...collectWiredNodeInputs(flow, node, values) }, parameters: executionParameters } }, prepared => {
         const nativeNode = this.withParameters(executionNode, prepared.parameters);
+        options.nodeExecutionPolicy?.before({ node: nativeNode, definition, execute: undefined, parameters: prepared.parameters, inputs: prepared.inputs, consumer: "native" });
+        runState.dispatchedActions.add(node.id);
         // Called on `options`, as before, so the executor's receiver is unchanged; this is still the one native dispatch site.
         return options.nativeNodeExecutor?.({
           node: nativeNode,
@@ -212,6 +219,7 @@ export class AutomationStudioNodeAttemptExecution {
         });
       }) : undefined);
       if (native) {
+        options.nodeExecutionPolicy?.after({ node: executionNode, result: native.result, records: runState.records });
         // An importer's definition is the native runtime's, so it says which routes the node declares.
         const target: RecordCaptureTarget = { runState, nodeId: node.id, node: executionNode, attemptId, cleared: [], ...(consumer ? { consumer } : {}) };
         const result = await this.dispatchAutomationStudioEffects(native.result, options, withholding, target, definition?.outputs ?? native.declaredOutputs);
@@ -222,11 +230,16 @@ export class AutomationStudioNodeAttemptExecution {
         throw new Error("executor.unsupported_native_or_composite");
       }
       const compositeExecutor = options.compositeExecutor;
-      if (compositeExecutor) runState.dispatchedActions.add(node.id);
       // A native callback that answered nothing proved no entry; this callback is an event of its own.
       const composite = await (compositeExecutor ? NodeUse.invoke(options.inputUse, { ...use, consumer: "composite_callback", values: { inputs, parameters: executionParameters } },
-        prepared => options.compositeExecutor?.({ node: this.withParameters(executionNode, prepared.parameters), inputs: prepared.inputs, options: this.callFlowChildOptions(options, attemptId) })) : undefined);
+        prepared => {
+          const compositeNode = this.withParameters(executionNode, prepared.parameters);
+          options.nodeExecutionPolicy?.before({ node: compositeNode, definition, execute: undefined, parameters: prepared.parameters, inputs: prepared.inputs, consumer: "composite" });
+          runState.dispatchedActions.add(node.id);
+          return compositeExecutor.call(options, { node: compositeNode, inputs: prepared.inputs, options: this.callFlowChildOptions(options, attemptId) });
+        }) : undefined);
       if (composite) {
+        options.nodeExecutionPolicy?.after({ node: executionNode, result: composite.result, records: runState.records });
         return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, composite.result), ...(composite.childTrace ? { childTrace: composite.childTrace } : {}), ...(composite.compositeTarget ? { compositeTarget: composite.compositeTarget } : {}) }, options, beforeAction, hostCapabilities, runState);
       }
       return await enrichAttemptWithHostState(executionNode, {
@@ -257,16 +270,21 @@ export class AutomationStudioNodeAttemptExecution {
         // Run-scoped: one map for the whole run, so a write reaches the nodes after it.
         variables: runState.variables,
         iteration: this.iterationFor(runState, node.id),
+        ...(options.resultGraph ? { resultGraph: resultGraphNodeContext.bind(options.resultGraph, node.id) } : {}),
         ...(options.random ? { random: options.random } : {}),
         ...(options.now ? { now: options.now } : {}),
         ...(options.referenceNow !== undefined ? { referenceNow: options.referenceNow } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         ...(expectationEvaluator ? { expectationEvaluator } : {})
       };
-      if (!this.trustedDefinitions.has(definition) || this.trustedDefinitions.get(definition) !== definition.execute) runState.dispatchedActions.add(node.id);
       const pair = { inputs, parameters: executionParameters };
-      let result = await NodeUse.invoke(options.inputUse, { ...use, consumer: "builtin", values: pair },
-        prepared => definition.execute!(prepared === pair ? context : { ...context, inputs: prepared.inputs, parameters: prepared.parameters }));
+      let result = await NodeUse.invoke(options.inputUse, { ...use, consumer: "builtin", values: pair }, prepared => {
+        const execute = definition.execute!;
+        options.nodeExecutionPolicy?.before({ node: executionNode, definition, execute, parameters: prepared.parameters, inputs: prepared.inputs, consumer: "builtin" });
+        if (!this.trustedDefinitions.has(definition) || this.trustedDefinitions.get(definition) !== execute) runState.dispatchedActions.add(node.id);
+        return execute.call(definition, prepared === pair ? context : { ...context, inputs: prepared.inputs, parameters: prepared.parameters });
+      });
+      options.nodeExecutionPolicy?.after({ node: executionNode, result, records: runState.records });
       const target: RecordCaptureTarget = { runState, nodeId: node.id, node: executionNode, attemptId, cleared: [], ...(consumer ? { consumer } : {}) };
       result = await this.dispatchAutomationStudioEffects(result, options, withholding, target, definition.outputs);
       return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, result), ...this.clearedLayersSaid(node.id, target), ...this.obstructionMet(target) }, options, beforeAction, hostCapabilities, runState);
@@ -326,6 +344,7 @@ export class AutomationStudioNodeAttemptExecution {
       // answer: no host dispatcher is asked to know what an ask is.
       if (effect.type === AUTOMATION_STUDIO_ASK_EFFECT) continue;
       let dispatched: AutomationNodeExecutionResult;
+      let captured: AutomationStudioSourceCapturedEvent | undefined;
       let issued: { capability: object; context: ClientGatewayCommandContext } | undefined;
       if (effect.type === RECORDS_WRITE_EFFECT) {
         const written = await this.withWrittenRecords(effect, options, target);
@@ -351,9 +370,10 @@ export class AutomationStudioNodeAttemptExecution {
         target.runState.dispatchedActions.add(target.nodeId);
         const dispatcher = options.effectDispatcher;
         const reported = await automationStudioLlmStepLogSpans.time("dispatch", async () => await dispatcher(effect, issued ? { ...dispatchContext, commandContext: issued.context } : dispatchContext));
-        if (!reported) { if (issued) throw new Error("executor.required_result_missing");
+        if (!reported && !automationStudioSourceCaptureRequired(effect)) { if (issued) throw new Error("executor.required_result_missing");
           continue; }
-        const answer = projectRuntimeTargetActionability(reported);
+        const missing: AutomationNodeExecutionResult = { status: "failed", route: "failed", outputs: {} };
+        const answer = projectRuntimeTargetActionability(reported ?? missing);
         result = this.withTargetObservation(result, answer, effect.type);
         // A check on the page that cleared by itself while this output waited is
         // told as the pair a tool call's would be; an absent or unreadable figure
@@ -367,7 +387,9 @@ export class AutomationStudioNodeAttemptExecution {
         // failure as on a success): the interference rung presses its way out.
         const obstruction = automationStudioObstructionOf(answer.outputs?.result);
         if (obstruction) target.obstruction = obstruction;
-        dispatched = await this.withCapturedRecords(effect, answer, options, target);
+        const capture = await this.withCapturedRecords(effect, answer, options, target, index, declaredOutputs);
+        dispatched = capture.result;
+        captured = capture.event;
         // A required command that answered without a committed receipt either
         // never left -- nothing was claimed for it, so it is withdrawn and the
         // attempt fails as an act that did not happen, open to the usual retry --
@@ -376,11 +398,14 @@ export class AutomationStudioNodeAttemptExecution {
         // (`../step-loop/uncertain-stop.ts`).
         if (issued && !options.commandRun!.receipted(issued.context)) {
           result = options.commandRun!.withdraw(issued.context) ? this.notSentResult(result, dispatched) : this.outcomeUnknownResult(result, dispatched);
+          if (captured) {
+            const unavailable: AutomationStudioSourceCapturedEvent = { ...captured, status: "failed", read: Object.freeze({}), source: { ...captured.source, sourceState: "failed" }, outputs: captured.outputs.map(port => ({ outputId: port.outputId, state: "unavailable" })) };
+            result = await publishAutomationStudioSourceCaptured(options.sourceCaptured, unavailable, result);
+          }
           break;
         }
-        if (issued && (dispatched.failure?.code === "record_output.persist_failed" || dispatched.status !== "success" && dispatched.status !== "failed")) throw new Error("executor.required_result_unhandled");
       }
-      const outputs = { ...(result.outputs ?? {}), ...(dispatched.outputs ?? {}) };
+      const outputs = source.merge(result.outputs, dispatched.outputs);
       // The attempt trace classifies from the dispatcher's target resolution,
       // failure record, and message, so they survive the merge.
       const targetResolution = dispatched.targetResolution ? { targetResolution: dispatched.targetResolution } : {};
@@ -397,8 +422,7 @@ export class AutomationStudioNodeAttemptExecution {
       } else {
         const route = dispatched.route && branchRoutes.has(dispatched.route) ? { route: dispatched.route } : {};
         const mapped = automationStudioResultPathOutputs(outputs, declaredOutputs);
-        result = { ...result, outputs: { ...outputs, ...mapped }, ...targetResolution, ...route };
-        source.copy(mapped, result.outputs!);
+        result = { ...result, outputs: source.merge(outputs, mapped), ...targetResolution, ...route };
       }
       if (issued && target.consumer && options.commandRun) {
         const handled = this.handling.get(target.consumer) ?? new Map();
@@ -406,7 +430,9 @@ export class AutomationStudioNodeAttemptExecution {
         this.handling.set(target.consumer, handled);
         await options.commandRun.consume(target.consumer, issued.capability, issued.context);
       }
-      if (dispatched.status === "failed") break;
+      result = await publishAutomationStudioSourceCaptured(options.sourceCaptured, captured, result);
+      if (issued && (dispatched.failure?.code === "record_output.persist_failed" || dispatched.status !== "success" && dispatched.status !== "failed")) throw new Error("executor.required_result_unhandled");
+      if (result.status === "failed") break;
     }
     return result;
   }
@@ -415,7 +441,7 @@ export class AutomationStudioNodeAttemptExecution {
   private static notSentResult(result: AutomationNodeExecutionResult, dispatched: AutomationNodeExecutionResult): AutomationNodeExecutionResult {
     return {
       ...result,
-      outputs: { ...(result.outputs ?? {}), ...(dispatched.outputs ?? {}) },
+      outputs: source.merge(result.outputs, dispatched.outputs),
       status: "failed",
       route: "failed",
       ...(dispatched.targetResolution ? { targetResolution: dispatched.targetResolution } : {}),
@@ -428,7 +454,7 @@ export class AutomationStudioNodeAttemptExecution {
   private static outcomeUnknownResult(result: AutomationNodeExecutionResult, dispatched: AutomationNodeExecutionResult): AutomationNodeExecutionResult {
     return {
       ...result,
-      outputs: { ...(result.outputs ?? {}), ...(dispatched.outputs ?? {}) },
+      outputs: source.merge(result.outputs, dispatched.outputs),
       status: "failed",
       route: "failed",
       ...(dispatched.targetResolution ? { targetResolution: dispatched.targetResolution } : {}),
@@ -480,11 +506,15 @@ export class AutomationStudioNodeAttemptExecution {
     effect: { type: string; payload?: JsonValue },
     answer: AutomationNodeExecutionResult,
     options: AutomationStudioGraphExecutionOptions,
-    target: RecordCaptureTarget
-  ): Promise<AutomationNodeExecutionResult> {
+    target: RecordCaptureTarget,
+    effectOrdinal: number,
+    declaredOutputs: readonly AutomationNodePort[] | undefined
+  ): Promise<{ result: AutomationNodeExecutionResult; event: AutomationStudioSourceCapturedEvent | undefined }> {
     const bound = await bindAutomationStudioDatasetCaptureSource({ effect, dispatched: answer, reader: options.datasetCaptureReader, signal: options.signal });
     if (bound.data) target.runState.records.source(bound.data, bound.result.outputs ?? {});
-    if (bound.result.status === "failed") return bound.result;
+    const occurrenceId = options.sourceCaptured && bound.source ? automationStudioSourceCaptureOccurrences.next(options.invocation?.run ?? options) : undefined;
+    const complete = (result: AutomationNodeExecutionResult) => ({ result, event: occurrenceId ? prepareAutomationStudioSourceCaptured({ occurrenceId, invocationId: options.invocation?.frame.invocationId, nodeId: target.nodeId, attemptId: target.attemptId, effectOrdinal, callFlowAttemptPath: options.callFlowAttemptPath ?? [], effect, bound: bound.result, result, source: bound.source, declaredOutputs, mappedOutputs: automationStudioResultPathOutputs(result.outputs ?? {}, declaredOutputs) }) : undefined });
+    if (bound.result.status === "failed") return complete(bound.result);
     const { result, batch } = captureAutomationStudioRecordBatch({
       effect,
       dispatched: bound.result,
@@ -495,7 +525,7 @@ export class AutomationStudioNodeAttemptExecution {
       ...(bound.source ? { source: bound.source } : {})
     });
     if (bound.data) target.runState.records.source(bound.data, result.outputs ?? {});
-    return await this.withStoredBatch(result, batch, options, target, PERSIST_FAILED_MESSAGE);
+    return complete(await this.withStoredBatch(result, batch, options, target, PERSIST_FAILED_MESSAGE));
   }
 
   private static async withWrittenRecords(

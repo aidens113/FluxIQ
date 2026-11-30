@@ -2,6 +2,9 @@
 
 [Back to canonical persistence](persistence.md)
 
+[Result data graphs](result-data-graphs.md) consume verified private originals
+and compute separate processed answers through the canonical engine.
+
 Source captures preserve an immutable stream of original records independently
 of typed answer datasets. Contracts live in
 `packages/contracts/src/dataset-captures`; the project-local store lives in

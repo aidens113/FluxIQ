@@ -16,6 +16,7 @@
 import type { AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/records";
 import { FLUXIQ_RUNTIME_WITHHELD_VALUE } from "../../../runtime/index.ts";
 import type { AutomationStudioRecordBatch } from "../contracts.ts";
+import type { ResultDataGraphTraceMarker } from "../../../components/automation/data/result-graph/index.ts";
 import { automationStudioDatasetCaptureProvenance as source, type AutomationStudioDatasetCaptureDataValue, type AutomationStudioDatasetCaptureSourceMarker } from "./source/index.ts";
 
 /** Stands in, in a saved trace, for one captured array. `recordCount` is the capture's length. */
@@ -24,7 +25,7 @@ export type AutomationStudioDatasetMarker = { $dataset: { datasetId: string; rec
 /** Stands in, in a saved trace, for one captured row. `ordinal` is its position in the run's dataset, from 1. */
 export type AutomationStudioDatasetRowMarker = { $datasetRow: { datasetId: string; ordinal: number } };
 
-export type AutomationStudioRecordTraceMarker = AutomationStudioDatasetMarker | AutomationStudioDatasetRowMarker | AutomationStudioDatasetCaptureSourceMarker;
+export type AutomationStudioRecordTraceMarker = AutomationStudioDatasetMarker | AutomationStudioDatasetRowMarker | AutomationStudioDatasetCaptureSourceMarker | ResultDataGraphTraceMarker;
 
 /** Every array and row a run captured, keyed by the value itself, with the marker that stands in for it. */
 export type AutomationStudioCapturedRecords = ReadonlyMap<object, AutomationStudioRecordTraceMarker>;

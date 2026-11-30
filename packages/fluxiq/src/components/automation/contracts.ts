@@ -138,6 +138,8 @@ export type AutomationNodeIterationState = {
 };
 
 export type AutomationNodeExecutionContext = {
+  /** Opaque preloaded pure-data context; JSON cannot create a recognized token. */
+  resultGraph?: import("./data/result-graph/index.ts").ResultGraphExecutionContext;
   /** Fixed reference for relative task dates; now() remains the live timer. */
   referenceNow?: number;
   inputs: Record<string, JsonValue>;
