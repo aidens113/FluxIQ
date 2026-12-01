@@ -15,7 +15,11 @@ import { AutomationStudioSchemaMigrationRunner } from "../../../schema-migration
 
 let rootDir = "";
 const MIGRATION = AUTOMATION_STUDIO_PROJECT_RUNTIME_RUN_INTERRUPTED_STATUS_MIGRATION;
-const PREVIOUS = AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.filter((migration) => migration.id !== MIGRATION.id);
+// A database only ever holds the migrations that run before this one in the set's order, never later ones without it:
+// a later migration may add triggers on `runtime_runs` (0043's source-archive cleanup), which only exist once it ran.
+const MIGRATION_INDEX = AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.indexOf(MIGRATION);
+const PREVIOUS = AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.slice(0, MIGRATION_INDEX);
+const THROUGH_MIGRATION = AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS.slice(0, MIGRATION_INDEX + 1);
 
 const RUN_COLUMNS = "run_id, flow_id, flow_revision, status, trigger_kind, queued_at_ms, started_at_ms, finished_at_ms, action_count, effect_count, error_count, adaptation_count, last_event_sequence, error_object_id, updated_at_ms, summary_json, result_verification_status, result_check_epoch";
 
@@ -51,7 +55,7 @@ describe("migration 0024_runtime_run_interrupted_status: a run may be stored int
       const indexesBefore = await indexes();
       const triggersBefore = await sql.all<{ name: string }>("select name from sqlite_master where type = 'trigger' and (tbl_name = 'runtime_runs' or sql like '%runtime_runs%') order by name");
 
-      await expect(new AutomationStudioSchemaMigrationRunner({ database: sql, migrations: AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS }).migrate())
+      await expect(new AutomationStudioSchemaMigrationRunner({ database: sql, migrations: THROUGH_MIGRATION }).migrate())
         .resolves.toMatchObject({ applied: [MIGRATION.id], status: "ready" });
 
       await expect(sql.all(`select ${RUN_COLUMNS} from runtime_runs order by run_id`)).resolves.toEqual(before);

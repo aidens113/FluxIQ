@@ -242,7 +242,7 @@ describe("authoring properties in the decision schema", () => {
     inputSchema: { type: "object", additionalProperties: false, properties: { node: { type: "string" } } }
   };
   const variants = (tools: AutomationStudioLlmEvidenceTool[], authoring = true): Array<{ toolId: string; properties: JsonObject }> =>
-    ((buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools, { type: "object" }, false, false, authoring).oneOf) as JsonObject[]).map((variant) => {
+    ((buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools, { type: "object" }, false, false, authoring).oneOf) as JsonObject[]).filter((variant) => ((variant.properties as JsonObject).kind as JsonObject).const === "tool_call").map((variant) => { // The action_batch variant is not a call; its own authoring properties are held bare by the cost test below.
       const properties = variant.properties as JsonObject;
       return { toolId: (properties.toolId as JsonObject).const as string, properties };
     });

@@ -72,7 +72,7 @@ describe("a candidate build's own tools in the chat", () => {
     const refused = activityActionOf(submits[1]!);
     expect(refused).toMatchObject({ kind: "draft", outcome: "failed", refused: { all: true } });
     expect(refused?.refused?.because).toMatch(/^some steps weren't written in a way the Flow can run/u);
-    expect(submits[1]!.label).toBe("Saving the Flow's steps — not done");
+    expect(submits[1]!.label).toBe("Saving the Flow's steps: not done");
     expect(activityActionOf(submits[3]!)).toMatchObject({ kind: "draft", outcome: "done", result: "the steps were accepted" });
 
     // One test: its card opens before the trial's first step and closes after its last, with the gate's code first on its record (the overlay reads it).
@@ -86,7 +86,7 @@ describe("a candidate build's own tools in the chat", () => {
     const passed = activityActionOf(tests[1]!);
     expect(passed).toMatchObject({ kind: "test", outcome: "done" });
     expect(passed?.result).toMatch(/^the test passed and the Flow did what you asked: \d+ steps? done$/u);
-    expect(tests[1]!.label).toBe("Testing the whole Flow from the start — passed");
+    expect(tests[1]!.label).toBe("Testing the whole Flow from the start: passed");
 
     // No card, title or status sentence names a tool, a revision or a digest.
     expect(digests.length).toBeGreaterThan(0);

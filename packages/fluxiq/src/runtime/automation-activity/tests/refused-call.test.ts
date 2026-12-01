@@ -55,7 +55,7 @@ describe("a call refused as a repeat", () => {
     // with the work as if under way ("Clicking “Add to cart” — not done", "Trying again: typing ...").
     expect(toolRows()[0]).toMatchObject({
       phase: "exploring",
-      label: "Not done: clicking “Add to cart” — it was already tried exactly this way and changed nothing",
+      label: "Not done: clicking “Add to cart”: it was already tried exactly this way and changed nothing",
       detail: { title: "Clicking “Add to cart”", status: "failed", ref: "core.run_node" }
     });
     expect(toolRows()[0]!.detail?.text).toBe("Result: llm_evidence_loop.repeat_refused · Reason: changed_nothing · Node: web.output.dom-click");
@@ -112,8 +112,8 @@ describe("a part of the Flow sent again unchanged", () => {
   const toolRows = () => seen.filter((event) => event.detail?.kind === "tool");
 
   it.each([
-    ["core.submit_subflow", "Not done: saving one part of the Flow — it was sent again unchanged, so it was not checked again", "draft"],
-    ["core.test_subflow", "Not done: testing one part of the Flow — it was asked for again with nothing changed, so it was not run again", "test"]
+    ["core.submit_subflow", "Not done: saving one part of the Flow: it was sent again unchanged, so it was not checked again", "draft"],
+    ["core.test_subflow", "Not done: testing one part of the Flow: it was asked for again with nothing changed, so it was not run again", "test"]
   ])("says %s in person words, with why", async (toolId, label, kind) => {
     let next: Decision = { kind: "tool_call", callId: "c1", toolId, input: { revision: 3 } };
     const observed = observeAutomationStudioEvidenceLoop(loopInput({ decide: async () => next }));

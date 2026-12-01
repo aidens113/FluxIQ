@@ -57,7 +57,7 @@ describe("a client's progress on a running command (t1099)", () => {
     await h.gateway.receive(h.sessionId, message("client.action_progress", { commandId: h.commandId, kind: "acting" }));
 
     expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({ activityId: `build:${BUILD.id}`, phase: "exploring", label: "Waiting for the new tab to load", status: { kind: "page_loading", text: "Waiting for the new tab to load", seconds: 4 } });
+    expect(events[0]).toMatchObject({ activityId: `build:${BUILD.id}`, phase: "exploring", label: "Waiting for the new destination to load", status: { kind: "page_loading", text: "Waiting for the new destination to load", seconds: 4 } });
     expect(events[0]).not.toHaveProperty("detail");
     expect(events[1]).toMatchObject({ activityId: `build:${BUILD.id}`, phase: "exploring", label: "Pressing “Next page”" });
     expect(events[1]).not.toHaveProperty("status");
