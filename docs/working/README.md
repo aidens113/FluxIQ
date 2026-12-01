@@ -18,7 +18,8 @@ The downstream web-extension index is at `F:\!FluxIQWebExtension\docs\working\RE
 | --- | --- | --- | --- | --- |
 | [agent-working-doc-protocol.md](./agent-working-doc-protocol.md) | Senior supervisor agent | 521 | How the supervisor and workers use `docs/working/` as durable memory and as the coordination substrate for multi-agent work. | `agent-working-doc-protocol.md` |
 | [data-first-simplification-plan.md](./data-first-simplification-plan.md) | Senior supervisor agent | 216 | Shared Flow authoring, permissions, judging, retained data, deterministic processing and replay for FluxNodes and extension clients. | `data-first-simplification-plan.md` |
-| [environment-definition-plan.md](./environment-definition-plan.md) | Senior supervisor agent | 21 | Core's side of one `defineEnvironment` for any environment: the environment-node contracts, the identity engine that scores client-declared attributes and mints the ids the model sees, the neutral view, and the compile step into Core's existing registrations. | `environment-definition-plan.md (plan of record: the user's words, the frozen design, phases and acceptance)` |
+| [environment-definition-plan.md](./environment-definition-plan.md) | Senior supervisor agent | 26 | Core's side of one `defineEnvironment` for any environment: the environment-node contracts, the identity engine that scores client-declared attributes and mints the ids the model sees, the neutral view, and the compile step into Core's existing registrations. | `environment-definition-plan.md (plan of record: the user's words, the frozen design, phases and acceptance)` |
+| [fluxnode-only-plan.md](./fluxnode-only-plan.md) | Senior supervisor agent | 21 | Core's side of making FluxNode runs the only way any client uses Core: the FluxNode service as the one caller of the build and run engine, the chat package as a FluxNode wrapper, runtime selection, and the structure rule that keeps it so. | `fluxnode-only-plan.md (plan of record: the user's words, target, phases)` |
 | [full-page-model-input-plan.md](./full-page-model-input-plan.md) | Senior supervisor agent | 203 | Neutral observation delivery, ordered batches, immutable source captures and complete-data processing; browser capture and identity stay downstream. | `full-page-model-input-plan.md` |
 
 ## Paused
@@ -90,5 +91,5 @@ detail`. Retained for evidence. Do not plan current work from them.
 | [automation-studio-load-performance-plan.md](./automation-studio-load-performance-plan.md) | Automation Studio | 346 | Summary-first load performance for project open, pane switching, runtime debug, and Flow browsing. | none |
 | [automation-studio-ui-lag-root-cause-audit.md](./automation-studio-ui-lag-root-cause-audit.md) | Automation Studio | 513 | Root-cause audit of Automation Studio UI lag; audit complete, remediation tracked elsewhere. | none |
 
-⚠ marks documents over the 800-line compaction threshold (12 of 55 here).
+⚠ marks documents over the 800-line compaction threshold (12 of 56 here).
 Compact them the next time work touches them; do not schedule a bulk rewrite.

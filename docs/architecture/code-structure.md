@@ -323,6 +323,17 @@ The detailed procedure for each, with the current offenders, is in the
   interface members, and a one-line body holding a single statement
   (`() => { run(); }`) do not count. Existing packed lines are baselined per
   file and may only shrink.
+- **Text that went through the wrong encoding.** Writing a file with a shell
+  redirect or PowerShell `Set-Content` reads its UTF-8 as cp1252 and saves it
+  again, so a middle dot or an em dash becomes two or three odd characters. On
+  2026-11-28 this corrupted the separator a client joins a value's lines with, and the
+  tests could not see it because they compared the constant with itself.
+  Write files through an editor or file tool that keeps UTF-8. The
+  `text-encoding` rule fails any line of a tracked text file (source, tests,
+  Markdown, JSON, CSS, HTML, YAML) that holds a capital A or an a with an
+  accent followed by the characters that decoding produces, with no baseline
+  and no allow list: a file that must show such a sequence on purpose writes
+  it as a unicode escape.
 - **An import cycle.** Two modules that reach each other at load time, even
   through barrels, can hand each other `undefined` depending on which loads
   first: in October 2026 a re-export through a barrel broke six tests in four

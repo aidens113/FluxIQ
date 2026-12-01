@@ -15,6 +15,7 @@ import {
 } from "../io/index.ts";
 import { buildProgramDirectory, createGlobalProgramRuntime, registerHostDocumentationGenerators, type HeldKeys, type GlobalProgramRuntime, type GlobalProgramRuntimeOptions, type ProgramDirectory, type ProgramApiIamOptions } from "../programs/index.ts";
 import { programStateConnections } from "./persistence/program-state/state-connections.ts";
+import { AutomationStudioRuntimeBundles } from "../runtime/automation-runtimes/index.ts";
 import { AutomationStudioIoRecorder, type AutomationStudioNativeNodeRuntime, type AutomationStudioReusableLlmContextHostConfiguration } from "./automation-service/public/index.ts";
 import { initializeFluxIQStorage, inspectFluxIQStorage, type FluxIQStorageInspection } from "./storage-layout.ts";
 import { migrateFluxIQStorage, rollbackFluxIQStorageMigration, type FluxIQStorageMigrationResult } from "./storage-migration.ts";
@@ -161,6 +162,8 @@ export class FluxIQ {
   readonly paths: FluxIQHostPaths;
   readonly domains = new DomainRegistry();
   readonly io = new IoRegistry();
+  /** The trusted runtime bundles of this instance, one per domain and FluxNode runtime; empty until an environment registers one. */
+  readonly runtimeBundles = new AutomationStudioRuntimeBundles();
   readonly programs: GlobalProgramRuntime;
   readonly runtime: GlobalProgramRuntime["runtime"];
   readonly activeDomainId: string | null;

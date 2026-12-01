@@ -2,7 +2,7 @@
 // equality, canonical text and JSON Pointer formatting.
 export * from "./canonical.ts";
 export * from "./describe-value.ts";
-export * from "./equal.ts";
+export { findNonJsonPart, jsonEqual } from "../json-portable/index.ts";
 export * from "./pointer.ts";
 export * from "./serialize.ts";
 export * from "./value.ts";

@@ -1,4 +1,5 @@
-import { copyAutomationStudioRecordJson, createAutomationStudioDatasetCaptureDigest, serializeAutomationStudioRecordJson, type AutomationStudioDatasetCaptureReader, type AutomationStudioDatasetCaptureReceipt, type AutomationStudioDatasetCaptureRef } from "@fluxiq/contracts/records";
+import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
+import { copyAutomationStudioRecordJson, serializeAutomationStudioRecordJson, type AutomationStudioDatasetCaptureReader, type AutomationStudioDatasetCaptureReceipt, type AutomationStudioDatasetCaptureRef } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioDatasetCaptureDataValue } from "./data-value.ts";
 import { AutomationStudioDatasetCaptureReadError } from "./read-error.ts";

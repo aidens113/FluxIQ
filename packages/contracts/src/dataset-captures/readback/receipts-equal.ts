@@ -1,4 +1,4 @@
-import { jsonEqual } from "../../fluxnode/json/index.ts";
+import { jsonEqual } from "../../fluxnode/json-portable/index.ts";
 import type { JsonValue } from "../../core.ts";
 import { captureReadbackReceipt } from "./receipt.ts";
 

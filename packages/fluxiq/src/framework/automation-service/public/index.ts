@@ -15,6 +15,10 @@ export type { AutomationStudioChangeFeedOperation } from "../../../api-contracts
 export * from "../../../runtime/recording/client-gateway/index.ts";
 export * from "../../../flows/authoring/dsl/index.ts";
 export * from "../../../runtime/target-matching/fingerprinting/index.ts";
+export * from "../../../runtime/environment-nodes/index.ts";
+export { registerEnvironment, EnvironmentRegistrationError } from "../../environments/index.ts";
+export { defineEnvironment, environmentNodeId, EnvironmentDefinitionError } from "@fluxiq/contracts/environment-nodes";
+export type { Environment, EnvironmentAction, EnvironmentActionCall, EnvironmentActionReply, EnvironmentActionResult, EnvironmentActions, EnvironmentDefinition, EnvironmentNode, EnvironmentNodeAttributeMap, EnvironmentNodeAttributeValue, EnvironmentNodeAttributes, EnvironmentNodeCompare, EnvironmentNodeIdentity, EnvironmentRecordingEvent, EnvironmentRecordingMapper, EnvironmentScope, EnvironmentView, EnvironmentWords } from "@fluxiq/contracts/environment-nodes";
 export * from "../learning/index.ts";
 export * from "../mining/index.ts";
 export * from "../../../flows/authoring/model/index.ts";

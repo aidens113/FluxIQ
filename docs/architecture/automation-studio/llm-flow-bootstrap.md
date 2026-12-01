@@ -2558,9 +2558,9 @@ entry carries `said`, the sentence the judge of the build's test also reads in
 
 Check 6 is the only one that reads the instruction rather than the node library,
 and it is what stops a build proposing a Flow that cannot produce what the
-sentence asked for. Four live builds against one instruction â€” every pair of
+sentence asked for. Four live builds against one instruction — every pair of
 wireless earbuds matching three conditions across every page of results, as a
-table with four named columns â€” proposed four different Flows as finished, one
+table with four named columns — proposed four different Flows as finished, one
 of which navigated twice, typed three times and read nothing. Checks 1 to 5
 confirmed all four parsed, resolved and validated.
 
@@ -2569,7 +2569,7 @@ instructions' own text, with no provider call on any path. It reads what the
 instruction asks to be given back from a short list of unambiguous words
 (`records`, `rows`, `columns`, `as a table`, `scrape`, `extract` and a few
 more), and notes only where the instruction plainly asks for a set of records
-and no step of the Flow produces or saves one â€” a step whose definition declares
+and no step of the Flow produces or saves one — a step whose definition declares
 where its own result keeps rows, or one whose record output names a dataset. It
 judges capability, never a chain: a Flow that reaches a search by URL rather
 than typing into a field is accepted, as is an extraction that may find nothing,
@@ -2580,7 +2580,7 @@ its own, where a refusal would ask for a node that does not exist.
 
 Check 7 asks the other question none of checks 1 to 5 asks: not whether the Flow
 could answer, but whether it could run. `run-muht9lpw-a39aa056` built a Flow of
-one node â€” a single list extraction, with no navigation anywhere in it â€” and
+one node — a single list extraction, with no navigation anywhere in it — and
 replay failed before its first step with `Cannot access contents of url
 "about:blank"`. Its exploration had navigated, dismissed the page's
 interruptions and read the list; the amendments that followed reduced the draft
@@ -2591,15 +2591,15 @@ a step that returns rows is present; it simply has nowhere to do it.
 the build was given (`runtime/flow-authoring/bootstrap/start-location.ts`), with no provider call
 on any path. It notes only when all three hold: the build was given a start
 location, the plan holds at least one step that acts on the bound domain's own
-target â€” a node the domain registered, or one of Core's told to dispatch a
-domain output â€” and no step of the plan carries where the Flow starts. Core
+target — a node the domain registered, or one of Core's told to dispatch a
+domain output — and no step of the plan carries where the Flow starts. Core
 never parses a start location, so "carries" is a text comparison and a loose
 one: a value counts when it agrees with the start location from the first
 character for twelve characters, or for the whole of it when it is shorter, so
 the site's front page, a deeper page and a neighbouring one all count. This is
 the plan-side statement of the rule the bound domain already enforces while a
-build explores â€” the node that goes to the start location is also the Flow's own
-first step, because the Flow is built from the steps that ran â€” so a Flow refused
+build explores — the node that goes to the start location is also the Flow's own
+first step, because the Flow is built from the steps that ran — so a Flow refused
 here could not have run under the rule its own build ran under. Three cases are
 left alone outright: a build given no start location, which begins already
 there; a Flow of Core nodes, which touches no target; and a node library that
@@ -2721,7 +2721,7 @@ the way, such as a listing opened and left again -- is left out; the state a
 step left and the state the next one found are compared as one moment, because
 a page can go on changing between two calls. Until t174/F41 the rule brought at
 most two steps back: live run `run-muqk4u32-0b36e58f` added 7-in-1 on an item
-page reached by a Ã—, a search, a listing in a new tab, a consent and a colour;
+page reached by a ×, a search, a listing in a new tab, a consent and a colour;
 the colour and the consent were kept and the rest were not, and two dry runs
 ran the item-page steps on the home page. For the same reason a refused dry
 run, given the draft, names the left-out steps that changed the page on the way
@@ -3952,8 +3952,8 @@ hint.
 calls declare their own effect (`perCallEffect`, the run-node tool) may carry
 `initialObservation: { input, arrival }`, where `arrival` is an input of the
 same tool that takes the target to the start location. A binding declares it as
-`runsNodes.arrival: { node, parameter }` â€” the node that goes somewhere and the
-parameter the location is written into â€” and the registry puts the build's
+`runsNodes.arrival: { node, parameter }` — the node that goes somewhere and the
+parameter the location is written into — and the registry puts the build's
 `startLocation` there, without reading it, when the build has one and the node
 is offered (`runtime/llm/harness-options/binding.ts`,
 `runtime/llm/node-tools/run/node.ts`). The loop then runs the arrival instead of

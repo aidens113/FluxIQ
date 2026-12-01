@@ -16,8 +16,8 @@ import { ClientGatewayCommandContext, ClientGatewayDurableDispatch, type ClientG
 import type { ClientGatewayEventBus } from "./event-bus.ts";
 import type { ClientGatewayServiceOptions } from "./types.ts";
 import type { ClientGatewayActionResultReading } from "./action-result-reading.ts";
-import { ClientGatewayCommandHistory, type ClientGatewayLateActionResult, type ClientGatewayLateActionResultListener } from "./command-history.ts";
-import { ClientGatewayCommandReconciler, clientGatewayReconciledResult } from "./command-reconcile/index.ts";
+import { ClientGatewayCommandHistory, type ClientGatewayCommandClosure, type ClientGatewayLateActionResult, type ClientGatewayLateActionResultListener } from "./command-history.ts";
+import { ClientGatewayCommandReconciler, ClientGatewayCommandRetirement, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "./command-reconcile/index.ts";
 import { clientGatewayHostLeaseRefusal, clientGatewayHostLeaseStamp, type ClientGatewayHostLeaseRefusalCode } from "./host-lease/index.ts";
 import { clientGatewayChannelScopeAdmission, clientGatewayChannelScopeRefusal, ClientGatewayChannelScopeRefusedError, type ClientGatewayChannelScopeRefusalCode } from "./channel-scope/index.ts";
 import type { InternalSession } from "./types.ts";
@@ -29,6 +29,13 @@ import { ClientGatewayDatasetCaptureHandler } from "./dataset-capture/index.ts";
 
 /** What became of a client's progress on a running command: told to its dispatcher, or dropped (malformed, unknown, settled, or from another session). */
 export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dropped";
+
+/**
+ * A command Core sent and has not yet closed: what a reconcile question about
+ * it names, and whether its client is told when it is settled for good. Kept
+ * from dispatch to closure only, so it holds exactly the open commands.
+ */
+type OpenCommand = { clientId: string; actionType: string; parameters?: JsonObject | undefined; answersReconcile: boolean };
 
 /** What became of a client's action result. `late`: it answered a command Core no longer awaited, and went to the run's evidence. */
 export type ClientGatewayResultDisposition = "settled" | "unknown_command" | "wrong_session" | "suppressed" | "late";
@@ -60,6 +67,8 @@ export class ClientGatewayCommands {
   private readonly durable: ClientGatewayDurableDispatch;
   private readonly history: ClientGatewayCommandHistory;
   private readonly reconciler: ClientGatewayCommandReconciler;
+  private readonly retirement: ClientGatewayCommandRetirement;
+  private readonly open = new Map<string, OpenCommand>();
   /** Where a relayed `client.action_progress` goes (`relayProgress`); the facade hands it out as `actionProgress`. */
   readonly progress = new ClientGatewayActionProgressRelay();
   private readonly commandOwner: ClientGatewayServiceOptions["commandOwner"];
@@ -84,6 +93,9 @@ export class ClientGatewayCommands {
     this.durable = new ClientGatewayDurableDispatch({ ...collaborators, captures: this.captures, ...(collaborators.resolveCommandLedger ? { resolve: collaborators.resolveCommandLedger } : {}), reconcile: (commandId, timers) => this.reconcileDurable(commandId, timers) });
     this.history = new ClientGatewayCommandHistory(collaborators.config.now);
     this.reconciler = new ClientGatewayCommandReconciler({ sessions: this.sessions, transport: this.transport, audit: this.audit, answerMs: collaborators.config.reconcileAnswerMs });
+    this.retirement = new ClientGatewayCommandRetirement({ sessions: this.sessions, transport: this.transport, audit: this.audit });
+    // A client back on a new session hears which of its commands were settled for good while it was away.
+    collaborators.events.subscribe((event) => { if (event.type === "session.ready") void this.retirement.flush(event.session.clientId); });
     this.commandOwner = collaborators.commandOwner;
     this.hostLease = collaborators.hostLease;
     this.hostLeaseTarget = collaborators.hostLeaseTarget ?? ((session) => ({ sessionId: session.sessionId, domainId: undefined, ...(session.channelScope !== undefined ? { channelScope: session.channelScope } : {}) }));
@@ -136,7 +148,7 @@ export class ClientGatewayCommands {
     const command = leased.command;
     const owner = this.readOwner();
     const datasetCapture = this.captures.issue(session, commandId, undefined, command.metadata?.datasetCaptureRequired === true);
-    this.history.opened({ commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: false, owner });
+    this.openCommand({ commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: false, owner }, command.parameters, session);
     // Under a traced episode the command is marked for capture before it is recorded and sent (`./trace-tap/`).
     const message = this.trace.stampAction(this.transport.message("server.execute_action", { ...command, commandId, ...(datasetCapture ? { datasetCapture } : {}) }, session), owner);
     // The client is sent the command's own timeout, unchanged, and reports its
@@ -183,7 +195,9 @@ export class ClientGatewayCommands {
       this.sent.delete(commandId);
       void this.captures.releaseGrants(commandId).catch((cleanupError: unknown) => this.captureCleanupErrors.push(cleanupError));
       pending.timeout.cancel();
-      this.history.closed(commandId, "settled");
+      // Never sent, so the client has nothing of it to forget.
+      this.open.delete(commandId);
+      this.closeCommand(commandId, "settled");
       const failure = code.startsWith("host_lease.") ? clientGatewayHostLeaseRefusal(commandId, code as ClientGatewayHostLeaseRefusalCode)
         : { commandId, status: "failed" as const, failure: { category: "action_failed" as const, code: `client_gateway.${code}`, retryable: true, stage: "dispatch" as const, effect: "unacted" as const } };
       pending.resolve(failure);
@@ -210,7 +224,7 @@ export class ClientGatewayCommands {
     this.pending.delete(result.commandId);
     this.sent.delete(result.commandId);
     result = await this.captures.settled(result.commandId, result);
-    this.history.closed(result.commandId, "settled");
+    this.closeCommand(result.commandId, "settled");
     delivered?.(result);
     pending.resolve(result);
     return "settled";
@@ -227,10 +241,37 @@ export class ClientGatewayCommands {
     return await this.reconcileWith(commandId, this.scopeTimers());
   }
 
-  /** `reconcileAction`, its waits on `timers` when given (the timer source of the scope the command was dispatched in). */
+  /**
+   * `reconcileAction`, its waits on `timers` when given (the timer source of
+   * the scope the command was dispatched in). Only an open command is asked
+   * about: a closed one is settled for good and its client may already have
+   * forgotten it (`server.retire_commands`), so asking could only mislead.
+   */
   private async reconcileWith(commandId: string, timers: ClientGatewayTimerSource | undefined): Promise<ClientGatewayReconcileAnswer | undefined> {
     const route = this.history.route(commandId);
-    return route ? await this.reconciler.reconcile(route, commandId, timers) : undefined;
+    const open = this.open.get(commandId);
+    if (!route || !open) return undefined;
+    return await this.reconciler.reconcile({ ...route, actionType: open.actionType, parameters: open.parameters }, commandId, timers);
+  }
+
+  /** Remembers a command as it is sent: in the history, and as open until it is closed. */
+  private openCommand(input: Parameters<ClientGatewayCommandHistory["opened"]>[0], parameters: JsonObject | undefined, session: ClientGatewaySession): void {
+    this.history.opened(input);
+    this.open.set(input.commandId, { clientId: input.clientId, actionType: input.actionType, parameters, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
+  }
+
+  /**
+   * Records how Core stopped waiting for a command. Once closed it is settled
+   * for good, so a client that answers reconcile questions is told it may
+   * forget it (`./command-reconcile/retirement.ts`); a gateway closing tells
+   * nobody anything.
+   */
+  private closeCommand(commandId: string, closedAs: ClientGatewayCommandClosure): void {
+    this.history.closed(commandId, closedAs);
+    const open = this.open.get(commandId);
+    if (!open) return;
+    this.open.delete(commandId);
+    if (open.answersReconcile && closedAs !== "closed") this.retirement.retire(open.clientId, commandId);
   }
 
   /** A client's answer to `server.reconcile_command`; false when nobody asked it that. */
@@ -266,10 +307,11 @@ export class ClientGatewayCommands {
   isDurableCommand(commandId: string): boolean { return this.durable.has(commandId); }
   async close(): Promise<void> {
     this.closed = true;
+    this.retirement.stopRetiring();
     this.reconciler.abandonAll();
     for (const [commandId, pending] of this.pending) {
       pending.timeout.cancel();
-      this.history.closed(commandId, "closed");
+      this.closeCommand(commandId, "closed");
       const result: ClientGatewayActionResult = { commandId, status: "unknown", message: "Client gateway closed before an answer." };
       this.trace.synthesized(commandId, "server.execute_action", { outcome: "gateway_closed", result });
       pending.resolve(result);
@@ -298,7 +340,7 @@ export class ClientGatewayCommands {
     this.sent.delete(commandId);
     await this.captures.releaseGrants(commandId);
     const result = clientGatewayReconciledResult(commandId, answer, waitMs);
-    this.history.closed(commandId, result.status === "timed_out" ? "timed_out" : "settled");
+    this.closeCommand(commandId, result.status === "timed_out" ? "timed_out" : "settled");
     if (answer) this.audit.record("command.reconciled", "A command whose answer never came was settled from what its client said became of it.", { sessionId: pending.sessionId, commandId, state: answer.state, status: result.status });
     this.trace.synthesized(commandId, "server.execute_action", { outcome: "answer_never_came", reconcileState: answer?.state ?? null, waitMs, result });
     pending.resolve(result);
@@ -322,12 +364,13 @@ export class ClientGatewayCommands {
     }
     const response = this.durable.execute(sessionId, command, options);
     const owner = ClientGatewayCommandContext.owner(options.context);
-    this.history.opened({ commandId: response.commandId, sessionId, clientId: this.sessions.require(sessionId).clientId, actionType: command.actionType, durable: true, owner: { projectId: owner.projectId, runId: owner.runId } });
+    const session = this.sessions.require(sessionId);
+    this.openCommand({ commandId: response.commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: true, owner: { projectId: owner.projectId, runId: owner.runId } }, command.parameters, session);
     void response.result.then(
-      (outcome) => this.history.closed(response.commandId, outcome.status === "outcome_unknown" ? "uncertain" : "settled"),
+      (outcome) => this.closeCommand(response.commandId, outcome.status === "outcome_unknown" ? "uncertain" : "settled"),
       () => {
         // best-effort: the dispatching caller is handed this rejection itself; here it only closes the command's record.
-        this.history.closed(response.commandId, "uncertain");
+        this.closeCommand(response.commandId, "uncertain");
       }
     );
     return response;

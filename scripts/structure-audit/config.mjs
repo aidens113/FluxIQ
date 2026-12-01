@@ -160,6 +160,7 @@ export const CONFIG = {
       "packages/contracts/src/fluxnode.ts",
       "packages/contracts/src/platform.ts",
       "packages/contracts/src/records.ts",
+      "packages/contracts/src/dataset-capture-digest.ts",
       "packages/client-gateway-websocket/src/index.ts",
       // The FluxNode SDK's client and the connection contract it reads: every client reaches Core only through
       // them, a browser client included (the extension, t1114), so nothing they reach may need Node.

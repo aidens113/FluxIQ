@@ -109,6 +109,27 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 
+  it("unknown for an act that cannot last: is completed as a failure that did nothing, so a new attempt may follow", async () => {
+    const run = await durable(() => ({ state: "unknown", lasting: false }));
+
+    await expect(run.response.result).resolves.toMatchObject({
+      status: "completed",
+      result: { status: "failed", failure: { code: "client_gateway.command_unknown_not_lasting", retryable: true, effect: "unacted" }, payload: { status: "unknown_not_lasting" } }
+    });
+    expect(run.ledger.saved()?.state).toBe("committed");
+    expect(run.observer.uncertain).not.toHaveBeenCalled();
+    await run.gateway.close();
+  });
+
+  it("tells its client the command is settled for good once its outcome is decided, uncertain included", async () => {
+    const run = await durable(() => ({ state: "unknown" }));
+
+    await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
+    await waitFor(() => run.gateway.outbound(run.sessionId).some((item) => item.type === "server.retire_commands"));
+    expect(run.gateway.outbound(run.sessionId).filter((item) => item.type === "server.retire_commands").map((item) => item.payload)).toEqual([{ commandIds: [run.response.commandId] }]);
+    await run.gateway.close();
+  });
+
   it("a dropped session of a client that never said it answers is unknown at once, as before", async () => {
     const run = await durable(() => ({ state: "not_seen" }), 60_000, []);
     await waitFor(() => sends(run.sent) === 1);

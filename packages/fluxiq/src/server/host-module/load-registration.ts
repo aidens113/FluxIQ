@@ -4,7 +4,7 @@ import { fluxIQHostModuleRegistration, importFluxIQHostModule, type FluxIQHostMo
 export async function loadFluxIQHostRegistration(modulePath: string): Promise<FluxIQHostModuleRegistration> {
   const register = fluxIQHostModuleRegistration(await importFluxIQHostModule(modulePath));
   if (!register) {
-    throw new Error(`FLUXIQ_HOST_MODULE must export registerFluxIQHost() or a default registration function: ${modulePath}`);
+    throw new Error(`FLUXIQ_HOST_MODULE must export registerFluxIQHost(), a default registration function or a default environment: ${modulePath}`);
   }
   return register;
 }

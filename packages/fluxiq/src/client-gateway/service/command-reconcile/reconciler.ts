@@ -1,4 +1,5 @@
-import type { ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayReconcileAnswer, ClientGatewayReconcileRequest } from "@fluxiq/contracts/client-gateway";
+import type { JsonObject } from "../../../core/index.ts";
 import type { ClientGatewayAuditLog } from "../audit-log.ts";
 import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
@@ -25,8 +26,14 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 // time, so an offline run asks and gives up at its logical time with no
 // wall-clock wait. A live command is never handed one.
 
-/** Where a command was sent: its session, and the client behind it. */
-export type ClientGatewayReconcileRoute = { sessionId: string; clientId: string };
+/**
+ * Where a command was sent: its session, and the client behind it; and, when
+ * Core still has them, the act and parameters it carried. The question names
+ * all of them (`ClientGatewayReconcileRequest`), so a client that kept nothing
+ * of the command can still say whether it could have seen it and whether its
+ * act can last.
+ */
+export type ClientGatewayReconcileRoute = { sessionId: string; clientId: string; actionType?: string | undefined; parameters?: JsonObject | undefined };
 
 type Waiter = {
   clientId: string;
@@ -104,7 +111,13 @@ export class ClientGatewayCommandReconciler {
     });
     this.deps.audit.record("command.reconcile_asked", "Asked the client what became of a command whose answer never came.", { sessionId: session.sessionId, commandId });
     try {
-      await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.reconcile_command", { commandId }, session));
+      const question: ClientGatewayReconcileRequest = {
+        commandId,
+        sessionId: route.sessionId,
+        ...(route.actionType !== undefined ? { actionType: route.actionType } : {}),
+        ...(route.parameters !== undefined ? { parameters: route.parameters } : {})
+      };
+      await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.reconcile_command", question, session));
     } catch {
       // A request that could not be sent cannot be answered; the question ends unknown now rather than at the window.
       this.finish(commandId, { commandId, state: "unknown" });
