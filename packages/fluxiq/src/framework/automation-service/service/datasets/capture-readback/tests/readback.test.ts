@@ -1,7 +1,8 @@
 // @fluxiq-test-group real-sql
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { automationStudioDatasetCaptureReceiptsEqual, createAutomationStudioDatasetCaptureDigest, type AutomationStudioDatasetCaptureReadbackPage } from "@fluxiq/contracts/records";
+import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
+import { automationStudioDatasetCaptureReceiptsEqual, type AutomationStudioDatasetCaptureReadbackPage } from "@fluxiq/contracts/records";
 import { AutomationStudioDatasetCaptureReadback } from "../index.ts";
 import type { AutomationStudioProjectStore } from "../../../projects/index.ts";
 import { beginCapture, captureChunk, captureFixture, finishCapture } from "../../../../../persistence/automation/project/dataset-captures/tests/fixture.ts";

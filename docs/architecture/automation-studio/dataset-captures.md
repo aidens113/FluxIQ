@@ -198,10 +198,12 @@ intentionally omit raw attempt outputs and their capture references.
 ## Portable hashing and integration
 
 Browser producers import `createAutomationStudioDatasetCaptureDigest` from
-`@fluxiq/contracts/records`. Call `update(Uint8Array)` for each part, then
+`@fluxiq/contracts/dataset-capture-digest` (a separate entry, so
+`@fluxiq/contracts/records` stays free of package dependencies). Call
+`update(Uint8Array)` for each part, then
 `digestHex()` for the final stream digest. It uses exact `@noble/hashes` 2.4.0
 and keeps incremental hash state rather than concatenating the source.
-The portable records entry has been bundled for a browser platform; the helper
+The portable digest entry has been bundled for a browser platform; the helper
 is not runtime-re-exported through the Node-side `fluxiq/automation` entry.
 
 Command-bound transport, source producers, execution/result-feed binding,
