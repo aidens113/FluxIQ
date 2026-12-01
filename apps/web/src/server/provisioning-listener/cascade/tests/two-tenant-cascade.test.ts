@@ -97,8 +97,11 @@ async function world() {
 
   const clock = { nowMs: 2_000 };
   const provider = new FakePaymentProvider({ webhookSecret: SECRET, now: () => clock.nowMs });
+  const ledger = new SQLiteCommerceLedger({ rootDir: path.join(root, "platform", "commerce"), now: () => clock.nowMs });
+  // The ledger keeps its connection between operations; cleanups run in reverse, so it closes before the root goes.
+  cleanups.push(() => ledger.close());
   const billing = new CommerceBillingService({
-    ledger: new SQLiteCommerceLedger({ rootDir: path.join(root, "platform", "commerce"), now: () => clock.nowMs }),
+    ledger,
     provider,
     policy: { allowTrial: false, graceMs: 1_000, retentionMs: 30_000 },
     refreshAfterMs: 500,

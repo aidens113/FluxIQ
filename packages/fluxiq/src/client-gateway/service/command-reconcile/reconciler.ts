@@ -117,6 +117,8 @@ export class ClientGatewayCommandReconciler {
         ...(route.actionType !== undefined ? { actionType: route.actionType } : {}),
         ...(route.parameters !== undefined ? { parameters: route.parameters } : {})
       };
+      // A session that has just become ready hears its declaration first (`../sessions.ts`, ready gate); it names this open command.
+      this.deps.sessions.passReadyGate(session);
       await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.reconcile_command", question, session));
     } catch {
       // A request that could not be sent cannot be answered; the question ends unknown now rather than at the window.

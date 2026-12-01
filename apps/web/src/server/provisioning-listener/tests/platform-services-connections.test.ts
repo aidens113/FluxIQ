@@ -20,7 +20,8 @@ const runtime = vi.hoisted(() => ({
   manager: { tenancy: "multi", primaryWorkspaceId: "workspace-main", dropUserCustody: () => 0 },
   opened: [] as string[],
   closed: 0,
-  pools: [] as Array<{ closeAll(): Promise<void> }>
+  pools: [] as Array<{ closeAll(): Promise<void> }>,
+  commerceClosed: [] as string[]
 }));
 
 vi.mock("../../../lib/fluxiq", () => ({
@@ -32,7 +33,7 @@ vi.mock("../../../lib/workspaces", () => ({ primaryWorkspaceId: () => "workspace
 vi.mock("../../key-sessions", () => ({ closeKeySessionServices: async () => undefined }));
 vi.mock("../../connect", () => ({ closeConnectServices: async () => undefined }));
 vi.mock("../../browser-trust", () => ({ closeBrowserTrustRepository: async () => undefined, getBrowserTrustRepository: () => ({ listActiveForUser: async () => [] }) }));
-vi.mock("../../commerce", () => ({ getCommerceBilling: async () => null }));
+vi.mock("../../commerce", () => ({ getCommerceBilling: async () => null, closeCommerceServices: async (root: string) => { runtime.commerceClosed.push(root); } }));
 vi.mock("fluxiq/database-manager", async (importOriginal) => {
   const original = await importOriginal<typeof import("fluxiq/database-manager")>();
   class CountingPool extends original.SQLiteConnectionPool {
@@ -66,6 +67,7 @@ vi.mock("fluxiq/platform", async (importOriginal) => {
 });
 
 import { closePlatformServices, getPlatformServices } from "../platform-services";
+import { getEnvironmentStore } from "../../environments";
 
 type Primary = Parameters<typeof closePlatformServices>[0];
 
@@ -75,6 +77,7 @@ beforeEach(async () => {
   runtime.opened = [];
   runtime.closed = 0;
   runtime.pools = [];
+  runtime.commerceClosed = [];
   vi.stubEnv("FLUXIQ_PROFILE", "service");
   vi.stubEnv("FLUXIQ_PUBLIC_ORIGIN", "https://app.example.test");
   vi.stubEnv("FLUXIQ_EMAIL_SENDER", "");
@@ -131,5 +134,17 @@ describe("platform provisioning connections", () => {
     expect(runtime.closed).toBe(runtime.opened.length);
     // No handle is left on a file, so the directory can go at once (checked by afterEach's removal on Windows).
     await rm(path.join(runtime.root, "databases"), { recursive: true, force: true });
+  });
+
+  it("closes the root's commerce ledgers and its environment store on shutdown, whose connections are kept between operations", async () => {
+    await getPlatformServices();
+    const environments = getEnvironmentStore(runtime.root);
+    await environments.listAll();
+    await closePlatformServices(runtime.fluxiq as unknown as Primary);
+    expect(runtime.commerceClosed).toEqual([runtime.root]);
+    // No retries: the store's kept connection, left open, would make this fail on Windows.
+    await rm(path.join(runtime.root, "platform", "environments", "global.sqlite"));
+    // The closed store is forgotten: a runtime started on the root again gets a new one.
+    expect(getEnvironmentStore(runtime.root)).not.toBe(environments);
   });
 });

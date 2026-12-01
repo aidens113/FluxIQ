@@ -59,6 +59,8 @@ export class FluxIQClientGatewayConnection {
   private currentLineage: string | undefined;
   private credentialWrites: Promise<void> = Promise.resolve();
   private connectAttempt = 0;
+  /** The flush under way, or the last one: the next waits for it to settle. */
+  private flushing: Promise<void> = Promise.resolve();
 
   constructor(options: ClientGatewayConnectionOptions) {
     this.options = options;
@@ -195,12 +197,21 @@ export class FluxIQClientGatewayConnection {
       await (client.send as LooseSend)(type, payload);
       return;
     }
-    const context = this.options.context();
-    const clientId = this.options.clientId();
-    const message = (createClientGatewayMessage as LooseCreate)(type, payload, clientId !== undefined ? { clientId } : {});
-    const binding = clientGatewayOutboxBinding(message, await this.lineage(), context);
-    this.queueSize = await this.options.outbox.enqueue(message, binding);
-    this.options.emitStatus();
+    await this.enqueue(type, payload);
+  };
+
+  /**
+   * Sends after everything queued before it: the message always enters the
+   * outbox, bound as any queued message is, and is delivered by a flush once a
+   * ready socket is up, straight away when one is up now. So it never
+   * overtakes a queued message, nor a flush that is under way. For a message
+   * whose meaning depends on what was sent before it, such as an
+   * acknowledgement that a queued result is still to come. A flush that fails
+   * rejects, and the message stays queued for the next one.
+   */
+  readonly sendAfterQueued: ClientGatewayConnectionSender = async (type, payload) => {
+    await this.enqueue(type, payload);
+    if (this.current?.ready && this.current.client.connected) await this.flushQueue();
   };
 
   /** A ready socket only. Private transient messages never enter the durable outbox. */
@@ -226,9 +237,17 @@ export class FluxIQClientGatewayConnection {
    * queued messages were lost, the outbox sends the gateway its loss marker
    * first and the host hears of it through `onQueueLoss` once the flush is
    * done. A send that fails leaves the undelivered matching tail (and an
-   * unsent loss) queued and rethrows.
+   * unsent loss) queued and rethrows. Flushes run one at a time: one asked for
+   * while another is under way waits for it, whether it failed or not, then
+   * delivers what was queued since.
    */
-  async flushQueue(): Promise<void> {
+  flushQueue(): Promise<void> {
+    const turn = this.flushing.then(() => this.flushOnce(), () => this.flushOnce());
+    this.flushing = turn.then(() => undefined, () => undefined);
+    return turn;
+  }
+
+  private async flushOnce(): Promise<void> {
     const client = this.current?.client;
     if (!client?.connected) return;
     const context = this.options.context();
@@ -276,6 +295,17 @@ export class FluxIQClientGatewayConnection {
   private setState(state: ClientGatewayConnectionState): void {
     this.connectionState = state;
     if (state === "connected") this.options.clearError();
+    this.options.emitStatus();
+  }
+
+  // Queues a message in the outbox, bound to the current lineage, project and
+  // recording, and publishes the new queue size.
+  private async enqueue(type: ClientGatewayClientMessage["type"], payload: unknown): Promise<void> {
+    const context = this.options.context();
+    const clientId = this.options.clientId();
+    const message = (createClientGatewayMessage as LooseCreate)(type, payload, clientId !== undefined ? { clientId } : {});
+    const binding = clientGatewayOutboxBinding(message, await this.lineage(), context);
+    this.queueSize = await this.options.outbox.enqueue(message, binding);
     this.options.emitStatus();
   }
 

@@ -62,6 +62,7 @@ async function world() {
   });
   closers.push(() => manager.close());
   const store = new SQLiteEnvironmentStore({ rootDir: path.join(dataRoot, "environments") });
+  closers.push(() => store.close());
   const routes = new EnvironmentEnrolmentRoutes();
   const driver = new FakeEnvironmentDriver();
   const acquire = (workspaceId: string) => manager.acquire(workspaceId);

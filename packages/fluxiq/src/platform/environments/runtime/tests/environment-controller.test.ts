@@ -1,9 +1,8 @@
 // @fluxiq-test-group real-sql
 import { afterEach, expect, it } from "vitest";
 import { EnvironmentRefusal } from "../../model/index.ts";
-import { SQLiteEnvironmentStore } from "../../storage/index.ts";
 import { FakeEnvironmentDriver } from "../index.ts";
-import { command, dedicatedGrant, entitle, harness, ownerA, ownerB, removeHarnessRoots, subscription } from "./fixtures.ts";
+import { command, dedicatedGrant, entitle, harness, openEnvironmentStore, ownerA, ownerB, removeHarnessRoots, subscription } from "./fixtures.ts";
 
 afterEach(removeHarnessRoots);
 
@@ -20,7 +19,7 @@ it("creates a running environment, recorded durably under its operation id", asy
     driver: "fake", desired: "running", observed: "running", operationId: "op-create"
   });
   expect(state.driver.observation("env-a")).toBe("running");
-  const reopened = new SQLiteEnvironmentStore({ rootDir: state.rootDir });
+  const reopened = openEnvironmentStore(state.rootDir);
   expect(await reopened.get("env-a")).toEqual(record);
   expect(await state.controller.get({ actor: ownerA, workspaceId: "workspace-a", environmentId: "env-a" })).toEqual(record);
 });

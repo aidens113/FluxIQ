@@ -1,3 +1,5 @@
+import { SQLiteConnectionPool } from "../../../framework/persistence/repository/connection-pool.ts";
+import { SQLITE_STORE_IDLE_CLOSE_MS } from "../../../framework/persistence/repository/idle-close.ts";
 import { SQLiteRepository } from "../../../framework/persistence/repository/sqlite-repository.ts";
 import {
   CommerceConflictError,
@@ -32,14 +34,27 @@ type SubscriptionBinding = { accountId: string; checkoutId: string };
  * provider event deduplication, immutable ownership and the effective snapshot
  * commit together across connections/processes, not just within a JS queue.
  * Payment verification/serialized provider reconciliation belongs to its caller.
+ *
+ * Its operations share one kept connection, closed after the idle grace
+ * (`SQLITE_STORE_IDLE_CLOSE_MS`) or by `close`, rather than opening the file
+ * for each one (t1121). Given `connections`, it uses that pool instead, whose
+ * owner closes it. Close the ledger before removing its files.
  */
 export class SQLiteCommerceLedger implements CommerceLedger {
   private readonly repository: SQLiteRepository;
   private readonly now: () => number;
+  private readonly ownConnections: SQLiteConnectionPool | undefined;
 
-  constructor(options: { rootDir: string; now?: () => number }) {
-    this.repository = new SQLiteRepository({ rootDir: options.rootDir, kind: "platform.commerce" });
+  constructor(options: { rootDir: string; now?: () => number; connections?: SQLiteConnectionPool }) {
+    const connections = options.connections ?? new SQLiteConnectionPool({ idleCloseMs: SQLITE_STORE_IDLE_CLOSE_MS });
+    this.ownConnections = options.connections ? undefined : connections;
+    this.repository = new SQLiteRepository({ rootDir: options.rootDir, kind: "platform.commerce", connections });
     this.now = options.now ?? Date.now;
+  }
+
+  /** Closes the ledger's kept connection; a later operation opens and closes its own. */
+  async close(): Promise<void> {
+    await this.ownConnections?.close();
   }
 
   async applyVerifiedEvent(input: VerifiedCommerceEvent, options: CommerceApplyOptions = {}): Promise<CommerceEventResult> {

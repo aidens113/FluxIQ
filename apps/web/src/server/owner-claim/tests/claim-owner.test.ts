@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { readFile, stat } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimOwner, isOwnerClaimOpen, ownerClaimPaths, prepareOwnerClaim, readOwnerClaimMarker } from "../index";

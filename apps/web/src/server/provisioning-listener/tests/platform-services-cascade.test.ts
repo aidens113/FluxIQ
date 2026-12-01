@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +27,7 @@ vi.mock("../../../lib/workspaces", () => ({ primaryWorkspaceId: () => "workspace
 vi.mock("../../key-sessions", () => ({ closeKeySessionServices: async () => undefined }));
 vi.mock("../../connect", () => ({ closeConnectServices: async () => undefined }));
 vi.mock("../../browser-trust", () => ({ closeBrowserTrustRepository: async () => undefined, getBrowserTrustRepository: () => ({ listActiveForUser: async () => [] }) }));
-vi.mock("../../commerce", () => ({ getCommerceBilling: async () => null }));
+vi.mock("../../commerce", () => ({ getCommerceBilling: async () => null, closeCommerceServices: async () => undefined }));
 vi.mock("fluxiq/database-manager", async (importOriginal) => ({ ...(await importOriginal<typeof import("fluxiq/database-manager")>()), SQLiteRepository: class { constructor(readonly options: unknown) {} } }));
 vi.mock("fluxiq/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("fluxiq/platform")>()),

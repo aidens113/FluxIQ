@@ -41,6 +41,34 @@ describe("AutomationStudioSchemaMigrationRunner ready memo", () => {
     await pool.closeAll();
   });
 
+  it("checks a ready project in full on a new connection with reads alone", async () => {
+    const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+    const first = await pool.acquire("project.read-only");
+    await migrate(first.database);
+    await first.release();
+    // Another connection holds the write lock; the checker's short busy timeout makes any write it tries fail.
+    const writers = new AutomationStudioProjectDatabasePool({ rootDir });
+    const readers = new AutomationStudioProjectDatabasePool({ rootDir, busyTimeoutMs: 100 });
+    const writer = await writers.acquire("project.read-only");
+    try {
+      const before = await writer.database.get("select status, updated_at_ms as updatedAt from automation_schema_state");
+      await writer.database.run("begin immediate");
+      const reader = await readers.acquire("project.read-only");
+      try {
+        await expect(migrate(reader.database)).resolves.toEqual({ applied: [], skipped: ["0001_initial"], backupCreated: false, status: "ready" });
+      } finally {
+        await writer.database.run("rollback");
+        await reader.release();
+      }
+      await expect(writer.database.get("select status, updated_at_ms as updatedAt from automation_schema_state")).resolves.toEqual(before);
+    } finally {
+      await writer.release();
+      await pool.closeAll();
+      await writers.closeAll();
+      await readers.closeAll();
+    }
+  });
+
   it("checks again after another connection changes the schema", async () => {
     const mine = new AutomationStudioProjectDatabasePool({ rootDir });
     const theirs = new AutomationStudioProjectDatabasePool({ rootDir });

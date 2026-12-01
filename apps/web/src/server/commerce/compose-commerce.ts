@@ -74,7 +74,13 @@ async function compose(root: string): Promise<CommerceComposition> {
   // Half the refresh interval: a subscription is reconciled within one interval of falling due.
   const timer = setInterval(() => void reconcile(), Math.max(1, Math.floor(config.refreshAfterMs / 2)));
   timer.unref();
-  return { service, admission, stop: () => clearInterval(timer) };
+  const stop = () => clearInterval(timer);
+  // The ledger keeps its connection between operations (t1121): shutdown closes it rather than leaving it to the idle timer.
+  const close = async () => {
+    stop();
+    await ledger.close();
+  };
+  return { service, admission, stop, close };
 }
 
 async function provider(config: CommerceConfig, root: string): Promise<PaymentProvider> {

@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 // A dedicated environment's client enrols at its own tenant's gateway with a
 // ticket that tenant minted, under the hosted routing, and nowhere else: real
 // gateways over one durable trust repository, a real environment store, the
@@ -73,6 +74,7 @@ async function world(options: { ttlMs?: number } = {}) {
   const clock = { at: Date.now() };
   const now = (): number => clock.at;
   const store = new SQLiteEnvironmentStore({ rootDir: path.join(directory, "environments"), now });
+  closers.push(() => store.close());
   const routes = new EnvironmentEnrolmentRoutes({ now });
   const gateways = new Map<string, ClientGatewayService>();
   for (const workspaceId of [PRIMARY, "tenant-a", "tenant-b"]) {

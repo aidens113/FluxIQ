@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { FluxIQ } from "fluxiq";

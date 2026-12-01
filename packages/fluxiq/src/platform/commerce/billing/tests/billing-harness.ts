@@ -10,10 +10,19 @@ import type { PaymentProvider, ProviderSubscriptionState } from "../index.ts";
 
 export const SECRET = "whsec_fake_local_test_secret";
 const roots: string[] = [];
+const ledgers: SQLiteCommerceLedger[] = [];
 
-/** Removes every ledger root `setup` made; call it in `afterEach`. */
+/** Closes every ledger `setup` opened, then removes their roots; call it in `afterEach`. */
 export async function removeBillingRoots(): Promise<void> {
+  await Promise.all(ledgers.splice(0).map((ledger) => ledger.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+}
+
+/** A ledger on `rootDir`, closed by `removeBillingRoots`: it keeps its connection between operations. */
+function openLedger(rootDir: string, now: () => number): SQLiteCommerceLedger {
+  const ledger = new SQLiteCommerceLedger({ rootDir, now });
+  ledgers.push(ledger);
+  return ledger;
 }
 
 export function state(changes: Partial<ProviderSubscriptionState> = {}): ProviderSubscriptionState {
@@ -42,7 +51,7 @@ export async function setup(options: { provider?: (fake: FakePaymentProvider) =>
   const fake = new FakePaymentProvider({ webhookSecret: SECRET, now: () => clock.nowMs, checkoutLifetimeMs: 1_000 });
   const provider = options.provider?.(fake) ?? fake;
   const open = () => new CommerceBillingService({
-    ledger: new SQLiteCommerceLedger({ rootDir, now: () => clock.nowMs }),
+    ledger: openLedger(rootDir, () => clock.nowMs),
     provider,
     policy: { allowTrial: false, graceMs: 1_000, retentionMs: 30_000 },
     refreshAfterMs: 500,
@@ -58,7 +67,7 @@ export async function setup(options: { provider?: (fake: FakePaymentProvider) =>
     return service.ingestWebhook(rawBody, signature);
   };
   // Binds a subscription to its account as FluxIQ's own record of a completed checkout, without a provider fetch.
-  const ledger = new SQLiteCommerceLedger({ rootDir, now: () => clock.nowMs });
+  const ledger = openLedger(rootDir, () => clock.nowMs);
   const bind = async (accountId: string, subscriptionId: string) => {
     const checkoutId = `bound-${subscriptionId}`;
     await ledger.recordCheckout({ accountId, providerId: fake.providerId, checkoutId, planId: "shared", customerId: null, createdAtMs: 0, expiresAtMs: 1, subscriptionId: null, completedAtMs: null, expiredAtMs: null });

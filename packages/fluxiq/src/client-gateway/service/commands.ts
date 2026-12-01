@@ -2,6 +2,7 @@ import type {
   ClientGatewayActionCommand,
   ClientGatewayActionResponse,
   ClientGatewayActionResult,
+  ClientGatewayOutstandingCommand,
   ClientGatewayReconcileAnswer,
   ClientGatewaySession
 } from "@fluxiq/contracts/client-gateway";
@@ -17,7 +18,7 @@ import type { ClientGatewayEventBus } from "./event-bus.ts";
 import type { ClientGatewayServiceOptions } from "./types.ts";
 import type { ClientGatewayActionResultReading } from "./action-result-reading.ts";
 import { ClientGatewayCommandHistory, type ClientGatewayCommandClosure, type ClientGatewayLateActionResult, type ClientGatewayLateActionResultListener } from "./command-history.ts";
-import { ClientGatewayCommandReconciler, ClientGatewayCommandRetirement, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "./command-reconcile/index.ts";
+import { ClientGatewayCommandReconciler, ClientGatewayCommandRetirement, clientGatewayDeclareOutstandingCommands, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile, readClientGatewayCommandsForgotten, type ClientGatewayReconcileRoute } from "./command-reconcile/index.ts";
 import { clientGatewayHostLeaseRefusal, clientGatewayHostLeaseStamp, type ClientGatewayHostLeaseRefusalCode } from "./host-lease/index.ts";
 import { clientGatewayChannelScopeAdmission, clientGatewayChannelScopeRefusal, ClientGatewayChannelScopeRefusedError, type ClientGatewayChannelScopeRefusalCode } from "./channel-scope/index.ts";
 import type { InternalSession } from "./types.ts";
@@ -91,11 +92,19 @@ export class ClientGatewayCommands {
     this.captures = new ClientGatewayDatasetCaptureHandler({ ...(collaborators.datasetCaptures ? { storage: collaborators.datasetCaptures } : {}), outstanding: (commandId, sessionId) => this.durable.awaitsAnswerFrom(commandId, sessionId) || (this.sent.has(commandId) && this.pending.get(commandId)?.sessionId === sessionId) });
     collaborators.events.subscribe((event) => { if (event.type === "session.disconnected") void this.captures.releaseSessionGrants(event.session.sessionId).catch((error: unknown) => this.captureCleanupErrors.push(error)); });
     this.durable = new ClientGatewayDurableDispatch({ ...collaborators, captures: this.captures, ...(collaborators.resolveCommandLedger ? { resolve: collaborators.resolveCommandLedger } : {}), reconcile: (commandId, timers) => this.reconcileDurable(commandId, timers) });
-    this.history = new ClientGatewayCommandHistory(collaborators.config.now);
+    // What is kept of each command follows what it is kept for, never a count (`./command-history.ts`).
+    this.history = new ClientGatewayCommandHistory(collaborators.config.now, { clientKnown: (clientId) => this.sessions.hasClient(clientId) });
+    this.sessions.onGone((sessionId, clientId) => this.history.sessionGone(sessionId, clientId));
     this.reconciler = new ClientGatewayCommandReconciler({ sessions: this.sessions, transport: this.transport, audit: this.audit, answerMs: collaborators.config.reconcileAnswerMs });
-    this.retirement = new ClientGatewayCommandRetirement({ sessions: this.sessions, transport: this.transport, audit: this.audit });
-    // A client back on a new session hears which of its commands were settled for good while it was away.
-    collaborators.events.subscribe((event) => { if (event.type === "session.ready") void this.retirement.flush(event.session.clientId); });
+    this.retirement = new ClientGatewayCommandRetirement({ sessions: this.sessions, transport: this.transport, audit: this.audit, retiring: (_sessionId, commandIds) => { for (const commandId of commandIds) this.history.retiring(commandId); } });
+    // A session that becomes ready hears, before any command on it, which earlier commands Core may still ask about (`./command-reconcile/declaration.ts`).
+    // It is told when its session.ready is emitted, or sooner, the moment anything resolves it as ready to send to (`./sessions.ts`, ready gate).
+    this.sessions.setReadyGate((session) => this.declareOutstanding(session));
+    collaborators.events.subscribe((event) => {
+      if (event.type !== "session.ready") return;
+      const session = this.sessions.get(event.session.sessionId);
+      if (session) this.sessions.passReadyGate(session);
+    });
     this.commandOwner = collaborators.commandOwner;
     this.hostLease = collaborators.hostLease;
     this.hostLeaseTarget = collaborators.hostLeaseTarget ?? ((session) => ({ sessionId: session.sessionId, domainId: undefined, ...(session.channelScope !== undefined ? { channelScope: session.channelScope } : {}) }));
@@ -248,10 +257,57 @@ export class ClientGatewayCommands {
    * forgotten it (`server.retire_commands`), so asking could only mislead.
    */
   private async reconcileWith(commandId: string, timers: ClientGatewayTimerSource | undefined): Promise<ClientGatewayReconcileAnswer | undefined> {
+    const route = this.askable(commandId);
+    if (!route) return undefined;
+    return await this.reconciler.reconcile(route, commandId, timers);
+  }
+
+  /**
+   * What a reconcile question about `commandId` would name, or nothing when
+   * Core could not ask about it: it must be open, and its route remembered.
+   * This is the only gate on asking, for live and durable commands alike: a
+   * durable command is asked about through `reconcileWith` too, and a Core
+   * that restarted holds no open command from before, nor asks about one (its
+   * ledger answers a claimed command from its record, never the client). So
+   * the declaration (`declareOutstanding`) names exactly what this admits.
+   */
+  private askable(commandId: string): ClientGatewayReconcileRoute | undefined {
     const route = this.history.route(commandId);
     const open = this.open.get(commandId);
     if (!route || !open) return undefined;
-    return await this.reconciler.reconcile({ ...route, actionType: open.actionType, parameters: open.parameters }, commandId, timers);
+    return { ...route, actionType: open.actionType, parameters: open.parameters };
+  }
+
+  /**
+   * The ready gate (`./sessions.ts`): tells `session`'s client, before any
+   * command on it, every earlier command of that client Core may still ask
+   * about, read from the open commands as they stand now and sent in this same
+   * turn. A command that closes after this is retired on a live session, after
+   * the declaration that named it. A scoped session is never declared to: its
+   * client id is minted fresh, so no earlier command can be its.
+   */
+  private declareOutstanding(session: InternalSession): void {
+    if (this.closed || session.channelScope !== undefined) return;
+    const commands: ClientGatewayOutstandingCommand[] = [];
+    for (const commandId of this.open.keys()) {
+      const route = this.askable(commandId);
+      if (route && route.clientId === session.clientId && route.sessionId !== session.sessionId) commands.push({ commandId, sessionId: route.sessionId });
+    }
+    // As it goes out, in this turn, it covers every command of this client closed by now: it leaves them out.
+    const declaring = (declared: InternalSession) => this.history.declared(declared.clientId, declared.sessionId);
+    void clientGatewayDeclareOutstandingCommands({ transport: this.transport, audit: this.audit, declaring }, session, commands);
+  }
+
+  /**
+   * A client's `client.commands_forgotten`: it applied a retirement or a
+   * declaration, and Core may forget what it kept of the closed commands that
+   * covered, apart from those it will still report (`./command-history.ts`).
+   * False, changing nothing, when the payload does not read, names another
+   * session's declaration, or names a command sent to another client.
+   */
+  forgotten(senderSessionId: string, payload: unknown): boolean {
+    const ack = readClientGatewayCommandsForgotten(payload, senderSessionId);
+    return ack !== undefined && this.history.forgotten(this.sessions.require(senderSessionId).clientId, ack);
   }
 
   /** Remembers a command as it is sent: in the history, and as open until it is closed. */

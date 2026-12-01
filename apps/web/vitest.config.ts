@@ -2,6 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { webTestGroupOptions } from "./vitest-test-groups.ts";
 
 // The web tests import `fluxiq` through its package exports, which resolve to
 // the COMPILED `packages/fluxiq/dist` (and through it `packages/contracts/dist`).
@@ -61,7 +62,6 @@ refuseStaleCoreBuild();
 
 export default defineConfig({
   esbuild: { jsx: "automatic" },
-  test: {
-    exclude: ["e2e/**", "**/node_modules/**", "**/dist/**"]
-  }
+  // Core's real-SQL test groups and guard (`./vitest-test-groups.ts`, t1121).
+  test: webTestGroupOptions(process.env.FLUXIQ_TEST_GROUP)
 });

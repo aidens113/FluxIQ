@@ -17,7 +17,12 @@ import type { DockerEnvironmentDriverOptions } from "../index.ts";
 import { FakeDocker } from "./fake-docker.ts";
 
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+const stores: SQLiteEnvironmentStore[] = [];
+afterEach(async () => {
+  // A store keeps its connection between operations: each is closed before its files are removed.
+  await Promise.all(stores.splice(0).map((store) => store.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
 
 const spec = { environmentId: "env-1", accountId: "account-a", workspaceId: "workspace-a" };
 const AUTHORITY = "-----BEGIN CERTIFICATE-----\nMIIBlocal\n-----END CERTIFICATE-----\n";
@@ -149,6 +154,7 @@ describe("the docker driver under the controller", () => {
     const docker = new FakeDocker();
     const driver = driverOver(docker);
     const store = new SQLiteEnvironmentStore({ rootDir, now: () => 2_000 });
+    stores.push(store);
     const owner = { accountId: "account-a", workspaceId: "workspace-a" };
     const authority = (environmentId: string) => ({
       principalId: "principal-a", accountId: owner.accountId, workspaceId: owner.workspaceId,

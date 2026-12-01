@@ -8,7 +8,7 @@
     "build": "node ../../scripts/build-cache/cli.mjs web:build -- \"node scripts/build-client-gateway-server.mjs && node scripts/next-build/run-next-build.mjs && node ../../scripts/web-build/identity/check-web-build.mjs\"",
     "start": "next start --hostname 127.0.0.1",
     "check": "node ../../scripts/build-cache/cli.mjs web:check -- \"node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit\"",
-    "test": "vitest run --passWithNoTests",
+    "test": "node ../../scripts/vitest-groups.mjs --groups=parallel,real-sql",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:report": "playwright show-report",
