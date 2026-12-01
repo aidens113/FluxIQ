@@ -4,6 +4,7 @@
 // Core's written-step and replay calls on the same path.
 
 import { describe, expect, it, vi } from "vitest";
+import { environmentViewWithoutSecrets } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../runtime/action-permission-requests/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../../runtime/flow-authoring/draft/index.ts";
@@ -87,7 +88,7 @@ describe("the environment's evidence runtime", () => {
     context.client.sendView(paymentScreen());
     const send = idOf(String(((await open()).evidence as JsonObject).view), '"Send"');
     const result = await run("kiosk.tap", { target: send });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send" }, target: { ref: "r-send" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send" }, target: { ref: "r-send" }, metadata: { environmentView: environmentViewWithoutSecrets(paymentScreen()) } }]);
     expect(result.effectApplied).toBe(true);
     expect(result.draft).toMatchObject({ actionId: "kiosk.tap", effect: "mutate", proposes: true });
     expect(result.draft?.ranWith).toEqual({ node: "kiosk.tap", parameters: { target: SEND_RECORD }, consequences: ["send_or_publish"] });
@@ -106,7 +107,7 @@ describe("the environment's evidence runtime", () => {
     context.client.sendView(paymentScreen());
     const send = idOf(String(((await open()).evidence as JsonObject).view), '"Send"');
     await run("kiosk.tap", { target: { handle: send } });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send" }, target: { ref: "r-send" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send" }, target: { ref: "r-send" }, metadata: { environmentView: environmentViewWithoutSecrets(paymentScreen()) } }]);
   });
 
   it("refuses unknown, stale, retired and not-offered ids, and nodes it does not run, before anything reaches the client", async () => {
@@ -135,9 +136,10 @@ describe("the environment's evidence runtime", () => {
     const { context, run, open } = setup();
     context.client.sendView(paymentScreen());
     const pay = idOf(String(((await open()).evidence as JsonObject).view), '"Pay"');
-    context.client.sendView(paymentScreen({ payRef: "r-pay-again", payFirst: false }));
+    const again = paymentScreen({ payRef: "r-pay-again", payFirst: false });
+    context.client.sendView(again);
     await run("kiosk.tap", { target: pay });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-pay-again" }, target: { ref: "r-pay-again" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-pay-again" }, target: { ref: "r-pay-again" }, metadata: { environmentView: environmentViewWithoutSecrets(again) } }]);
   });
 
   it("asks permission for a lasting action and does nothing when refused", async () => {
@@ -152,7 +154,7 @@ describe("the environment's evidence runtime", () => {
     const allow = vi.fn<AutomationStudioActionPermissionCheck>(async () => ({ permitted: true }));
     await run("kiosk.pay", { target: pay, amount: 12.5 }, allow);
     expect(allow).toHaveBeenCalledOnce();
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay", amount: 12.5 }, target: { ref: "r-pay" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay", amount: 12.5 }, target: { ref: "r-pay" }, metadata: { environmentView: environmentViewWithoutSecrets(paymentScreen()) } }]);
   });
 
   it("asks for a per-call lasting act and for what the model declared, and not for a plain tap", async () => {
@@ -212,7 +214,7 @@ describe("the environment's evidence runtime", () => {
     expect((await call(RUN_NODE, { ...ranWith, replay: "verify" })).resultCode).toBe("core.replay.verified");
     expect(context.client.commands).toEqual([]);
     expect((await call(RUN_NODE, { ...ranWith, replay: "step" })).resultCode).toBe("core.replay.replayed");
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send-moved" }, target: { ref: "r-send-moved" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-send-moved" }, target: { ref: "r-send-moved" }, metadata: { environmentView: environmentViewWithoutSecrets(moved) } }]);
     expect((await call(RUN_NODE, { replay: "reset", from: {} })).resultCode).toBe("core.replay.reset_failed");
     context.client.sendView(receiptScreen());
     expect((await call(RUN_NODE, { ...ranWith, replay: "step" })).resultCode).toBe("core.replay.failed");

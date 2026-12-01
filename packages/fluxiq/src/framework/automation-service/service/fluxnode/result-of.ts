@@ -6,7 +6,9 @@
 // **Endings.** `achieved`, `budget_out` and `waiting_for_person` are the attempt's own. A result the
 // caller took unchecked (judge `off` and no check: `confirmedBy: "none"`) is `achieved`, labelled
 // `unverified`, whether the attempt stores it as today's `stopped_by_person` or as `achieved`, as a
-// later lane will. Every other ending is the program's Stop: `stopped`.
+// later lane will. Every other ending is the program's Stop: `stopped`. A run that failed after its attempt's answer
+// was stored (its offline engine could not run, `./offline/engine-failed.ts`) is `stopped` too, with nothing to carry
+// on, and carries what the attempt spent and its id.
 //
 // **What confirmed it** (`verdict.by`): the judge, where the attempt says so; where the attempt says
 // its caller's check, whichever part of the bridge passed it, the developer's check or, with no check
@@ -29,6 +31,9 @@ const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> =
   model_key_locked: "Model access was unavailable. A person needs to check the model configuration before the run can go on.",
   interrupted: "Core restarted while the run was working, and a person needs to say whether it should go on."
 });
+/** What the result reads of an attempt's answer: the attempt, the result it stored, and what confirmed it. */
+type FluxNodeAnswered = Pick<AutomationStudioGenerateFlowBootstrapAdaptationAnswered, "attempt" | "result" | "confirmedBy">;
+
 const ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 const MOST_WORDS = 4000;
@@ -37,8 +42,10 @@ export type FluxNodeResultInput = {
   run: FluxNodeRun;
   spec: Pick<FluxNodeSpec, "outputs">;
   inputs: JsonObject;
-  /** The attempt's answer; absent where none came back (stopped before it started, or it threw). */
-  answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined;
+  /** The attempt's answer; absent where none came back (stopped before it started, or it threw). A run that failed after its answer was stored reads the attempt it kept. */
+  answered: FluxNodeAnswered | undefined;
+  /** The run failed after its attempt's answer was stored (`./offline/engine-failed.ts`): it ends `stopped`, with nothing to carry on, whatever the attempt ended with. */
+  failed?: true | undefined;
   bridge: FluxNodeCheckBridge | undefined;
   /** The service, whose run datasets hold the rows. */
   owner: object;
@@ -52,7 +59,7 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
   const { run, answered } = input;
   const attempt = answered?.attempt;
   const setup = answered ? undefined : setupWords(input.setup);
-  const status = setup ? "waiting_for_person" : statusOf(answered);
+  const status = input.failed ? "stopped" : setup ? "waiting_for_person" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
@@ -63,7 +70,7 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     cost: attempt ? { calls: attempt.spend.calls, tokens: attempt.spend.inputTokens + attempt.spend.outputTokens, usd: attempt.spend.usd } : { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
     // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot.
-    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson) ? { resumeHandle: input.resumeHandle } : {}),
+    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson && !input.failed) ? { resumeHandle: input.resumeHandle } : {}),
     ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
@@ -82,7 +89,7 @@ function setupWords(setup: { say: string } | undefined): string | undefined {
   return words || "Something needs setting up before this run can start. Check the model configuration.";
 }
 
-function statusOf(answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined): FluxNodeRunStatus {
+function statusOf(answered: FluxNodeAnswered | undefined): FluxNodeRunStatus {
   const attempt = answered?.attempt;
   if (!attempt) return "stopped";
   if (attempt.status === "achieved" || answered.confirmedBy === "none") return "achieved";
@@ -90,7 +97,7 @@ function statusOf(answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswe
   return "stopped";
 }
 
-function verdictOf(status: FluxNodeRunStatus, answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined, bridge: FluxNodeCheckBridge | undefined): FluxNodeVerdict {
+function verdictOf(status: FluxNodeRunStatus, answered: FluxNodeAnswered | undefined, bridge: FluxNodeCheckBridge | undefined): FluxNodeVerdict {
   if (status === "achieved") {
     if (answered?.confirmedBy === "judge") return { label: "confirmed", by: "judge" };
     if (answered?.confirmedBy === "check") return { label: "confirmed", by: bridge?.passed()?.by ?? "check" };
@@ -122,7 +129,7 @@ function named(entry: DataLineage, datasetId: string): DataLineage {
   return ID.test(stepId) && ID.test(readId) ? { ...entry, stepId, source: { kind: "read", readId } } : entry;
 }
 
-function datasetsOf(answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined): Pick<FluxNodeRunResult, "datasets"> {
+function datasetsOf(answered: FluxNodeAnswered | undefined): Pick<FluxNodeRunResult, "datasets"> {
   const rows = answered?.result?.rows;
   if (!rows || !ID.test(rows.datasetId) || !ID.test(rows.runId)) return {};
   return { datasets: [{ datasetId: rows.datasetId, runId: rows.runId, rowCount: rows.totalRows }] };

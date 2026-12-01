@@ -2,6 +2,7 @@ import { fluxNodeRuntimeSchema } from "@fluxiq/contracts/fluxnode";
 import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { FluxIQ } from "../../index.ts";
+import { AutomationStudioOfflineEngineActsRegistry } from "../../../runtime/automation-runtimes/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import { environmentClientPort } from "../client/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
@@ -9,6 +10,7 @@ import { environmentDomainIo, environmentDomainRegistration } from "../domain/in
 import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
 import { environmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
+import { environmentOfflineEngineActs, environmentTraceStateDomain } from "../offline/index.ts";
 import { environmentRecordingDomain } from "../recording/index.ts";
 import { EnvironmentViewStore } from "../views/index.ts";
 import { EnvironmentRegistrationError } from "./registration-error.ts";
@@ -19,6 +21,11 @@ import { EnvironmentRegistrationError } from "./registration-error.ts";
  * registrations: the domain, its IO, its recording domain, the native node
  * runtime, the runtime adapter and the evidence runtime, plus the one runtime
  * bundle for the one FluxNode runtime it serves (`environment.runtime`).
+ *
+ * The offline engine is never left out (user, 2026-11-30): the node runtime is
+ * bound the environment's half of the state engine, made from what it declares,
+ * and that half its acts in the engine (`../offline/`), so every Flow on the
+ * environment runs against its recordings as a Flow on any other domain does.
  *
  * It never trusts the shape it is given: the definition check (`defineEnvironment`)
  * runs again on it, so an environment that was hand-built, or default-exported
@@ -41,7 +48,10 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   const nodes = environmentNodeRuntime(environment, rules, names);
   const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, views: new EnvironmentRunViews(rules) }, environmentSystemInstructions(environment));
   const recording = environmentRecordingDomain(environment);
-  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, nodes, nodesIdentity: null });
+  const traceState = environmentTraceStateDomain(environment, names);
+  nodes.bindTraceStateDomain(names.domainId, traceState);
+  AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names));
+  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, nodes, nodesIdentity: null, environment });
   fluxiq.registerDomain(environmentDomainRegistration(environment, names));
   fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch }));
   if (recording) fluxiq.programs.automationStudio.registerRecordingDomain(recording);

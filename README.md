@@ -9,6 +9,10 @@ domain-specific automation behavior, private datasets, game-specific assets, or
 project-local policy artifacts. Domain projects consume FluxIQ and provide their
 own domain packages, data, component packs, and runtime capabilities.
 
+**Core feature: replay and offline building.** A task is explored live with a model once, its Flow is tested
+offline against every recording of how it was learned, and later runs replay it with zero model calls. See
+[replay and offline building](docs/fluxnodes/guides/replay-and-offline-building.md).
+
 ## Goals
 
 - Provide a reusable TypeScript/Node.js framework for automation products.

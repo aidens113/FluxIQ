@@ -20,24 +20,25 @@ import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioService } from "../../../service.ts";
 import type { AutomationStudioAnswerFirstTaskMemory } from "../../answer-first/task-memory/index.ts";
 import { fluxNodeFlowExport } from "../flow-export.ts";
-import type { FluxNodeServiceOutcome } from "../fluxnode-service.ts";
+import type { FluxNodeCaller, FluxNodeServiceOutcome } from "../fluxnode-service.ts";
+import { fluxNodeHomeRefusal, type FluxNodeHomeSource } from "../homes/index.ts";
 import { FluxNodePins } from "../pin/index.ts";
 import type { FluxNodeRunRegistry } from "../run-registry.ts";
-import { fluxNodeContextProblem } from "../run-context/index.ts";
 import { fluxNodeWithoutSecretDefaults } from "../secrets/index.ts";
 import { fluxNodeSpecOfFlow, type FluxNodeSpecOfFlowSource } from "./spec-of-flow.ts";
 
-export type FluxNodeExportOfFlowSource = FluxNodeSpecOfFlowSource & {
+export type FluxNodeExportOfFlowSource = FluxNodeSpecOfFlowSource & FluxNodeHomeSource & {
   service: AutomationStudioService;
   pins: Pick<FluxNodePins, "view" | "pin">;
   runs: FluxNodeRunRegistry;
   now: () => number;
 };
 
-export async function fluxNodeExportOfFlow(source: FluxNodeExportOfFlowSource, request: FluxNodeExportFlowByIdRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>> {
+export async function fluxNodeExportOfFlow(source: FluxNodeExportOfFlowSource, caller: FluxNodeCaller, request: FluxNodeExportFlowByIdRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>> {
   const home = request.home.projectId;
-  const unhomed = await fluxNodeContextProblem(source.service, { home: { projectId: home } });
-  if (unhomed) return { ok: false, refusal: { code: "invalid_request", message: unhomed } };
+  // A person exports only from a project they may use (`../homes/home-refusal.ts`).
+  const unhomed = await fluxNodeHomeRefusal(source, caller, home, "home");
+  if (unhomed) return { ok: false, refusal: unhomed };
   const resolved = await fluxNodeSpecOfFlow(source, home, { flowId: request.flowId, ...(request.start === undefined ? {} : { start: request.start }) });
   if ("refusal" in resolved) return { ok: false, refusal: resolved.refusal };
   const at = source.now();

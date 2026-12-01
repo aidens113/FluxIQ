@@ -10,6 +10,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../../../core/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../../../flow-authoring/draft/index.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../../engine/automation/records/source/index.ts";
+import { captureFixture } from "../../../../../../engine/automation/records/source/tests/fixtures.ts";
 import { runAutomationStudioLlmEvidenceLoop } from "../../../../index.ts";
 
 const tools = [
@@ -403,5 +405,58 @@ describe("a rerun of the read a judged test blamed", () => {
     const answered = shownAt(decide, 2).find((entry) => entry.callId === "rerun.1")?.value as { checkedRowsNow?: { kept: string[]; stillLeftOut: string[]; said: string } } | undefined;
     expect(answered?.checkedRowsNow?.stillLeftOut).toEqual(["Trevio T5"]);
     expect(answered?.checkedRowsNow?.said).not.toContain("complete");
+  });
+});
+
+// Since t1106 a read's complete rows are private: they ride on the result beside the evidence and are never in it.
+// The comparison reads them there, and the evidence path stays only for answers recorded before.
+describe("a rerun of a read whose rows are captured privately", () => {
+  const NAMED = ["Lumo Audio Drift Pro", "Trevio T5"];
+  const OTHERS = Array.from({ length: 4 }, (_, index) => `Earbuds model ${index + 1}`);
+  const judgement = { judge: { verdict: "no", findings: [], checked: ["Step 9: the condition \"name\" alone left out rows."], checkedRows: [{ step: 9, condition: "name", rows: NAMED.map((label) => ({ label })) }] } };
+  const records = (names: readonly string[]) => names.map((name, index) => ({ name, url: `https://shop.test/p/${index}` }));
+  /** A read's result as the host returns it: the evidence says how many rows, and the rows are the private capture. */
+  function host(rerunKeeps: readonly string[]) {
+    return vi.fn(async ({ value }: { callId?: string; toolId: string; value: JsonObject }) => {
+      if (value.replay === "reset") return { kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: true, resultCode: "core.replay.replayed" };
+      const kept = value.where ? rerunKeeps : OTHERS;
+      const answer = {
+        kind: "llm_evidence_tool_execution", stateDigests: { before: "p1", after: "p1" },
+        evidence: { said: `${kept.length} records`, read: { preview: { sampledCount: 0, totalCount: kept.length } } }, effectApplied: true, resultCode: "web.inspect.succeeded",
+        draft: { actionId: "web.read", effect: "observe", proposes: true, replay: { from: { location: "p1" } } }
+      };
+      return automationStudioDatasetCaptureData.attach(answer, { records: records(kept), recordsCapture: captureFixture(["{}"]).ref, datasetCaptures: [], sourceState: "complete" }, {}, "read");
+    });
+  }
+  const repair = (decide: ReturnType<typeof vi.fn>, executeTool: ReturnType<typeof host>) => runAutomationStudioLlmEvidenceLoop({
+    tools, decide, executeTool, dryRun: false, propagateDecisionErrors: true, unusableDecisions: { stalled: () => new Error("stalled") },
+    readRowsKey: "read.extracted",
+    draft: { seed: [], resume: { revision: 2, stopped: "judged_wrong", outstandingIssueCodes: [], judgement } }
+  });
+  const decisions = () => vi.fn()
+    .mockResolvedValueOnce(read)
+    .mockResolvedValueOnce(rerun("name not contains replacement"))
+    .mockResolvedValueOnce({ kind: "complete", result: { done: true } });
+  type Answered = { checkedRowsNow?: { kept: string[]; stillLeftOut: string[]; said: string } };
+
+  it("catches a rerun whose captured rows now keep every row the check named", async () => {
+    const decide = decisions();
+    await expect(repair(decide, host([...OTHERS, ...NAMED]))).resolves.toMatchObject({ ok: true });
+    const answered = shownAt(decide, 2).find((entry) => entry.callId === "rerun.1")?.value as Answered | undefined;
+    expect(answered?.checkedRowsNow?.kept).toEqual(NAMED);
+    expect(answered?.checkedRowsNow?.stillLeftOut).toEqual([]);
+  });
+
+  it("names the row the captured rows still leave out", async () => {
+    const decide = decisions();
+    await expect(repair(decide, host([...OTHERS, NAMED[0]!]))).resolves.toMatchObject({ ok: true });
+    const answered = shownAt(decide, 2).find((entry) => entry.callId === "rerun.1")?.value as Answered | undefined;
+    expect(answered?.checkedRowsNow?.stillLeftOut).toEqual(["Trevio T5"]);
+  });
+
+  it("shows the model none of the captured rows", async () => {
+    const decide = decisions();
+    await repair(decide, host([...OTHERS, ...NAMED]));
+    expect(JSON.stringify(shownAt(decide, 2).filter((entry) => entry.toolId === "read"))).not.toContain("Earbuds model");
   });
 });

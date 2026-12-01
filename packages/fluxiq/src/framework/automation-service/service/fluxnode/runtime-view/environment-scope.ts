@@ -3,9 +3,10 @@
 // closed with a plain cause: an environment that is not known, a start it says no to, a start check or scope
 // judgement that throws, and a scope it does not allow are each refused before anything starts.
 //
-// t1113 is not on dev, so its module is reached through a port the host binds, with the same signature:
-// `environmentOf` finds the view's environment, `allows` is `environmentScopeAllows(environment, view, scope)`,
-// and the environment's own `scope.start` is called here. With no port bound, nothing is checked, as before.
+// t1113 is merged; its module is still reached through a port the host binds (`fluxNodeEnvironmentScopeOf`, beside
+// this file), so the service imports no environment code: `environmentOf` finds the view's environment, `allows` is
+// `environmentScopeAllows(environment, view, scope)`, and the environment's own `scope.start` is called here. With no
+// port bound, nothing is checked, as before.
 
 import type { FluxNodeScope, FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioRuntimeView } from "../../../../../runtime/automation-runtimes/index.ts";
@@ -20,6 +21,8 @@ export type FluxNodeEnvironment = {
 
 /** What the host binds from t1113: the view's environment, and `environmentScopeAllows`. */
 export type FluxNodeEnvironmentScope = {
+  /** False where no registered environment serves the view (the fallback domain): there are no scope rules to apply, so it is not refused. Omitted, every view is governed. */
+  governs?(view: AutomationStudioRuntimeView): boolean;
   environmentOf(view: AutomationStudioRuntimeView): FluxNodeEnvironment | undefined;
   allows(environment: FluxNodeEnvironment, view: AutomationStudioRuntimeView, scope: FluxNodeScope): boolean;
 };
@@ -27,6 +30,12 @@ export type FluxNodeEnvironmentScope = {
 /** Why the environment refuses this FluxNode here, or nothing when it may run. */
 export function fluxNodeEnvironmentScopeProblem(port: FluxNodeEnvironmentScope | undefined, view: AutomationStudioRuntimeView | undefined, spec: Pick<FluxNodeSpec, "runtime" | "start" | "scope">): string | undefined {
   if (!port || !view) return undefined;
+  // Explicit, not an accident of an unbound port: the process's own domain (the registry's fallback, which
+  // registered no environment definition) has no environment scope rules, so it starts as it always has. Every
+  // runtime a registered environment serves is governed, and a governing check that throws is not trusted to excuse it.
+  let governed = true;
+  try { governed = port.governs?.(view) ?? true; } catch { governed = true; }
+  if (!governed) return undefined;
   let environment: FluxNodeEnvironment | undefined;
   try { environment = port.environmentOf(view); }
   catch { return `Core could not tell which environment serves the runtime "${spec.runtime}", so this FluxNode did not start.`; }

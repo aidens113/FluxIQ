@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 // Every chat capability sends a request Core actually accepts.
 //
 // The defect this file exists to stop is a capability whose own tests are green

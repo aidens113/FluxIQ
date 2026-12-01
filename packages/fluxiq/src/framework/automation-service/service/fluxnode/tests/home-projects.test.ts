@@ -64,7 +64,8 @@ describe("a run in a person's home project", () => {
   it("is refused before anything is made when the home project does not exist, or recordings come without one", async () => {
     const lane = await fluxNodeLane(cleanups);
     const missing = await lane.fluxNodes.start(ANA, { spec: fluxNodeSpecSchema.parse(chatSpec("chat.nowhere")), context: { home: { projectId: "project.nowhere" } } });
-    expect(missing).toMatchObject({ ok: false, refusal: { code: "invalid_request", message: "No project has the id given as context.home." } });
+    // A person is told the same whether a project does not exist or is not theirs to use (`./homes/tests/run-homes.test.ts`).
+    expect(missing).toMatchObject({ ok: false, refusal: { code: "invalid_request", message: "No project you may use has the id given as context.home." } });
     const loose = await lane.fluxNodes.start(ANA, { spec: fluxNodeSpecSchema.parse(chatSpec("chat.loose")), context: { evidence: { recordingIds: ["recording.1"] } } });
     expect(loose).toMatchObject({ ok: false, refusal: { code: "invalid_request" } });
     expect(await lane.fluxNodes.list(ANA, { limit: 5 })).toEqual({ ok: true, value: { runs: [] } });

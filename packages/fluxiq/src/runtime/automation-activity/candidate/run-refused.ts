@@ -11,9 +11,6 @@
  * the person read that FluxIQ put the address back when nothing was pressed.
  * It is read by the answer's shape, so a gate added tomorrow is told as not
  * done without a word list to extend; the code only picks the words.
- *
- * A save or a test of the steps (`./result.ts`) has its own words and is not
- * read here.
  */
 
 /** Why the call was not made, by the gate's code. */
@@ -39,12 +36,8 @@ const FALLBACK = "FluxIQ would not do it, so nothing was done on the site";
 
 const CODE = /^(?:candidate|subflow)\.([a-z_]+)$/u;
 
-/** A tool that saves or tests steps, whose own words say how it ended (`./result.ts`). */
-const OWN_WORDS = /^core\.(?:submit|test)_[a-z_]+$/u;
-
 /** Why a call ended unrun, or undefined when it ran or is not a refusal of Core's gates. */
 export function automationStudioActivityRunRefused(toolId: string, result: unknown): { status: "failed"; part: "Declined"; words: string; outcome: string } | undefined {
-  if (OWN_WORDS.test(toolId)) return undefined;
   const answer = result && typeof result === "object" && !Array.isArray(result) ? result as { kind?: unknown; effectApplied?: unknown; targetsUnchanged?: unknown; resultCode?: unknown; evidence?: unknown } : undefined;
   if (answer?.kind !== "llm_evidence_tool_execution" || answer.effectApplied !== false || answer.targetsUnchanged !== true) return undefined;
   const evidence = answer.evidence && typeof answer.evidence === "object" && !Array.isArray(answer.evidence) ? answer.evidence as { ok?: unknown; code?: unknown } : undefined;

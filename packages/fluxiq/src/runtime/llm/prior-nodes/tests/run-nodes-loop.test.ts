@@ -247,13 +247,11 @@ describe("prior successful calls in the actual evidence loop", () => {
       if (reason === "person_needed") return { ...normal, personNeeded: true };
       return { ...normal, failure: { stage: "execution", category: "ambiguous_or_unknown", effect: "ambiguous", code: "read.unknown", retryable: false } };
     } });
-    const recoverStall = vi.fn(() => ({ call: { toolId: "core.run_node", input: {} } }));
-    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), readCall("c", "three"), batchCall(["a", "b", "c"]), complete], { toolFailures: "observe", recoverStall });
+    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), readCall("c", "three"), batchCall(["a", "b", "c"]), complete], { toolFailures: "observe" });
     const ended = await result;
     expect(f.actualItems).toEqual(["one", "two", "three", "one", "two"]);
     expect(ended.accounting.toolCalls).toBe(5);
     expect(summary(decide, 4)).toMatchObject({ status: "stopped", executed: 2, skipped: 1, stoppedAt: 1 });
-    expect(recoverStall).not.toHaveBeenCalled();
     expect(JSON.stringify(decide.mock.calls)).not.toContain("private-host-error");
     expect(ended.trace.some((row) => row.callId === "batch.member.1")).toBe(true);
     if (ended.ok) expect(ended.steps).toHaveLength(3);
@@ -293,15 +291,13 @@ describe("prior successful calls in the actual evidence loop", () => {
     expect(f.actualItems).toEqual(["one"]);
   });
 
-  it("does not recover, replay or add steps when a member reaches the look guard", async () => {
+  it("does not replay or add steps when a member reaches the look guard", async () => {
     const f = priorNodesFixture();
-    const recoverStall = vi.fn(() => ({ call: { toolId: "core.run_node", input: {} } }));
     const originals = Array.from({ length: 7 }, (_, i) => readCall(`a${i}`, `item${i}`));
-    const { result } = f.run([...originals, batchCall(["a0", "a1"]), complete], { recoverStall });
+    const { result } = f.run([...originals, batchCall(["a0", "a1"]), complete], {});
     const ended = await result;
     // No count of looks ends the round (t1056): the batch runs both its looks, caught as a repeat, and the model completes.
     expect(ended).toMatchObject({ ok: true, accounting: { toolCalls: 9 } });
-    expect(recoverStall).not.toHaveBeenCalled();
     expect(ended.steps).toHaveLength(7);
     expect(f.actualItems).toHaveLength(9);
   });

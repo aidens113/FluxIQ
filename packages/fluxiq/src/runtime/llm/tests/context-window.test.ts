@@ -10,7 +10,7 @@ import { createAutomationStudioDeepSeekProvider } from "../deepseek/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema, runAutomationStudioLlmEvidenceLoop } from "../evidence-loop.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmTaskRequest } from "../harness/index.ts";
 import { AutomationStudioLlmProviderError } from "../provider-contract.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_CURRENT_FLOW_TOOL_ID, automationStudioLlmEvidenceContextWindow, type AutomationStudioLlmEvidenceEntry } from "../context-window.ts";
+import { automationStudioLlmEvidenceContextWindow, type AutomationStudioLlmEvidenceEntry } from "../context-window.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID } from "../evidence-recall/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID, AutomationStudioLlmDecisionContextRecorder, automationStudioLlmDecisionContextEntry, automationStudioLlmDecisionContextShown } from "../decision-context/index.ts";
 import { automationStudioLlmEvidenceEntryMoves } from "../evidence-moves/index.ts";
@@ -172,61 +172,29 @@ describe("a request over the model's context window", () => {
   });
 });
 
-// One current Flow in what a decision is shown (t498), named once, at the end
-// (t501, t503). An entry once shown is never rewritten, because the provider
-// caches a request by its byte prefix (live runs `run-mv6i27oi-a87fb247` W5,
-// `run-mv6i2akr-516b2f03` D3). Each submission is labelled by what it was when
-// it was written, never as current; one Core entry after every result,
-// `core.current_flow`, names the newest accepted revision (lane C round 17,
-// `run-mv6lgqi6-4bfab2e1`: four scripts each calling itself current).
-const accepted = (callId: string, revision: number, body: JsonObject = { script: `flow: revision ${revision}` }): AutomationStudioLlmEvidenceEntry =>
-  ({ callId, toolId: "core.submit_candidate", value: { ok: true, status: "draft", revision, digest: `${revision}`.repeat(64), ...body, scriptIs: `Revision ${revision}, as Core accepted it.`, next: "Test next." } });
-const refused = (callId: string, revision: number, latest?: number): AutomationStudioLlmEvidenceEntry =>
-  ({ callId, toolId: "core.submit_candidate", value: { ok: false, revision, diagnostics: { code: "flow_bootstrap.completion_refused", issues: [], previous: `flow: refused ${revision}`, instruction: "Correct it." }, issueCodes: ["x.y"], next: "Correct it.",
-    ...(latest === undefined ? {} : { latestAcceptedWhenSent: { revision: latest, digest: "d", call: `submit.${latest}` }, scriptIs: "This submission was refused." }) } });
+// An entry once shown is never rewritten, because the provider caches a request by its byte prefix (live runs
+// `run-mv6i27oi-a87fb247` W5, `run-mv6i2akr-516b2f03` D3). Results of a tool no longer offered (an older run's
+// submissions) stay as they were, and nothing is appended to name one of them current.
+const stored = (callId: string, revision: number, ok: boolean): AutomationStudioLlmEvidenceEntry =>
+  ({ callId, toolId: "core.submit_candidate", value: ok ? { ok, revision, digest: `${revision}`.repeat(64), script: `flow: revision ${revision}` } : { ok, revision, issueCodes: ["x.y"] } });
 const look = (callId: string): AutomationStudioLlmEvidenceEntry => ({ callId, toolId: "demo.look", value: { script: "a page's own key", ok: true } });
-const currentOf = (window: readonly AutomationStudioLlmEvidenceEntry[]) => window.filter((entry) => entry.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_CURRENT_FLOW_TOOL_ID);
 
-describe("a candidate's scripts in the window", () => {
-  it("never rewrites an earlier entry when a new revision is accepted: every result before the new entry is byte for byte the same", () => {
-    const before = [accepted("submit.1", 1), look("look.2"), refused("submit.3", 3, 1), look("look.4")];
-    const after = [...before, accepted("submit.5", 5)];
+describe("results recorded by an older run in the window", () => {
+  it("never rewrites an earlier entry when a later one arrives: every result before the new entry is byte for byte the same", () => {
+    const before = [stored("submit.1", 1, true), look("look.2"), stored("submit.3", 3, false), look("look.4")];
+    const after = [...before, stored("submit.5", 5, true)];
     const shownBefore = automationStudioLlmEvidenceContextWindow(structuredClone(before));
     const shownAfter = automationStudioLlmEvidenceContextWindow(structuredClone(after));
     expect(JSON.stringify(shownAfter.slice(0, before.length))).toBe(JSON.stringify(shownBefore.slice(0, before.length)));
-    // And once more, after a later look and another accepted revision.
-    const later = [...after, look("look.6"), accepted("submit.7", 7)];
+    const later = [...after, look("look.6"), stored("submit.7", 7, true)];
     expect(JSON.stringify(automationStudioLlmEvidenceContextWindow(structuredClone(later)).slice(0, after.length))).toBe(JSON.stringify(shownAfter.slice(0, after.length)));
   });
 
-  it("appends one entry, last, naming the newest accepted submission as the current Flow, and changes no submission", () => {
-    const records = [accepted("submit.1", 1), refused("submit.2", 2, 1), accepted("submit.3", 3), refused("submit.4", 4, 3), look("look.5")];
+  it("adds no entry naming a current Flow, and changes no record", () => {
+    const records = [stored("submit.1", 1, true), stored("submit.2", 2, false), look("look.3")];
     const before = structuredClone(records);
-    const window = automationStudioLlmEvidenceContextWindow(records);
-    expect(window.slice(0, records.length)).toEqual(before);
-    expect(currentOf(window)).toHaveLength(1);
-    expect(window.at(-1)).toMatchObject({ callId: "core.current_flow", toolId: "core.current_flow", value: { revision: 3, digest: "3".repeat(64), call: "submit.3" } });
-    const instruction = String((window.at(-1)!.value as JsonObject).instruction);
-    expect(instruction).toContain(`Revision 3 (digest ${"3".repeat(64)}) is your current Flow: its whole script is under script in the core.submit_candidate result of call submit.3.`);
-    expect(instruction).toMatch(/never start from one of them/u);
-    // Only that entry calls anything current, and the loop's own records are never changed.
-    expect(window.filter((entry) => JSON.stringify(entry.value).includes("current Flow")).map((entry) => entry.callId)).toEqual(["core.current_flow"]);
+    expect(automationStudioLlmEvidenceContextWindow(records)).toEqual(before);
     expect(records).toEqual(before);
-  });
-
-  it("names a plan as the current Flow's whole plan, and reads only accepted submissions carrying a script or plan", () => {
-    const planned = automationStudioLlmEvidenceContextWindow([accepted("submit.1", 1), accepted("submit.2", 2, { plan: { schemaVersion: "0.1" } }), look("look.3")]);
-    expect(planned.at(-1)!.value).toMatchObject({ revision: 2, call: "submit.2" });
-    expect(String((planned.at(-1)!.value as JsonObject).instruction)).toContain("its whole plan is under plan");
-    const bare = automationStudioLlmEvidenceContextWindow([accepted("submit.1", 1), accepted("submit.2", 2, { script: undefined as unknown as string })]);
-    expect(bare.at(-1)!.value).toMatchObject({ revision: 1, call: "submit.1" });
-    expect(JSON.stringify(planned)).not.toContain("supersededBy");
-    expect(JSON.stringify(planned)).not.toContain("supersedes");
-  });
-
-  it("adds nothing where no submission was accepted", () => {
-    const records = [refused("submit.1", 1), refused("submit.2", 2)];
-    expect(automationStudioLlmEvidenceContextWindow(records)).toEqual(records);
   });
 });
 
@@ -397,20 +365,17 @@ describe("immutable view history from its first appearance", () => {
     expect(groups(projected)).toEqual([{ group: "top", callId: "call.29", value: { page: "x".repeat(2000) } }]);
   });
 
-  it("orders current view before current Flow, history, draft and budget, keeping accepted/refused results stable", () => {
-    const submit = (callId: string, revision: number, ok: boolean) => entry(callId, { ok, revision, digest: `d${revision}`, script: `whole-${revision}` }, "core.submit_candidate");
-    const before = [read("r1"), submit("s1", 1, true), submit("s2", 2, false)];
-    const after = [...before, submit("s3", 3, true), entry("page", { page: "latest" })];
+  it("orders current view before history, draft and budget, keeping earlier results stable", () => {
+    const before = [read("r1"), entry("s1", { ok: true, revision: 1, script: "whole-1" }), entry("s2", { ok: false, revision: 2 })];
+    const after = [...before, entry("s3", { ok: true, revision: 3, script: "whole-3" }), entry("page", { page: "latest" })];
     const shownBefore = automationStudioLlmEvidenceContextWindow(before, keys);
     const shownAfter = automationStudioLlmEvidenceContextWindow(after, keys);
     expect(utf8(shownAfter.slice(0, before.length))).toEqual(utf8(shownBefore.slice(0, before.length)));
-    expect(shownBefore.at(-1)!.value).toMatchObject({ revision: 1, call: "s1" });
-    expect(shownAfter.at(-1)!.value).toMatchObject({ revision: 3, call: "s3" });
     const recorder = new AutomationStudioLlmDecisionContextRecorder();
     recorder.record(1, { kind: "call", signature: "read-signature", callId: "r1", toolId: "core.run_node", actionId: "read", resultCode: "read.succeeded", changed: "yes" });
     const step: AutomationStudioFlowDraftStep = { position: 1, iteration: 1, callId: "r1", actionId: "press", input: {}, effect: "mutate", effectApplied: true, disposition: "kept" };
     const { shown } = automationStudioLlmDecisionContextShown({ evidence: after, records: recorder.records(), observedStateKeys: keys, draft: { steps: [step] }, budgetEntry: entry("budget", { left: 1 }, "core.budget") });
-    expect(shown.slice(after.length).map(({ toolId }) => toolId)).toEqual(["core.current_view", "core.current_flow", "core.evidence_history", "core.flow_draft", "core.budget"]);
+    expect(shown.slice(after.length).map(({ toolId }) => toolId)).toEqual(["core.current_view", "core.evidence_history", "core.flow_draft", "core.budget"]);
   });
 });
 

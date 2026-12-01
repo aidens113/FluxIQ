@@ -3,7 +3,7 @@ import type { IdentityAccessService } from "../../identity-access/index.ts";
 import { KeySessionError, type KeySessionService } from "../../../platform/keys/index.ts";
 import type { SecretKeysService, SecretKeyUseAuthority, SecretKeyUsePrincipal } from "../../secret-keys/index.ts";
 import type { GlobalProgramApiRegistry, ProgramApiActor } from "../api.ts";
-import { PAIRED_CLIENT_PERMISSIONS } from "../paired-client/index.ts";
+import { directoryActor } from "./directory-actor.ts";
 
 /**
  * A hosted tenant's own check of a principal: primary identity and membership. Never asked about a key session,
@@ -35,16 +35,7 @@ export function localSecretKeyUseAuthority(input: {
   /** Proves a `key-session` principal. Absent (a host that issues no key sessions), every key session is refused. */
   keySessions?: SecretKeySessionProof | undefined;
 }): SecretKeyUseAuthority {
-  /** The person as the identity directory has them now, with the permissions the channel they act through allows. */
-  const directoryActor = async (userId: string, sessionId: string, client: boolean, identity: IdentityAccessService = input.identity): Promise<ProgramApiActor | null> => {
-    const directory = await identity.snapshot();
-    const user = directory.users.find((candidate) => candidate.id === userId && candidate.enabled);
-    const role = user && directory.roles.find((candidate) => candidate.id === user.roleId);
-    if (!role) return null;
-    return client
-      ? { userId, sessionId, roleId: role.id, permissions: role.permissions.filter((p) => PAIRED_CLIENT_PERMISSIONS.includes(p)), channel: "paired-client" }
-      : { userId, sessionId, roleId: role.id, permissions: role.permissions };
-  };
+  const actorOf = (userId: string, sessionId: string, client: boolean, identity: IdentityAccessService = input.identity) => directoryActor(identity, userId, sessionId, client);
   return async ({ principal, key }) => {
     let actor: ProgramApiActor;
     let expiresAtMs: number;
@@ -55,7 +46,7 @@ export function localSecretKeyUseAuthority(input: {
       const proved = await provedKeySession(input.keySessions, principal);
       if (!proved) return null;
       // As their own sign-in would act: the person's role in the directory they sign in to, with no channel.
-      const found = await directoryActor(principal.userId, `key-session:${principal.keyId}`, false, await input.keySessions!.people());
+      const found = await actorOf(principal.userId, `key-session:${principal.keyId}`, false, await input.keySessions!.people());
       if (!found) return null;
       actor = found;
       expiresAtMs = proved.expiresAtMs;
@@ -71,7 +62,7 @@ export function localSecretKeyUseAuthority(input: {
       expiresAtMs = auth.session.expiresAtMs;
     } else {
       if (!await input.gateway.vouchesForClient(principal.trustedClientId, principal.userId)) return null;
-      const found = await directoryActor(principal.userId, `trusted-client:${principal.trustedClientId}`, true);
+      const found = await actorOf(principal.userId, `trusted-client:${principal.trustedClientId}`, true);
       if (!found) return null;
       actor = found;
       expiresAtMs = Date.now() + UNSESSIONED_DECISION_MS;

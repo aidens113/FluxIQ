@@ -405,9 +405,9 @@ export type AutomationStudioLlmEvidenceRepeatGuard = AutomationStudioLlmEvidence
   /** Decision `iteration` was refused as a repeat; returns how many decisions in a row have been, this one included. */
   refusedAgain(iteration: number): number;
   /**
-   * A stall was answered by running a recoverable move instead of ending
-   * (`../decision-handlers/stall-recovery.ts`, t477): the runs of refused
-   * repeats and of looks it ended start again from nothing.
+   * A loop at the top of loop detection's ladder goes on instead of ending
+   * (`../decision-handlers/refused-repeat.ts`): the runs of refused repeats
+   * and of looks start again from nothing.
    */
   stallRecovered(): void;
   /**

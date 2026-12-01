@@ -15,13 +15,6 @@ const card = (call: Parameters<typeof automationStudioActivityToolCall>[0]) => {
 // t753: a project build's own calls read "Using “Submit subflow”" and
 // "Action · Submit subflow": no tool's own name may reach the person.
 describe("t753: a build's own tools are said as what they do", () => {
-  it("says saving and testing one part of the Flow", () => {
-    expect(automationStudioActivityToolCall({ callId: "c1", toolId: "core.submit_subflow", value: { revision: 2 } }).title).toBe("Saving one part of the Flow");
-    expect(automationStudioActivityToolCall({ callId: "c2", toolId: "core.test_subflow", value: {} }).title).toBe("Testing one part of the Flow");
-    expect(activityActionOf({ phase: "exploring", detail: { kind: "tool", title: "Saving one part of the Flow", status: "succeeded", ref: "core.submit_subflow" } })?.kind).toBe("draft");
-    expect(activityActionOf({ phase: "exploring", detail: { kind: "tool", title: "Testing one part of the Flow", status: "succeeded", ref: "core.test_subflow" } })?.kind).toBe("test");
-  });
-
   it("never says a tool's own name for a tool it does not know", () => {
     for (const toolId of ["core.frobnicate_widgets", "acme.fetch_widgets"]) {
       const title = automationStudioActivityToolCall({ callId: "c3", toolId, value: {} }).title;

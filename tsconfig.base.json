@@ -25,7 +25,6 @@
       "fluxiq": ["packages/fluxiq/src/index.ts"],
       "fluxiq/automation": ["packages/fluxiq/src/framework/automation-service/public/index.ts"],
       "fluxiq/automation-studio": ["packages/fluxiq/src/programs/automation-studio/index.ts"],
-      "fluxiq/automation/candidate-authoring": ["packages/fluxiq/src/runtime/flow-authoring/bootstrap/authoring-result/index.ts"],
       "fluxiq/automation/nodes": ["packages/fluxiq/src/framework/automation-service/nodes/index.ts"],
       "fluxiq/automation-studio/dsl": ["packages/fluxiq/src/flows/authoring/dsl/index.ts"],
       "fluxiq/automation-studio/dsl/generator": ["packages/fluxiq/src/flows/authoring/dsl/generator.ts"],

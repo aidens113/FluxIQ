@@ -17,6 +17,7 @@
 // fails the attempt is `./after-draft.ts`'s to say.
 
 import { ClientGatewayTraceMemoryStore } from "../../../../../client-gateway/index.ts";
+import { AutomationStudioOfflineEngineActsRegistry } from "../../../../../runtime/automation-runtimes/index.ts";
 import { AutomationStudioFlowRecordingTraces, type AutomationStudioAnswerFirstOfflineInput, type AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
 import type { AutomationStudioStateTrialReference } from "../../offline-trial/index.ts";
 import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/index.ts";
@@ -70,6 +71,8 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
   const counted: AutomationStudioAnswerFirstOfflineCounted[] = [];
   for (const recording of recordings) counted.push({ recording, current: recording === current, reference: recording === current ? (options.confirmed ? "judged_yes" : "unjudged") : await referenceOf(run, recording) });
   const binding = input.binding;
+  // A domain whose acts Core itself sends gives the engine those acts on its own gateway (`./world.ts`).
+  const acts = AutomationStudioOfflineEngineActsRegistry.of(domain);
   // Said only now: the engine runs (`./activity.ts`).
   options.started?.();
   const report = await runAutomationStudioAnswerFirstOfflineEngine({
@@ -81,10 +84,11 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     // A copy of its own, closed, for every run: the engine never reads a trace still being written.
     sourceOf: async (recording) => (await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: recording.recordingId, into: new ClientGatewayTraceMemoryStore() })) ?? { why: "This recording carries no trace the offline engine can read." },
     domain,
-    world: () => {
+    world: (source) => {
       const made = automationStudioAnswerFirstOfflineWorld({
         collaborators, projectId, flowId, sourceInstructionIds: input.instructionIds, startLocation: input.startLocation, registry: input.registry, resolution: input.resolution,
-        deniedEvidenceKeys: binding?.deniedEvidenceKeys, observedStateKeys: binding?.observedStateKeys
+        deniedEvidenceKeys: binding?.deniedEvidenceKeys, observedStateKeys: binding?.observedStateKeys,
+        ...(acts ? { acts: (gateway) => acts({ gateway, source }) } : {})
       });
       // The run asks of the base the draft was written on, which is the one this attempt ran on.
       return { ...made, ports: (seen) => ({ ...made.ports(seen), currentBaseDigest: async () => input.baseDependencyDigest }) };

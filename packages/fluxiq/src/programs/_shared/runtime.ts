@@ -1,5 +1,6 @@
 import { createHostSecretKeyProtection } from "../../platform/custody/keyring/index.ts";
 import { authenticatedModelKeyPorts, callerModelKeyChoices, localSecretKeyUseAuthority, type SecretKeyPrincipalAuthority, type SecretKeySessionProof } from "./key-access/index.ts";
+import { fluxNodeProjectAccess } from "./project-access/index.ts";
 import type { SecretKeyHostProtection, SecretKeyUseAuthority } from "../secret-keys/index.ts";
 import path from "node:path";
 import { PAIRED_CLIENT_HOLDER_PREFIX } from "@fluxiq/contracts/platform";
@@ -21,7 +22,11 @@ import { AutomationStudioGatewayTraceServicePools, createAutomationStudioGateway
 import { automationStudioGatewayTraceAttemptRecordings } from "../../runtime/recording/gateway-trace/attempt-recording/index.ts";
 import { AutomationStudioOfflineSettingsBinding, AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
 import type { AutomationStudioOfflineSettingsResolved } from "../../framework/automation-service/service/flow-recordings/index.ts";
-import { createFluxNodeService, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
+import { createFluxNodeService, fluxNodeEnvironmentScopeOf, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
+import { environmentScopeAllows } from "../../framework/environments/scope/index.ts";
+import { AutomationStudioRuntimeBundles } from "../../runtime/automation-runtimes/index.ts";
+import { automationStudioConversationEnvironmentsOf } from "../../runtime/conversations/fluxnodes/index.ts";
+import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { automationStudioTaskAttemptsInFlight } from "../../framework/automation-service/service/answer-first/attempt-in-flight/index.ts";
 import { AutomationStudioPersonHumanness } from "../../framework/automation-service/service/person-humanness/index.ts";
 import { BackgroundTasksService, registerBackgroundTasksApi } from "../background-tasks/index.ts";
@@ -144,6 +149,17 @@ export type GlobalProgramRuntimeOptions = {
    * the service has drained.
    */
   fluxNodeHosts?: ((parts: { gateway: ClientGatewayService; automationStudio: AutomationStudioService; domainId: string }) => FluxNodeServiceSource["hosts"]) | undefined;
+  /**
+   * The process's runtime-bundle registry (`fluxiq.runtimeBundles`), which the FluxNode service and the chat's work
+   * read to find the environment a runtime names. Never a registry made for them; absent (a runtime built on its own),
+   * every run is in the bound environment.
+   */
+  runtimeBundles?: AutomationStudioRuntimeBundles | undefined;
+  /**
+   * The registered environments, by the runtime each serves, so a FluxNode's scope and start are checked against its
+   * environment before anything starts (T1). Absent, nothing is checked; given, every refusal fails closed.
+   */
+  fluxNodeEnvironments?: { environmentOf(runtime: string): Environment | undefined; viewOf?(runtime: string): EnvironmentView | undefined; governs?(runtime: string | undefined): boolean } | undefined;
   /** Mandatory persistence supplied by a multi-tenant host; local instances retain their JSON default. */
   clientGatewayTrustedClientStore?: ClientGatewayTrustedClientStore;
   clientGatewayTrustAuthority?: ClientGatewayTrustAuthority;
@@ -393,12 +409,20 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     resolvedFor: (projectId) => automationStudioOfflineSettingsFor(automationStudio, projectId)
   };
   // The process's one FluxNode service (t1114 B5, I-2), beside the Automation Studio it runs on, for the active domain.
-  // `runtimes` is left unset: the process's runtime-bundle registry (`fluxiq.runtimeBundles`, t1113) does not exist yet,
-  // so every run is in the bound environment, as before; the wiring line lands with t1113 (I-4). Nothing is read until
-  // the first call. The chat's work runs through it too: bound last, below (I-10).
+  // `runtimes` is the process's own runtime-bundle registry (`fluxiq.runtimeBundles`, I-4), never a new one, and the
+  // environment scope is bound from the registered environments (T1). Nothing is read until the first call. The chat's
+  // work runs through it too: bound last, below (I-10).
   // A server with managed hosts (`fluxiq dev --hosts`) gives this one service its pool; it never builds a second service.
   const fluxNodeHosts = paths?.domainId ? options.fluxNodeHosts?.({ gateway: clientGateway, automationStudio, domainId: paths.domainId }) : undefined;
-  const fluxNodes = createFluxNodeService({ service: automationStudio, domainId: paths?.domainId ?? null, ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}) });
+  const fluxNodes = createFluxNodeService({
+    service: automationStudio,
+    domainId: paths?.domainId ?? null,
+    // A person names as a run's or a Flow's home only a project the panel's own decision lets them read.
+    projectAccess: fluxNodeProjectAccess({ api, identity: options.secretKeyIdentityAuthority ?? (async () => identityAccess) }),
+    ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}),
+    ...(options.runtimeBundles ? { runtimes: options.runtimeBundles } : {}),
+    ...(options.fluxNodeEnvironments ? { environmentScope: fluxNodeEnvironmentScopeOf<Environment>(options.fluxNodeEnvironments, environmentScopeAllows) } : {})
+  });
   let fluxNodesClosed: Promise<void> | undefined;
 
   if (paths) {
@@ -514,6 +538,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   // Last, once everything the chat's commands reach is bound: work a chat message asks for becomes a run of this
   // service, as the person who sent it (t1114 I-5, I-10).
   automationStudio.conversations.bindFluxNodes(fluxNodes);
+  if (options.runtimeBundles) automationStudio.conversations.bindEnvironments(automationStudioConversationEnvironmentsOf(options.runtimeBundles, automationStudio.projects));
 
   return {
     api,

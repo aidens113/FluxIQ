@@ -4,8 +4,7 @@
 // EVERYTHING").** At the second the model is told plainly that it keeps sending decisions refused for one reason, what
 // the reason is, and what to do instead; from the third the run is put on loop detection's ladder, steered with the
 // model's own loop decision, and each further one refused for the same reason is caught again and climbs it. The
-// ladder's top rung runs the caller's own move where it names one, and ends the round only where a caller that takes the
-// signal says so (`./ladder-top.ts`). The 2026-10-06 rule that three in a row end the round, and the Flow is tested, is
+// ladder's top rung ends the round only where a caller that takes the signal says so (`./ladder-top.ts`). The 2026-10-06 rule that three in a row end the round, and the Flow is tested, is
 // gone: it ended builds that still had money.
 //
 // What counts, and as which kind:
@@ -72,7 +71,7 @@ function onTheLadder(context: AutomationStudioLlmEvidenceDecisionHandlerContext,
   automationStudioLlmEvidenceLoopCaught(context, iteration, { pattern: "no_progress", repeats: inARow, toolIds: [AUTOMATION_STUDIO_LLM_LOOP_REFUSED_RUN_TOOL_ID], unchanged: ["page", "rows", "acts", "draft"] });
   const signal = context.loops.due();
   const next = signal ? automationStudioLlmEvidenceLadderTop(context, iteration, signal, issueCode) : undefined;
-  if (!next || next.kind === "recover") return undefined;
+  if (!next) return undefined;
   if (next.kind === "end") return next.result;
   if (context.input.propagateDecisionErrors) throw next.error;
   return failure(context.draftSteps, "llm_evidence_loop.repeat_without_progress", context.trace, context.accounting);

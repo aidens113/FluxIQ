@@ -100,8 +100,8 @@ describe("the offline engine on two recordings", () => {
     const input = engineInputOf(fixture.ready, fixture, 1);
     const calling: typeof input = {
       ...input,
-      world: () => {
-        const made = input.world();
+      world: (source) => {
+        const made = input.world(source);
         return {
           ...made,
           ports: (seen) => {

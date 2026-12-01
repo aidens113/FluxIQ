@@ -43,10 +43,6 @@
       "types": "./dist/runtime/llm/harness-options/evidence-build-scope.d.ts",
       "import": "./dist/runtime/llm/harness-options/evidence-build-scope.js"
     },
-    "./automation/candidate-authoring": {
-      "types": "./dist/runtime/flow-authoring/bootstrap/authoring-result/index.d.ts",
-      "import": "./dist/runtime/flow-authoring/bootstrap/authoring-result/index.js"
-    },
     "./automation/answer-first-data": {
       "types": "./dist/framework/automation-service/service/answer-first/recorded-data/index.d.ts",
       "import": "./dist/framework/automation-service/service/answer-first/recorded-data/index.js"

@@ -226,6 +226,13 @@ export class FluxIQ {
       ...(options.secretKeyIdentityAuthority ? { secretKeyIdentityAuthority: options.secretKeyIdentityAuthority } : {}),
       ...(options.secretKeySessions ? { secretKeySessions: options.secretKeySessions } : {}),
       ...(options.fluxNodeHosts ? { fluxNodeHosts: options.fluxNodeHosts } : {}),
+      runtimeBundles: this.runtimeBundles,
+      // Always bound, so a FluxNode's environment scope is checked in production. A runtime a registered environment serves is
+      // governed by it; the fallback domain (no environment definition registered) is not.
+      fluxNodeEnvironments: {
+        environmentOf: (runtime) => this.runtimeBundles.forRuntime(runtime)?.environment,
+        governs: (runtime) => runtime !== undefined && this.runtimeBundles.forRuntime(runtime) !== this.runtimeBundles.fallback
+      },
       ...(options.iam ? { iam: options.iam } : {}),
       ...(options.clientGatewayTrustAuthority ? { clientGatewayTrustAuthority: options.clientGatewayTrustAuthority } : {}),
       ...(options.clientGatewaySessionMetadata ? { clientGatewaySessionMetadata: options.clientGatewaySessionMetadata } : {}),

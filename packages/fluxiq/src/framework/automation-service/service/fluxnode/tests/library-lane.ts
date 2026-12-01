@@ -112,6 +112,8 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   runtimes?: Parameters<typeof createFluxNodeService>[0]["runtimes"];
   /** The environment's scope checks the FluxNode service admits by (t1113's, bound by a host); absent, none. */
   environmentScope?: Parameters<typeof createFluxNodeService>[0]["environmentScope"];
+  /** Whether a person may use a project they name as a home, as a host that serves people binds it; absent, a named home need only exist. */
+  projectAccess?: Parameters<typeof createFluxNodeService>[0]["projectAccess"];
   /** While `on`, the host resolves no model, as a Core with no model key configured. */
   noModel?: { on: boolean };
   /** Each FluxNode service keeps its run records in memory only, so a restart forgets them, as a Core whose records were lost: a retried key is then guarded by its durable claim alone. */
@@ -185,7 +187,7 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     return service;
   };
   let service = makeService();
-  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, runtimes: options.runtimes, environmentScope: options.environmentScope, ...(options.forgetRuns ? { runStore: createMemoryFluxNodeRunStore() } : {}), modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
+  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, runtimes: options.runtimes, environmentScope: options.environmentScope, projectAccess: options.projectAccess, ...(options.forgetRuns ? { runStore: createMemoryFluxNodeRunStore() } : {}), modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
   fluxNodes = made();
   cleanups.push(async () => {
     await service.close();

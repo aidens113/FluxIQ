@@ -12,7 +12,7 @@
 //
 // **The one door** (t1114, "FluxNodes are the only way to use FluxIQ Core"): a person's run comes through
 // here as a FluxNode run too, as that person (`./callers/`), with what the chat would have passed for it in
-// the run's `context` (`./run-context/`), in a home project of theirs when it names one (`./homes/`), in the
+// the run's `context` (`./run-context/`), in a home project they may use when it names one (`./homes/`), in the
 // environment its runtime selects (`./runtime-view/`), and with take over and hand back (`./run-control/`).
 //
 // **A pipeline is run here too** (`./pipeline/`): registered by name under its `dataPipelineHash` beside the
@@ -46,12 +46,12 @@ import { fluxNodeFlowExport } from "./flow-export.ts";
 import { fluxNodeImportFlow } from "./flow-import/index.ts";
 import { FluxNodeRun, type FluxNodeRunCarried } from "./fluxnode-run.ts";
 import type { FluxNodeService, FluxNodeServiceOutcome, FluxNodeServiceRefusal } from "./fluxnode-service.ts";
-import { FluxNodeHomes } from "./homes/index.ts";
+import { FluxNodeHomes, fluxNodeHomeRefusal, type FluxNodeProjectAccess } from "./homes/index.ts";
 import { FluxNodeOwnerFlows } from "./owner-flows.ts";
 import { FluxNodePins } from "./pin/index.ts";
 import { createPipelineDatasets, fluxNodePipelineResult, isRegisteredPipeline, pipelineInputIssues, runFluxNodePipeline, type FluxNodePipelineContext, type FluxNodeRegistered } from "./pipeline/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
-import { fluxNodeContextProblem } from "./run-context/index.ts";
+import { fluxNodeContextRefusal } from "./run-context/index.ts";
 import { fluxNodeRunControl } from "./run-control/index.ts";
 import { runFluxNode, type FluxNodeRunContext } from "./run-fluxnode.ts";
 import { FluxNodeRunRegistry } from "./run-registry.ts";
@@ -76,6 +76,11 @@ export type FluxNodeServiceSource = {
   runtimes?: FluxNodeRuntimes | undefined;
   /** Whether the selected environment lets a FluxNode's scope and start run there (t1113's checks, bound by the host). Absent, nothing is checked. */
   environmentScope?: FluxNodeEnvironmentScope | undefined;
+  /**
+   * Whether a person may use a project they name as a home (`./homes/project-access.ts`): the panel's own project access
+   * decision, which the host that serves people binds. Absent, a host serves only its owner, and a named home need only exist.
+   */
+  projectAccess?: FluxNodeProjectAccess | undefined;
   /**
    * Where run records are kept (`./run-store/`). Defaults to the projects themselves when the service has storage,
    * so runs, their keys and resume handles outlive a restart; to memory when it has none.
@@ -115,6 +120,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   const now = source.now ?? Date.now;
   const flows = new FluxNodeOwnerFlows(source.service, source.domainId, now);
   const homes = new FluxNodeHomes(flows, source.service, source.domainId, now);
+  // What a named home project is checked against: a person's must be one they may use (`./homes/home-refusal.ts`).
+  const homeAccess = { service: source.service, projectAccess: source.projectAccess };
   const store = source.runStore ?? (source.service.projectPaths.root ? createProjectFluxNodeRunStore(source.service, { find: () => flows.existingProjectId(), make: () => flows.ownerProjectId() }) : createMemoryFluxNodeRunStore());
   const runs = new FluxNodeRunRegistry(store, now);
   const keys = new FluxNodeIdempotencyKeys(source.service);
@@ -279,10 +286,13 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
         const bindings = await fluxNodeSecretBindings({ pipeline: request.pipeline }, request.inputs ?? {}, flows);
         if (bindings.problem) return refuse({ code: "invalid_request", message: bindings.problem });
       }
-      const problem = request.resumeHandle === undefined ? await fluxNodeContextProblem(source.service, request.context) : undefined;
-      if (problem) return refuse({ code: "invalid_request", message: problem });
+      const problem = request.resumeHandle === undefined ? await fluxNodeContextRefusal(homeAccess, caller, request.context) : undefined;
+      if (problem) return refuse(problem);
       const target = await fluxNodeTargetOf({ service: source.service, homes, runs, startLocationOf, ofFlow }, caller, request);
       if ("refusal" in target) return refuse(target.refusal);
+      // A resume works on in the first run's home: still only while the person may use it.
+      const homeLost = request.resumeHandle !== undefined && target.home !== undefined ? await fluxNodeHomeRefusal(homeAccess, caller, target.home, "context.home") : undefined;
+      if (homeLost) return refuse(homeLost.code === "invalid_request" ? { code: "invalid_request", message: "This run's home project is not one you may use now, so it cannot be continued." } : homeLost);
       if (source.hosts && !isRegisteredPipeline(target.registered) && target.registered.spec.runtime !== source.hosts.domainId) return refuse({ code: "invalid_request", message: "This FluxNode must explicitly name the runtime served by this instance's managed host pool." });
       const unservedHere = unserved(target.registered);
       if (unservedHere) return refuse({ code: "invalid_request", message: unservedHere });
@@ -385,27 +395,27 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       return held ? ok(await fluxNodeRunEvidence(source.service, held.run, (attemptId) => runs.segmentsOf(attemptId))) : refuse(NO_RUN);
     },
 
-    async exportFlow(_caller, name, request) {
+    async exportFlow(caller, name, request) {
       if (!runs.accepting) return refuse(CLOSING);
       return await runs.track(async () => {
-      // A FluxNode living in a home project exports from there, a home checked as a run's is (`./run-context/`).
+      // A FluxNode living in a home project exports from there, a home checked as a run's is (`./homes/home-refusal.ts`).
       const home = request.home?.projectId;
-      const unhomed = home === undefined ? undefined : await fluxNodeContextProblem(source.service, { home: { projectId: home } });
-      if (unhomed) return refuse({ code: "invalid_request", message: unhomed });
+      const unhomed = home === undefined ? undefined : await fluxNodeHomeRefusal(homeAccess, caller, home, "home");
+      if (unhomed) return refuse(unhomed);
       const found = await homes.of(home).find(name, request.specHash);
       if ("missing" in found) return refuse(found.missing === "name" ? { code: "unknown_fluxnode", message: "No FluxNode has that name." } : { code: "unknown_spec_hash", message: "That FluxNode has no spec with that hash." });
       return await fluxNodeFlowExport(source.service, runs, pins, found.found, request, now());
       });
     },
 
-    async exportFlowById(_caller, request) {
+    async exportFlowById(caller, request) {
       if (!runs.accepting) return refuse(CLOSING);
-      return await runs.track(async () => await fluxNodeExportOfFlow({ ...ofFlow, service: source.service, pins, runs, now }, request));
+      return await runs.track(async () => await fluxNodeExportOfFlow({ ...ofFlow, ...homeAccess, service: source.service, pins, runs, now }, caller, request));
     },
 
-    async importFlow(_caller, request) {
+    async importFlow(caller, request) {
       if (!runs.accepting) return refuse(CLOSING);
-      return await runs.track(async () => await fluxNodeImportFlow({ service: source.service, homes, pins, now }, request));
+      return await runs.track(async () => await fluxNodeImportFlow({ ...homeAccess, service: source.service, homes, pins, now }, caller, request));
     }
   };
 }

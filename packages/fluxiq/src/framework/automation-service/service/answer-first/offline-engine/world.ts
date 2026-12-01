@@ -7,6 +7,11 @@
 //   ever connected to them, so no command can reach one, whatever the run sends. Inside the trace
 //   environment's channel scope, a command on any other gateway is refused besides
 //   (`client-gateway/service/channel-scope/admission.ts`).
+// - **A domain's own acts on that gateway.** A domain whose acts Core itself sends to its client
+//   (an environment, which finds each target by identity in the client's view) gives the engine
+//   their runtime adapter over this gateway (`acts`, `runtime/automation-runtimes/offline-acts/`).
+//   It is registered on the run's own runtime service, so the run's acts reach the recording, not
+//   the instance's live client, through the same dispatcher a live replay uses.
 // - **No host runtime.** A host node acts on the machine Core runs on; the engine never acts, so a
 //   step that needs one fails here and says so.
 // - **Rows to a throwaway sink.** What the run puts out is counted per node for the answer and then
@@ -25,6 +30,7 @@ import { ClientGatewayRuntimeTransport, RuntimeService } from "../../../../../ru
 import { runAutomationStudioDetachedCandidate } from "../../../../../runtime/flow-authoring/bootstrap/verification/index.ts";
 import { AutomationStudioChannelScope } from "../../../environment/index.ts";
 import type { AutomationStudioRecordBatch } from "../../../executor/index.ts";
+import type { AutomationStudioOfflineEngineActsBound } from "../../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../nodes/index.ts";
 import type { AutomationStudioCandidateTrialPorts } from "../../candidate-trial/index.ts";
 import type { AutomationStudioOfflineTrialGateway } from "../../offline-trial/index.ts";
@@ -56,6 +62,8 @@ export type AutomationStudioAnswerFirstOfflineWorldInput = {
   resolution: AutomationStudioNodeRegistryResolution;
   deniedEvidenceKeys?: readonly string[] | undefined;
   observedStateKeys?: readonly string[] | undefined;
+  /** The domain's acts on the world's own gateway, for a domain whose acts Core itself sends (header). */
+  acts?: ((gateway: ClientGatewayService) => AutomationStudioOfflineEngineActsBound) | undefined;
 };
 
 /** The judge's answer: never asked of a model, and never read by the state trial. */
@@ -67,6 +75,8 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
   const gateway = new ClientGatewayService({ channelScope: AutomationStudioChannelScope.gatewaySource });
   const runtimeService = new RuntimeService();
   runtimeService.registerTransport(new ClientGatewayRuntimeTransport({ gateway }));
+  const acts = input.acts?.(gateway);
+  if (acts) runtimeService.registerAdapter(acts.adapter);
   const executor = collaborators.executor();
   const domainId = executor.io?.domainId ?? undefined;
   const ports = (seen: AutomationStudioAnswerFirstOfflineRunSeen): AutomationStudioCandidateTrialPorts => {
@@ -111,7 +121,13 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
       newRunId: () => `offline.${randomUUID()}`
     };
   };
-  return { gateway, ports, close: () => gateway.close() };
+  return {
+    gateway, ports,
+    close: async () => {
+      acts?.close();
+      await gateway.close();
+    }
+  };
 }
 
 /** A runtime session that lives only as long as the simulated run: never stored (header). */

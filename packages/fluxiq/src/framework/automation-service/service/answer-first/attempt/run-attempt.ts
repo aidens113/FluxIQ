@@ -444,8 +444,9 @@ async function carriedOn(run: AutomationStudioAnswerFirstAttemptRun, carried: Au
   });
   // What it found so far is the answer again, as its output step's page carried from the earlier segment (`../result-feed/feed.ts`).
   // Only successful copy receipts can transfer the earlier segment's exact publication ownership into this run.
+  // An earlier segment that published nothing has nothing to restore, and nothing missing: its own reads stand, as a fresh attempt's would.
   const declaration = run.result.processingDeclaration();
-  if (declaration !== undefined && declaration.task !== null) {
+  if (declaration !== undefined && declaration.task !== null && publishedSomething(carried)) {
     try {
       const entries = datasets.available && lastRun !== undefined ? await datasets.readRunDatasetEvidence?.({ projectId, runId: lastRun }) : undefined;
       const evidence = carried.resultEvidence ?? (shown && entries ? automationStudioResultEvidenceFromBatches({ datasets: [shown.datasetId], entries }) : undefined);
@@ -457,6 +458,18 @@ async function carriedOn(run: AutomationStudioAnswerFirstAttemptRun, carried: Au
   if (!copied.ok) automationStudioAnswerFirstSay("Part of the record was not written", "I am carrying on, but some of the rows found so far could not be brought along. I will read them again if I need them.");
   automationStudioAnswerFirstSay("Carrying on", "Carrying on from where it got to.");
   await automationStudioAnswerFirstKeep(run);
+}
+
+/**
+ * Whether the earlier segment published any part of a result: rows shown, a dataset it published, or a contributing page
+ * (or a reference to one) in its evidence. A bundle with no pages records only what was looked for, never a result; one
+ * whose pages cannot be read counts as published, so its restore names the missing provenance.
+ */
+function publishedSomething(carried: AutomationStudioAnswerFirstCarriedOpening): boolean {
+  if (carried.result?.rows !== undefined || (carried.publications?.knownDatasetIds.length ?? 0) > 0) return true;
+  const evidence = carried.resultEvidence;
+  if (evidence === undefined) return false;
+  return !Array.isArray(evidence.pages) || evidence.pages.length > 0 || (evidence.missingEvidence?.length ?? 0) > 0;
 }
 
 /** A look that failed reads as none, and says so to nobody: an unread page proves nothing either way. */

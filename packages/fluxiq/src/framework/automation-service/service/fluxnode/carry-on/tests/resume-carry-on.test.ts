@@ -49,7 +49,7 @@ describe("a FluxNode resume", () => {
     expect(await attemptOf(lane, OWNER, first.runId)).toMatchObject({ status: "budget_out", budgetUsd: before.budgetUsd, spend: before.spend });
 
     // With a dollar added it goes on as the same attempt, from the loans it already found: its purse is what was left and what was added.
-    // (It declares its processing again before completing: see the known defect below.)
+    // The first segment's budget ran out before it declared its processing, so this one declares it before completing, as any attempt must.
     const carried = await lane.run({ resumeHandle: first.resumeHandle!, addBudgetUsd: 1 } as FluxNodeRunRequest, { taskProcessing: BY_TITLE, script: [complete("Found the loans.")] });
     expect(carried.result).toMatchObject({ status: "achieved", attemptId: first.attemptId });
     expect(JSON.stringify(carried.result.outputs)).toContain("Atlas of Rivers");
@@ -114,19 +114,29 @@ describe("a FluxNode resume", () => {
     expect(await attemptOf(lane, OWNER, carried.result.runId)).toMatchObject({ attemptId: first.result.attemptId, budgetUsd: before.budgetUsd + 1, startedAt: before.startedAt });
   });
 
-  // KNOWN DEFECT (B14 report, not this resume's): a carried-on attempt whose earlier segment published nothing cannot
-  // complete unless its model declares its processing again. On carrying on, `carriedOn`
-  // (`../../../answer-first/attempt/run-attempt.ts`) restores the result anyway, finds no evidence, and marks its source
-  // unavailable, so the completion after its own read is refused `answer_first.processing_source_missing` with 0 rows. A
-  // fresh attempt in the same place completes. This starts failing, and becomes a plain `it`, once it is fixed.
-  it.fails("after a saved Flow failed and the budget ran out reaches its result once carried on", async () => {
+  // An earlier segment that published nothing leaves nothing to restore (`carriedOn`, `../../../answer-first/attempt/run-attempt.ts`),
+  // so nothing is missing either: the carried-on attempt's own read is its result, as a fresh attempt's would be. (No segment
+  // declared its processing before, so this one does, as any attempt must.)
+  it("after a saved Flow failed and the budget ran out reaches its result once carried on", async () => {
     const lane = await fluxNodeLane(cleanups);
     await lane.run({ spec: unchecked(), inputs: { title: "Atlas" } }, { script: [findLoans("Atlas"), complete("Found the loans.")] });
     lane.engine.over = () => NO_SEARCH;
     const first = await lane.run({ name: "library.find-loans", inputs: { title: "Clock" }, options: { budgetUsd: 0 } });
     lane.engine.over = undefined;
-    const carried = await lane.run({ resumeHandle: first.result.resumeHandle!, addBudgetUsd: 1 } as FluxNodeRunRequest, { script: [findLoans("Clock"), complete("Found the loans.")] });
+    const carried = await lane.run({ resumeHandle: first.result.resumeHandle!, addBudgetUsd: 1 } as FluxNodeRunRequest, { taskProcessing: BY_TITLE, script: [findLoans("Clock"), complete("Found the loans.")] });
     expect(carried.result).toMatchObject({ status: "achieved", attemptId: first.result.attemptId });
+    expect(JSON.stringify(carried.result.outputs)).toContain("Clockmaking");
+  });
+
+  // An earlier segment that published its rows still has them restored on carrying on: the carried-on attempt completes on
+  // them alone, its declaration and its completion, and never reads again.
+  it("after the budget ran out with rows published restores them and completes on them without reading again", async () => {
+    const lane = await fluxNodeLane(cleanups);
+    const first = await budgetGone(lane);
+    const carried = await lane.run({ resumeHandle: first.resumeHandle!, addBudgetUsd: 1 } as FluxNodeRunRequest, { taskProcessing: BY_TITLE, script: [complete("Found the loans.")] });
+    expect(carried.result).toMatchObject({ status: "achieved", attemptId: first.attemptId });
+    expect(carried.decisions).toHaveLength(2);
+    expect(JSON.stringify(carried.result.outputs)).toContain("Atlas of Rivers");
   });
 });
 

@@ -35,7 +35,13 @@
 // **A refusal before any model call** (`../../../../../runtime/answer-first/pre-model/`) has spent
 // nothing and tried nothing, so no attempt has really started: one a fresh round cannot change is
 // a setup step, `../setup/`'s to say. Once anything is spent it stays a fresh round, as anything
-// else would be, since the only endings past that point are the three above.
+// else would be, since the only endings past that point are the three above. **Save a setup step
+// met after the attempt did something** (the saved Flow's run acted, or a call was spent): the table
+// says only a person can clear it, so a fresh round would meet it again forever. What was done is
+// kept and the refusal goes out as thrown, as a refused request's does, and the build answers it as
+// the setup step it is: the person is told what to set up, and nothing done is taken back. This is
+// how an attempt Core has no model for ends once its saved Flow ran and did not reach the result
+// (`../setup/no-model.ts`).
 
 import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioAnswerFirstBackoff, automationStudioAnswerFirstNext, type AutomationStudioAnswerFirstRoundEnd } from "../../../../../runtime/answer-first/keep-going/index.ts";
@@ -109,6 +115,11 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, asking: Automa
     if (refused && !run.flowRun?.wentOut && purse.spentCalls() === 0 && (refused.step.does === "setup" || idleRounds + 1 >= REFUSED_ROUNDS_BEFORE_SETUP)) {
       run.setupRefusal = refused.error;
       return "setup_needed";
+    }
+    // A setup step after something was done: kept, and thrown as the setup step it is (header).
+    if (refused?.step.does === "setup") {
+      await automationStudioAnswerFirstKeep(run);
+      throw refused.error;
     }
     // A refusal with nothing spent has nothing new to keep, and the row from the opening is taken back if it becomes a setup step.
     if (!refused || purse.spentCalls() > 0) await automationStudioAnswerFirstKeep(run);

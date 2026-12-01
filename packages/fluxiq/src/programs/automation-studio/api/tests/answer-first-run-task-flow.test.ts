@@ -9,15 +9,15 @@
 //   it was any FluxNode's is registered on the fly from its goal and its task's start, and the run takes that same
 //   Flow. Run again is that same start by name.
 // - **No press endpoint.** `run-task-again` and `carry-on-task-attempt` are gone: a client starts or resumes the run.
-// - **Carry on.** A run the person stopped is resumed by its handle with budget added, inside the carry-on decision's
-//   hold (`answer-first/carry-on/`), and the same attempt goes on. A resume made outside that hold starts a new attempt.
+// - **Carry on.** A run the person stopped is resumed by its handle with budget added; the resume enters the carry-on
+//   decision's hold itself (`answer-first/carry-on/`), and the same attempt goes on.
 //   The attempt's own budget is what it had plus what the person added, and its purse for the rest is what was left
 //   plus what was added, never a fresh run's whole budget.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlobalProgramApiRegistry, type ProgramApiActor } from "../../../_shared/api.ts";
 import { AUTOMATION_STUDIO_ENDPOINTS } from "../../../../api-contracts/automation.ts";
-import { automationStudioAnswerFirstCarryOn, automationStudioAnswerFirstTaskKey } from "../../../../framework/automation-service/service/answer-first/index.ts";
+import { automationStudioAnswerFirstTaskKey } from "../../../../framework/automation-service/service/answer-first/index.ts";
 import { complete } from "../../../../framework/automation-service/service/answer-first/tests/fake-library.ts";
 import { findLoans } from "../../../../framework/automation-service/service/fluxnode/tests/library-lane.ts";
 import { automationStudioConversationCommandWork, automationStudioConversationFluxNodeCaller } from "../../../../runtime/conversations/index.ts";
@@ -119,17 +119,13 @@ describe("the presses on a task's answer, as FluxNode runs", () => {
     expect(before.payload.outcome.attempt).toMatchObject({ status: "stopped_by_person" });
     const { budget, spend } = before.payload.outcome.attempt as { budget: { usd: number }; spend: { usd: number } };
 
-    // The press: its decision (`answer-first/carry-on/`) claims the attempt and holds what the rest may spend, and the
-    // FluxNode run resumed by its handle goes on inside that hold, so the same attempt goes on.
+    // The press: the FluxNode run resumed by its handle enters the carry-on decision itself (`answer-first/carry-on/`),
+    // which claims the attempt and holds what the rest may spend, so the same attempt goes on.
     lane.arm({ script: [complete("Found the loans.")] });
-    const pressed = await automationStudioAnswerFirstCarryOn(lane.service, { paths: lane.service.projectPaths, flows: lane.service.flowPaths, projects: lane.service.projects }, { projectId: lane.project.id, attemptId, addUsd: 1 }, async () => {
-      const carried = await lane.fluxNodes.start(ANA, { resumeHandle: stopped.resumeHandle!, addBudgetUsd: 1 });
-      if (!carried.ok) throw new Error(`the resume was refused: ${JSON.stringify(carried.refusal)}`);
-      return await lane.ended(ANA, carried.value.runId);
-    });
-    if (!pressed.ok) throw new Error(pressed.say);
-    expect(pressed).toMatchObject({ attemptId, budgetUsd: budget.usd + 1 });
-    expect(await pressed.finished).toMatchObject({ status: "achieved", attemptId });
+    const carried = await lane.fluxNodes.start(ANA, { resumeHandle: stopped.resumeHandle!, addBudgetUsd: 1 });
+    if (!carried.ok) throw new Error(`the resume was refused: ${JSON.stringify(carried.refusal)}`);
+    const ended = await lane.ended(ANA, carried.value.runId);
+    expect(ended).toMatchObject({ status: "achieved", attemptId });
     const after = await lane.call(AUTOMATION_STUDIO_ENDPOINTS.getTaskAttempt, { projectId: lane.project.id, attemptId });
     expect(after.payload.outcome.attempt).toMatchObject({ attemptId, status: "achieved", budget: { usd: budget.usd + 1 } });
     // What the rest could spend was the press's hold: what was left and what was added, never a fresh run's whole budget.

@@ -42,8 +42,8 @@ export type AutomationStudioAnswerFirstOfflineEngineInput = {
   /** The trace a recording's run reads, or why there is none. */
   sourceOf(recording: AutomationStudioFlowRecording): Promise<AutomationStudioOfflineTrialSource | { why: string }>;
   domain: ClientGatewayTraceStateDomain;
-  /** A fresh world for this engine run; closed when it ends. */
-  world(): AutomationStudioAnswerFirstOfflineWorld;
+  /** A fresh world for one recording's run, given that recording's trace; closed when the run ends. */
+  world(source: AutomationStudioOfflineTrialSource): AutomationStudioAnswerFirstOfflineWorld;
   signal: AbortSignal;
   range?: AutomationStudioAnswerFirstOfflineRange | undefined;
 };
@@ -70,7 +70,7 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
     return { ...base, status: "not_run", why: `its recording could not be read: ${said(error)}` };
   }
   if ("why" in source) return { ...base, status: "not_run", why: source.why };
-  const world = input.world();
+  const world = input.world(source);
   const seen: AutomationStudioAnswerFirstOfflineRunSeen = { rowsByNode: new Map() };
   try {
     const { candidate } = input;

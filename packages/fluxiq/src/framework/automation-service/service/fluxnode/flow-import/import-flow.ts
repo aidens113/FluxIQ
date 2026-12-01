@@ -2,7 +2,8 @@
 // name, so the next run of that FluxNode replays it. The spec the export served is registered under the name, in the
 // home project the request names or the owner project, as a run would register it (`../owner-flows.ts`); then the
 // export's steps become the learned Flow an unpinned run replays (`../pin/`), with the data declaration they were
-// written for. Nothing runs and no model is asked.
+// written for. Nothing runs and no model is asked. A person imports only into a home project they may use, so a member
+// imports into their own project (t1114 phase B2, `../homes/home-refusal.ts`).
 //
 // **A name is never taken over silently.** Registered there with another spec, the name is refused unless the request
 // says `replace`, which registers the imported spec under it as a run with a new spec would. A FluxNode pinned at this
@@ -10,22 +11,22 @@
 
 import { fluxNodeSpecHash, type FluxNodeImportFlowRequest, type FluxNodeImportFlowResponse } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioService } from "../../../service.ts";
-import type { FluxNodeServiceOutcome, FluxNodeServiceRefusal } from "../fluxnode-service.ts";
-import type { FluxNodeHomes } from "../homes/index.ts";
+import type { FluxNodeCaller, FluxNodeServiceOutcome, FluxNodeServiceRefusal } from "../fluxnode-service.ts";
+import { fluxNodeHomeRefusal, type FluxNodeHomes, type FluxNodeHomeSource } from "../homes/index.ts";
 import type { FluxNodePins } from "../pin/index.ts";
 import { isRegisteredPipeline } from "../pipeline/index.ts";
 import { fluxNodeSpecRefusal } from "../spec-refusal.ts";
 import { fluxNodeImportedSpec } from "./imported-spec.ts";
 import { fluxNodeImportedSteps } from "./imported-steps.ts";
 
-export type FluxNodeFlowImportSource = {
+export type FluxNodeFlowImportSource = FluxNodeHomeSource & {
   service: Pick<AutomationStudioService, "projects">;
   homes: Pick<FluxNodeHomes, "of">;
   pins: Pick<FluxNodePins, "view" | "learn">;
   now: () => number;
 };
 
-export async function fluxNodeImportFlow(given: FluxNodeFlowImportSource, request: FluxNodeImportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeImportFlowResponse>> {
+export async function fluxNodeImportFlow(given: FluxNodeFlowImportSource, caller: FluxNodeCaller, request: FluxNodeImportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeImportFlowResponse>> {
   const exported = request.flow;
   const read = await fluxNodeImportedSpec(exported);
   if ("refusal" in read) return refuse(read.refusal);
@@ -36,10 +37,9 @@ export async function fluxNodeImportFlow(given: FluxNodeFlowImportSource, reques
   const badSpec = fluxNodeSpecRefusal(spec);
   if (badSpec) return refuse(badSpec);
   const home = request.home?.projectId;
-  if (home !== undefined) {
-    try { await given.service.projects.requireProject(home); }
-    catch { return refuse({ code: "invalid_request", message: "No project has the id given as home." }); }
-  }
+  // A person imports only into a project they may use (`../homes/home-refusal.ts`), checked before anything is filed.
+  const unhomed = home === undefined ? undefined : await fluxNodeHomeRefusal(given, caller, home, "home");
+  if (unhomed) return refuse(unhomed);
   const flows = given.homes.of(home);
   const specHash = await fluxNodeSpecHash(spec);
   const found = await flows.find(name);

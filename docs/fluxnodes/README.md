@@ -22,6 +22,10 @@ const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 })
 if (run.status === "achieved") console.log(run.outputs.listings);
 ```
 
+> **Key feature: replay and offline building.** A task is explored with a model once, tested offline against
+> every recording of how it was learned, then replayed with zero model calls. Read
+> [replay and offline building](guides/replay-and-offline-building.md).
+
 ## The learned Flow
 
 The first run of a FluxNode explores. A model works the task out on the real site, step by

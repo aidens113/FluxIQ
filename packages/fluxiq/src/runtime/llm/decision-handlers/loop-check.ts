@@ -1,6 +1,6 @@
 // Loop recovery steers the task and preserves its starting model.
 import { automationStudioLlmEvidenceLoopDecisionOptions } from "./decision-options.ts";
-import type { JsonObject } from "../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { emitAutomationStudioActivity } from "../../activity/index.ts";
 import { automationStudioFlowDraftDeclaresLasting, automationStudioFlowDraftStepWordsOf } from "../../flow-authoring/draft/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/supersede.ts";
@@ -64,8 +64,10 @@ function placeOf(returned: unknown): { placeAfter?: string } {
 /** One call as the loop knows it once it has run. */
 export type AutomationStudioLlmEvidenceLoopRanFacts = {
   decision: ToolCall;
-  answer: Parameters<typeof automationStudioLlmLoopRowDigests>[0];
-  execution: Pick<AutomationStudioLlmEvidenceToolExecutionResult, "effectApplied" | "resultCode" | "failure" | "personNeeded" | "ownRetestBound">;
+  /** What the model was shown of the call: its evidence. */
+  answer: JsonValue;
+  /** The call's whole result: its row digests read the private captured rows it holds (`../kept-rows/kept-rows.ts`). */
+  execution: Pick<AutomationStudioLlmEvidenceToolExecutionResult, "evidence" | "outputs" | "effectApplied" | "resultCode" | "failure" | "personNeeded" | "ownRetestBound">;
   /** The result as the caller returned it: its route state, which the result's parser lists and never reads, is taken from here. */
   returned: unknown;
   effect: "observe" | "mutate";
@@ -81,10 +83,10 @@ export type AutomationStudioLlmEvidenceLoopRanFacts = {
 };
 
 /** A call ran: what it showed, the steer that follows from it, and how the round stops if refusing has already not worked. */
-export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, facts: AutomationStudioLlmEvidenceLoopRanFacts): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> | undefined {
+export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, facts: AutomationStudioLlmEvidenceLoopRanFacts): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined {
   const { decision, answer, execution, returned, effect, refused, stateBefore, stateAfter, notCounted, ranWith, targetWords } = facts;
   const { readRowsKey } = context.input;
-  const rows = automationStudioLlmLoopRowDigests(answer, readRowsKey);
+  const rows = automationStudioLlmLoopRowDigests(execution, readRowsKey);
   const call: AutomationStudioLlmLoopCall = {
     callId: decision.callId, toolId: decision.toolId, input: decision.input, context: context.contextOf(decision.toolId), stateBefore, stateAfter, effect,
     effectApplied: execution.effectApplied, refused, ...(execution.resultCode ? { resultCode: execution.resultCode } : {}), ...(rows ? { rows } : {}), answer: automationStudioLlmLoopDigest(answer),

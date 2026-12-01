@@ -212,20 +212,6 @@ export type AutomationStudioLlmEvidenceLoopInput = {
     }): unknown;
   };
   /**
-   * The caller's own move for a loop that keeps repeating, while it still has
-   * one that may get the build further (t477; user: a build never gives up on a
-   * recoverable failure). Asked when loop detection's ladder reaches its top
-   * rung -- refusing has not stopped a run of looks, of refused repeats or of
-   * refusals of one kind -- with the issue codes of that run
-   * (`decision-handlers/stall-recovery.ts`). `call` is run as the loop's own
-   * call -- a candidate build's retest of its latest revision -- its answer is
-   * shown to the model with a note saying why, and the round goes on.
-   * `endedBecause` says why nothing was left. Absent, or answering neither, a
-   * loop with no `loopSignal` goes on steered; one with a caller that ends the
-   * round on the signal ends it as that caller says.
-   */
-  recoverStall?(stall: { issueCodes: readonly string[] }): { call: { toolId: string; input: JsonObject } } | { endedBecause: string } | undefined;
-  /**
    * Check a completed result before the loop accepts it.
    *
    * A result the check refuses was a paid call that produced nothing usable.

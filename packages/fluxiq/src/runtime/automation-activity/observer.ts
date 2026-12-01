@@ -13,9 +13,9 @@
 // token-shaped runs hidden, within 240 characters, and without the sentences
 // that name an act id or the draft's mechanics, or a line that is only codes
 // (`./wording/reason-text.ts`, t174-w116 D3 and D15). The reason of a call
-// that repeats one decided before, or of a candidate's saving or testing of its
-// Flow, is held until Core has answered the call, and said in Core's words of
-// what happened where that contradicts it (`./decision-answer/narration.ts`, t378).
+// that repeats one decided before is held until Core has answered the call, and
+// said in Core's words of what happened where that contradicts it
+// (`./decision-answer/narration.ts`, t378).
 // Beside those, three things Core reads off what the loop already showed it
 // (`./call-context.ts`): which page the work starts on, so only that page is
 // "the start page"; the plain name of the row a test's pass of a repeated step
@@ -26,10 +26,7 @@
 // What it never shows: the decision's input values, the draft's amendments as
 // the model wrote them, the evidence a tool gathered beyond a row's name and a
 // count, or an issue code in a sentence. Ids and result codes go to
-// `detail.ref` and `detail.text` of the tool rows only. A candidate build's
-// own calls -- saving the Flow's steps, testing the whole Flow -- end with
-// Core's account of how they went in words, last on the record (`Said` or
-// `Declined`, `./candidate/result.ts`, t373).
+// `detail.ref` and `detail.text` of the tool rows only.
 
 import type { JsonObject, JsonValue } from "../../core/index.ts";
 import { activityActionReplayFailing, activityActionTested, activityActionVerb } from "../../ui/index.ts";
@@ -39,14 +36,12 @@ import { automationStudioActivityCallContext } from "./call-context.ts";
 import { automationStudioActivityDecisionReason } from "./decision-reason.ts";
 import { automationStudioActivityDraftEdit, automationStudioActivityNarration, automationStudioActivityRefusedCall } from "./decision-answer/index.ts";
 import { emitAutomationStudioActivity } from "../activity/index.ts";
-import { automationStudioActivityFoldedTest } from "./folded-test/index.ts";
-import { emitAutomationStudioActivityThought } from "./thought.ts";
 import { automationStudioActivityRepeatedReason } from "./repeated-reason.ts";
-import { automationStudioActivityCandidateResult, automationStudioActivityRunRefused } from "./candidate/index.ts";
+import { automationStudioActivityRunRefused } from "./candidate/index.ts";
 import { automationStudioActivityCompletionRefusal, automationStudioActivityDecision, automationStudioActivityReasonText, automationStudioActivityToolCall, type AutomationStudioActivityCallWords } from "./wording/index.ts";
 
 type ToolCall = Parameters<AutomationStudioLlmEvidenceLoopInput["executeTool"]>[0];
-type CandidateSaid = NonNullable<ReturnType<typeof automationStudioActivityCandidateResult>>;
+type GateSaid = NonNullable<ReturnType<typeof automationStudioActivityRunRefused>>;
 
 /** A code a raw record may carry: no space, so never a sentence or a page's words. */
 const CODE_SHAPED = /^[A-Za-z0-9_.:-]{1,100}$/u;
@@ -196,7 +191,7 @@ function toolActivity(
   described: AutomationStudioActivityCallWords | undefined,
   context: { start?: string; row?: string },
   excusable?: string,
-  said?: CandidateSaid
+  said?: GateSaid
 ): void {
   const words = automationStudioActivityToolCall(call, described, context);
   const resultCode = result.code;
@@ -208,7 +203,7 @@ function toolActivity(
     result.rows !== undefined ? `Rows: ${result.rows}` : "",
     result.rows !== undefined && result.pages !== undefined ? `Pages: ${result.pages}` : "",
     words.node ? `Node: ${words.node}` : "",
-    // A candidate build's own call ends in words, always last (`./candidate/result.ts`).
+    // A call a gate refused before it ran ends in words, always last (`./candidate/run-refused.ts`).
     said ? `${said.part}: ${said.words}` : ""
   ].filter(Boolean).join(" · ");
   emitAutomationStudioActivity({
@@ -280,7 +275,7 @@ export function observeAutomationStudioEvidenceLoop(input: AutomationStudioLlmEv
   const context = automationStudioActivityCallContext();
   // A refusal's cause, carried onto the same refusal given again (`./repeated-reason.ts`).
   const causes = automationStudioActivityRepeatedReason();
-  // A call's stated reason, held to what came of it where the call repeats one or is a candidate's own (`./decision-answer/narration.ts`).
+  // A call's stated reason, held to what came of it where the call repeats one (`./decision-answer/narration.ts`).
   const narration = automationStudioActivityNarration();
   // The domain's words for a call, with the control named as the evidence printed it where they name none (`./call-context.ts`, t378).
   // The role the view printed for the control rides along either way, so an
@@ -338,20 +333,10 @@ export function observeAutomationStudioEvidenceLoop(input: AutomationStudioLlmEv
         // A detection's answer names the list when the page does; its row ends named by it (R2-U-9).
         const { list, ...answered } = context.answered(call, result);
         const named = namedAtEnd(input.describeCall, call, described);
-        // Saving or testing a candidate's steps ends with its own words and status: a test the judge refused is no "done" (t373).
-        // A call Core refused before running any of it is no "done" either (t774).
-        const candidate: CandidateSaid | undefined = automationStudioActivityCandidateResult(call.toolId, result) ?? automationStudioActivityRunRefused(call.toolId, result);
-        narration.ended(call, candidate?.status !== "failed" ? undefined : candidate.unchanged ? "unchanged" : candidate.part === "Declined" ? "declined" : candidate.unconfirmed ? "unconfirmed" : "failed");
-        toolActivity(call, candidate?.status ?? "succeeded", { ...ended, reason: causes.of(call, ended), ...answered }, list === undefined ? named : { ...named, list }, said, excusable, candidate);
-        // A test the submission carried is its own row after the submit's, with Core's line (`./folded-test/`).
-        const folded = automationStudioActivityFoldedTest(call, result);
-        if (folded) {
-          const foldedWords = automationStudioActivityToolCall(folded.call);
-          emitAutomationStudioActivityThought({ phase: foldedWords.phase, title: foldedWords.title, text: folded.line });
-          toolActivity(folded.call, "started", { code: undefined }, undefined, {});
-          const foldedSaid = automationStudioActivityCandidateResult(folded.call.toolId, folded.result);
-          toolActivity(folded.call, foldedSaid?.status ?? "succeeded", resultOf(folded.result), undefined, {}, undefined, foldedSaid);
-        }
+        // A call Core refused before running any of it is no "done" (t774).
+        const gate = automationStudioActivityRunRefused(call.toolId, result);
+        narration.ended(call, gate ? "declined" : undefined);
+        toolActivity(call, gate?.status ?? "succeeded", { ...ended, reason: causes.of(call, ended), ...answered }, list === undefined ? named : { ...named, list }, said, excusable, gate);
         return result;
       } catch (error) {
         narration.ended(call, "declined");

@@ -2,6 +2,8 @@
 // run over a recording.
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
+import { captureFixture } from "../../../../../engine/automation/records/source/tests/fixtures.ts";
 import { personFacingTextFaults } from "../../../../../ui/index.ts";
 import {
   AUTOMATION_STUDIO_LLM_LOOP_PATTERNS,
@@ -32,16 +34,27 @@ describe("what a call asks", () => {
   });
 
   it("reads rows only where the domain or Core says they are, as digests", () => {
-    const rows = automationStudioLlmLoopRowDigests({ read: { extracted: [{ name: "a value on a page" }] } }, "read.extracted");
+    const rows = automationStudioLlmLoopRowDigests({ evidence: { read: { extracted: [{ name: "a value on a page" }] } } }, "read.extracted");
     expect(rows).toHaveLength(1);
     expect(rows?.[0]).not.toContain("value");
-    expect(automationStudioLlmLoopRowDigests({ readRows: { rows: [{ a: 1 }, { a: 2 }] } })).toHaveLength(2);
-    expect(automationStudioLlmLoopRowDigests({ read: { extracted: [] } })).toBeUndefined();
-    expect(automationStudioLlmLoopRowDigests("plain words", "read.extracted")).toBeUndefined();
+    expect(automationStudioLlmLoopRowDigests({ evidence: { readRows: { rows: [{ a: 1 }, { a: 2 }] } } })).toHaveLength(2);
+    expect(automationStudioLlmLoopRowDigests({ evidence: { read: { extracted: [] } } })).toBeUndefined();
+    expect(automationStudioLlmLoopRowDigests({ evidence: "plain words" }, "read.extracted")).toBeUndefined();
+  });
+
+  it("reads the captured rows of a result whose evidence names none, so a read of other rows is a new read", () => {
+    const evidence = { said: "2 records", read: { preview: { sampledCount: 0, totalCount: 2 } } };
+    const captured = (...rows: JsonObject[]) => automationStudioDatasetCaptureData.attach({ evidence }, { records: rows, recordsCapture: captureFixture(["{}"]).ref, datasetCaptures: [], sourceState: "complete" }, {}, "read");
+    const first = automationStudioLlmLoopRowDigests(captured({ name: "Oak" }, { name: "Elm" }), "read.extracted");
+    expect(first).toHaveLength(2);
+    expect(automationStudioLlmLoopRowDigests(captured({ name: "Oak" }, { name: "Elm" }), "read.extracted")).toEqual(first);
+    expect(automationStudioLlmLoopRowDigests(captured({ name: "Oak" }, { name: "Ash" }), "read.extracted")).not.toEqual(first);
+    // The same evidence with no capture holds no rows at all.
+    expect(automationStudioLlmLoopRowDigests({ evidence }, "read.extracted")).toBeUndefined();
   });
 
   it("leaves what a read mints out of a row, so the same rows read again are not new, and keeps a row that holds nothing else", () => {
-    const read = (...rows: JsonObject[]) => automationStudioLlmLoopRowDigests({ read: { extracted: rows } }, "read.extracted");
+    const read = (...rows: JsonObject[]) => automationStudioLlmLoopRowDigests({ evidence: { read: { extracted: rows } } }, "read.extracted");
     expect(read({ title: "Oak", $handle: "t1", evidenceRef: "e1" })).toEqual(read({ title: "Oak", $handle: "t9", evidenceRef: "e9" }));
     expect(read({ title: "Oak", $row: 1 })).toEqual(read({ title: "Oak", $row: 2 }));
     expect(read({ title: "Oak", $handle: "t1" })).not.toEqual(read({ title: "Elm", $handle: "t1" }));

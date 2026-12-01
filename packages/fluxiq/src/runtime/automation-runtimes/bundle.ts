@@ -1,3 +1,4 @@
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioLlmEvidenceRuntimeBinding } from "../llm/harness-options/index.ts";
 import type { AutomationStudioHostRuntimeBoundary } from "../automation-host/index.ts";
 import type { AutomationStudioNativeNodeRuntime } from "../native-nodes/index.ts";
@@ -11,4 +12,6 @@ export type AutomationStudioRuntimeBundle = {
   host?: AutomationStudioHostRuntimeBoundary | undefined;
   nodes?: AutomationStudioNativeNodeRuntime | undefined;
   nodesIdentity?: TrustedModuleBuildIdentity | null | undefined;
+  /** The defined environment this runtime serves, set by `registerEnvironment`; its scope rules are checked when a FluxNode starts on the runtime. */
+  environment?: Environment | undefined;
 };
