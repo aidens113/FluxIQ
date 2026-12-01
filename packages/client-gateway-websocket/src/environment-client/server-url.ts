@@ -14,14 +14,18 @@ const PLAIN: Readonly<Record<string, string>> = { "ws:": "ws:", "http:": "ws:" }
  * server issues, which the client sends again on every reconnect. So:
  *
  * - `wss:` (or `https:`, opened as `wss:`) may name any machine;
- * - `ws:` (or `http:`, opened as `ws:`) may name only this machine: an address
+ * - `ws:` (or `http:`, opened as `ws:`) may name this machine: an address
  *   in 127.0.0.0/8, `[::1]`, or exactly `localhost`. The machine is judged
  *   after the address is read the standard way, so a user name in front of it,
  *   a trailing dot, a longer name that starts like one of these, or another
  *   spelling of a different address never passes;
- * - every other scheme is refused.
+ * - `ws:` or `http:` to another machine only when the caller opts in with
+ *   `allowUnencryptedConnection: true`, and never with an API key. The token
+ *   then crosses the network in clear, so it is for a trusted local network
+ *   only. It is never the default;
+ * - every other scheme is refused, opted in or not.
  */
-export function environmentClientServerUrl(connection: FluxIQServerConnection): string {
+export function environmentClientServerUrl(connection: FluxIQServerConnection, options: { allowUnencryptedConnection?: boolean | undefined } = {}): string {
   const url = connection.url ?? ENVIRONMENT_CLIENT_LOCAL_ENGINE_URL;
   let parsed: URL;
   try {
@@ -34,7 +38,14 @@ export function environmentClientServerUrl(connection: FluxIQServerConnection): 
   if (encrypted === undefined && plain === undefined) {
     throw new EnvironmentClientError("environment_client.unsupported_url", "the connection's url must be a wss:// address, or a ws:// address on this machine.");
   }
-  if (plain !== undefined && !isLoopback(parsed.hostname)) {
+  const optedIn = options.allowUnencryptedConnection === true && connection.credential?.kind !== "api-key";
+  if (plain !== undefined && !isLoopback(parsed.hostname) && !optedIn) {
+    if (options.allowUnencryptedConnection === true) {
+      throw new EnvironmentClientError(
+        "environment_client.insecure_url",
+        "allowUnencryptedConnection is never allowed with an API key: the key would cross the network in clear. Use a wss:// address for another machine, or a ws:// address on this machine."
+      );
+    }
     throw new EnvironmentClientError(
       "environment_client.insecure_url",
       "a plain ws:// or http:// address may only name this machine (localhost, 127.x.x.x or [::1]); use wss:// for another machine, so its token never crosses the network in clear. A panel-session credential does not avoid this: it carries no cookies except inside the panel's own app, so anywhere else the client pairs and is given a token like any other."

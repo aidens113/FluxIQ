@@ -15,6 +15,8 @@ export class FakeSocket implements FluxIQWebSocketLike {
   readyState = 0;
   closed = false;
   failSends = false;
+  /** Message types this socket refuses to send, as `failSends` refuses every one. */
+  readonly refusedTypes = new Set<string>();
   /** The (faked) clock when the client created this socket. */
   readonly createdAt = Date.now();
   readonly sent: ClientGatewayClientMessage[] = [];
@@ -41,6 +43,7 @@ export class FakeSocket implements FluxIQWebSocketLike {
   send(data: string): void {
     if (this.failSends) throw new Error("The fake socket refused the send.");
     const message = JSON.parse(data) as ClientGatewayClientMessage;
+    if (this.refusedTypes.has(message.type)) throw new Error("The fake socket refused the send.");
     if (message.type === "client.credential_received") this.credentialsAcknowledged += 1;
     else this.sent.push(message);
   }

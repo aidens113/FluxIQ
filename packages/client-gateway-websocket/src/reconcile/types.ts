@@ -15,4 +15,6 @@ export type ClientGatewayInFlightRecord = {
   committing: boolean;
   startedAt: number;
   place?: ClientGatewayCommandPlace;
+  /** The session the command came on, when known; a record without one (an older build's) is from before any session. */
+  sessionId?: string;
 };

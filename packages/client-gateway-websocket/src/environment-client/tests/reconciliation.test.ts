@@ -12,9 +12,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** One memory area shared by two clients, marked as outliving them: what a host's file or session storage is to a restarted client. */
+/** One memory area shared by two clients: what a host's file or session storage is to a restarted client. */
 function lastingStorage(): ClientGatewayStorageArea {
-  return { ...clientGatewayMemoryArea(), durable: true };
+  return clientGatewayMemoryArea();
 }
 
 describe("createEnvironmentClient command reconciliation", () => {
@@ -152,7 +152,7 @@ describe("createEnvironmentClient command reconciliation", () => {
     expect(Object.fromEntries(answers)).toEqual({ "command.r1": "not_seen", "command.r2": "landed" });
   });
 
-  it("with storage that does not outlive it, never answers not_seen for a command sent before it started", async () => {
+  it("never answers not_seen for a command sent on a session its storage never recorded", async () => {
     const lane = await ready();
     lane.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0", actionType: "kiosk.tap", parameters: { target: "r-start" } });
     lane.socket().serverSays("server.reconcile_command", { commandId: "command.bare" });
@@ -166,7 +166,7 @@ describe("createEnvironmentClient command reconciliation", () => {
     expect(lane.performed, "an unknown answer refuses nothing").toHaveLength(1);
   });
 
-  it("answers not_seen for an id it never received while what it keeps reaches back", async () => {
+  it("answers not_seen for an id it never received on a session its storage recorded", async () => {
     const lane = await ready();
     command(lane.socket(), "command.48", "kiosk.tap", { target: "r-start" });
     await settle();

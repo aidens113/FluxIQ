@@ -40,4 +40,28 @@ describe("ClientGatewaySeenCommandStore", () => {
     expect(await seen.read("cmd-old")).toEqual({ at: 7 });
     expect(await seen.has("cmd-bad")).toBe(false);
   });
+
+  it("keeps the session an id came on, and lists every id with what is kept of it", async () => {
+    const area = clientGatewayMemoryArea();
+    const seen = new ClientGatewaySeenCommandStore(area);
+    await seen.mark("cmd-1", 10, true, "wire.1");
+    await area.set({ "fluxiq.commandSeen.cmd-old": 7, "fluxiq.commandSeen.cmd-bad": "x", "other.key": 1 });
+    expect(await seen.read("cmd-1")).toEqual({ at: 10, committing: true, sessionId: "wire.1" });
+    expect(await seen.all()).toEqual([{ commandId: "cmd-1", at: 10, committing: true, sessionId: "wire.1" }, { commandId: "cmd-old", at: 7 }]);
+  });
+
+  it("records each session held under its own key and prefix, and forgets exactly the one it is told to", async () => {
+    const area = clientGatewayMemoryArea();
+    const seen = new ClientGatewaySeenCommandStore(area, { keyPrefix: "demo.seen.", sessionKeyPrefix: "demo.session." });
+    await seen.markSession("wire.1", 10);
+    await seen.markSession("wire.2", 20);
+    await seen.mark("cmd-1", 30);
+    expect(await area.get(null)).toEqual({ "demo.session.wire.1": { at: 10 }, "demo.session.wire.2": { at: 20 }, "demo.seen.cmd-1": { at: 30 } });
+    expect(await seen.hasSession("wire.1")).toBe(true);
+    expect((await seen.sessions()).sort()).toEqual(["wire.1", "wire.2"]);
+    expect(await seen.all(), "session records are not ids").toEqual([{ commandId: "cmd-1", at: 30 }]);
+    await seen.forgetSession("wire.1");
+    expect(await seen.hasSession("wire.1")).toBe(false);
+    expect(await seen.sessions()).toEqual(["wire.2"]);
+  });
 });

@@ -114,6 +114,33 @@ describe("ClientGatewaySessionRegistry ended-session retention", () => {
     expect(() => registry.require("never-known")).toThrow("Unknown client gateway session: never-known");
   });
 
+  it("counts sessions per client across create, a restated client id, disconnect and prune", () => {
+    let now = 1_000;
+    const registry = new ClientGatewaySessionRegistry(() => now, { limit: 1 });
+    const gone: Array<[string, string]> = [];
+    registry.onGone((sessionId, clientId) => gone.push([sessionId, clientId]));
+    const first = registry.create({ hello: { clientId: "client.a", clientType: "extension" } });
+    const second = registry.create({ hello: { clientId: "client.a", clientType: "extension" } });
+    const other = registry.create({ hello: { clientId: "client.b", clientType: "extension" } });
+    expect(registry.hasClient("client.a")).toBe(true);
+    registry.setClientId(other, "client.c");
+    expect(registry.hasClient("client.b")).toBe(false);
+    expect(registry.hasClient("client.c")).toBe(true);
+
+    end(registry, first.sessionId, now);
+    expect(registry.hasClient("client.a"), "an ended session still counts while kept").toBe(true);
+    now += 1;
+    end(registry, second.sessionId, now);
+    // limit 1: the first ended session was dropped, the second is kept.
+    expect(gone).toEqual([[first.sessionId, "client.a"]]);
+    expect(registry.hasClient("client.a")).toBe(true);
+    now += 1;
+    end(registry, other.sessionId, now);
+    expect(gone[1]).toEqual([second.sessionId, "client.a"]);
+    expect(registry.hasClient("client.a")).toBe(false);
+    expect(registry.hasClient("client.c")).toBe(true);
+  });
+
   it("refuses an invalid retention", () => {
     expect(() => new ClientGatewaySessionRegistry(() => 1, { limit: 0 })).toThrow(/session_retention_invalid/);
     expect(() => new ClientGatewaySessionRegistry(() => 1, { maxAgeMs: -1 })).toThrow(/session_retention_invalid/);
