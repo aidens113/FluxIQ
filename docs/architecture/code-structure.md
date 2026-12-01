@@ -198,6 +198,14 @@ marking a file, and never on one test.
 - A plain `pnpm exec vitest run <path>` sets no group and runs whatever it
   names, marked or not. Running the whole package that way puts both groups
   side by side again and brings the starvation back; use `pnpm test`.
+- `apps/web` runs the same groups with the same two files, imported from
+  `packages/fluxiq/tests`, not copied (`apps/web/vitest.config.ts`, t1121): its
+  marked files (the commerce and environment routes, provisioning and the
+  workspace runtime) boot real stores, and under parallel load they timed out
+  at the web's 5 s default and then failed their cleanup on a still-open
+  database file (EBUSY). Run its whole suite through
+  `node ../../scripts/vitest-groups.mjs --groups=parallel,real-sql` from
+  `apps/web`, as this package's `test` script does.
 
 ## Files
 

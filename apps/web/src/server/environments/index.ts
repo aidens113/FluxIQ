@@ -4,6 +4,7 @@
 // the routing and authority the hosted gateway transport asks of it.
 // Design: docs/architecture/dedicated-browser-environments.md.
 export { authorizeEnvironmentBinding } from "./authorize-environment-binding";
+export { closeEnvironmentStore } from "./close-environment-store";
 export { composeEnvironmentController } from "./compose-controller";
 export { createEnvironmentController } from "./web-controller";
 export { createTenantEnrolment } from "./tenant-enrolment";

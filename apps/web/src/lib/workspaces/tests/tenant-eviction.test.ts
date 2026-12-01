@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { createPasswordSealedKey } from "../../../../../../packages/fluxiq/src/programs/secret-keys/runtime/tests/secret-key-fixtures.ts";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";

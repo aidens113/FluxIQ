@@ -11,7 +11,10 @@ import type { CloudAdmissionOptions, CommerceAdmissionRequest, CommerceDeploymen
 
 const roots: string[] = [];
 const request: CommerceAdmissionRequest<string> = { actor: "verified-session", workspaceId: "workspace-a", targetId: "pool-a", capability: "execute" };
+const ledgers: SQLiteCommerceLedger[] = [];
 afterEach(async () => {
+  // A ledger keeps its connection between operations: each is closed before its files are removed.
+  await Promise.all(ledgers.splice(0).map((ledger) => ledger.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -19,6 +22,7 @@ async function setup(overrides: Partial<CommerceSubscriptionSnapshot> = {}, popu
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-cloud-admission-"));
   roots.push(rootDir);
   const ledger = new SQLiteCommerceLedger({ rootDir, now: () => 2_000 });
+  ledgers.push(ledger);
   if (populate) await ledger.applyVerifiedEvent(event("verified-subscription", 1, overrides));
   const state = { nowMs: 2_000, authority: authority() };
   // The server IAM port is isolated here; it never derives authority from caller routing fields.

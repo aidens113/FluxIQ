@@ -12,6 +12,8 @@ import { readDatasetCaptureReadbackHead } from "./readback-head.ts";
 /**
  * Read-only project capability for an authorized service, including prior runs' originals.
  * The service must check project permission before opening; no source request grants it.
+ * Every read is a snapshot (`readTransaction`) and takes no write lock, so a review never blocks
+ * a capture being written on another connection, nor waits on one.
  */
 export class AutomationStudioProjectDatasetCaptureReader implements AutomationStudioDatasetCaptureReader {
   private constructor(private readonly lease: AutomationStudioProjectDatabaseLease) {}
@@ -28,17 +30,17 @@ export class AutomationStudioProjectDatasetCaptureReader implements AutomationSt
   }
 
   async readbackPage(input: { captureId: string; fingerprint: string; position: DatasetCaptureReadbackPosition; encodedBudget: number; signal?: AbortSignal }): Promise<DatasetCaptureReadbackSlice> {
-    try { return await this.lease.database.transaction(sql => readDatasetCaptureReadbackPage(sql, input, readDatasetCaptureReadbackHead)); }
+    try { return await this.lease.database.readTransaction(sql => readDatasetCaptureReadbackPage(sql, input, readDatasetCaptureReadbackHead)); }
     catch (error) { throw readbackError(error); }
   }
 
   async inventorySnapshot(input: { after?: DatasetCaptureInventoryFence; signal?: AbortSignal }): Promise<DatasetCaptureInventoryFence> {
-    try { return await this.lease.database.transaction(sql => readDatasetCaptureInventorySnapshot(sql, input)); }
+    try { return await this.lease.database.readTransaction(sql => readDatasetCaptureInventorySnapshot(sql, input)); }
     catch (error) { throw readbackError(error); }
   }
 
   async inventoryPage(input: { after: DatasetCaptureInventoryFence; through: DatasetCaptureInventoryFence; position: number; encodedBudget: number; runId?: string | null; signal?: AbortSignal }): Promise<DatasetCaptureInventorySlice> {
-    try { return await this.lease.database.transaction(sql => readDatasetCaptureInventoryPage(sql, input, readDatasetCaptureReadbackHead)); }
+    try { return await this.lease.database.readTransaction(sql => readDatasetCaptureInventoryPage(sql, input, readDatasetCaptureReadbackHead)); }
     catch (error) { throw readbackError(error); }
   }
 

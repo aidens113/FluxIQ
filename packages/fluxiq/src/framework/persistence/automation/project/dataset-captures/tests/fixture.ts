@@ -6,9 +6,14 @@ import type { AutomationStudioDatasetCaptureChunk, AutomationStudioDatasetCaptur
 import { AutomationStudioProjectDatabasePool } from "../../database.ts";
 import { AutomationStudioProjectDatasetCaptureStore, type AutomationStudioDatasetCaptureScope } from "../index.ts";
 
-export async function captureFixture() {
+/**
+ * `idleCloseMs` is the pool's grace period. A test of a service path passes the service's own
+ * (`AUTOMATION_STUDIO_PROJECT_DATABASE_IDLE_CLOSE_MS`), so its storage opens and closes as it does
+ * in the service rather than once per operation.
+ */
+export async function captureFixture(options: { idleCloseMs?: number } = {}) {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-source-capture-"));
-  const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+  const pool = new AutomationStudioProjectDatabasePool({ rootDir, ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }) });
   const stores: AutomationStudioProjectDatasetCaptureStore[] = [];
   const open = async (scope: AutomationStudioDatasetCaptureScope = { sessionId: "session.one" }, projectId = "project.one") => {
     const store = await AutomationStudioProjectDatasetCaptureStore.open({ pool, projectId, scope });

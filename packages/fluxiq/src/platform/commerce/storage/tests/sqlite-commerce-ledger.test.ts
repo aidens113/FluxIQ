@@ -7,23 +7,52 @@ import { SQLiteRepository } from "../../../../framework/persistence/repository/s
 import { CommerceConflictError } from "../../model/index.ts";
 import { checkout as recorded, event } from "../../tests/fixtures.ts";
 import { SQLiteCommerceLedger } from "../index.ts";
+import { watchConnections } from "../../../../framework/persistence/repository/tests/watch-connections.ts";
 
 const roots: string[] = [];
+const ledgers: SQLiteCommerceLedger[] = [];
 afterEach(async () => {
+  // A ledger keeps its connection between operations: each is closed before its files are removed.
+  await Promise.all(ledgers.splice(0).map((ledger) => ledger.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+function opened(options: ConstructorParameters<typeof SQLiteCommerceLedger>[0]): SQLiteCommerceLedger {
+  const ledger = new SQLiteCommerceLedger(options);
+  ledgers.push(ledger);
+  return ledger;
+}
 
 async function ledger(): Promise<{ rootDir: string; store: SQLiteCommerceLedger }> {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-commerce-"));
   roots.push(rootDir);
-  return { rootDir, store: new SQLiteCommerceLedger({ rootDir, now: () => 2_000 }) };
+  return { rootDir, store: opened({ rootDir, now: () => 2_000 }) };
 }
+
+it("reuses one connection across its operations and closes it when the ledger closes", async () => {
+  const connections = watchConnections();
+  try {
+    const { store, rootDir } = await ledger();
+    await store.recordCheckout(recorded());
+    await store.applyVerifiedEvent(event("kept"));
+    for (const accountId of ["account-a", "account-b", "account-a"]) await store.listCheckouts(accountId);
+    await store.getSubscription("fixture-provider", "subscription-a");
+    expect(connections.opened()).toBe(1);
+    expect(connections.closed()).toBe(0);
+    await store.close();
+    expect(connections.closed()).toBe(1);
+    // Nothing holds the file once the ledger is closed: it can be removed at once.
+    await rm(path.join(rootDir, "global.sqlite"));
+  } finally {
+    connections.restore();
+  }
+});
 
 it("persists snapshots, event receipts and immutable customer bindings across reopen", async () => {
   const { store, rootDir } = await ledger();
   const input = event("first");
   expect(await store.applyVerifiedEvent(input)).toMatchObject({ outcome: "applied", duplicate: false, recordedAtMs: 2_000 });
-  const reopened = new SQLiteCommerceLedger({ rootDir, now: () => 3_000 });
+  const reopened = opened({ rootDir, now: () => 3_000 });
   expect(await reopened.applyVerifiedEvent(input)).toMatchObject({ outcome: "applied", duplicate: true, recordedAtMs: 2_000 });
   expect(await reopened.getEvent(input.providerId, input.eventId)).toMatchObject({ event: input, receipt: { version: 1 } });
   expect(await reopened.getSubscription(input.providerId, "subscription-a")).toMatchObject({ accountId: "account-a", status: "active", version: 1 });
@@ -48,7 +77,7 @@ it("retains revocation despite delayed active delivery and restart, ordering onl
   await store.applyVerifiedEvent(event("revoked", 8, { status: "canceled", verifiedAtMs: 1_200, paidThroughMs: null }));
   const reordered = event("old-active", 7, { verifiedAtMs: 1_900 });
   expect(await store.applyVerifiedEvent(reordered)).toMatchObject({ outcome: "stale" });
-  const reopened = new SQLiteCommerceLedger({ rootDir });
+  const reopened = opened({ rootDir });
   expect(await reopened.getSubscription("fixture-provider", "subscription-a")).toMatchObject({ version: 8, status: "canceled" });
   expect(await reopened.applyVerifiedEvent(reordered)).toMatchObject({ outcome: "stale", duplicate: true });
   expect(await reopened.applyVerifiedEvent(event("paid-again", 9))).toMatchObject({ outcome: "applied" });
@@ -94,7 +123,7 @@ it("atomically rolls back snapshot, linkage and dedup record if the final event 
 
 it("deduplicates concurrent connections and retains the greatest concurrent subscription version", async () => {
   const { store, rootDir } = await ledger();
-  const other = new SQLiteCommerceLedger({ rootDir, now: () => 2_100 });
+  const other = opened({ rootDir, now: () => 2_100 });
   const duplicates = await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? store : other).applyVerifiedEvent(event("concurrent"))));
   expect(duplicates.filter((result) => !result.duplicate)).toHaveLength(1);
   const versions = [4, 2, 7, 3, 6, 5];
@@ -150,7 +179,7 @@ it("records checkouts idempotently per account, refuses a changed one and surviv
   await store.recordCheckout({ ...checkout });
   await expect(store.recordCheckout({ ...checkout, expiresAtMs: 9_000 })).rejects.toMatchObject({ code: "checkout-reused" });
   await expect(store.recordCheckout({ ...checkout, checkoutId: "cs-2", expiresAtMs: 1_000 })).rejects.toBeInstanceOf(TypeError);
-  const reopened = new SQLiteCommerceLedger({ rootDir });
+  const reopened = opened({ rootDir });
   expect(await reopened.listCheckouts("account-a")).toEqual([checkout]);
   expect(await reopened.listCheckouts("account-b")).toEqual([]);
   expect(await reopened.getCheckout("fixture-provider", "cs-1")).toEqual(checkout);
