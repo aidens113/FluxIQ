@@ -126,6 +126,8 @@ Global program internals use the layout described in
     bindings and Flow inputs, and the build's test of a loop
 - [Automation Studio Importer Guide](../integrations/automation-studio-importing-repos.md)
 - [Client Gateway WebSocket Integration](../integrations/client-gateway-websocket.md)
+- [Environments](environments.md): defining an environment for a client, its
+  environment nodes, ids, what the model sees, actions, and the client and test client
 - [Runtime Kernel](runtime-kernel.md)
 - [Runtime Ownership](runtime-ownership.md)
 - [Humanness](humanness.md) — the 0-100 setting: what each level changes, level 0 as
