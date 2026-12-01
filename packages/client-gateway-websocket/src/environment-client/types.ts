@@ -1,10 +1,10 @@
+import type { FluxIQServerConnection } from "@fluxiq/contracts/connection";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayConnectionState, ClientGatewayConnectionTokenStorage } from "../connection/index.ts";
 import type { ClientGatewayStorageArea } from "../storage-area/index.ts";
 import type { FluxIQWebSocketConstructor } from "../types.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
-import type { FluxIQServerConnection } from "./server-connection.ts";
 
 /** Sends one recorded act of a person to the server. It rejects when the environment declares no recording mapper for `eventType`. */
 export type EnvironmentRecordEmit = (event: EnvironmentRecordingEvent) => Promise<void>;

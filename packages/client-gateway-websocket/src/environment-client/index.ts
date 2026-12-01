@@ -7,7 +7,7 @@ export { environmentClientCredentialToken } from "./credential-token.ts";
 export { EnvironmentClientError } from "./error.ts";
 export { ENVIRONMENT_CLIENT_LOCAL_ENGINE_URL } from "./local-engine-url.ts";
 export { environmentParseCommand, type EnvironmentCommandParse } from "./parse-command.ts";
-export type { FluxIQServerConnection } from "./server-connection.ts";
+export type { FluxIQServerConnection } from "@fluxiq/contracts/connection";
 export { environmentClientServerUrl } from "./server-url.ts";
 export type { EnvironmentClient, EnvironmentClientOptions, EnvironmentRecordEmit } from "./types.ts";
 export { environmentClientViewIssues } from "./view-check.ts";
