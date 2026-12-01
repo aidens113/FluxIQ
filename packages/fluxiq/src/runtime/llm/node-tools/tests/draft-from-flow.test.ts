@@ -445,9 +445,18 @@ describe("a Flow's row loop read back as the repeat it was written from", () => 
       const seed = automationStudioFlowDraftSeedFromFlow(flow);
       return { each: seed.steps.some((step) => step.actionId === EACH), repeats: seed.steps.some((step) => step.routing?.kind === "repeat") };
     };
-    for (const parameterValues of [{ stopAfter: 0 }, { stopAfter: 2.5 }, { stopAfter: "2" }, { stopAfter: 10_001 }, { stopAfter: 2, maxIterations: 3 }]) {
+    for (const parameterValues of [{ stopAfter: 0 }, { stopAfter: 2.5 }, { stopAfter: "2" }, { stopAfter: 2, maxIterations: 3 }]) {
       expect(plain(parameterValues)).toEqual({ each: true, repeats: false });
     }
+  });
+
+  // For Each has no row ceiling since t1106 (no count may end a run), so a stop after
+  // any whole number of rows, however large, is the repeat's most.
+  it("reads a stop after past the old 10,000-row ceiling back as the repeat's most", () => {
+    const stopping = drawn();
+    stopping.nodes = stopping.nodes.map((item) => item.id === "each" ? { ...item, parameterValues: { stopAfter: 10_001 } } : item);
+    const seed = automationStudioFlowDraftSeedFromFlow(stopping);
+    expect(seed.steps[1]!.routing).toEqual({ kind: "repeat", through: "f2", over: "f1", most: 10_001 });
   });
 });
 
