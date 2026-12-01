@@ -1,7 +1,7 @@
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
-import { isAutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
+import { isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_NODE_REPLAY_KEY, AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
-import { environmentActionDeclaration, environmentCallConsequences } from "../../permission/index.ts";
+import { environmentActionDeclaration, environmentCallConsequences, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
 import { resolveEnvironmentSavedTargets } from "../../targets/index.ts";
 import { environmentClientSession, environmentViewDigest } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
@@ -16,7 +16,7 @@ const CODES = AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES;
  * in the newest view by identity and run through the environment's no-model
  * dispatch, exactly as the saved Flow runs it.
  *
- * - `step` runs it. A lasting step asks the permission gate first, as a live
+ * - `step` runs it. Declared consequences Core cannot read, or an act class it does not know, refuse it (`failed`), as they do a live call. A lasting step asks the permission gate first, as a live
  *   call does. It answers `replayed` when the client says it succeeded, and
  *   `failed` otherwise.
  * - `verify` runs nothing: `verified` when every target is found, unambiguous
@@ -43,9 +43,19 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
   const resolved = resolveEnvironmentSavedTargets(rules, actionName, action, session.view, parameters);
   if (!resolved.ok) return answer(CODES.failed, { ok: false, code: resolved.code, message: resolved.message, parameter: resolved.parameter });
   if (kind === "verify") return answer(CODES.verified, { ok: true, node, status: "verified" });
-  const declared = Array.isArray(input.value.consequences) ? input.value.consequences.filter(isAutomationStudioActionConsequence) : [];
+  const given = input.value.consequences;
+  if (given !== undefined && given !== null && (!Array.isArray(given) || !given.every(isAutomationStudioActionConsequence))) {
+    return answer(CODES.failed, { ok: false, code: "environment.consequences_unreadable", message: `The consequences of ${node} must be a list of Core's consequence classes.` });
+  }
+  const declared: AutomationStudioActionConsequence[] = Array.isArray(given) ? given.filter(isAutomationStudioActionConsequence) : [];
   const call = { action: actionName, params: parameters, nodes: resolved.nodes };
-  const consequences = environmentCallConsequences(environment, call, declared);
+  let consequences: AutomationStudioActionConsequence[];
+  try {
+    consequences = environmentCallConsequences(environment, call, declared);
+  } catch (error) {
+    if (error instanceof EnvironmentInvalidLastingActError) return answer(CODES.failed, { ok: false, code: error.code, message: error.message });
+    throw error;
+  }
   if (consequences.length > 0) {
     const verdict = await input.permission(environmentActionDeclaration(environment, call, consequences));
     if (!verdict.permitted) return answer(CODES.failed, { ok: false, code: "permission_required", message: `${node} needs permission to ${consequences.join(", ")}.`, missing: [...verdict.missing] });

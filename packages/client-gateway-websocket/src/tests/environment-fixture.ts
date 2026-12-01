@@ -38,6 +38,7 @@ export const welcomeScreen: EnvironmentView = {
   nodes: [control("r-heading", { role: "heading", text: "Welcome" }), control("r-start", { role: "button", text: "Start" }, ["tap"])]
 };
 
+/** The tickets screen as the kiosk captures it: the PIN field holds its value and marks it secret; the client drops the value before anything is sent. */
 export const ticketsScreen: EnvironmentView = {
   settled: true,
   nodes: [
@@ -51,4 +52,10 @@ export const ticketsScreen: EnvironmentView = {
 export const undeclaredActionScreen: EnvironmentView = {
   settled: true,
   nodes: [control("r-bad", { role: "button", text: "Bad" }, ["teleport"])]
+};
+
+/** A screen where two controls carry the same ref. */
+export const duplicateRefScreen: EnvironmentView = {
+  settled: true,
+  nodes: [control("r-twin", { role: "button", text: "Left" }, ["tap"]), control("r-twin", { role: "button", text: "Right" }, ["tap"])]
 };

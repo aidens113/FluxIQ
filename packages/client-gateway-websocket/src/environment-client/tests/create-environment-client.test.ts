@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "@fluxiq/contracts/core";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FakeSocket } from "../../connection/tests/fake-socket.ts";
-import { kioskEnvironment, ticketsScreen, undeclaredActionScreen, welcomeScreen } from "../../tests/environment-fixture.ts";
+import { duplicateRefScreen, kioskEnvironment, ticketsScreen, undeclaredActionScreen, welcomeScreen } from "../../tests/environment-fixture.ts";
 import { createEnvironmentClient, EnvironmentClientError, type EnvironmentClientOptions } from "../index.ts";
+import { command, ready, sentOf, settle, TOKEN } from "./lane.ts";
 
-const TOKEN = "synthetic-paired-token.0";
+/** The tickets screen as it leaves the client: the PIN's value dropped, its name kept. */
+const ticketsSent: EnvironmentView = { ...ticketsScreen, nodes: ticketsScreen.nodes.map((node) => node.ref === "r-pin" ? { ref: "r-pin", attributes: { role: "field", text: "PIN" }, actions: ["type"], secret: ["pin"] } : node) };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -16,51 +17,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function settle(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(0);
-  await vi.advanceTimersByTimeAsync(0);
-}
-
-type Lane = { socket(): FakeSocket; screen: { current: EnvironmentView }; performed: unknown[][]; client: ReturnType<typeof createEnvironmentClient>; errors: string[] };
-
-async function ready(over: Partial<EnvironmentClientOptions> = {}): Promise<Lane> {
-  const screen = { current: welcomeScreen };
-  const performed: unknown[][] = [];
-  const errors: string[] = [];
-  const client = createEnvironmentClient(kioskEnvironment, {
-    connection: { url: "ws://gateway.test/client", credential: { kind: "paired-client", token: TOKEN } },
-    capture: () => screen.current,
-    perform: (...args) => {
-      performed.push(args);
-      return {};
-    },
-    onError: (message) => errors.push(message),
-    WebSocketImpl: FakeSocket,
-    ...over
-  });
-  const starting = client.start();
-  await settle();
-  await starting;
-  FakeSocket.latest().serverSays("server.session_ready", { sessionId: "wire.1", token: TOKEN });
-  await settle();
-  return { socket: () => FakeSocket.latest(), screen, performed, client, errors };
-}
-
-function sentOf(socket: FakeSocket, type: string): Array<{ payload: Record<string, unknown> }> {
-  return socket.sent.filter((message) => message.type === type) as unknown as Array<{ payload: Record<string, unknown> }>;
-}
-
-function command(socket: FakeSocket, commandId: string, actionType: string, parameters?: JsonObject): void {
-  socket.serverSays("server.execute_action", { commandId, actionType, ...(parameters === undefined ? {} : { parameters }) });
-}
-
 describe("createEnvironmentClient connection", () => {
   it("says hello for the environment with the paired token, and sends the view once the session is ready", async () => {
     const lane = await ready();
     const hello = sentOf(lane.socket(), "client.hello")[0]!.payload as Record<string, unknown>;
     expect(hello).toMatchObject({ clientType: "custom", token: TOKEN, metadata: { domainId: "kiosk" } });
-    expect(hello.capabilities).toEqual([{ id: "kiosk.actions", label: "Ticket kiosk", kind: "action", actionTypes: ["kiosk.tap", "kiosk.type", "kiosk.read"] }]);
-    expect(lane.socket().url).toBe("ws://gateway.test/client");
+    expect(hello.capabilities).toEqual([{ id: "kiosk.actions", label: "Ticket kiosk", kind: "action", actionTypes: ["kiosk.tap", "kiosk.type", "kiosk.read"], metadata: { answersReconcile: true } }]);
+    expect(lane.socket().url).toBe("wss://gateway.test/client");
     expect(sentOf(lane.socket(), "client.state_update")[0]!.payload).toEqual({ state: { view: welcomeScreen }, metadata: { domainId: "kiosk", inputId: "kiosk.view" } });
     expect(lane.client.state()).toBe("connected");
   });
@@ -68,7 +31,7 @@ describe("createEnvironmentClient connection", () => {
   it("asks to be paired when it has no credential, and with a panel session puts no token in the hello", async () => {
     for (const credential of [undefined, { kind: "panel-session" as const }]) {
       FakeSocket.reset();
-      const lane = await ready({ connection: { url: "ws://gateway.test/client", ...(credential === undefined ? {} : { credential }) } });
+      const lane = await ready({ connection: { url: "wss://gateway.test/client", ...(credential === undefined ? {} : { credential }) } });
       expect(sentOf(lane.socket(), "client.hello")[0]!.payload).not.toHaveProperty("token");
     }
   });
@@ -84,7 +47,7 @@ describe("createEnvironmentClient connection", () => {
 
   it("hears the pairing code a person has to approve", async () => {
     const heard: Array<string | undefined> = [];
-    const client = createEnvironmentClient(kioskEnvironment, { connection: { url: "ws://gateway.test/client" }, capture: () => welcomeScreen, perform: () => ({}), onPairing: (code) => heard.push(code), WebSocketImpl: FakeSocket });
+    const client = createEnvironmentClient(kioskEnvironment, { connection: { url: "wss://gateway.test/client" }, capture: () => welcomeScreen, perform: () => ({}), onPairing: (code) => heard.push(code), WebSocketImpl: FakeSocket });
     const starting = client.start();
     await settle();
     await starting;
@@ -132,7 +95,8 @@ describe("createEnvironmentClient views", () => {
     await lane.client.refresh();
     const updates = sentOf(lane.socket(), "client.state_update");
     expect(updates).toHaveLength(2);
-    expect(updates[1]!.payload.state).toEqual({ view: ticketsScreen });
+    expect(updates[1]!.payload.state).toEqual({ view: ticketsSent });
+    expect(JSON.stringify(updates[1])).not.toContain("4321");
   });
 });
 
@@ -144,7 +108,8 @@ describe("createEnvironmentClient actions", () => {
     await settle();
     expect(lane.performed).toEqual([["type", { target: "r-pin" }, { text: "hello" }]]);
     const result = sentOf(lane.socket(), "client.action_result")[0]!.payload;
-    expect(result).toMatchObject({ commandId: "command.1", status: "succeeded", payload: { view: ticketsScreen } });
+    expect(result).toMatchObject({ commandId: "command.1", status: "succeeded", payload: { view: ticketsSent } });
+    expect(JSON.stringify(result)).not.toContain("4321");
   });
 
   it("answers a data action with its data and no view", async () => {
@@ -159,7 +124,7 @@ describe("createEnvironmentClient actions", () => {
     const lane = await ready({ perform: () => ({ view: ticketsScreen }) });
     command(lane.socket(), "command.3", "kiosk.tap", { target: "r-start" });
     await settle();
-    expect(sentOf(lane.socket(), "client.action_result")[0]!.payload).toMatchObject({ payload: { view: ticketsScreen } });
+    expect(sentOf(lane.socket(), "client.action_result")[0]!.payload).toMatchObject({ payload: { view: ticketsSent } });
   });
 
   it("refuses an undeclared action and parameters that do not fit, without calling perform", async () => {
@@ -211,5 +176,57 @@ describe("createEnvironmentClient recording", () => {
     expect(events[0]!.payload).toMatchObject({ domainId: "kiosk", eventType: "pressed" });
     await expect(emit!({ eventType: "wiggled" })).rejects.toThrow("environment_client.recording_unmapped");
     expect(sentOf(lane.socket(), "client.recording_event")).toHaveLength(1);
+  });
+});
+
+describe("createEnvironmentClient secrets", () => {
+  it("drops a secret value from data and a recorded act before they leave, keeping the names", async () => {
+    let emit: Parameters<NonNullable<EnvironmentClientOptions["record"]>>[0] | undefined;
+    const pinNode = { ref: "r-pin", attributes: { role: "field", text: "PIN", pin: "4321" }, secret: ["pin"] };
+    const lane = await ready({ perform: () => ({ data: { fields: [pinNode] } }), record: (send) => { emit = send; } });
+    command(lane.socket(), "command.20", "kiosk.read", {});
+    await settle();
+    await emit!({ eventType: "pressed", payload: { node: pinNode }, target: { node: pinNode } });
+    const result = sentOf(lane.socket(), "client.action_result")[0]!;
+    const event = sentOf(lane.socket(), "client.recording_event")[0]!;
+    expect(result.payload).toMatchObject({ payload: { data: { fields: [{ ref: "r-pin", attributes: { role: "field", text: "PIN" }, secret: ["pin"] }] } } });
+    expect(event.payload).toMatchObject({ payload: { node: { ref: "r-pin", attributes: { role: "field", text: "PIN" }, secret: ["pin"] } } });
+    expect(JSON.stringify(lane.socket().sent)).not.toContain("4321");
+  });
+});
+
+describe("createEnvironmentClient address", () => {
+  it("refuses a plain ws:// address to another machine, whatever the credential", () => {
+    for (const credential of [{ kind: "paired-client" as const, token: TOKEN }, { kind: "panel-session" as const }, undefined]) {
+      const create = (): unknown => createEnvironmentClient(kioskEnvironment, { connection: { url: "ws://gateway.test/client", ...(credential === undefined ? {} : { credential }) }, capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket });
+      expect(create).toThrow("environment_client.insecure_url");
+      expect(create).toThrow("panel-session");
+    }
+    expect(FakeSocket.created).toHaveLength(0);
+  });
+
+  it("allows plain ws:// to this machine, and wss:// anywhere", async () => {
+    for (const url of ["ws://127.0.0.1:4777/client", "ws://localhost:4777/client", "ws://[::1]:4777/client", "wss://gateway.test/client"]) {
+      expect(() => createEnvironmentClient(kioskEnvironment, { connection: { url, credential: { kind: "paired-client", token: TOKEN } }, capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket })).not.toThrow();
+    }
+  });
+
+  it("refuses an address it cannot read", () => {
+    expect(() => createEnvironmentClient(kioskEnvironment, { connection: { url: "not an address" }, capture: () => welcomeScreen, perform: () => ({}) })).toThrow("environment_client.invalid_url");
+  });
+});
+
+describe("createEnvironmentClient refusals", () => {
+  it("never puts a ref in the message of a refused view", async () => {
+    const lane = await ready();
+    lane.screen.current = duplicateRefScreen;
+    const refused = await lane.client.refresh().then(() => "sent", (error: unknown) => (error instanceof Error ? error.message : String(error)));
+    expect(refused).toContain("environment.duplicate_ref");
+    expect(refused).not.toContain("r-twin");
+    command(lane.socket(), "command.30", "kiosk.tap", { target: "r-start" });
+    await settle();
+    const result = sentOf(lane.socket(), "client.action_result")[0]!.payload;
+    expect(result).toMatchObject({ status: "unknown", error: "environment_client.view_refused" });
+    expect(JSON.stringify(result)).not.toContain("r-twin");
   });
 });

@@ -21,6 +21,7 @@ import type { AutomationStudioExplorationRefusalClassifier, AutomationStudioExpl
 import type { AutomationStudioLlmDomainSystemInstructions } from "../domain-instructions/index.ts";
 import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bootstrap/script-examples/index.ts";
 import type { AutomationStudioFlowScriptGuidance } from "../../flow-authoring/bootstrap/script-guidance/index.ts";
+import type { AutomationStudioLlmModelProjection } from "../model-projection/index.ts";
 import type { AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import type { AutomationStudioResolvedControlIntent } from "../resolved-control-intent/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
@@ -184,6 +185,17 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * declaration at all, so the compile-time rule and the run-time rule agree.
    */
   deniedEvidenceKeys: readonly string[];
+  /**
+   * What a model may read of a request made for this domain's work: the
+   * request's context with every value the domain does not show replaced by
+   * what it does (`../model-projection/`). Parts of Core write model text from
+   * what the domain gave them -- a saved Flow read back into a draft, a judge's
+   * trail, a repair's feedback -- and only the domain knows which of those
+   * values it never shows, so it says, once, and Core applies it to every
+   * request on the way to the provider. A throw, or an answer that is not an
+   * object, stops the request. Absent, every request is exactly what it was.
+   */
+  projectForModel?: AutomationStudioLlmModelProjection | undefined;
   /**
    * Pure semantic findings for every judge. Core supplies an immutable copy;
    * the host selects actual data/action facts without full target captures.

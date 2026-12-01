@@ -70,7 +70,8 @@ Why these choices:
 
 - `role`, `label` and `checked` have `showToModel: true`, so the model reads them. `resourceId`
   and `bounds` do not, so the model never sees them, but `resourceId` makes the id and both count
-  toward matching the same node later.
+  toward matching the same node later. Core makes the id with a key only it holds, so the id says
+  nothing about the `resourceId` it came from.
 - `label` weighs most, since it is what a person would say. A node whose label was edited still
   keeps its id if enough of its other attributes agree.
 - `clear_all` is `lasting: "delete"`, so a call to it asks a permission question first. The tap on
@@ -118,6 +119,8 @@ const client = createEnvironmentClient(environment, {
     nodes: (await device.controls()).map((control) => ({
       ref: control.handle,
       attributes: { role: control.role, resourceId: control.resourceId, label: control.text, checked: control.checked, bounds: control.bounds },
+      // A password field's text is secret: the client sends the name "label" and drops its value.
+      ...(control.password ? { secret: ["label"] } : {}),
       actions: control.tappable ? ["tap"] : control.editable ? ["type", "read"] : ["read"]
     }))
   }),
@@ -141,8 +144,20 @@ With no `credential`, the client asks to be paired and a person approves it in t
 connection a `{ kind: "paired-client", token }` credential once you have a token. Only that kind and
 `panel-session` work today; `{ kind: "api-key" }` is refused.
 
+A plain `ws://` address works only for a server on the same machine as the client. For a server
+elsewhere, use `wss://`; the client refuses `ws://` to another machine, because its token would
+cross the network in clear.
+
+Secret values never leave the client. The value of an attribute a control lists in `secret` (the
+password field's `label` above) is dropped from every screen, action result and recorded act
+before it is sent; only the name goes, so Core knows a value was there. Core drops any that arrive
+anyway.
+
 If an act ran but the screen afterwards cannot be captured, the client answers `unknown`, so Core
-does not assume the act failed.
+does not assume the act failed. Each action Core sends is carried out at most once, also across a
+reconnect. Give the client a `storage` that outlives the process, and an action it was in the
+middle of when it stopped is reported as `unknown` when it starts again, rather than left
+unanswered or done twice.
 
 ## 4. Write the FluxNode
 
@@ -184,18 +199,26 @@ The model reads the screen as lines, each with an id Core made. Only the attribu
 [n3p5e] role="field" "New task" · type, read
 ```
 
-The ids here are made up; Core's differ. To add a task, the model calls two nodes of the library
-with `core.run_node`:
+The ids here are made up. Core makes the real ones with a key it holds while the server runs, so a
+control keeps its id from one run to the next until the server restarts. To add a task, the model
+calls two nodes of the library with `core.run_node`:
 
 ```json
 { "node": "tasks.type", "parameters": { "target": "n3p5e", "text": "Water plants" } }
 { "node": "tasks.tap", "parameters": { "target": "nc6vm" } }
 ```
 
-Core checks each call before the client hears of it: the id must be in the current view, the node
-must list `type` or `tap`, and `text` must satisfy the zod parameters. Then it sends the client
-`tasks.type` with the client's own ref for `target`. When the list gets long, rows fold into one
-line with a count, and the model asks for a range with `core.show_more`.
+Core checks each call before the client hears of it: the target must be an id, not a description
+of a control; the id must have been shown and be in the current view; the control must still read
+as it did when shown (a row whose label changed since is refused, and the model is shown the screen
+as it now stands); the node must list `type` or `tap`; and `text` must satisfy the zod parameters.
+Then it sends the client `tasks.type` with the client's own ref for `target`. When the list gets
+long, rows fold into one line with a count, and the model asks for a range with `core.show_more`.
+
+The model never sees a ref, a `resourceId`, a `bounds` box or a secret, here or anywhere else Core
+writes text for it. If the client's answer to an action mentions one, Core replaces it with
+`[withheld]` before the model reads the answer. What the model was shown in one run is let go when
+the run ends.
 
 ## 6. Test it with no device and no model
 
@@ -236,7 +259,8 @@ it("adds a task", async () => {
 
 The test client refuses what a real one would: an action the environment does not declare,
 parameters that do not fit, a node that is not on the current screen, and an action the node does
-not list. Each refusal is a `failed` reply with a code such as `environment.action_not_offered`.
+not list. Each refusal is a `failed` reply with a code such as `environment.action_not_offered`,
+and its message names the parameter or the node's place on the screen, never a ref.
 
 To test through Core itself, attach the same client to Core's client gateway: connect a session
 with a socket whose `send` calls the client's `receive`, and give `attach` a `send` that hands each

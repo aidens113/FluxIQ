@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, type ClientGatewayClientMessage } from "@fluxiq/contracts/client-gateway";
-import { kioskEnvironment, ticketsScreen, undeclaredActionScreen, welcomeScreen } from "../../tests/environment-fixture.ts";
+import { duplicateRefScreen, kioskEnvironment, ticketsScreen, undeclaredActionScreen, welcomeScreen } from "../../tests/environment-fixture.ts";
 import { EnvironmentClientError } from "../../environment-client/index.ts";
 import { createTestEnvironmentClient, type TestEnvironmentLink } from "../index.ts";
 
@@ -43,7 +43,10 @@ describe("createTestEnvironmentClient", () => {
     await client.attach(out.link, { hello: false });
     await execute(client, "command.1", "kiosk.tap", { target: "r-start" });
     expect(client.screen()).toBe("tickets");
-    expect(out.sent[0]).toMatchObject({ type: "client.action_result", payload: { commandId: "command.1", status: "succeeded", payload: { view: ticketsScreen } } });
+    expect(out.sent[0]).toMatchObject({ type: "client.action_result", payload: { commandId: "command.1", status: "succeeded", payload: { view: { settled: true } } } });
+    const pin = (out.sent[0]!.payload.payload as { view: typeof ticketsScreen }).view.nodes.find((node) => node.ref === "r-pin");
+    expect(pin).toEqual({ ref: "r-pin", attributes: { role: "field", text: "PIN" }, actions: ["type"], secret: ["pin"] });
+    expect(JSON.stringify(out.sent)).not.toContain("4321");
     expect(client.performed()).toEqual([{ action: "tap", refs: { target: "r-start" }, params: {}, screen: "welcome" }]);
   });
 
@@ -79,6 +82,21 @@ describe("createTestEnvironmentClient", () => {
     expect(codes).toEqual(["environment.unknown_action", "environment.target_not_found", "environment.action_not_offered", "environment_client.no_transition"]);
     expect(client.screen()).toBe("welcome");
     expect(client.performed()).toEqual([]);
+  });
+
+  it("names no ref in the message of a refused command", async () => {
+    const client = world();
+    const out = link();
+    await client.attach(out.link, { hello: false });
+    await execute(client, "command.1", "kiosk.tap", { target: "r-missing" });
+    await execute(client, "command.2", "kiosk.type", { target: "r-start", text: "x" });
+    expect(out.sent.map((message) => message.payload.error)).toEqual(["environment.target_not_found", "environment.action_not_offered"]);
+    expect(out.sent[1]!.payload.message).toContain("nodes[1]");
+    expect(JSON.stringify(out.sent)).not.toMatch(/r-missing|r-start/u);
+  });
+
+  it("refuses to be made from a screen whose message would name a ref", () => {
+    expect(() => createTestEnvironmentClient(kioskEnvironment, { screens: { twins: duplicateRefScreen }, on: [] })).toThrow(/^(?!.*r-twin).*environment\.duplicate_ref/u);
   });
 
   it("answers no_transition when the node offers the action but no rule moves it", async () => {

@@ -1,13 +1,15 @@
-import type { ClientGatewayClientHello, ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
+import { CLIENT_GATEWAY_RECONCILE_ANSWER_METADATA_KEY, type ClientGatewayActionResult, type ClientGatewayClientHello, type ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
-import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Environment, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FluxIQClientGatewayConnection } from "../connection/index.ts";
 import { ClientGatewayOutbox, clientGatewayMemoryOutboxStore } from "../outbox/index.ts";
+import { clientGatewayMemoryArea } from "../storage-area/index.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
+import { EnvironmentCommandMemory } from "./command/index.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
-import { ENVIRONMENT_CLIENT_LOCAL_ENGINE_URL } from "./local-engine-url.ts";
 import { environmentParseCommand } from "./parse-command.ts";
+import { environmentClientServerUrl } from "./server-url.ts";
 import type { EnvironmentClient, EnvironmentClientOptions } from "./types.ts";
 import { environmentClientViewIssues } from "./view-check.ts";
 import { environmentViewUpdate } from "./view-update.ts";
@@ -16,7 +18,7 @@ function describeIssues(issues: readonly { code: string; message: string }[]): s
   return issues.map((issue) => `${issue.code} ${issue.message}`).join("; ");
 }
 
-type Report = Pick<ClientGatewayReportedActionResult, "status" | "message" | "error">;
+type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error">;
 
 /**
  * A client for one environment, on a reconnecting client-gateway connection.
@@ -24,14 +26,23 @@ type Report = Pick<ClientGatewayReportedActionResult, "status" | "message" | "er
  * whenever `refresh` is called, answers each `server.execute_action` by
  * calling `perform` and returning the settled view or data, and reports a
  * person's own acts through `record`. Every view is checked against the
- * definition before it leaves; one that fails is refused, never sent.
+ * definition before it leaves; one that fails is refused, never sent. Nothing
+ * leaves with a secret value in it: every view, action result and recorded act
+ * has the values of attributes a node marks secret dropped, names kept.
+ *
+ * It takes part in Core's command reconciliation as every client does
+ * (`./command/memory.ts`): a command id is carried out at most once, on this
+ * connection or after any reconnect, and one that comes again is answered from
+ * what was kept; Core asking what became of a command is answered the same
+ * way, never by acting; and a command left without an answer (the client
+ * stopped, or the answer could not be sent) is reported as unknown, never made
+ * again.
  */
 export function createEnvironmentClient(environment: Environment, options: EnvironmentClientOptions): EnvironmentClient {
   const initialToken = environmentClientCredentialToken(options.connection);
-  const url = options.connection.url ?? ENVIRONMENT_CLIENT_LOCAL_ENGINE_URL;
+  const url = environmentClientServerUrl(options.connection);
   const actionTypes = Object.keys(environment.actions).map((name) => `${environment.id}.${name}`);
   const outbox = new ClientGatewayOutbox(clientGatewayMemoryOutboxStore(), {});
-  const answered = new Map<string, ClientGatewayReportedActionResult>();
   let storedToken: string | undefined = initialToken;
   let stopListening: (() => void) | undefined;
   let eventCount = 0;
@@ -41,7 +52,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     ...(options.clientId === undefined ? {} : { clientId: options.clientId }),
     clientType: "custom",
     name: options.name ?? environment.title,
-    capabilities: [{ id: `${environment.id}.actions`, label: environment.title, kind: "action", actionTypes }],
+    capabilities: [{ id: `${environment.id}.actions`, label: environment.title, kind: "action", actionTypes, metadata: { [CLIENT_GATEWAY_RECONCILE_ANSWER_METADATA_KEY]: true } }],
     metadata: { domainId: environment.id }
   });
 
@@ -61,23 +72,44 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     reportError: (message) => options.onError?.(message),
     clearError: () => undefined,
     handlers: {
+      onServerMessage: (message) => {
+        if (message.type !== "server.reconcile_command") return;
+        void answerReconcile(message.payload.commandId).catch((error: unknown) => reportError(error, "The answer about an earlier action could not be sent."));
+      },
       onPairingRequired: (referenceCode, reason) => options.onPairing?.(referenceCode, reason),
       onSessionReady: () => {
         void (async () => {
           connection.markSessionReady();
           try {
             await connection.flushQueue();
+            // A command a stopped client left without an answer is reported now, as unknown, never made again.
+            await memory.reportLeftovers();
+          } catch (error) {
+            reportError(error, "What happened to earlier actions could not be sent.");
+          }
+          try {
             await sendView();
           } catch (error) {
-            options.onError?.(error instanceof Error ? error.message : "The environment could not be sent.");
+            reportError(error, "The environment could not be sent.");
           }
         })();
       }
     }
   });
 
+  const memory = new EnvironmentCommandMemory(environment, {
+    area: options.storage ?? clientGatewayMemoryArea(),
+    keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
+    queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
+    send: async (result) => await connection.send("client.action_result", result)
+  });
+
+  function reportError(error: unknown, fallback: string): void {
+    options.onError?.(error instanceof Error ? error.message : fallback);
+  }
+
   async function checkedView(): Promise<EnvironmentView> {
-    const view = await options.capture();
+    const view = environmentViewWithoutSecrets(await options.capture());
     const issues = environmentClientViewIssues(environment, view);
     if (issues.length > 0) throw new EnvironmentClientError("environment_client.view_refused", describeIssues(issues));
     return view;
@@ -87,20 +119,10 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     await connection.send("client.state_update", environmentViewUpdate(environment, await checkedView()));
   }
 
-  async function answer(commandId: string, result: Omit<ClientGatewayReportedActionResult, "commandId">): Promise<void> {
-    const full: ClientGatewayReportedActionResult = { commandId, ...result };
-    answered.set(commandId, full);
-    await connection.send("client.action_result", full);
-  }
-
-  async function run(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<void> {
+  /** What a new command comes to: refused, or carried out by `perform` and answered with the settled view or data. */
+  async function resultOf(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<ClientGatewayActionResult> {
     const startedAt = Date.now();
-    const refuse = (error: string, message: string): Promise<void> => answer(commandId, { status: "failed", startedAt, completedAt: Date.now(), error, message });
-    const previous = answered.get(commandId);
-    if (previous !== undefined) {
-      await connection.send("client.action_result", previous);
-      return;
-    }
+    const refuse = (error: string, message: string): ClientGatewayActionResult => ({ commandId, status: "failed", startedAt, completedAt: Date.now(), error, message });
     const command = environmentParseCommand(environment, actionType, parameters);
     if (!command.ok) return refuse(command.error, command.message);
     const { name, action, refs, params } = command;
@@ -111,11 +133,11 @@ export function createEnvironmentClient(environment: Environment, options: Envir
       return refuse("environment_client.perform_failed", error instanceof Error ? error.message : "The action failed.");
     }
     const payload: JsonObject = {};
-    if (outcome.data !== undefined) payload.data = outcome.data;
+    if (outcome.data !== undefined) payload.data = withoutEnvironmentSecretValues(outcome.data);
     let report: Report = { status: outcome.status ?? "succeeded", ...(outcome.message === undefined ? {} : { message: outcome.message }), ...(outcome.error === undefined ? {} : { error: outcome.error }) };
     if (action.returns !== "data" || outcome.view !== undefined) {
       try {
-        const view = outcome.view ?? (await options.capture());
+        const view = environmentViewWithoutSecrets(outcome.view ?? (await options.capture()));
         const issues = environmentClientViewIssues(environment, view);
         // The act already ran: without a good view its effect is unknown to Core.
         if (issues.length > 0) report = { status: "unknown", message: describeIssues(issues), error: "environment_client.view_refused" };
@@ -124,15 +146,48 @@ export function createEnvironmentClient(environment: Environment, options: Envir
         report = { status: "unknown", message: error instanceof Error ? error.message : "The view could not be captured.", error: "environment_client.capture_failed" };
       }
     }
-    await answer(commandId, { ...report, startedAt, completedAt: Date.now(), payload });
+    return { commandId, ...report, startedAt, completedAt: Date.now(), payload };
+  }
+
+  async function run(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<void> {
+    // A command id this client already had is answered from what it kept and never carried out again.
+    if (await memory.answered(commandId)) return;
+    try {
+      try {
+        await memory.begin({ commandId, actionType, parameters });
+      } catch (error) {
+        // The command still runs: refusing it over its own record would fail an act that can work. The host hears it.
+        reportError(error, "The record of an action in flight could not be kept.");
+      }
+      const result = await resultOf(commandId, actionType, parameters);
+      // A send that fails leaves the record, so a repeat of this id, or the next session, reports it as unknown.
+      await connection.send("client.action_result", result);
+      try {
+        await memory.settled(result);
+      } catch (error) {
+        reportError(error, "The record of an answered action could not be cleared.");
+      }
+    } finally {
+      memory.release(commandId);
+    }
+  }
+
+  async function answerReconcile(commandId: string): Promise<void> {
+    let answer: ClientGatewayReconcileAnswer;
+    try {
+      answer = await memory.reconcile(commandId);
+    } catch (error) {
+      reportError(error, "What was kept about an earlier action could not be read.");
+      // A client that cannot read what it kept cannot say; `unknown` never lets Core make the act again.
+      answer = { commandId, state: "unknown" };
+    }
+    await connection.send("client.reconcile_result", answer);
   }
 
   connection.on("execute_action", ({ message }) => {
     const { commandId, actionType, parameters } = message.payload;
     // The host hears a failed send through onError; the connection's handler has no use for the promise.
-    void run(commandId, actionType, parameters).catch((error: unknown) => {
-      options.onError?.(error instanceof Error ? error.message : "The action's result could not be sent.");
-    });
+    void run(commandId, actionType, parameters).catch((error: unknown) => reportError(error, "The action's result could not be sent."));
   });
 
   return {
@@ -144,7 +199,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
             throw new EnvironmentClientError("environment_client.recording_unmapped", `${environment.id} declares no recording mapper for "${event.eventType}".`);
           }
           eventCount += 1;
-          await connection.send("client.recording_event", { ...event, domainId: environment.id, eventId: `${options.clientId ?? environment.id}.${Date.now().toString(36)}.${eventCount}` });
+          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${options.clientId ?? environment.id}.${Date.now().toString(36)}.${eventCount}` });
         });
         stopListening = stop ?? (() => undefined);
       }

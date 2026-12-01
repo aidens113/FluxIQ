@@ -1,6 +1,6 @@
 import type { ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
-import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentViewWithoutSecrets, type Environment, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { EnvironmentClientError, environmentClientViewIssues, environmentParseCommand, environmentViewUpdate } from "../environment-client/index.ts";
 import { findViewNode } from "./find-node.ts";
 import { matchTransition } from "./match-transition.ts";
@@ -17,19 +17,21 @@ type Answer = Omit<ClientGatewayReportedActionResult, "commandId">;
  * client gateway's own messages, so it attaches to any gateway link.
  */
 export function createTestEnvironmentClient(environment: Environment, options: TestEnvironmentClientOptions): TestEnvironmentClient {
-  const names = Object.keys(options.screens);
+  // Each screen as a real client sends it: secret values dropped, names kept.
+  const screens: Record<string, EnvironmentView> = Object.fromEntries(Object.entries(options.screens).map(([name, view]) => [name, environmentViewWithoutSecrets(view)]));
+  const names = Object.keys(screens);
   const first = options.start ?? names[0];
-  if (first === undefined || !Object.hasOwn(options.screens, first)) {
+  if (first === undefined || !Object.hasOwn(screens, first)) {
     throw new EnvironmentClientError("environment_client.unknown_screen", `the start screen "${String(first)}" is not one of the screens: ${names.join(", ")}.`);
   }
   for (const name of names) {
-    const issues = environmentClientViewIssues(environment, options.screens[name]!);
+    const issues = environmentClientViewIssues(environment, screens[name]!);
     if (issues.length > 0) throw new EnvironmentClientError("environment_client.screen_refused", `screen "${name}": ${issues.map((issue) => `${issue.code} ${issue.message}`).join("; ")}`);
   }
   for (const rule of options.on) {
     if (!Object.hasOwn(environment.actions, rule.action)) throw new EnvironmentClientError("environment.unknown_action", `a transition names "${rule.action}", which ${environment.id} does not declare.`);
     for (const screen of [rule.from, rule.to]) {
-      if (screen !== undefined && !Object.hasOwn(options.screens, screen)) throw new EnvironmentClientError("environment_client.unknown_screen", `a transition names the screen "${screen}", which is not one of the screens: ${names.join(", ")}.`);
+      if (screen !== undefined && !Object.hasOwn(screens, screen)) throw new EnvironmentClientError("environment_client.unknown_screen", `a transition names the screen "${screen}", which is not one of the screens: ${names.join(", ")}.`);
     }
   }
 
@@ -41,7 +43,7 @@ export function createTestEnvironmentClient(environment: Environment, options: T
     if (link === undefined) throw new EnvironmentClientError("environment_client.not_attached", "attach the client to a link first.");
     return link;
   };
-  const viewNow = (): EnvironmentView => options.screens[current]!;
+  const viewNow = (): EnvironmentView => screens[current]!;
 
   async function sendView(): Promise<void> {
     await requireLink().send("client.state_update", environmentViewUpdate(environment, viewNow()));
@@ -52,10 +54,11 @@ export function createTestEnvironmentClient(environment: Environment, options: T
     const command = environmentParseCommand(environment, actionType, parameters);
     if (!command.ok) return failed(command.error, command.message);
     const view = viewNow();
-    for (const ref of Object.values(command.refs)) {
-      const node = findViewNode(view, ref);
-      if (node === undefined) return failed("environment.target_not_found", `no node "${ref}" is showing on screen "${current}".`);
-      if (!(node.actions ?? []).includes(command.name)) return failed("environment.action_not_offered", `node "${ref}" does not offer ${command.name} on screen "${current}".`);
+    // Messages name a node by its parameter or its place in the view, never by its ref: a message can reach the model.
+    for (const [param, ref] of Object.entries(command.refs)) {
+      const found = findViewNode(view, ref);
+      if (found === undefined) return failed("environment.target_not_found", `the node given as "${param}" is not showing on screen "${current}".`);
+      if (!(found.node.actions ?? []).includes(command.name)) return failed("environment.action_not_offered", `the node at ${found.path} does not offer ${command.name} on screen "${current}".`);
     }
     const rule = matchTransition(options.on, { action: command.name, screen: current, refs: command.refs, params: command.params });
     if (rule === undefined) return failed("environment_client.no_transition", `no rule moves ${command.name} on screen "${current}".`);

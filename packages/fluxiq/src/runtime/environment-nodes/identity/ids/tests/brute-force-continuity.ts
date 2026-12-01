@@ -1,13 +1,16 @@
 import type { EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_NODE_IDENTITY_DEFAULTS } from "../../defaults.ts";
 import { matchPreparedEnvironmentNode } from "../../match/index.ts";
 import type { EnvironmentNodeRules } from "../../rules/index.ts";
+import { scorePreparedEnvironmentNode, type PreparedEnvironmentNodeIdentity } from "../../score/index.ts";
 import type { EnvironmentNodeKeyed } from "../continuity.ts";
 
 /**
  * `pairEnvironmentNodes` as its rule states it, scoring every candidate in full
- * with `matchPreparedEnvironmentNode` (each over the saved side's whole weight):
- * the reference the indexed continuity is held to. Kept as test support only;
- * it is quadratic by design.
+ * with `matchPreparedEnvironmentNode` (each over the saved side's whole weight),
+ * and reading every node left in a key, in order, for its first true tie: the
+ * reference the indexed continuity is held to. Kept as test support only; it is
+ * quadratic by design.
  */
 export function bruteForcePairEnvironmentNodes<C extends EnvironmentNodeKeyed, P extends EnvironmentNodeKeyed>(rules: EnvironmentNodeRules, current: readonly C[], previous: readonly P[]): Map<C, P> {
   const pairs = new Map<C, P>();
@@ -24,33 +27,40 @@ export function bruteForcePairEnvironmentNodes<C extends EnvironmentNodeKeyed, P
       taken.add(onlyEarlier);
       continue;
     }
-    pairByEveryScore(withinKey, group, earlier, pairs, taken);
-    const restPrevious = earlier.filter((node) => !taken.has(node));
-    group.filter((node) => !pairs.has(node)).forEach((node, index) => {
-      const partner = restPrevious[index];
-      if (!partner) return;
+    pairByEveryScore(withinKey, group, earlier, pairs, taken, false);
+    const sameNodeAt = withinKey.identity.sameNodeAt ?? ENVIRONMENT_NODE_IDENTITY_DEFAULTS.sameNodeAt;
+    for (const node of group) {
+      if (pairs.has(node)) continue;
+      const partner = earlier.find((candidate) => !taken.has(candidate) && clears(withinKey, sameNodeAt, node.prepared, candidate.prepared) && clears(withinKey, sameNodeAt, candidate.prepared, node.prepared));
+      if (!partner) continue;
       pairs.set(node, partner);
       taken.add(partner);
-    });
+    }
   }
-  pairByEveryScore(rules, current.filter((node) => !pairs.has(node)), previous.filter((node) => !taken.has(node)), pairs, taken);
+  pairByEveryScore(rules, current.filter((node) => !pairs.has(node)), previous.filter((node) => !taken.has(node)), pairs, taken, true);
   return pairs;
 }
 
-function pairByEveryScore<C extends EnvironmentNodeKeyed, P extends EnvironmentNodeKeyed>(rules: EnvironmentNodeRules, current: readonly C[], previous: readonly P[], pairs: Map<C, P>, taken: Set<P>): void {
+function pairByEveryScore<C extends EnvironmentNodeKeyed, P extends EnvironmentNodeKeyed>(rules: EnvironmentNodeRules, current: readonly C[], previous: readonly P[], pairs: Map<C, P>, taken: Set<P>, acrossKeys: boolean): void {
   for (const node of current) {
     if (pairs.has(node)) continue;
-    const open = previous.filter((candidate) => !taken.has(candidate));
+    const open = previous.filter((candidate) => !taken.has(candidate) && !(acrossKeys && candidate.key === node.key));
     const forward = matchPreparedEnvironmentNode(rules, node.prepared, open.map((candidate) => candidate.prepared));
     const partner = forward.status === "matched" ? open[forward.index] : undefined;
     if (!partner) continue;
-    const unpaired = current.filter((candidate) => !pairs.has(candidate));
+    const unpaired = current.filter((candidate) => !pairs.has(candidate) && !(acrossKeys && candidate.key === partner.key));
     const backward = matchPreparedEnvironmentNode(rules, partner.prepared, unpaired.map((candidate) => candidate.prepared));
     if (backward.status === "matched" && unpaired[backward.index] === node) {
       pairs.set(node, partner);
       taken.add(partner);
     }
   }
+}
+
+/** A saved side with nothing weighted rejects nothing; any other clears the bar or rejects the pair. */
+function clears(rules: EnvironmentNodeRules, sameNodeAt: number, saved: PreparedEnvironmentNodeIdentity, candidate: PreparedEnvironmentNodeIdentity): boolean {
+  const score = scorePreparedEnvironmentNode(rules, saved, candidate, false);
+  return score.possibleScore === 0 || score.normalizedScore >= sameNodeAt;
 }
 
 function beyondKey(rules: EnvironmentNodeRules): EnvironmentNodeRules {

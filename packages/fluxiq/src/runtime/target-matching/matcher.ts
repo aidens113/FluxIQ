@@ -189,15 +189,15 @@ function compareSignal(signalPath: keyof ElementFingerprintWeights, compare: Sig
   contribute(signalPath, similarity, SIGNAL_REASONS[compare].compared, { expected, actual });
 }
 
-function compareBoundsSignal(expectedValue: StateBounds | undefined, actualValue: StateBounds | undefined, contribute: Contribute): void {
-  const expected = prepareEnvironmentNodeAttribute("bounds", expectedValue);
-  if (expected?.compare !== "bounds") return;
-  const actual = prepareEnvironmentNodeAttribute("bounds", actualValue);
-  if (actual?.compare !== "bounds") {
+// Judged as it always was: a box that is present is compared whatever its numbers
+// hold, so a malformed one scores as it did before the comparisons were shared.
+function compareBoundsSignal(expected: StateBounds | undefined, actual: StateBounds | undefined, contribute: Contribute): void {
+  if (!expected) return;
+  if (!actual) {
     contribute("bounds", CALIBRATION.absent.bounds, SIGNAL_REASONS.bounds.absent);
     return;
   }
-  const closeness = environmentNodeBoundsCloseness(expected.bounds, actual.bounds);
+  const closeness = environmentNodeBoundsCloseness(expected, actual);
   contribute("bounds", closeness.similarity, SIGNAL_REASONS.bounds.compared, { distance: round(closeness.distance), sizeRatio: round(closeness.sizeRatio) });
 }
 

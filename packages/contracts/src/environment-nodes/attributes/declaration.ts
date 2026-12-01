@@ -7,6 +7,12 @@ export type EnvironmentNodeAttributeDeclaration = {
   weight?: number;
   /** Inferred from the value when omitted. */
   compare?: EnvironmentNodeCompare;
+  /**
+   * For a `path` comparison: the characters that separate its segments, besides
+   * whitespace. Absent means the neutral default (`/` and `.`); an environment
+   * whose paths use other punctuation lists it here.
+   */
+  separators?: string;
   /** The model sees it; absent or false means never. */
   showToModel?: boolean;
   /** When shown: `name="value"` (default), the value alone, or `"value"`. */

@@ -24,7 +24,7 @@ describe("EnvironmentViewSession", () => {
     const lastNode = run.nodes[199]!;
     const lastId = ids.get(lastNode)!;
     expect(session.resolve(lastId, () => "current")).toMatchObject({ ok: false, code: "environment.node.not_shown" });
-    const out = session.showMore({ run: run.id, startIndex: 190, endIndexExclusive: 200 }, ids);
+    const out = session.showMore({ run: run.id, startIndex: 190, endIndexExclusive: 200 });
     if (!out.ok) throw new Error(out.message);
     expect(out.range).toEqual({ startIndex: 190, endIndexExclusive: 200 });
     expect(out.total).toBe(200);
@@ -37,10 +37,10 @@ describe("EnvironmentViewSession", () => {
 
   it("refuses an unknown run and a range outside the run", () => {
     const { session, ids, run } = collapsed();
-    expect(session.showMore({ run: "run-nope", startIndex: 0, endIndexExclusive: 2 }, ids)).toMatchObject({ ok: false, code: "core.show_more.unknown_run" });
-    expect(session.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 201 }, ids)).toMatchObject({ ok: false, code: "core.show_more.out_of_range" });
-    expect(session.showMore({ run: run.id, startIndex: 5, endIndexExclusive: 5 }, ids)).toMatchObject({ ok: false, code: "core.show_more.out_of_range" });
-    expect(session.showMore({ run: run.id }, ids)).toMatchObject({ ok: false, code: "core.show_more.invalid" });
+    expect(session.showMore({ run: "run-nope", startIndex: 0, endIndexExclusive: 2 })).toMatchObject({ ok: false, code: "core.show_more.unknown_run" });
+    expect(session.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 201 })).toMatchObject({ ok: false, code: "core.show_more.out_of_range" });
+    expect(session.showMore({ run: run.id, startIndex: 5, endIndexExclusive: 5 })).toMatchObject({ ok: false, code: "core.show_more.out_of_range" });
+    expect(session.showMore({ run: run.id })).toMatchObject({ ok: false, code: "core.show_more.invalid" });
   });
 
   it("resolves ids in the current rendering and refuses the rest", () => {
@@ -59,10 +59,10 @@ describe("EnvironmentViewSession", () => {
 
   it("forgets earlier ranges and runs when the view is updated", () => {
     const { session, ids, run } = collapsed();
-    session.showMore({ run: run.id, startIndex: 190, endIndexExclusive: 200 }, ids);
+    session.showMore({ run: run.id, startIndex: 190, endIndexExclusive: 200 });
     const next: EnvironmentNode[] = [{ ref: "x", attributes: { kind: "button" } }];
     session.update({ nodes: next, settled: true }, testIds(next));
-    expect(session.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 2 }, ids)).toMatchObject({ ok: false, code: "core.show_more.unknown_run" });
+    expect(session.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 2 })).toMatchObject({ ok: false, code: "core.show_more.unknown_run" });
     expect(session.resolve(ids.get(run.nodes[199]!)!, () => "current")).toMatchObject({ ok: false, code: "environment.node.not_shown" });
   });
 });
@@ -99,5 +99,33 @@ describe("EnvironmentViewSession action check", () => {
     expect(session().resolve("n1", () => "retired", "tap")).toMatchObject({ code: "environment.node.gone" });
     expect(session().resolve("n9", () => "unknown", "tap")).toMatchObject({ code: "environment.node.unknown" });
     expect(session().resolve("n9", () => "current", "tap")).toMatchObject({ code: "environment.node.not_shown" });
+  });
+});
+
+describe("EnvironmentViewSession, a node against what was shown under its id", () => {
+  const shownNodes: EnvironmentNode[] = [{ ref: "f", attributes: { kind: "field", label: "Code", value: "12", key: "k-1" }, actions: ["type"], secret: ["value"] }];
+  const session = () => {
+    const s = new EnvironmentViewSession({ attributes: TEST_ATTRIBUTES });
+    s.update({ nodes: shownNodes, settled: true }, testIds(shownNodes));
+    return s;
+  };
+
+  it("reads the same when only its ref, an attribute never shown, or a secret value changed", () => {
+    expect(session().readsDifferently("n1", { ref: "f-2", attributes: { kind: "field", label: "Code", value: "99", key: "k-2", bounds: { x: 1, y: 2, width: 3, height: 4 } }, actions: ["type"], secret: ["value"] })).toBe(false);
+  });
+
+  it("reads differently when a shown attribute changed, appeared or went, and for an id never shown", () => {
+    expect(session().readsDifferently("n1", { ref: "f", attributes: { kind: "field", label: "Pin" }, secret: ["value"] })).toBe(true);
+    expect(session().readsDifferently("n1", { ref: "f", attributes: { kind: "field", label: "Code", value: "12" } })).toBe(true);
+    expect(session().readsDifferently("n1", { ref: "f", attributes: { kind: "field" } })).toBe(true);
+    expect(session().readsDifferently("n9", { ref: "f", attributes: { kind: "field", label: "Code" } })).toBe(true);
+  });
+
+  it("lays a range out with the ids its view was rendered with", () => {
+    const nodes = [testRows(200)];
+    const s = new EnvironmentViewSession({ attributes: TEST_ATTRIBUTES, tokenAllowance: 1_500 });
+    const run = s.update({ nodes, settled: true }, testIds(nodes)).runs[0]!;
+    const out = s.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 1 });
+    expect(out).toMatchObject({ ok: true });
   });
 });

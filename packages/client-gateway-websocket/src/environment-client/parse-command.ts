@@ -1,7 +1,7 @@
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentAction } from "@fluxiq/contracts/environment-nodes";
 import { environmentActionName } from "./action-name.ts";
-import { environmentCommandRefs } from "./command-refs.ts";
+import { environmentCommandRefs } from "./command/index.ts";
 
 /** A `server.execute_action` read against the definition: the declared action with its refs and parameters, or why it is refused. */
 export type EnvironmentCommandParse =

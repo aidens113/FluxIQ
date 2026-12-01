@@ -1,4 +1,4 @@
-import { checkEnvironmentView, environmentViewSchema, type Environment, type EnvironmentRecordingEvent, type EnvironmentView, type EnvironmentViewIssue } from "@fluxiq/contracts/environment-nodes";
+import { checkEnvironmentView, environmentViewSchema, environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Environment, type EnvironmentRecordingEvent, type EnvironmentView, type EnvironmentViewIssue } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
 import type { EnvironmentClientPort } from "../client/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
@@ -10,7 +10,8 @@ export type EnvironmentRecordedArrival = { sessionId: string; clientId: string; 
 
 /**
  * Every view and recorded act the environment's clients send, read off Core's
- * gateway. A view is checked against the definition when it arrives
+ * gateway. Secret-named values are dropped first, whatever the sender did, so
+ * nothing kept here holds one. A view is then checked against the definition
  * (`checkEnvironmentView`); one that fails is not kept, and the session's
  * last good view stands. A session that disconnects is forgotten. Nothing here
  * waits: settling is what the client reports on its view.
@@ -50,7 +51,7 @@ export class EnvironmentViewStore {
       this.rejections.set(sessionId, shaped.error.issues.map((issue) => ({ path: issue.path.join("."), code: "environment.view_malformed", message: issue.message })));
       return false;
     }
-    const view = value as EnvironmentView;
+    const view = environmentViewWithoutSecrets(value as EnvironmentView);
     const checked = checkEnvironmentView(this.environment, view);
     if (!checked.ok) {
       this.rejections.set(sessionId, checked.issues);
@@ -92,8 +93,8 @@ export class EnvironmentViewStore {
         eventType: recorded.eventType,
         ...(recorded.timestamp === undefined ? {} : { timestamp: recorded.timestamp }),
         ...(recorded.sourceId === undefined ? {} : { sourceId: recorded.sourceId }),
-        ...(recorded.target === undefined ? {} : { target: recorded.target }),
-        ...(recorded.payload === undefined ? {} : { payload: recorded.payload }),
+        ...(recorded.target === undefined ? {} : { target: withoutEnvironmentSecretValues(recorded.target) }),
+        ...(recorded.payload === undefined ? {} : { payload: withoutEnvironmentSecretValues(recorded.payload) }),
         ...(recorded.metadata === undefined ? {} : { metadata: recorded.metadata })
       };
       for (const handler of this.recordedHandlers) handler({ ...meta, messageId: event.message.id, timestampMs: event.message.timestamp ?? Date.now(), event: environmentEvent });

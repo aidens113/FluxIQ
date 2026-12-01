@@ -1,3 +1,4 @@
+import { withoutEnvironmentSecretValues } from "@fluxiq/contracts/environment-nodes";
 import { requiredRecordingDescription } from "../../../framework/automation-service/service/instruction-led/index.ts";
 import type {
   ClientGatewayActionCommand,
@@ -218,7 +219,9 @@ export class AutomationStudioClientGatewayBridge {
     return result;
   }
 
-  private async handleGatewayEvent(event: ClientGatewayEvent): Promise<void> {
+  private async handleGatewayEvent(received: ClientGatewayEvent): Promise<void> {
+    // Nothing recorded holds an environment node's secret value, however the event arrived (names kept).
+    const event = withoutEnvironmentSecretValues(received);
     // Replayed or scripted data from a channel-scoped session never becomes a recording or a recording entry.
     if (this.gateway.isScopedSession(event.session.sessionId)) return;
     if (event.type === "client.start_recording") {
@@ -703,7 +706,8 @@ export class AutomationStudioClientGatewayBridge {
     return true;
   }
 
-  private async appendActionResult(sessionId: string, command: ClientGatewayActionCommand, result: ClientGatewayActionResult): Promise<void> {
+  private async appendActionResult(sessionId: string, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
+    const result = withoutEnvironmentSecretValues(answered);
     const session = this.session(sessionId);
     const active = this.activeRecordings.get(this.recordingOwnerKey(session));
     if (!active) return;

@@ -1,8 +1,8 @@
 import { environmentActionNodeParams, type EnvironmentNode, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
-import type { JsonObject } from "../../../../core/index.ts";
 import { automationStudioFlowDraftIsBindingForm } from "../../../../runtime/flow-authoring/draft/index.ts";
 import { AUTOMATION_STUDIO_NODE_WRITTEN_CODE, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
-import { environmentCallConsequences } from "../../permission/index.ts";
+import type { AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
+import { environmentCallConsequences, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
 import { environmentSavedNode, environmentSavedParameters } from "../../targets/index.ts";
 import { environmentClientSession } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
@@ -16,11 +16,13 @@ import { environmentNodeStatement } from "./statement.ts";
  * live call meets before it would act, then stops: each parameter is held to
  * the action's own schema (a binding the model wrote, `$input`, `$row` or
  * `$step`, counts as given, since its value exists only when the Flow runs),
- * and each node id must be one the model was shown, still in the newest view
- * and offering the action. Nothing reaches the client, so nobody is asked: the
- * build's test and Core's plan-time gate ask, with the consequences the step
- * carries. A node parameter holds an id or a saved identity record, never a
- * binding, because an id is what names a target in an environment.
+ * and each node id must be one the model was shown, still in the newest view,
+ * still reading as it was shown (a node that changed is refused with the view
+ * as it now stands), and offering the action. Nothing reaches the client, so
+ * nobody is asked: the build's test and Core's plan-time gate ask, with the
+ * consequences the step carries. A node parameter holds an id and nothing
+ * else: not a binding, and not an identity record, which only Core writes, so
+ * the model can never name a target by attributes it was not shown.
  *
  * It answers Core's written code, which is the only answer Core marks a step
  * written by, with the step as the Flow keeps it.
@@ -44,27 +46,31 @@ export function writeEnvironmentStep(context: EnvironmentCallContext, call: Envi
   if (issues.length > 0) return environmentRefusal("environment.invalid_params", `The parameters do not fit ${call.node}.`, { issues });
   const scope = { projectId: input.projectId, flowId: input.flowId };
   const nodes: Record<string, EnvironmentNode> = {};
-  const kept: JsonObject = {};
-  const attributes: Record<string, EnvironmentNodeAttributeMap> = {};
   for (const name of nodeParams) {
     const value = call.params[name];
     if (value === undefined) continue;
-    const saved = environmentSavedNode(value);
-    if (saved) {
-      kept[name] = value;
-      attributes[name] = saved.attributes;
-      continue;
-    }
     if (typeof value !== "string") return environmentRefusal("environment.target_unsaved", `Parameter ${name} takes an id shown in the current ${environment.words.view}.`, { parameter: name });
     const session = environmentClientSession(environment, store);
     if (!session.ok) return environmentRefusal(session.code, session.message);
     const named = views.resolve(scope, session.view, value, call.actionName);
-    if (!named.ok) return environmentRefusal(named.code, named.message, { parameter: name });
-    nodes[name] = named.node;
+    if (named.ok) {
+      nodes[name] = named.node;
+      continue;
+    }
+    if (named.code !== "environment.node.changed") return environmentRefusal(named.code, named.message, { parameter: name });
+    const rendering = views.present(scope, session.view);
+    return environmentRefusal(named.code, `Node ${value} has changed since it was shown. Nothing was written; here is the ${environment.words.view} as it stands now.`, { parameter: name, view: rendering.text, settled: rendering.settled });
   }
-  const savedParams = { ...environmentSavedParameters(rules, action, call.params, nodes), ...kept };
+  const savedParams = environmentSavedParameters(rules, action, call.params, nodes);
+  const attributes: Record<string, EnvironmentNodeAttributeMap> = {};
   for (const name of Object.keys(nodes)) attributes[name] = environmentSavedNode(savedParams[name])?.attributes ?? {};
-  const consequences = environmentCallConsequences(environment, { action: call.actionName, params: call.params, nodes: attributes }, call.declared);
+  let consequences: AutomationStudioActionConsequence[];
+  try {
+    consequences = environmentCallConsequences(environment, { action: call.actionName, params: call.params, nodes: attributes }, call.declared);
+  } catch (error) {
+    if (error instanceof EnvironmentInvalidLastingActError) return environmentRefusal(error.code, error.message);
+    throw error;
+  }
   const statement = environmentNodeStatement({ call, action, shownParams: call.params, savedParams, consequences });
   return {
     kind: "llm_evidence_tool_execution",

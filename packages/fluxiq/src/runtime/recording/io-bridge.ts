@@ -1,3 +1,4 @@
+import { withoutEnvironmentSecretValues } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../core/index.ts";
 import { IoRegistry, type IoEnvelope } from "../../io/index.ts";
 import type { RecordingSession } from "../../flows/authoring/model/index.ts";
@@ -6,6 +7,8 @@ import type { AutomationStudioService } from "../../framework/automation-service
 /**
  * Converts importer-owned IO input events into recording evidence. Only action
  * inputs with an explicit output binding become executable policy evidence.
+ * No environment node's secret value is recorded: it is dropped from the event
+ * before anything reads it, names kept.
  */
 export class AutomationStudioIoRecorder {
   constructor(
@@ -17,7 +20,8 @@ export class AutomationStudioIoRecorder {
     }
   ) {}
 
-  async recordInput<TPayload = unknown>(recordingId: string, inputId: string, event: IoEnvelope<TPayload>): Promise<RecordingSession> {
+  async recordInput<TPayload = unknown>(recordingId: string, inputId: string, received: IoEnvelope<TPayload>): Promise<RecordingSession> {
+    const event = withoutEnvironmentSecretValues(received);
     const input = this.options.io.getInput(this.options.domainId, inputId);
     if (!input) throw new Error(`Input adapter not found: ${this.options.domainId}:${inputId}`);
     const role = input.definition.role ?? "state";

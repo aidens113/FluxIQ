@@ -9,16 +9,20 @@ vi.mock("@fluxiq/contracts/environment-nodes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@fluxiq/contracts/environment-nodes")>();
   return {
     ...actual,
-    environmentNodeKeyDigest: (parts: readonly string[]) => {
+    environmentNodeKeyDigest: (parts: readonly string[], key?: Uint8Array) => {
       hashed.push([...parts]);
-      return actual.environmentNodeKeyDigest(parts);
+      return actual.environmentNodeKeyDigest(parts, key);
     }
   };
 });
 const { environmentNodeKeyDigest } = await vi.importActual<typeof import("@fluxiq/contracts/environment-nodes")>("@fluxiq/contracts/environment-nodes");
 
+/** The key Core holds for these tests' runs, and another such key. */
+const KEY = new Uint8Array(Array.from({ length: 32 }, (_, index) => (index * 7 + 3) % 256));
+const OTHER_KEY = new Uint8Array(Array.from({ length: 32 }, (_, index) => (index * 11 + 5) % 256));
+
 const view = (...nodes: EnvironmentNode[]): EnvironmentView => ({ nodes, settled: true });
-const fresh = (rules: EnvironmentNodeRules = KIOSK_RULES) => new EnvironmentNodeIds(rules);
+const fresh = (rules: EnvironmentNodeRules = KIOSK_RULES, key: Uint8Array = KEY) => new EnvironmentNodeIds(rules, key);
 const idOf = (ids: ReadonlyMap<EnvironmentNode, string>, node: EnvironmentNode) => ids.get(node);
 /** The kiosk rules with the label counting for less, so that a path and a position outweigh a changed label. */
 const LABEL_LIGHT: EnvironmentNodeRules = { ...KIOSK_RULES, attributes: { ...KIOSK_RULES.attributes, text: { weight: 8 } } };
@@ -40,18 +44,37 @@ describe("EnvironmentNodeIds", () => {
     expect(ids.get(child)).toBeDefined();
   });
 
-  it("is stable across two fresh runs, whatever the client's refs", () => {
+  it("is stable across two fresh runs under the same key, whatever the client's refs", () => {
     const first = [...fresh().assign(view(...menu())).values()];
     const again = menu().map((node) => ({ ...node, ref: `other-${node.ref}` }));
     const second = [...fresh().assign(view(...again)).values()];
     expect(second).toEqual(first);
   });
 
+  it("gives other ids under another key", () => {
+    const first = [...fresh().assign(view(...menu())).values()];
+    const other = [...fresh(KIOSK_RULES, OTHER_KEY).assign(view(...menu())).values()];
+    expect(other).toHaveLength(first.length);
+    other.forEach((id, index) => expect(id).not.toBe(first[index]));
+  });
+
+  it("depends on the key Core holds, so an id is never the plain digest of its idFrom values", () => {
+    // `pin` makes the id, is shown to no model and is not marked secret.
+    const rules: EnvironmentNodeRules = { environmentId: "kiosk", attributes: { pin: { weight: 10, compare: "exact" }, text: { weight: 24, showToModel: true } }, identity: { idFrom: ["pin"] } };
+    const nodes = ["4821", "0000", "1234", "9999"].map((pin, index) => ({ ref: `r${String(index)}`, attributes: { pin, text: "Field" } }));
+    const ids = fresh(rules).assign(view(...nodes));
+    for (const node of nodes) {
+      const parts = environmentNodeKeyParts(rules, node);
+      expect(ids.get(node)).toBe(`n${environmentNodeKeyDigest(parts, KEY).slice(0, 4)}`);
+      expect(ids.get(node)?.startsWith(`n${environmentNodeKeyDigest(parts).slice(0, 4)}`)).toBe(false);
+    }
+  });
+
   it("hashes the environment id and the idFrom values in order, and nothing else", () => {
     const node = kioskNode("r", "button", "Pay", 1, { attributes: { handle: "pay", note: "aside", undeclared: "x" } });
     const ids = fresh().assign(view(node));
     expect(environmentNodeKeyParts(KIOSK_RULES, node)).toEqual(["kiosk", "s:pay", "s:Pay"]);
-    const digest = environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node));
+    const digest = environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node), KEY);
     expect(ids.get(node)).toBe(`n${digest.slice(0, 4)}`);
     const otherRole = kioskNode("q", "link", "Pay", 7, { attributes: { handle: "pay" } });
     expect(environmentNodeKeyParts(KIOSK_RULES, otherRole)).toEqual(["kiosk", "s:pay", "s:Pay"]);
@@ -167,12 +190,12 @@ describe("EnvironmentNodeIds", () => {
   });
 });
 
-/** Two kiosk nodes whose key digests share their first four characters, found by search. */
+/** Two kiosk nodes whose keyed digests share their first four characters, found by search. */
 function collidingNodes(): [EnvironmentNode, EnvironmentNode] {
   const seen = new Map<string, EnvironmentNode>();
   for (let index = 0; index < 200_000; index += 1) {
     const node = kioskNode(`r${String(index)}`, "text", `entry ${String(index)}`, 1);
-    const prefix = environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node)).slice(0, 4);
+    const prefix = environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node), KEY).slice(0, 4);
     const earlier = seen.get(prefix);
     if (earlier) return [earlier, node];
     seen.set(prefix, node);

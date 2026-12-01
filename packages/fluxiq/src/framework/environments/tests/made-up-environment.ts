@@ -54,7 +54,7 @@ export function paymentScreen(over: { payAt?: { x: number; y: number }; payRef?:
     nodes: [
       kioskNode("r-heading", { role: "heading", text: "Checkout", path: "screen/heading" }),
       kioskNode("r-amount", { role: "field", text: "Amount", value: "12.50", handle: "amount", path: "screen/amount" }, ["type", "tap"]),
-      kioskNode("r-pin", { role: "field", text: "PIN", pin: "4321", handle: "pin", path: "screen/pin" }, ["type"], { secret: ["pin"] }),
+      kioskNode("r-pin", { role: "field", text: "PIN", handle: "pin", path: "screen/pin" }, ["type"], { secret: ["pin"] }),
       kioskNode("r-actions", { role: "group", path: "screen/actions" }, [], { children: actions }),
       kioskNode("r-tickets", { role: "list", text: "Tickets", path: "screen/tickets" }, ["read"], {
         children: ["Harbour tour", "Night ferry", "Island day pass"].map((title, index) => kioskNode(`r-ticket-${index}`, { role: "row", text: title, path: `screen/tickets/${index}` }, ["tap"]))

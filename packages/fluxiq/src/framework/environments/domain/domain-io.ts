@@ -1,19 +1,21 @@
-import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Environment } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../core/index.ts";
 import type { DomainIoRegistration, InputAdapter, IoEnvelope, OutputAdapter, OutputDispatchRequest, OutputDispatchResult } from "../../../io/index.ts";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { EnvironmentDispatchOutcome, EnvironmentDispatchRequest } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import { environmentRecordedAct } from "../recording/index.ts";
-import { environmentViewWithoutSecrets, type EnvironmentViewStore } from "../views/index.ts";
+import type { EnvironmentViewStore } from "../views/index.ts";
 import { environmentDomainRegistration } from "./domain-registration.ts";
 import { environmentOutputDefinition } from "./output-definition.ts";
 
 /**
  * The environment's IO: the view as a stream (secret values dropped before
  * anything can keep it), each recorded act as a stream on its action's
- * recorded input, and each action as a request output that runs through the
- * environment's dispatcher, as a saved step's replay does.
+ * recorded input (read by the environment's mapper only once its secret
+ * values are dropped, so no mapper can copy one on), and each action as a
+ * request output that runs through the environment's dispatcher, as a saved
+ * step's replay does.
  */
 export function environmentDomainIo(input: { environment: Environment; rules: EnvironmentNodeRules; names: EnvironmentNames; store: EnvironmentViewStore; dispatch: (request: EnvironmentDispatchRequest) => Promise<EnvironmentDispatchOutcome> }): DomainIoRegistration {
   const { environment, rules, names, store, dispatch } = input;
@@ -31,7 +33,7 @@ export function environmentDomainIo(input: { environment: Environment; rules: En
     definition,
     mode: "stream",
     subscribe: (handler) => store.onRecorded((arrival) => {
-      const act = environmentRecordedAct(environment, rules, arrival.event);
+      const act = environmentRecordedAct(environment, rules, withoutEnvironmentSecretValues(arrival.event));
       if (act && names.recorded(act.action) === definition.id) handler(envelope(definition.id, { action: act.action, parameters: act.parameters }, arrival));
     }),
     outputBinding: { outputId: definition.outputId!, toPayload: (event) => (event.payload.parameters ?? {}) as JsonObject, confirmation: false }

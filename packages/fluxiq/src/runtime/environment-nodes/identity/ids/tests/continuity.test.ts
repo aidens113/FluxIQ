@@ -17,6 +17,9 @@ vi.mock("../continuity.ts", async (importOriginal) => {
   };
 });
 
+/** The key Core holds for these runs; the fast and reference assignments share it, as one environment's runs do. */
+const KEY = new Uint8Array(Array.from({ length: 32 }, (_, index) => (index * 13 + 1) % 256));
+
 const WORDS = ["pay", "payment", "now", "total", "due", "12", "12.50", "card", "add", "item", "a", "ad", "cancel", "basket", "x"];
 const ROLES = ["button", "text", "field", "group"];
 
@@ -138,13 +141,16 @@ describe("indexed continuity", () => {
     ["a threshold below 0", withThresholds(-0.2, 0.1)],
     ["fractional weights", FRACTIONAL],
     ["position outweighing the rest", POSITION_HEAVY],
-    ["ids from the role and text alone", { ...KIOSK_RULES, identity: { idFrom: ["role", "text"] } }]
+    ["ids from the role and text alone", { ...KIOSK_RULES, identity: { idFrom: ["role", "text"] } }],
+    // Few keys, so most nodes share theirs with many others and are told apart, or rejected, within it.
+    ["ids from the role alone", { ...KIOSK_RULES, identity: { idFrom: ["role"] } }],
+    ["ids from the role alone, a threshold below 0", { ...KIOSK_RULES, identity: { idFrom: ["role"], sameNodeAt: -0.2, ambiguousWithin: 0.1 } }]
   ] as const satisfies ReadonlyArray<readonly [string, EnvironmentNodeRules]>) {
     it(`gives every id and lookup the brute-force reference gives, under ${label}`, () => {
       let kept = 0;
       for (let run = 0; run < 12; run += 1) {
-        const fast = new EnvironmentNodeIds(rules);
-        const reference = new EnvironmentNodeIds(rules);
+        const fast = new EnvironmentNodeIds(rules, KEY);
+        const reference = new EnvironmentNodeIds(rules, KEY);
         const given = new Set<string>(["nzzzz"]);
         let nodes = Array.from({ length: 20 + Math.floor(random() * 60) }, (_, index) => freshNode(`0-${String(index)}`));
         let previousIds = new Map<EnvironmentNode, string>();
@@ -185,5 +191,104 @@ describe("pairEnvironmentNodes", () => {
       byScore += [...fast].filter(([node, partner]) => node.key !== partner.key).length;
     }
     expect(byScore).toBeGreaterThan(50);
+  });
+});
+
+/** A made-up shop environment whose ids come from a control's text alone, with a weighted, shown label beside it. */
+const SHOP: EnvironmentNodeRules = {
+  environmentId: "shop",
+  attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, label: { weight: 20, showToModel: true } },
+  identity: { idFrom: ["text"] }
+};
+/** The same shop with the text outweighing the label, so that a score over every weighted attribute would still call two different labels one node. */
+const SHOP_TEXT_HEAVY: EnvironmentNodeRules = { ...SHOP, attributes: { text: { weight: 100, showToModel: true }, label: { weight: 10, showToModel: true } } };
+const addButton = (ref: string, label?: string): EnvironmentNode => ({ ref, attributes: label === undefined ? { text: "Add" } : { text: "Add", label }, actions: ["press"] });
+const shopView = (...nodes: EnvironmentNode[]): EnvironmentView => ({ nodes, settled: true });
+
+describe("continuity within one key", () => {
+  for (const reference of [false, true]) {
+    const path = reference ? "the brute-force reference" : "the indexed continuity";
+    for (const [label, rules] of [["the shop rules", SHOP], ["the text outweighing the label", SHOP_TEXT_HEAVY]] as const) {
+      it(`gives a node the scorer rejects a new id and retires its predecessor's, on ${path} under ${label}`, () => {
+        mode.reference = reference;
+        try {
+          const ids = new EnvironmentNodeIds(rules, KEY);
+          const milk = addButton("r-milk", "Milk");
+          const eggs = addButton("r-eggs", "Eggs");
+          const first = ids.assign(shopView(milk, eggs));
+          const eggsAgain = addButton("r-eggs-2", "Eggs");
+          const bread = addButton("r-bread", "Bread");
+          const second = ids.assign(shopView(eggsAgain, bread));
+          expect(second.get(eggsAgain)).toBe(first.get(eggs));
+          expect(second.get(bread)).not.toBe(first.get(milk));
+          expect(ids.lookup(first.get(milk) ?? "")).toEqual({ status: "retired" });
+          expect(ids.lookup(second.get(bread) ?? "")).toEqual({ status: "current", node: bread });
+        } finally {
+          mode.reference = false;
+        }
+      });
+    }
+
+    it(`still pairs true twins, and nodes nothing beyond the key tells apart, in occurrence order on ${path}`, () => {
+      mode.reference = reference;
+      try {
+        const ids = new EnvironmentNodeIds(SHOP, KEY);
+        const twins = [addButton("a", "Milk"), addButton("b", "Milk"), addButton("c", "Milk")];
+        const bare = [addButton("d"), addButton("e")];
+        const first = ids.assign(shopView(...twins, ...bare));
+        const twinsAgain = twins.map((node) => ({ ...node, ref: `${node.ref}-2` }));
+        const bareAgain = bare.map((node) => ({ ...node, ref: `${node.ref}-2` }));
+        const second = ids.assign(shopView(...twinsAgain, ...bareAgain));
+        twinsAgain.forEach((node, index) => expect(second.get(node)).toBe(first.get(twins[index] as EnvironmentNode)));
+        bareAgain.forEach((node, index) => expect(second.get(node)).toBe(first.get(bare[index] as EnvironmentNode)));
+      } finally {
+        mode.reference = false;
+      }
+    });
+  }
+});
+
+describe("continuity within one key, with and without evidence beyond it", () => {
+  for (const reference of [false, true]) {
+    it(`never ties a node with nothing beyond its key to one with something, on ${reference ? "the brute-force reference" : "the indexed continuity"}`, () => {
+      mode.reference = reference;
+      try {
+        const ids = new EnvironmentNodeIds(SHOP, KEY);
+        const milk = addButton("r-milk", "Milk");
+        const plain = addButton("r-plain");
+        const first = ids.assign(shopView(milk, plain));
+        const plainAgain = addButton("r-plain-2");
+        const second = ids.assign(shopView(plainAgain));
+        expect(second.get(plainAgain)).toBe(first.get(plain));
+        expect(ids.lookup(first.get(milk) ?? "")).toEqual({ status: "retired" });
+      } finally {
+        mode.reference = false;
+      }
+    });
+  }
+
+  it("pairs exactly as the brute-force reference over buttons sharing a few keys, some labelled and some not", () => {
+    const LABELS = ["Milk", "Eggs", "Bread", "Milk tea", "Oat milk", undefined, undefined];
+    const randomButton = (ref: string): EnvironmentNode => {
+      const label = pick(LABELS);
+      return { ref, attributes: { text: pick(["Add", "Remove"]), ...(label === undefined ? {} : { label }) } };
+    };
+    let tied = 0;
+    for (const rules of [SHOP, SHOP_TEXT_HEAVY, { ...SHOP, identity: { ...SHOP.identity, sameNodeAt: -0.1 } }]) {
+      const keyed = (nodes: readonly EnvironmentNode[]) => nodes.map((node) => ({ key: environmentNodeKeyDigest(environmentNodeKeyParts(rules, node)), prepared: prepareEnvironmentNodeIdentity(rules, node) }));
+      for (let run = 0; run < 60; run += 1) {
+        const before = Array.from({ length: 2 + Math.floor(random() * 14) }, (_, index) => randomButton(`a-${String(index)}`));
+        const after = before.filter(() => chance(0.7)).map((node) => (chance(0.3) ? randomButton(`${node.ref}-x`) : { ...node, ref: `${node.ref}-2` }));
+        for (let added = Math.floor(random() * 5); added > 0; added -= 1) after.splice(Math.floor(random() * (after.length + 1)), 0, randomButton(`new-${String(added)}`));
+        const previous = keyed(before);
+        const current = keyed(after);
+        const fast = pairEnvironmentNodes(rules, current, previous);
+        const reference = bruteForcePairEnvironmentNodes(rules, current, previous);
+        const positions = (pairs: ReadonlyMap<(typeof current)[number], (typeof previous)[number]>) => [...pairs].map(([node, partner]) => [current.indexOf(node), previous.indexOf(partner)]);
+        expect(positions(fast)).toEqual(positions(reference));
+        tied += [...fast].filter(([node, partner]) => node.key === partner.key).length;
+      }
+    }
+    expect(tied).toBeGreaterThan(100);
   });
 });

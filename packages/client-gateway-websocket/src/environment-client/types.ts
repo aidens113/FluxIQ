@@ -1,6 +1,7 @@
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayConnectionState, ClientGatewayConnectionTokenStorage } from "../connection/index.ts";
+import type { ClientGatewayStorageArea } from "../storage-area/index.ts";
 import type { FluxIQWebSocketConstructor } from "../types.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
 import type { FluxIQServerConnection } from "./server-connection.ts";
@@ -30,6 +31,13 @@ export type EnvironmentClientOptions = {
   name?: string;
   /** Where the server's token is kept between connections; memory only when omitted. */
   tokenStorage?: ClientGatewayConnectionTokenStorage;
+  /**
+   * Where the client keeps the record of each command in flight and the ids it
+   * received (Core's command reconciliation); memory only when omitted. One
+   * that outlives the process lets a restarted client report a command it lost
+   * in flight as unknown instead of leaving it unanswered.
+   */
+  storage?: ClientGatewayStorageArea;
   /** Hears the reference code a person approves when the client asks to be paired. */
   onPairing?(referenceCode: string | undefined, reason: string): void;
   /** Hears a connection failure, worded for a person. */

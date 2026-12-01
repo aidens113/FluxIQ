@@ -41,8 +41,12 @@ export function fluxIQHostModuleRegistration(namespace: Record<string, unknown>)
   const environment = defaultEnvironment(namespace);
   if (!environment) return register ?? null;
   return (fluxiq) => {
-    register?.(fluxiq);
-    registerEnvironment(fluxiq, environment);
-    return fluxiq;
+    const registered = register?.(fluxiq);
+    if (registered && typeof (registered as unknown as { then?: unknown }).then === "function") {
+      throw new Error("A host module's registerFluxIQHost must be synchronous for the web runtime.");
+    }
+    const instance = registered ?? fluxiq;
+    registerEnvironment(instance, environment);
+    return instance;
   };
 }

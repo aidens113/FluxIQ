@@ -40,7 +40,7 @@ describe("matchEnvironmentNode", () => {
   it("never lets a candidate sharing one low-weight attribute tie or beat the real node", () => {
     const roleOnly = { attributes: { role: "button" } };
     const moved = kioskNode("m", "button", "Pay now", 6, { attributes: { handle: "pay" } });
-    expect(matchEnvironmentNode(KIOSK_RULES, saved, [roleOnly, moved])).toMatchObject({ status: "matched", node: moved, score: { normalizedScore: 0.877 } });
+    expect(matchEnvironmentNode(KIOSK_RULES, saved, [roleOnly, moved])).toMatchObject({ status: "matched", node: moved, score: { normalizedScore: 0.867 } });
     // Alone it is no match: one attribute's share of the saved weight is far below the threshold.
     expect(matchEnvironmentNode(KIOSK_RULES, saved, [roleOnly])).toMatchObject({ status: "none", best: { node: roleOnly, score: { normalizedScore: 0.123, totalScore: 10, possibleScore: 81 } } });
     // Nor does it take the match when the real node has fallen below the threshold.

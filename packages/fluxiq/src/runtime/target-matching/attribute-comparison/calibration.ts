@@ -1,8 +1,7 @@
 /**
- * Every constant an identity comparison uses, carried over unchanged from the
- * downstream web scorer so that a web identity declaration reproduces its
- * decisions. Source: FluxIQWebExtension, domain fingerprint `matcher.ts`
- * (the web domain's calibrated scorer); each line number below is in that file.
+ * Every constant an identity comparison uses: calibrated defaults, chosen so
+ * that the comparisons agree with the scorer Core's matcher used before the
+ * comparisons were shared.
  *
  * `absent` is what the field-based matcher in this directory charges when the
  * saved side has an attribute and the candidate lacks it. The environment node
@@ -11,60 +10,65 @@
  * `absent`.
  */
 export const ENVIRONMENT_NODE_COMPARISON_CALIBRATION = {
-  /** A similarity at or above this counts the attribute as matched. matcher.ts:66 */
+  /** A similarity at or above this counts the attribute as matched. */
   matchedAt: 0.78,
   text: {
-    /** One normalized text containing the other. matcher.ts:277 */
+    /** One normalized text containing the other. */
     containment: 0.82,
-    /** Below this overlap the text counts against. matcher.ts:186 */
+    /** Below this overlap the text counts against. */
     floor: 0.35,
-    /** What a text below the floor scores. matcher.ts:186 */
+    /** What a text below the floor scores. */
     against: -0.55,
-    /** At or above this the texts are reported as the same. matcher.ts:186 */
+    /** At or above this the texts are reported as the same. */
     exactAt: 0.92
   },
   exact: {
-    /** A stable identifier that names a different node. matcher.ts:198 */
+    /** A stable identifier that names a different node. */
     contradicted: -0.8
   },
   loose: {
-    /** A kind or role that differs. matcher.ts:215 */
+    /** A kind or role that differs. */
     against: -0.35
   },
   path: {
-    /** Below this overlap of path segments the path counts against. matcher.ts:225 */
+    /** Below this overlap of path segments the path counts against. */
     floor: 0.5,
-    /** What a path below the floor scores. matcher.ts:225 */
+    /** What a path below the floor scores. */
     against: -0.3,
-    /** What separates the segments of a structural path. matcher.ts:285 */
-    separators: /[\s>/.[\]()=:]+/
+    /**
+     * Characters that separate the segments of a structural path when an
+     * attribute declares none of its own; whitespace always separates too.
+     * Neutral on purpose: an environment whose paths use other punctuation
+     * declares it on the attribute.
+     */
+    separators: "/."
   },
   set: {
-    /** Below this overlap the lists count against. matcher.ts:244 */
+    /** Below this overlap the lists count against. */
     floor: 0.2,
-    /** What an overlap below the floor scores. matcher.ts:244 */
+    /** What an overlap below the floor scores. */
     against: -0.1
   },
   bounds: {
-    /** Share of the closeness taken from the distance between centres. matcher.ts:269 */
+    /** Share of the closeness taken from the distance between centres. */
     distanceShare: 0.7,
-    /** Share of the closeness taken from the ratio of the two areas. matcher.ts:269 */
+    /** Share of the closeness taken from the ratio of the two areas. */
     sizeShare: 0.3
   },
   absent: {
-    /** matcher.ts:197 */
+    /** An identifier the candidate lacks: charged far less than one that contradicts. */
     exact: -0.1,
-    /** matcher.ts:212 */
+    /** A kind or role the candidate lacks. */
     loose: -0.25,
-    /** matcher.ts:182 */
+    /** A text the candidate lacks. */
     text: -0.45,
-    /** matcher.ts:221 */
+    /** A path the candidate lacks. */
     path: -0.25,
-    /** matcher.ts:240 */
+    /** A list the candidate lacks. */
     set: -0.1,
-    /** matcher.ts:251 */
+    /** Pairs the candidate lacks. */
     pairs: -0.2,
-    /** matcher.ts:261 */
+    /** A box the candidate lacks. */
     bounds: -0.15
   }
 } as const;

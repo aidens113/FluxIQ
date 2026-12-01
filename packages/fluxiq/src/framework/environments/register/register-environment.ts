@@ -1,5 +1,5 @@
 import { fluxNodeRuntimeSchema } from "@fluxiq/contracts/fluxnode";
-import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { FluxIQ } from "../../index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
@@ -20,12 +20,18 @@ import { EnvironmentRegistrationError } from "./registration-error.ts";
  * runtime, the runtime adapter and the evidence runtime, plus the one runtime
  * bundle for the one FluxNode runtime it serves (`environment.runtime`).
  *
+ * It never trusts the shape it is given: the definition check (`defineEnvironment`)
+ * runs again on it, so an environment that was hand-built, or default-exported
+ * without being defined, is refused with the definition error before anything
+ * is touched.
+ *
  * Every check runs before anything is registered, so a refusal leaves the
  * instance as it was. Until Core routes by runtime (phase 2), the service has
  * one slot for an evidence runtime and one for a native node runtime, so an
  * instance takes one environment, on its active domain.
  */
-export function registerEnvironment(fluxiq: FluxIQ, environment: Environment): void {
+export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
+  const environment = defineEnvironment(given);
   const names = environmentNames(environment);
   const rules = environmentNodeRules(environment);
   refuseUnregistrable(fluxiq, environment, names.domainId, names.adapterId);

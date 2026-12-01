@@ -8,14 +8,14 @@ function isEnvironment(value: unknown): value is Environment {
     typeof candidate.title === "string" &&
     typeof candidate.runtime === "string" &&
     typeof candidate.actions === "object" && candidate.actions !== null &&
-    typeof candidate.result === "function" &&
     typeof candidate.guidance === "object" && candidate.guidance !== null
   );
 }
 
 /**
  * The environment a host module default-exports (`defineEnvironment`'s result),
- * or nothing. A CommonJS module's `module.exports` shows its own `default`
+ * or nothing. Only its outline is recognised here; `registerEnvironment` runs
+ * the full definition check on it, so one that is not valid is refused there. A CommonJS module's `module.exports` shows its own `default`
  * export one level down, as it does for the host and platform hooks.
  */
 export function defaultEnvironment(namespace: Record<string, unknown>): Environment | null {

@@ -25,7 +25,7 @@ export type TestEnvironmentTransition = {
 };
 
 export type TestEnvironmentClientOptions = {
-  /** Recorded views by screen name. Each is checked against the definition when the client is made. */
+  /** Recorded views by screen name. Secret values are dropped from each, as a real client drops them, and each is then checked against the definition when the client is made. */
   screens: Readonly<Record<string, EnvironmentView>>;
   /** The screen shown first; the first one listed when omitted. */
   start?: string;
@@ -47,7 +47,7 @@ export type TestEnvironmentClient = {
   readonly environmentId: string;
   /** The name of the screen showing now. */
   screen(): string;
-  /** The view showing now. */
+  /** The view showing now, as it is sent: secret values dropped. */
   view(): EnvironmentView;
   /** Every action carried out, oldest first. */
   performed(): readonly TestEnvironmentPerformed[];

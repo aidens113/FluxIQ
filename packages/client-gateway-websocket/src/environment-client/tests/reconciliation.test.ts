@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeSocket } from "../../connection/tests/fake-socket.ts";
+import { clientGatewayMemoryArea } from "../../storage-area/index.ts";
+import { command, ready, sentOf, settle, TOKEN, type Lane } from "./lane.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  FakeSocket.reset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("createEnvironmentClient command reconciliation", () => {
+  async function reconnect(lane: Lane, sessionId: string): Promise<FakeSocket> {
+    lane.socket().drop();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    FakeSocket.latest().serverSays("server.session_ready", { sessionId, token: TOKEN });
+    await settle();
+    return FakeSocket.latest();
+  }
+
+  it("answers a command id repeated after a reconnect from its first answer, and acts once", async () => {
+    const lane = await ready();
+    command(lane.socket(), "command.40", "kiosk.tap", { target: "r-start" });
+    await settle();
+    const first = sentOf(lane.socket(), "client.action_result")[0]!.payload;
+    const socket = await reconnect(lane, "wire.2");
+    command(socket, "command.40", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(1);
+    expect(sentOf(socket, "client.action_result").map((message) => message.payload)).toEqual([first]);
+  });
+
+  it("answers a command id repeated after stop and start from its first answer, and acts once", async () => {
+    const lane = await ready();
+    command(lane.socket(), "command.41", "kiosk.tap", { target: "r-start" });
+    await settle();
+    await lane.client.stop();
+    const starting = lane.client.start();
+    await settle();
+    await starting;
+    FakeSocket.latest().serverSays("server.session_ready", { sessionId: "wire.3", token: TOKEN });
+    await settle();
+    command(FakeSocket.latest(), "command.41", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(1);
+    expect(sentOf(FakeSocket.latest(), "client.action_result")[0]!.payload).toMatchObject({ commandId: "command.41", status: "succeeded" });
+  });
+
+  it("says it answers Core's reconcile question in its hello", async () => {
+    const lane = await ready();
+    const hello = sentOf(lane.socket(), "client.hello")[0]!.payload as { capabilities: Array<{ metadata?: Record<string, unknown> }> };
+    expect(hello.capabilities[0]!.metadata).toEqual({ answersReconcile: true });
+  });
+
+  it("answers Core's reconcile question from what it kept, never by acting", async () => {
+    const lane = await ready();
+    command(lane.socket(), "command.42", "kiosk.tap", { target: "r-start" });
+    await settle();
+    const socket = await reconnect(lane, "wire.4");
+    socket.serverSays("server.reconcile_command", { commandId: "command.42" });
+    socket.serverSays("server.reconcile_command", { commandId: "command.never" });
+    await settle();
+    const answers = sentOf(socket, "client.reconcile_result").map((message) => message.payload);
+    expect(answers[0]).toMatchObject({ commandId: "command.42", state: "landed", result: { commandId: "command.42", status: "succeeded" } });
+    expect(answers[1]).toEqual({ commandId: "command.never", state: "not_seen" });
+    expect(lane.performed).toHaveLength(1);
+  });
+
+  it("refuses a late copy of a command it answered not_seen, without acting", async () => {
+    const lane = await ready();
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.43" });
+    await settle();
+    command(lane.socket(), "command.43", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(0);
+    expect(sentOf(lane.socket(), "client.action_result")[0]!.payload).toMatchObject({ commandId: "command.43", status: "failed", error: "environment_client.not_seen", payload: { status: "not_seen" } });
+  });
+
+  it("answers running while the command is still being carried out", async () => {
+    let finish: (() => void) | undefined;
+    const lane = await ready({ perform: () => new Promise((resolve) => { finish = () => resolve({}); }) });
+    command(lane.socket(), "command.44", "kiosk.tap", { target: "r-start" });
+    await settle();
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.44" });
+    command(lane.socket(), "command.44", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(sentOf(lane.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.44", state: "running" });
+    finish!();
+    await settle();
+    expect(sentOf(lane.socket(), "client.action_result")).toHaveLength(1);
+  });
+
+  it("reports a command whose answer it no longer holds as unknown, never acting again", async () => {
+    const lane = await ready();
+    command(lane.socket(), "command.45", "kiosk.tap", { target: "r-start" });
+    await settle();
+    // Newer answers push the first out of the answers kept to send again; the id stays among those received.
+    for (let index = 0; index < 20; index += 1) {
+      command(lane.socket(), `command.filler.${index}`, "kiosk.tap", { target: "r-start" });
+      await settle();
+    }
+    const socket = await reconnect(lane, "wire.5");
+    socket.serverSays("server.reconcile_command", { commandId: "command.45" });
+    await settle();
+    expect(sentOf(socket, "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.45", state: "unknown" });
+    command(socket, "command.45", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(21);
+    expect(sentOf(socket, "client.action_result")[0]!.payload).toMatchObject({ commandId: "command.45", status: "unknown", error: "environment_client.answer_not_kept" });
+  });
+
+  it("answers unknown, never not_seen, once the ids it received no longer reach back far enough", async () => {
+    const lane = await ready();
+    // More commands than the store of received ids holds: the oldest ids are let go.
+    for (let index = 0; index < 70; index += 1) {
+      command(lane.socket(), `command.many.${index}`, "kiosk.tap", { target: "r-start" });
+      await settle();
+    }
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.many.0" });
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.unheard" });
+    await settle();
+    expect(sentOf(lane.socket(), "client.reconcile_result").map((message) => message.payload)).toEqual([
+      { commandId: "command.many.0", state: "unknown" },
+      { commandId: "command.unheard", state: "unknown" }
+    ]);
+  });
+
+  it("answers not_seen for an id it never received while the ids it received all still reach back", async () => {
+    const lane = await ready();
+    command(lane.socket(), "command.48", "kiosk.tap", { target: "r-start" });
+    await settle();
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.unheard" });
+    await settle();
+    expect(sentOf(lane.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.unheard", state: "not_seen" });
+  });
+
+  it("reports a command whose answer could not be sent as unknown when it comes again, never acting again", async () => {
+    const lane = await ready();
+    lane.socket().failSends = true;
+    command(lane.socket(), "command.46", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(1);
+    lane.socket().failSends = false;
+    command(lane.socket(), "command.46", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(lane.performed).toHaveLength(1);
+    expect(sentOf(lane.socket(), "client.action_result").at(-1)!.payload).toMatchObject({ commandId: "command.46", status: "unknown", error: "environment_client.interrupted", payload: { status: "interrupted", effect: "unknown" } });
+  });
+
+  it("reports a command a stopped client left in flight once a client on the same storage is ready, and never acts on it again", async () => {
+    const storage = clientGatewayMemoryArea();
+    const first = await ready({ storage, perform: () => new Promise(() => undefined) });
+    command(first.socket(), "command.47", "kiosk.tap", { target: "r-start" });
+    await settle();
+    await first.client.stop();
+    FakeSocket.reset();
+    const second = await ready({ storage });
+    expect(sentOf(second.socket(), "client.action_result").map((message) => message.payload)).toMatchObject([{ commandId: "command.47", status: "unknown", error: "environment_client.interrupted" }]);
+    command(second.socket(), "command.47", "kiosk.tap", { target: "r-start" });
+    await settle();
+    expect(second.performed).toHaveLength(0);
+    expect(sentOf(second.socket(), "client.action_result")).toHaveLength(2);
+  });
+});

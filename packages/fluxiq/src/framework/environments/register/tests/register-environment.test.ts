@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowDocument } from "../../../../flows/authoring/model/index.ts";
@@ -47,6 +47,14 @@ async function lane(run: (lane: Lane) => Promise<void>, domainId: string | null 
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
+
+describe("registerEnvironment checks what it is given", () => {
+  it("re-runs the definition check, so a hand-built environment with an unknown act class is refused at registration", () => {
+    const handBuilt = { ...kioskEnvironment, actions: { ...kioskEnvironment.actions, pay: { ...kioskEnvironment.actions.pay!, lasting: "Money" } } };
+    expect(() => registerEnvironment({} as FluxIQ, handBuilt as unknown as Environment)).toThrow("environment.invalid_lasting");
+    expect(() => registerEnvironment({} as FluxIQ, { id: "x" } as unknown as Environment)).toThrow(/^environment\./u);
+  });
+});
 
 describe("registerEnvironment", () => {
   it("compiles the environment into Core's six registrations and the one runtime bundle of its one runtime", async () => lane(async ({ fluxiq }) => {

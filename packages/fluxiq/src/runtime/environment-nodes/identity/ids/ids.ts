@@ -17,16 +17,24 @@ type Assigned = { key: string; prepared: PreparedEnvironmentNodeIdentity; id: st
  * mints one for each new node, and retires the id of each node that is gone, for
  * the rest of the run. Nothing here reads a node's `ref`, and a secret attribute
  * is neither hashed nor kept.
+ *
+ * An id is minted under `key`, the secret Core holds for the environment
+ * (`EnvironmentRunViews`), so it repeats wherever the same key is used and
+ * reveals nothing of its `idFrom` values to anyone without the key. The key is
+ * held privately and is never part of what this object answers. The digest
+ * that groups nodes sharing a key (`Assigned.key`) never leaves this object.
  */
 export class EnvironmentNodeIds {
   readonly rules: EnvironmentNodeRules;
+  readonly #key: Uint8Array;
   #previous: Assigned[] = [];
   #current = new Map<string, EnvironmentNode>();
   readonly #retired = new Set<string>();
   readonly #used = new Set<string>();
 
-  constructor(rules: EnvironmentNodeRules) {
+  constructor(rules: EnvironmentNodeRules, key: Uint8Array) {
     this.rules = rules;
+    this.#key = key;
   }
 
   /** Gives every node in the view's tree its id for this run. */
@@ -63,7 +71,7 @@ export class EnvironmentNodeIds {
   }
 
   #mint(parts: readonly string[]): string {
-    const id = mintEnvironmentNodeId(parts, this.#used);
+    const id = mintEnvironmentNodeId(parts, this.#used, this.#key);
     this.#used.add(id);
     return id;
   }

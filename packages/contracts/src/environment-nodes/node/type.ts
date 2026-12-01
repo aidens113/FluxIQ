@@ -6,7 +6,7 @@ export type EnvironmentNode = {
   ref: string;
   /** All node data; the environment definition says what each attribute is for. */
   attributes: EnvironmentNodeAttributeMap;
-  /** Attribute names that are secret on this node: never shown, hashed or stored. */
+  /** Attribute names that are secret on this node. Their values never leave the client: a node names them here without a value, and Core drops any value it receives, so one is never shown, hashed or stored. */
   secret?: readonly string[];
   /** Which declared actions apply to this node; always shown. */
   actions?: readonly string[];

@@ -1,6 +1,7 @@
 import type { EnvironmentNodeBounds, EnvironmentNodeCompare } from "@fluxiq/contracts/environment-nodes";
 import { ENVIRONMENT_NODE_COMPARISON_CALIBRATION as CALIBRATION } from "./calibration.ts";
 import { normalizeEnvironmentNodeText } from "./normalized-text.ts";
+import { environmentNodePathSegmentPattern } from "./path-segments.ts";
 
 /**
  * One attribute value read once into the form its comparison works on, so a
@@ -20,9 +21,10 @@ export type PreparedEnvironmentNodeAttribute =
  * Numbers and booleans read as their canonical text; a list reads as text joined
  * by spaces, and a text reads as a list split on whitespace. `pairs` keeps the
  * pairs with a value as what a saved side asks for, and every pair as what a
- * candidate holds.
+ * candidate holds. A `path` splits into segments at whitespace and at the
+ * characters of `separators`, the attribute's own when it declares them.
  */
-export function prepareEnvironmentNodeAttribute(compare: EnvironmentNodeCompare, value: unknown): PreparedEnvironmentNodeAttribute | undefined {
+export function prepareEnvironmentNodeAttribute(compare: EnvironmentNodeCompare, value: unknown, separators: string = CALIBRATION.path.separators): PreparedEnvironmentNodeAttribute | undefined {
   switch (compare) {
     case "set": {
       const items = listOf(value)?.map(normalizeEnvironmentNodeText).filter(Boolean);
@@ -41,7 +43,7 @@ export function prepareEnvironmentNodeAttribute(compare: EnvironmentNodeCompare,
       const text = textOf(value);
       if (text === undefined) return undefined;
       const trimmed = text.trim();
-      return { compare, trimmed, segments: new Set(trimmed.split(CALIBRATION.path.separators).filter(Boolean).map(normalizeEnvironmentNodeText)) };
+      return { compare, trimmed, segments: new Set(trimmed.split(environmentNodePathSegmentPattern(separators)).filter(Boolean).map(normalizeEnvironmentNodeText)) };
     }
     case "text": {
       const text = textOf(value);

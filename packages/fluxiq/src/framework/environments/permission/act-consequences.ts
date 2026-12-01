@@ -1,4 +1,5 @@
 import type { FluxNodeActClass } from "@fluxiq/contracts/fluxnode";
+import { EnvironmentInvalidLastingActError } from "./invalid-lasting-act-error.ts";
 import { automationStudioConsequencesInOrder, type AutomationStudioActionConsequence } from "../../../runtime/action-permission-requests/index.ts";
 
 /**
@@ -21,7 +22,11 @@ const CONSEQUENCES: Readonly<Record<FluxNodeActClass, readonly AutomationStudioA
   delete: ["delete"]
 });
 
-/** The consequences of every class given, once each, in Core's order. */
+/** The consequences of every class given, once each, in Core's order. A class not in the table throws: it is never read as "nothing". */
 export function environmentActConsequences(classes: readonly FluxNodeActClass[]): AutomationStudioActionConsequence[] {
-  return automationStudioConsequencesInOrder(classes.flatMap((act) => CONSEQUENCES[act]));
+  return automationStudioConsequencesInOrder(classes.flatMap((act) => {
+    const consequences = Object.hasOwn(CONSEQUENCES, act) ? CONSEQUENCES[act] : undefined;
+    if (consequences === undefined) throw new EnvironmentInvalidLastingActError(`the act class ${JSON.stringify(act)} is not one Core knows.`);
+    return consequences;
+  }));
 }

@@ -4,7 +4,7 @@ import { kioskEnvironment, ticketsScreen, undeclaredActionScreen } from "../../t
 import { environmentClientViewIssues } from "../index.ts";
 
 describe("environmentClientViewIssues", () => {
-  it("passes a view that fits the definition", () => {
+  it("passes a view that fits the definition, checked as it will be sent: secret values dropped", () => {
     expect(environmentClientViewIssues(kioskEnvironment, ticketsScreen)).toEqual([]);
   });
 

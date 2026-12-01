@@ -4,21 +4,28 @@ import type { Environment } from "../environment.ts";
 import type { EnvironmentViewIssue } from "./issue.ts";
 import type { EnvironmentViewCheck } from "./result.ts";
 
-/** Checks a client's view against the definition: node actions it declares, secrets that are on the node, and one ref per node. */
+/**
+ * Checks a client's view against the definition: node actions it declares, no
+ * value sent for an attribute the node marks secret (the name says a value was
+ * withheld; the value itself never leaves the client), and one ref per node.
+ * An issue names a node by its place in the view, never by its ref, because
+ * an issue's message can reach the model.
+ */
 export function checkEnvironmentView(environment: Environment, view: EnvironmentView): EnvironmentViewCheck {
   const issues: EnvironmentViewIssue[] = [];
-  const refs = new Set<string>();
+  const firstAt = new Map<string, string>();
   const visit = (node: EnvironmentNode, path: string): void => {
-    if (refs.has(node.ref)) issues.push({ path, code: "environment.duplicate_ref", message: `ref "${node.ref}" is used by more than one node.` });
-    refs.add(node.ref);
+    const first = firstAt.get(node.ref);
+    if (first === undefined) firstAt.set(node.ref, path);
+    else issues.push({ path, code: "environment.duplicate_ref", message: `this node has the same ref as the node at ${first}.` });
     for (const action of node.actions ?? []) {
       if (!Object.hasOwn(environment.actions, action)) {
         issues.push({ path: `${path}.actions`, code: "environment.undeclared_node_action", message: `the node lists action "${action}", which ${environment.id} does not declare.` });
       }
     }
     for (const name of node.secret ?? []) {
-      if (!Object.hasOwn(node.attributes, name)) {
-        issues.push({ path: `${path}.secret`, code: "environment.secret_not_on_node", message: `"${name}" is marked secret but the node has no such attribute.` });
+      if (Object.hasOwn(node.attributes, name)) {
+        issues.push({ path: `${path}.secret`, code: "environment.secret_value_sent", message: `"${name}" is marked secret, so its value must be left out of the view; only its name is sent.` });
       }
     }
     node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`));

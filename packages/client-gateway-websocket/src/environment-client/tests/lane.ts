@@ -1,0 +1,47 @@
+// Drives one environment client over a fake socket: started, paired by token, its session ready.
+import { vi } from "vitest";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { FakeSocket } from "../../connection/tests/fake-socket.ts";
+import { kioskEnvironment, welcomeScreen } from "../../tests/environment-fixture.ts";
+import { createEnvironmentClient, type EnvironmentClientOptions } from "../index.ts";
+
+export const TOKEN = "synthetic-paired-token.0";
+
+export async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+export type Lane = { socket(): FakeSocket; screen: { current: EnvironmentView }; performed: unknown[][]; client: ReturnType<typeof createEnvironmentClient>; errors: string[] };
+
+export async function ready(over: Partial<EnvironmentClientOptions> = {}): Promise<Lane> {
+  const screen = { current: welcomeScreen };
+  const performed: unknown[][] = [];
+  const errors: string[] = [];
+  const client = createEnvironmentClient(kioskEnvironment, {
+    connection: { url: "wss://gateway.test/client", credential: { kind: "paired-client", token: TOKEN } },
+    capture: () => screen.current,
+    perform: (...args) => {
+      performed.push(args);
+      return {};
+    },
+    onError: (message) => errors.push(message),
+    WebSocketImpl: FakeSocket,
+    ...over
+  });
+  const starting = client.start();
+  await settle();
+  await starting;
+  FakeSocket.latest().serverSays("server.session_ready", { sessionId: "wire.1", token: TOKEN });
+  await settle();
+  return { socket: () => FakeSocket.latest(), screen, performed, client, errors };
+}
+
+export function sentOf(socket: FakeSocket, type: string): Array<{ payload: Record<string, unknown> }> {
+  return socket.sent.filter((message) => message.type === type) as unknown as Array<{ payload: Record<string, unknown> }>;
+}
+
+export function command(socket: FakeSocket, commandId: string, actionType: string, parameters?: JsonObject): void {
+  socket.serverSays("server.execute_action", { commandId, actionType, ...(parameters === undefined ? {} : { parameters }) });
+}

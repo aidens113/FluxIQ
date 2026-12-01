@@ -22,8 +22,23 @@ describe("compareEnvironmentNodeAttribute", () => {
 
   it("path: equality, segment overlap, and low overlap counting against", () => {
     expect(compareEnvironmentNodeAttribute("path", "root/list/row[2]/action", "root/list/row[2]/action")).toBe(1);
-    expect(compareEnvironmentNodeAttribute("path", "root/list/row[2]/action", "root/list/row[3]/action")).toBeCloseTo(4 / 6, 10);
+    expect(compareEnvironmentNodeAttribute("path", "root/list/row[2]/action", "root/list/row[3]/action")).toBeCloseTo(3 / 5, 10);
     expect(compareEnvironmentNodeAttribute("path", "root/list/row/action", "menu/settings/panel")).toBe(CALIBRATION.path.against);
+  });
+
+  it("path: splits at whitespace, slash and dot unless the attribute declares its own separators", () => {
+    expect(CALIBRATION.path.separators).toBe("/.");
+    expect(compareEnvironmentNodeAttribute("path", "a.b/c", "c b a")).toBe(1);
+    expect(compareEnvironmentNodeAttribute("path", "main > ul > li:nth-child(2) > button", "main > ul > li:nth-child(3) > button")).toBeCloseTo(4 / 6, 10);
+    const declared = ">[]():=";
+    expect(compareEnvironmentNodeAttribute("path", "main > ul > li:nth-child(2) > button", "main > ul > li:nth-child(3) > button", declared)).toBeCloseTo(5 / 7, 10);
+    expect(compareEnvironmentNodeAttribute("path", "root/list/row[2]/action", "root/list/row[3]/action", "/[]")).toBeCloseTo(4 / 6, 10);
+  });
+
+  it("path: a declared separator is taken literally, whatever it means in a pattern", () => {
+    expect(compareEnvironmentNodeAttribute("path", "a^b-c]d\\e", "e|d|c|b|a", "^-]\\")).toBe(CALIBRATION.path.against);
+    expect(compareEnvironmentNodeAttribute("path", "a^b-c]d\\e", "e^d-c]b\\a", "^-]\\")).toBe(1);
+    expect(compareEnvironmentNodeAttribute("path", "a.b", "b.a", "")).toBe(CALIBRATION.path.against);
   });
 
   it("set: overlap of two lists, low overlap counting against, a text read as a list", () => {

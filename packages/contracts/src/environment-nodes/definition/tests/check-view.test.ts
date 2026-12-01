@@ -13,17 +13,17 @@ const environment = defineEnvironment({
 });
 
 describe("checkEnvironmentView", () => {
-  it("accepts a clean view", () => {
-    const view = { settled: true, nodes: [{ ref: "a", attributes: { label: "Oven" }, actions: ["start"], children: [{ ref: "b", attributes: { pin: "1" }, secret: ["pin"] }] }] };
+  it("accepts a clean view, where a secret attribute is named and its value left out", () => {
+    const view = { settled: true, nodes: [{ ref: "a", attributes: { label: "Oven" }, actions: ["start"], children: [{ ref: "b", attributes: { label: "Lock" }, secret: ["pin"] }] }] };
     expect(checkEnvironmentView(environment, view)).toEqual({ ok: true });
   });
 
-  it("refuses an undeclared action, a secret that is not on the node and a repeated ref", () => {
+  it("refuses an undeclared action, a secret that carries its value and a repeated ref", () => {
     const view = {
       settled: true,
       nodes: [
         { ref: "a", attributes: { label: "Oven" }, actions: ["start", "fly"] },
-        { ref: "b", attributes: { label: "Fan" }, secret: ["pin"], children: [{ ref: "a", attributes: {} }] }
+        { ref: "b", attributes: { label: "Fan", pin: "1234" }, secret: ["pin"], children: [{ ref: "a", attributes: {} }] }
       ]
     };
     const result = checkEnvironmentView(environment, view);
@@ -31,8 +31,19 @@ describe("checkEnvironmentView", () => {
     if (result.ok) return;
     expect(result.issues.map((issue) => [issue.path, issue.code])).toEqual([
       ["nodes[0].actions", "environment.undeclared_node_action"],
-      ["nodes[1].secret", "environment.secret_not_on_node"],
+      ["nodes[1].secret", "environment.secret_value_sent"],
       ["nodes[1].children[0]", "environment.duplicate_ref"]
     ]);
+    expect(JSON.stringify(result.issues)).not.toContain("1234");
+  });
+
+  it("names a node by its place in the tree, never by its ref", () => {
+    const view = { settled: true, nodes: [{ ref: "client-pointer-7", attributes: { label: "One" } }, { ref: "client-pointer-7", attributes: { label: "Two" } }] };
+    const result = checkEnvironmentView(environment, view);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]!.message).toContain("nodes[0]");
+    expect(JSON.stringify(result.issues)).not.toContain("client-pointer-7");
   });
 });

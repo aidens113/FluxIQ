@@ -4,6 +4,7 @@ export * from "./compare.ts";
 export * from "./compare-prepared.ts";
 export * from "./normalized-text.ts";
 export * from "./pairs-share.ts";
+export * from "./path-segments.ts";
 export * from "./path-similarity.ts";
 export * from "./prepared-attribute.ts";
 export * from "./set-overlap.ts";
