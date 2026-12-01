@@ -130,6 +130,9 @@ Global program internals use the layout described in
   environment nodes, ids, what the model sees, actions, and the client and test client
 - [Runtime Kernel](runtime-kernel.md)
 - [Runtime Ownership](runtime-ownership.md)
+- [Pure Data Processing](pure-data-processing.md): pure processing kernels over complete data
+  - [Model Presentation](model-presentation.md): token-bounded views of complete processed JSON,
+    with authority-bound handles and resumable cursors; computation and storage stay complete
 - [Humanness](humanness.md) — the 0-100 setting: what each level changes, level 0 as
   today's path, the safety lines, seeds and replay
 - [Platform: The IAM Engine](platform.md) — inert IAM evaluator, store, audit,

@@ -200,9 +200,88 @@ else) and the core generates a hash id for that element. That way each client do
 to have its own logic for that ... clients will need to be able to define all of the
 weights for each attribute type, and the model should ONLY see an id next to each
 environmental node. Also i want to standardize this language of node rather than element."
+And: "the point scoring matching algo is in core BUT the client is repsonsible for defining
+envrionmentnodes and the llm DOES NOT see the raw data, but rather just IDs & available
+actions to interact with envrionment nodes"; "when defining the environment, the CLIENT
+should determinie which envrionmentnode attributes a model sees. For instance web client
+would want visibleText visible to LLM." So an environment declares each attribute's
+matching weight and whether the model sees it (opt-in); Core never shows anything else.
 Plan: downstream `docs/working/environment-definition-plan.md`; the web move list is the
 phase 0 audit in downstream `docs/working/full-page-model-input-plan.md`; enforced by the
 `web-vocabulary` rule ratcheting to zero.
+
+**HARD RULE: FluxNodes are the only way to use FluxIQ Core (user, 2026-11-30):** "FLUXNODES
+ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD. Clients simply wrap that, there is NO
+alternative pathway." And: "All clients share the same unified sdk core system which is
+fluxnodes. Doestn matter what type of client." The chat widget "should be a WRAPPER for
+fluxnodes that also has all the UI components for chat in ts so other clients can use that
+same ui componenets package wrapper thing." Earlier the same day: "the state based engine
+for automated iteration of flow building and testing works with fluxnodes in the exact same
+way on web as any otehr client right?" and "in fact the web client should just be using
+fluxnodes in general right?" So every client (the extension, an SDK program, a FluxNode
+host, the Lab, any future client) builds, runs, tests and repairs automation only by
+running FluxNodes; `@fluxiq/ui-components`'s chat is a wrapper over FluxNode runs; building,
+testing, offline simulation, saving and replay behave the same for every client and
+environment. No second entry into the build or run engine may exist or be added, and a
+structure-audit rule that lets only the FluxNode service call that entry enforces it.
+Lead's reading, not the user's words: the panel's configuration, keys and project
+management (user, 2026-11-27) are not a way to automate and stay panel APIs; anything in
+the panel that builds or runs a Flow goes through FluxNode runs. And (user, the same day):
+"regardless of what client is connecting to (local or hosted server or cloud server), the
+client uses the fluxnode sdk which should take in params for connecting to any type of
+server". So `@fluxiq/sdk` is the one client library: its connection settings reach a local,
+hosted, self-hosted or cloud server with the matching credential, in a browser as well as
+in Node, and no client hand-writes its own connection to Core. Plan: downstream
+`docs/working/fluxnode-only-plan.md`.
+
+**One live exploration, then the offline engine, fed by every run (user):** "since we're
+switching to a one-time exploration (MUST RESULT IN DESIRED FINAL RESULT), we use internal
+state engine simulation to improve & test flow with EXACTLY same inputs as real exploration
+calls recorded" (2026-11-03). And (2026-11-30): "ANY further exploration runs/repair runs
+should be added to the recordings for that flow, and used in the offline engine to improve
+that flow now or in the future. The offline engine should be able to run the flow in the
+offline engine with every previous state recording, see results, fix problems seen in
+offline engine, and try agian till it works or something else stops model." So Core keeps
+every recording of a Flow's exploration and repair runs with that Flow; its state engine
+runs the Flow against all of them with exactly the recorded inputs, with no live actions
+and no model calls of its own; the model, which can call it as a tool, fixes what fails and
+runs again until every recording passes or the purse, the person or loop detection stops
+it; the same for every client and environment. A recording the model marks as replaced by a
+newer one of the same place (a redesign; the marking is the lead's reading) is deleted
+(user, 2026-11-30: "replaced recordings should be deleted"), with the reason noted on the
+Flow.
+
+**HARD RULE: the offline engine is never left out (user, 2026-11-30):** "I want to be
+extremely clear that there is no situation where the offline engine should be silently
+excluded from fluxnodes. Since fluxnodes are the ONLY way to utilize fluxiq from now on
+regardless of client, every single test run will use that offline engine unless its just
+running a already created flow successfully with no required repairs/exploration." And:
+"a run shouldnt fail just because agent couldnt use the offline engine, unless it should
+have been able to of course, like if it just did exploration, tries offline engine runs, and
+cant then that IS a failure. Also users SHOULD be able to turn off both exploration/repair
+recordings & the offline engine if they want, but its ON by default, and ALL test runs that
+we do live will use it". So recordings and the offline engine are on by default for every
+FluxNode run on every client and environment; a person may turn either off (a panel setting,
+which a FluxNode's own options may also set). While on, every run that explores or repairs
+runs its Flow through the engine; only a saved Flow that runs to its end successfully with
+nothing to repair skips it; and if the run has its recordings and the engine still cannot
+run them, the run fails with the cause. While off, or with nothing to run it on, the run
+carries on and says so plainly in its events and result: never silently, never a failure.
+No environment variable, authoring mode or code path turns it off, only that setting. Every
+live test run keeps it on (the Lab refuses a live run with it off), and a test proves every
+build and repair route goes through it.
+
+**Any setting can be overridden; self-hosters set global values in a file** (user,
+2026-11-30): "clients/individual fluxnodes should be able to override any config setting"
+and "people who self-host their panel should be able to change all config values via a
+file", "global values that is". So every setting is declared once in Core and resolves
+through one order, lowest first: Core's default, the self-hoster's config file (global
+values), the panel (workspace, then project; the panel owns configuration, user
+2026-11-27), the client, the FluxNode, the single run. Each run records the value it used
+and where it came from. Lead's reading, not the user's words: overrides change behaviour,
+never permissions; sign-in, IAM, tenant isolation and which keys and servers exist are not
+settings a client or FluxNode can change. Plan: downstream
+`docs/working/fluxnode-only-plan.md`, phase E.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and

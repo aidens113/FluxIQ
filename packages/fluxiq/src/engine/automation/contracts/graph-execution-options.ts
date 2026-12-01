@@ -12,6 +12,13 @@ import type { AutomationStudioDatasetCaptureReader } from "@fluxiq/contracts/rec
 import type { AutomationStudioTargetRefreshResolution } from "../../../runtime/automation-host/contracts/index.ts";
 
 export type AutomationStudioGraphExecutionOptions = {
+  /** Trusted execution policy; checked on the actual callback implementation/configuration, never model JSON. */
+  nodeExecutionPolicy?: {
+    before(input: { node: AutomationStudioFlowNode; definition: import("../../../components/automation/index.ts").AutomationNodeDefinition | undefined; execute: import("../../../components/automation/index.ts").AutomationNodeExecutor | undefined; parameters: Readonly<Record<string, JsonValue>>; inputs: Readonly<Record<string, JsonValue>>; consumer: "builtin" | "native" | "composite" | "subflow" }): void;
+    after(input: { node: AutomationStudioFlowNode; result: AutomationNodeExecutionResult; records: import("../records/index.ts").AutomationStudioRecordTraceSummary }): void;
+  };
+  /** Sealed immutable preloaded values for the pure result graph's registered implementations. */
+  resultGraph?: import("../../../components/automation/data/result-graph/index.ts").ResultGraphExecutionContext;
   /** Optional private graph-entry evidence; never changes run admission or node behavior. */
   inputUse?: import("../input-use/index.ts").AutomationStudioGraphInputUsePort;
   commandRun?: import("../command-scope/index.ts").AutomationStudioExecutorCommandRun;
@@ -96,6 +103,8 @@ export type AutomationStudioGraphExecutionOptions = {
   onRecordBatch?: (batch: AutomationStudioRecordBatch) => Promise<AutomationStudioRunDatasetSummary> | AutomationStudioRunDatasetSummary;
   /** Authorized project source capability; JSON capture IDs never grant read access. */
   datasetCaptureReader?: AutomationStudioDatasetCaptureReader;
+  /** Every actual source dispatch, including failed/source-only reads; empty carriers keep full data private. */
+  sourceCaptured?: (event: import("../source-capture/index.ts").AutomationStudioSourceCapturedEvent) => void | Promise<void>;
   /**
    * Told when a repair's trial begins and when it failed, where the record hook
    * holds a trial's rows rather than storing them, so a failed trial's leave.
