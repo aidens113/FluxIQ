@@ -10,6 +10,8 @@ import { resolveEmailSender } from "./resolve-email-sender";
 import { closeKeySessionServices } from "../key-sessions";
 import { closeBrowserTrustRepository, getBrowserTrustRepository } from "../browser-trust";
 import { closeConnectServices } from "../connect";
+import { closeCommerceServices } from "../commerce";
+import { closeEnvironmentStore } from "../environments";
 import { composeCascadePorts, startDeletionSweep, type CascadePortSources, type DeletionSweep } from "./cascade";
 
 // The platform services (account provisioning, the welcome and reset links)
@@ -105,7 +107,11 @@ export async function closePlatformServices(fluxiq: Awaited<ReturnType<typeof ge
     const swept = composition ? await Promise.allSettled([composition.then((composed) => composed.sweep.stop())]) : [];
     const pooled = composition ? await Promise.allSettled([composition.then((composed) => composed.connections.closeAll())]) : [];
     const closed = await Promise.allSettled([closeKeySessionServices(fluxiq.paths.fluxiq), closeBrowserTrustRepository(fluxiq.paths.fluxiq), closeConnectServices(fluxiq.paths.fluxiq)]);
-    const failures = [...swept, ...pooled, ...closed].filter((outcome) => outcome.status === "rejected");
+    // The commerce ledger and the environment store keep their connections between operations (t1121).
+    // Commerce first: its admission counts holdings over the environment store, which closes after it.
+    const billed = await Promise.allSettled([closeCommerceServices(fluxiq.paths.fluxiq)]);
+    const environments = await Promise.allSettled([closeEnvironmentStore(fluxiq.paths.fluxiq)]);
+    const failures = [...swept, ...pooled, ...closed, ...billed, ...environments].filter((outcome) => outcome.status === "rejected");
     if (composition) await composition;
     if (failures.length) throw new AggregateError(failures.map((failure) => failure.reason), "Platform credential authorities could not all close cleanly.");
   } finally {

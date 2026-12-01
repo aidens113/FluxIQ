@@ -1,3 +1,5 @@
+import { SQLiteConnectionPool } from "../../../framework/persistence/repository/connection-pool.ts";
+import { SQLITE_STORE_IDLE_CLOSE_MS } from "../../../framework/persistence/repository/idle-close.ts";
 import { SQLiteRepository } from "../../../framework/persistence/repository/sqlite-repository.ts";
 import { planEnvironmentIntent } from "../model/index.ts";
 import type {
@@ -14,14 +16,27 @@ import { EnvironmentRows } from "./environment-rows.ts";
  * pattern: each method runs in one BEGIN IMMEDIATE transaction, so the
  * operation-id ledger, the record and its indexes commit together across
  * connections and processes. Driver calls are the controller's, outside it.
+ *
+ * Like the ledger, its operations share one kept connection, closed after the
+ * idle grace (`SQLITE_STORE_IDLE_CLOSE_MS`) or by `close` (t1121); given
+ * `connections`, it uses that pool, whose owner closes it. Close the store
+ * before removing its files.
  */
 export class SQLiteEnvironmentStore implements EnvironmentStore {
   private readonly repository: SQLiteRepository;
   private readonly now: () => number;
+  private readonly ownConnections: SQLiteConnectionPool | undefined;
 
-  constructor(options: { rootDir: string; now?: () => number }) {
-    this.repository = new SQLiteRepository({ rootDir: options.rootDir, kind: "platform.environments" });
+  constructor(options: { rootDir: string; now?: () => number; connections?: SQLiteConnectionPool }) {
+    const connections = options.connections ?? new SQLiteConnectionPool({ idleCloseMs: SQLITE_STORE_IDLE_CLOSE_MS });
+    this.ownConnections = options.connections ? undefined : connections;
+    this.repository = new SQLiteRepository({ rootDir: options.rootDir, kind: "platform.environments", connections });
     this.now = options.now ?? Date.now;
+  }
+
+  /** Closes the store's kept connection; a later operation opens and closes its own. */
+  async close(): Promise<void> {
+    await this.ownConnections?.close();
   }
 
   get(environmentId: string): Promise<EnvironmentRecord | null> {

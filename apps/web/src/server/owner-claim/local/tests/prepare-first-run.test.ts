@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { afterEach, describe, expect, it } from "vitest";
 import { localSetupCode } from "../setup-code";
 import { prepareLocalFirstRun } from "../prepare-first-run";

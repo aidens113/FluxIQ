@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
 import { automationStudioDatasetCaptureReceiptsEqual, type AutomationStudioDatasetCaptureReadbackPage } from "@fluxiq/contracts/records";
 import { AutomationStudioDatasetCaptureReadback } from "../index.ts";
-import type { AutomationStudioProjectStore } from "../../../projects/index.ts";
+import { AUTOMATION_STUDIO_PROJECT_DATABASE_IDLE_CLOSE_MS, type AutomationStudioProjectStore } from "../../../projects/index.ts";
 import { beginCapture, captureChunk, captureFixture, finishCapture } from "../../../../../persistence/automation/project/dataset-captures/tests/fixture.ts";
+import { AutomationStudioProjectDatabasePool } from "../../../../../persistence/automation/project/index.ts";
 
 let fixture: Awaited<ReturnType<typeof captureFixture>>;
 const projects = { findProjectSummary: async () => ({}) } as unknown as AutomationStudioProjectStore;
-beforeEach(async () => { fixture = await captureFixture(); });
+// The service's own pool grace (`run-datasets.ts` reads through the service's pool), so pages read
+// back to back reuse one connection as they do in the service, instead of reopening it per page.
+beforeEach(async () => { fixture = await captureFixture({ idleCloseMs: AUTOMATION_STUDIO_PROJECT_DATABASE_IDLE_CLOSE_MS }); });
 afterEach(async () => { await fixture.close(); });
 
 async function pages(reader: AutomationStudioDatasetCaptureReadback, captureId: string): Promise<AutomationStudioDatasetCaptureReadbackPage[]> {
@@ -116,6 +119,32 @@ describe("durable capture review pages", () => {
     expect(records[1]!.toString("utf8")).toBe(deep);
     expect(JSON.parse(records.at(-1)!.toString("utf8"))).toEqual({ index: 10001, value: "synthetic late only match" });
     expect(records).toHaveLength(10002);
+  });
+
+  it("reads every page on a fresh connection while another connection holds the write lock, and writes nothing", async () => {
+    const store = await fixture.open();
+    const ref = await beginCapture(store);
+    const bytes = Buffer.from(JSON.stringify({ value: "x".repeat(20000) }));
+    await store.append(captureChunk(ref.captureId, 0, bytes));
+    await store.finish(finishCapture(ref.captureId, bytes));
+    const writer = await fixture.pool.acquire("project.one");
+    const before = await writer.database.get("select status, updated_at_ms as updatedAt from automation_schema_state");
+    // A second pool is a second connection, opened and migration-checked from cold. Its short busy
+    // timeout turns any write lock the review takes (the schema state, a write transaction) into an error.
+    const readers = new AutomationStudioProjectDatabasePool({ rootDir: fixture.rootDir, busyTimeoutMs: 100 });
+    await writer.database.run("begin immediate");
+    try {
+      const result = await pages(new AutomationStudioDatasetCaptureReadback(projects, readers, { responseBytes: 4096 }), ref.captureId);
+      expect(result.length).toBeGreaterThan(1);
+      expect(verifiedRecords(result)).toEqual([bytes]);
+    } finally {
+      await writer.database.run("rollback");
+      await readers.closeAll();
+      await writer.release();
+    }
+    const reopened = await fixture.pool.acquire("project.one");
+    try { await expect(reopened.database.get("select status, updated_at_ms as updatedAt from automation_schema_state")).resolves.toEqual(before); }
+    finally { await reopened.release(); }
   });
 
   it("splits one oversized stored chunk into bounded exact Unicode byte fragments", async () => {

@@ -80,9 +80,19 @@ export type Harness = {
 };
 
 const roots: string[] = [];
+const stores: SQLiteEnvironmentStore[] = [];
 
+/** Closes every store the harness opened (each keeps its connection between operations), then removes the roots. */
 export async function removeHarnessRoots(): Promise<void> {
+  await Promise.all(stores.splice(0).map((store) => store.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+}
+
+/** A store on `rootDir` that `removeHarnessRoots` closes. */
+export function openEnvironmentStore(rootDir: string): SQLiteEnvironmentStore {
+  const store = new SQLiteEnvironmentStore({ rootDir, now: () => 2_000 });
+  stores.push(store);
+  return store;
 }
 
 /** A controller over a real SQLite store, the fake driver and the real commerce admission. */
@@ -105,7 +115,7 @@ export async function harness(options: { rootDir?: string; driver?: FakeEnvironm
     },
     now: () => 2_000
   });
-  const store = new SQLiteEnvironmentStore({ rootDir, now: () => 2_000 });
+  const store = openEnvironmentStore(rootDir);
   const driver = options.driver ?? new FakeEnvironmentDriver();
   const state: Harness = {
     rootDir,

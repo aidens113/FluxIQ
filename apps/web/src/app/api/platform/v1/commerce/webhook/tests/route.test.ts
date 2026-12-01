@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,13 +13,15 @@ const SECRET = "whsec_route_test_only_secret";
 const roots: string[] = [];
 let fake: FakePaymentProvider;
 let billing: CommerceBillingService;
+let ledger: SQLiteCommerceLedger | undefined;
 
 beforeEach(async () => {
   vi.clearAllMocks();
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-commerce-route-"));
   roots.push(rootDir);
   fake = new FakePaymentProvider({ webhookSecret: SECRET });
-  billing = new CommerceBillingService({ ledger: new SQLiteCommerceLedger({ rootDir }), provider: fake, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000 });
+  ledger = new SQLiteCommerceLedger({ rootDir });
+  billing = new CommerceBillingService({ ledger, provider: fake, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000 });
   vi.mocked(getCommerceBilling).mockResolvedValue(billing);
   fake.putSubscription({
     accountId: "account-a",
@@ -34,6 +37,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // The ledger keeps its connection between operations: close it before removing its files.
+  await ledger?.close();
+  ledger = undefined;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 

@@ -12,14 +12,26 @@ const plans: CommercePlanCatalog = {
   browser: { name: "Dedicated browser", lines: [{ priceId: "price_browser", unit: "dedicated-browser", quantity: 2, grants: [{ key: "cloud.dedicated", allocation: "dedicated", capabilities: ["environment.dedicated"], regions: ["local"] }] }] }
 };
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+const ledgers: SQLiteCommerceLedger[] = [];
+afterEach(async () => {
+  // A ledger keeps its connection between operations: close each before removing its files.
+  await Promise.all(ledgers.splice(0).map((ledger) => ledger.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+/** A ledger the next `afterEach` closes. */
+function openLedger(options: ConstructorParameters<typeof SQLiteCommerceLedger>[0]): SQLiteCommerceLedger {
+  const ledger = new SQLiteCommerceLedger(options);
+  ledgers.push(ledger);
+  return ledger;
+}
 
 async function world() {
   const root = await mkdtemp(path.join(os.tmpdir(), "fluxiq-plan-fake-"));
   roots.push(root);
   const now = () => 50_000;
   const provider = new PlanFakePaymentProvider({ webhookSecret: SECRET, plans, now });
-  const billing = new CommerceBillingService({ ledger: new SQLiteCommerceLedger({ rootDir: root, now }), provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now });
+  const billing = new CommerceBillingService({ ledger: openLedger({ rootDir: root, now }), provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now });
   /** What one delivery came to: its outcome, or the code billing refused it with. */
   const outcomeOf = (body: unknown) => deliver(body).then((result) => result.outcome, (error: { code?: string }) => error.code ?? "refused");
   const deliver = (body: unknown) => {
@@ -63,7 +75,7 @@ describe("the plan fake payment provider", () => {
     roots.push(root);
     const now = () => 50_000;
     const stateFile = path.join(root, "platform", "commerce", "fake-provider.json");
-    const ledger = new SQLiteCommerceLedger({ rootDir: path.join(root, "ledger"), now });
+    const ledger = openLedger({ rootDir: path.join(root, "ledger"), now });
     const billingOn = (provider: PlanFakePaymentProvider) => new CommerceBillingService({ ledger, provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now });
     const before = billingOn(new PlanFakePaymentProvider({ webhookSecret: SECRET, plans, now, stateFile }));
     const checkout = await before.createCheckout({ accountId: "account-a", planId: "browser", successUrl: "https://app.fluxiq.localhost/plans", cancelUrl: "https://app.fluxiq.localhost/plans" });

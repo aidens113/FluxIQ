@@ -1,3 +1,4 @@
+// @fluxiq-test-group real-sql
 // The chat transport against Core's real handlers: Core's own
 // `AutomationStudioService` on a temporary data directory and Core's own
 // endpoint registry, through the same contract world the capability contract

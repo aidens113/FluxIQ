@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SQLiteConnectionPool } from "../connection-pool.ts";
 import { SQLiteRepository, createRecord } from "../sqlite-repository.ts";
 
@@ -88,5 +88,30 @@ describe("SQLiteConnectionPool", () => {
     await rm(path.join(root, "global.sqlite"), { force: true });
     release();
     await work;
+  }));
+
+  it("with an idle grace keeps the connection between operations outside a unit of work, then closes it once idle", async () => withRoot(async (root) => {
+    const pool = new SQLiteConnectionPool({ idleCloseMs: 200 });
+    const watch = counted(pool);
+    const repository = new SQLiteRepository({ rootDir: root, kind: "automation.state", layoutVersion: 2, connections: pool });
+    await repository.put(createRecord({ id: "a", kind: repository.kind, data: { value: 1 } }));
+    await repository.put(createRecord({ id: "b", kind: repository.kind, data: { value: 2 } }));
+    await expect(repository.get("a")).resolves.toMatchObject({ data: { value: 1 } });
+    expect(watch.opens()).toBe(1);
+    // The grace ends with nothing using the file: the idle close lets it be removed. The wait ends when it does.
+    await vi.waitFor(async () => { await rm(path.join(root, "global.sqlite")); }, { timeout: 10_000, interval: 50 });
+    await pool.close();
+  }));
+
+  it("close ends an idle connection at once and keeps none afterwards", async () => withRoot(async (root) => {
+    const pool = new SQLiteConnectionPool({ idleCloseMs: 60_000 });
+    const watch = counted(pool);
+    const repository = new SQLiteRepository({ rootDir: root, kind: "automation.state", layoutVersion: 2, connections: pool });
+    await repository.put(createRecord({ id: "a", kind: repository.kind, data: { value: 1 } }));
+    await pool.close();
+    await expect(repository.get("a")).resolves.toMatchObject({ data: { value: 1 } });
+    expect(watch.opens()).toBe(2);
+    // Neither the closed idle connection nor the later operation's own one holds the file.
+    await rm(path.join(root, "global.sqlite"));
   }));
 });

@@ -286,9 +286,23 @@ export class AutomationStudioProjectDatabase implements AutomationStudioSqlExecu
   }
 
   transaction<TResult>(operation: (transaction: AutomationStudioSqlExecutor) => Promise<TResult>): Promise<TResult> {
+    return this.enqueueTransaction("begin immediate", operation);
+  }
+
+  /**
+   * `operation`'s statements as one consistent snapshot that takes no write lock: a deferred
+   * transaction, which in WAL mode reads one version of the file however many statements it runs,
+   * and neither blocks a writer on another connection nor waits on one (t1121: a review page held
+   * the write lock for its whole read). For reads only; writes use `transaction`.
+   */
+  readTransaction<TResult>(operation: (snapshot: AutomationStudioSqlExecutor) => Promise<TResult>): Promise<TResult> {
+    return this.enqueueTransaction("begin deferred", operation);
+  }
+
+  private enqueueTransaction<TResult>(begin: string, operation: (transaction: AutomationStudioSqlExecutor) => Promise<TResult>): Promise<TResult> {
     return this.enqueue(async () => {
       const executor = this.directExecutor();
-      await executor.run("begin immediate");
+      await executor.run(begin);
       try {
         const result = await operation(executor);
         await executor.run("commit");

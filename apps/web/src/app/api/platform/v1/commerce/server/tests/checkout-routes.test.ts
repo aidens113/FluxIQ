@@ -16,7 +16,10 @@ import type { CommerceRouteDeps } from "../types";
 
 const SECRET = "whsec_checkout_route_test_secret";
 const roots: string[] = [];
+const ledgers: SQLiteCommerceLedger[] = [];
 afterEach(async () => {
+  // A ledger keeps its connection between operations: close it before removing its files.
+  await Promise.all(ledgers.splice(0).map((ledger) => ledger.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -31,7 +34,9 @@ async function setup() {
   roots.push(root);
   const clock = { nowMs: 10_000 };
   const provider = new FakePaymentProvider({ webhookSecret: SECRET, now: () => clock.nowMs, checkoutLifetimeMs: 3_600_000 });
-  const billing = new CommerceBillingService({ ledger: new SQLiteCommerceLedger({ rootDir: root, now: () => clock.nowMs }), provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now: () => clock.nowMs });
+  const ledger = new SQLiteCommerceLedger({ rootDir: root, now: () => clock.nowMs });
+  ledgers.push(ledger);
+  const billing = new CommerceBillingService({ ledger, provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now: () => clock.nowMs });
   const workspaces = new Map<string, PlatformWorkspaceRecord>([
     ["ws-a", { workspaceId: "ws-a", kind: "personal", ownerUserId: "account-a", createdAtMs: 0 }],
     ["org", { workspaceId: "org", kind: "organisation", ownerUserId: null, createdAtMs: 0 }]

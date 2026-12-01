@@ -27,7 +27,10 @@ import { EnvironmentHoldings, holdingStore } from "../../holdings";
 
 const SECRET = "whsec_hosted_admission_test_secret";
 const roots: string[] = [];
+const stores: Array<{ close(): Promise<void> }> = [];
 afterEach(async () => {
+  // The ledger and the store keep their connections between operations: close them before removing their files.
+  await Promise.all(stores.splice(0).map((store) => store.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -43,6 +46,7 @@ async function world() {
   const ledger = new SQLiteCommerceLedger({ rootDir: path.join(root, "commerce"), now: () => clock.nowMs });
   const billing = new CommerceBillingService({ ledger, provider, policy: { allowTrial: false, graceMs: 1_000, retentionMs: 0 }, refreshAfterMs: 5_000, now: () => clock.nowMs });
   const store = new SQLiteEnvironmentStore({ rootDir: path.join(root, "environments"), now: () => clock.nowMs });
+  stores.push(ledger, store);
   const holdings = new EnvironmentHoldings(store);
   const workspaces = new Map<string, PlatformWorkspaceRecord>([
     ["ws-a", { workspaceId: "ws-a", kind: "personal", ownerUserId: "account-a", createdAtMs: 0 }],

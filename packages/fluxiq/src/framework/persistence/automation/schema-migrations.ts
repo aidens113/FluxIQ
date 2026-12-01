@@ -69,6 +69,10 @@ const LOCK_POLL_MS = 50;
 const readyByConnection = new WeakMap<AutomationStudioProjectDatabase, Map<string, number>>();
 const setFingerprints = new WeakMap<readonly AutomationStudioSchemaMigration[], string>();
 
+const LIFECYCLE_TABLES = ["automation_schema_migrations", "automation_schema_state"] as const;
+const LIFECYCLE_PROBE = `select count(*) as tables from sqlite_master where type = 'table' and name in (${LIFECYCLE_TABLES.map((name) => `'${name}'`).join(", ")})`;
+const STATUS_READ = "select status from automation_schema_state where singleton = 1";
+
 const READY_PROBE = `select status, (select schema_version from pragma_schema_version) as schemaVersion
   from automation_schema_state where singleton = 1`;
 
@@ -107,7 +111,7 @@ export class AutomationStudioSchemaMigrationRunner {
       return { applied: [], skipped: this.migrations.map((migration) => migration.id), backupCreated: false, status: "ready" };
     }
     readyByConnection.get(this.database)?.delete(fingerprint);
-    await this.ensureLifecycleSchema();
+    const status = await this.lifecycleStatus();
     // The cookie is read in the same statement as the ledger: any schema change
     // after that read, by this connection or another process, moves it and
     // forces a full check on the next open.
@@ -134,8 +138,10 @@ export class AutomationStudioSchemaMigrationRunner {
       // for, or fails on, a lock it does not hold. One store opening a project while another migrates
       // it (another process, or another copy of this module, whose queue this one cannot see) gets its
       // tables, and the holder keeps its lock. Only an unheld state is marked ready and remembered.
+      // A state already ready is left as it is, so the first open of a new connection on a ready
+      // project writes nothing: an open that only reads (a review page) stays a read (t1121).
       // An empty ledger here means an empty set, which there is nothing to remember for.
-      if (await this.markReadyUnlessHeld() && appliedRows[0]) this.rememberReady(fingerprint, appliedRows[0].schemaVersion);
+      if ((status === "ready" || await this.markReadyUnlessHeld()) && appliedRows[0]) this.rememberReady(fingerprint, appliedRows[0].schemaVersion);
       return { applied: [], skipped, backupCreated: false, status: "ready" };
     }
 
@@ -207,6 +213,23 @@ export class AutomationStudioSchemaMigrationRunner {
       from automation_schema_state where singleton = 1`);
     if (!row) throw new Error("Automation Studio schema state is unavailable.");
     return row;
+  }
+
+  /**
+   * The state's status, creating the lifecycle tables and seed row only when they are missing.
+   * `ensureLifecycleSchema`'s insert takes SQLite's write lock even when it inserts nothing, so a
+   * project that has them is checked with reads alone (t1121: every review page paid it).
+   */
+  private async lifecycleStatus(): Promise<AutomationStudioSchemaState["status"]> {
+    const present = await this.database.get<{ tables: number }>(LIFECYCLE_PROBE);
+    if (present?.tables === LIFECYCLE_TABLES.length) {
+      const row = await this.database.get<{ status: AutomationStudioSchemaState["status"] }>(STATUS_READ);
+      if (row) return row.status;
+    }
+    await this.ensureLifecycleSchema();
+    const row = await this.database.get<{ status: AutomationStudioSchemaState["status"] }>(STATUS_READ);
+    if (!row) throw new Error("Automation Studio schema state is unavailable.");
+    return row.status;
   }
 
   private async ensureLifecycleSchema(): Promise<void> {
