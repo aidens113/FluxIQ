@@ -26,7 +26,7 @@ describe("core.loop_decision's schema", () => {
     const look = (toolId: string) => ({ toolId, description: "Looks.", effect: "observe" as const, inputSchema: { type: "object" } });
     const tools = [run, look("core.full_page"), look("core.set_result_processing"), look("web.press")];
     const schema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools, completion, false, false, true);
-    const carried = (schema.oneOf as JsonObject[]).map((variant) => [((variant.properties as JsonObject).toolId as JsonObject).const, ["add", "act", "place"].filter((key) => key in (variant.properties as JsonObject)).length]);
+    const carried = (schema.oneOf as JsonObject[]).filter((variant) => ((variant.properties as JsonObject).kind as JsonObject).const === "tool_call").map((variant) => [((variant.properties as JsonObject).toolId as JsonObject).const, ["add", "act", "place"].filter((key) => key in (variant.properties as JsonObject)).length]);
     expect(carried).toEqual([["core.run_node", 3], ["core.full_page", 0], ["core.set_result_processing", 0], ["web.press", 3]]);
   });
 });

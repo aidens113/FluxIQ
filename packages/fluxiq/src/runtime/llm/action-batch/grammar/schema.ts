@@ -8,6 +8,10 @@ export function automationStudioLlmActionBatchSchema(tools: readonly AutomationS
     const tool = tools[index]!;
     if (!automationStudioLlmActionBatchAdmits(tool)) return [];
     const variant = structuredClone(call);
+    // The call variants already explain add, act and place once; a batch offers them bare, as every other variant does (t235).
+    const authoring = variant.properties as JsonObject;
+    for (const key of ["add", "act"]) if (authoring[key] !== undefined) delete (authoring[key] as JsonObject).description;
+    if (authoring.place !== undefined) authoring.place = { type: "string" };
     if (tool.toolId === "core.run_node") {
       const properties = variant.properties as JsonObject;
       const input = properties.input as JsonObject;

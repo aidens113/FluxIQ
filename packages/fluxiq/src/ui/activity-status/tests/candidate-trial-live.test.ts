@@ -47,7 +47,8 @@ function harness() {
 const TEST_TITLE = "Testing the whole Flow from the start";
 const COUNT = 10;
 const deciding = (kind: "build" | "run" = "build", id = "b5") => event({ phase: "thinking", label: "Deciding the next step", detail: { kind: "thought", title: "Deciding the next step", status: "started" } }, kind, id);
-const decidedToTest = (id = "b5") => event({ phase: "exploring", label: TEST_TITLE, detail: { kind: "thought", title: TEST_TITLE, text: "Revision 2 uses clicks for the choices; testing it from the start.", status: "succeeded" } }, "build", id);
+const DECISION_REASON = "Revision 2 uses clicks for the choices; testing it from the start.";
+const decidedToTest = (id = "b5") => event({ phase: "exploring", label: TEST_TITLE, detail: { kind: "thought", title: TEST_TITLE, text: DECISION_REASON, status: "succeeded" } }, "build", id);
 const step = (index: number, title: string, kind: "build" | "run" = "build", id = "b5") =>
   event({ phase: "running", label: `Running step ${index} of ${COUNT}: ${title}`, step: { index, count: COUNT, nodeId: `s${index}` }, detail: { kind: "step", title, status: "started", ref: `s${index}`, text: "Node: web.output.dom-click" } }, kind, id);
 const skipped = (index: number, title: string, id = "b5") => event({ phase: "running", label: `Skipped ${title}: it was not shown`, detail: { kind: "step", title: `Skipped ${title}: it was not shown`, status: "succeeded", ref: `s${index}` } }, "build", id);
@@ -91,7 +92,8 @@ for (const [name, stop] of [["round 5's ladder words", oldStop], ["t366's ladder
     const h = harness();
     const before = h.feed(deciding(), look("started"), look("succeeded"), deciding(), decidedToTest());
     // t769 b13: the decision only begins the call -- the gate may still refuse it -- so nothing is tested on the site yet.
-    expect([before.at(-1)!.headline, before.at(-1)!.detail], "the decision to test says so, under the build's headline").toStrictEqual(["Building your Flow", TEST_TITLE]);
+    // Since t1107 the model's own reason for the decision is the line, not Core's title for it.
+    expect([before.at(-1)!.headline, before.at(-1)!.detail], "the decision to test says so, under the build's headline").toStrictEqual(["Building your Flow", DECISION_REASON]);
     const during = h.feed(...roundFiveTrial(stop));
     expect(during.map((display) => display.headline), during.map(words).join("\n")).toStrictEqual(during.map(() => "Testing your Flow on the site"));
     expect(during.every((display) => display.phase !== "repairing"), "a test is coloured as running").toBeTruthy();

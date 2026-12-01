@@ -304,8 +304,8 @@ describe("AutomationStudioProjectRuntimeStreamStore", () => {
 
     // Most recently written first, every field named.
     const expected: AutomationStudioRunDatasetSummary[] = [
-      { runId: "run.checkout", datasetId: "prices", nodeIds: ["prices"], schemaDigest: "sha256:listing-schema", recordCount: 1, truncated: false, invalidCount: 0, updatedAt: 2_000 },
-      { runId: "run.checkout", datasetId: "listings", label: "Listings", nodeIds: ["extract"], schemaDigest: "sha256:listing-schema", recordCount: 2, truncated: false, invalidCount: 1, updatedAt: 1_000 }
+      { runId: "run.checkout", datasetId: "prices", nodeIds: ["prices"], schemaDigest: "sha256:listing-schema", recordCount: 1, truncated: false, invalidCount: 0, updatedAt: 2_000, sourceState: "legacy_unknown", sourceCaptureCount: 0 },
+      { runId: "run.checkout", datasetId: "listings", label: "Listings", nodeIds: ["extract"], schemaDigest: "sha256:listing-schema", recordCount: 2, truncated: false, invalidCount: 1, updatedAt: 1_000, sourceState: "legacy_unknown", sourceCaptureCount: 0 }
     ];
     const compact = await store.getRunDetail("run.checkout", { includeCollections: false });
     expect(compact?.metadata).toMatchObject({ collectionsPaged: true });

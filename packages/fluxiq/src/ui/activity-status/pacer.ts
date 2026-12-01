@@ -125,7 +125,7 @@ import type { ActivityDisplay, ActivityDisplayStatus } from "./activity-display.
 import { activityAttemptFinished } from "./attempt/index.ts";
 import { cutAtWord } from "./cut-at-word.ts";
 import { activityWithoutHeadline } from "./headline-echo.ts";
-import { isModelThought, modelMessageText } from "./model/index.ts";
+import { isModelThought, modelNarration } from "./model/index.ts";
 import { activityStatusWords } from "./status/index.ts";
 import { activityWording } from "./wording.ts";
 import type { TrialState } from "./candidate-trial.ts";
@@ -529,7 +529,7 @@ function quietDisplayFor(event: ClientGatewayActivity, base: ActivityDisplay | n
   const own = displayFor(event, kept, reading, words);
   const keptLine = kept && kept.detail !== retry.ended ? kept.detail : null;
   // A test's opening line is FluxIQ's own words too (`candidate-trial.ts`), said as the decision to test begins it.
-  const narrated = kind === "thought" ? bounded(modelMessageText(event.detail?.text) ?? "", MAX_DETAIL) : null;
+  const narrated = kind === "thought" ? bounded(modelNarration(event) ?? "", MAX_DETAIL) : null;
   const line = retry.line ?? narrated ?? (trial.startedNow || trial.calledNow ? trial.line : null) ?? keptLine;
   return {
     ...own,
@@ -644,7 +644,7 @@ function statusOf(display: ActivityDisplay, event: ClientGatewayActivity, words:
     const text = display.outcome === "waiting" ? display.headline : words.answer;
     return { kind: "person", text, ...seconds };
   }
-  const narrated = isModelThought(event) ? modelMessageText(event.detail?.text) : undefined;
+  const narrated = modelNarration(event);
   if (narrated !== undefined && display.detail !== null && (given === undefined || given.kind === "thinking")) return { kind: given?.kind ?? "acting", text: display.detail, ...seconds };
   if (given !== undefined) {
     const text = activityStatusWords(given);
