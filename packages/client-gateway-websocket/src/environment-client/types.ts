@@ -33,9 +33,12 @@ export type EnvironmentClientOptions = {
   tokenStorage?: ClientGatewayConnectionTokenStorage;
   /**
    * Where the client keeps the record of each command in flight and the ids it
-   * received (Core's command reconciliation); memory only when omitted. One
-   * that outlives the process lets a restarted client report a command it lost
-   * in flight as unknown instead of leaving it unanswered.
+   * received (Core's command reconciliation), each until Core retires it;
+   * memory only when omitted. Mark an area that outlives the process
+   * `durable: true`: a restarted client then reports a command it lost in
+   * flight and still vouches for every id it received. Without that mark the
+   * client never tells Core a command sent before it started did not reach it;
+   * it says it cannot know, so Core holds back any act that can last.
    */
   storage?: ClientGatewayStorageArea;
   /** Hears the reference code a person approves when the client asks to be paired. */

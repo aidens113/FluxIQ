@@ -144,20 +144,27 @@ With no `credential`, the client asks to be paired and a person approves it in t
 connection a `{ kind: "paired-client", token }` credential once you have a token. Only that kind and
 `panel-session` work today; `{ kind: "api-key" }` is refused.
 
-A plain `ws://` address works only for a server on the same machine as the client. For a server
-elsewhere, use `wss://`; the client refuses `ws://` to another machine, because its token would
-cross the network in clear.
+A `ws://` or `http://` address works only for a server on the same machine as the client
+(`localhost`, `127.x.x.x` or `[::1]`). For a server elsewhere, use `wss://` or `https://`; the
+client refuses a plain address to another machine, because its token would cross the network in
+clear, and refuses every other scheme.
 
 Secret values never leave the client. The value of an attribute a control lists in `secret` (the
 password field's `label` above) is dropped from every screen, action result and recorded act
 before it is sent; only the name goes, so Core knows a value was there. Core drops any that arrive
-anyway.
+anyway. The client also screens each action result before sending it: a message, error or data
+string that repeats a secret value, or the value of an attribute the model is not shown, is
+replaced whole by a fixed sentence.
 
 If an act ran but the screen afterwards cannot be captured, the client answers `unknown`, so Core
 does not assume the act failed. Each action Core sends is carried out at most once, also across a
 reconnect. Give the client a `storage` that outlives the process, and an action it was in the
-middle of when it stopped is reported as `unknown` when it starts again, rather than left
-unanswered or done twice.
+middle of when it stopped is reported when it starts again, rather than left unanswered or done
+twice: as `unknown` when the act can make a lasting change, and as a failed, retryable result
+that did nothing when it cannot. The client keeps what it holds for a command until Core tells it
+(`server.retire_commands`) that the command is settled. If your storage is cleared when the app
+closes, leave `durable` unset on it, so the client says `unknown` rather than guessing about a
+command from an earlier run.
 
 ## 4. Write the FluxNode
 
@@ -216,9 +223,9 @@ Then it sends the client `tasks.type` with the client's own ref for `target`. Wh
 long, rows fold into one line with a count, and the model asks for a range with `core.show_more`.
 
 The model never sees a ref, a `resourceId`, a `bounds` box or a secret, here or anywhere else Core
-writes text for it. If the client's answer to an action mentions one, Core replaces it with
-`[withheld]` before the model reads the answer. What the model was shown in one run is let go when
-the run ends.
+writes text for it. If the client's answer to an action mentions one, Core replaces the whole text
+with one fixed sentence and the result's code before the model reads the answer. What the model
+was shown in one run is let go when the run ends.
 
 ## 6. Test it with no device and no model
 

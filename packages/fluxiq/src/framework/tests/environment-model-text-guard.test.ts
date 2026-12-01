@@ -13,7 +13,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { environmentViewUpdate } from "../../../../client-gateway-websocket/src/index.ts";
 import type { JsonObject, JsonValue } from "../../core/index.ts";
-import type { AutomationStudioLlmTaskRequest } from "../../runtime/llm/index.ts";
+import { automationStudioLlmResolverWithDomainInstructions, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../runtime/llm/index.ts";
 import { KIOSK_OWNER, kioskAction, kioskComplete, kioskLane, kioskSpec, shownId, type KioskDecision, type KioskLane } from "./kiosk-fluxnode-lane.ts";
 import { kioskEnvironment } from "../environments/tests/made-up-environment.ts";
 import { kioskSentinelWorld } from "./sentinel-world.ts";
@@ -93,6 +93,40 @@ async function filesHolding(root: string, marker: string): Promise<string[]> {
   return found;
 }
 
+/** The saved target the Flow keeps for a control carrying the non-shown value: its identity record. */
+function savedTarget(value: JsonValue): { attributes: JsonObject } {
+  const found = savedTargetIn(value);
+  if (!found) throw new Error("the saved Flow holds no target with the non-shown value");
+  return found;
+}
+
+function savedTargetIn(value: JsonValue): { attributes: JsonObject } | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const inner = Array.isArray(value) ? value : Object.values(value);
+  if (!Array.isArray(value)) {
+    const attributes = value.attributes;
+    if (typeof attributes === "object" && attributes !== null && !Array.isArray(attributes) && String(attributes.handle ?? "").includes(declared)) return { attributes };
+  }
+  return inner.map(savedTargetIn).find((each) => each !== undefined);
+}
+
+/** `base` with `shapes` added to its context, as the provider the instance resolves for the kiosk's work receives it. */
+async function sendThroughKiosk(lane: KioskLane, base: AutomationStudioLlmTaskRequest, shapes: JsonObject): Promise<AutomationStudioLlmTaskRequest> {
+  const binding = lane.fluxiq.runtimeBundles.forRuntime(kioskEnvironment.runtime)?.evidence;
+  if (!binding) throw new Error("the kiosk's evidence runtime is not registered");
+  const received: AutomationStudioLlmTaskRequest[] = [];
+  const provider: AutomationStudioLlmProvider = {
+    metadata: { provider: "capture", model: "capture-1" },
+    runTask: async (request) => {
+      received.push(request);
+      return { ok: true };
+    }
+  };
+  const resolved = await automationStudioLlmResolverWithDomainInstructions(() => provider, () => binding)!({});
+  await resolved.runTask({ ...base, context: { ...base.context, shapes } as unknown as AutomationStudioLlmTaskRequest["context"] });
+  return received[0]!;
+}
+
 async function runAll(lane: KioskLane) {
   const explored = await lane.run({ spec: kioskSpec() }, { script: BUY });
   const replayed = await lane.run({ name: "kiosk.night-ferry" });
@@ -127,6 +161,21 @@ describe("an environment's model never reads what it does not show", () => {
     // No event the program received carries any of them.
     for (const run of [explored, replayed, repaired]) expect(markersIn(JSON.stringify(run.events))).toEqual([]);
     for (const run of [explored, replayed, repaired]) expect(markersIn(JSON.stringify(run.result))).toEqual([]);
+
+    // The same holds for a request carrying the saved target in a shape no Core path writes today, sent through the
+    // provider the instance resolves for the kiosk's work: whatever wraps or re-writes a record, nothing it hides arrives.
+    const saved = savedTarget(exported.value as unknown as JsonValue);
+    const sent = await sendThroughKiosk(lane, repaired.decisions.at(-1)!, {
+      extraKey: { ...saved, version: 1 },
+      flatMap: { ...saved.attributes },
+      reEncoded: JSON.stringify({ inner: JSON.stringify(saved) }),
+      otherQuoting: `target=${JSON.stringify(saved).replace(/"/gu, "'")}`,
+      otherCasing: { Attributes: saved.attributes },
+      // No record shape at all: only a value a view the client sent holds and the model is never shown.
+      bare: { note: `about ${undeclared}` }
+    });
+    expect(markersIn(JSON.stringify(sent))).toEqual([]);
+    expect(sent.context).toMatchObject({ shapes: { flatMap: expect.stringContaining("withheld"), bare: { note: expect.stringContaining("withheld") } } });
   });
 
   it("stores no secret value in a recording made while the client reports controls that carry one", async () => {

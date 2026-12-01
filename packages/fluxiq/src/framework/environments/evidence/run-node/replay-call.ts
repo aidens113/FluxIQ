@@ -1,6 +1,7 @@
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_NODE_REPLAY_KEY, AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
+import { environmentClientHeldValues, screenEnvironmentClientAnswer } from "../../client-text/index.ts";
 import { environmentActionDeclaration, environmentCallConsequences, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
 import { resolveEnvironmentSavedTargets } from "../../targets/index.ts";
 import { environmentClientSession, environmentViewDigest } from "../../views/index.ts";
@@ -16,16 +17,21 @@ const CODES = AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES;
  * in the newest view by identity and run through the environment's no-model
  * dispatch, exactly as the saved Flow runs it.
  *
- * - `step` runs it. Declared consequences Core cannot read, or an act class it does not know, refuse it (`failed`), as they do a live call. A lasting step asks the permission gate first, as a live
- *   call does. It answers `replayed` when the client says it succeeded, and
- *   `failed` otherwise.
+ * - `step` runs it. Declared consequences Core cannot read, or an act class it
+ *   does not know, refuse it (`failed`), as they do a live call. A lasting step
+ *   asks the permission gate first, as a live call does, and the dispatch then
+ *   acts only on the targets approved (the same client, each target the same
+ *   identity) and only if they need no permission beyond what was asked. It
+ *   answers `replayed` when the client says it succeeded, and `failed`
+ *   otherwise.
  * - `verify` runs nothing: `verified` when every target is found, unambiguous
  *   and offering the action; `failed` with the reason otherwise.
  * - `reset` is refused as `reset_failed`: an environment declares no way to put
  *   its client back, and the environment never states a `from` to reset to.
  *
  * Every answer uses Core's closed replay codes only; why, in the environment's
- * own words, is in the evidence beside it.
+ * own words, is in the evidence beside it, and what the client said is
+ * screened against every view the step saw, as on the live path.
  */
 export async function runEnvironmentReplayCall(context: EnvironmentCallContext, input: EnvironmentNodeCallScope): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
   const { environment, rules, names, store, views, dispatch } = context;
@@ -61,22 +67,24 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     if (!verdict.permitted) return answer(CODES.failed, { ok: false, code: "permission_required", message: `${node} needs permission to ${consequences.join(", ")}.`, missing: [...verdict.missing] });
   }
   const before = environmentViewDigest(session.view);
-  const outcome = await dispatch({ outputId: node, parameters });
+  // The dispatch finds the targets again in the newest view: it acts only on the ones approved here, and only within what was asked.
+  const outcome = await dispatch({ outputId: node, parameters, consequences, approved: { sessionId: session.sessionId, targets: resolved.nodes } });
   const now = store.latest(session.sessionId) ?? session.view;
   const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, now);
   const succeeded = outcome.status === "succeeded";
+  const said = screenEnvironmentClientAnswer({ message: outcome.message, error: outcome.error, data: outcome.payload.data, failure: outcome.failure }, environmentClientHeldValues(environment, [session.view, now]), `${node}.${outcome.status}`);
   const evidence: JsonObject = {
     view: rendering.text,
     settled: rendering.settled,
-    ...(outcome.payload.data === undefined ? {} : { data: outcome.payload.data }),
-    ...(succeeded ? {} : { ok: false, code: outcome.error ?? outcome.status, ...(outcome.message === undefined ? {} : { message: outcome.message }) })
+    ...(said.data === undefined ? {} : { data: said.data as JsonValue }),
+    ...(succeeded ? {} : { ok: false, code: said.error ?? outcome.status, ...(said.message === undefined ? {} : { message: said.message }) })
   };
   const mutates = !(action.returns === "data" && consequences.length === 0);
   return {
     ...answer(succeeded ? CODES.replayed : CODES.failed, evidence),
     effectApplied: succeeded && mutates,
     stateDigests: { before, after: environmentViewDigest(now) },
-    ...(outcome.failure === undefined ? {} : { failure: outcome.failure })
+    ...(said.failure === undefined ? {} : { failure: said.failure })
   };
 }
 

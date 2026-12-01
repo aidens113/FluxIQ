@@ -16,7 +16,9 @@ const ENVIRONMENT_NODE_CHANGED_CODE = "environment.node.changed";
  * hold for the run (`EnvironmentNodeIds`) and the rendered view they were shown
  * in (`EnvironmentViewSession`). An id resolves only if the model was shown it,
  * its node is still in the newest view, and that node still reads as the model
- * was shown it: otherwise the call is refused, never moved to another target.
+ * was shown it, hidden exact and unweighted `idFrom` values included
+ * (`EnvironmentViewSession.readsDifferently`): otherwise the call is refused,
+ * never moved to another target.
  * A node that is gone has its id retired for the rest of the run. A run's maps
  * live until `release` ends the run.
  *
@@ -90,7 +92,7 @@ export class EnvironmentRunViews {
     const key = runKey(scope);
     let run = this.runs.get(key);
     if (!run) {
-      run = { ids: new EnvironmentNodeIds(this.rules, this.#idKey), session: new EnvironmentViewSession({ attributes: this.rules.attributes }), idMap: new Map() };
+      run = { ids: new EnvironmentNodeIds(this.rules, this.#idKey), session: new EnvironmentViewSession({ attributes: this.rules.attributes, identity: this.rules.identity }), idMap: new Map() };
       this.runs.set(key, run);
     }
     return run;

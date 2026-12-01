@@ -21,11 +21,22 @@
 //    never by acting (`reconcile`). An id answered `not_seen` is refused from
 //    then on (`notSeenResult`), so a copy still on its way can never act after
 //    Core has made the act again.
+//  - **Core retiring commands** (`server.retire_commands`, `retire`): they are
+//    settled for good, so exactly those ids are forgotten.
+//
+// Retention. The answers kept to send again, the ids received and the ids
+// answered `not_seen` are kept until Core retires them, however many there are
+// and however long that takes; no count and no timer lets one go, because
+// letting one go early is what would turn a later `unknown` into a wrong
+// `not_seen`. On storage that does not outlive this client (`durable` false),
+// what is kept begins when this client did, so `not_seen` is answered only for
+// a command sent on a session this client held itself; for any other the
+// answer is `unknown`, with whether its act can be lasting.
 //
 // Which acts commit and what an interrupted or never-received command is
 // reported as are the domain's facts, handed in as dependencies.
 
-import type { ClientGatewayActionResult, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionResult, ClientGatewayReconcileAnswer, ClientGatewayReconcileRequest } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import { clientGatewayReconcileAnswer } from "./answer.ts";
 import type { ClientGatewayInFlightRecordStore } from "./record-store.ts";
@@ -50,22 +61,29 @@ export type ClientGatewayCommandReconciliationDeps = {
    * reads as never received.
    */
   readonly seen?: ClientGatewaySeenCommandStore;
+  /**
+   * Whether the storage behind `store` and `seen` outlives this client (a
+   * restart finds it again). Absent or false, this client vouches that a
+   * command never reached it only for one sent on a session it held itself.
+   */
+  readonly durable?: boolean;
   readonly now?: () => number;
 };
 
 /** How a repeated command id was answered: still running here, its result sent again, or refused as one answered `not_seen`. */
 export type ClientGatewayRepeatAnswer = "running" | "resent" | "refused";
 
-/** How many results just sent are remembered, newest kept. */
-const RECENT_RESULTS = 16;
-
-/** How many ids answered `not_seen` are refused, newest kept. */
-const DISOWNED_LIMIT = 64;
+/** What Core said about the command it asks after, beyond its id. */
+export type ClientGatewayReconcileQuestion = Omit<ClientGatewayReconcileRequest, "commandId">;
 
 export class ClientGatewayCommandReconciliation {
   private readonly running = new Set<string>();
   private readonly recent = new Map<string, ClientGatewayActionResult>();
   private readonly disowned = new Set<string>();
+  /** Ids Core retired while their command was still running here: their answer is not kept when it comes. */
+  private readonly retiring = new Set<string>();
+  /** The sessions this client held, so a client without durable storage knows which commands it would have seen. */
+  private readonly sessions = new Set<string>();
 
   constructor(private readonly deps: ClientGatewayCommandReconciliationDeps) {}
 
@@ -80,7 +98,7 @@ export class ClientGatewayCommandReconciliation {
     };
     if (place !== undefined) record.place = { ...place };
     await this.deps.store.write(record);
-    await this.deps.seen?.mark(command.commandId, record.startedAt);
+    await this.deps.seen?.mark(command.commandId, record.startedAt, record.committing);
   }
 
   /** Names where the command is being sent, just before it is; the place replaces any named before. */
@@ -90,11 +108,13 @@ export class ClientGatewayCommandReconciliation {
     await this.deps.store.write({ ...record, place: { ...place } });
   }
 
-  /** The command's result was sent or queued: its record is cleared, and the result remembered for a repeat. */
+  /** The command's result was sent or queued: its record is cleared, and the result remembered for a repeat unless Core already retired it. */
   async settled(result: ClientGatewayActionResult): Promise<void> {
+    const retired = this.retiring.has(result.commandId);
     this.remember(result);
     this.running.delete(result.commandId);
     await this.deps.store.remove(result.commandId);
+    if (retired) await this.deps.seen?.forget(result.commandId);
   }
 
   /**
@@ -104,6 +124,15 @@ export class ClientGatewayCommandReconciliation {
    */
   release(commandId: string): void {
     this.running.delete(commandId);
+  }
+
+  /**
+   * A session this client holds is ready. A client whose storage does not
+   * outlive it vouches that a command never reached it only for one sent on
+   * such a session.
+   */
+  sessionReady(sessionId: string): void {
+    this.sessions.add(sessionId);
   }
 
   /**
@@ -127,18 +156,50 @@ export class ClientGatewayCommandReconciliation {
   /**
    * What became of a command, for Core (`server.reconcile_command`), from what
    * this client kept and never by running anything. A `not_seen` id is refused
-   * from then on.
+   * from then on. `question` is what Core said of the command: the session it
+   * went to and the act, for a client that kept nothing of it.
    */
-  async reconcile(commandId: string): Promise<ClientGatewayReconcileAnswer> {
+  async reconcile(commandId: string, question: ClientGatewayReconcileQuestion = {}): Promise<ClientGatewayReconcileAnswer> {
     if (this.disowned.has(commandId)) return clientGatewayReconcileAnswer(commandId, { running: false, recordLeft: false, seen: false });
     const running = this.running.has(commandId);
     const kept = running ? undefined : this.recent.get(commandId) ?? await this.deps.queuedResult(commandId);
-    const recordLeft = running || kept !== undefined ? false : await this.deps.store.read(commandId) !== undefined;
-    const seen = running || kept !== undefined || recordLeft ? true : await this.deps.seen?.has(commandId) ?? false;
+    const record = running || kept !== undefined ? undefined : await this.deps.store.read(commandId);
+    const seen = running || kept !== undefined || record !== undefined ? undefined : await this.deps.seen?.read(commandId);
+    const lasting = record?.committing ?? seen?.committing ?? (record === undefined && seen === undefined ? this.lastingOf(question) : undefined);
     // A command that arrived during the reads above is running now, and is answered so.
-    const answer = clientGatewayReconcileAnswer(commandId, { running: running || this.running.has(commandId), result: kept, recordLeft, seen });
+    const answer = clientGatewayReconcileAnswer(commandId, {
+      running: running || this.running.has(commandId),
+      result: kept,
+      recordLeft: record !== undefined,
+      seen: running || kept !== undefined || seen !== undefined,
+      reachesBack: this.reachesBack(question),
+      lasting
+    });
     if (answer.state === "not_seen") this.disown(commandId);
     return answer;
+  }
+
+  /**
+   * Core retired these commands: settled for good, never asked about or sent
+   * again. Exactly these ids are forgotten: the answer kept for each, the mark
+   * that it was received, and a `not_seen` refusal. One still running keeps
+   * nothing once it settles. A record an earlier worker left for one is
+   * reported as interrupted once, so Core's evidence hears of it, and cleared.
+   */
+  async retire(commandIds: readonly string[]): Promise<void> {
+    for (const commandId of new Set(commandIds)) {
+      this.recent.delete(commandId);
+      this.disowned.delete(commandId);
+      await this.deps.seen?.forget(commandId);
+      if (this.running.has(commandId)) {
+        this.retiring.add(commandId);
+        continue;
+      }
+      const left = await this.deps.store.read(commandId);
+      if (left === undefined) continue;
+      await this.deps.send(this.deps.interruptedResult(left, this.now()));
+      await this.deps.store.remove(commandId);
+    }
   }
 
   /** Reports every record no running command owns -- a command an earlier worker lost -- and clears it. */
@@ -166,13 +227,20 @@ export class ClientGatewayCommandReconciliation {
     return true;
   }
 
+  /** Whether what this client keeps reaches back to when the asked command was sent. */
+  private reachesBack(question: ClientGatewayReconcileQuestion): boolean {
+    if (this.deps.durable === true) return true;
+    return question.sessionId !== undefined && this.sessions.has(question.sessionId);
+  }
+
+  /** Whether the act Core names can be lasting, by the domain's own rule; unknown when Core named no act. */
+  private lastingOf(question: ClientGatewayReconcileQuestion): boolean | undefined {
+    if (typeof question.actionType !== "string") return undefined;
+    return this.deps.commits(question.actionType, question.parameters);
+  }
+
   private disown(commandId: string): void {
     this.disowned.add(commandId);
-    while (this.disowned.size > DISOWNED_LIMIT) {
-      const oldest = this.disowned.values().next().value;
-      if (oldest === undefined) break;
-      this.disowned.delete(oldest);
-    }
   }
 
   private async reportInterrupted(record: ClientGatewayInFlightRecord): Promise<void> {
@@ -182,14 +250,13 @@ export class ClientGatewayCommandReconciliation {
     await this.deps.store.remove(record.commandId);
   }
 
+  /** Keeps a result to answer a repeat or Core's question, until Core retires its id; one Core already retired is not kept. */
   private remember(result: ClientGatewayActionResult): void {
-    this.recent.delete(result.commandId);
-    this.recent.set(result.commandId, result);
-    while (this.recent.size > RECENT_RESULTS) {
-      const oldest = this.recent.keys().next().value;
-      if (oldest === undefined) break;
-      this.recent.delete(oldest);
+    if (this.retiring.delete(result.commandId)) {
+      this.recent.delete(result.commandId);
+      return;
     }
+    this.recent.set(result.commandId, result);
   }
 
   private now(): number {

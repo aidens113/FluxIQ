@@ -65,6 +65,18 @@ describe("withoutEnvironmentSecretValues", () => {
     expect(screened.again[0]).toBe(screened.first);
   });
 
+  it("fails toward hiding when a node's secret is not a list", () => {
+    const named = withoutEnvironmentSecretValues({ attributes: { value: "3141", text: "Code" }, secret: "value" });
+    expect(named.attributes).toEqual({ text: "Code" });
+    for (const secret of [7, true, null, { value: true }]) {
+      const screened = withoutEnvironmentSecretValues({ attributes: { value: "2718", text: "Code" }, secret });
+      expect(screened.attributes, JSON.stringify(secret)).toEqual({});
+      expect(JSON.stringify(screened)).not.toContain("2718");
+    }
+    const absent = { attributes: { value: "kept" }, secret: undefined };
+    expect(withoutEnvironmentSecretValues(absent)).toBe(absent);
+  });
+
   it("keeps a key named like an object's prototype as plain data", () => {
     const payload = JSON.parse('{"__proto__":{"polluted":true},"node":{"attributes":{"value":"5150"},"secret":["value"]}}') as Record<string, unknown>;
     const screened = withoutEnvironmentSecretValues(payload) as Record<string, unknown>;

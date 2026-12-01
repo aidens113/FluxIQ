@@ -4,20 +4,20 @@
 // value it was never shown.
 
 import { describe, expect, it } from "vitest";
-import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_NODE_WRITTEN_CODE, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
 import { environmentEvidenceRuntime, environmentSystemInstructions } from "../../index.ts";
 import { kioskContext } from "../../../tests/kiosk-context.ts";
-import { paymentScreen, receiptScreen } from "../../../tests/made-up-environment.ts";
+import { kioskEnvironment, paymentScreen, receiptScreen } from "../../../tests/made-up-environment.ts";
 
 const SCOPE = { projectId: "project.kiosk", flowId: "flow.kiosk" };
 const permitted: AutomationStudioActionPermissionCheck = async () => ({ permitted: true });
 const SEND_RECORD = { attributes: { role: "button", text: "Send", handle: "send", path: "screen/actions/send", area: { x: 100, y: 400, width: 80, height: 30 } } };
 
-function setup() {
-  const context = kioskContext();
+function setup(environment: Environment = kioskEnvironment) {
+  const context = { ...kioskContext(), environment };
   const runtime = environmentEvidenceRuntime(context, environmentSystemInstructions(context.environment));
   const call = async (toolId: string, value: JsonObject, permission = permitted, callId = "call.1") =>
     (await runtime.executeTool({ ...SCOPE, callId, toolId, value, permission })) as AutomationStudioLlmEvidenceToolExecutionResult;
@@ -82,7 +82,10 @@ describe("core.run_node on an environment's node", () => {
   it("refuses rather than acts when the target went, or changed, during the permission wait", async () => {
     for (const [code, after] of [
       ["environment.node.gone", receiptScreen()],
-      ["environment.node.changed", paymentScreenWith("r-pay", (node) => ({ ...node, attributes: { ...node.attributes, handle: "pay-now" } }))]
+      // An exact attribute that now names another value is another node, so its id is retired and the id is gone.
+      ["environment.node.gone", paymentScreenWith("r-pay", (node) => ({ ...node, attributes: { ...node.attributes, handle: "pay-now" } }))],
+      // A weighted attribute the model is not shown moved: the id still names it, but not as the node permitted.
+      ["environment.node.changed", paymentScreenWith("r-pay", (node) => ({ ...node, attributes: { ...node.attributes, area: { x: 40, y: 520, width: 80, height: 30 } } }))]
     ] as const) {
       const { context, run, open } = setup();
       context.client.sendView(payment());
@@ -113,8 +116,41 @@ describe("core.run_node on an environment's node", () => {
     const evidence = result.evidence as JsonObject;
     const said = `${String(evidence.code)} ${String(evidence.message)}`;
     for (const hidden of ["r-send", "r-pay", "4321", "amount", "screen/actions/send", "r-twice-7"]) expect(said).not.toContain(hidden);
-    expect(said).toContain("Could not finish on");
-    expect(said).toContain("PIN");
+    // Replaced whole, never edited in part: nothing shows where a value stood.
+    expect(evidence.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`);
+    expect(evidence.code).toBe("kiosk.tap.failed");
+    expect(said).not.toContain("[withheld]");
+  });
+
+  it("leaves a client's text whole when it holds no held value, and screens its data strings and failure record", async () => {
+    const { context, run, open } = setup();
+    context.client.sendView(payment());
+    const send = idOf(await open(), '"Send"');
+    context.client.answer = () => ({ status: "failed", error: "terminal.busy", message: "Payment terminal is warming up; the heading stays", payload: { data: { note: "kept at screen/heading", title: "Harbour tour" } }, failure: { category: "unexpected_state", code: "r-send.gone", retryable: true, actual: "r-send went away" } });
+    const result = await run("kiosk.tap", { target: send });
+    const evidence = result.evidence as JsonObject;
+    expect(evidence.message).toBe("Payment terminal is warming up; the heading stays");
+    expect(evidence.code).toBe("terminal.busy");
+    expect(evidence.data).toEqual({ note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, title: "Harbour tour" });
+    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, retryable: true });
+  });
+
+  it("works out the consequences again from the target found after a permission wait, and refuses more than was permitted", async () => {
+    const environment = { ...kioskEnvironment, lastingAct: (made: EnvironmentActionCall) => (made.nodes.target?.mode === "live" ? "send" as const : undefined) };
+    const { context, run, open } = setup(environment);
+    context.client.sendView(payment());
+    const pay = idOf(await open(), '"Pay"');
+    const asked: string[][] = [];
+    const meanwhile: AutomationStudioActionPermissionCheck = async (declaration) => {
+      asked.push([...declaration.consequences]);
+      context.client.sendView(paymentScreenWith("r-pay", (node) => ({ ...node, attributes: { ...node.attributes, mode: "live" } })));
+      return { permitted: true };
+    };
+    const result = await run("kiosk.pay", { target: pay, amount: 12.5 }, meanwhile);
+    expect(asked).toEqual([["move_money"]]);
+    expect(result.resultCode).toBe("environment.consequences_changed");
+    expect(result.effectApplied).toBe(false);
+    expect(context.client.commands).toEqual([]);
   });
 });
 

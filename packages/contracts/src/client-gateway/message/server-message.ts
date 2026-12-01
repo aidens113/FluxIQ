@@ -4,7 +4,7 @@ import type { ClientGatewayActivity } from "../activity/index.ts";
 import type { ClientGatewayModelAccessChanged } from "../model-access/index.ts";
 import type { ClientGatewayConversationChanged, ClientGatewayProjectAccessEnded, ClientGatewayProjectFocused } from "../project-focus/index.ts";
 import type { ClientGatewayEnvelope } from "../protocol/index.ts";
-import type { ClientGatewayReconcileRequest } from "../reconcile/index.ts";
+import type { ClientGatewayReconcileRequest, ClientGatewayRetireCommands } from "../reconcile/index.ts";
 import type { ClientGatewayGoingAwayNotice, ClientGatewayPairingRequired, ClientGatewayRevokedNotice, ClientGatewaySessionReady } from "../session/index.ts";
 import type { ClientGatewayDatasetCaptureAck, ClientGatewayDatasetCaptureGrant } from "../dataset-capture/index.ts";
 
@@ -17,6 +17,8 @@ export type ClientGatewayServerMessage =
   | ClientGatewayEnvelope<"server.execute_action", ClientGatewayActionCommand & { commandId: string; datasetCapture?: ClientGatewayDatasetCaptureGrant }>
   | ClientGatewayEnvelope<"server.dataset_capture_ack", ClientGatewayDatasetCaptureAck>
   | ClientGatewayEnvelope<"server.reconcile_command", ClientGatewayReconcileRequest>
+  // `ClientGatewayRetireCommands`; a client built before it ignores it.
+  | ClientGatewayEnvelope<"server.retire_commands", ClientGatewayRetireCommands>
   | ClientGatewayEnvelope<"server.set_active_tab", { tabId: string }>
   | ClientGatewayEnvelope<"server.activity", ClientGatewayActivity>
   | ClientGatewayEnvelope<"server.ping", { nonce: string }>

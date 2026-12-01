@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EnvironmentNode } from "@fluxiq/contracts/environment-nodes";
+import type { EnvironmentNode, EnvironmentNodeAttributeMap, EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
 import { EnvironmentViewSession, coreShowMoreParamsSchema, CORE_SHOW_MORE_TOOL_ID } from "../index.ts";
 import { TEST_ATTRIBUTES, testIds, testRows } from "./support.ts";
 
@@ -127,5 +127,31 @@ describe("EnvironmentViewSession, a node against what was shown under its id", (
     const run = s.update({ nodes, settled: true }, testIds(nodes)).runs[0]!;
     const out = s.showMore({ run: run.id, startIndex: 0, endIndexExclusive: 1 });
     expect(out).toMatchObject({ ok: true });
+  });
+});
+
+describe("EnvironmentViewSession, identity the model was never shown", () => {
+  // `entry` and `count` are weighted and compared exactly (one declared, one a number); `handle` makes the id and has no weight.
+  const attributes: EnvironmentNodeAttributes = { label: { showToModel: true, modelFormat: "quoted" }, entry: { weight: 30, compare: "exact" }, count: { weight: 2 }, handle: { compare: "exact" }, note: { weight: 3 } };
+  const node = (ref: string, extra: EnvironmentNodeAttributeMap): EnvironmentNode => ({ ref, attributes: { label: "Remove", ...extra }, actions: ["remove"] });
+  const shown = node("r", { entry: "A-1", count: 3, handle: "h-1", note: "first" });
+  const session = () => {
+    const s = new EnvironmentViewSession({ attributes, identity: { idFrom: ["handle"] } });
+    s.update({ nodes: [shown], settled: true }, testIds([shown]));
+    return s;
+  };
+
+  it("reads differently when a hidden attribute compared exactly holds another value", () => {
+    expect(session().readsDifferently("n1", node("r-2", { entry: "B-2", count: 3, handle: "h-1" }))).toBe(true);
+    expect(session().readsDifferently("n1", node("r-2", { entry: "A-1", count: 4, handle: "h-1" }))).toBe(true);
+  });
+
+  it("reads differently when an idFrom attribute with no weight holds another value", () => {
+    expect(session().readsDifferently("n1", node("r-2", { entry: "A-1", count: 3, handle: "h-2" }))).toBe(true);
+  });
+
+  it("reads the same when those values agree as compared, are missing on one side, or only a hidden inexact attribute changed", () => {
+    expect(session().readsDifferently("n1", node("r-2", { entry: " a-1 ", count: 3, handle: "h-1", note: "second" }))).toBe(false);
+    expect(session().readsDifferently("n1", node("r-2", {}))).toBe(false);
   });
 });

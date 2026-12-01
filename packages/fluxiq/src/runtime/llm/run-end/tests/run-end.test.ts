@@ -86,4 +86,23 @@ describe("a run's end", () => {
     })).rejects.toThrow("release failed");
     expect(after).toHaveBeenCalledTimes(1);
   });
+
+  it("never lets an end's error replace the run's own: both are reported, the run's first", async () => {
+    const own = new Error("the run's own failure");
+    const release = new Error("release failed");
+    let caught: unknown;
+    try {
+      await automationStudioLlmWithinRun(async () => {
+        automationStudioLlmAtRunEnd({}, "a", () => {
+          throw release;
+        });
+        throw own;
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(AggregateError);
+    expect((caught as AggregateError).errors).toEqual([own, release]);
+    expect((caught as AggregateError).message).toContain("the run's own failure");
+  });
 });

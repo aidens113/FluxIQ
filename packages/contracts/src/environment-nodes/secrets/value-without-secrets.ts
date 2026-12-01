@@ -44,9 +44,11 @@ function screenedObject(value: object, done: Map<object, unknown>): unknown {
 
 function withoutNodeSecrets(record: Record<string, unknown>): Record<string, unknown> {
   const attributes = record.attributes;
-  if (!Array.isArray(record.secret) || !isPlainRecord(attributes)) return record;
-  const names = new Set(record.secret.filter((name): name is string => typeof name === "string"));
-  const kept = Object.entries(attributes).filter(([name]) => !names.has(name));
+  const secret = record.secret;
+  if (secret === undefined || !isPlainRecord(attributes)) return record;
+  // A `secret` that is not a list is malformed, and it fails toward hiding: a string names one attribute, and anything else drops every attribute value of the node.
+  const names = Array.isArray(secret) ? new Set(secret.filter((name): name is string => typeof name === "string")) : typeof secret === "string" ? new Set([secret]) : undefined;
+  const kept = names === undefined ? [] : Object.entries(attributes).filter(([name]) => !names.has(name));
   if (kept.length === Object.keys(attributes).length) return record;
   return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, key === "attributes" ? Object.fromEntries(kept) : item]));
 }

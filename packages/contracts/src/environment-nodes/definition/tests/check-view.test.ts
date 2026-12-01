@@ -37,6 +37,17 @@ describe("checkEnvironmentView", () => {
     expect(JSON.stringify(result.issues)).not.toContain("1234");
   });
 
+  it("refuses a secret that is not a list", () => {
+    for (const secret of ["pin", 4, null, { pin: true }]) {
+      const view = { settled: true, nodes: [{ ref: "a", attributes: { label: "Lock", pin: "5566" }, secret }] } as unknown as Parameters<typeof checkEnvironmentView>[1];
+      const result = checkEnvironmentView(environment, view);
+      expect(result.ok, JSON.stringify(secret)).toBe(false);
+      if (result.ok) continue;
+      expect(result.issues.map((issue) => [issue.path, issue.code])).toEqual([["nodes[0].secret", "environment.secret_not_a_list"]]);
+      expect(JSON.stringify(result.issues)).not.toContain("5566");
+    }
+  });
+
   it("names a node by its place in the tree, never by its ref", () => {
     const view = { settled: true, nodes: [{ ref: "client-pointer-7", attributes: { label: "One" } }, { ref: "client-pointer-7", attributes: { label: "Two" } }] };
     const result = checkEnvironmentView(environment, view);

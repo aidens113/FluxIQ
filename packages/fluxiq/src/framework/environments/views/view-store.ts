@@ -13,14 +13,17 @@ export type EnvironmentRecordedArrival = { sessionId: string; clientId: string; 
  * gateway. Secret-named values are dropped first, whatever the sender did, so
  * nothing kept here holds one. A view is then checked against the definition
  * (`checkEnvironmentView`); one that fails is not kept, and the session's
- * last good view stands. A session that disconnects is forgotten. Nothing here
- * waits: settling is what the client reports on its view.
+ * last good view stands. A session that disconnects is forgotten, and whatever
+ * was kept for it elsewhere is told to go (`onLeft`). Nothing here waits:
+ * settling is what the client reports on its view.
  */
 export class EnvironmentViewStore {
   private readonly views = new Map<string, EnvironmentView>();
   private readonly rejections = new Map<string, readonly EnvironmentViewIssue[]>();
   private readonly viewHandlers = new Set<(arrival: EnvironmentViewArrival) => void>();
   private readonly recordedHandlers = new Set<(arrival: EnvironmentRecordedArrival) => void>();
+  private readonly keptHandlers = new Set<(sessionId: string, view: EnvironmentView) => void>();
+  private readonly leftHandlers = new Set<(sessionId: string) => void>();
 
   constructor(private readonly environment: Environment, private readonly names: EnvironmentNames, private readonly port: EnvironmentClientPort) {}
 
@@ -59,8 +62,21 @@ export class EnvironmentViewStore {
     }
     this.rejections.delete(sessionId);
     this.views.set(sessionId, view);
+    for (const handler of this.keptHandlers) handler(sessionId, view);
     if (arrival) for (const handler of this.viewHandlers) handler({ ...arrival, sessionId, view });
     return true;
+  }
+
+  /** Every view kept, whether it arrived on its own or with an action's reply, as it was kept (secret values already dropped). */
+  onKept(handler: (sessionId: string, view: EnvironmentView) => void): () => void {
+    this.keptHandlers.add(handler);
+    return () => this.keptHandlers.delete(handler);
+  }
+
+  /** A session that disconnected, after the store forgot it. */
+  onLeft(handler: (sessionId: string) => void): () => void {
+    this.leftHandlers.add(handler);
+    return () => this.leftHandlers.delete(handler);
   }
 
   onView(handler: (arrival: EnvironmentViewArrival) => void): () => void {
@@ -77,6 +93,7 @@ export class EnvironmentViewStore {
     if (event.type === "session.disconnected") {
       this.views.delete(event.session.sessionId);
       this.rejections.delete(event.session.sessionId);
+      for (const handler of this.leftHandlers) handler(event.session.sessionId);
       return;
     }
     const meta = { sessionId: event.session.sessionId, clientId: event.session.clientId };

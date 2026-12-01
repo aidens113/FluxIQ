@@ -1,4 +1,5 @@
-import type { EnvironmentNode, EnvironmentNodeAttributes, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { EnvironmentNode, EnvironmentNodeAttributes, EnvironmentNodeIdentity, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentNodeEvidence, environmentNodesContradict } from "../identity/index.ts";
 import { buildEnvironmentViewEntries } from "./build-entries.ts";
 import { formatEnvironmentAttributeValue } from "./format-attribute-value.ts";
 import { layoutEnvironmentEntries } from "./layout.ts";
@@ -22,8 +23,11 @@ export class EnvironmentViewSession {
   private runs = new Map<string, EnvironmentViewRun>();
   private ids: ReadonlyMap<EnvironmentNode, string> = new Map();
 
-  /** `attributes` is the definition's attributes table, fixed for the session. */
-  constructor(private readonly options: { attributes: EnvironmentNodeAttributes; tokenAllowance?: number }) {}
+  /**
+   * `attributes` is the definition's attributes table, fixed for the session; `identity` its identity, whose `idFrom`
+   * attributes with no weight are compared too when a node is held against what was shown (`readsDifferently`).
+   */
+  constructor(private readonly options: { attributes: EnvironmentNodeAttributes; identity?: EnvironmentNodeIdentity; tokenAllowance?: number }) {}
 
   /** Renders a new view and forgets what an earlier one showed. */
   update(view: EnvironmentView, ids: ReadonlyMap<EnvironmentNode, string>): EnvironmentViewRendering {
@@ -71,14 +75,19 @@ export class EnvironmentViewSession {
 
   /**
    * Whether `node` reads differently from what the model was shown under `id`: any attribute shown to the model,
-   * written as the model read it, differs, appears or is gone. An id never shown here reads as changed.
+   * written as the model read it, differs, appears or is gone; or the two are told apart by the environment itself,
+   * shown or not (`environmentNodesContradict`: a weighted attribute compared exactly, or an `idFrom` attribute with no
+   * weight, holds another value on both sides). An id never shown here reads as changed.
    */
   readsDifferently(id: string, node: EnvironmentNode): boolean {
     const shown = this.shown.get(id);
     if (!shown) return true;
+    // What the model was shown already leaves out every attribute that node marked secret.
+    const before: EnvironmentNode = { ref: shown.ref, attributes: shown.attributes };
     const read = (of: EnvironmentNode) =>
       shownEnvironmentAttributes(of, this.options.attributes).map(({ name, value }) => [name, formatEnvironmentAttributeValue(value, this.options.attributes[name]?.modelFormat ?? "named")]);
-    // What the model was shown already leaves out every attribute that node marked secret.
-    return JSON.stringify(read({ ref: shown.ref, attributes: shown.attributes })) !== JSON.stringify(read(node));
+    if (JSON.stringify(read(before)) !== JSON.stringify(read(node))) return true;
+    const rules = { attributes: this.options.attributes, identity: this.options.identity ?? { idFrom: [] } };
+    return environmentNodesContradict(environmentNodeEvidence(rules, before), environmentNodeEvidence(rules, node));
   }
 }

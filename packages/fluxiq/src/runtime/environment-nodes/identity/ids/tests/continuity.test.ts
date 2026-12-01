@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { environmentNodeKeyDigest, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNodeRules } from "../../rules/index.ts";
-import { prepareEnvironmentNodeIdentity } from "../../score/index.ts";
 import { KIOSK_RULES } from "../../tests/kiosk-rules.ts";
-import { EnvironmentNodeIds, environmentNodeKeyParts, environmentViewNodes, pairEnvironmentNodes } from "../index.ts";
+import { EnvironmentNodeIds, environmentNodeEvidence, environmentNodeKeyParts, environmentViewNodes, pairEnvironmentNodes } from "../index.ts";
 import { bruteForcePairEnvironmentNodes } from "./brute-force-continuity.ts";
 
 // Every `assign` below runs once on the indexed continuity and once on the brute-force reference.
@@ -144,7 +143,9 @@ describe("indexed continuity", () => {
     ["ids from the role and text alone", { ...KIOSK_RULES, identity: { idFrom: ["role", "text"] } }],
     // Few keys, so most nodes share theirs with many others and are told apart, or rejected, within it.
     ["ids from the role alone", { ...KIOSK_RULES, identity: { idFrom: ["role"] } }],
-    ["ids from the role alone, a threshold below 0", { ...KIOSK_RULES, identity: { idFrom: ["role"], sameNodeAt: -0.2, ambiguousWithin: 0.1 } }]
+    ["ids from the role alone, a threshold below 0", { ...KIOSK_RULES, identity: { idFrom: ["role"], sameNodeAt: -0.2, ambiguousWithin: 0.1 } }],
+    // The handle makes the id with no weight, so only its own value, never a score, tells two handles apart.
+    ["ids from an unweighted handle and the role", { ...KIOSK_RULES, attributes: { ...KIOSK_RULES.attributes, handle: { compare: "exact" } }, identity: { idFrom: ["handle", "role"] } }]
   ] as const satisfies ReadonlyArray<readonly [string, EnvironmentNodeRules]>) {
     it(`gives every id and lookup the brute-force reference gives, under ${label}`, () => {
       let kept = 0;
@@ -177,7 +178,7 @@ describe("indexed continuity", () => {
 
 describe("pairEnvironmentNodes", () => {
   it("pairs exactly as the brute-force reference, including nodes whose key changed", () => {
-    const keyed = (view: EnvironmentView) => environmentViewNodes(view).map((node) => ({ key: environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node)), prepared: prepareEnvironmentNodeIdentity(KIOSK_RULES, node) }));
+    const keyed = (view: EnvironmentView) => environmentViewNodes(view).map((node) => ({ key: environmentNodeKeyDigest(environmentNodeKeyParts(KIOSK_RULES, node)), ...environmentNodeEvidence(KIOSK_RULES, node) }));
     let byScore = 0;
     for (let run = 0; run < 40; run += 1) {
       const nodes = Array.from({ length: 20 + Math.floor(random() * 60) }, (_, index) => freshNode(`0-${String(index)}`));
@@ -275,7 +276,7 @@ describe("continuity within one key, with and without evidence beyond it", () =>
     };
     let tied = 0;
     for (const rules of [SHOP, SHOP_TEXT_HEAVY, { ...SHOP, identity: { ...SHOP.identity, sameNodeAt: -0.1 } }]) {
-      const keyed = (nodes: readonly EnvironmentNode[]) => nodes.map((node) => ({ key: environmentNodeKeyDigest(environmentNodeKeyParts(rules, node)), prepared: prepareEnvironmentNodeIdentity(rules, node) }));
+      const keyed = (nodes: readonly EnvironmentNode[]) => nodes.map((node) => ({ key: environmentNodeKeyDigest(environmentNodeKeyParts(rules, node)), ...environmentNodeEvidence(rules, node) }));
       for (let run = 0; run < 60; run += 1) {
         const before = Array.from({ length: 2 + Math.floor(random() * 14) }, (_, index) => randomButton(`a-${String(index)}`));
         const after = before.filter(() => chance(0.7)).map((node) => (chance(0.3) ? randomButton(`${node.ref}-x`) : { ...node, ref: `${node.ref}-2` }));

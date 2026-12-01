@@ -11,7 +11,7 @@ import { environmentNodeWeightedAttributes, type EnvironmentNodeRules } from "..
  */
 export type PreparedEnvironmentNodeIdentity = ReadonlyMap<string, PreparedEnvironmentNodeAttribute>;
 
-export function prepareEnvironmentNodeIdentity(rules: EnvironmentNodeRules, source: EnvironmentNodeIdentitySource): PreparedEnvironmentNodeIdentity {
+export function prepareEnvironmentNodeIdentity(rules: Pick<EnvironmentNodeRules, "attributes">, source: EnvironmentNodeIdentitySource): PreparedEnvironmentNodeIdentity {
   const prepared = new Map<string, PreparedEnvironmentNodeAttribute>();
   for (const { name, declaration } of environmentNodeWeightedAttributes(rules.attributes)) {
     const value = environmentNodeIdentityValue(source, name);

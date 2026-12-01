@@ -1,6 +1,6 @@
-import type { EnvironmentNodeAttributeValue } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeIdentityValue, type EnvironmentNodeIdentitySource } from "../record/index.ts";
 import type { EnvironmentNodeRules } from "../rules/index.ts";
+import { canonicalEnvironmentNodeKeyValue } from "./canonical-key-value.ts";
 
 /**
  * The parts an environment node's id is hashed from, under the key Core holds
@@ -10,15 +10,5 @@ import type { EnvironmentNodeRules } from "../rules/index.ts";
  * secret, are the empty string.
  */
 export function environmentNodeKeyParts(rules: EnvironmentNodeRules, node: EnvironmentNodeIdentitySource): string[] {
-  return [rules.environmentId, ...rules.identity.idFrom.map((name) => canonical(environmentNodeIdentityValue(node, name)))];
-}
-
-function canonical(value: EnvironmentNodeAttributeValue | undefined): string {
-  if (value === undefined) return "";
-  if (typeof value === "string") return `s:${value}`;
-  if (typeof value === "number") return `n:${String(value)}`;
-  if (typeof value === "boolean") return `b:${String(value)}`;
-  if (Array.isArray(value)) return `l:${JSON.stringify(value)}`;
-  const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  return `o:${JSON.stringify(entries)}`;
+  return [rules.environmentId, ...rules.identity.idFrom.map((name) => canonicalEnvironmentNodeKeyValue(environmentNodeIdentityValue(node, name)))];
 }

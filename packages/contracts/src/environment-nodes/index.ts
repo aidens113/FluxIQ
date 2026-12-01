@@ -5,6 +5,7 @@ export * from "./identity/index.ts";
 export * from "./key-digest.ts";
 export * from "./node/index.ts";
 export * from "./secrets/index.ts";
+export * from "./text-screen/index.ts";
 export type * from "./view.ts";
 export * from "./view-schema.ts";
 export * from "./zod.ts";

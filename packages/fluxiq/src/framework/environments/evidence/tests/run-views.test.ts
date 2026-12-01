@@ -42,6 +42,25 @@ describe("EnvironmentRunViews", () => {
     expect(resolved).toMatchObject({ ok: true, node: { ref: "r-milk-2" } });
   });
 
+  it("refuses an id whose node now holds another value of an exact attribute the model was never shown", () => {
+    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { weight: 30, compare: "exact" } }, identity: { idFrom: ["text"] } };
+    const remove = (ref: string, entry: string): EnvironmentNode => ({ ref, attributes: { text: "Remove", entry }, actions: ["remove"] });
+    const views = new EnvironmentRunViews(ledger);
+    const id = idOf(views.present(SCOPE, view(remove("r-a", "A-1"))).text, "Remove");
+    expect(views.resolve(SCOPE, view(remove("r-b", "B-2")), id, "remove")).toMatchObject({ ok: false, code: "environment.node.gone" });
+    const again = new EnvironmentRunViews(ledger);
+    const kept = idOf(again.present(SCOPE, view(remove("r-a", "A-1"))).text, "Remove");
+    expect(again.resolve(SCOPE, view(remove("r-a2", "A-1")), kept, "remove")).toMatchObject({ ok: true, node: { ref: "r-a2" } });
+  });
+
+  it("refuses an id whose node's idFrom attribute, which carries no weight, now holds another value", () => {
+    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { compare: "exact" } }, identity: { idFrom: ["entry"] } };
+    const remove = (ref: string, entry: string): EnvironmentNode => ({ ref, attributes: { text: "Remove", entry }, actions: ["remove"] });
+    const views = new EnvironmentRunViews(ledger);
+    const id = idOf(views.present(SCOPE, view(remove("r-a", "A-1"))).text, "Remove");
+    expect(views.resolve(SCOPE, view(remove("r-b", "B-2")), id, "remove")).toMatchObject({ ok: false, code: "environment.node.gone" });
+  });
+
   it("shows more of a collapsed run after an id was resolved against a newer view", () => {
     const views = new EnvironmentRunViews(SHOP);
     const first = views.present(SCOPE, view(...rows(2_000, "a")));

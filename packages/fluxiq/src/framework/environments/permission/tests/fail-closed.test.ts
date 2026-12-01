@@ -31,4 +31,11 @@ describe("a lasting act class Core does not know", () => {
     expect(environmentCallConsequences(kioskEnvironment, call, [])).toEqual(["send_or_publish"]);
     expect(environmentCallConsequences(withLastingAct(() => undefined), call, [])).toEqual([]);
   });
+
+  it("reads null from lastingAct as nothing lasting, as a host bridge may answer it", () => {
+    const answersNull = withLastingAct(() => null as unknown as undefined);
+    expect(environmentLastingActs(answersNull, call)).toEqual([]);
+    expect(environmentCallConsequences(answersNull, call, [])).toEqual([]);
+    expect(() => environmentCallConsequences(withLastingAct(() => unknownClass("")), call, [])).toThrow("environment.invalid_lasting");
+  });
 });

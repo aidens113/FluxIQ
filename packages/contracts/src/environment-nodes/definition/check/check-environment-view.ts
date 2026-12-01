@@ -23,7 +23,11 @@ export function checkEnvironmentView(environment: Environment, view: Environment
         issues.push({ path: `${path}.actions`, code: "environment.undeclared_node_action", message: `the node lists action "${action}", which ${environment.id} does not declare.` });
       }
     }
-    for (const name of node.secret ?? []) {
+    const secret: unknown = node.secret;
+    if (secret !== undefined && !Array.isArray(secret)) {
+      issues.push({ path: `${path}.secret`, code: "environment.secret_not_a_list", message: "the node's secret must be a list of attribute names." });
+    }
+    for (const name of Array.isArray(secret) ? (secret as readonly string[]) : []) {
       if (Object.hasOwn(node.attributes, name)) {
         issues.push({ path: `${path}.secret`, code: "environment.secret_value_sent", message: `"${name}" is marked secret, so its value must be left out of the view; only its name is sent.` });
       }
