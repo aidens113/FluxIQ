@@ -57,6 +57,10 @@
       "types": "./dist/fluxnode.d.ts",
       "import": "./dist/fluxnode.js"
     },
+    "./environment-nodes": {
+      "types": "./dist/environment-nodes.d.ts",
+      "import": "./dist/environment-nodes.js"
+    },
     "./apps": {
       "types": "./dist/apps.d.ts",
       "import": "./dist/apps.js"
