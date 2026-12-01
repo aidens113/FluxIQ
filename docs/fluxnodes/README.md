@@ -149,6 +149,7 @@ Examples
 - [A node with custom prompts and criteria](examples/custom-prompts-and-criteria.md)
 - [A pipeline](examples/pipeline.md)
 - [Per-run overrides over HTTP](examples/per-run-overrides-http.md)
+- [An Android environment](examples/android-environment.md) (an example: no Android host is built)
 
 ## Coming soon
 

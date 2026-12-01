@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       "@fluxiq/contracts/automation": `${root}/packages/contracts/src/automation.ts`,
       "@fluxiq/contracts/client-gateway": `${root}/packages/contracts/src/client-gateway.ts`,
+      "@fluxiq/contracts/environment-nodes": `${root}/packages/contracts/src/environment-nodes.ts`,
       "@fluxiq/contracts/core": `${root}/packages/contracts/src/core.ts`,
       "@fluxiq/contracts": `${root}/packages/contracts/src/index.ts`,
       "fluxiq/automation": `${root}/packages/fluxiq/src/framework/automation-service/public/index.ts`,

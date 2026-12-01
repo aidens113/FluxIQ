@@ -1425,7 +1425,12 @@ and the ids it has received (`ClientGatewaySeenCommandStore`). After the next
 holds instead of acting again (`answerRepeat`), and answers
 `server.reconcile_command` as `running`, `landed`, `unknown` or `not_seen`
 without acting (`reconcile`). An id answered `not_seen` is refused from then
-on, so a late copy cannot act after Core made the act again.
+on, so a late copy cannot act after Core made the act again. Core tells the
+client a command is settled for good with `server.retire_commands`
+(`{ commandIds }`, handled by `retire`); the client keeps what it holds for a
+command, its received mark and its kept answer, until exactly that id is
+retired, with no count limit and no timer. A client built before the message
+ignores it.
 
 **Host-lease fencing** (`src/host-lease/`). Core serializes a resource by host
 lease and refuses a command from a holder that lost it before sending. The
@@ -1442,8 +1447,11 @@ before.
 key-value port the reconciliation stores and the lease ledger keep their
 entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
-the browser closes. `clientGatewayMemoryArea` is the stand-in for a client
-without one.
+the browser closes, and it is marked `durable`. A storage area that does not
+outlive its client leaves `durable` unset, and the reconciliation then answers
+`not_seen` only for a command sent on a session the client held, and `unknown`
+(with `lasting` when the act was named) for any other. `clientGatewayMemoryArea`
+is the stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
 one rule for which client session a host may drive: `ready`, connected, of the
@@ -1523,6 +1531,17 @@ when the result's failure record parses and states `effect: "unacted"`, it is
 never "did not happen". Which acts commit is the domain's fact, carried on that
 record. No caller, ledger or event listener meets `interrupted`: the durable
 ledger and `ClientGatewayActionResult` keep their five statuses.
+
+When the gateway has closed a command (its result taken, its reconcile answer
+taken, or its outcome called uncertain or timed out) it retires it on the client
+with `server.retire_commands`, but only for a session that declared
+`answersReconcile`. Ids owed to a client with no ready session wait for its next
+`session.ready`. `server.reconcile_command` may carry the session the command was
+sent on, its `actionType` and its `parameters`, and is asked only about a command
+still open. A client's `unknown` answer with `lasting: false` settles as `failed`,
+retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
+(payload status `unknown_not_lasting`), so the ordinary retry follows; any other
+`unknown` stays `timed_out` and is held back.
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, closed with the gateway, or already

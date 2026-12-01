@@ -13,6 +13,17 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
   effect: "unacted"
 });
 
+// The payload marker an `unknown` result for an act that cannot last carries, so a domain can restate it by its own rule.
+const UNKNOWN_NOT_LASTING_PAYLOAD_STATUS = "unknown_not_lasting";
+
+const UNKNOWN_NOT_LASTING_FAILURE: AutomationStudioFailureRecord = Object.freeze({
+  category: "timeout",
+  code: "client_gateway.command_unknown_not_lasting",
+  retryable: true,
+  stage: "dispatch",
+  effect: "unacted"
+});
+
 /**
  * The result a command whose answer never came is settled with, once its
  * client was asked what became of it (C8, B3):
@@ -23,9 +34,14 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
  * - `not_seen`: a failure that did nothing (`effect: "unacted"`, retryable), so
  *   the ordinary retry follows; the payload says `not_seen` for a domain that
  *   restates failures in its own codes;
- * - `running` (still, after the one bounded wait) and `unknown`: `timed_out`,
- *   exactly as before the client could be asked, so the caller's effect check
- *   and its uncertain outcome follow and nothing is pressed again.
+ * - `unknown` with `lasting: false`: the client cannot say what became of it,
+ *   but its act cannot make a lasting change, so making it again cannot do
+ *   anything twice: a retryable failure that did nothing, as for `not_seen`,
+ *   with its own code and payload marker (`unknown_not_lasting`) so a domain can
+ *   restate it by its own rule for which acts last;
+ * - `running` (still, after the one bounded wait) and any other `unknown`:
+ *   `timed_out`, exactly as before the client could be asked, so the caller's
+ *   effect check and its uncertain outcome follow and nothing is pressed again.
  *
  * With no answer at all -- no session of that client said it answers, so
  * nobody was asked -- the result is today's `timed_out`, unmarked.
@@ -47,6 +63,18 @@ export function clientGatewayReconciledResult(commandId: string, answer: ClientG
       failure: { ...NOT_SEEN_FAILURE },
       payload: { status: NOT_SEEN_PAYLOAD_STATUS },
       metadata: { reconciled: "not_seen" }
+    };
+  }
+  if (answer.state === "unknown" && answer.lasting === false) {
+    const message = "The client cannot say what became of this command, and the act changes nothing that lasts, so it may be sent again.";
+    return {
+      commandId,
+      status: "failed",
+      message,
+      error: message,
+      failure: { ...UNKNOWN_NOT_LASTING_FAILURE },
+      payload: { status: UNKNOWN_NOT_LASTING_PAYLOAD_STATUS },
+      metadata: { reconciled: "unknown" }
     };
   }
   return { ...timedOut, metadata: { reconciled: answer.state } };
