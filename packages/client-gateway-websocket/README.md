@@ -160,14 +160,23 @@ made twice blindly.
 - `reconcile` answers Core's `server.reconcile_command` as `running`, `landed`,
   `unknown` or `not_seen` (`clientGatewayReconcileAnswer`), never by acting. An
   id answered `not_seen` is refused from then on with the host's
-  `notSeenResult`.
+  `notSeenResult`. The question may carry the `sessionId` the command was sent
+  on, its `actionType` and its `parameters`. When the storage is not `durable`,
+  `not_seen` is answered only for a command sent on a session this client held;
+  any other command is `unknown`, with `lasting` (from `commits`) when the act
+  was named. `lasting: false` on `unknown` means the act cannot make a lasting
+  change, and Core may make it again.
+- `retire(commandIds)` handles Core's `server.retire_commands`. It forgets
+  exactly those ids: the kept answer, the received mark and a `not_seen`
+  refusal. Nothing else lets an id go: there is no count limit and no timer.
+  An id retired while its command still runs keeps nothing once it settles.
 
 Which acts commit, and what an interrupted or refused command reports, are the
 host's facts, passed in as `commits`, `interruptedResult` and `notSeenResult`.
 Records live in `ClientGatewayInFlightRecordStore` (one key per command,
 default prefix `fluxiq.inFlight.`) and received ids in
-`ClientGatewaySeenCommandStore` (default prefix `fluxiq.commandSeen.`, the
-newest 64), both over a storage area.
+`ClientGatewaySeenCommandStore` (default prefix `fluxiq.commandSeen.`, each kept
+with whether its act commits until retired), both over a storage area.
 
 ## Host-lease fencing
 
@@ -193,7 +202,10 @@ lease already seen.
 and the host-lease ledger keep their entries in: `get(null)`, `set(items)` and
 `remove(key)`. In a browser it is session storage, which outlives the
 background worker that wrote it and is forgotten when the browser closes.
-`clientGatewayMemoryArea` lives as long as its process. It still answers a
+The optional `durable` flag says the area
+outlives the client; it is false when absent, the safe reading, and
+reconciliation then answers `unknown` rather than `not_seen` for a command from
+a session the client never held. `clientGatewayMemoryArea` lives as long as its process. It still answers a
 repeated command id, but cannot report a command that a restarted client lost.
 
 ## Session pick

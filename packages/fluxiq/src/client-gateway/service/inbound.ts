@@ -1,4 +1,5 @@
 import type { ClientGatewayClientMessage, ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
+import { withoutEnvironmentSecretValues } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayAuditLog } from "./audit-log.ts";
 import type { ClientGatewayCommands } from "./commands.ts";
 import type { ClientGatewayEventBus } from "./event-bus.ts";
@@ -62,6 +63,12 @@ export class ClientGatewayInbound {
    * parsed, before anything awaits -- and then what became of it
    * (`./trace-tap/`). Private capture traffic bypasses tracing. Unparseable
    * input throws a source-free error because it cannot be classified safely.
+   *
+   * A message holding an environment node's secret value has the value
+   * dropped first (`withoutEnvironmentSecretValues`, names kept), so neither
+   * the trace nor anything past this door ever holds one. Such a message is
+   * recorded as the JSON text of what Core handled, which is everything a
+   * replay needs: nothing in Core reads a secret value.
    */
   async receiveRaw(sessionId: string, rawMessage: string): Promise<void> {
     let parsed: ClientGatewayClientMessage;
@@ -72,11 +79,17 @@ export class ClientGatewayInbound {
       this.trace.parseFailed(sessionId, "[unparseable protocol message]", error);
       throw error;
     }
+    const screened = withoutEnvironmentSecretValues(parsed);
+    if (screened !== parsed) {
+      await this.receive(sessionId, screened);
+      return;
+    }
     await this.deliver(sessionId, parsed, parsed.type === "client.dataset_capture" ? undefined : this.trace.inboundText(sessionId, rawMessage, parsed));
   }
 
-  /** A message handed over in process: recorded under a trace as its JSON text at entry, then handled as raw text is. */
-  async receive(sessionId: string, message: ClientGatewayClientMessage): Promise<void> {
+  /** A message handed over in process: its secret values dropped, recorded under a trace as its JSON text at entry, then handled as raw text is. */
+  async receive(sessionId: string, received: ClientGatewayClientMessage): Promise<void> {
+    const message = withoutEnvironmentSecretValues(received);
     await this.deliver(sessionId, message, message.type === "client.dataset_capture" ? undefined : this.trace.inboundMessage(sessionId, message));
   }
 

@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { defineEnvironment, environmentNodeId, ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
+import { z } from "@fluxiq/sdk";
+import type { JsonObject } from "../../../../core/index.ts";
+import { environmentNodeIdentityRecord, environmentNodeRules, environmentViewNodes } from "../../../../runtime/environment-nodes/index.ts";
+import { environmentNames } from "../../names/index.ts";
+import { fakeKioskClient } from "../../tests/fake-client.ts";
+import { kioskContext } from "../../tests/kiosk-context.ts";
+import { kioskNode, paymentScreen } from "../../tests/made-up-environment.ts";
+import { EnvironmentViewStore } from "../../views/index.ts";
+import { createEnvironmentDispatcher } from "../index.ts";
+
+/**
+ * A thin definition: a target is found by its handle alone, and a tap is a send
+ * when the target reads "Send". Identity can then land on a node the step was
+ * not saved on, which is what the dispatcher's own lastingAct check is for.
+ */
+function thinContext() {
+  const environment = defineEnvironment({
+    id: "kiosk",
+    title: "Ticket kiosk",
+    runtime: "kiosk",
+    attributes: { role: { weight: 10, showToModel: true }, text: { showToModel: true }, handle: { weight: 40, compare: "exact" } },
+    identity: { idFrom: ["handle"] },
+    actions: { tap: { description: "Tap a control.", params: z.object({ target: environmentNodeId() }) } },
+    lastingAct: (call) => (call.nodes.target?.text === "Send" ? "send" : undefined),
+    guidance: { instructions: "Tap a control by its id." }
+  });
+  const client = fakeKioskClient();
+  const names = environmentNames(environment);
+  const rules = environmentNodeRules(environment);
+  const store = new EnvironmentViewStore(environment, names, client);
+  store.listen();
+  return { client, dispatch: createEnvironmentDispatcher({ environment, rules, names, store, port: client }) };
+}
+
+/** The Pay control's identity as a saved step holds it, taken from the first screen. */
+function savedPay(context: ReturnType<typeof kioskContext>): JsonObject {
+  const pay = environmentViewNodes(paymentScreen()).find((node) => node.attributes.text === "Pay")!;
+  return environmentNodeIdentityRecord(context.rules, pay) as unknown as JsonObject;
+}
+
+describe("the environment's dispatcher (a saved step's replay)", () => {
+  it("finds a moved target by identity and sends the client its new ref, with no model", async () => {
+    const context = kioskContext();
+    const saved = savedPay(context);
+    context.client.sendView(paymentScreen({ payRef: "r-pay-moved", payAt: { x: 40, y: 520 }, payPath: "screen/footer/pay", payFirst: false }));
+    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 12.5 } });
+    expect(outcome.status).toBe("succeeded");
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-moved", amount: 12.5 }, target: { ref: "r-pay-moved" } }]);
+  });
+
+  it("refuses an ambiguous or missing target as unacted, so Core's recovery takes it", async () => {
+    const context = kioskContext();
+    const saved = savedPay(context);
+    const twin = (ref: string, x: number) => kioskNode(ref, { role: "button", text: "Pay", handle: "pay", path: "screen/actions/pay", area: { x, y: 400, width: 80, height: 30 } }, ["tap", "pay"]);
+    context.client.sendView({ settled: true, nodes: [twin("r-a", 10), twin("r-b", 10)] });
+    const ambiguous = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 1 } });
+    expect(ambiguous).toMatchObject({ status: "failed", failure: { category: "target_ambiguous", code: "environment.target_ambiguous", stage: "target_resolution", effect: "unacted" } });
+    context.client.sendView({ settled: true, nodes: [kioskNode("r-x", { role: "heading", text: "Closed", path: "screen/heading" })] });
+    const missing = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 1 } });
+    expect(missing).toMatchObject({ status: "failed", failure: { category: "target_not_found", code: "environment.target_not_found" } });
+    expect(context.client.commands).toEqual([]);
+  });
+
+  it("refuses a view the client has not reported settled, without waiting", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen({ settled: false }));
+    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 } });
+    expect(outcome).toMatchObject({ status: "failed", failure: { code: "environment.view_not_settled", retryable: true, transient: true } });
+    expect(context.client.commands).toEqual([]);
+  });
+
+  it("refuses with no client view, and a raw id where a saved target belongs", async () => {
+    const context = kioskContext();
+    expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } })).toMatchObject({ error: "environment.no_client" });
+    context.client.sendView(paymentScreen());
+    expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: "n1234" } })).toMatchObject({ status: "rejected", error: "environment.target_unsaved" });
+    expect(await context.dispatch({ outputId: "kiosk.fly", parameters: {} })).toMatchObject({ status: "rejected", error: "environment.unknown_action" });
+  });
+
+  it("refuses a step whose target needs a permission its recorded consequences do not cover", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    const send = environmentNodeIdentityRecord(context.rules, environmentViewNodes(paymentScreen()).find((node) => node.attributes.text === "Send")!) as unknown as JsonObject;
+    const outcome = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: send }, consequences: [] });
+    expect(outcome).toMatchObject({ status: "rejected", error: "environment.permission_not_recorded", failure: { effect: "unacted", retryable: false } });
+    expect(context.client.commands).toEqual([]);
+    const recorded = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: send }, consequences: ["send_or_publish"] });
+    expect(recorded.status).toBe("succeeded");
+    expect(context.client.commands).toHaveLength(1);
+  });
+
+  it("refuses a re-found target that lastingAct classes as more than the target the step was saved on", async () => {
+    const context = thinContext();
+    context.client.sendView({ settled: true, nodes: [kioskNode("r-go", { role: "button", text: "Send", handle: "go" }, ["tap"])] });
+    const outcome = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: { attributes: { role: "button", text: "Next", handle: "go" } } } });
+    expect(outcome).toMatchObject({ status: "rejected", error: "environment.permission_not_recorded" });
+    expect(context.client.commands).toEqual([]);
+  });
+
+  it("refuses a step whose lastingAct names a class Core does not know, and reads null as nothing lasting", async () => {
+    for (const [answer, sent] of [["payment", 0], [null, 1]] as const) {
+      const context = kioskContext();
+      // A host bridge's answer, unchecked: the unknown class and the null are the point.
+      const environment: Environment = { ...context.environment, lastingAct: (() => answer) as unknown as NonNullable<Environment["lastingAct"]> };
+      const dispatch = createEnvironmentDispatcher({ ...context, environment });
+      context.client.sendView(paymentScreen());
+      const outcome = await dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } });
+      if (sent === 0) expect(outcome).toMatchObject({ status: "rejected", error: "environment.invalid_lasting", failure: { effect: "unacted" } });
+      else expect(outcome.status).toBe("succeeded");
+      expect(context.client.commands).toHaveLength(sent);
+    }
+  });
+
+  it("refuses when the target found is not the one a person approved", async () => {
+    const context = kioskContext();
+    const saved = savedPay(context);
+    context.client.sendView(paymentScreen({ payAt: { x: 40, y: 520 } }));
+    const approved = { sessionId: "session.kiosk", targets: { target: (saved as { attributes: EnvironmentNodeAttributeMap }).attributes } };
+    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 1 }, consequences: ["move_money"], approved });
+    expect(outcome).toMatchObject({ status: "rejected", error: "environment.node.changed" });
+    expect(context.client.commands).toEqual([]);
+    context.client.sendView(paymentScreen({ payRef: "r-pay-2" }));
+    expect((await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 1 }, consequences: ["move_money"], approved })).status).toBe("succeeded");
+    expect(context.client.commands.map((command) => command.target?.ref)).toEqual(["r-pay-2"]);
+  });
+
+  it("never sends a value the run was to supply and did not, such as text recorded as withheld", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    const amount = environmentNodeIdentityRecord(context.rules, environmentViewNodes(paymentScreen()).find((node) => node.attributes.text === "Amount")!) as unknown as JsonObject;
+    const outcome = await context.dispatch({ outputId: "kiosk.type", parameters: { target: amount, text: { $state: { path: "pin" } } } });
+    expect(outcome).toMatchObject({ status: "rejected", error: "environment.parameter_unbound" });
+    expect(context.client.commands).toEqual([]);
+  });
+
+  it("screens what the client says: a text holding a ref or an unshown value is replaced whole, data strings included", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Timed out on screen/actions/pay", payload: { data: { note: "kept at screen/heading", title: "Harbour tour" } }, failure: { category: "unexpected_state", code: "r-pay.gone", retryable: false, actual: "r-pay was gone" } });
+    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 } });
+    const said = JSON.stringify(outcome);
+    for (const hidden of ["r-pay", "screen/actions/pay", "screen/heading"]) expect(said).not.toContain(hidden);
+    expect(outcome.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`);
+    expect(outcome.error).toBe("kiosk.pay.failed");
+    expect(outcome.failure).toMatchObject({ code: "kiosk.pay.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`, retryable: false });
+    expect(outcome.payload).toEqual({ data: { note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`, title: "Harbour tour" } });
+  });
+
+  it("keeps the view a reply carries and hands back only the action's data", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    context.client.answer = () => ({ status: "succeeded", payload: { data: { tickets: 3 }, view: paymentScreen({ payFirst: false }) as unknown as JsonObject } });
+    const outcome = await context.dispatch({ outputId: "kiosk.read", parameters: {} });
+    expect(outcome.payload).toEqual({ data: { tickets: 3 } });
+    expect(context.store.latest("session.kiosk")?.nodes[3]?.children?.[0]?.ref).toBe("r-send");
+  });
+});
