@@ -1,0 +1,62 @@
+import { fluxNodeRuntimeSchema } from "@fluxiq/contracts/fluxnode";
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { environmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
+import type { FluxIQ } from "../../index.ts";
+import { environmentRuntimeAdapter } from "../adapter/index.ts";
+import { environmentClientPort } from "../client/index.ts";
+import { createEnvironmentDispatcher } from "../dispatch/index.ts";
+import { environmentDomainIo, environmentDomainRegistration } from "../domain/index.ts";
+import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
+import { environmentNames } from "../names/index.ts";
+import { environmentNodeRuntime } from "../nodes/index.ts";
+import { environmentRecordingDomain } from "../recording/index.ts";
+import { EnvironmentViewStore } from "../views/index.ts";
+import { EnvironmentRegistrationError } from "./registration-error.ts";
+
+/**
+ * Registers a defined environment with a FluxIQ instance, so it runs through
+ * Core's own engine with Core-minted ids. It compiles into Core's six
+ * registrations: the domain, its IO, its recording domain, the native node
+ * runtime, the runtime adapter and the evidence runtime, plus the one runtime
+ * bundle for the one FluxNode runtime it serves (`environment.runtime`).
+ *
+ * Every check runs before anything is registered, so a refusal leaves the
+ * instance as it was. Until Core routes by runtime (phase 2), the service has
+ * one slot for an evidence runtime and one for a native node runtime, so an
+ * instance takes one environment, on its active domain.
+ */
+export function registerEnvironment(fluxiq: FluxIQ, environment: Environment): void {
+  const names = environmentNames(environment);
+  const rules = environmentNodeRules(environment);
+  refuseUnregistrable(fluxiq, environment, names.domainId, names.adapterId);
+  const port = environmentClientPort(fluxiq);
+  const store = new EnvironmentViewStore(environment, names, port);
+  const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port });
+  const nodes = environmentNodeRuntime(environment, rules, names);
+  const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, views: new EnvironmentRunViews(rules) }, environmentSystemInstructions(environment));
+  const recording = environmentRecordingDomain(environment);
+  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, nodes, nodesIdentity: null });
+  fluxiq.registerDomain(environmentDomainRegistration(environment, names));
+  fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch }));
+  if (recording) fluxiq.programs.automationStudio.registerRecordingDomain(recording);
+  if (fluxiq.activeDomainId === null) fluxiq.programs.automationStudio.bindIoRuntime(fluxiq.io, names.domainId);
+  fluxiq.bindAutomationStudioNativeNodeRuntime(nodes);
+  fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, dispatch));
+  fluxiq.programs.automationStudio.bindLlmEvidenceRuntime(evidence);
+  store.listen();
+}
+
+function refuseUnregistrable(fluxiq: FluxIQ, environment: Environment, domainId: string, adapterId: string): void {
+  if (!fluxNodeRuntimeSchema.safeParse(environment.runtime).success) throw new EnvironmentRegistrationError("environment.register.invalid_runtime", `"${environment.runtime}" is not a FluxNode runtime id.`);
+  if (fluxiq.runtimeBundles.multiple) throw new EnvironmentRegistrationError("environment.register.instance_taken", "this FluxIQ instance already has an environment registered; it binds one until Core routes by runtime.");
+  if (fluxiq.activeDomainId !== null && fluxiq.activeDomainId !== domainId) {
+    throw new EnvironmentRegistrationError("environment.register.other_active_domain", `this FluxIQ instance runs domain "${fluxiq.activeDomainId}"; create it with domainId "${domainId}" or none.`);
+  }
+  if (fluxiq.domains.maybeGet(domainId)) throw new EnvironmentRegistrationError("environment.register.domain_taken", `a domain "${domainId}" is already registered.`);
+  const io = fluxiq.ioSnapshot(domainId);
+  if (io.inputs.length > 0 || io.outputs.length > 0) throw new EnvironmentRegistrationError("environment.register.io_taken", `domain "${domainId}" already has IO registered.`);
+  if (fluxiq.programs.automationStudio.listRecordingDomains().some((domain) => domain.domainId === domainId)) {
+    throw new EnvironmentRegistrationError("environment.register.recording_taken", `a recording domain "${domainId}" is already registered.`);
+  }
+  if (fluxiq.runtime.adaptersList().some((adapter) => adapter.adapterId === adapterId)) throw new EnvironmentRegistrationError("environment.register.adapter_taken", `a runtime adapter "${adapterId}" is already registered.`);
+}
