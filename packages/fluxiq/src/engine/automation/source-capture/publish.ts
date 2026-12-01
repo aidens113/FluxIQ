@@ -2,7 +2,7 @@ import type { AutomationNodeExecutionResult } from "../../../components/automati
 import type { AutomationStudioSourceCapturedEvent } from "./event.ts";
 import { freezeAutomationStudioDatasetCaptureData, automationStudioDatasetCaptureProvenance as provenance } from "../records/source/index.ts";
 
-/** Called only after required command receipt/consumption. Collector failure never erases act accounting. */
+/** Called only after required command receipt and consumption, or once a receipted act is left unconsumed because its records failed to save. Collector failure never erases act accounting. */
 export async function publishAutomationStudioSourceCaptured(
   hook: ((event: AutomationStudioSourceCapturedEvent) => void | Promise<void>) | undefined,
   event: AutomationStudioSourceCapturedEvent | undefined,

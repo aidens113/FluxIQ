@@ -165,7 +165,11 @@ original logical records plus selection: a later resolver must explicitly
 support scalar/subfield projection or refuse that binding.
 
 Events are prepared during binding/capture and published after required command
-receipt/consume accounting and output merge, before later effects. Collector
+receipt/consume accounting and output merge, before later effects. A receipted
+required act whose typed storage failed (or whose answer has no handled status)
+is never consumed: its event is still published, then the attempt throws
+`executor.required_result_unhandled` with the receipt open, so the run stays
+latched and cannot reach the next node. Collector
 failure stops later effects with fixed `source_capture.collection_failed`
 metadata, preserving earlier receipts/acts and any stronger primary failure.
 Callback error text is never copied. Missing required answers produce failed

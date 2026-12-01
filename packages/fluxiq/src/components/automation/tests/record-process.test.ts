@@ -29,11 +29,13 @@ const VALUES = [
   "automationStudioRecordConditionPattern",
   "automationStudioRecordRowIdentity",
   "countAutomationStudioRecordUnsortableRows",
+  "parseAutomationStudioRecordSelection",
   "readAutomationStudioRecordConditionDateBound",
   "readAutomationStudioRecordConditionWithin",
   "readAutomationStudioRecordDate",
   "readAutomationStudioRecordNumber",
   "readAutomationStudioRecordSortValue",
+  "selectAutomationStudioRecordRows",
   "sortAutomationStudioRecordRows"
 ] as const;
 

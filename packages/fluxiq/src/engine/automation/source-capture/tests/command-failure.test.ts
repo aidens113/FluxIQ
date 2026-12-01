@@ -21,7 +21,7 @@ function requiredRun(consume: () => Promise<void>, receipted: (ordinal: number) 
   return run;
 }
 
-it("retains failed typed-storage capture events after the receipted command is consumed", async () => {
+it("retains a failed typed-storage capture event without consuming the receipted command", async () => {
   const read = await sealedRead([{ value: "PRIVATE_STORED_ORIGINAL" }]);
   const consume = vi.fn(async () => undefined);
   const events: AutomationStudioSourceCapturedEvent[] = [];
@@ -30,12 +30,13 @@ it("retains failed typed-storage capture events after the receipted command is c
     effectDispatcher: () => ({ status: "success", outputs: { result: read } }),
     onRecordBatch: () => { throw new Error("PRIVATE_STORAGE_ERROR"); },
     sourceCaptured: event => {
-      expect(consume).toHaveBeenCalledOnce();
+      expect(consume).not.toHaveBeenCalled();
       events.push(event);
     }
   });
   expect(trace.status).toBe("failed");
-  expect(consume).toHaveBeenCalledOnce();
+  // Records the Flow must save were lost: the act's receipt stays unconsumed, which latches the run.
+  expect(consume).not.toHaveBeenCalled();
   expect(events).toHaveLength(1);
   expect(events[0]?.status).toBe("failed");
   expect(events[0]?.source.datasetCaptures[0]?.captureId).toBe("capture.one");

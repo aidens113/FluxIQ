@@ -17,6 +17,7 @@ vi.mock("../../../../server/browser-trust", async () => {
 });
 
 const ROUTE = appRouteIamContract("POST", "/api/client-gateway/automation-studio-context");
+const PANEL_ONLY_ROUTE = appRouteIamContract("POST", "/api/client-gateway/approve-pairing");
 beforeEach(resetRouteRuntime);
 
 describe("body-derived tenant route resources", () => {
@@ -65,9 +66,10 @@ describe("body-derived tenant route resources", () => {
   });
 
   it("never invokes a resolver for an invalid cookie, unsupported channel or absent identity", async () => {
-    for (const request of [routeRequest({ cookie: "invalid", bearer: "browser-a-token" }), routeRequest({ cookie: null, bearer: "browser-a-token" }), routeRequest({ cookie: null })]) {
+    // Since t1095 the studio-context route admits a paired client, so a bearer-only call is the unsupported channel on a panel-only route.
+    for (const [request, contract] of [[routeRequest({ cookie: "invalid", bearer: "browser-a-token" }), ROUTE], [routeRequest({ cookie: null, bearer: "browser-a-token" }), PANEL_ONLY_ROUTE], [routeRequest({ cookie: null }), ROUTE]] as const) {
       const resolver = vi.fn(async () => ({}));
-      expect(await workspaceRouteContext(request, ROUTE, resolver)).toMatchObject({ ok: false });
+      expect(await workspaceRouteContext(request, contract, resolver)).toMatchObject({ ok: false });
       expect(resolver).not.toHaveBeenCalled();
     }
     expect(runtime.manager.acquire).not.toHaveBeenCalled();

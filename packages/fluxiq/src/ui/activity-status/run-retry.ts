@@ -41,6 +41,11 @@ const LADDER_ENDS: ReadonlySet<string> = new Set([
   "The quick fixes didn't help"
 ]);
 
+/** True when `title` is one of Core's recovery-ladder rows, its choices and its ends: FluxIQ's own words, never the model's. */
+export function isRecoveryLadderTitle(title: string): boolean {
+  return RETRY_CHOICES.has(title) || LADDER_ENDS.has(title);
+}
+
 /** A failed step whose failure names no reason. */
 const UNEXPLAINED = "That step didn't work";
 /** What a retry adds to why the step failed. */

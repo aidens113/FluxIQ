@@ -70,10 +70,9 @@ describe("the ledger answer on the real run datasets", () => {
     const page = await restored.getRunDatasetPage({ projectId: PROJECT, runId: RUN, datasetId: stored.datasetId }, { retained: "answer" });
     expect(page).toMatchObject({ rows: [], schema: answer.recordSchema, summary: { datasetId: stored.datasetId, recordCount: 0 } });
     // Changed by t984 (8c50dc21c, exact batches): the evidence names each batch's producing node and its invalid-row
-    // count, which the sink writes as `exploration.<tool>` (`../row-sink.ts`) and none here. Since bc7be576c/e5b289429 it
-    // also carries each batch's source lineage: a read handed no captured source receipts says so, `legacy_unknown` with
-    // none (`engine/automation/records/source/lineage.ts`), which is what this read was given.
-    expect(await restored.readRunDatasetEvidence({ projectId: PROJECT, runId: RUN })).toEqual([{ datasetId: stored.datasetId, batchKey: "read/empty", nodeId: "exploration.web.read", invalidCount: 0, source: { datasetCaptures: [], sourceState: "legacy_unknown" } }]);
+    // count, which the sink writes as `exploration.<tool>` (`../row-sink.ts`) and none here.
+    expect(await restored.readRunDatasetEvidence({ projectId: PROJECT, runId: RUN })).toEqual([{ datasetId: stored.datasetId, batchKey: "read/empty", nodeId: "exploration.web.read", invalidCount: 0, source: { sourceState: "legacy_unknown", datasetCaptures: [] } }]);
+    // Since t1106 (bc7be576c) the evidence also names each batch's source lineage; a sink batch with no capture says so.
   });
 
   it("publishes all pages and a reread in exact page order, including exports and source provenance", async () => {

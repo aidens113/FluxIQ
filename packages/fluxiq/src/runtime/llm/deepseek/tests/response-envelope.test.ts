@@ -231,7 +231,7 @@ describe("an evidence decision whose kind is the key name callId", () => {
 
   it("says which field was at fault and what it may be, where the kind is refused", () => {
     const refused = errors(read({ kind: "callId", toolId: "core.run_node" })).find((diagnostic) => diagnostic.code === "llm_output.invalid_evidence_decision");
-    expect(refused).toMatchObject({ path: "response.decision.kind", message: expect.stringContaining("tool_call, complete, amend_draft") });
+    expect(refused).toMatchObject({ path: "response.decision.kind", message: expect.stringContaining("tool_call, action_batch, complete, amend_draft") });
   });
 });
 
