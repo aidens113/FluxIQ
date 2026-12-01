@@ -97,13 +97,13 @@ describe("the commands a gateway sent", () => {
     const history = new ClientGatewayCommandHistory(() => 1, { clientKnown: (clientId) => known.has(clientId) });
     open(history, "command.kept");
     open(history, "command.late-close");
-    history.sessionGone(sender.sessionId);
+    history.sessionGone(sender.sessionId, sender.clientId);
     history.closed("command.kept", "timed_out");
     expect(history.intake({ sessionId: "session.2", clientId: sender.clientId }, answer("command.kept")).kind, "its client is still known on another session").toBe("late");
     open(history, "command.kept");
     history.closed("command.kept", "timed_out");
     known.delete(sender.clientId);
-    history.sessionGone("session.unrelated");
+    history.sessionGone("session.unrelated", sender.clientId);
     expect(history.intake(sender, answer("command.kept"))).toEqual({ kind: "unknown_command" });
     expect(history.route("command.late-close"), "an open command outlives its client's sessions").toBeDefined();
     history.closed("command.late-close", "uncertain");
@@ -130,5 +130,63 @@ describe("the commands a gateway sent", () => {
     const history = new ClientGatewayCommandHistory(() => 1);
     history.opened({ commandId: "command.1", sessionId: sender.sessionId, clientId: sender.clientId, actionType: "example.press", durable: false });
     expect(history.intake({ sessionId: "session.2", clientId: "client.2" }, answer("command.1"))).toEqual({ kind: "foreign_client" });
+  });
+
+  it("on a session going, looks only at that session's declarations and, when its client is gone, that client's commands", () => {
+    const asked: string[] = [];
+    const known = new Set(["client.a", "client.b"]);
+    const history = new ClientGatewayCommandHistory(() => 1, {
+      clientKnown: (clientId) => {
+        asked.push(clientId);
+        return known.has(clientId);
+      }
+    });
+    for (let index = 0; index < 500; index += 1) {
+      history.opened({ commandId: `other.${index}`, sessionId: "session.b", clientId: "client.b", actionType: "example.press", durable: false });
+      history.closed(`other.${index}`, "timed_out");
+    }
+    history.opened({ commandId: "mine.1", sessionId: "session.a1", clientId: "client.a", actionType: "example.press", durable: false });
+    history.closed("mine.1", "timed_out");
+    asked.length = 0;
+    history.sessionGone("session.a1", "client.a");
+    expect(asked, "one presence check, for the dropped session's client").toEqual(["client.a"]);
+    expect(history.intake({ sessionId: "session.b", clientId: "client.b" }, answer("other.0")).kind, "another client's commands are kept").toBe("late");
+  });
+
+  it("a session going drops only its client's closed commands, and only once the client has no session left", () => {
+    const known = new Set(["client.a", "client.b"]);
+    const history = new ClientGatewayCommandHistory(() => 1, { clientKnown: (clientId) => known.has(clientId) });
+    const a = { sessionId: "session.a", clientId: "client.a" };
+    const b = { sessionId: "session.b", clientId: "client.b" };
+    for (const who of [a, b]) {
+      history.opened({ commandId: `closed.${who.clientId}`, ...who, actionType: "example.press", durable: false });
+      history.closed(`closed.${who.clientId}`, "timed_out");
+      history.opened({ commandId: `open.${who.clientId}`, ...who, actionType: "example.press", durable: false });
+    }
+    history.sessionGone("session.a", "client.a");
+    expect(history.intake(a, answer("closed.client.a")).kind, "its client is still known").toBe("late");
+    history.opened({ commandId: "closed.client.a", ...a, actionType: "example.press", durable: false });
+    history.closed("closed.client.a", "timed_out");
+    known.delete("client.a");
+    history.sessionGone("session.a", "client.a");
+    expect(history.intake(a, answer("closed.client.a")).kind).toBe("unknown_command");
+    expect(history.route("open.client.a"), "an open command is kept").toBeDefined();
+    expect(history.intake(b, answer("closed.client.b")).kind, "another client's command is untouched").toBe("late");
+  });
+
+  it("keeps its per-client and per-session indexes in step as commands are acknowledged, filed and reopened", () => {
+    const history = new ClientGatewayCommandHistory(() => 1);
+    for (const commandId of ["c.1", "c.2", "c.3"]) {
+      open(history, commandId);
+      history.closed(commandId, "timed_out");
+    }
+    history.declared(sender.clientId, "session.2");
+    expect(history.intake(sender, answer("c.1")).kind).toBe("late");
+    open(history, "c.2");
+    expect(history.forgotten(sender.clientId, { declarationSessionId: "session.2", reporting: [] })).toBe(true);
+    expect(history.route("c.2"), "reopened, so open and no longer covered").toBeDefined();
+    expect(history.intake(sender, answer("c.3"))).toEqual({ kind: "unknown_command" });
+    history.sessionGone("session.2", sender.clientId);
+    expect(history.forgotten(sender.clientId, { declarationSessionId: "session.2", reporting: [] })).toBe(true);
   });
 });

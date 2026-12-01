@@ -64,7 +64,14 @@ reference code.
   three open failures it was.
 - `send(type, payload)` sends on the open socket, or queues the message in the
   outbox while the socket is down. After `server.session_ready` the host calls
-  `flushQueue()`.
+  `flushQueue()`. Flushes run one at a time: one asked for while another is
+  under way waits for it, then delivers what was queued since.
+- `sendAfterQueued(type, payload)` is the ordered send: the message always
+  enters the outbox and is delivered by a flush once a ready socket is up
+  (straight away when one is up now), so it goes out after every message
+  queued before it and never overtakes a flush under way. It is for a message
+  whose meaning depends on what was sent before it, such as
+  `client.commands_forgotten`. A failed flush rejects and leaves it queued.
 
 ```ts
 const connection = new FluxIQClientGatewayConnection({
@@ -189,7 +196,8 @@ made twice blindly.
   refusal. An id retired while its command still runs keeps nothing once it
   settles. Once applied it is acknowledged through the optional `acknowledge`
   dependency (`client.commands_forgotten`) as `{ retired, reporting }`, where
-  `reporting` names the retired commands still running here.
+  `reporting` names the retired commands still running here and those whose
+  result the offline queue held (`queuedResult`) as the retirement was applied.
 - `declared(declaration)` handles Core's `server.outstanding_commands`, which
   comes as a session becomes ready and names every earlier command Core may
   still ask about, with the session each was sent on
@@ -203,10 +211,14 @@ made twice blindly.
   its session is open in this process (`sessionReady` called, not ended); any
   other declaration is ignored whole. Once applied it is acknowledged as
   `{ declarationSessionId, reporting }`, where `reporting` names every command
-  running here. A record left in flight is reported before either
-  acknowledgement, and a failed acknowledgement rejects for the host to
+  running here and every forgotten one whose result the offline queue held
+  just before it was forgotten. A record left in flight is reported before
+  either acknowledgement, and a failed acknowledgement rejects for the host to
   report. Retirements and declarations apply one at a time, in the order they
-  came.
+  came. A host sends the acknowledgement with the ordered send
+  (`sendAfterQueued`), so a result still queued reaches Core before the
+  acknowledgement that lets Core forget its command; the environment client
+  does.
 - Nothing else lets an id go: there is no count limit and no timer. After a
   Core restart, or a long absence, the next declaration is what lets the old
   ids go.

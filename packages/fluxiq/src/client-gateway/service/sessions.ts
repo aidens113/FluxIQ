@@ -57,7 +57,11 @@ export class ClientGatewaySessionRegistry {
   private readonly gated = new Set<string>();
   private readyGate: ((session: InternalSession) => void) | undefined;
   // Told each session id the registry drops for good (`onGone`).
-  private readonly goneListeners = new Set<(sessionId: string) => void>();
+  private readonly goneListeners = new Set<(sessionId: string, clientId: string) => void>();
+  // How many sessions the registry holds per client id, and the client id each
+  // held session was counted under, so a drop always undoes its own count.
+  private readonly perClient = new Map<string, number>();
+  private readonly countedAs = new Map<string, string>();
   private readonly now: () => number;
   private readonly retention: ClientGatewaySessionRetention;
 
@@ -86,6 +90,7 @@ export class ClientGatewaySessionRegistry {
       outbound: []
     };
     this.sessions.set(session.sessionId, session);
+    this.count(session.sessionId, session.clientId);
     return session;
   }
 
@@ -112,10 +117,11 @@ export class ClientGatewaySessionRegistry {
 
   /**
    * Hears each ended session the registry drops past its retention: gone for
-   * good, never sent to or heard from again. It is called after the session
-   * left the map. A listener must not throw.
+   * good, never sent to or heard from again, with the client it belonged to.
+   * It is called after the session left the map and its count. A listener
+   * must not throw.
    */
-  onGone(listener: (sessionId: string) => void): void {
+  onGone(listener: (sessionId: string, clientId: string) => void): void {
     this.goneListeners.add(listener);
   }
 
@@ -140,6 +146,7 @@ export class ClientGatewaySessionRegistry {
 
   replace(sessionId: string, session: InternalSession): void {
     this.sessions.set(sessionId, session);
+    this.count(sessionId, session.clientId);
     if (session.disconnectedAt === undefined) return;
     // An ended session is never sent to as ready again, so it has no gate left to pass.
     this.gated.delete(sessionId);
@@ -163,8 +170,37 @@ export class ClientGatewaySessionRegistry {
    * still kept. It drops nothing, so an `onGone` listener may call it.
    */
   hasClient(clientId: string): boolean {
-    for (const session of this.sessions.values()) if (session.clientId === clientId) return true;
-    return false;
+    return (this.perClient.get(clientId) ?? 0) > 0;
+  }
+
+  /**
+   * Changes the client id a held session names (a hello may restate it), so
+   * the per-client count follows. A session the registry does not hold only
+   * has its id set.
+   */
+  setClientId(session: InternalSession, clientId: string): void {
+    session.clientId = clientId;
+    if (this.sessions.get(session.sessionId) === session) this.count(session.sessionId, clientId);
+  }
+
+  /** Counts `sessionId` under `clientId`, moving it from the id it was counted under. */
+  private count(sessionId: string, clientId: string): void {
+    const before = this.countedAs.get(sessionId);
+    if (before === clientId) return;
+    if (before !== undefined) this.uncount(sessionId);
+    this.countedAs.set(sessionId, clientId);
+    this.perClient.set(clientId, (this.perClient.get(clientId) ?? 0) + 1);
+  }
+
+  /** Removes `sessionId`'s count and returns the client id it was under. */
+  private uncount(sessionId: string): string | undefined {
+    const clientId = this.countedAs.get(sessionId);
+    if (clientId === undefined) return undefined;
+    this.countedAs.delete(sessionId);
+    const left = (this.perClient.get(clientId) ?? 1) - 1;
+    if (left <= 0) this.perClient.delete(clientId);
+    else this.perClient.set(clientId, left);
+    return clientId;
   }
 
   touch(session: InternalSession): void {
@@ -209,9 +245,11 @@ export class ClientGatewaySessionRegistry {
       this.ended.delete(sessionId);
       // Only a session that is still ended is dropped; one replaced by a live record since is kept.
       if (this.sessions.get(sessionId)?.disconnectedAt === undefined) continue;
+      const clientId = this.sessions.get(sessionId)!.clientId;
       this.sessions.delete(sessionId);
+      const counted = this.uncount(sessionId) ?? clientId;
       this.rememberPruned(sessionId);
-      for (const listener of this.goneListeners) listener(sessionId);
+      for (const listener of this.goneListeners) listener(sessionId, counted);
     }
   }
 

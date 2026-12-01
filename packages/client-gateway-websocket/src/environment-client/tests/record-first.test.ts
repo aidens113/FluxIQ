@@ -1,13 +1,14 @@
 // The environment client carries out an act that can last only once its
 // record is kept; otherwise it answers the command as a retryable failure that
 // did nothing. An act that cannot last still runs. It acknowledges each
-// retirement and declaration it applies (`client.commands_forgotten`), and
-// applies a declaration only for the session the message came on.
+// retirement and declaration it applies (`client.commands_forgotten`), after
+// any result still queued, and applies a declaration only for the session the
+// message came on.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSocket } from "../../connection/tests/fake-socket.ts";
 import { clientGatewayMemoryArea, type ClientGatewayStorageArea } from "../../storage-area/index.ts";
-import { command, ready, sentOf, serverSaysOn, settle } from "./lane.ts";
+import { command, ready, sentOf, serverSaysOn, settle, TOKEN } from "./lane.ts";
 import { payingKioskEnvironment } from "./paying-kiosk.ts";
 
 beforeEach(() => {
@@ -75,6 +76,34 @@ describe("createEnvironmentClient acknowledges what it applied", () => {
     expect(sentOf(lane.socket(), "client.commands_forgotten").map((message) => message.payload)).toEqual([{ retired: ["command.ack.1", "command.ack.2"], reporting: ["command.ack.2"] }]);
     finish!();
     await settle();
+  });
+
+  it("sends the acknowledgement after a result still queued from before, naming that command", async () => {
+    let finish: (() => void) | undefined;
+    const lane = await ready({ perform: () => new Promise((resolve) => { finish = () => resolve({}); }) });
+    command(lane.socket(), "command.q1", "kiosk.tap", { target: "r-start" });
+    await settle();
+    // The socket drops while the act runs, so its result is queued.
+    lane.socket().drop();
+    await settle();
+    finish!();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    const socket = FakeSocket.latest();
+    // The new session's first flush cannot send the result, so it is still queued when Core declares.
+    socket.refusedTypes.add("client.action_result");
+    socket.serverSays("server.session_ready", { sessionId: "wire.2", token: TOKEN });
+    await settle();
+    socket.refusedTypes.clear();
+    expect(sentOf(socket, "client.action_result")).toEqual([]);
+
+    serverSaysOn(socket, "wire.2", "server.outstanding_commands", { sessionId: "wire.2", commands: [] });
+    await settle();
+    const order = socket.sentTypes().filter((type) => type === "client.action_result" || type === "client.commands_forgotten");
+    expect(order).toEqual(["client.action_result", "client.commands_forgotten"]);
+    expect(sentOf(socket, "client.action_result")[0]!.payload).toMatchObject({ commandId: "command.q1", status: "succeeded" });
+    expect(sentOf(socket, "client.commands_forgotten").map((message) => message.payload)).toEqual([{ declarationSessionId: "wire.2", reporting: ["command.q1"] }]);
   });
 
   it("acknowledges a declaration on the session it holds", async () => {

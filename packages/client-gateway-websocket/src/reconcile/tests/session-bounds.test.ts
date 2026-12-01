@@ -86,6 +86,33 @@ describe("ClientGatewayCommandReconciliation acknowledges what it applied", () =
     expect(after.acknowledged).toEqual([{ declarationSessionId: "wire.2", reporting: ["cmd-press"] }]);
   });
 
+  it("names a command whose result is still queued when a declaration on a new session leaves it out", async () => {
+    // Its result was queued while the socket was down, and the command settled.
+    const c = reconcileClient(clientGatewayMemoryArea(), { queued: [succeeded("cmd-press")] });
+    await c.reconciliation.sessionReady("wire.1");
+    await c.reconciliation.begin({ ...press, sessionId: "wire.1" });
+    await c.reconciliation.settled(succeeded("cmd-press"));
+    c.reconciliation.sessionEnded("wire.1");
+    // Core gave up on it, and declares on the new session without naming it.
+    await c.reconciliation.sessionReady("wire.2");
+    await c.reconciliation.declared({ sessionId: "wire.2", commands: [] });
+    expect(c.acknowledged).toEqual([{ declarationSessionId: "wire.2", reporting: ["cmd-press"] }]);
+    // A retirement of it while the result is still queued names it too.
+    await c.reconciliation.retire(["cmd-press"]);
+    expect(c.acknowledged.at(-1)).toEqual({ retired: ["cmd-press"], reporting: ["cmd-press"] });
+  });
+
+  it("names a retired command whose result is still queued", async () => {
+    const c = reconcileClient(clientGatewayMemoryArea(), { queued: [succeeded("cmd-press")] });
+    await c.reconciliation.sessionReady("wire.1");
+    await c.reconciliation.begin({ ...press, sessionId: "wire.1" });
+    await c.reconciliation.settled(succeeded("cmd-press"));
+    c.reconciliation.sessionEnded("wire.1");
+    await c.reconciliation.sessionReady("wire.2");
+    await c.reconciliation.retire(["cmd-press", "cmd-type"]);
+    expect(c.acknowledged).toEqual([{ retired: ["cmd-press", "cmd-type"], reporting: ["cmd-press"] }]);
+  });
+
   it("passes a failed acknowledgement on to the host", async () => {
     const c = reconcileClient(clientGatewayMemoryArea(), { acknowledgeFails: "the socket refused the send" });
     await expect(c.reconciliation.retire(["cmd-x"])).rejects.toThrow("the socket refused the send");

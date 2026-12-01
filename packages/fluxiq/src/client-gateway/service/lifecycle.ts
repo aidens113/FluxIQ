@@ -259,7 +259,7 @@ export class ClientGatewayLifecycle {
   }
 
   private applyHello(session: InternalSession, hello: ClientGatewayClientHello): void {
-    session.clientId = hello.clientId ?? session.clientId;
+    this.sessions.setClientId(session, hello.clientId ?? session.clientId);
     session.clientType = hello.clientType;
     session.name = hello.name ?? session.name;
     if (hello.version !== undefined) session.version = hello.version;

@@ -94,7 +94,7 @@ export class ClientGatewayCommands {
     this.durable = new ClientGatewayDurableDispatch({ ...collaborators, captures: this.captures, ...(collaborators.resolveCommandLedger ? { resolve: collaborators.resolveCommandLedger } : {}), reconcile: (commandId, timers) => this.reconcileDurable(commandId, timers) });
     // What is kept of each command follows what it is kept for, never a count (`./command-history.ts`).
     this.history = new ClientGatewayCommandHistory(collaborators.config.now, { clientKnown: (clientId) => this.sessions.hasClient(clientId) });
-    this.sessions.onGone((sessionId) => this.history.sessionGone(sessionId));
+    this.sessions.onGone((sessionId, clientId) => this.history.sessionGone(sessionId, clientId));
     this.reconciler = new ClientGatewayCommandReconciler({ sessions: this.sessions, transport: this.transport, audit: this.audit, answerMs: collaborators.config.reconcileAnswerMs });
     this.retirement = new ClientGatewayCommandRetirement({ sessions: this.sessions, transport: this.transport, audit: this.audit, retiring: (_sessionId, commandIds) => { for (const commandId of commandIds) this.history.retiring(commandId); } });
     // A session that becomes ready hears, before any command on it, which earlier commands Core may still ask about (`./command-reconcile/declaration.ts`).

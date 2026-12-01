@@ -1594,6 +1594,8 @@ retirement. The session a command first went to being dropped from the
 registry decides nothing while its client is still known, so a late result on
 the session it reconnected on is still filed. A client built before the
 acknowledgement never sends one, and its commands are kept while it is known.
+Two installations claiming one client id are not supported: the history takes
+them for one client, so a late result or an acknowledgement from either counts.
 A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the

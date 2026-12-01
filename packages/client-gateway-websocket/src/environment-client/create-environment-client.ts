@@ -145,7 +145,8 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
     queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
     send: async (result) => await connection.send("client.action_result", result),
-    acknowledge: async (ack) => await connection.send("client.commands_forgotten", ack)
+    // After everything queued before it: a result still in the queue reaches Core before the acknowledgement that lets Core forget its command.
+    acknowledge: async (ack) => await connection.sendAfterQueued("client.commands_forgotten", ack)
   });
 
   /** The session the connection now holds is recorded; one held before it has ended. */

@@ -32,7 +32,8 @@
 //    (`./declaration.ts`). A declaration for any other session is ignored.
 //  - **Acknowledging** each retirement and declaration once applied
 //    (`client.commands_forgotten`), naming which of those commands this client
-//    will still send a result for; a record left in flight is reported first.
+//    will still send a result for: one still running, or one whose result the
+//    offline queue still holds. A record left in flight is reported first.
 //
 // How far back it vouches. Each session this client holds is recorded in the
 // same storage area as the ids it received (`./session-records.ts`).
@@ -258,14 +259,19 @@ export class ClientGatewayCommandReconciliation {
    * that it was received, and a `not_seen` refusal. One still running keeps
    * nothing once it settles. A record an earlier worker left for one is
    * reported as interrupted once, so Core's evidence hears of it, and cleared.
-   * Then the retirement is acknowledged, naming the retired commands still
-   * running here, whose results are still to come.
+   * Then the retirement is acknowledged, naming the retired commands whose
+   * results are still to come: those still running here, and those whose
+   * result the offline queue held before the retirement was applied.
    */
   async retire(commandIds: readonly string[]): Promise<void> {
     await this.inTurn(async () => {
       const retired = [...new Set(commandIds)];
-      for (const commandId of retired) await this.retireOne(commandId);
-      await this.deps.acknowledge?.({ retired, reporting: retired.filter((commandId) => this.running.has(commandId)) });
+      const queued = new Set<string>();
+      for (const commandId of retired) {
+        if (await this.deps.queuedResult(commandId) !== undefined) queued.add(commandId);
+        await this.retireOne(commandId);
+      }
+      await this.deps.acknowledge?.({ retired, reporting: retired.filter((commandId) => this.running.has(commandId) || queued.has(commandId)) });
     });
   }
 
@@ -278,16 +284,17 @@ export class ClientGatewayCommandReconciliation {
    * goes. Nothing received on the declaring session, on a session open when it
    * became ready, or on one ready since is touched, nor a command running
    * here. Then the declaration is acknowledged, naming every command running
-   * here. It is applied only when its session is open in this process (ready
-   * here and not ended) when its turn comes; any other is ignored whole and
-   * not acknowledged.
+   * here and every forgotten one whose result the offline queue held before
+   * it was forgotten. It is applied only when its session is open in this
+   * process (ready here and not ended) when its turn comes; any other is
+   * ignored whole and not acknowledged.
    */
   async declared(declaration: ClientGatewayOutstandingCommands): Promise<void> {
     await this.inTurn(async () => {
       if (!this.sessions.isOpen(declaration.sessionId)) return;
       const named = new Set(declaration.commands.map((command) => command.sessionId));
-      await this.forgetUndeclared(clientGatewayUndeclared(declaration, this.sessions.spared(declaration.sessionId), this.running), named);
-      await this.deps.acknowledge?.({ declarationSessionId: declaration.sessionId, reporting: [...this.running] });
+      const queued = await this.forgetUndeclared(clientGatewayUndeclared(declaration, this.sessions.spared(declaration.sessionId), this.running), named);
+      await this.deps.acknowledge?.({ declarationSessionId: declaration.sessionId, reporting: [...new Set([...this.running, ...queued])] });
     });
   }
 
@@ -324,16 +331,31 @@ export class ClientGatewayCommandReconciliation {
    * Session records go first: once one is gone, nothing on that session is
    * vouched for, so a question asked while the rest is being forgotten is
    * answered `unknown`, never a wrong `not_seen`. Each test reads `running`
-   * as it stands, so a command that arrives meanwhile is kept.
+   * as it stands, so a command that arrives meanwhile is kept. Answers the
+   * forgotten ids whose result the offline queue held just before each was
+   * forgotten: that result is still to come, so the acknowledgement names them.
    */
-  private async forgetUndeclared(undeclared: ClientGatewayUndeclared, named: ReadonlySet<string>): Promise<void> {
+  private async forgetUndeclared(undeclared: ClientGatewayUndeclared, named: ReadonlySet<string>): Promise<ReadonlySet<string>> {
     await this.sessions.forgetUndeclared(undeclared, named);
+    const queued = new Set<string>();
+    const noteQueued = async (commandId: string): Promise<void> => {
+      if (!queued.has(commandId) && await this.deps.queuedResult(commandId) !== undefined) queued.add(commandId);
+    };
     const seen = this.deps.seen;
     if (seen !== undefined) {
       for (const mark of await seen.all()) {
-        if (undeclared.command(mark.commandId, mark.sessionId)) await seen.forget(mark.commandId);
+        if (!undeclared.command(mark.commandId, mark.sessionId)) continue;
+        await noteQueued(mark.commandId);
+        await seen.forget(mark.commandId);
       }
     }
+    // Checked first, then forgotten in one pass with no wait inside, so an
+    // answer kept meanwhile is judged as it stands when the pass runs.
+    const answers = [
+      ...[...this.recent].filter(([commandId, kept]) => undeclared.command(commandId, kept.sessionId)).map(([commandId]) => commandId),
+      ...[...this.disowned].filter(([commandId, sessionId]) => undeclared.command(commandId, sessionId)).map(([commandId]) => commandId)
+    ];
+    for (const commandId of answers) await noteQueued(commandId);
     for (const [commandId, kept] of this.recent) {
       if (undeclared.command(commandId, kept.sessionId)) this.recent.delete(commandId);
     }
@@ -342,9 +364,11 @@ export class ClientGatewayCommandReconciliation {
     }
     for (const record of await this.deps.store.all()) {
       if (!undeclared.command(record.commandId, record.sessionId)) continue;
+      await noteQueued(record.commandId);
       await this.deps.send(this.deps.interruptedResult(record, this.now()));
       await this.deps.store.remove(record.commandId);
     }
+    return queued;
   }
 
   private async answerFromKept(commandId: string): Promise<boolean> {

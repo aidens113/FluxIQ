@@ -508,10 +508,13 @@ await client.start();
 - **Acknowledgement.** Once the client has applied a retirement or a declaration it sends
   `client.commands_forgotten`: `{ retired, reporting }` for a retirement, where `reporting` names
   the retired commands still running here, or `{ declarationSessionId, reporting }` for a
-  declaration, where `reporting` names every command running here. A record left in flight is
-  reported as interrupted before the acknowledgement. Core keeps what it needs to file a late
-  result until the client acknowledges without naming the command, or, when named, until that
-  result arrives.
+  declaration, where `reporting` names every command running here. Either list also names a
+  command whose result is still in the client's offline queue. A record left in flight is
+  reported as interrupted before the acknowledgement. The client sends the acknowledgement after
+  everything it queued before it (the connection's ordered send, `sendAfterQueued`), so a queued
+  result reaches Core first and never arrives after Core has let its command go. Core keeps what
+  it needs to file a late result until the client acknowledges without naming the command, or,
+  when named, until that result arrives.
 - **Declaration.** When a client's session becomes ready, before any command on it, Core sends
   `server.outstanding_commands` (`{ sessionId, commands: [{ commandId, sessionId }] }`): every
   earlier command it may still ask about, from its ledger as it stands then, with the session

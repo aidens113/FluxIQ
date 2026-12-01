@@ -8,8 +8,9 @@
  *   acknowledged; it is the session this acknowledgement comes on.
  * - `reporting`: the ids, among those Core may now forget, that this client
  *   will still send a `client.action_result` for: a command still running
- *   here, whose result is not sent yet. A record the client had left in flight
- *   is reported before the acknowledgement is sent, so it is not named.
+ *   here, or one whose result is still queued here, not sent yet. A record
+ *   the client had left in flight is reported before the acknowledgement is
+ *   sent, so it is not named.
  *
  * Exactly one of `retired` and `declarationSessionId` is present. Core keeps
  * what it needs to file a late result for a command it gave up on until its
