@@ -79,6 +79,30 @@ describe("the gateway trace tap, under a traced episode", () => {
     await gateway.close();
   });
 
+  it("never records the client's reconcile bookkeeping: the declaration of what Core may still ask about, nor a retirement", async () => {
+    const scope = traceScope();
+    const trace = openTrace("trace.bookkeeping");
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
+    const sent: ClientGatewayServerMessage[] = [];
+    await scope.within(trace.recorder, async () => {
+      const session = gateway.connect({ socket: { send: (raw: string) => { sent.push(JSON.parse(raw) as ClientGatewayServerMessage); } } });
+      const capabilities = [{ id: "example.reconcile", kind: "action" as const, metadata: { answersReconcile: true } }];
+      await gateway.receive(session.sessionId, clientMessage("client.hello", { clientId: "client.bookkeeping", clientType: "extension", name: "client.bookkeeping", capabilities }));
+      const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === session.sessionId);
+      if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.trace" });
+      const response = gateway.executeAction(session.sessionId, { actionType: "example.press" });
+      await gateway.receive(session.sessionId, clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded" }));
+      await response.result;
+      await waitFor(() => sent.some((item) => item.type === "server.retire_commands"));
+    });
+    expect(sent.map((item) => item.type)).toEqual(expect.arrayContaining(["server.outstanding_commands", "server.execute_action", "server.retire_commands"]));
+    const events = await trace.events();
+    expect(ofKind(events, "outbound", "server.execute_action"), "the episode was traced").toHaveLength(1);
+    expect(ofKind(events, "outbound", "server.outstanding_commands")).toEqual([]);
+    expect(ofKind(events, "outbound", "server.retire_commands")).toEqual([]);
+    await gateway.close();
+  });
+
   it("drops a result's metadata when the trace references were all it held", async () => {
     const scope = traceScope();
     const trace = openTrace("trace.only");

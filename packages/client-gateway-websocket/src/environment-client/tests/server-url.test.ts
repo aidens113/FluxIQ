@@ -47,4 +47,21 @@ describe("environmentClientServerUrl", () => {
       expect(() => connect(url), url).toThrow("environment_client.unsupported_url");
     }
   });
+
+  it("allows a plain address to another machine only with allowUnencryptedConnection: true", () => {
+    const optedIn = (url: string): string => environmentClientServerUrl({ url, credential }, { allowUnencryptedConnection: true });
+    expect(optedIn("ws://gateway.test/client")).toBe("ws://gateway.test/client");
+    expect(optedIn("http://10.0.0.5/client")).toBe("ws://10.0.0.5/client");
+    expect(optedIn("wss://gateway.test/client"), "an encrypted address is unchanged").toBe("wss://gateway.test/client");
+    expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential }, { allowUnencryptedConnection: false })).toThrow("environment_client.insecure_url");
+    expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential }, {})).toThrow("environment_client.insecure_url");
+  });
+
+  it("never opts in for an API key, nor for any other scheme", () => {
+    const apiKey = { kind: "api-key" as const, key: "synthetic-key" };
+    expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential: apiKey }, { allowUnencryptedConnection: true })).toThrow("environment_client.insecure_url");
+    for (const url of ["ftp://gateway.test/client", "file:///client", "gopher://gateway.test/"]) {
+      expect(() => environmentClientServerUrl({ url, credential }, { allowUnencryptedConnection: true }), url).toThrow("environment_client.unsupported_url");
+    }
+  });
 });

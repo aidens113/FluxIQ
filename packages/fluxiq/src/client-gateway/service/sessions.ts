@@ -37,12 +37,27 @@ const DISCONNECTED = "Client session is disconnected.";
  * and `requireReady` refuse it as disconnected, as `requireReady` refused it
  * before it was dropped; `get` answers nothing for it, as for any id it never
  * knew.
+ *
+ * A session that becomes ready (`attachTrustedClient`) passes a ready gate
+ * once, before anything is sent to it as a ready session: on the first
+ * `requireReady` of it, or `passReadyGate`, whichever comes first. The gate is
+ * whatever the gateway installed (`setReadyGate`); Core uses it to tell the
+ * client what it may still ask about before any command reaches the new
+ * session (`./command-reconcile/declaration.ts`). Every command path resolves
+ * its session through `requireReady` before it builds or sends anything, so no
+ * command can overtake the gate, however soon after the session is marked
+ * ready it is dispatched.
  */
 export class ClientGatewaySessionRegistry {
   private readonly sessions = new Map<string, InternalSession>();
   // Ended sessions in the order they ended, each with when; oldest first.
   private readonly ended = new Map<string, number>();
   private readonly pruned = new Set<string>();
+  // Sessions that became ready and have not passed the ready gate yet.
+  private readonly gated = new Set<string>();
+  private readyGate: ((session: InternalSession) => void) | undefined;
+  // Told each session id the registry drops for good (`onGone`).
+  private readonly goneListeners = new Set<(sessionId: string) => void>();
   private readonly now: () => number;
   private readonly retention: ClientGatewaySessionRetention;
 
@@ -91,12 +106,42 @@ export class ClientGatewaySessionRegistry {
     // fails here rather than waiting out its timeout.
     if (session.disconnectedAt !== undefined) throw new Error(DISCONNECTED);
     if (session.status !== "ready") throw new Error("Client session is not paired.");
+    this.passReadyGate(session);
     return session;
+  }
+
+  /**
+   * Hears each ended session the registry drops past its retention: gone for
+   * good, never sent to or heard from again. A listener must not throw.
+   */
+  onGone(listener: (sessionId: string) => void): void {
+    this.goneListeners.add(listener);
+  }
+
+  /**
+   * Installs what runs once for each session that becomes ready from now on,
+   * before anything is sent to it as a ready session. It must not throw.
+   */
+  setReadyGate(gate: (session: InternalSession) => void): void {
+    this.readyGate = gate;
+  }
+
+  /**
+   * Runs the ready gate for `session` when it became ready and has not passed
+   * it yet; otherwise does nothing. For a path that picks a ready session from
+   * `list()` and sends to it without `requireReady`.
+   */
+  passReadyGate(session: InternalSession): void {
+    // Removed before the gate runs, so whatever the gate sends cannot run it again.
+    if (!this.gated.delete(session.sessionId)) return;
+    this.readyGate?.(session);
   }
 
   replace(sessionId: string, session: InternalSession): void {
     this.sessions.set(sessionId, session);
     if (session.disconnectedAt === undefined) return;
+    // An ended session is never sent to as ready again, so it has no gate left to pass.
+    this.gated.delete(sessionId);
     // Ending a session again moves it to the newest end of the queue.
     this.ended.delete(sessionId);
     this.ended.set(sessionId, session.disconnectedAt);
@@ -133,6 +178,8 @@ export class ClientGatewaySessionRegistry {
   }
 
   attachTrustedClient(session: InternalSession, trustedClient: ClientGatewayTrustedClient): void {
+    // Only a session becoming ready now owes the gate; one already ready passed it, or still owes it.
+    if (session.status !== "ready" && this.readyGate !== undefined) this.gated.add(session.sessionId);
     session.status = "ready";
     session.trustedClientId = trustedClient.trustedClientId;
     session.operatorUserId = trustedClient.approvedByUserId;
@@ -154,6 +201,7 @@ export class ClientGatewaySessionRegistry {
       if (this.sessions.get(sessionId)?.disconnectedAt === undefined) continue;
       this.sessions.delete(sessionId);
       this.rememberPruned(sessionId);
+      for (const listener of this.goneListeners) listener(sessionId);
     }
   }
 

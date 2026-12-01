@@ -12,6 +12,12 @@ export type EnvironmentRecordEmit = (event: EnvironmentRecordingEvent) => Promis
 export type EnvironmentClientOptions = {
   /** Where the server is and how this client proves who it is. */
   connection: FluxIQServerConnection;
+  /**
+   * `true` lets a plain `ws:` or `http:` address name another machine. Off by
+   * default and never honoured for an API key: the token then crosses the
+   * network in clear, so it is for a trusted local network only.
+   */
+  allowUnencryptedConnection?: boolean;
   /** The environment as it stands now. The helper checks it before it is sent. */
   capture(): EnvironmentView | Promise<EnvironmentView>;
   /**
@@ -32,13 +38,14 @@ export type EnvironmentClientOptions = {
   /** Where the server's token is kept between connections; memory only when omitted. */
   tokenStorage?: ClientGatewayConnectionTokenStorage;
   /**
-   * Where the client keeps the record of each command in flight and the ids it
-   * received (Core's command reconciliation), each until Core retires it;
-   * memory only when omitted. Mark an area that outlives the process
-   * `durable: true`: a restarted client then reports a command it lost in
-   * flight and still vouches for every id it received. Without that mark the
-   * client never tells Core a command sent before it started did not reach it;
-   * it says it cannot know, so Core holds back any act that can last.
+   * Where the client keeps the record of each command in flight, the ids it
+   * received and the sessions it held (Core's command reconciliation), each
+   * until Core retires it or declares it will never ask about it; memory only
+   * when omitted. An area that outlives the process lets a restarted client
+   * report a command it lost in flight and vouch for what it received on the
+   * sessions the area recorded. For a command sent on any other session, or
+   * after the area was emptied, the client says it cannot know, so Core holds
+   * back any act that can last.
    */
   storage?: ClientGatewayStorageArea;
   /** Hears the reference code a person approves when the client asks to be paired. */

@@ -76,11 +76,12 @@ type Envelope = { payload: ClientGatewayTracePayloadInput; redactions: readonly 
 const ROUTED_BY_COMMAND: ReadonlySet<string> = new Set(["client.action_result", "client.reconcile_result", "client.action_progress"]);
 /**
  * Never recorded: display-only messages nothing answers (D1), and the client's
- * bookkeeping `server.retire_commands`, which nothing answers and which Core's
- * own outcomes never depend on: it is sent only after a command is closed, and
- * Core never asks about a closed command again.
+ * reconcile bookkeeping, which nothing answers and which Core's own outcomes
+ * never depend on: `server.retire_commands`, sent only after a command is
+ * closed, which Core never asks about again; and `server.outstanding_commands`,
+ * which only tells a client what it may forget.
  */
-const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed", "server.retire_commands"]);
+const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed", "server.retire_commands", "server.outstanding_commands"]);
 const NO_REDACTIONS: readonly ClientGatewayTraceRedaction[] = Object.freeze([]);
 const NO_DELIVERY: ClientGatewayTraceDelivery = Object.freeze({ result: null, event: null });
 

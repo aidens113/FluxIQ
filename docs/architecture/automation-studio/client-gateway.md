@@ -1429,8 +1429,27 @@ on, so a late copy cannot act after Core made the act again. Core tells the
 client a command is settled for good with `server.retire_commands`
 (`{ commandIds }`, handled by `retire`); the client keeps what it holds for a
 command, its received mark and its kept answer, until exactly that id is
-retired, with no count limit and no timer. A client built before the message
-ignores it.
+retired or Core declares it will never ask about it, with no count limit and no
+timer. A client built before the message ignores it.
+
+When a session becomes ready, Core declares every earlier command it may still
+ask about with `server.outstanding_commands` (`{ sessionId, commands }`, each
+entry a command id and the session it was sent on). The client reads it all or
+nothing (`clientGatewayReadDeclaration`) and applies it with `declared`: it
+forgets the kept answers, received marks, `not_seen` refusals and session
+records from before that session that the declaration does not name, reports a
+record left in flight as interrupted before removing it, and never touches
+anything received on a session still open or a command running now. Retirements
+and declarations are applied one at a time, in the order they arrive.
+
+How far a store vouches. The client records each session it holds
+(`sessionReady`, ended by `sessionEnded`) in the same storage area as the
+received marks, one key per session, and answers `not_seen` only for a command
+sent on a recorded session. A store that is new or was emptied vouches for
+nothing, and a command on any other session is answered `unknown`, with
+`lasting` when the act was named. A session on which a command could not be
+recorded before it was carried out is no longer vouched for, in memory at once
+and in storage by removing its record.
 
 **Host-lease fencing** (`src/host-lease/`). Core serializes a resource by host
 lease and refuses a command from a holder that lost it before sending. The
@@ -1447,11 +1466,11 @@ before.
 key-value port the reconciliation stores and the lease ledger keep their
 entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
-the browser closes, and it is marked `durable`. A storage area that does not
-outlive its client leaves `durable` unset, and the reconciliation then answers
-`not_seen` only for a command sent on a session the client held, and `unknown`
-(with `lasting` when the act was named) for any other. `clientGatewayMemoryArea`
-is the stand-in for a client without one.
+the browser closes. The area carries no claim about how long it lasts: the
+reconciliation vouches only as far back as the sessions it recorded in the area
+itself, so an emptied or new area answers `unknown` (with `lasting` when the act
+was named) for every earlier command. `clientGatewayMemoryArea` is the
+stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
 one rule for which client session a host may drive: `ready`, connected, of the
@@ -1535,8 +1554,13 @@ ledger and `ClientGatewayActionResult` keep their five statuses.
 When the gateway has closed a command (its result taken, its reconcile answer
 taken, or its outcome called uncertain or timed out) it retires it on the client
 with `server.retire_commands`, but only for a session that declared
-`answersReconcile`. Ids owed to a client with no ready session wait for its next
-`session.ready`. `server.reconcile_command` may carry the session the command was
+`answersReconcile`, and only to a live ready session: nothing is kept for a
+client that is away. Instead, when such a session becomes ready, Core sends
+`server.outstanding_commands` before any command or question on it, naming every
+earlier command it may still ask about (open, with its route remembered) and the
+session each was sent on, so the client forgets the rest. A failed send of either
+message is dropped, and the client keeps what it had. Both are bookkeeping that
+nothing answers, so a traced episode never records either. `server.reconcile_command` may carry the session the command was
 sent on, its `actionType` and its `parameters`, and is asked only about a command
 still open. A client's `unknown` answer with `lasting: false` settles as `failed`,
 retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
@@ -1545,8 +1569,17 @@ retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasti
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, closed with the gateway, or already
-settled -- is late (`client-gateway/service/command-history.ts`). The gateway
-remembers its last 512 commands for this. A late result resolves nothing and
+settled -- is late (`client-gateway/service/command-history.ts`). No count
+bounds what the gateway remembers; each part lasts as long as it is needed. A
+command's route (where it went, so its client can be asked about it or hear it
+declared) lasts exactly while the command is open, so every open command is
+askable however many are open. Its late-result record lasts while its client
+may still answer. For a client that answers reconcile questions, a command
+whose answer Core took is dropped once the client is told it is settled; one
+Core gave up on is kept until the session the client was told on is gone for
+good. A command whose client was never told is kept until the session it went
+to is gone for good. "Gone for good" means the session registry dropped the
+ended session past its retention. A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the
 client the command was sent to, on any session it reconnected on, it is also

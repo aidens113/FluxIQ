@@ -47,15 +47,18 @@ export class ClientGatewayInFlightRecordStore {
 /**
  * Read field by field: the area is the client's own, but a record from an
  * older build may lack a field. A place that is not a map of strings and
- * numbers is dropped and the record kept.
+ * numbers, or a session that is not a string, is dropped and the record kept.
  */
 function storedRecord(value: unknown): ClientGatewayInFlightRecord | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const record = value as Record<string, unknown>;
   const { commandId, actionType, committing, startedAt } = record;
   if (typeof commandId !== "string" || typeof actionType !== "string" || typeof committing !== "boolean" || typeof startedAt !== "number") return undefined;
+  const stored: ClientGatewayInFlightRecord = { commandId, actionType, committing, startedAt };
   const place = storedPlace(record.place);
-  return place === undefined ? { commandId, actionType, committing, startedAt } : { commandId, actionType, committing, startedAt, place };
+  if (place !== undefined) stored.place = place;
+  if (typeof record.sessionId === "string") stored.sessionId = record.sessionId;
+  return stored;
 }
 
 function storedPlace(value: unknown): ClientGatewayCommandPlace | undefined {

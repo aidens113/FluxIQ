@@ -1,7 +1,7 @@
 // Drives one environment client over a fake socket: started, paired by token, its session ready.
 import { vi } from "vitest";
 import type { JsonObject } from "@fluxiq/contracts/core";
-import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FakeSocket } from "../../connection/tests/fake-socket.ts";
 import { kioskEnvironment, welcomeScreen } from "../../tests/environment-fixture.ts";
 import { createEnvironmentClient, type EnvironmentClientOptions } from "../index.ts";
@@ -15,11 +15,14 @@ export async function settle(): Promise<void> {
 
 export type Lane = { socket(): FakeSocket; screen: { current: EnvironmentView }; performed: unknown[][]; client: ReturnType<typeof createEnvironmentClient>; errors: string[] };
 
-export async function ready(over: Partial<EnvironmentClientOptions> = {}): Promise<Lane> {
+/** Which environment the client is for (the kiosk by default) and the session its gateway names ready (`wire.1` by default). */
+export type LaneSetup = { environment?: Environment; sessionId?: string };
+
+export async function ready(over: Partial<EnvironmentClientOptions> = {}, setup: LaneSetup = {}): Promise<Lane> {
   const screen = { current: welcomeScreen };
   const performed: unknown[][] = [];
   const errors: string[] = [];
-  const client = createEnvironmentClient(kioskEnvironment, {
+  const client = createEnvironmentClient(setup.environment ?? kioskEnvironment, {
     connection: { url: "wss://gateway.test/client", credential: { kind: "paired-client", token: TOKEN } },
     capture: () => screen.current,
     perform: (...args) => {
@@ -33,7 +36,7 @@ export async function ready(over: Partial<EnvironmentClientOptions> = {}): Promi
   const starting = client.start();
   await settle();
   await starting;
-  FakeSocket.latest().serverSays("server.session_ready", { sessionId: "wire.1", token: TOKEN });
+  FakeSocket.latest().serverSays("server.session_ready", { sessionId: setup.sessionId ?? "wire.1", token: TOKEN });
   await settle();
   return { socket: () => FakeSocket.latest(), screen, performed, client, errors };
 }

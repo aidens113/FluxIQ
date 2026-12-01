@@ -461,6 +461,10 @@ await client.start();
   on every reconnect. A plain address to another machine is refused with
   `environment_client.insecure_url`, any other scheme with `environment_client.unsupported_url`,
   and an address that cannot be read with `environment_client.invalid_url`.
+- `allowUnencryptedConnection: true` in the client's options lets a `ws:` or `http:` address name
+  another machine. It is off by default and never honoured for an API key. With it on, the token
+  crosses the network in clear, so it is for a trusted local network only. Every other scheme is
+  still refused. The SDK uses the same option name.
 - These credential kinds work today: `paired-client` with a `token` (carried in the connection's
   hello), `panel-session` (carried by the socket's own session cookies where the platform sends
   them), and no credential at all, in which case the client asks to be paired and `onPairing`
@@ -492,15 +496,25 @@ await client.start();
   result taken, its reconcile answer taken, or its outcome called uncertain or timed out), and
   only for a client that declared it answers reconcile questions. The client keeps what it holds
   for a command, its received mark and its kept answer, until Core retires exactly that id, with no
-  count or timer that lets one go sooner. Retirements Core owes a client with no ready session wait
-  for its next `session.ready`. A client built before the message ignores it.
+  count or timer that lets one go sooner. A retirement goes only to a live ready session; Core
+  keeps nothing for a client that is away. A client built before the message ignores it.
+- **Declaration.** When a client's session becomes ready, before any command on it, Core sends
+  `server.outstanding_commands` (`{ sessionId, commands: [{ commandId, sessionId }] }`): every
+  earlier command it may still ask about, from its ledger as it stands then, with the session
+  each was sent on. The client forgets what it kept from before that session and the declaration
+  does not name, and never anything received on a session still open or a command still running.
+  A payload the client cannot read is ignored whole. Where a declaration and a retirement race,
+  the id is kept. This covers a client that was away when a command was retired, and a Core
+  that restarted and lost track of its retirements.
 - **Questions that name the command.** `server.reconcile_command` may carry the `sessionId` the
   command was sent on, its `actionType` and its `parameters`. Core asks only about a command it
-  still has open. A client whose storage does not outlive it (`durable` is not set on its
-  `ClientGatewayStorageArea`) answers `not_seen` only for a command sent on a session it held
-  itself; for any other it answers `unknown`, adding `lasting` from the environment's own
-  commit rule when the act was named. `lasting: false` on `unknown` means the act cannot make a
-  lasting change, and Core settles it as `failed`, retryable and `unacted`
+  still has open. A client answers `not_seen` only for a command sent on a session its own
+  storage recorded: it records each session it holds in the same storage area as the ids it
+  received, so no mark on a recorded session means the command never came. A store that is new
+  or was emptied vouches for nothing, and a session on which a command could not be recorded is
+  no longer vouched for. For any other command it answers `unknown`, adding `lasting` from the
+  environment's own commit rule when the act was named. `lasting: false` on `unknown` means the
+  act cannot make a lasting change, and Core settles it as `failed`, retryable and `unacted`
   (`client_gateway.command_unknown_not_lasting`) so the ordinary retry follows. Any other
   `unknown` stays uncertain and is held back.
 - `record(emit)` is called once at start, to report a person's own acts.
