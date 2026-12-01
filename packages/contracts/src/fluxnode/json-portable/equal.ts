@@ -2,7 +2,7 @@
 // order does not matter, array order does, and 1 equals 1.0.
 
 import type { JsonValue } from "../../core.ts";
-import { findNonJsonPart } from "./value.ts";
+import { findNonJsonPart } from "./find-non-json-part.ts";
 
 /** True when `left` and `right` are the same JSON value. */
 export function jsonEqual(left: JsonValue, right: JsonValue): boolean {
