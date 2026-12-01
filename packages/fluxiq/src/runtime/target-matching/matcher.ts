@@ -2,6 +2,7 @@ import type { JsonObject, JsonValue } from "../../core/index.ts";
 import type { ElementFingerprint, ElementFingerprintCandidate, ElementFingerprintContribution, ElementFingerprintScore, ElementFingerprintWeights, ElementFingerprintScoringOptions, ElementMatcher } from "./contracts.ts";
 import type { TargetBounds as StateBounds, TargetMatchingSnapshot as StateSnapshot, TargetStateValue as StateValue, TargetVisualLayer as StateVisualLayer } from "./state-evidence.ts";
 import { aggregateElementFingerprintScore } from "./aggregate.ts";
+import { ENVIRONMENT_NODE_COMPARISON_CALIBRATION as CALIBRATION, compareEnvironmentNodeAttribute, environmentNodeBoundsCloseness, normalizeEnvironmentNodeText, prepareEnvironmentNodeAttribute } from "./attribute-comparison/index.ts";
 
 /** Neutral identity matcher. Browser fields remain opaque; domains register their own matcher. */
 export const DEFAULT_ELEMENT_FINGERPRINT_WEIGHTS: ElementFingerprintWeights = {
@@ -58,25 +59,25 @@ export function scoreElementFingerprintCandidate(fingerprint: ElementFingerprint
     const contribution: ElementFingerprintContribution = { signalPath, score, weight, reason, ...(metadata ? { metadata } : {}) };
     if (score >= 0) {
       positiveContributions.push(contribution);
-      if (similarity >= 0.78) matchedSignals.push(signalPath);
+      if (similarity >= CALIBRATION.matchedAt) matchedSignals.push(signalPath);
     } else {
       negativeContributions.push(contribution);
       failedSignals.push(signalPath);
     }
   };
 
-  compareTextSignal("visibleText", fingerprint.visibleText, candidate.visibleText, weights.visibleText, contribute);
-  compareTextSignal("accessibleName", fingerprint.accessibleName, candidate.accessibleName, weights.accessibleName, contribute);
-  compareTextSignal("label", fingerprint.label, candidate.label, weights.label, contribute);
-  compareExactSignal("id", fingerprint.id, candidate.id, contribute);
-  compareExactSignal("testId", fingerprint.testId, candidate.testId, contribute);
-  compareExactSignal("automationId", fingerprint.automationId, candidate.automationId, contribute);
-  compareExactSignal("entityId", fingerprint.entityId, candidate.entityId, contribute);
-  compareExactSignal("statePath", statePathKey(fingerprint.statePath), statePathKey(candidate.statePath), contribute);
-  compareLooseSignal("role", fingerprint.role, candidate.role, contribute);
-  compareLooseSignal("entityKind", fingerprint.entityKind, candidate.entityKind, contribute);
-  comparePathSignal("queryPath", fingerprint.queryPath, candidate.queryPath, contribute);
-  compareBounds(fingerprint.bounds, candidate.bounds, contribute);
+  compareSignal("visibleText", "text", fingerprint.visibleText, candidate.visibleText, contribute);
+  compareSignal("accessibleName", "text", fingerprint.accessibleName, candidate.accessibleName, contribute);
+  compareSignal("label", "text", fingerprint.label, candidate.label, contribute);
+  compareSignal("id", "exact", fingerprint.id, candidate.id, contribute);
+  compareSignal("testId", "exact", fingerprint.testId, candidate.testId, contribute);
+  compareSignal("automationId", "exact", fingerprint.automationId, candidate.automationId, contribute);
+  compareSignal("entityId", "exact", fingerprint.entityId, candidate.entityId, contribute);
+  compareSignal("statePath", "exact", statePathKey(fingerprint.statePath), statePathKey(candidate.statePath), contribute);
+  compareSignal("role", "loose", fingerprint.role, candidate.role, contribute);
+  compareSignal("entityKind", "loose", fingerprint.entityKind, candidate.entityKind, contribute);
+  compareSignal("queryPath", "path", fingerprint.queryPath, candidate.queryPath, contribute);
+  compareBoundsSignal(fingerprint.bounds, candidate.bounds, contribute);
   if (candidate.isVisibleOnViewport === true) contribute("visibility", 1, "candidate is visible on the viewport");
 
   return aggregateElementFingerprintScore(candidate, positiveContributions, negativeContributions, matchedSignals, failedSignals, possibleScore, options.metadata);
@@ -153,103 +154,55 @@ function candidateFromStateValue(namespace: string, path: string, value: StateVa
   });
 }
 
-function compareTextSignal(signalPath: "visibleText" | "accessibleName" | "label", expected: string | undefined, actual: string | undefined, _weight: number, contribute: (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void): void {
-  if (!hasText(expected)) return;
-  if (!hasText(actual)) {
-    contribute(signalPath, -0.45, "candidate is missing text");
+type Contribute = (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void;
+type SignalCompare = "text" | "exact" | "loose" | "path";
+
+// What each comparison reports. The similarities themselves, and what a
+// candidate lacking a signal is charged (`CALIBRATION.absent`), are the
+// environment node comparisons in `./attribute-comparison/`: Core has one
+// implementation of every comparison, and this matcher maps its fields onto it.
+// An identifier a candidate does not carry is charged far less than one that
+// contradicts the recording: an absent id is a host that stopped emitting one,
+// a contradicted id is the host naming a different control.
+const SIGNAL_REASONS: Record<SignalCompare | "bounds", { absent: string; compared: string }> = {
+  text: { absent: "candidate is missing text", compared: "text compared by normalized overlap" },
+  exact: { absent: "candidate is missing stable identifier", compared: "stable identifier comparison" },
+  loose: { absent: "candidate is missing semantic signal", compared: "semantic signal comparison" },
+  path: { absent: "candidate is missing structural path", compared: "structural path comparison" },
+  bounds: { absent: "candidate is missing bounds", compared: "bounds proximity comparison" }
+};
+
+function compareSignal(signalPath: keyof ElementFingerprintWeights, compare: SignalCompare, expectedValue: unknown, actualValue: unknown, contribute: Contribute): void {
+  const expected = textSignal(expectedValue);
+  if (expected === undefined || !prepareEnvironmentNodeAttribute(compare, expected)) return;
+  const actual = textSignal(actualValue);
+  const similarity = compareEnvironmentNodeAttribute(compare, expected, actual);
+  if (similarity === null || actual === undefined) {
+    contribute(signalPath, CALIBRATION.absent[compare], SIGNAL_REASONS[compare].absent);
     return;
   }
-  const similarity = textSimilarity(expected, actual);
-  contribute(signalPath, similarity >= 0.35 ? similarity : -0.55, similarity >= 0.92 ? "text matched exactly" : "text compared by normalized overlap", { expected: normalizeText(expected), actual: normalizeText(actual) });
-}
-
-// An identifier a candidate does not carry and one that contradicts the
-// recording are different evidence, and the distance between these two
-// constants is how the scorer says so. An absent id is a host that stopped
-// emitting one, so it is charged like an absent class list; a contradicted id
-// is the host naming a different control, and stays the heaviest penalty here.
-// Charging absence alike let these weights -- the two largest -- decide every
-// candidate on a page whose identifiers were dropped wholesale. Absence stays
-// negative so a candidate without one is still listed in `failedSignals`.
-const MISSING_STABLE_IDENTIFIER_SIMILARITY = -0.1;
-const CONTRADICTED_STABLE_IDENTIFIER_SIMILARITY = -0.8;
-
-function compareExactSignal(signalPath: "id" | "testId" | "automationId" | "entityId" | "statePath", expected: string | undefined, actual: string | undefined, contribute: (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void): void {
-  if (!hasText(expected)) return;
-  if (!hasText(actual)) {
-    contribute(signalPath, MISSING_STABLE_IDENTIFIER_SIMILARITY, "candidate is missing stable identifier");
+  if (compare === "text") {
+    const reason = similarity >= CALIBRATION.text.exactAt ? "text matched exactly" : SIGNAL_REASONS.text.compared;
+    contribute(signalPath, similarity, reason, { expected: normalizeEnvironmentNodeText(expected), actual: normalizeEnvironmentNodeText(actual) });
     return;
   }
-  contribute(signalPath, normalizeCase(expected) === normalizeCase(actual) ? 1 : CONTRADICTED_STABLE_IDENTIFIER_SIMILARITY, "stable identifier comparison", { expected, actual });
+  contribute(signalPath, similarity, SIGNAL_REASONS[compare].compared, { expected, actual });
 }
 
-function compareLooseSignal(signalPath: "role" | "entityKind", expected: string | undefined, actual: string | undefined, contribute: (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void): void {
-  if (!hasText(expected)) return;
-  if (!hasText(actual)) {
-    contribute(signalPath, -0.25, "candidate is missing semantic signal");
+function compareBoundsSignal(expectedValue: StateBounds | undefined, actualValue: StateBounds | undefined, contribute: Contribute): void {
+  const expected = prepareEnvironmentNodeAttribute("bounds", expectedValue);
+  if (expected?.compare !== "bounds") return;
+  const actual = prepareEnvironmentNodeAttribute("bounds", actualValue);
+  if (actual?.compare !== "bounds") {
+    contribute("bounds", CALIBRATION.absent.bounds, SIGNAL_REASONS.bounds.absent);
     return;
   }
-  contribute(signalPath, normalizeCase(expected) === normalizeCase(actual) ? 1 : -0.35, "semantic signal comparison", { expected, actual });
+  const closeness = environmentNodeBoundsCloseness(expected.bounds, actual.bounds);
+  contribute("bounds", closeness.similarity, SIGNAL_REASONS.bounds.compared, { distance: round(closeness.distance), sizeRatio: round(closeness.sizeRatio) });
 }
 
-function comparePathSignal(signalPath: "queryPath", expected: string | undefined, actual: string | undefined, contribute: (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void): void {
-  if (!hasText(expected)) return;
-  if (!hasText(actual)) {
-    contribute(signalPath, -0.25, "candidate is missing structural path");
-    return;
-  }
-  const similarity = pathSimilarity(expected, actual);
-  contribute(signalPath, similarity >= 0.5 ? similarity : -0.3, "structural path comparison", { expected, actual });
-}
-
-function compareBounds(expected: StateBounds | undefined, actual: StateBounds | undefined, contribute: (signalPath: keyof ElementFingerprintWeights, similarity: number, reason: string, metadata?: JsonObject) => void): void {
-  if (!expected) return;
-  if (!actual) {
-    contribute("bounds", -0.15, "candidate is missing bounds");
-    return;
-  }
-  const expectedCenter = center(expected);
-  const actualCenter = center(actual);
-  const diagonal = Math.max(Math.hypot(expected.width, expected.height), 1);
-  const distance = Math.hypot(expectedCenter.x - actualCenter.x, expectedCenter.y - actualCenter.y);
-  const sizeRatio = Math.min(area(expected), area(actual)) / Math.max(area(expected), area(actual), 1);
-  const similarity = clamp((1 - Math.min(distance / diagonal, 1)) * 0.7 + sizeRatio * 0.3, 0, 1);
-  contribute("bounds", similarity, "bounds proximity comparison", { distance: round(distance), sizeRatio: round(sizeRatio) });
-}
-
-function textSimilarity(left: string, right: string): number {
-  const normalizedLeft = normalizeText(left);
-  const normalizedRight = normalizeText(right);
-  if (normalizedLeft === normalizedRight) return 1;
-  if (normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft)) return 0.82;
-  return jaccard(normalizedLeft.split(" "), normalizedRight.split(" "));
-}
-
-function pathSimilarity(left: string, right: string): number {
-  const normalizedLeft = left.trim();
-  const normalizedRight = right.trim();
-  if (normalizedLeft === normalizedRight) return 1;
-  const leftParts = normalizedLeft.split(/[\s/.]+/).filter(Boolean).map(normalizeCase);
-  const rightParts = normalizedRight.split(/[\s/.]+/).filter(Boolean).map(normalizeCase);
-  return jaccard(leftParts, rightParts);
-}
-
-
-function jaccard(left: string[], right: string[]): number {
-  const leftSet = new Set(left.filter(Boolean));
-  const rightSet = new Set(right.filter(Boolean));
-  if (!leftSet.size || !rightSet.size) return 0;
-  const intersection = [...leftSet].filter((value) => rightSet.has(value)).length;
-  return intersection / new Set([...leftSet, ...rightSet]).size;
-}
-
-function center(bounds: StateBounds): { x: number; y: number } { return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }; }
-function area(bounds: StateBounds): number { return Math.max(bounds.width, 0) * Math.max(bounds.height, 0); }
-function clamp(value: number, min: number, max: number): number { return Math.min(max, Math.max(min, value)); }
+function textSignal(value: unknown): string | undefined { return typeof value === "string" ? value : undefined; }
 function round(value: number): number { return Math.round(value * 1_000) / 1_000; }
-function hasText(value: string | undefined): value is string { return typeof value === "string" && value.trim().length > 0; }
-function normalizeCase(value: string | undefined): string { return normalizeText(value ?? ""); }
-function normalizeText(value: string): string { return value.trim().replace(/\s+/g, " ").toLowerCase(); }
 function statePathKey(value: ElementFingerprint["statePath"]): string | undefined { return typeof value === "string" ? value : value ? `${value.namespace}.${value.path}` : undefined; }
 
 function readString(value: JsonValue | undefined): string | undefined {
