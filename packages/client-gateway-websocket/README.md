@@ -64,7 +64,14 @@ reference code.
   three open failures it was.
 - `send(type, payload)` sends on the open socket, or queues the message in the
   outbox while the socket is down. After `server.session_ready` the host calls
-  `flushQueue()`.
+  `flushQueue()`. Flushes run one at a time: one asked for while another is
+  under way waits for it, then delivers what was queued since.
+- `sendAfterQueued(type, payload)` is the ordered send: the message always
+  enters the outbox and is delivered by a flush once a ready socket is up
+  (straight away when one is up now), so it goes out after every message
+  queued before it and never overtakes a flush under way. It is for a message
+  whose meaning depends on what was sent before it, such as
+  `client.commands_forgotten`. A failed flush rejects and leaves it queued.
 
 ```ts
 const connection = new FluxIQClientGatewayConnection({
@@ -148,10 +155,26 @@ reconciliation. A committing act that was in flight when the client's worker
 restarted or the socket dropped never reads as "did not happen", and is never
 made twice blindly.
 
-- `begin` writes a record before a command is carried out, `placed` names
-  where it was sent (a `ClientGatewayCommandPlace`, opaque to Core), and
-  `settled` clears the record once the result is sent or queued. `release`
-  stops tracking a command that ended without a result and leaves its record.
+- `sessionReady(sessionId)` records a session the client holds in the same
+  storage area as its other records, one key per session, and marks it open in
+  this process; `sessionEnded(sessionId)` says it closed. Calling
+  `sessionReady` again for an open session writes nothing more.
+- `begin` writes, before a command is carried out, first the mark that it was
+  received and then its in-flight record, both tagged with the `sessionId` the
+  command came on. Once the mark is kept, no later failure can make the
+  command read as never received. Either write failing makes `begin` throw
+  `ClientGatewayRecordNotKeptError` (`lasting` says whether the act can make a
+  lasting change), and the client stops vouching for that session: at once in
+  this process, and in storage once any pending write of the session's record
+  has settled (`begin` never waits on that write). A host carries out an act
+  that can last only after `begin` resolved; `clientGatewayMayActUnrecorded`
+  says whether it may still carry out a command whose `begin` threw, which is
+  true only for an act that cannot last. Otherwise the host answers the
+  command as a retryable failure whose effect is `unacted`.
+- `placed` names where a command was sent (a `ClientGatewayCommandPlace`,
+  opaque to Core), and `settled` clears the record once the result is sent or
+  queued. `release` stops tracking a command that ended without a result and
+  leaves its record.
 - After the next `session_ready`, `reportLeftovers` reports each record that no
   running command owns as the host's interrupted result, and clears it.
 - `answerRepeat` answers a command id that arrives again from what the client
@@ -161,22 +184,61 @@ made twice blindly.
   `unknown` or `not_seen` (`clientGatewayReconcileAnswer`), never by acting. An
   id answered `not_seen` is refused from then on with the host's
   `notSeenResult`. The question may carry the `sessionId` the command was sent
-  on, its `actionType` and its `parameters`. When the storage is not `durable`,
-  `not_seen` is answered only for a command sent on a session this client held;
-  any other command is `unknown`, with `lasting` (from `commits`) when the act
-  was named. `lasting: false` on `unknown` means the act cannot make a lasting
-  change, and Core may make it again.
+  on, its `actionType` and its `parameters`. `not_seen` is answered only for a
+  command sent on a session the storage area recorded: every id received on it
+  was marked there, so no mark means it never came. Any other command is
+  `unknown`, with `lasting` (from `commits`) when the act was named. A store
+  the browser emptied on restart, or a new one, records no earlier session, so
+  it never vouches for the past. `lasting: false` on `unknown` means the act
+  cannot make a lasting change, and Core may make it again.
 - `retire(commandIds)` handles Core's `server.retire_commands`. It forgets
   exactly those ids: the kept answer, the received mark and a `not_seen`
-  refusal. Nothing else lets an id go: there is no count limit and no timer.
-  An id retired while its command still runs keeps nothing once it settles.
+  refusal. An id retired while its command still runs keeps nothing once it
+  settles. Once applied it is acknowledged through the optional `acknowledge`
+  dependency (`client.commands_forgotten`) as `{ retired, reporting }`, where
+  `reporting` names the retired commands still running here and those whose
+  result the offline queue held (`queuedResult`) as the retirement was applied.
+- `declared(declaration)` handles Core's `server.outstanding_commands`, which
+  comes as a session becomes ready and names every earlier command Core may
+  still ask about, with the session each was sent on
+  (`clientGatewayReadDeclaration` reads it off the wire, all or nothing). It
+  forgets every kept answer, received mark, `not_seen` refusal and session
+  record from before that session that the declaration does not name; a record
+  left in flight is reported as interrupted before it goes. It never touches
+  what was received on the declaring session, on a session open when it became
+  ready, or on one ready since, nor a command running now. A value an older
+  build kept with no session counts as from before. It is applied only when
+  its session is open in this process (`sessionReady` called, not ended); any
+  other declaration is ignored whole. Once applied it is acknowledged as
+  `{ declarationSessionId, reporting }`, where `reporting` names every command
+  running here and every forgotten one whose result the offline queue held
+  just before it was forgotten. A record left in flight is reported before
+  either acknowledgement, and a failed acknowledgement rejects for the host to
+  report. Retirements and declarations apply one at a time, in the order they
+  came. A host sends the acknowledgement with the ordered send
+  (`sendAfterQueued`), so a result still queued reaches Core before the
+  acknowledgement that lets Core forget its command; the environment client
+  does.
+- Nothing else lets an id go: there is no count limit and no timer. After a
+  Core restart, or a long absence, the next declaration is what lets the old
+  ids go.
+- Session records stay bounded even against a Core that never declares. A
+  stored session record lasts while its session is open here, a kept mark or
+  in-flight record is tagged with it, or the latest declaration applied here
+  named it. When a session new to this process becomes ready, the records that
+  need nothing and were already stored when the previous such session became
+  ready are dropped: one generation of grace, so a declaration that follows a
+  ready can still name the session before it. Dropping a record only ever
+  turns a later `not_seen` into `unknown`.
 
 Which acts commit, and what an interrupted or refused command reports, are the
 host's facts, passed in as `commits`, `interruptedResult` and `notSeenResult`.
 Records live in `ClientGatewayInFlightRecordStore` (one key per command,
-default prefix `fluxiq.inFlight.`) and received ids in
-`ClientGatewaySeenCommandStore` (default prefix `fluxiq.commandSeen.`, each kept
-with whether its act commits until retired), both over a storage area.
+default prefix `fluxiq.inFlight.`) and received ids and sessions held in
+`ClientGatewaySeenCommandStore` (default prefixes `fluxiq.commandSeen.`, each id
+kept with whether its act commits and the session it came on, and
+`fluxiq.sessionHeld.`), both over one storage area. Without a seen store the
+client never answers `not_seen`.
 
 ## Host-lease fencing
 
@@ -202,11 +264,12 @@ lease already seen.
 and the host-lease ledger keep their entries in: `get(null)`, `set(items)` and
 `remove(key)`. In a browser it is session storage, which outlives the
 background worker that wrote it and is forgotten when the browser closes.
-The optional `durable` flag says the area
-outlives the client; it is false when absent, the safe reading, and
-reconciliation then answers `unknown` rather than `not_seen` for a command from
-a session the client never held. `clientGatewayMemoryArea` lives as long as its process. It still answers a
-repeated command id, but cannot report a command that a restarted client lost.
+Nothing on the port says how long an area lasts: reconciliation reaches back
+exactly as far as the session records the area holds, so an area that was
+emptied or is new answers `unknown` rather than `not_seen` for anything
+before. `clientGatewayMemoryArea` lives as long as its process. It still
+answers a repeated command id, but cannot report a command that a restarted
+client lost.
 
 ## Session pick
 

@@ -13,9 +13,11 @@ import {
   type ClientGatewayActionCommand,
   type ClientGatewayClientHello,
   type ClientGatewayClientMessage,
+  type ClientGatewayCommandsForgotten,
   type ClientGatewayConversationChanged,
   type ClientGatewayHostLease,
   type ClientGatewayManagedHost,
+  type ClientGatewayOutstandingCommands,
   type ClientGatewayServerMessage,
   type ClientGatewaySession,
   type ClientGatewayTrustedClient
@@ -83,6 +85,23 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
     const answer: ClientGatewayClientMessage = { ...envelope, type: "client.reconcile_result", payload: { commandId: "c1", state: "unknown", lasting: false } };
     expect([bare.type, full.type, retire.type, answer.type]).toEqual(["server.reconcile_command", "server.reconcile_command", "server.retire_commands", "client.reconcile_result"]);
     expectTypeOf<Extract<ClientGatewayServerMessage, { type: "server.retire_commands" }>["payload"]>().toEqualTypeOf<{ commandIds: string[] }>();
+  });
+
+  it("adds server.outstanding_commands, naming each earlier command with the session it went on, and allows naming none", () => {
+    const declared: ClientGatewayServerMessage = { ...envelope, type: "server.outstanding_commands", payload: { sessionId: "s2", commands: [{ commandId: "c1", sessionId: "s1" }] } };
+    const none: ClientGatewayServerMessage = { ...envelope, type: "server.outstanding_commands", payload: { sessionId: "s2", commands: [] } };
+    expect([declared.type, none.type]).toEqual(["server.outstanding_commands", "server.outstanding_commands"]);
+    expect(JSON.parse(JSON.stringify(declared)).payload).toEqual({ sessionId: "s2", commands: [{ commandId: "c1", sessionId: "s1" }] });
+    expectTypeOf<Extract<ClientGatewayServerMessage, { type: "server.outstanding_commands" }>["payload"]>().toEqualTypeOf<ClientGatewayOutstandingCommands>();
+    expectTypeOf<ClientGatewayOutstandingCommands>().toEqualTypeOf<{ sessionId: string; commands: { commandId: string; sessionId: string }[] }>();
+  });
+
+  it("adds client.commands_forgotten, acknowledging a retirement or a declaration and naming what will still be reported", () => {
+    const retired: ClientGatewayClientMessage = { ...envelope, type: "client.commands_forgotten", payload: { retired: ["c1", "c2"], reporting: ["c2"] } };
+    const declared: ClientGatewayClientMessage = { ...envelope, type: "client.commands_forgotten", payload: { declarationSessionId: "s2", reporting: [] } };
+    expect([retired.type, declared.type]).toEqual(["client.commands_forgotten", "client.commands_forgotten"]);
+    expectTypeOf<Extract<ClientGatewayClientMessage, { type: "client.commands_forgotten" }>["payload"]>().toEqualTypeOf<ClientGatewayCommandsForgotten>();
+    expectTypeOf<ClientGatewayCommandsForgotten>().toEqualTypeOf<{ retired?: string[]; declarationSessionId?: string; reporting: string[] }>();
   });
 
   it("carries a run context a client can check, without breaking a command that has none", () => {

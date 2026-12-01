@@ -13,7 +13,7 @@ Related: ./full-page-model-input-plan.md (current view, previews, batches)
 
 - **Plan of record is downstream.** The paired document holds the user's direction (2026-11-30, also in this repository's AGENTS.md), the frozen phase 1 design and the acceptance list; this document records Core-only findings.
 - **Phase 1 is merged (t1113, 2026-12-01):** contracts (`@fluxiq/contracts/environment-nodes`, with the whole-token text screen), the identity engine (with `createElementMatcher` rebuilt on it), the neutral view, `defineEnvironment` / `registerEnvironment`, the environment client and test client, `server.retire_commands`, and a made-up environment proving the whole path with a scripted model. No web term enters the new areas. Two review fix rounds and the lead's decisions on them are recorded downstream.
-- **Next in Core:** reconcile state across restarts on both sides (a store vouches for `not_seen` only for sessions it recorded; Core declares at session start what it may still ask about), as its own paired task.
+- **Reconcile state across restarts is merged (t1119, 2026-12-01):** a store vouches for `not_seen` only for sessions it recorded; Core declares at session start what it may still ask about (`server.outstanding_commands`) and the client acknowledges what it forgot (`client.commands_forgotten`, sent in order behind queued results); a lasting act runs only once its record is kept; the command history keeps what may still come back, with no count limit. contracts 0.34.0, client-gateway-websocket 0.7.0, fluxiq 0.66.0. Detail and validation in the downstream ledger.
 
 ## Work Ledger
 

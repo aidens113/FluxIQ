@@ -214,6 +214,14 @@ export class ClientGatewayInbound {
       this.audit.record("command.reconcile_unasked", "A reconcile answer arrived that no open question was waiting for; it was ignored.", { sessionId });
       return "reconcile_unasked";
     }
+    if (message.type === "client.commands_forgotten") {
+      // The client applied a retirement or a declaration: bookkeeping nothing
+      // answers, read all or nothing, so Core may forget what it kept of the
+      // closed commands that covered (`./command-history.ts`).
+      if (this.commands.forgotten(sessionId, message.payload)) return "commands_forgotten";
+      this.audit.record("command.forgotten_refused", "An acknowledgement of forgotten commands did not read, or named another session or client; nothing was forgotten.", { sessionId });
+      return "commands_forgotten_refused";
+    }
     if (message.type !== "client.error") return "ignored";
     await this.emit(delivery, { type: "client.error", session: this.sessions.toPublic(session), message });
     return "accepted";

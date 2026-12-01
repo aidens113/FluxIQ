@@ -5,58 +5,11 @@
 // became of a command is answered from what was kept, never by acting.
 //
 // Two clients are two reconciliations over one memory area, which is what a
-// client's session storage is to a restarted client. The domain's outcome
-// builders are fakes: Core decides when they are used, never what they say.
+// client's session storage is to a restarted worker (`./client.ts`).
 
 import { describe, expect, it } from "vitest";
-import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
-import type { JsonObject } from "@fluxiq/contracts/core";
 import { clientGatewayMemoryArea, type ClientGatewayStorageArea } from "../../storage-area/index.ts";
-import {
-  ClientGatewayCommandReconciliation,
-  ClientGatewayInFlightRecordStore,
-  ClientGatewaySeenCommandStore,
-  type ClientGatewayInFlightRecord
-} from "../index.ts";
-
-function client(area: ClientGatewayStorageArea, options: { queued?: readonly ClientGatewayActionResult[]; seen?: boolean; durable?: boolean } = {}) {
-  const sent: ClientGatewayActionResult[] = [];
-  const store = new ClientGatewayInFlightRecordStore(area);
-  const reconciliation = new ClientGatewayCommandReconciliation({
-    store,
-    // Two clients over one memory area stand for a restart over storage that outlives the client.
-    durable: options.durable ?? true,
-    ...(options.seen === false ? {} : { seen: new ClientGatewaySeenCommandStore(area) }),
-    queuedResult: async (commandId) => options.queued?.find((result) => result.commandId === commandId),
-    send: async (result) => {
-      sent.push(result);
-    },
-    commits: (actionType: string, parameters: JsonObject | undefined) => actionType === "demo.press" || parameters?.submit === true,
-    interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number): ClientGatewayActionResult => ({
-      commandId: record.commandId,
-      status: record.committing ? "unknown" : "failed",
-      startedAt: record.startedAt,
-      completedAt,
-      payload: { commandId: record.commandId, status: "interrupted" }
-    }),
-    notSeenResult: (commandId: string, at: number): ClientGatewayActionResult => ({
-      commandId,
-      status: "failed",
-      startedAt: at,
-      completedAt: at,
-      payload: { commandId, status: "not_seen" }
-    }),
-    now: () => 500
-  });
-  return { reconciliation, store, sent };
-}
-
-const press = { commandId: "cmd-press", actionType: "demo.press", parameters: {} };
-const typing = { commandId: "cmd-type", actionType: "demo.type", parameters: { text: "2" } };
-
-function succeeded(commandId: string): ClientGatewayActionResult {
-  return { commandId, status: "succeeded", startedAt: 100, completedAt: 200, payload: { commandId, status: "succeeded" } };
-}
+import { press, reconcileClient as client, succeeded, typing } from "./client.ts";
 
 describe("ClientGatewayCommandReconciliation records", () => {
   it("writes a record before the command is carried out, names where it went, and clears it when its result is sent", async () => {
@@ -182,17 +135,19 @@ describe("ClientGatewayCommandReconciliation.reconcile", () => {
     expect(await client(area).reconciliation.reconcile("cmd-press")).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
   });
 
-  it("without a seen store, reads a command whose record and result are gone as never received", async () => {
+  it("without a seen store, cannot tell a command whose record and result are gone from one never received, and says unknown", async () => {
     const area = clientGatewayMemoryArea();
     const before = client(area, { seen: false });
-    await before.reconciliation.begin(press);
+    await before.reconciliation.sessionReady("wire.1");
+    await before.reconciliation.begin({ ...press, sessionId: "wire.1" });
     await before.reconciliation.settled(succeeded("cmd-press"));
-    expect(await client(area, { seen: false }).reconciliation.reconcile("cmd-press")).toEqual({ commandId: "cmd-press", state: "not_seen" });
+    expect(await client(area, { seen: false }).reconciliation.reconcile("cmd-press", { sessionId: "wire.1" })).toEqual({ commandId: "cmd-press", state: "unknown" });
   });
 
   it("answers not_seen for a command never received, and refuses a copy arriving afterwards with the not-seen result", async () => {
     const c = client(clientGatewayMemoryArea());
-    expect(await c.reconciliation.reconcile("cmd-press")).toEqual({ commandId: "cmd-press", state: "not_seen" });
+    await c.reconciliation.sessionReady("wire.1");
+    expect(await c.reconciliation.reconcile("cmd-press", { sessionId: "wire.1" })).toEqual({ commandId: "cmd-press", state: "not_seen" });
     expect(await c.reconciliation.answerRepeat("cmd-press")).toBe("refused");
     expect(c.sent).toEqual([{ commandId: "cmd-press", status: "failed", startedAt: 500, completedAt: 500, payload: { commandId: "cmd-press", status: "not_seen" } }]);
     expect(await c.reconciliation.reconcile("cmd-press"), "asked again, still not seen").toEqual({ commandId: "cmd-press", state: "not_seen" });
@@ -234,7 +189,7 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
     expect(await c.reconciliation.answerRepeat("cmd-0")).toBe("resent");
   });
 
-  it("after a restart on storage that outlives it, still knows the oldest of many ids it received", async () => {
+  it("after a worker restart, still knows the oldest of many ids it received", async () => {
     const area = clientGatewayMemoryArea();
     const before = client(area);
     for (let index = 0; index < 100; index += 1) {
@@ -251,7 +206,8 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
       await c.reconciliation.begin({ commandId: id, actionType: "demo.press", parameters: {} });
       await c.reconciliation.settled(succeeded(id));
     }
-    expect(await c.reconciliation.reconcile("cmd-gone")).toEqual({ commandId: "cmd-gone", state: "not_seen" });
+    await c.reconciliation.sessionReady("wire.1");
+    expect(await c.reconciliation.reconcile("cmd-gone", { sessionId: "wire.1" })).toEqual({ commandId: "cmd-gone", state: "not_seen" });
     await c.reconciliation.retire(["cmd-a", "cmd-gone"]);
     expect(await c.reconciliation.reconcile("cmd-b"), "an id not retired is kept").toMatchObject({ state: "landed" });
     expect(Object.keys(await area.get(null)).filter((key) => key.endsWith("cmd-a"))).toEqual([]);
@@ -280,21 +236,21 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
   });
 });
 
-describe("ClientGatewayCommandReconciliation on storage that does not outlive it", () => {
+describe("ClientGatewayCommandReconciliation for a session its storage never recorded", () => {
   const sentOn = (sessionId: string) => ({ sessionId, actionType: "demo.type", parameters: { text: "x" } });
 
   it("never answers not_seen for a command sent before it started, and says whether that act can be lasting", async () => {
-    const c = client(clientGatewayMemoryArea(), { durable: false });
-    c.reconciliation.sessionReady("wire.2");
+    const c = client(clientGatewayMemoryArea());
+    await c.reconciliation.sessionReady("wire.2");
     expect(await c.reconciliation.reconcile("cmd-old", sentOn("wire.1"))).toEqual({ commandId: "cmd-old", state: "unknown", lasting: false });
     expect(await c.reconciliation.reconcile("cmd-old-submit", { sessionId: "wire.1", actionType: "demo.type", parameters: { submit: true } })).toEqual({ commandId: "cmd-old-submit", state: "unknown", lasting: true });
     expect(await c.reconciliation.reconcile("cmd-bare"), "a question naming no session or act cannot be answered not_seen").toEqual({ commandId: "cmd-bare", state: "unknown" });
     expect(await c.reconciliation.answerRepeat("cmd-old"), "an unknown answer refuses nothing").toBeUndefined();
   });
 
-  it("answers not_seen for a command sent on a session it held itself", async () => {
-    const c = client(clientGatewayMemoryArea(), { durable: false });
-    c.reconciliation.sessionReady("wire.2");
+  it("answers not_seen for a command sent on a session it recorded itself", async () => {
+    const c = client(clientGatewayMemoryArea());
+    await c.reconciliation.sessionReady("wire.2");
     expect(await c.reconciliation.reconcile("cmd-new", sentOn("wire.2"))).toEqual({ commandId: "cmd-new", state: "not_seen" });
   });
 
