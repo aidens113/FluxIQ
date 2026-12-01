@@ -278,7 +278,7 @@ describe("prior successful calls in the actual evidence loop", () => {
     expect(f.actualItems).toEqual(["one", "two", "one"]);
   });
 
-  it("does not batch during candidate wrap-up or after a deadline crossed by the provider decision", async () => {
+  it("does not batch after a deadline crossed by the provider decision", async () => {
     const f = priorNodesFixture();
     let now = 0;
     const decide = vi.fn(async (request: Parameters<AutomationStudioLlmEvidenceLoopInput["decide"]>[0]) => {
@@ -289,17 +289,8 @@ describe("prior successful calls in the actual evidence loop", () => {
       }
       return complete;
     });
-    await f.run([], { decide, discoveryOnly: true, budget: { maxDurationMs: 10_000, now: () => now } }).result;
+    await f.run([], { decide, budget: { maxDurationMs: 10_000, now: () => now } }).result;
     expect(f.actualItems).toEqual(["one"]);
-  });
-
-  it("withholds the batch when only candidate finishing remains", async () => {
-    const f = priorNodesFixture();
-    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), batchCall(["a", "b"]), complete], { discoveryOnly: true, budget: { maxTotalTokens: 80, maxTokensPerDecision: 10 } });
-    await result;
-    const request = decide.mock.calls[2]?.[0];
-    expect(request?.tools.some((tool) => tool.toolId === "core.run_nodes")).toBe(false);
-    expect(f.actualItems).toEqual(["one", "two"]);
   });
 
   it("does not recover, replay or add steps when a member reaches the look guard", async () => {

@@ -33,6 +33,39 @@ describe("parseFluxNodeRunRequest", () => {
     expect(codesOf({ resumeHandle: "resume_0123456789abcdef", inputs: {} })).toEqual(["/inputs run_request.inputs_on_resume"]);
   });
 
+  it("takes a strict context, and refuses it with a pipeline", () => {
+    const context = {
+      home: { projectId: "proj_1" },
+      conversationId: "conv_1",
+      confirmActs: "at_start",
+      evidence: { recordingIds: ["rec_1", "rec_2"] },
+      processing: { dedupe: true },
+      interpretationSpend: { usd: 0.01, calls: 2 },
+      taskIdentity: "words",
+      clientSessionId: "client_1",
+      humanness: 40
+    };
+    expect(codesOf({ spec: SPEC, inputs: { query: "x", count: 1 }, context })).toEqual([]);
+    expect(codesOf({ name: "a", context: {} })).toEqual([]);
+    expect(codesOf({ name: "a", context: { extra: 1 } })).toEqual(["/context unrecognized_keys"]);
+    expect(codesOf({ name: "a", context: { confirmActs: "always" } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { taskIdentity: "hash" } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { humanness: 101 } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { humanness: -1 } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { evidence: { recordingIds: [] } } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { evidence: { recordingIds: Array.from({ length: 21 }, (_, i) => `r${i}`) } } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { interpretationSpend: { usd: -1, calls: 0 } } })).toHaveLength(1);
+    expect(codesOf({ name: "a", context: { home: { projectId: "bad id" } } })).toHaveLength(1);
+    const pipeline = { name: "market.price-watch", source: { kind: "input", field: "q" }, steps: [{ id: "top", kind: "limit", count: 1 }] };
+    expect(codesOf({ pipeline, inputs: { q: ["a"] }, context: {} })).toEqual(["/context run_request.context_on_pipeline"]);
+  });
+
+  it("allows addBudgetUsd only with a resume handle", () => {
+    expect(codesOf({ resumeHandle: "resume_0123456789abcdef", addBudgetUsd: 0.5 })).toEqual([]);
+    expect(codesOf({ resumeHandle: "resume_0123456789abcdef", addBudgetUsd: -1 })).toHaveLength(1);
+    expect(codesOf({ name: "a", addBudgetUsd: 0.5 })).toEqual(["/addBudgetUsd run_request.add_budget_without_resume"]);
+  });
+
   it("checks inputs against an inline spec, at their pointers", () => {
     expect(codesOf({ spec: SPEC, inputs: { query: 3, count: 11 } })).toEqual(["/inputs/query inputs.type", "/inputs/count inputs.maximum"]);
     expect(codesOf({ spec: SPEC, inputs: { query: "x" } })).toEqual(["/inputs/count inputs.goal_input_missing"]);

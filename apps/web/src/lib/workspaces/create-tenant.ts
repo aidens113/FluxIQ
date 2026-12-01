@@ -33,6 +33,8 @@ type TenantInput = {
   clientGatewaySessionMetadata?: FluxIQOptions["clientGatewaySessionMetadata"];
   secretKeyPrincipalAuthority?: FluxIQOptions["secretKeyPrincipalAuthority"];
   secretKeyIdentityAuthority?: FluxIQOptions["secretKeyIdentityAuthority"];
+  /** The server's key sessions, which prove an API key's session at each release of its person's model key. */
+  secretKeySessions?: FluxIQOptions["secretKeySessions"];
   /**
    * The identity directory the tenant's people sign in through (the
    * platform's Identity Access). A person's own sign-in security reached
@@ -74,6 +76,7 @@ export async function createTenantFluxIQ(input: TenantInput & { existingOnly?: b
     secretKeyProtectionStoreId: input.workspaceId,
     ...(input.secretKeyPrincipalAuthority ? { secretKeyPrincipalAuthority: input.secretKeyPrincipalAuthority } : {}),
     ...(input.secretKeyIdentityAuthority ? { secretKeyIdentityAuthority: input.secretKeyIdentityAuthority } : {}),
+    ...(input.secretKeySessions ? { secretKeySessions: input.secretKeySessions } : {}),
     ...(input.iam ? { iam: input.iam } : {}),
     ...(input.clientGatewayTrustAuthority ? { clientGatewayTrustAuthority: input.clientGatewayTrustAuthority } : {}),
     ...(input.clientGatewaySessionMetadata ? { clientGatewaySessionMetadata: input.clientGatewaySessionMetadata } : {}),

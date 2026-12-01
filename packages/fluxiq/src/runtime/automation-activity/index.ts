@@ -6,7 +6,6 @@
 // work is told with.
 export { automationStudioActivityAskPort, automationStudioActivityAskResolution, emitAutomationStudioActivityAskResolved, emitAutomationStudioActivityClearedWait, emitAutomationStudioActivityWaitedOut, emitAutomationStudioActivityWaitingOnAsk } from "./ask/index.ts";
 export { currentAutomationStudioActivityAgent, runWithAutomationStudioActivityAgent } from "../activity/index.ts";
-export { bindAutomationStudioActivityRun } from "../activity/index.ts";
 export { boundedAutomationStudioActivity } from "../activity/index.ts";
 export { emitAutomationStudioAttemptEnded } from "./attempt-ending.ts";
 export { AUTOMATION_STUDIO_BUILD_REQUEST_MAX_CHARS, emitAutomationStudioBuildRequest, withAutomationStudioBuildActivity } from "./build.ts";
@@ -25,20 +24,7 @@ export { AUTOMATION_STUDIO_ACTIVITY_LIMITS } from "../activity/index.ts";
 export { automationStudioActivityLoopWords, type AutomationStudioActivityLoopPass } from "./loop/index.ts";
 export { observeAutomationStudioEvidenceLoop } from "./observer.ts";
 export { automationStudioWhileThinking } from "./thinking-status.ts";
-export {
-  automationStudioProjectCardWords,
-  automationStudioProjectSubflowName,
-  automationStudioProjectSubflowPurpose,
-  emitAutomationStudioProjectBriefCard,
-  emitAutomationStudioProjectPlanCard,
-  emitAutomationStudioProjectReceiptCard,
-  emitAutomationStudioProjectReturnCard,
-  type AutomationStudioProjectBriefCardInput,
-  type AutomationStudioProjectPlanCardInput,
-  type AutomationStudioProjectReceiptCardInput,
-  type AutomationStudioProjectReturnCardInput
-} from "./project/index.ts";
-export { withAutomationStudioRunActivity } from "./run.ts";
+export { automationStudioProjectCardWords } from "./project/index.ts";
 export { automationStudioActivityRunScope } from "./run-scope.ts";
 export { runWithAutomationStudioActivity } from "./scope.ts";
 export { automationStudioActivityStepAnnounced, automationStudioActivityStepNumbers, emitAutomationStudioActivityStep, emitAutomationStudioActivityStepInterference, emitAutomationStudioActivityStepReacquire, emitAutomationStudioActivityStepRecovering, emitAutomationStudioActivityStepRecovery, emitAutomationStudioActivityStepSkipped } from "./step/index.ts";

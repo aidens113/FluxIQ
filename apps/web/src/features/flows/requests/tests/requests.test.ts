@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshId, restorePayload, runPayload, stepEditPayload, undoPayload } from "..";
+import { freshId, restorePayload, stepEditPayload, undoPayload } from "..";
 
 const flow = { projectId: "p1", flowId: "f1" };
 
@@ -20,14 +20,9 @@ describe("what the editor sends", () => {
       .toEqual({ projectId: "p1", flowId: "f1", snapshotSha256: "abc", mutationId: "m-1", message: "Restored version 3" });
   });
 
-  it("freshId makes the version 4 UUID Core accepts for a named run, fresh each time", () => {
+  it("freshId makes a version 4 UUID, fresh each time", () => {
     const ids = Array.from({ length: 50 }, freshId);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("run-runtime-session names the run before it starts and leaves empty inputs out", () => {
-    expect(runPayload(flow, {}, "run-1")).toEqual({ projectId: "p1", flowId: "f1", newRunId: "run-1" });
-    expect(runPayload(flow, { query: "lamp" }, "run-2")).toEqual({ projectId: "p1", flowId: "f1", newRunId: "run-2", inputs: { query: "lamp" } });
   });
 });

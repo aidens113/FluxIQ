@@ -57,6 +57,10 @@
       "types": "./dist/fluxnode.d.ts",
       "import": "./dist/fluxnode.js"
     },
+    "./connection": {
+      "types": "./dist/connection.d.ts",
+      "import": "./dist/connection.js"
+    },
     "./apps": {
       "types": "./dist/apps.d.ts",
       "import": "./dist/apps.js"

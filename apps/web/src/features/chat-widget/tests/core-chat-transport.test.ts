@@ -70,12 +70,10 @@ describe("the chat transport against Core's real handlers", () => {
     expect(unreadFields("get-activity")).toEqual([]);
   }, 60_000);
 
-  it("lists the project's recordings as summaries and stops a run Core holds", async () => {
+  it("lists the project's recordings as summaries", async () => {
     const recordings = await transport.recordings!.list({ page: 1, pageSize: 20 });
     expect(recordings.ok && recordings.value.items?.map((item) => item.id)).toContain(world.ids.recordingId);
 
-    const stopped = await transport.runs.stop({ projectId: world.ids.projectId, runId: world.ids.runId });
-    expect(stopped.ok).toBe(true);
-    expect(["list-recordings", "cancel-runtime-session"].flatMap(unreadFields)).toEqual([]);
+    expect(unreadFields("list-recordings")).toEqual([]);
   }, 60_000);
 });

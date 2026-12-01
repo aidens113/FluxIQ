@@ -1,89 +1,64 @@
 "use client";
 
-// A live run's pause, takeover and resume, as the run panel drives them.
+// A live run's take-over and hand-back, as the run panel drives them.
 //
-// The run's own request is still open while it is held -- a held run has not
-// returned -- so its control and progress are read here on their own, by run
-// id, for as long as the run is live. What is shown is always Core's answer:
-// Paused is never inferred from a button having been pressed.
+// A FluxNode run's control is the run's own: the person takes the page (the run holds, touching nothing) and hands
+// it back (the run goes on). The server answers each with success or a refusal, and does not describe a held
+// state, so who has the page is what the last accepted call said, never what a button press suggested. Whether the
+// run is working live or checking itself offline comes from the run's own events.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { RunLiveState } from "../fluxnode-runs";
 import type { RuntimeRunControlAnswer } from "./run-commands";
 import type { RuntimeExecutionCommands } from "./runtime-host";
 
-/** How often a live run's control is read while the panel shows it. */
-const RUN_CONTROL_READ_INTERVAL_MS = 1_500;
-
 export type RunControlHandle = {
-  /** Whether this host can hold runs at all. */
+  /** Whether this host can hand a run's page over at all. */
   available: boolean;
   answer: RuntimeRunControlAnswer | null;
   busy: boolean;
   error: string;
-  canPause: boolean;
-  pause(takeControl?: boolean): Promise<void>;
-  resume(afterManualAction?: boolean): Promise<void>;
+  canTakeOver: boolean;
+  takeOver(): Promise<void>;
+  handBack(): Promise<void>;
 };
 
-export function useRunControl(input: { projectId: string | null; runId: string | null; commands: Pick<RuntimeExecutionCommands, "pause" | "resume" | "readControl"> }): RunControlHandle {
-  const { projectId, runId, commands } = input;
-  const [answer, setAnswer] = useState<RuntimeRunControlAnswer | null>(null);
+export function useRunControl(input: { runId: string | null; live: RunLiveState; commands: Pick<RuntimeExecutionCommands, "takeOver" | "handBack"> }): RunControlHandle {
+  const { runId, live, commands } = input;
+  const [holder, setHolder] = useState<"fluxiq" | "person">("fluxiq");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Answers for a run the panel has moved on from are dropped.
   const currentRef = useRef<string | null>(null);
-  const key = projectId && runId ? `${projectId}:${runId}` : null;
-  currentRef.current = key;
-  const available = Boolean(commands.pause && commands.resume && commands.readControl);
-
-  const accept = useCallback((forKey: string, result: { ok: boolean; payload?: RuntimeRunControlAnswer; error?: string }) => {
-    if (currentRef.current !== forKey) return;
-    if (result.ok && result.payload) { setAnswer(result.payload); setError(""); }
-    else setError(result.error ?? "The run's controls could not be reached.");
-  }, []);
+  currentRef.current = runId;
+  const available = Boolean(commands.takeOver && commands.handBack);
 
   useEffect(() => {
-    setAnswer(null);
+    setHolder("fluxiq");
     setError("");
-    if (!key || !projectId || !runId || !commands.readControl) return;
-    const read = commands.readControl;
-    let stopped = false;
-    const tick = async () => {
-      try {
-        const result = await read({ projectId, runId });
-        if (!stopped) accept(key, result);
-      } catch {
-        /* best-effort: the next read tries again, and the run's own answer still arrives */
-      }
-    };
-    void tick();
-    const timer = globalThis.setInterval(() => void tick(), RUN_CONTROL_READ_INTERVAL_MS);
-    return () => { stopped = true; globalThis.clearInterval(timer); };
-  }, [accept, commands.readControl, key, projectId, runId]);
+  }, [runId]);
 
-  const send = useCallback(async (call: () => Promise<{ ok: boolean; payload?: RuntimeRunControlAnswer; error?: string }> | undefined) => {
-    if (!key) return;
+  const send = useCallback(async (call: ((id: string) => Promise<{ ok: boolean; error?: string }>) | undefined, next: "fluxiq" | "person") => {
+    if (!runId || !call) return;
     setBusy(true);
     try {
-      const result = await call();
-      if (result) accept(key, result);
+      const result = await call(runId);
+      if (currentRef.current !== runId) return;
+      if (result.ok) { setHolder(next); setError(""); }
+      else setError(result.error ?? "The run's controls could not be reached.");
     } catch {
-      if (currentRef.current === key) setError("The run's controls could not be reached.");
+      if (currentRef.current === runId) setError("The run's controls could not be reached.");
     } finally {
       setBusy(false);
     }
-  }, [accept, key]);
+  }, [runId]);
 
-  const pause = useCallback(async (takeControl = false) => {
-    if (!projectId || !runId) return;
-    await send(() => commands.pause?.({ projectId, runId, ...(takeControl ? { takeControl: true } : {}) }));
-  }, [commands, projectId, runId, send]);
+  const takeOver = useCallback(() => send(commands.takeOver, "person"), [commands.takeOver, send]);
+  const handBack = useCallback(() => send(commands.handBack, "fluxiq"), [commands.handBack, send]);
 
-  const resume = useCallback(async (afterManualAction = false) => {
-    if (!projectId || !runId) return;
-    await send(() => commands.resume?.({ projectId, runId, ...(afterManualAction ? { afterManualAction: true } : {}) }));
-  }, [commands, projectId, runId, send]);
-
-  const canPause = Boolean(available && key && !busy && answer?.live && answer.runControl?.state === "running");
-  return { available, answer, busy, error, canPause, pause, resume };
+  const answer: RuntimeRunControlAnswer | null = runId
+    ? { runId, live: true, holder, progress: { label: holder === "person" ? "You have the page" : live.label, ...(holder === "person" ? { detail: "FluxIQ touches nothing until you return control." } : live.detail ? { detail: live.detail } : {}) } }
+    : null;
+  const canTakeOver = Boolean(available && runId && !busy && holder === "fluxiq");
+  return { available, answer, busy, error, canTakeOver, takeOver, handBack };
 }

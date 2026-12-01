@@ -3,6 +3,16 @@ export type { ChatActivityState } from "./activity-state.ts";
 export type { ChatHostStatus, ChatOpenControl, ChatOpenControlFactory } from "./host.ts";
 export type { ChatAskAction, ChatAskPort, ChatAskPresentation, ChatReauthorizeOutcome, ChatReauthorizeRequest } from "./ask.ts";
 export type { ChatAttachmentContext, ChatAttachmentDraw, ChatAttachmentPort } from "./attachment.ts";
+export type {
+  FluxNodeCostView,
+  FluxNodeOfflineView,
+  FluxNodeRunEventView,
+  FluxNodeRunPort,
+  FluxNodeRunResultView,
+  FluxNodeRunView,
+  FluxNodeStartRequest,
+  FluxNodeVerdictView
+} from "./fluxnode.ts";
 export type { ChatResult } from "./result.ts";
 export type {
   ChatAddBudgetQuery,
@@ -43,6 +53,7 @@ export type {
   ChatRecordingSummary,
   ChatRenameThreadRequest,
   ChatRunPort,
+  ChatRunStarted,
   ChatRunTarget,
   ChatSend,
   ChatStopTarget,

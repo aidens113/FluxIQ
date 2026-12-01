@@ -33,14 +33,12 @@ describe("assistantEndpointConsequence", () => {
 
   it("takes the overrides table before the rules", () => {
     expect(of("authoring", "Write", "automation-studio", "revoke-client-trust")).toBe("security");
-    for (const endpoint of ["start-runtime-session", "run-runtime-session", "run-task-again", "run-project-part", "resume-runtime-session"]) {
-      expect(of("authoring", "Write", "automation-studio", endpoint)).toBe("per-call");
-    }
-    expect(Object.keys(ASSISTANT_CONSEQUENCE_OVERRIDES)).toHaveLength(6);
+    // No run is in the table: no program endpoint starts a run any more (t1114).
+    expect(Object.keys(ASSISTANT_CONSEQUENCE_OVERRIDES)).toEqual(["automation-studio/revoke-client-trust"]);
   });
 
   it("lets an explicit consequence win over the table and the rules", () => {
-    expect(assistantEndpointConsequence({ programId: "automation-studio", endpoint: "run-task-again", classification: "authoring", accessLevel: "Write", declared: "change" })).toBe("change");
+    expect(assistantEndpointConsequence({ programId: "automation-studio", endpoint: "revoke-client-trust", classification: "authoring", accessLevel: "Write", declared: "change" })).toBe("change");
     expect(assistantEndpointConsequence({ programId: "secret-keys", endpoint: "list-keys", classification: "read", accessLevel: "List", declared: "read" })).toBe("read");
   });
 

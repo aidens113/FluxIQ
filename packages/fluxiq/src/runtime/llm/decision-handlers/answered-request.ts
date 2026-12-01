@@ -14,7 +14,6 @@ import { automationStudioLlmDecisionContextSupersede } from "../decision-context
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_REQUEST_CHECK_TOOL_ID,
   automationStudioLlmEvidenceAnsweredRequestNote,
-  automationStudioLlmEvidenceLatestCandidateReceipt,
   type AutomationStudioLlmEvidenceAnsweredRequestCode,
   type AutomationStudioLlmEvidenceLoopDecision,
   type AutomationStudioLlmEvidenceLoopTrace
@@ -49,7 +48,6 @@ export function automationStudioLlmEvidenceHandleAnsweredRequest(
   const splitPage = context.input.pageChannel ? automationStudioLlmPageChannelProjection(evidence, context.input.pageChannel).split.get(answeredByCallId) : undefined;
   const note = automationStudioLlmEvidenceAnsweredRequestNote({
     code, toolId: decision.toolId, answeredByCallId, stepsWithoutProgress: noProgress.steps,
-    ...(context.input.discoveryOnly ? { discoveryOnly: true, candidate: automationStudioLlmEvidenceLatestCandidateReceipt(evidence, context.input.finishingTools?.submit), finishing: context.input.finishingTools } : {}),
     ...(repeat ? { timesAsked: repeat.times, askedAt: repeat.iterations } : {}),
     ...(answering ? { answeredAt: answering.iteration } : {}),
     ...(splitPage ? { splitPage } : {}),

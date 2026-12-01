@@ -5,6 +5,7 @@
 // a shape it does not know is a failed read, never a thrown error.
 
 import type { ModelKeysPort } from "../../model-access/index.ts";
+import type { FluxNodeRunPort } from "./fluxnode.ts";
 import type { ChatResult } from "./result.ts";
 import type { ChatResultsPort } from "./results.ts";
 import type { ChatSelection } from "./selection.ts";
@@ -86,12 +87,15 @@ export type ChatRenameThreadRequest = { projectId?: string; conversationId: stri
 /** Deletes a thread. Core refuses one whose work is still running (code `conversation_run_active`) with a sentence the chat shows. */
 export type ChatDeleteThreadRequest = { projectId?: string; conversationId: string };
 
+/** The FluxNode run a turn's answer started: the chat follows it through `ChatTransport.fluxNodes`. */
+export type ChatRunStarted = { runId: string; name?: string };
+
 /** Core's conversation. Each `conversation`/`conversations` field holds Core's record as it answered it. */
 export type ChatConversationPort = {
   listThreads(query: ChatThreadListQuery): Promise<ChatResult<{ conversations?: unknown }>>;
   readThread(query: ChatThreadReadQuery): Promise<ChatResult<{ conversation?: unknown }>>;
   /** `problem`: the message was stored, but something after that went wrong; the chat says it. */
-  send(message: ChatSend): Promise<ChatResult<{ conversation?: unknown; problem?: string }>>;
+  send(message: ChatSend): Promise<ChatResult<{ conversation?: unknown; problem?: string; run?: ChatRunStarted }>>;
   /** `problem` in the value: the answer was taken, but something after that went wrong; the chat says it. */
   answer(answer: ChatAnswer): Promise<ChatResult<unknown>>;
   /** Every thread, for the thread list (`ChatThreadsOptions`). Absent: the chat shows one thread at a time. */
@@ -184,4 +188,10 @@ export type ChatTransport = {
   readonly results?: ChatResultsPort;
   /** A task's own settings, such as its humanness (`./task-settings.ts`). Absent: the answer turn offers no humanness control. */
   readonly taskSettings?: ChatTaskSettingsPort;
+  /**
+   * FluxNode runs (`./fluxnode.ts`). Present: a turn whose answer carries `run.runId` is followed
+   * through it, and Stop, Take over, Hand back, the person's answer, Run again and Carry on go
+   * through it for that run. Absent: the chat works as it always has.
+   */
+  readonly fluxNodes?: FluxNodeRunPort;
 };

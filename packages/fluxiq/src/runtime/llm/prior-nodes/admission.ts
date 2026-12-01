@@ -33,12 +33,12 @@ export function automationStudioLlmPriorNodesAdmission(input: {
     allowance,
     read(record: AutomationStudioLlmRerunRecord) {
       const eligible = input.eligible();
-      const wrapped = automationStudioLlmEvidenceLoopWrapUp({ remaining: input.remaining(), canComplete: input.accounting.toolCalls - input.failedCalls() >= input.minToolCalls, candidate: input.config.discoveryOnly === true, tools: eligible, finishing: input.config.finishingTools });
+      const wrapped = automationStudioLlmEvidenceLoopWrapUp({ remaining: input.remaining(), canComplete: input.accounting.toolCalls - input.failedCalls() >= input.minToolCalls, tools: eligible });
       const context = { eligibleToolIds: new Set(eligible.map((tool) => tool.toolId)), offered: wrapped.offered, withholds: wrapped.withholds };
       const original = { toolId: record.toolId, input: record.originalValue };
       const read = input.admission(original, context, { priorSuccessful: true });
       const canonical = input.admission({ ...original, input: { ...record.originalValue, node: record.definitionId } }, context, { priorSuccessful: true });
-      return { read, allowed: read.tool !== undefined && !read.deadline && !read.final && !read.triedHere && !read.answered && !canonical.triedHere && !canonical.answered && canonical.nodeOffered !== false };
+      return { read, allowed: read.tool !== undefined && !read.final && !read.triedHere && !read.answered && !canonical.triedHere && !canonical.answered && canonical.nodeOffered !== false };
     }
   };
 }

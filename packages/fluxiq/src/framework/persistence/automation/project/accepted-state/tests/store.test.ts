@@ -7,7 +7,6 @@ import { AutomationStudioProjectAcceptedStateStore as Store } from "../index.ts"
 import { AutomationStudioProjectDatabasePool } from "../../database.ts";
 import { AutomationStudioProjectFlowResourceRepository } from "../../flow-resource-repository.ts";
 import { AutomationStudioProjectGraphRepository } from "../../graph-store.ts";
-import { AutomationStudioCandidateVerificationStore } from "../../candidate-verification/index.ts";
 import { snapshot } from "./fixtures.ts";
 
 async function removeOwnedFixture(root: string): Promise<void> {
@@ -173,7 +172,6 @@ describe("real SQLite staged project foundation", () => {
       const graph = await AutomationStudioProjectGraphRepository.open({ pool, projectId: "project.1" }); await graph.close();
       const resource = await AutomationStudioProjectFlowResourceRepository.open({ pool, projectId: "project.1" });
       await resource.upsertFlow({ flowId: "legacy.flow", parentFlowId: null, owningSubflowId: null, name: "Existing partial-import ambiguity retained", description: "Not automatically adopted or repaired", scopeKind: "domain", scopeId: "domain.test", visibility: "private", origin: "user", sourceMode: "visual", status: "draft", compiledRevision: null }); await resource.close();
-      const ledger = await AutomationStudioCandidateVerificationStore.open({ pool, projectId: "project.1" }); await ledger.close();
       const legacyPath = path.join(root, "legacy-flow.json"); await writeFile(legacyPath, '{"synthetic":"legacy data unchanged"}', "utf8"); const legacyBytes = await readFile(legacyPath); const legacyStat = await stat(legacyPath);
       const lease = await pool.acquire("project.1");
       try {

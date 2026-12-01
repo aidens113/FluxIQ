@@ -115,7 +115,7 @@ describe("a person's turn, answered in the thread", () => {
   // UI D9, live run `run-musp8nz1-dbd3905a`: the first reply read `Doing "Create an automation here".`
   // and the summary then named the full Lab address.
   it("says what a build will do, where, without the command's title or the page's address", async () => {
-    // A project-mode build's first reply, the default until 2026-11-27 (t1093).
+    // In any mode the task is a FluxNode run (t1114), and its first reply promises the result.
     vi.stubEnv("FLUXIQ_AUTHORING_MODE", "project");
     // Core's own descriptor, as the append-turn handler puts it in place of the client's (`commands/vocabulary.ts`).
     const capabilities = [AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE.capability];
@@ -124,7 +124,7 @@ describe("a person's turn, answered in the thread", () => {
 
     expect(answer.response).toMatchObject({ runNow: true, decision: { kind: "invoke", invocation: { capabilityId: "flow.createHere" } } });
     const text = (await turns())[1]?.text ?? "";
-    expect(text).toContain("I'll make you a new automation");
+    expect(text).toContain("I'll do this on");
     expect(text).toContain("the page you had open");
     expect(text).not.toContain("Create an automation here");
     expect(text).not.toMatch(/127\.0\.0\.1|https?:\/\//u);

@@ -1,6 +1,6 @@
 // Connects the way every API command does: the credential chain, with `--url` and `--profile` as explicit options.
 
-import { FluxIQ, type ConnectOptions } from "../client/index.ts";
+import { FluxIQ, type ConnectOptions } from "../node/index.ts";
 import type { CliIo } from "./cli-io.ts";
 import type { ParsedFlags } from "./parse-flags.ts";
 

@@ -27,7 +27,7 @@ import { isAutomationStudioAdaptationId, withAutomationStudioNodeAdaptationId } 
 import { AUTOMATION_STUDIO_ROUTE_SIGNATURES_METADATA_KEY, automationStudioRouteSignaturesValue } from "../../../framework/automation-service/route-state/signatures/index.ts";
 import { AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY as DECLARED_CONSEQUENCES_METADATA_KEY } from "../../../engine/automation/defensive/index.ts";
 import { AUTOMATION_STUDIO_PACE_METADATA_KEY as PACE_METADATA_KEY } from "../../../engine/automation/pacing/index.ts";
-import { AUTOMATION_STUDIO_RESET_WITNESS_METADATA_KEY as RESET_WITNESS_METADATA_KEY } from "./candidate/reset-witness-key.ts";
+import { AUTOMATION_STUDIO_RESET_WITNESS_METADATA_KEY as RESET_WITNESS_METADATA_KEY } from "./candidate/index.ts";
 import { automationStudioSiteResetWitnessStampValid } from "./reset-admission/index.ts";
 
 /**

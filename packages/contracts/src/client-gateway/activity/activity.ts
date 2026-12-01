@@ -1,4 +1,5 @@
 import type { ClientGatewayActivityAgent } from "./agent.ts";
+import type { ClientGatewayActivityOffline } from "./offline.ts";
 import type { ClientGatewayActivityPhase } from "./phase.ts";
 import type { ClientGatewayActivityProjectCard } from "./project-card.ts";
 import type { ClientGatewayActivityRecovery } from "./recovery/index.ts";
@@ -55,7 +56,7 @@ export type ClientGatewayActivity = {
   };
   /** A row for the chat stream; absent for a pure status change. */
   detail?: {
-    kind: "thought" | "tool" | "step" | "check" | "ask" | "note";
+    kind: "thought" | "tool" | "step" | "check" | "ask" | "note" | "offline";
     title: string;
     text?: string;
     status?: "started" | "succeeded" | "failed";
@@ -81,6 +82,8 @@ export type ClientGatewayActivity = {
     skipped?: ClientGatewayActivitySkip;
     /** On a `note` row only: a card of the supervisor's work (plan, brief, return, receipt). */
     project?: ClientGatewayActivityProjectCard;
+    /** On an `offline` row only: what the offline engine did. */
+    offline?: ClientGatewayActivityOffline;
   };
   /**
    * What the work is waiting on right now (`ClientGatewayActivityStatus`):

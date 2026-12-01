@@ -33,49 +33,6 @@ function native() {
 }
 
 describe("actual service loop construction retains host continuation authority", () => {
-  it.each(["candidate", "project", "legacy"] as const)("passes the hook and trusted scope to a %s loop", async (mode) => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-action-batch-wiring-"));
-    let supervisorDecisions = 0, projectId = "", flowId = "";
-    const provider = mockProvider(async (request) => {
-      const offered = request.context.evidenceLoop?.tools.map((tool) => tool.toolId) ?? [];
-      const decision = offered.includes("project.write_plan")
-        ? ++supervisorDecisions === 1
-          ? { kind: "tool_call", callId: "plan", toolId: "project.write_plan", input: {
-            taskSpec: { parts: [{ id: "p1", quote: { sourceId: "instruction.build", text: "Create a deterministic Start to End Flow." }, goalFacts: ["The Flow runs from its start to its end"], lastingActs: [] }], notAsked: [] },
-            subflows: [{ key: "main", name: "Main", parts: ["p1"] }]
-          } }
-          : { kind: "tool_call", callId: "dispatch", toolId: "project.dispatch", input: { reason: "Build the requested subflow.", briefs: [{ kind: "build", subflowKey: "main", parts: ["p1"], entry: { caseId: "observed-current", predecessors: [] }, permittedActs: [], allowanceUsd: 0.02, maxIterations: 6 }] } }
-        : { kind: "complete", result: {} };
-      return { response: { kind: "evidence_tool_decision", summary: "Prepare the requested Flow.", decision }, usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12, estimatedCostUsd: 0.0001 } };
-    });
-    const service = new AutomationStudioService({ dataDir, llmProviderResolver: () => ({ provider, maxEstimatedCostUsd: 0.1 }),
-      llmEvidenceRuntime: { domainId: "isolated", deniedEvidenceKeys: [], validateActionContinuation: continuation,
-        tools: [{ toolId: "isolated.read", description: "Read facts.", effect: "observe", batchable: true, inputSchema: { type: "object" } }],
-        executeTool: async () => ({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: false }) }
-    }).bindNativeNodeRuntime(native());
-    const actual = loops.runAutomationStudioLlmEvidenceLoop;
-    const probes: loops.AutomationStudioLlmEvidenceLoopInput[] = [];
-    const observed = vi.spyOn(loops, "runAutomationStudioLlmEvidenceLoop").mockImplementation(async (input) => {
-      const target = mode === "candidate" ? input.tools.some((tool) => tool.toolId === "core.submit_candidate") : mode === "project" ? input.finishingTools?.submit === "core.submit_subflow" : input.fullRunRequired === true;
-      if (!target) return actual(input);
-      probes.push(input);
-      service.buildCancellation.cancel(projectId, flowId);
-      throw new Error("loop wiring observed");
-    });
-    try {
-      const fixture = await blankFixture(service, "active", "isolated");
-      projectId = fixture.project.id;
-      flowId = fixture.flow.flowId;
-      await service.generateFlowBootstrapAdaptation({ projectId, flowId, caller: caller(), evidenceGuided: true, ...(mode === "legacy" ? {} : { authoringMode: mode }) }).catch(() => undefined);
-      expect(probes).toHaveLength(1);
-      expectAuthority(probes[0], { projectId, flowId });
-      expect(probes[0]?.tools.find((tool) => tool.toolId === "isolated.read")?.batchable).toBe(true);
-    } finally {
-      observed.mockRestore();
-      await service.close();
-      await rm(dataDir, { recursive: true, force: true });
-    }
-  }, 120_000);
 
   it("passes the hook and scope through answer-first round construction", async () => {
     const cleanups: (() => Promise<void>)[] = [];

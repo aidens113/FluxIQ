@@ -21,6 +21,7 @@ import type { AutomationStudioConversationAskInput } from "../ask.ts";
 import { AUTOMATION_STUDIO_CONVERSATION_ANSWER_ASK, startAutomationStudioConversationCommand, type AutomationStudioConversationCommandCallResult } from "../commands/index.ts";
 import { AutomationStudioConversations } from "../conversations.ts";
 import type { AutomationStudioConversationModel, AutomationStudioConversationModelRequest } from "../instructions/index.ts";
+import { automationStudioConversationBoundFluxNodes, automationStudioConversationFluxNodeCaller } from "../fluxnodes/index.ts";
 
 let rootDir = "";
 let pool: AutomationStudioProjectDatabasePool | undefined;
@@ -68,7 +69,7 @@ async function library(model: AutomationStudioConversationModel) {
       projectId: PROJECT, conversationId, text, actorId: "user.reader",
       capabilities: [AUTOMATION_STUDIO_CONVERSATION_ANSWER_ASK.capability], flows: [], onScreen: {}, limits: QUICK
     });
-    const context = { port, host: conversations, projectId: PROJECT, conversationId, sessionId: "session.reader", paired: false, startLocation: null };
+    const context = { port, fluxNodes: automationStudioConversationBoundFluxNodes(null, automationStudioConversationFluxNodeCaller({ userId: "user.reader", sessionId: "session.reader" }, false)), host: conversations, projectId: PROJECT, conversationId, sessionId: "session.reader", paired: false, startLocation: null };
     return { answer, execution: await startAutomationStudioConversationCommand({ response: answer.response, context }) };
   };
   const status = async (askId: string) => (await conversations.getAsk({ projectId: PROJECT, askId }))?.status;

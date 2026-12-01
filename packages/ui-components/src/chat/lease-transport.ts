@@ -26,7 +26,7 @@ function leased<Args extends unknown[], Value>(
 
 /** A copy of `transport` whose requests are answered only while `valid()` holds. */
 export function leaseTransport(transport: ChatTransport, valid: () => boolean): ChatTransport {
-  const { conversation, activity, runs, recordings, models, changes, results, taskSettings } = transport;
+  const { conversation, activity, runs, recordings, models, changes, results, taskSettings, fluxNodes } = transport;
   const { listAllThreads, newThread, renameThread, deleteThread } = conversation;
   const setOverlay = activity.setOverlay;
   const openInstructions = runs.openInstructions;
@@ -64,6 +64,17 @@ export function leaseTransport(transport: ChatTransport, valid: () => boolean): 
         exportRows: leased(valid, (query) => results.exportRows(query)),
         runAgain: leased(valid, (query) => results.runAgain(query)),
         ...(addBudgetAndCarryOn === undefined ? {} : { addBudgetAndCarryOn: leased(valid, (query) => addBudgetAndCarryOn.call(results, query)) })
+      }
+    }),
+    // Hearing a run's events is not a request: it passes through, and the follower is dropped with its owner.
+    ...(fluxNodes === undefined ? {} : {
+      fluxNodes: {
+        start: leased(valid, (request) => fluxNodes.start(request)),
+        events: (runId, after) => fluxNodes.events(runId, after),
+        answer: leased(valid, (runId, eventId, answer, note) => fluxNodes.answer(runId, eventId, answer, note)),
+        stop: leased(valid, (runId) => fluxNodes.stop(runId)),
+        control: leased(valid, (runId, action) => fluxNodes.control(runId, action)),
+        read: leased(valid, (runId) => fluxNodes.read(runId))
       }
     }),
     ...(taskSettings === undefined ? {} : {

@@ -19,3 +19,4 @@ export { usdWords } from "./usd-words.ts";
 export { usingSavedFor } from "./using-saved-for.ts";
 export { usingSavedWords } from "./using-saved-words.ts";
 export { waitingWords } from "./waiting-words.ts";
+export { offlineWords } from "./offline-words.ts";

@@ -1,8 +1,8 @@
 // What a program passes to a run and what it gets back.
 
 import type { JsonObject } from "@fluxiq/contracts/core";
-import type { FluxNodeOptions, FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
-import type { FluxNodeOverridesInput } from "../define/index.ts";
+import type { FluxNodeOptions, FluxNodeRunContext, FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
+import type { AnyFluxNode, FluxNodeOverridesInput } from "../define/index.ts";
 
 /** The `person_needed` event: only a person can go on. */
 export type PersonNeeded = Extract<FluxNodeRunEvent, { type: "person_needed" }>;
@@ -22,6 +22,9 @@ export type TransformFunction = (records: JsonObject[]) => JsonObject[] | Promis
  *   with a resume handle;
  * - `onEvent`: sees every event, for progress;
  * - `transforms`: the SDK transforms the engine may ask for, by callback name;
+ * - `context`: where and for whom the run happens (`FluxNodeRunContext`: home project, an existing Flow, task identity,
+ *   thread, the client session, ...); the connection's settings still go as its `clientSettings`. Not offered on a
+ *   resume, which keeps the first run's;
  * - `correlationId`, `idempotencyKey`: passed through (plan, D3).
  */
 export type RunOptions = {
@@ -30,8 +33,24 @@ export type RunOptions = {
   onPersonNeeded?: (event: PersonNeeded) => PersonAnswer | Promise<PersonAnswer>;
   onEvent?: (event: FluxNodeRunEvent) => void;
   transforms?: Record<string, TransformFunction>;
+  context?: FluxNodeRunContext;
   correlationId?: string;
   idempotencyKey?: string;
+};
+
+/**
+ * How `FluxIQ.follow` reads a run, most likely one started elsewhere (`startRun`, the chat, another client):
+ *
+ * - `after`: the event to read on from (0 for all); `signal`: aborting it stops following, never the run;
+ * - `node`: the FluxNode whose `check` answers a `check_needed`; `onPersonNeeded`, `transforms`: as a run's;
+ * - `onEvent`: sees every event.
+ *
+ * Only what has a handler here is answered: an event this process cannot answer is left for the one that can.
+ */
+export type FollowOptions = Pick<RunOptions, "onPersonNeeded" | "onEvent" | "transforms"> & {
+  after?: number;
+  signal?: AbortSignal;
+  node?: AnyFluxNode;
 };
 
 /** A run whose outputs passed: `outputs` is typed by the node's zod outputs. */

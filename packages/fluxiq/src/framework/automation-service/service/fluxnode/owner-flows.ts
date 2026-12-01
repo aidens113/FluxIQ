@@ -14,11 +14,24 @@
 //
 // **A pin is kept here too** (`./pin/`): in the same `fluxNode` metadata, under `pin` and `versions`, written
 // through `resay`, which is serial with registering, so the pin is read back from the Flow after a restart.
+//
+// **A home project** (`home`, t1114 I-2: a run's `context.home`, `./homes/`) is a person's own project the
+// Flow lives in, beside the Flows the chat made there. It is never made here: it must exist. In it there is
+// one Flow per name: a new spec hash under a known name is the same Flow, saying the new spec. A name met for
+// the first time takes the task's known Flow there when the caller found one (`knownFlowId`, a Flow the chat
+// saved for the same words), so what that task kept is used, else a new Flow. Its goal is the Flow's
+// generation goal, written as the chat writes it (`saveFlowGenerationInstruction`), so the task's words, and
+// the recordings linked to them, are the same whichever door asked.
+//
+// **A bound Flow** (`boundFlowId`, a run's `context.flowId`, t1114 B13) is an existing Flow of the home project the
+// FluxNode is filed under instead (`./bound-flow/`): a Flow the panel made runs as itself, and says from then on which
+// FluxNode it is. A name that already lives in another Flow there, or a Flow that is another FluxNode's, is refused.
 
 import { canonicalFluxNodeSpec, dataPipelineHash, fluxNodeNameToFlowPath, fluxNodeSpecHash, parseDataPipeline, parseFluxNodeSpec, type DataPipeline, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import { compilePipeline } from "../pipelines/index.ts";
+import { fluxNodeBoundFlow, FluxNodeBoundFlowRefused } from "./bound-flow/index.ts";
 import type { FluxNodeRegistered, FluxNodeRegisteredPipeline } from "./pipeline/index.ts";
 
 /** The owner project's name, and the words that mark it as FluxIQ's own. */
@@ -36,6 +49,8 @@ export type FluxNodeRegisteredSpec = {
   flowId: string;
   flowPath: string;
   registeredAt: number;
+  /** The Flow lives in a home project (`home`), whose goal is its generation goal. */
+  home?: true | undefined;
 };
 
 type Named = { latest: string; specs: Map<string, FluxNodeRegistered> };
@@ -45,14 +60,34 @@ export class FluxNodeOwnerFlows {
   private owner: Promise<string> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly service: AutomationStudioService, private readonly domainId: string | null | undefined, private readonly now: () => number) {}
+  /** `home`: the existing project these FluxNodes live in; absent, the owner project, made on first use. */
+  constructor(private readonly service: AutomationStudioService, private readonly domainId: string | null | undefined, private readonly now: () => number, private readonly home?: string | undefined) {}
+
+  /** The project the Flows live in: the home, or the owner project, found or made. */
+  async ownerProjectId(): Promise<string> {
+    return await this.serially(async () => await this.projectId());
+  }
+
+  /** The project the Flows live in when it already exists; the owner project is never made by asking. */
+  async existingProjectId(): Promise<string | undefined> {
+    if (this.home !== undefined || this.owner !== undefined) return await this.ownerProjectId();
+    return (await this.ownerProject()) === undefined ? undefined : await this.ownerProjectId();
+  }
 
   /**
    * Registers `spec`: the same name and hash answer what is there, with the spec it now says when only its non-identity
    * parts (options, check, uses, and whatever the canonical form later covers) changed; a new hash makes its Flow.
+   * In a home project, `knownFlowId` is the Flow the task already lives under there, taken for a name met for the first time;
+   * `boundFlowId` is the Flow the run names to be filed under (`./bound-flow/`), which throws `FluxNodeBoundFlowRefused`
+   * before anything is written where it cannot be.
    */
-  async register(spec: FluxNodeSpec): Promise<{ registered: FluxNodeRegisteredSpec; created: boolean; previousSpecHash?: string }> {
-    return await this.registerNamed(spec.name, async () => await fluxNodeSpecHash(spec), async (specHash) => await this.flowFor(spec, specHash), async (held) => await this.respecified(held, spec));
+  async register(spec: FluxNodeSpec, given: { knownFlowId?: string | undefined; boundFlowId?: string | undefined } = {}): Promise<{ registered: FluxNodeRegisteredSpec; created: boolean; previousSpecHash?: string }> {
+    const bound = given.boundFlowId;
+    if (bound !== undefined && this.home === undefined) throw new FluxNodeBoundFlowRefused("A Flow is bound in its project: give context.home with context.flowId.");
+    return await this.registerNamed(spec.name, async () => await fluxNodeSpecHash(spec), async (specHash) => await this.flowFor(spec, specHash, given.knownFlowId, bound), async (held) => {
+      if (bound !== undefined && held.flowId !== bound) throw new FluxNodeBoundFlowRefused(`The FluxNode "${spec.name}" already lives in another Flow of this project. Run it by its name, or bind this Flow under another name.`);
+      return await this.respecified(held, spec);
+    });
   }
 
   /** Registers `pipeline` as `register` does a spec: its hash is `dataPipelineHash`, and its Flow is the compiled pipeline. */
@@ -87,8 +122,12 @@ export class FluxNodeOwnerFlows {
     });
   }
 
-  /** Saves `goal` as the Flow's instruction when its words changed. */
-  async instruct(registered: FluxNodeRegisteredSpec, goal: string): Promise<void> {
+  /** Saves `goal` as the Flow's instruction when its words changed; in a home project, as its generation goal, linking `recordingIds`. */
+  async instruct(registered: FluxNodeRegisteredSpec, goal: string, recordingIds?: readonly string[] | undefined): Promise<void> {
+    if (registered.home) {
+      await this.service.saveFlowGenerationInstruction({ projectId: registered.projectId, flowId: registered.flowId, instruction: goal, ...(recordingIds?.length ? { linkedRecordingIds: [...recordingIds] } : {}) });
+      return;
+    }
     // One instruction per Flow: the project holds every FluxNode's Flow, and an instruction's id is the project's.
     const instructionId = `${INSTRUCTION_PREFIX}${registered.flowId}`;
     const held = await this.service.getFlowInstruction(registered.projectId, instructionId);
@@ -133,12 +172,15 @@ export class FluxNodeOwnerFlows {
     return await next;
   }
 
-  /** The owner project's id: found by its name and mark, else made, and its Flows read back once. */
+  /** The project's id: the home, which must exist; else the owner project, found by its name and mark, else made. Its Flows are read back once. */
   private async projectId(): Promise<string> {
     this.owner ??= (async () => {
-      const { projects } = await this.service.listProjects(this.domainId ?? null);
-      // Listed by the domain: a list with none holds only projects without one, so a domain-scoped owner project was never found again.
-      const found = projects.find((project) => project.name === PROJECT_NAME && project.description === PROJECT_MARK && (this.domainId == null || project.domainId === this.domainId));
+      if (this.home !== undefined) {
+        await this.service.projects.requireProject(this.home);
+        await this.readBack(this.home);
+        return this.home;
+      }
+      const found = await this.ownerProject();
       const project = found ?? await this.service.createProject({ name: PROJECT_NAME, description: PROJECT_MARK, ...(this.domainId ? { domainId: this.domainId } : {}) });
       if (found) await this.readBack(project.id);
       return project.id;
@@ -151,7 +193,14 @@ export class FluxNodeOwnerFlows {
     }
   }
 
-  /** What the Flows of an existing owner project say they are. A Flow whose spec no longer parses is left out. */
+  /** The owner project, found by its name and mark, or none. */
+  private async ownerProject(): Promise<{ id: string } | undefined> {
+    const { projects } = await this.service.listProjects(this.domainId ?? null);
+    // Listed by the domain: a list with none holds only projects without one, so a domain-scoped owner project was never found again.
+    return projects.find((project) => project.name === PROJECT_NAME && project.description === PROJECT_MARK && (this.domainId == null || project.domainId === this.domainId));
+  }
+
+  /** What the Flows of an existing project say they are. A Flow whose spec no longer parses is left out. */
   private async readBack(projectId: string): Promise<void> {
     const entries = await this.service.listFlows(projectId);
     const known = entries.map((entry) => ({ flow: entry.flow, held: entry.flow.metadata?.[METADATA_KEY] })).sort((one, other) => one.flow.createdAt - other.flow.createdAt);
@@ -174,7 +223,7 @@ export class FluxNodeOwnerFlows {
       return pipeline.ok ? { name: pipeline.value.name, specHash, pipeline: pipeline.value, projectId, flowId, flowPath: fluxNodeNameToFlowPath(pipeline.value.name), registeredAt: createdAt } : undefined;
     }
     const parsed = parseFluxNodeSpec(held.spec);
-    return parsed.ok ? { name: parsed.value.name, specHash, spec: parsed.value, projectId, flowId, flowPath: fluxNodeNameToFlowPath(parsed.value.name), registeredAt: createdAt } : undefined;
+    return parsed.ok ? { name: parsed.value.name, specHash, spec: parsed.value, projectId, flowId, flowPath: fluxNodeNameToFlowPath(parsed.value.name), registeredAt: createdAt, ...(this.home === undefined ? {} : { home: true as const }) } : undefined;
   }
 
   /**
@@ -207,14 +256,44 @@ export class FluxNodeOwnerFlows {
     return { name: pipeline.name, specHash, pipeline, projectId, flowId: saved.flowId, flowPath, registeredAt: this.now() };
   }
 
-  /** A new Flow for the spec, saying what it is. */
-  private async flowFor(spec: FluxNodeSpec, specHash: string): Promise<FluxNodeRegisteredSpec> {
+  /**
+   * The Flow for the spec, saying what it is: in the owner project a new one; in a home project the name's own Flow
+   * when the name is known there, else the task's known Flow when it says it is no other FluxNode, else a new one.
+   */
+  private async flowFor(spec: FluxNodeSpec, specHash: string, knownFlowId: string | undefined, boundFlowId?: string | undefined): Promise<FluxNodeRegisteredSpec> {
     const projectId = await this.projectId();
     const flowPath = fluxNodeNameToFlowPath(spec.name);
-    const made = await this.service.createFlow({ projectId, name: spec.name, description: `FluxNode ${spec.name} (spec ${specHash.slice(0, 12)})` });
     const said: JsonObject = { name: spec.name, specHash, flowPath, spec: JSON.parse(JSON.stringify(spec)) as JsonValue };
-    const saved = await this.service.saveFlow({ projectId, flow: { ...made, metadata: { ...(made.metadata ?? {}), [METADATA_KEY]: said } } });
-    return { name: spec.name, specHash, spec, projectId, flowId: saved.flowId, flowPath, registeredAt: this.now() };
+    const reused = boundFlowId !== undefined
+      ? await fluxNodeBoundFlow(this.service, { projectId, name: spec.name, flowId: boundFlowId, ownFlowId: this.ownFlowId(spec.name) })
+      : this.home === undefined ? undefined : await this.homeFlow(projectId, spec.name, knownFlowId);
+    const made = reused ?? await this.service.createFlow({ projectId, name: spec.name, description: `FluxNode ${spec.name} (spec ${specHash.slice(0, 12)})` });
+    // A Flow taken over keeps what its metadata said of anything else; a pin it held belonged to its earlier spec.
+    const before = reused?.metadata?.[METADATA_KEY];
+    const kept: JsonObject = reused && typeof before === "object" && before !== null && !Array.isArray(before) ? { ...before } : {};
+    delete kept.pin;
+    delete kept.versions;
+    const saved = await this.service.saveFlow({ projectId, flow: { ...made, metadata: { ...(made.metadata ?? {}), [METADATA_KEY]: { ...kept, ...said } } } });
+    return { name: spec.name, specHash, spec, projectId, flowId: saved.flowId, flowPath, registeredAt: this.now(), ...(this.home === undefined ? {} : { home: true as const }) };
+  }
+
+  /** The Flow `name` lives in here at its latest spec, when it is registered here. */
+  private ownFlowId(name: string): string | undefined {
+    const own = this.byName.get(name);
+    return own ? own.specs.get(own.latest)?.flowId : undefined;
+  }
+
+  /** The home project's Flow for `name`: the one its FluxNode already has, else the task's known one when it is no other FluxNode's. */
+  private async homeFlow(projectId: string, name: string, knownFlowId: string | undefined): Promise<Awaited<ReturnType<AutomationStudioService["getFlow"]>> | undefined> {
+    const ownFlowId = this.ownFlowId(name);
+    if (ownFlowId !== undefined) return await this.service.getFlow(projectId, ownFlowId);
+    if (knownFlowId === undefined) return undefined;
+    // Task memory can outlive a Flow someone deleted: a Flow the project no longer lists is none to take.
+    if (!(await this.service.listFlows(projectId)).some((entry) => entry.flow.flowId === knownFlowId)) return undefined;
+    const known = await this.service.getFlow(projectId, knownFlowId);
+    const held = known.metadata?.[METADATA_KEY];
+    const another = typeof held === "object" && held !== null && !Array.isArray(held) && typeof held.name === "string" && held.name !== name;
+    return another ? undefined : known;
   }
 }
 

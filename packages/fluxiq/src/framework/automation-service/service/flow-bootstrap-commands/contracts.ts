@@ -8,6 +8,7 @@ import type { AutomationStudioRunOverrides } from "../../../../runtime/run-overr
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { AutomationStudioAsk, AutomationStudioAskAnswer } from "../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioFlowLessSummary } from "../../../../runtime/result-verification/index.ts";
+import type { AutomationStudioRuntimeView } from "../../../../runtime/automation-runtimes/index.ts";
 
 // What a caller asks for when it generates a Flow Bootstrap adaptation, and
 // what it gets back.
@@ -21,13 +22,12 @@ export type AutomationStudioGenerateFlowBootstrapAdaptationInput = {
   permittedConsequences?: AutomationStudioActionConsequence[];
   evidenceGuided?: true;
   /**
-   * Opt-in explicit complete candidate submission; static validity remains
-   * unverified. `project` builds that candidate through the project supervisor
-   * and its builders (`../project-build/`); its result is a candidate's.
-   * `answer-first` runs one live exploration that must reach the person's result
-   * (`../answer-first/`); its result is an attempt's, `status: "answered"`.
+   * `answer-first`, the only mode (t1114): one live exploration that must reach the person's result
+   * (`../answer-first/`); its result is an attempt's, `status: "answered"`. The service's public build
+   * always sets it. Absent only on the service's own re-author build inside a run's repair, which keeps
+   * the older evidence-guided loop and answers with a proposed adaptation.
    */
-  authoringMode?: "candidate" | "project" | "answer-first";
+  authoringMode?: "answer-first";
   useReusableContext?: true;
   /**
    * What this build does to the Flow. Absent, `create`: a blank Flow, written
@@ -229,6 +229,14 @@ export type AutomationStudioAnswerFirstCallerOptions = {
    * press on the attempt (Carry on, Run again) goes on under the same overrides.
    */
   runOverrides?: AutomationStudioRunOverrides;
+  /**
+   * The environment this call runs in, selected from the process's runtime-bundle registry (a FluxNode's
+   * `runtime`, `forRuntime`; t1114 I-3). Given, every read the call makes of the service's evidence binding,
+   * host boundary, native nodes and domain answers from this view, for this call only
+   * (`../runtime-selection/slots.ts`). Absent, the call runs in the service's bound environment, as before.
+   * A live object, never written down: an attempt does not keep it, so a person's press goes on in the bound one.
+   */
+  runtime?: AutomationStudioRuntimeView;
 };
 
 /**
@@ -271,9 +279,7 @@ export type AutomationStudioAnswerFirstCallerScope = {
 };
 
 /**
- * Only an absent flag is statically legacy. Candidate mode ends as a draft or,
- * after a confirmed trial yes, as a proposal carrying `candidate` (t340).
+ * What the public build answers. It always runs answer-first (t1114), whatever the input names, so every
+ * input gets the whole result union; the parameter stays so callers keep their spelling.
  */
-export type AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input extends AutomationStudioGenerateFlowBootstrapAdaptationInput> =
-  "authoringMode" extends keyof Input ? AutomationStudioGenerateFlowBootstrapAdaptationResult
-  : AutomationStudioGenerateFlowBootstrapAdaptationProposal;
+export type AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input extends AutomationStudioGenerateFlowBootstrapAdaptationInput> = AutomationStudioGenerateFlowBootstrapAdaptationResult;

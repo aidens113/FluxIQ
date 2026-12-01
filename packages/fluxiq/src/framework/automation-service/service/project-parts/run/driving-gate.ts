@@ -99,7 +99,7 @@ async function sessionsRefusal(ports: AutomationStudioProjectPartDrivingPorts, p
       admissions: ports.admissions,
       ownLeaseAdmits: false,
       listRuntimeSessions: async () => listed.filter((session) => caller === "person" || !underABuildsLease(session)).map(countsAsAdmitted),
-      startRuntimeSession: async () => NOTHING_STARTED
+      openSession: async () => NOTHING_STARTED
     }, projectId, true);
     return null;
   } catch {

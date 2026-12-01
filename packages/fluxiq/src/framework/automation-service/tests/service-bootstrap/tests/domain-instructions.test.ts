@@ -82,43 +82,6 @@ function scriptedProvider(): { provider: AutomationStudioLlmProvider; ran: Autom
 }
 
 describe("a runtime bound with its own system instructions", () => {
-  it("sends them on every provider request of a build, decisions and judge alike, and the adapter counts them", async () => {
-    const { provider, ran, measured } = scriptedProvider();
-    const instance = new AutomationStudioService({ dataDir: tempRoot, llmProviderResolver: (() => ({ provider, maxEstimatedCostUsd: 0.25 })) as never });
-    services.add(instance);
-    // Bound after the resolver, as a host binds it: the provider is resolved per build, so it is this binding that is stamped.
-    instance.bindLlmEvidenceRuntime(shop(INSTRUCTIONS));
-    const { project, flow } = await blankFixture(instance, "active", "example");
-
-    const result = await instance.generateFlowBootstrapAdaptation({ projectId: project.id, flowId: flow.flowId, evidenceGuided: true, caller: caller() });
-
-    expect(result.status).toBe("proposed");
-    // The reading of the instruction at the start (t976), two decisions and the judge, its yes confirmed by a
-    // second call (murwcmx2, C-H): three different call sites, one provider.
-    expect(ran.map(isJudgeRequest)).toEqual([false, false, false, true, true]);
-    expect(ran[0]?.metadata?.source).toBe("instructionAuthority");
-    const expected = { domainId: "example", ...INSTRUCTIONS };
-    for (const request of ran) expect(request.domainInstructions).toEqual(expected);
-    expect(measured.length).toBeGreaterThan(0);
-    for (const request of measured) expect(request.domainInstructions).toEqual(expected);
-    for (const request of ran) {
-      // What the adapter sends for the request, measured with and without the instructions it carries.
-      const { domainInstructions: _carried, ...without } = request;
-      expect(estimateAutomationStudioDeepSeekInputTokens(request)).toBeGreaterThan(estimateAutomationStudioDeepSeekInputTokens(without));
-    }
-  }, 60_000);
-
-  it("sends nothing of the kind when the runtime binds none", async () => {
-    const { provider, ran } = scriptedProvider();
-    const instance = new AutomationStudioService({ dataDir: tempRoot, llmProviderResolver: (() => ({ provider, maxEstimatedCostUsd: 0.25 })) as never, llmEvidenceRuntime: shop() });
-    services.add(instance);
-    const { project, flow } = await blankFixture(instance, "active", "example");
-
-    await instance.generateFlowBootstrapAdaptation({ projectId: project.id, flowId: flow.flowId, evidenceGuided: true, caller: caller() });
-
-    expect(ran.length).toBeGreaterThan(0);
-    for (const request of ran) expect(request.domainInstructions).toBeUndefined();
-  }, 60_000);
 
   it("tells the chat's model them as well", async () => {
     const instance = new AutomationStudioService({ dataDir: tempRoot, llmEvidenceRuntime: shop(INSTRUCTIONS) });
@@ -141,7 +104,7 @@ describe("a runtime bound with its own system instructions", () => {
 
     expect(seen).toHaveLength(1);
     // Introduced as the attempt's text, not the chat's own (t973).
-    expect(seen[0]?.instructions).toContain(`You see no page here and need not read one: the attempt does that.\n${INSTRUCTIONS.text}\n\n`);
+    expect(seen[0]?.instructions).toContain(`You do not see that environment here and need not look at it: the attempt does that.\n${INSTRUCTIONS.text}\n\n`);
   }, 30_000);
 
   it("refuses a text Core would refuse when the runtime is bound, not mid-build", () => {

@@ -51,6 +51,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@fluxiq/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@fluxiq/ui-components':
         specifier: workspace:*
         version: link:../../packages/ui-components

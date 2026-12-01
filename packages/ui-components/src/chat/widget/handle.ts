@@ -32,6 +32,12 @@ export type ChatWidget = {
    */
   followRun(run: ClientGatewayActivity): void;
   /**
+   * Follows a FluxNode run a screen beside the chat started (an automations list, a tasks screen), as a turn's
+   * `run.runId` is followed: its steps, question, Stop, Take over and answer turn show in the thread on screen.
+   * Needs the client's `fluxNodes` port; without it nothing happens.
+   */
+  followRun(runId: string, options?: { name?: string }): void;
+  /**
    * True while the chat is out of sight (a collapsed window): only the thread
    * list keeps reading, on a slow beat, so a badge can light. False reads
    * everything at once and follows the tail.

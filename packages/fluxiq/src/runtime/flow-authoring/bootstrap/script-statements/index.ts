@@ -47,7 +47,6 @@ export * from "./loop-body.ts";
 // is left out like `./loop-body.ts`.
 export * from "./repeat/index.ts";
 // t785: advice, never a refusal, for a condition that lists literal values the request never says (`./listed-values-advice.ts`), given beside an accepted submission.
-export * from "./listed-values-advice.ts";
 export * from "./part-port-name.ts";
 export * from "./record-replace-in-repeat.ts";
 export * from "./script-spans.ts";
@@ -57,4 +56,3 @@ export * from "./step-done-when.ts";
 export * from "./toggle/index.ts";
 // Every observation tied to a step or exploration call; matching never chooses intent.
 // t792: whether two writings of a step name one control in its two states, by the words its toggle signature recorded.
-export * from "./way-out-steps.ts";

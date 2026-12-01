@@ -1,24 +1,17 @@
-// "It should also ...": improving a Flow that already has steps.
+// "It should also ...": what a Flow should do differently, then a run of that Flow's FluxNode with it
+// (t1114 I-5, D7).
 //
-// The panel's `flow.improve`, run by Core. What the person said -- their own
-// message, as written, never the chat model's rewording (`./argument.ts`,
-// t349) -- is saved as a required generation instruction on the Flow (the panel's
-// `saveFlowImprovementInstruction`), because the build reads the Flow's active
-// instructions and nothing else; the Flow is then amended from the live site
-// with Core's `extend`. Unlike a build onto a blank Flow, this change replaces
-// steps the person already has, so it is not applied on their behalf: the
-// thread asks "apply this change?", and a yes applies it
-// (`confirmed.ts`, `adaptation.apply`).
-//
-// In candidate authoring mode (`./build.ts`) Core test-runs the amended Flow
-// once from its start. A proposal it makes from a confirmed yes is asked about
-// exactly as a legacy one; a draft leaves the steps unchanged, asks nothing,
-// and the answer says what its test run came to.
+// What the person said -- their own message, as written, never the chat model's rewording (`./argument.ts`,
+// t349) -- is saved on the Flow as a required instruction, and the Flow runs as its FluxNode (`../fluxnodes/
+// flow-task.ts`). Its saved Flow no longer fits what it is told, so the run repairs it live from where it stops
+// fitting, and keeps what passes. The instruction is the Flow's, not the task's goal: it is not tagged as a
+// generation goal, because a Flow holding two goals would name another task (`answer-first/attempt/
+// task-words.ts`) and the run would no longer find the Flow it is improving.
 
+import { automationStudioConversationFlowTask } from "../fluxnodes/index.ts";
 import { AUTOMATION_STUDIO_CONVERSATION_ARGUMENT_WORDS, automationStudioConversationCommandInstruction, automationStudioConversationCommandText } from "./argument.ts";
-import { AUTOMATION_STUDIO_CONVERSATION_CANDIDATE_JUDGED, automationStudioConversationAuthorsCandidates, automationStudioConversationCandidateDraftSaid, buildAutomationStudioFlowFromConversation } from "./build.ts";
 import type { AutomationStudioConversationCommand } from "./command.ts";
-import { automationStudioFlowGraphDiffAttachment } from "../attachments/flow-graph-diff.ts";
+import { automationStudioConversationFluxNodeWork } from "./fluxnode-work.ts";
 import { automationStudioConversationCallCause, automationStudioConversationCommandProgress } from "./progress.ts";
 
 const TITLE = "Improve a Flow that already has steps";
@@ -26,14 +19,11 @@ const INSTRUCTION_TITLE_OPENING = 70;
 
 export const AUTOMATION_STUDIO_CONVERSATION_IMPROVE: AutomationStudioConversationCommand = {
   background: true,
+  startsRun: true,
   capability: {
     id: "flow.improve",
     title: TITLE,
-    get summary() {
-      return automationStudioConversationAuthorsCandidates()
-        ? "Says what an existing Flow should do differently, amends its steps on the real website, test-runs the amended Flow once from its start, and asks the person whether to apply the change only when that test is judged to do what was asked."
-        : "Says what an existing Flow should do differently, then amends its steps on the real website into a change the person is asked to apply.";
-    },
+    summary: "Saves what an existing Flow should do differently as an instruction on it, then runs the Flow, repairing its steps where they no longer do what it is told, and comes back with the result.",
     group: "Flows",
     control: "Improve automation",
     arguments: [
@@ -44,8 +34,7 @@ export const AUTOMATION_STUDIO_CONVERSATION_IMPROVE: AutomationStudioConversatio
     consequences: ["modify_existing"],
     reauthorizes: false
   },
-  // An improvement is built from the Flow as it is, not from the page open now (`build.ts`), so no page is named.
-  announce: ({ flowName }) => `I'll work out the change${flowName ? ` to "${flowName}"` : ""} by trying it on the website, then ${automationStudioConversationAuthorsCandidates() ? "test-run the changed Flow once from its start and ask you here whether to apply it" : "ask you here whether to apply it"}.`,
+  announce: ({ flowName }) => `I'll save the change on ${flowName ? `"${flowName}"` : "the Flow"}, then run it with that change and show you the result here.`,
   async run(context, args) {
     const progress = automationStudioConversationCommandProgress(TITLE);
     const flowId = automationStudioConversationCommandText(args, "flowId");
@@ -60,28 +49,14 @@ export const AUTOMATION_STUDIO_CONVERSATION_IMPROVE: AutomationStudioConversatio
     progress.carry({ instructionFrom: said.from });
     progress.landed(said.from === "person" ? "saved what should change as an instruction on the Flow" : `saved what should change as an instruction on the Flow, ${AUTOMATION_STUDIO_CONVERSATION_ARGUMENT_WORDS}`);
 
-    const built = await buildAutomationStudioFlowFromConversation(context, { flowId, mode: "extend" });
-    if (!built.ok) return progress.failed(built.cause, { ending: built.ending, kept: built.candidateKept, told: built.told });
-    if (built.status === "draft") return { ...progress.succeeded(automationStudioConversationCandidateDraftSaid(built.candidate, built.told)), candidate: built.candidate, candidateTold: built.told };
-    progress.carry({ adaptationId: built.adaptationId });
-    return {
-      ...progress.succeeded(`Worked out the change on the website${built.trial ? `, and ${AUTOMATION_STUDIO_CONVERSATION_CANDIDATE_JUDGED}` : ""}. It is waiting for you to say whether to apply it.`),
-      confirm: {
-        text: "Apply this change to the Flow? It changes the Flow's steps from its next run. Say yes to apply it, or no to leave the Flow as it is.",
-        capabilityId: "adaptation.apply",
-        arguments: { flowId, adaptationId: built.adaptationId },
-        consequences: ["modify_existing"],
-        control: "Apply the suggested change",
-        shows: { text: "This is what the change does to the Flow's steps.", attachment: automationStudioFlowGraphDiffAttachment(flowId, built.adaptationId) }
-      }
-    };
+    return await automationStudioConversationFluxNodeWork(context, progress, automationStudioConversationFlowTask(context, flowId));
   }
 };
 
-/** What a person said should change, as the instruction Core stores: required, tagged for generation, titled by its opening words. */
-function automationStudioImprovementInstruction(text: string): { title: string; body: string; requirement: "required"; tags: ["generation"] } {
+/** What a person said should change, as the instruction Core stores: required, read while the Flow runs, titled by its opening words. */
+function automationStudioImprovementInstruction(text: string): { title: string; body: string; requirement: "required"; tags: ["runtime"] } {
   const firstLine = text.split(/\r?\n/u)[0] ?? text;
   const sentence = (firstLine.split(/(?<=[.!?])\s/u)[0] ?? firstLine).trim();
   const opening = sentence.length > INSTRUCTION_TITLE_OPENING ? `${sentence.slice(0, INSTRUCTION_TITLE_OPENING - 3).trimEnd()}...` : sentence;
-  return { title: `Improvement: ${opening}`, body: text, requirement: "required", tags: ["generation"] };
+  return { title: `Improvement: ${opening}`, body: text, requirement: "required", tags: ["runtime"] };
 }

@@ -156,7 +156,7 @@ function refusedBeforeModel(end: AutomationStudioAnswerFirstRoundEnd): { error: 
 
 /** A person's Stop, however it came: the build's cancellation, or their answer to a check. */
 function stopped(run: AutomationStudioAnswerFirstAttemptRun): boolean {
-  return run.input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled";
+  return run.input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true;
 }
 
 async function wait(run: AutomationStudioAnswerFirstAttemptRun, ms: number): Promise<void> {

@@ -9,26 +9,28 @@
 //
 // `flow.improve` is the third door, and the one for a Flow that already has
 // steps: the person says what should be different, that is saved as one more
-// instruction on the Flow, and the Flow's own steps are amended from the live
-// site (Core's `extend`) into a suggested change to review with the
-// `adaptation.*` capabilities.
+// instruction on the Flow, and the Flow's FluxNode is run so it takes it in.
+//
+// All three are FluxNode runs of the Flow's FluxNode (`../../../fluxnode-runs`), through the SDK client with the
+// panel session. None calls the old build endpoint: a FluxNode run is the only way to build.
 
-import { flowModelBinding, flowModelFromDetail, generateFlowBootstrapAdaptation, generateFlowFromWebsiteExplorationAdaptation, improveFlowFromWebsiteAdaptation, saveFlowGenerationInstruction, saveFlowImprovementInstruction, type FlowAuthoringPayload } from "../../../authoring";
+import { authorFlowByRun, flowModelBinding, flowModelFromDetail, saveFlowGenerationInstruction, saveFlowImprovementInstruction, type FlowAuthoringAnswer } from "../../../authoring";
 import { saveFlowInstruction } from "../../../instructions";
 import { loadFlowSettingsDetail } from "../../../settings";
 import { automationStudioViewId } from "../../../views";
-import { definePanelCapability, panelCapabilityResult, type PanelCapability } from "../contract";
+import { definePanelCapability, panelCapabilityResult, type PanelCapability, type PanelCapabilityArgument } from "../contract";
 import { PROJECT, FLOW, PIN } from "./argument";
 import { str } from "./value";
 
-/**
- * What a build says once Core answered it. Core's authoring mode decides the
- * answer (`../../../authoring/flow-authoring-response.ts`): a candidate draft
- * in candidate mode, otherwise the proposal `proposed` describes.
- */
-function authoredSummary(response: { ok: boolean; payload?: FlowAuthoringPayload }, proposed: string): string {
-  return response.ok && response.payload?.candidate !== undefined ? "Saved a candidate draft. Verification pending; the Flow's steps are unchanged." : proposed;
+/** What a build, exploration or improvement says once its run has ended: the run's own plain ending. */
+function authoredOutcome(answer: FlowAuthoringAnswer, failed: string) {
+  return answer.ok
+    ? { status: "done" as const, summary: answer.line, payload: answer.result }
+    : { status: "failed" as const, summary: answer.error || failed, error: answer.error || failed };
 }
+
+/** Where it starts: needed the first time, when the Flow keeps no start address of its own. */
+const START: PanelCapabilityArgument = { name: "start", kind: "text", describe: "The website address it should start on. Needed the first time; left out, the one the Flow already keeps is used.", required: false };
 
 export const FLOW_CAPABILITIES: readonly PanelCapability[] = [
   definePanelCapability({
@@ -66,52 +68,53 @@ export const FLOW_CAPABILITIES: readonly PanelCapability[] = [
   definePanelCapability({
     id: "flow.build",
     title: "Build the Flow from its instruction",
-    summary: "Has the model author the Flow's steps from the instruction already saved on it.",
+    summary: "Runs the Flow's FluxNode from the instruction already saved on it, and waits for the run to end.",
     group: "Flows",
     phrases: ["build the flow", "generate the flow", "create the steps", "make it", "author the flow"],
-    control: { view: automationStudioViewId.flowEditor, label: "Build from instruction" },
-    endpoints: ["generate-flow-bootstrap-adaptation"],
-    arguments: [PROJECT, FLOW],
+    control: { view: automationStudioViewId.flowEditor, label: "Build from active instructions" },
+    endpoints: [],
+    fluxNode: true,
+    arguments: [PROJECT, FLOW, START],
     consequences: ["modify_existing"],
-    invoke: async (context, args) => panelCapabilityResult(
-      await generateFlowBootstrapAdaptation(context.transport, { projectId: str(args, "projectId"), flowId: str(args, "flowId") }),
-      "Building the Flow from its instruction.",
+    invoke: async (context, args) => authoredOutcome(
+      await authorFlowByRun("build", { projectId: str(args, "projectId"), flowId: str(args, "flowId"), ...(args.start ? { start: str(args, "start") } : {}) }),
       "The Flow could not be built."
     )
   }),
   definePanelCapability({
     id: "flow.explore",
     title: "Build the Flow by exploring the site",
-    summary: "Opens the real website, works out what the instruction needs, and builds the Flow from what actually worked.",
+    summary: "Opens the real website and runs the Flow's FluxNode fresh, so the Flow is built from what actually worked, and waits for the run to end.",
     group: "Flows",
     phrases: ["explore the site", "try it on the website", "work it out live", "build it by exploring"],
     control: { view: automationStudioViewId.flowEditor, label: "Explore and build" },
-    endpoints: ["generate-flow-bootstrap-adaptation"],
-    arguments: [PROJECT, FLOW],
+    endpoints: [],
+    fluxNode: true,
+    arguments: [PROJECT, FLOW, START],
     consequences: ["modify_existing"],
-    invoke: async (context, args) => {
-      const built = await generateFlowFromWebsiteExplorationAdaptation(context.transport, { projectId: str(args, "projectId"), flowId: str(args, "flowId") });
-      return panelCapabilityResult(built, authoredSummary(built, "Exploring the site and building the Flow from what worked."), "The exploration could not be started.");
-    }
+    invoke: async (context, args) => authoredOutcome(
+      await authorFlowByRun("explore", { projectId: str(args, "projectId"), flowId: str(args, "flowId"), ...(args.start ? { start: str(args, "start") } : {}) }),
+      "The exploration could not be run."
+    )
   }),
   definePanelCapability({
     id: "flow.improve",
     title: "Improve a Flow that already has steps",
-    summary: "Says what an existing Flow should do differently, then has the model amend its steps on the real website into a suggested change for you to review.",
+    summary: "Says what an existing Flow should do differently, saves it as one more instruction, then runs the Flow's FluxNode so it takes the change in, and waits for the run to end.",
     group: "Flows",
     phrases: ["improve the flow", "change what it does", "make it also handle", "it should also", "fix it so that", "teach it to"],
     control: { view: automationStudioViewId.flowEditor, label: "Improve automation" },
-    endpoints: ["get-flow-metadata-detail", "save-flow-instruction", "generate-flow-bootstrap-adaptation"],
+    endpoints: ["get-flow-metadata-detail", "save-flow-instruction"],
+    fluxNode: true,
     arguments: [
       PROJECT,
       FLOW,
-      { name: "change", kind: "text", describe: "What the Flow should do differently, in plain words.", required: true }
+      { name: "change", kind: "text", describe: "What the Flow should do differently, in plain words.", required: true },
+      START
     ],
     consequences: ["modify_existing"],
-    // The words are saved first because the build reads the Flow's active
-    // instructions and nothing else. The Flow is read through its metadata
-    // detail because the browser may not read a whole Flow document
-    // (`data-request-policy.ts`).
+    // The words are saved first because the run reads the Flow's active instructions. The Flow is read through its
+    // metadata detail because the browser may not read a whole Flow document (`data-request-policy.ts`).
     invoke: async (context, args) => {
       const projectId = str(args, "projectId");
       const flowId = str(args, "flowId");
@@ -120,9 +123,11 @@ export const FLOW_CAPABILITIES: readonly PanelCapability[] = [
       const binding = flowModelBinding(projectId, flowModelFromDetail(read.payload?.flow));
       if (!binding.ok) return { status: "failed", summary: "This Flow has no model key chosen. Choose one in the Flow's settings first.", error: "This Flow has no model key chosen." };
       const saved = await saveFlowImprovementInstruction(context.transport, { projectId, flowId, instruction: str(args, "change") });
-      if (!saved.ok) return panelCapabilityResult(saved, "", "What should change could not be saved, so nothing was built.");
-      const improved = await improveFlowFromWebsiteAdaptation(context.transport, { projectId, flowId });
-      return panelCapabilityResult(improved, authoredSummary(improved, "Worked out the change on the website. It is waiting in Suggested changes for you to accept or reject."), "The improvement could not be worked out.");
+      if (!saved.ok) return panelCapabilityResult(saved, "", "What should change could not be saved, so nothing was run.");
+      return authoredOutcome(
+        await authorFlowByRun("improve", { projectId, flowId, ...(args.start ? { start: str(args, "start") } : {}) }),
+        "The improvement could not be run."
+      );
     }
   }),
   definePanelCapability({

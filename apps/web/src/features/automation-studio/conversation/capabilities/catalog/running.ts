@@ -4,132 +4,91 @@
 // "why did it fail" is asked in the same breath as "run it", and a person
 // switching between the two should not be switching vocabularies.
 
-import { RUNTIME_ACTION_PAGE_SIZE, RUNTIME_RUN_PAGE_SIZE, cancelRuntimeSession, executeRuntimeSession, exportRuntimeRunAudit, getRuntimeRunControl, getRuntimeRunDetail, listRuntimeRunActions, listRuntimeRuns, pauseRuntimeSession, resumeRuntimeSession, startRuntimeSession, type RuntimeRunControlAnswer } from "../../../runtime";
+import { RUNTIME_ACTION_PAGE_SIZE, RUNTIME_RUN_PAGE_SIZE, exportRuntimeRunAudit, getRuntimeRunDetail, handBackRuntimeRun, listRuntimeRunActions, listRuntimeRuns, readRuntimeRun, startRuntimeRun, stopRuntimeRun, takeOverRuntimeRun } from "../../../runtime";
+import { runEndingLine } from "../../../fluxnode-runs";
 import { automationStudioViewId } from "../../../views";
-import { definePanelCapability, panelCapabilityResult, type PanelCapability, type PanelCapabilityArgument, type PanelCapabilityOutcome } from "../contract";
+import { definePanelCapability, panelCapabilityResult, type PanelCapability, type PanelCapabilityOutcome } from "../contract";
 import { PROJECT, FLOW, RUN } from "./argument";
 import { str } from "./value";
 
-/** Why a person is holding the run, kept on the run's record. */
-const REASON: PanelCapabilityArgument = { name: "reason", kind: "text", describe: "Why the run is being held, in a few words.", required: false };
-
+// Running a Flow is running its FluxNode (`../../../fluxnode-runs`): the SDK client with the panel session, and
+// Stop, Take control and Return control are the run's own. None of these calls a runtime-session endpoint.
 export const RUNNING_CAPABILITIES: readonly PanelCapability[] = [
-  definePanelCapability({
-    id: "run.start",
-    title: "Get a run ready",
-    summary: "Opens a run for the Flow without running it, so it can be given its inputs first. To run a Flow now, use run.execute.",
-    group: "Running",
-    phrases: ["prepare a run", "set up a run", "get ready to run"],
-    control: { view: automationStudioViewId.runtime, label: "New run" },
-    endpoints: ["start-runtime-session"],
-    arguments: [PROJECT, FLOW],
-    consequences: ["create_new"],
-    invoke: async (context, args) => panelCapabilityResult(
-      await startRuntimeSession(context.transport, { projectId: str(args, "projectId"), flowId: str(args, "flowId") }),
-      "The run is ready.",
-      "The run could not be opened."
-    )
-  }),
   definePanelCapability({
     id: "run.execute",
     title: "Run a Flow",
-    summary: "Runs the Flow for real and reports what came back.",
+    summary: "Starts the Flow's FluxNode for real and says which run it is; it replays what the Flow has learned and repairs it where the page changed. Ask how it is going to hear how it ended.",
     group: "Running",
     phrases: ["run it", "run the flow", "go", "start it", "execute the flow", "try it"],
     control: { view: automationStudioViewId.runtime, label: "Run" },
-    endpoints: ["run-runtime-session"],
-    arguments: [PROJECT, FLOW, { name: "runId", kind: "id", describe: "An already-opened run, if there is one.", required: false, fromContext: "runId" }],
+    endpoints: [],
+    fluxNode: true,
+    arguments: [PROJECT, FLOW, { name: "inputs", kind: "json", describe: "The values the Flow asks for, by name, if it asks for any.", required: false }],
     consequences: ["create_new"],
-    invoke: async (context, args) => panelCapabilityResult(
-      await executeRuntimeSession(context.transport, {
-        projectId: str(args, "projectId"),
-        flowId: str(args, "flowId"),
-        ...(args.runId ? { runId: str(args, "runId") } : {})
-      }),
-      "Ran the Flow.",
-      "The Flow could not be run."
-    )
+    invoke: async (context, args) => {
+      const inputs = args.inputs && typeof args.inputs === "object" && !Array.isArray(args.inputs) ? args.inputs as Record<string, unknown> : undefined;
+      const started = await startRuntimeRun({ projectId: str(args, "projectId"), flowId: str(args, "flowId"), ...(inputs ? { inputs } : {}) });
+      return started.ok
+        ? { status: "done", summary: `The Flow is running (run ${started.run.runId}).`, payload: started.run }
+        : { status: "failed", summary: `The Flow could not be run: ${started.error}`, error: started.error, ...(started.retryable ? { retryable: true as const } : {}) };
+    }
   }),
   definePanelCapability({
     id: "run.cancel",
     title: "Stop a run",
-    summary: "Stops a run that is still going.",
+    summary: "Stops a run that is still going; it ends with what it has.",
     group: "Running",
     phrases: ["stop it", "cancel the run", "abort", "halt the run"],
-    control: { view: automationStudioViewId.runtime, label: "Cancel" },
-    endpoints: ["cancel-runtime-session"],
+    control: { view: automationStudioViewId.runtime, label: "Stop" },
+    endpoints: [],
+    fluxNode: true,
     arguments: [PROJECT, RUN],
     consequences: ["modify_existing"],
-    invoke: async (context, args) => panelCapabilityResult(
-      await cancelRuntimeSession(context.transport, { projectId: str(args, "projectId"), runId: str(args, "runId") }),
-      "Stopped the run.",
-      "The run could not be stopped."
-    )
-  }),
-  definePanelCapability({
-    id: "run.pause",
-    title: "Pause a run",
-    summary: "Holds a run that is going between two steps, never in the middle of one. It keeps everything it has done and goes on from the same step when resumed.",
-    group: "Running",
-    phrases: ["pause it", "pause the run", "hold on", "wait a moment", "hang on"],
-    control: { view: automationStudioViewId.runtime, label: "Pause" },
-    endpoints: ["pause-runtime-session"],
-    arguments: [PROJECT, RUN, REASON],
-    consequences: ["modify_existing"],
-    invoke: async (context, args) => runControlOutcome(
-      await pauseRuntimeSession(context.transport, { projectId: str(args, "projectId"), runId: str(args, "runId"), ...(args.reason ? { reason: str(args, "reason") } : {}) }),
-      "The run will pause before its next step.",
-      "The run could not be paused."
-    )
+    invoke: async (_context, args) => runCallOutcome(await stopRuntimeRun(str(args, "runId")), "Stopped the run.", "The run could not be stopped.")
   }),
   definePanelCapability({
     id: "run.takeControl",
     title: "Take control of the page",
-    summary: "Pauses the run between steps and hands the page to you, so you can sign in, solve a check or fix something by hand. FluxIQ touches nothing until you continue.",
+    summary: "Hands the page to you while a run is going, so you can sign in, solve a check or fix something by hand. FluxIQ touches nothing until you hand it back.",
     group: "Running",
     phrases: ["take control", "let me do it", "i will do this part", "hand it to me", "let me take over"],
     control: { view: automationStudioViewId.runtime, label: "Take control" },
-    endpoints: ["pause-runtime-session"],
-    arguments: [PROJECT, RUN, REASON],
+    endpoints: [],
+    fluxNode: true,
+    arguments: [PROJECT, RUN],
     consequences: ["modify_existing"],
-    invoke: async (context, args) => runControlOutcome(
-      await pauseRuntimeSession(context.transport, { projectId: str(args, "projectId"), runId: str(args, "runId"), takeControl: true, ...(args.reason ? { reason: str(args, "reason") } : {}) }),
-      "You have the page. The run is held before its next step until you continue.",
-      "Control could not be handed over."
-    )
+    invoke: async (_context, args) => runCallOutcome(await takeOverRuntimeRun(str(args, "runId")), "You have the page. The run holds until you hand it back.", "Control could not be handed over.")
   }),
   definePanelCapability({
     id: "run.resume",
-    title: "Resume a run",
-    summary: "Lets a paused run go on from the step it held before, or hands the page back to FluxIQ after you acted on it.",
+    title: "Hand the page back",
+    summary: "Hands the page back to FluxIQ after you acted on it, and the run goes on from where it was.",
     group: "Running",
     phrases: ["resume", "continue", "carry on", "keep going", "i am done", "give it back", "return control"],
-    control: { view: automationStudioViewId.runtime, label: "Resume" },
-    endpoints: ["resume-runtime-session"],
-    arguments: [PROJECT, RUN, { name: "afterManualAction", kind: "boolean", describe: "True when you did something on the page while the run was held.", required: false }],
+    control: { view: automationStudioViewId.runtime, label: "Return control to FluxIQ" },
+    endpoints: [],
+    fluxNode: true,
+    arguments: [PROJECT, RUN],
     consequences: ["modify_existing"],
-    invoke: async (context, args) => runControlOutcome(
-      await resumeRuntimeSession(context.transport, { projectId: str(args, "projectId"), runId: str(args, "runId"), afterManualAction: args.afterManualAction === true }),
-      "The run is going on from where it paused.",
-      "The run could not be resumed."
-    )
+    invoke: async (_context, args) => runCallOutcome(await handBackRuntimeRun(str(args, "runId")), "FluxIQ has the page again, and the run is going on.", "Control could not be handed back.")
   }),
   definePanelCapability({
     id: "run.progress",
     title: "Check on a run",
-    summary: "Says what a run is doing right now: running, paused, adapting, waiting for you, or how it ended.",
+    summary: "Says whether a run is still going, or how it ended: achieved, out of budget, stopped, or waiting for you.",
     group: "Running",
     phrases: ["is it still running", "how is it going", "what is it doing", "is it paused", "run status"],
     control: { view: automationStudioViewId.runtime, label: "Run controls" },
-    endpoints: ["get-runtime-run-control"],
+    endpoints: [],
+    fluxNode: true,
     arguments: [PROJECT, RUN],
     consequences: [],
-    invoke: async (context, args) => runControlOutcome(
-      await getRuntimeRunControl(context.transport, { projectId: str(args, "projectId"), runId: str(args, "runId") }),
-      "Here is where the run stands.",
-      "The run could not be read.",
-      true
-    )
+    invoke: async (_context, args) => {
+      const read = await readRuntimeRun(str(args, "runId"));
+      if (!read.ok) return { status: "failed", summary: read.error, error: read.error };
+      const { state } = read;
+      return { status: "done", summary: state.result ? runEndingLine(state.result) : "It is still running.", payload: state };
+    }
   }),
   definePanelCapability({
     id: "run.list",
@@ -220,21 +179,7 @@ export const RUNNING_CAPABILITIES: readonly PanelCapability[] = [
   })
 ];
 
-/**
- * A run-control answer in words that match what happened. Pausing or resuming
- * a run that is not executing is not a failure -- Core answers it with the run
- * as it stands -- but saying "paused" about it would be untrue.
- */
-function runControlOutcome(
-  response: { ok: boolean; payload?: RuntimeRunControlAnswer; error?: string; retryable?: boolean },
-  done: string,
-  failed: string,
-  reading = false
-): PanelCapabilityOutcome {
-  if (!response.ok || !response.payload) return panelCapabilityResult(response, done, failed);
-  const answer = response.payload;
-  const progress = answer.progress ? `${answer.progress.label}${answer.progress.detail ? `: ${answer.progress.detail}` : "."}` : "No such run.";
-  if (reading) return { status: "done", summary: `${done} ${progress}`, payload: answer };
-  if (!answer.live) return { status: "done", summary: `That run is not executing right now, so nothing changed. ${progress}`, payload: answer };
-  return { status: "done", summary: done, payload: answer };
+/** A run call's answer as an outcome the transcript can carry: its own words on success, the reason on a refusal. */
+function runCallOutcome(answer: { ok: true } | { ok: false; error: string; retryable?: true }, done: string, failed: string): PanelCapabilityOutcome {
+  return answer.ok ? { status: "done", summary: done } : { status: "failed", summary: answer.error || failed, error: answer.error || failed, ...(answer.retryable ? { retryable: true as const } : {}) };
 }

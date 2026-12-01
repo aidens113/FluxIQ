@@ -11,6 +11,7 @@ import { jsonValueSchema } from "../json/index.ts";
 import { jsonTypeSchemaSchema } from "../type-schema/index.ts";
 import { fluxNodeCostSchema } from "./cost.ts";
 import { FLUXNODE_RUN_PATH_KINDS } from "./path-kinds.ts";
+import { fluxNodeRunOfflineSchema } from "./offline/index.ts";
 import { fluxNodeRunPinnedSchema } from "./pinned.ts";
 import { fluxNodeVerdictSchema } from "./verdict.ts";
 
@@ -42,12 +43,15 @@ export const fluxNodeRunTimingsSchema = z
  * - `outputs`: what it produced, typed by the spec's `outputs` when declared, and
  *   otherwise described by `outputsType`, the type Core inferred;
  * - `verdict`, `path`, `cost`, `timings`: see their schemas;
- * - `resumeHandle`: present for `budget_out` and `waiting_for_person`, and only then;
+ * - `resumeHandle`: present for `budget_out` and `waiting_for_person`, optional for `stopped` (a Stop can be carried on), never otherwise;
  * - `waitingFor`: what a person must do, only for `waiting_for_person`;
+ * - `waitingReason`: `person` or `setup` (a missing model key or similar), only for `waiting_for_person`;
+ * - `projectId`, `attemptId`: the project and attempt the run happened in;
  * - `lineage`: where output values came from, at most 1000 entries; `datasets`: the
  *   datasets the run stored;
  * - `correlationId`: the caller's, echoed;
  * - `overridesDigest`: the digest of the run's resolved overrides, present only when it had any;
+ * - `offline`: what the offline engine did and the settings behind it, when the run reports it;
  * - `pinned`: present when the FluxNode is pinned: the version the run replayed, and any change it held.
  *
  * An `achieved` run's verdict is never `refuted`.
@@ -68,11 +72,15 @@ export const fluxNodeRunResultSchema = z
     timings: fluxNodeRunTimingsSchema,
     resumeHandle: fluxNodeResumeHandleSchema.optional(),
     waitingFor: fluxNodeFieldSchemas.personText.optional(),
+    waitingReason: z.enum(["person", "setup"]).optional(),
+    projectId: fluxNodeFieldSchemas.id.optional(),
+    attemptId: fluxNodeFieldSchemas.id.optional(),
     lineage: z.array(dataLineageSchema).max(1000).optional(),
     datasets: z.array(datasetRefSchema).max(64).optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     overridesDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
-    pinned: fluxNodeRunPinnedSchema.optional()
+    pinned: fluxNodeRunPinnedSchema.optional(),
+    offline: fluxNodeRunOfflineSchema.optional()
   })
   .strict()
   .superRefine((result, context) => {
@@ -82,8 +90,9 @@ export const fluxNodeRunResultSchema = z
     if (result.status === "achieved" && result.verdict.label === "refuted") issue("verdict", "achieved_refuted", "An achieved run's outputs passed, so its verdict is not refuted.");
     const resumable = result.status === "budget_out" || result.status === "waiting_for_person";
     if (resumable && result.resumeHandle === undefined) issue("resumeHandle", "resume_missing", `A ${result.status} run returns a resume handle.`);
-    if (!resumable && result.resumeHandle !== undefined) issue("resumeHandle", "resume_unexpected", `A ${result.status} run has nothing to resume.`);
+    if (!resumable && result.status !== "stopped" && result.resumeHandle !== undefined) issue("resumeHandle", "resume_unexpected", `A ${result.status} run has nothing to resume.`);
     if ((result.status === "waiting_for_person") !== (result.waitingFor !== undefined)) issue("waitingFor", "waiting_for", "waitingFor is present exactly when the run waits for a person.");
+    if (result.waitingReason !== undefined && result.status !== "waiting_for_person") issue("waitingReason", "waiting_reason", "waitingReason is only for a run that waits for a person.");
   });
 
 export type FluxNodeRunResult = z.infer<typeof fluxNodeRunResultSchema>;

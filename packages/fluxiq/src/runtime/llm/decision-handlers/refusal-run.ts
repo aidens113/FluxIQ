@@ -80,12 +80,10 @@ function onTheLadder(context: AutomationStudioLlmEvidenceDecisionHandlerContext,
 
 /**
  * The warning at the second refusal of one kind in a row: what the model keeps doing, why it is not working, and what to
- * do instead. A loop that authors a candidate is told what a refused submission needs; one that drafts nothing is
- * never sent to a Flow it does not have.
+ * do instead. A loop that drafts nothing is never sent to a Flow it does not have.
  */
 function warning(context: AutomationStudioLlmEvidenceDecisionHandlerContext, inARow: number, reason: string): string {
   const said = `Your last ${inARow} decisions were refused, or changed nothing, for the same reason (${reason}), so another decision of that kind will not get further. One more refused for it is caught as a repeat, and you decide how to go on. `;
-  if (context.input.discoveryOnly === true) return `${said}Do not send another decision of that kind: do what next beside the refusal says instead -- correct the lines a refused submission names and submit the whole candidate again -- or read the page below for what the Flow still needs.`;
   if (context.input.draft === false) return `${said}Do not send another decision of that kind: do what next beside the refusal says instead, send the move the refusal names as missing first, or complete with what you can honestly say is done and what is not.`;
   return `${said}Do not send another decision of that kind: do what next beside the refusal says instead, run what the Flow still lacks, or complete if the Flow already does what the person asked.`;
 }

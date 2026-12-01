@@ -199,7 +199,14 @@ export const AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PHASE_FAILURE_CODES = {
     // answer, and the build ended at once. Carries `ending`, saying so plainly.
     "flow_bootstrap.provider_unavailable"
   ],
-  post_provider_validation: ["flow_bootstrap.post_provider_validation_failed"],
+  post_provider_validation: [
+    "flow_bootstrap.post_provider_validation_failed",
+    // The Flow has recordings the offline engine should have been able to run it on, and it could not
+    // (t1114, I-7): a recording store that cannot be read, a trace refused or faulted on. Raised once
+    // the attempt's answer is stored; the cause is said in the chat's offline row
+    // (`framework/automation-service/service/answer-first/offline-engine/`).
+    "flow_bootstrap.offline_engine_failed"
+  ],
   persistence: ["flow_bootstrap.persistence_failed"]
 } as const;
 

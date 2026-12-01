@@ -129,7 +129,9 @@ describe("a round that cannot go on is not an ending", () => {
       script: [runNode("card", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Renewed.")]
     }, cleanups);
     expect(waits).toEqual([5_000, 10_000, 20_000]);
-    expect(attempt.said.filter((line) => line.includes("Waiting for the model service"))).toHaveLength(3);
+    // The chat's rows: since t1099 each wait also clears the live status line under the same label, an event with no
+    // row (`detail` null), which is not something said in chat (`../../../attempt/say.ts`).
+    expect(attempt.said.filter((line) => line.includes("Waiting for the model service") && !line.endsWith(" | null"))).toHaveLength(3);
     expect(attempt.said.some((line) => /Stop works at any time/u.test(line))).toBe(true);
     const answer = expectReached(attempt);
     expectPresses(attempt, { card: 1 });

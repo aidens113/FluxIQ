@@ -1,150 +1,18 @@
-// The failures of a build that reached its exploration: the loop's own endings,
-// a completed plan the checks refused, decisions that never became usable, and
-// the one ending that is a question for a person rather than a fault.
+// The endings of a build that reached its exploration and stopped for a person:
+// a permission it needed, or a check only a person could get past. The loop's
+// own endings, a refused completed plan and unusable decisions went with the
+// older evidence-guided build (t1114 B8b).
 //
 // Each carries the loop's progress at the moment it stopped, because that is
 // what says how much of the build's cost bought what.
-import type {
-  AutomationStudioLlmEvidenceLoopAccounting,
-  AutomationStudioLlmEvidenceLoopExhaustion,
-  AutomationStudioLlmEvidenceLoopFailureCode,
-  AutomationStudioLlmEvidenceLoopProviderUnavailable,
-  AutomationStudioLlmEvidenceLoopResult,
-  AutomationStudioLlmEvidenceLoopTrace
-} from "../../../llm/index.ts";
+
+import type { AutomationStudioLlmEvidenceLoopAccounting, AutomationStudioLlmEvidenceLoopExhaustion, AutomationStudioLlmEvidenceLoopTrace } from "../../../llm/index.ts";
 import type { AutomationStudioActionPermissionRequest } from "../../../action-permission-requests/index.ts";
 import { automationStudioFlowBootstrapEvidenceSteps } from "../evidence-loop-steps.ts";
-import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_BUILD_ENDING_CODES, type AutomationStudioFlowBootstrapBuildEnding } from "./build-ending.ts";
-import type { AutomationStudioFlowBootstrapPhaseFailureCode } from "./codes.ts";
 import { flowBootstrapDiagnosticIssueCodes, type AutomationStudioFlowBootstrapFailureDiagnostic } from "./diagnostic.ts";
 import { AutomationStudioFlowBootstrapGenerationError } from "./error.ts";
-import { automationStudioFlowBootstrapFailureState } from "./failure-state.ts";
-import { flowBootstrapLoopProviderUnavailableEnding, type AutomationStudioFlowBootstrapLoopPageSaid } from "./loop-provider-unavailable.ts";
-import { flowBootstrapProviderReplyArrived } from "./provider-reply-arrived.ts";
 
 type EvidenceAccounting = NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["accounting"]>;
-type IncompleteDraftPointer = NonNullable<NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["evidenceLoop"]>["incompleteDraft"]>;
-
-const EVIDENCE_LOOP_FAILURE_CODES: Record<AutomationStudioLlmEvidenceLoopFailureCode, AutomationStudioFlowBootstrapPhaseFailureCode> = {
-  "llm_evidence_loop.invalid_configuration": "flow_bootstrap.evidence_invalid_configuration",
-  "llm_evidence_loop.invalid_decision": "flow_bootstrap.evidence_invalid_decision",
-  "llm_evidence_loop.unknown_tool": "flow_bootstrap.evidence_unknown_tool",
-  "llm_evidence_loop.duplicate_call": "flow_bootstrap.evidence_duplicate_call",
-  "llm_evidence_loop.duplicate_tool_request": "flow_bootstrap.evidence_duplicate_tool_request",
-  "llm_evidence_loop.repeat_without_progress": "flow_bootstrap.evidence_repeat_without_progress",
-  "llm_evidence_loop.tool_failed": "flow_bootstrap.evidence_tool_failed",
-  "llm_evidence_loop.evidence_limit": "flow_bootstrap.evidence_limit",
-  "llm_evidence_loop.iteration_limit": "flow_bootstrap.evidence_iteration_limit",
-  "llm_evidence_loop.cancelled": "flow_bootstrap.evidence_cancelled",
-  // A provider that stopped answering always ends with its own message (`./loop-provider-unavailable.ts`,
-  // t619): this code is never published from here without it. It was `flow_bootstrap.provider_timeout`,
-  // a request-stage code this stage's parse refuses, so the catch erased it to the stage's own code.
-  "llm_evidence_loop.provider_unavailable": "flow_bootstrap.provider_unavailable"
-};
-
-/**
- * The loop's own endings, each published under its own code.
- *
- * **An ending that ran out of turns is published as that, and as retryable.**
- * It arrives here as `llm_evidence_loop.iteration_limit` carrying the loop's
- * exhaustion record, and both travel: the record says which allowance ran out
- * and how far the draft had got, and the last refusal's codes -- context for the
- * ending, never its cause -- travel as `issueCodes`. That refusal used to *be*
- * the ending (`runtime/llm/evidence-loop/exhaustion.ts` says what that cost).
- *
- * `retryable` is read from the one table this and the parser share, so a
- * producer cannot write a state a reader will refuse.
- *
- * **A provider that stopped answering is said as that, in every mode (t619).**
- * `llm_evidence_loop.provider_unavailable` is published as the build ending
- * `flow_bootstrap.provider_unavailable`, its message Core's
- * (`./loop-provider-unavailable.ts`): never as something the model wrote. A
- * candidate build and a project build's supervisor both end here; `page` says
- * whether the loop's own trace knows what was done on the target.
- */
-export function flowBootstrapEvidenceLoopFailure(
-  result: Extract<AutomationStudioLlmEvidenceLoopResult, { ok: false }>,
-  /** What the loop spent before it ended, when the caller can say. */
-  accounting?: EvidenceAccounting,
-  /** The incomplete draft the build kept, when it kept one (`../incomplete-draft/`). */
-  incompleteDraft?: IncompleteDraftPointer,
-  /** How a provider-unavailable ending says the page: from the loop's trace, or left to the caller. */
-  page?: AutomationStudioFlowBootstrapLoopPageSaid
-): AutomationStudioFlowBootstrapGenerationError {
-  if (result.code === "llm_evidence_loop.provider_unavailable") {
-    return flowBootstrapBuildEndingFailure(flowBootstrapLoopProviderUnavailableEnding(result, page), result, accounting, incompleteDraft, result.providerUnavailable?.codes ?? []);
-  }
-  const code = EVIDENCE_LOOP_FAILURE_CODES[result.code];
-  const issueCodes = flowBootstrapDiagnosticIssueCodes(result.exhaustion?.lastIssueCodes ?? []);
-  return new AutomationStudioFlowBootstrapGenerationError({
-    code,
-    stage: "provider_output_validation",
-    retryable: automationStudioFlowBootstrapFailureState(code, "provider_output_validation", undefined).retryable,
-    providerInvocation: "attempted",
-    providerResponse: "received",
-    ...(accounting ? { accounting } : {}),
-    evidenceLoop: { ...evidenceLoopDiagnostic(result, result.exhaustion), ...(incompleteDraft ? { incompleteDraft } : {}) },
-    ...(issueCodes.length ? { issueCodes } : {})
-  });
-}
-
-/**
- * The exploration stopped because its decisions kept coming back unusable:
- * malformed replies, timeouts, or completed plans that kept being refused.
- *
- * Built from the loop's progress at the moment it stopped, which is all a
- * stopped loop has: it never produced a result. The last refusal's issue codes
- * say why.
- *
- * `code` is `flow_bootstrap.evidence_repeat_without_progress` for a caller
- * that tells a stall of answers it could not use from one of usable answers
- * that kept being refused, or changing nothing, for one reason (a candidate
- * build, `../../service/candidate-failure/stall-code.ts`, t362):
- * lane A round 4's twelve refused submissions were answers, not unusable ones.
- */
-export function flowBootstrapEvidenceUnusableDecisionFailure(
-  progress: EvidenceLoopProgress & { issueCodes: readonly string[] },
-  accounting?: EvidenceAccounting,
-  code: Extract<AutomationStudioFlowBootstrapPhaseFailureCode, "flow_bootstrap.evidence_unusable_decision" | "flow_bootstrap.evidence_repeat_without_progress"> = "flow_bootstrap.evidence_unusable_decision"
-): AutomationStudioFlowBootstrapGenerationError {
-  const issueCodes = flowBootstrapDiagnosticIssueCodes(progress.issueCodes);
-  return new AutomationStudioFlowBootstrapGenerationError({
-    code,
-    stage: "provider_output_validation",
-    retryable: code === "flow_bootstrap.evidence_unusable_decision" ? false : automationStudioFlowBootstrapFailureState(code, "provider_output_validation", undefined).retryable,
-    providerInvocation: "attempted",
-    providerResponse: "received",
-    ...(accounting ? { accounting } : {}),
-    evidenceLoop: evidenceLoopDiagnostic(progress),
-    ...(issueCodes.length ? { issueCodes } : {})
-  });
-}
-
-export function flowBootstrapEvidenceCompletionFailure(
-  result: Extract<AutomationStudioLlmEvidenceLoopResult, { ok: true }>,
-  accounting: EvidenceAccounting,
-  code: Extract<AutomationStudioFlowBootstrapPhaseFailureCode,
-    | "flow_bootstrap.evidence_completion_wrapper_invalid"
-    | "flow_bootstrap.evidence_completion_plan_invalid"
-    | "flow_bootstrap.evidence_completion_profile_limit_exceeded"
-    | "flow_bootstrap.evidence_completion_parameters_unresolved"
-    | "flow_bootstrap.evidence_completion_cannot_answer"
-    | "flow_bootstrap.evidence_completion_cannot_reach_start">,
-  /** The codes that refused the plan. Anything that is not a code is dropped. */
-  issues: ReadonlyArray<{ code: string }> = []
-): AutomationStudioFlowBootstrapGenerationError {
-  const issueCodes = flowBootstrapDiagnosticIssueCodes(issues.map((issue) => issue.code));
-  return new AutomationStudioFlowBootstrapGenerationError({
-    code,
-    stage: "provider_output_validation",
-    retryable: false,
-    providerInvocation: "attempted",
-    providerResponse: "received",
-    accounting,
-    evidenceLoop: evidenceLoopDiagnostic(result),
-    ...(issueCodes.length ? { issueCodes } : {})
-  });
-}
 
 /**
  * The build stopped to ask a person: an action it needed would have had a
@@ -178,9 +46,9 @@ export function flowBootstrapPermissionRequiredFailure(
  * person did not.
  *
  * Built like the permission ending, from the loop's progress when the build
- * was stopped. Not retryable as it stands: the same site would put the same
- * check in front of the next build, and FluxIQ never answers one itself. The
- * one issue code says why the person did not get it past, from the closed list
+ * was stopped. Not retryable as it stands: the same check would stand in front
+ * of the next build, and FluxIQ never answers one itself. The one issue code
+ * says why the person did not get it past, from the closed list
  * `../person-needed.ts` writes.
  */
 export function flowBootstrapUserInterventionRequiredFailure(
@@ -198,41 +66,6 @@ export function flowBootstrapUserInterventionRequiredFailure(
     ...(accounting ? { accounting } : {}),
     evidenceLoop: evidenceLoopDiagnostic(progress),
     ...(issueCodes.length ? { issueCodes } : {})
-  });
-}
-
-/**
- * A build that could not finish, after its Flow was tested, judged and
- * repaired (`../unfinished-build/`): not doable, or a budget ran out first.
- *
- * Built from the last live round's loop, which is the one that stopped, with
- * the ending that says to the person why and what was tried. `issueCodes` are
- * the last refusals the model was shown, for a reader that counts; the message
- * never names one.
- *
- * A provider that stopped answering says whether any reply reached the build
- * (`./provider-reply-arrived.ts`, t619): `not_received` when none did, from
- * the stopped loop's `providerUnavailable` its progress carries.
- */
-export function flowBootstrapBuildEndingFailure(
-  ending: AutomationStudioFlowBootstrapBuildEnding,
-  progress: EvidenceLoopProgress & { exhaustion?: AutomationStudioLlmEvidenceLoopExhaustion | undefined; providerUnavailable?: AutomationStudioLlmEvidenceLoopProviderUnavailable | undefined },
-  accounting?: EvidenceAccounting,
-  incompleteDraft?: IncompleteDraftPointer,
-  lastIssueCodes: readonly string[] = []
-): AutomationStudioFlowBootstrapGenerationError {
-  const code = AUTOMATION_STUDIO_FLOW_BOOTSTRAP_BUILD_ENDING_CODES[ending.kind];
-  const issueCodes = flowBootstrapDiagnosticIssueCodes(lastIssueCodes);
-  return new AutomationStudioFlowBootstrapGenerationError({
-    code,
-    stage: "provider_output_validation",
-    retryable: automationStudioFlowBootstrapFailureState(code, "provider_output_validation", undefined).retryable,
-    providerInvocation: "attempted",
-    providerResponse: ending.kind !== "provider_unavailable" || flowBootstrapProviderReplyArrived({ providerUnavailable: progress.providerUnavailable, ending, accounting }) ? "received" : "not_received",
-    ...(accounting ? { accounting } : {}),
-    evidenceLoop: { ...evidenceLoopDiagnostic(progress, progress.exhaustion), ...(incompleteDraft ? { incompleteDraft } : {}) },
-    ...(issueCodes.length ? { issueCodes } : {}),
-    ending
   });
 }
 

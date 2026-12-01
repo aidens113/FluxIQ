@@ -1,5 +1,5 @@
 // A press refused because a layer over the page covered its control, made again on the same page, is told to close the
-// layer first (`../covered-refused.ts`, `../feedback.ts`, `../candidate-feedback.ts`). Breadth run
+// layer first (`../covered-refused.ts`, `../feedback.ts`). Breadth run
 // `run-mvcwem7d-34689f55`: a builder's covered press was sent three more times, each told only to "use a different
 // control", and its brief ended.
 import { describe, expect, it } from "vitest";
@@ -43,15 +43,6 @@ describe("a covered press refused as a repeat", () => {
     expect(said).toMatch(/Press one of those first/u);
     expect(said).toContain("caught as a repeat, and you decide how to go on");
     expect(said).not.toMatch(/Flow so far|amend the draft/u);
-  });
-
-  it("says the same in candidate and builder mode, with the count that ends the build", () => {
-    const first = String(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier: COVERED[1], candidate: true }).instruction);
-    expect(first).toMatch(/Press one of those first, or another control inside that layer/u);
-    expect(first).toContain("Sending this press unchanged again is refused the same way, and repeats refused in a row are caught as a repeat, and you decide how to go on.");
-    expect(first).not.toMatch(/use a different control or a different input|submit a corrected candidate/u);
-    const last = String(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 2, earlier: COVERED[1], candidate: true }).instruction);
-    expect(last).toBe(first);
   });
 
   it("runs again once a press that closes the layer changed the page", () => {

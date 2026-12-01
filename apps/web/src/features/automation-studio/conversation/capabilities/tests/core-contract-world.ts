@@ -22,6 +22,7 @@ import type { ProgramCommandTransport } from "../../../data/program-transport";
 import { GlobalProgramApiRegistry, type ProgramApiActor, type ProgramEndpointClassification } from "../../../../../../../../packages/fluxiq/src/programs/_shared/api.ts";
 import { registerAutomationStudioApi } from "../../../../../../../../packages/fluxiq/src/programs/automation-studio/api/handlers/index.ts";
 import { AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, AutomationStudioNativeNodeRuntime, AutomationStudioService } from "../../../../../../../../packages/fluxiq/src/framework/automation-service/index.ts";
+import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../../../../../../../packages/fluxiq/src/framework/automation-service/service/trial-ports/index.ts";
 import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationStudioNodeDefinition } from "../../../../../../../../packages/fluxiq/src/framework/automation-service/nodes/index.ts";
 
 export const CONTRACT_PIN = "482915";
@@ -228,7 +229,11 @@ async function seedContractData(): Promise<ContractSeed> {
     const route = await service.upsertFlowMapRoute({ projectId: project.id, flowId: flow.flowId, name: "When it is in stock", targetSubflowId: routed.subflowId });
     const routeId = route.rules.find((entry) => entry.name === "When it is in stock")?.ruleId;
     if (!routeId) throw new Error("The seeded route did not come back from Core.");
-    const run = await service.startRuntimeSession({ projectId: project.id, flowId: flow.flowId });
+    // The public `startRuntimeSession` is retired (FluxNode runs are the only way into the engine), so the run the
+    // capabilities read is opened the way Core's own trial runs open theirs: through the service's trial collaborators.
+    const collaborators = AutomationStudioServiceTrialCollaboratorRegistry.of(service);
+    if (!collaborators) throw new Error("Core did not register its trial collaborators for the seeded service.");
+    const run = await collaborators.openRunSession({ projectId: project.id, flowId: flow.flowId, runId: "run.contract", metadata: {} });
     const recording = await service.createRecording({ projectId: project.id, recordingId: "recording.contract", description: "Shows checking a product's price before adding it to the cart.", initialState: { timestamp: 1, namespaces: {} } });
     const adaptation = await service.saveFlowAdaptation({
       schemaVersion: "0.1",

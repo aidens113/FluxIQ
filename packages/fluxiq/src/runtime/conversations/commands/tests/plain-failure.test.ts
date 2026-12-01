@@ -15,12 +15,6 @@ import { automationStudioConversationCallCause, automationStudioConversationPlai
 /** No code, no stage and no API heading a person was never meant to read. */
 const RAW = /flow_bootstrap|pre_provider|Flow Bootstrap|[a-z]+_[a-z_]+\.[a-z_]+|\([a-z_.]+\)/u;
 
-const BLANK_TARGET: AutomationStudioConversationCommandCallResult = {
-  ok: false,
-  error: "Flow Bootstrap generation failed (flow_bootstrap.blank_target_required).",
-  payload: { diagnostic: { code: "flow_bootstrap.blank_target_required", stage: "pre_provider_validation" } }
-};
-
 /** `personSaid` is the person's message that started the command, read through the host as a chat turn's words are. */
 function run(id: string, handlers: Record<string, (payload: Record<string, unknown>) => AutomationStudioConversationCommandCallResult>, args: Record<string, unknown>, personSaid?: string) {
   const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = [];
@@ -36,17 +30,8 @@ function run(id: string, handlers: Record<string, (payload: Record<string, unkno
 }
 
 describe("a failed build's stored answer", () => {
-  it("says the run-mut6b2re-d0e475d1 refusal in plain words, with how far it got", async () => {
-    // Started by the person's own message, which is what is saved (t349); since t519 an improvement needs it.
-    const outcome = await run("flow.improve", { "save-flow-instruction": () => ({ ok: true }), "generate-flow-bootstrap-adaptation": () => BLANK_TARGET }, { flowId: "flow.kettle", change: "also pick Spain" }, "It should also pick Spain.").outcome;
-    expect(outcome.status).toBe("failed");
-    expect(outcome.summary).not.toMatch(RAW);
-    expect(outcome.error).not.toMatch(RAW);
-    expect(outcome.summary).toBe("The build failed: FluxIQ could not tell which part of this Flow to build on, as it builds on a Flow with one main part. Before that I saved what should change as an instruction on the Flow.");
-  });
-
   it("refuses an improvement with no person turn behind it before saving anything", async () => {
-    const { calls, outcome } = run("flow.improve", { "save-flow-instruction": () => ({ ok: true }), "generate-flow-bootstrap-adaptation": () => BLANK_TARGET }, { flowId: "flow.kettle", change: "also pick Spain" });
+    const { calls, outcome } = run("flow.improve", { "save-flow-instruction": () => ({ ok: true }), }, { flowId: "flow.kettle", change: "also pick Spain" });
     const refused = await outcome;
     expect(refused.status).toBe("failed");
     expect(refused.summary).not.toMatch(RAW);
@@ -117,26 +102,6 @@ describe("a failed build's stored answer", () => {
     expect(refused({ code: "flow_bootstrap.provider_http_error", accounting: { providerRefusal: { status: 400, error: { message: GRAMMAR, type: "has spaces in it" }, withheld: "no" } } })).toBe("the build failed: the model provider answered the request with an error");
     // A provider that gave no answer is still said as one.
     expect(automationStudioConversationCallCause("the build", { ok: false, error: "x", payload: { diagnostic: { code: "flow_bootstrap.provider_network_error", stage: "provider_request" } } })).toBe("the build failed: the model could not be reached");
-  });
-});
-
-describe("a failed run's stored answer", () => {
-  it("names no run id and no code", async () => {
-    const outcome = await run("run.execute", { "run-runtime-session": () => ({ ok: true, payload: { runtimeSession: { runId: "run-muw60j7c-bb7c9a62", status: "failed" }, terminalReason: "core.result.does_not_answer_request", durableBehaviorChanged: false } }) }, { flowId: "flow.kettle" }).outcome;
-    expect(outcome.status).toBe("failed");
-    expect(outcome.summary).toBe("The run failed. This run did not keep a change for future runs.");
-    expect(outcome.runId).toBe("run-muw60j7c-bb7c9a62");
-  });
-});
-
-describe("a new Flow's name", () => {
-  it("is cut after a whole word, never inside one (run-muw6144a-e56f945d)", async () => {
-    const instruction = "Go through my friend requests and confirm everyone I have at least five mutual friends with, then list who is accepted";
-    const { calls, outcome } = run("flow.createHere", { "create-flow": () => ({ ok: false, error: "stop here" }) }, { instruction });
-    await outcome;
-    const name = calls.find((call) => call.endpoint === "create-flow")?.payload.name as string;
-    expect(name).toBe("Go through my friend requests and confirm everyone I have at least five...");
-    expect(name.length).toBeLessThanOrEqual(80);
   });
 });
 

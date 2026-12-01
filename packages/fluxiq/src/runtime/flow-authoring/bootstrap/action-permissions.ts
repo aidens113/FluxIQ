@@ -145,9 +145,9 @@ import {
   type AutomationStudioSiteResetExplored,
   type AutomationStudioSiteResetSpot,
   type AutomationStudioSiteResetTarget
-} from "./site-reset/contracts.ts";
+} from "./site-reset/index.ts";
 import type { AutomationStudioPlanStepGaps, AutomationStudioSiteResetStepAsk, AutomationStudioSiteResetStepGap } from "./reset-admission/index.ts";
-import { AUTOMATION_STUDIO_SITE_RESET_WORDS } from "./site-reset/words.ts";
+import { AUTOMATION_STUDIO_SITE_RESET_WORDS } from "./site-reset/index.ts";
 import type { AutomationStudioFlowBootstrapScreenedControlWords } from "./screened-control-words.ts";
 import { AutomationStudioExploredToggles } from "./explored-toggles.ts";
 import { AutomationStudioExploredInterruptions } from "./explored-interruptions.ts";
@@ -296,12 +296,11 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
   say?: ((text: string) => Promise<unknown>) | undefined;
   /**
    * How the build is authored. The line about acts the instruction's read
-   * left unanswered is said only in `legacy` (the default): it tells the
-   * person that the build's dry-run tests check such a step rather than do it
-   * again, and a candidate build has no such tests -- its test runs the whole
-   * Flow from its start -- so there the line was untrue and is not said (t370,
-   * lane A round 7 UI), nor in `project`, whose builds test the same way. The
-   * read still treats the act as lasting either way.
+   * left unanswered is said only when it is absent (the re-author build's
+   * older loop): it tells the person that the build's dry-run tests check such
+   * a step rather than do it again, and an answer-first attempt has no such
+   * tests, so there the line would be untrue and is not said (t370). The read
+   * still treats the act as lasting either way.
    */
   authoringMode?: AutomationStudioAuthoringMode | undefined;
   /**
@@ -384,7 +383,7 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
     const unanswered = (automationStudioInstructedActReads(entries) ?? []).filter((act) => act.consequences === null);
     if (unanswered.length && !unansweredSaid) {
       unansweredSaid = true;
-      if (input.authoringMode === undefined || input.authoringMode === "legacy") await automationStudioFlowBootstrapSaidUnanswered(input.say, unanswered.map((act) => act.quote));
+      if (input.authoringMode === undefined) await automationStudioFlowBootstrapSaidUnanswered(input.say, unanswered.map((act) => act.quote));
     }
     return entries;
   };
@@ -403,14 +402,7 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
         // Before the domain has the call, not from inside its permission check (see the header).
         if (automationStudioFlowDraftDeclaresLasting(call.value.consequences)) await read();
         const check = asking({ kind: "exploration_step", id: call.toolId, ref: call.callId });
-        let unproved = false;
-        const permission: AutomationStudioActionPermissionCheck = async (declaration) => {
-          if (input.authoringMode === "project" && reversibleLasting(permissionDeclaration(declaration))) {
-            unproved = true;
-            return { permitted: false, missing: [], requestId: null };
-          }
-          return await check(declaration);
-        };
+        const permission: AutomationStudioActionPermissionCheck = async (declaration) => await check(declaration);
         // Known toggles need a grounded choice; a first unknown press may reveal one.
         const toggled = heldToToggle(call.toolId, call.value, exploredToggles);
         if ("refusal" in toggled) return toggled.refusal;
@@ -419,7 +411,6 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
         gate.observe(execution);
         exploredToggles.explored(held, execution);
         exploredInterruptions.explored(held, execution);
-        if (unproved) return { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: "candidate.create_baseline_unavailable", instruction: "This lasting action was not run because this project's original-state preflight is unavailable. End honestly naming the unavailable precondition; no new permission is required." }, effectApplied: false, targetsUnchanged: true, resultCode: "candidate.create_baseline_unavailable" };
         // Recoverable. The domain has already turned a refusal nobody granted
         // into evidence the model can read and route around, and the request it
         // names is on the build whatever the model does next.
@@ -449,9 +440,9 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
           const action = permissionDeclaration(declaration);
           const needsBaseline = action.effect === "mutate" && action.consequences.length === 1 && action.consequences[0] === "create_new" && (action.controlSubject !== null || (action.controlItem === null && action.controlPage !== null));
           let baseline: ReturnType<NonNullable<AutomationStudioSiteResetCalls["createBaseline"]>> | undefined;
-          if (input.authoringMode === "project" || (input.requireCreateBaseline === true && call.toolId === "core.run_node" && typeof value.node === "string")) {
+          if (input.requireCreateBaseline === true && call.toolId === "core.run_node" && typeof value.node === "string") {
             if (siteReset.createBaseline) baseline = siteReset.createBaseline({ effect: action.effect, consequences: action.effect === "observe" ? [] : action.consequences, control: { name: null, kind: null, ...placeOf(action) } }, call.value.resetDestination);
-            else if (needsBaseline || (input.authoringMode === "project" && reversibleLasting(action))) baseline = { kind: "refused", evidence: { ok: false, code: "candidate.create_baseline_unavailable", instruction: "This lasting action was not run because the build's original-state preflight is unavailable. Looking and navigating remain safe; report the unavailable precondition instead of making an unproved effect. No new permission is required." } };
+            else if (needsBaseline) baseline = { kind: "refused", evidence: { ok: false, code: "candidate.create_baseline_unavailable", instruction: "This lasting action was not run because the build's original-state preflight is unavailable. Looking and navigating remain safe; report the unavailable precondition instead of making an unproved effect. No new permission is required." } };
           }
           if (baseline?.kind === "refused") {
             createRefusal = baseline;

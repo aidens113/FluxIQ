@@ -1,5 +1,5 @@
 import { createHostSecretKeyProtection } from "../../platform/custody/keyring/index.ts";
-import { authenticatedModelKeyPorts, callerModelKeyChoices, localSecretKeyUseAuthority, type SecretKeyPrincipalAuthority } from "./key-access/index.ts";
+import { authenticatedModelKeyPorts, callerModelKeyChoices, localSecretKeyUseAuthority, type SecretKeyPrincipalAuthority, type SecretKeySessionProof } from "./key-access/index.ts";
 import type { SecretKeyHostProtection, SecretKeyUseAuthority } from "../secret-keys/index.ts";
 import path from "node:path";
 import { PAIRED_CLIENT_HOLDER_PREFIX } from "@fluxiq/contracts/platform";
@@ -8,7 +8,7 @@ import type { JsonObject } from "../../core/index.ts";
 import type { FluxIQHostPaths } from "../../framework/index.ts";
 import { ClientGatewayRuntimeTransport, FileRuntimeStore, RuntimeService } from "../../runtime/index.ts";
 import { AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX } from "../../runtime/conversations/commands/index.ts";
-import { AutomationStudioClientGatewayBridge, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioEvidenceBuildScope, automationStudioCandidateStartHookFromEnvironment, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioResultCheckProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
+import { AutomationStudioClientGatewayBridge, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioEvidenceBuildScope, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
 import { registerAutomationStudioApi } from "../automation-studio/index.ts";
 import { panelAssistantOf } from "../automation-studio/api/panel-assistant/index.ts";
 import { installPairedProjectFocus, relayOwnProjectActivity, relayProjectConversationChanges } from "../automation-studio/api/project-focus/index.ts";
@@ -18,9 +18,12 @@ import { AutomationStudioModelAccessLedger, automationStudioModelAccessState, ch
 import { AutomationStudioChannelScope } from "../../framework/automation-service/environment/index.ts";
 import { automationStudioClientGatewayTraceEnabled } from "../../runtime/recording/gateway-trace/index.ts";
 import { AutomationStudioGatewayTraceServicePools, createAutomationStudioGatewayTraceHost } from "../../runtime/recording/gateway-trace/wiring/index.ts";
+import { automationStudioGatewayTraceAttemptRecordings } from "../../runtime/recording/gateway-trace/attempt-recording/index.ts";
+import { AutomationStudioOfflineSettingsBinding, AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
+import type { AutomationStudioOfflineSettingsResolved } from "../../framework/automation-service/service/flow-recordings/index.ts";
+import { createFluxNodeService, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
 import { automationStudioTaskAttemptsInFlight } from "../../framework/automation-service/service/answer-first/attempt-in-flight/index.ts";
 import { AutomationStudioPersonHumanness } from "../../framework/automation-service/service/person-humanness/index.ts";
-import { automationStudioStandingResultCheckGrant } from "../../framework/automation-service/service/flow-settings/index.ts";
 import { BackgroundTasksService, registerBackgroundTasksApi } from "../background-tasks/index.ts";
 import { ComputeControlService, registerComputeControlApi } from "../compute-control/index.ts";
 import { DatabaseManagerService, registerDatabaseManagerApi, SQLiteRepository } from "../database-manager/index.ts";
@@ -56,6 +59,14 @@ export type GlobalProgramRuntime = {
   /** Says "a person's model access may have changed", naming nothing; the panel's change stream reads it from here (t928). */
   modelAccessChanges: GlobalProgramModelAccessChanges;
   /**
+   * This runtime's one FluxNode service, over its Automation Studio (t1114 B5): what the panel's
+   * FluxNode API mount (`/api/fluxnode/v1`) serves to signed-in people and paired clients, each as
+   * that person. Never make a second one over the same Automation Studio. Closed with the runtime.
+   */
+  fluxNodes: FluxNodeService;
+  /** The panel's layers of the two offline settings (t1114 I-7), and what an attempt in a project resolves them to. */
+  offlineSettings: GlobalProgramOfflineSettings;
+  /**
    * Removes what this runtime attached to process-wide or longer-lived state
    * (its activity-hub subscription, and the IAM, identity and catalogue change
    * listeners of its paired project authority, the host's identity among
@@ -73,6 +84,19 @@ export type GlobalProgramRuntime = {
   settled(): Promise<void>;
   /** What keeps this runtime busy now, read without touching storage or starting anything; a workspace manager never evicts a busy one (t813). */
   activity(): GlobalProgramRuntimeActivity;
+};
+
+/**
+ * The panel's own layers of the two offline settings (t1114 I-7): one pair for the workspace and
+ * one per project, set by a person in the panel; `resolvedFor` is what an attempt in that project
+ * resolves every layer to (the server's value and a caller's layers included).
+ */
+export type GlobalProgramOfflineSettings = {
+  workspace(): Promise<AutomationStudioOfflineSettingValues>;
+  project(projectId: string): Promise<AutomationStudioOfflineSettingValues>;
+  setWorkspace(change: AutomationStudioOfflineSettingsChange): Promise<AutomationStudioOfflineSettingValues>;
+  setProject(projectId: string, change: AutomationStudioOfflineSettingsChange): Promise<AutomationStudioOfflineSettingValues>;
+  resolvedFor(projectId: string): Promise<AutomationStudioOfflineSettingsResolved>;
 };
 
 /**
@@ -106,6 +130,20 @@ export type GlobalProgramRuntimeOptions = {
   secretKeyProtectionStoreId?: string;
   secretKeyPrincipalAuthority?: SecretKeyPrincipalAuthority;
   secretKeyIdentityAuthority?: () => Promise<IdentityAccessService>;
+  /**
+   * The host's key sessions (`fluxiq/platform`'s `KeySessionService`), read at each use: they prove again, at every
+   * model-key release, a person who acts through an API key's session (a FluxNode run started with an `api-key`
+   * credential), so that person's own key pays. Absent (a host that issues no key sessions), every key session is
+   * refused a key.
+   */
+  secretKeySessions?: SecretKeySessionProof["sessions"];
+  /**
+   * The managed hosts the runtime's one FluxNode service runs on (`fluxiq dev --hosts`), made from the runtime's own
+   * client gateway and Automation Studio once they exist, for the active domain. Called once, and only when the runtime
+   * has an active domain; absent, or answering nothing, runs use no pool. The caller owns the pool and closes it after
+   * the service has drained.
+   */
+  fluxNodeHosts?: ((parts: { gateway: ClientGatewayService; automationStudio: AutomationStudioService; domainId: string }) => FluxNodeServiceSource["hosts"]) | undefined;
   /** Mandatory persistence supplied by a multi-tenant host; local instances retain their JSON default. */
   clientGatewayTrustedClientStore?: ClientGatewayTrustedClientStore;
   clientGatewayTrustAuthority?: ClientGatewayTrustAuthority;
@@ -123,6 +161,12 @@ export type GlobalProgramRuntimeOptions = {
    * records each decision in `audit`.
    */
   iam?: ProgramApiIamOptions | undefined;
+  /**
+   * The server's own layer of the two offline settings (t1114, I-7): what this server was started
+   * with for saving every exploring or repairing attempt's recording with its Flow and for running
+   * Flows offline against them. Absent, both stay on unless a higher layer turns one off.
+   */
+  offlineSettings?: AutomationStudioOfflineSettingValues | undefined;
 };
 
 /** How long the gateway keeps an ended session under `service`; other profiles keep the default. */
@@ -134,8 +178,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   const storageLayoutVersion = paths && path.basename(paths.config) === "config.json" ? 2 : 1;
   const storageOptions = paths ? { dataDir: paths.data } : {};
   const secretKeysRepository = paths ? new SQLiteRepository({ rootDir: paths.databases, kind: SecretKeysService.storeKind, layoutVersion: storageLayoutVersion }) : undefined;
-  // Built before Automation Studio, which takes the standing result-check
-  // provider at construction.
   // What brings a person's unlock back with no password: ciphertext only, opened by a paired browser's credential or a panel session's cookie.
   const credentialUnlockRepository = paths ? new SQLiteRepository({ rootDir: paths.databases, kind: SecretKeysService.credentialUnlockStoreKind, layoutVersion: storageLayoutVersion, secureDelete: true }) : undefined;
   let useAuthority: SecretKeyUseAuthority = async () => null;
@@ -143,62 +185,26 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     hostProtection: options.secretKeyHostProtection ?? createHostSecretKeyProtection({ profile: iamProfile, ...(paths ? { rootDir: paths.fluxiq } : {}), ...(process.env.FLUXIQ_SECRET_KEYS_KEYRING_FILE ? { keyringFile: process.env.FLUXIQ_SECRET_KEYS_KEYRING_FILE } : {}) }),
     protectionStoreId: options.secretKeyProtectionStoreId ?? options.iam?.workspaceId ?? "workspace-main",
     useAuthority: (input) => useAuthority(input), ...(secretKeysRepository ? { repository: secretKeysRepository } : {}), ...(credentialUnlockRepository ? { credentialUnlockRepository } : {}), ...(options.heldKeys ? { heldKeys: options.heldKeys } : {}) });
-  // What a Flow's standing authorization buys, for a run nobody is watching:
-  // the model that judges its result, and -- since the repair clause -- the
-  // model that repairs it when it fails. One resolver serves both, because
-  // obtaining the key is the host's business either way and nothing here knows
-  // or cares what Core will ask the model. The scope, the ceiling and the
-  // expiry all bind in Core before this is reached, and the model Core hands a
-  // recovery refuses any task kind the redemption did not cover.
-  //
-  // A run nobody is watching has no caller, so each use is authorized as the
-  // person's standing grant: the key's per-use authority (`useAuthority`
-  // below) finds the grant on the Flow and re-checks the person, the client
-  // they granted it through, the key and IAM, with no session or unlock. What
-  // reaches here is the key, the grant, its purpose and the ceiling for this
-  // one redemption.
-  const resultCheckProviderResolver = async (request: Parameters<typeof createAutomationStudioResultCheckProvider>[0]["scope"]): Promise<ReturnType<typeof createAutomationStudioResultCheckProvider>> => {
-    const key = await secretKeys.getKeySummary(request.keyId);
-    const flow = await automationStudio.getFlow(request.projectId, request.flowId);
-    const providerId = request.providerId ?? (typeof flow.metadata?.llmProvider === "string" ? flow.metadata.llmProvider : undefined)
-      ?? (key ? automationStudioSessionKeyProvider(key) : undefined);
-    const modelId = request.modelId ?? (typeof flow.metadata?.llmModel === "string" ? flow.metadata.llmModel : undefined)
-      ?? (typeof key?.metadata?.model === "string" && key.metadata.model ? key.metadata.model : undefined);
-    return createAutomationStudioResultCheckProvider({
-    ports: {
-      getKeySummary: (id) => secretKeys.getKeySummary(id),
-      createUseAuthorization: (input) => secretKeys.access.createUseAuthorization(input),
-      revealKeyWithAuthorization: (input) => secretKeys.revealKeyWithAuthorization(input),
-      revokeRevealAuthorization: (authorizationId) => secretKeys.revokeRevealAuthorization(authorizationId)
-    },
-    scope: { ...request, ...(providerId ? { providerId } : {}), ...(modelId ? { modelId } : {}) }
-  });
-  };
-  // The candidate start hook (decision D1): deployment configuration, unset in
-  // every product deployment. A test facility that owns the target points it
-  // at its own reset of that target (`FLUXIQ_CANDIDATE_START_URL`, with the
-  // optional `FLUXIQ_CANDIDATE_START_TOKEN`); a half-set or malformed value
-  // refuses here, as the host starts.
-  //
   // Client gateway traces (traces and offline trials, P2, D11): unset in every
-  // product deployment, so nothing is built and the gateway is handed no
-  // source. The Lab turns it on for every Core it starts. On, the episodes
+  // product deployment, so no episodes are built for builds, trials and runs.
+  // The gateway is still handed a source: every exploring or repairing
+  // answer-first attempt is recorded for its Flow whatever this switch says
+  // (t1114 B10a, `runtime/recording/gateway-trace/attempt-recording/`), and
+  // the person's settings alone turn that off. The Lab turns tracing on for
+  // every Core it starts, and an attempt then records into the build's own
+  // traced episode, so nothing is recorded twice. On, the episodes
   // write through the service's own per-project pool, asked for only when an
-  // episode opens (the service is built below, after the start hook it is
-  // handed), and the start hook's answers are recorded into the build's trace.
+  // episode opens (the service is built below).
   const gatewayTrace = createAutomationStudioGatewayTraceHost({
     enabled: automationStudioClientGatewayTraceEnabled(process.env),
     pool: () => AutomationStudioGatewayTraceServicePools.of(automationStudio)
   });
-  const prepareCandidateStart = gatewayTrace.startHook(automationStudioCandidateStartHookFromEnvironment(process.env));
   const automationStudio: AutomationStudioService = new AutomationStudioService(paths && storageLayoutVersion === 2
       ? {
         storageRootDir: paths.recordings,
-        customNodeRootDir: path.join(paths.domainPrograms, "automation-studio", "nodes"),
-        ...(modelProvidersEnabled ? { resultCheckProviderResolver } : {}),
-        ...(prepareCandidateStart ? { prepareCandidateStart } : {})
+        customNodeRootDir: path.join(paths.domainPrograms, "automation-studio", "nodes")
       }
-    : { ...storageOptions, ...(modelProvidersEnabled ? { resultCheckProviderResolver } : {}), ...(prepareCandidateStart ? { prepareCandidateStart } : {}) });
+    : storageOptions);
   const trustedClientTtlMs = positiveNumber(process.env.FLUXIQ_CLIENT_GATEWAY_TRUST_TTL_MS);
   const clientGateway = new ClientGatewayService({
     datasetCaptures: {
@@ -223,8 +229,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     hostLease: AutomationStudioHostLeaseAuthority.for(automationStudio).gatewaySource,
     // The channel scope a command is sent and a session list read from: an offline run's work sees and reaches only its own sessions, and live work never sees those (traces and offline trials, P1). No scope is entered yet, so every caller is live.
     channelScope: AutomationStudioChannelScope.gatewaySource,
-    // The trace the dispatching async context records into: what the gateway sends and receives for a build, trial or run goes into that episode's trace (traces and offline trials, P2, D8). Passed only when tracing is on.
-    ...(gatewayTrace.source ? { trace: gatewayTrace.source } : {}),
+    // The trace the dispatching async context records into: what the gateway sends and receives for a build, trial or run goes into that episode's trace when tracing is on (traces and offline trials, P2, D8), and an exploring or repairing attempt's goes into its Flow recording when no traced episode holds it (t1114 B10a), whatever the tracing switch says.
+    trace: automationStudioGatewayTraceAttemptRecordings.gatewaySource(gatewayTrace.source),
     enabled: process.env.FLUXIQ_CLIENT_GATEWAY_ENABLED !== "false",
     ...(options.clientGatewayTrustedClientStore
       ? { trustedClientStore: options.clientGatewayTrustedClientStore }
@@ -236,8 +242,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     ...(iamProfile === "service" ? { endedSessionMaxAgeMs: SERVICE_ENDED_SESSION_MAX_AGE_MS } : {}),
     ...(process.env.FLUXIQ_PUBLIC_CLIENT_WS_URL ? { publicUrl: process.env.FLUXIQ_PUBLIC_CLIENT_WS_URL } : {})
   });
-  // Offline-first trials in builds (trace plan P6, D44): on whenever tracing is, over this gateway and the trace host's stores; `FLUXIQ_OFFLINE_TRIALS=0` turns them off. The trace host's `uninstall` removes them with its episodes.
-  gatewayTrace.installOfflineTrials(clientGateway);
   const automationStudioClientGateway = new AutomationStudioClientGatewayBridge({ gateway: clientGateway, automationStudio });
   // A late action result is put on its run's evidence and never applied. The write is awaited, so a failed one is audited by the gateway (`command.late_result_unrecorded`), never left unhandled.
   clientGateway.onLateActionResult(async (late) => {
@@ -292,9 +296,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   const api = new GlobalProgramApiRegistry({ identityAccess, iam: { ...options.iam, profile: iamProfile } });
   useAuthority = localSecretKeyUseAuthority({
     identity: identityAccess, gateway: clientGateway, keys: secretKeys, api, ...(options.secretKeyPrincipalAuthority ? { resolvePrincipal: options.secretKeyPrincipalAuthority } : {}),
-    // A standing principal is bound to the grant stored on its own Flow, read
-    // afresh at every use. A Flow that cannot be read fails the use, closed.
-    resolveStanding: async (principal) => automationStudioStandingResultCheckGrant((await automationStudio.getFlow(principal.projectId, principal.flowId)).metadata, principal, Date.now())
+    // A key session is proved through the host's key sessions, for this workspace, as a person of the directory people sign in to.
+    ...(options.secretKeySessions ? { keySessions: { sessions: options.secretKeySessions, workspaceId: options.iam?.workspaceId ?? "workspace-main", people: options.secretKeyIdentityAuthority ?? (async () => identityAccess) } } : {})
   });
   // Each model use retains its authenticated caller and gets a one-use key
   // authorization with current authority rechecked at consumption. The Flow's
@@ -379,6 +382,24 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   automationStudio.bindRuntimeService(runtime);
   // A run whose request carried no starting humanness starts from the person's own stored value (W2, t898).
   AutomationStudioPersonHumanness.bind(automationStudio, (userId) => identityAccess.preferences.startingHumanness(userId));
+  // The offline settings' server layer, and the panel's workspace and project layers, kept beside the workspace's other records (t1114 B10a).
+  const offlinePanel = new AutomationStudioOfflineSettingsPanelStore({ repository: paths ? new SQLiteRepository({ rootDir: paths.databases, kind: AutomationStudioOfflineSettingsPanelStore.kind, layoutVersion: storageLayoutVersion }) : undefined });
+  AutomationStudioOfflineSettingsBinding.bind(automationStudio, { server: options.offlineSettings, panel: offlinePanel });
+  const offlineSettings: GlobalProgramOfflineSettings = {
+    workspace: () => offlinePanel.workspace(),
+    project: (projectId) => offlinePanel.project(projectId),
+    setWorkspace: (change) => offlinePanel.setWorkspace(change),
+    setProject: (projectId, change) => offlinePanel.setProject(projectId, change),
+    resolvedFor: (projectId) => automationStudioOfflineSettingsFor(automationStudio, projectId)
+  };
+  // The process's one FluxNode service (t1114 B5, I-2), beside the Automation Studio it runs on, for the active domain.
+  // `runtimes` is left unset: the process's runtime-bundle registry (`fluxiq.runtimeBundles`, t1113) does not exist yet,
+  // so every run is in the bound environment, as before; the wiring line lands with t1113 (I-4). Nothing is read until
+  // the first call. The chat's work runs through it too: bound last, below (I-10).
+  // A server with managed hosts (`fluxiq dev --hosts`) gives this one service its pool; it never builds a second service.
+  const fluxNodeHosts = paths?.domainId ? options.fluxNodeHosts?.({ gateway: clientGateway, automationStudio, domainId: paths.domainId }) : undefined;
+  const fluxNodes = createFluxNodeService({ service: automationStudio, domainId: paths?.domainId ?? null, ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}) });
+  let fluxNodesClosed: Promise<void> | undefined;
 
   if (paths) {
     databaseManager
@@ -490,6 +511,10 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     });
   }
 
+  // Last, once everything the chat's commands reach is bound: work a chat message asks for becomes a run of this
+  // service, as the person who sent it (t1114 I-5, I-10).
+  automationStudio.conversations.bindFluxNodes(fluxNodes);
+
   return {
     api,
     automationStudio,
@@ -505,6 +530,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     runtime,
     secretKeys,
     modelAccessChanges: modelAccessPush.changes,
+    fluxNodes,
+    offlineSettings,
     detach: () => {
       stopActivity();
       stopProjectFocus();
@@ -512,8 +539,13 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
       modelAccessPush.stop();
       // No read or write of the ledger's store starts from here; its promise settles when one already running ends.
       void modelAccessLedger.close();
+      // No FluxNode run starts from here; the ones going stop and keep their records, settled below.
+      fluxNodesClosed ??= fluxNodes.close?.() ?? Promise.resolve();
     },
-    settled: () => modelAccessLedger.close(),
+    settled: async () => {
+      await modelAccessLedger.close();
+      await (fluxNodesClosed ??= fluxNodes.close?.() ?? Promise.resolve());
+    },
     activity: () => ({
       openProjectDatabases: AutomationStudioGatewayTraceServicePools.of(automationStudio)?.stats().openProjects ?? 0,
       backgroundTasksRunning: backgroundTasks.activity().running,

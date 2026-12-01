@@ -3,10 +3,7 @@ import type { AutomationStudioActionConsequence } from "../../../action-permissi
 import type { AutomationStudioFlowBuildPlan } from "../plan/index.ts";
 import type { AutomationStudioSiteResetTrialActPlace } from "../site-reset/index.ts";
 import type { AutomationStudioSiteResetWitnessStamp } from "../reset-admission/index.ts";
-import type { AutomationStudioFlowBootstrapCompletionVerdict, AutomationStudioFlowBootstrapPlanHandleView } from "../../../llm/harness-options/index.ts";
 import type { AutomationStudioFlowInstruction } from "../../../../flows/authoring/model/index.ts";
-import type { AutomationStudioRunEnvironmentKind } from "../../../../framework/automation-service/environment/index.ts";
-import type { AutomationStudioTrialOfflineFirst } from "../offline-first/index.ts";
 import type { AutomationStudioTrialChangeAct, AutomationStudioTrialChangeOutcome } from "../trial-change/index.ts";
 
 /** Historical owner-enumerated bytes, never pinned-read or execution authority. */
@@ -35,29 +32,6 @@ export type AutomationStudioFlowCandidate = {
   changedPaths: string[];
   fingerprintVersion?: "candidate.plan+original_sources.v2";
   originalInstructionsDigest?: string;
-};
-
-export type AutomationStudioFlowCandidateSubmission =
-  /**
-   * `handleViews`: which of exploration's views each target handle the
-   * candidate named was resolved from (t358, `./submission.ts`) -- its node, the
-   * handle, the domain's number for that view and the location it reported. A
-   * record of where the targets were learned, beside the candidate rather than
-   * in it: it is outside the digest and the stored draft, and grants nothing.
-   */
-  | { ok: true; candidate: AutomationStudioFlowCandidate; handleViews: AutomationStudioFlowBootstrapPlanHandleView[]; advice?: string[] }
-  | { ok: false; revision: number; check: Extract<AutomationStudioFlowBootstrapCompletionVerdict, { ok: false }>["check"] };
-
-/**
- * What a submission is compared with before it becomes a new revision (t464):
- * the trial verdict standing for the current revision, and whether the judge
- * refuted a Flow by its digest. Both are the trial gate's (`./trial-gate.ts`),
- * handed to `submit` by the loop that owns both, so the controller never
- * holds a second copy of a verdict.
- */
-export type AutomationStudioFlowCandidateSubmissionHistory = {
-  trialOf?: (candidate: Pick<AutomationStudioFlowCandidate, "revision" | "digest">) => AutomationStudioCandidateTrialResult | undefined;
-  refuted?: (digest: string) => JsonObject | undefined;
 };
 
 /**
@@ -154,37 +128,4 @@ export type AutomationStudioCandidateTrialResult = {
    * read from a port; absent when no hook took back anything of the build.
    */
   absorbedByStartReset?: Array<{ act: string; did: string; call?: string }>;
-};
-
-/**
- * How a trial's start was prepared ahead of the reset's check (t475): `reset`
- * when the deployment's start hook has just put the site back, `failed` when
- * the hook failed (the trial then answers that without running), and `none`
- * when no hook ran -- there is none, or the trial is a re-judgement that runs
- * nothing.
- */
-export type AutomationStudioCandidateTrialPrepared = "reset" | "failed" | "none";
-
-/**
- * Runs one trial. `prepareStart`, when the port has a start hook, runs that
- * hook first, before the trial gate's reset check (t475): the site is put
- * back, and the reset asks the model for nothing (t479). The
- * trial of the same revision and digest that follows uses that start and does
- * not run the hook again.
- *
- * `environmentKind` is the kind of environment the port's trials run in
- * (traces and offline trials, U7). Set and not `live`, a trial is offline: the
- * trial gate runs no start hook and no site reset for it (Decision 6), and its
- * yes is evidence only, never the judged pass that lets the build complete
- * (Decision 3). Absent, the trials are live.
- *
- * `offlineFirst`, when present (trace plan P6, t769), is asked by the trial
- * gate once per revision and digest, before any site action: a failure the
- * recording of the build's last live test demonstrates is kept in place of a
- * site trial, and anything else runs live (`../offline-first/contracts.ts`).
- */
-export type AutomationStudioCandidateTrialPort = ((request: AutomationStudioCandidateTrialRequest) => Promise<AutomationStudioCandidateTrialResult>) & {
-  prepareStart?: ((input: { revision: number; digest: string; signal: AbortSignal }) => Promise<AutomationStudioCandidateTrialPrepared>) | undefined;
-  readonly environmentKind?: AutomationStudioRunEnvironmentKind | undefined;
-  offlineFirst?: AutomationStudioTrialOfflineFirst<AutomationStudioCandidateTrialRequest, AutomationStudioCandidateTrialResult> | undefined;
 };

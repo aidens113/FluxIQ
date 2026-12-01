@@ -1,44 +1,62 @@
-// The client: `FluxIQ.connect()` finds the engine and any key, then `run` and `stream`
-// drive FluxNodes over the FluxNode HTTP API. Everything the engine decides stays in
-// the engine; this is a thin client (plan, N9).
+// The client: `FluxIQ.connect()` reaches a FluxIQ server (the local engine, the hosted
+// service, a self-hosted or a cloud server, all the same way), then `run` and `stream`
+// drive FluxNodes over the FluxNode HTTP API. Everything the engine decides stays in the
+// engine; this is a thin client (plan, N9). This class is browser-safe; the Node entry
+// subclasses it to add the credential chain and signing keys.
 
+import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import {
   FLUXNODE_API_PATHS,
+  fluxNodeAnswerEventResponseSchema,
   fluxNodeApiPath,
   fluxNodeFlowExportSchema,
+  fluxNodeImportFlowResponseSchema,
   fluxNodeListRunsResponseSchema,
   fluxNodeRegisterSpecResponseSchema,
+  fluxNodeRunEvidenceSchema,
   fluxNodeRunStateSchema,
+  fluxNodeStartRunResponseSchema,
   fluxNodeStopRunResponseSchema,
+  parseFluxNodeEventAnswer,
+  parseFluxNodeRunControl,
+  type FluxNodeEventAnswer,
   type FluxNodeFlowExport,
+  type FluxNodeImportFlowResponse,
   type FluxNodeListRunsQuery,
   type FluxNodeListRunsResponse,
   type FluxNodeRegisterSpecResponse,
+  type FluxNodeRunControl,
   type FluxNodeRunEvent,
+  type FluxNodeRunEvidence,
+  type FluxNodeRunRequestInput,
   type FluxNodeRunStateBody
 } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "@fluxiq/contracts/core";
+import { z } from "zod";
+import { linkToServer, type FluxIQConnectOptions, type ServerLink } from "../connection/index.ts";
 import type { AnyFluxNode, FluxNode, InputOf, OutputOf } from "../define/index.ts";
 import { SdkError } from "../errors/index.ts";
-import { resolveCredential } from "../keys/index.ts";
 import type { TypeSchemaInput } from "../schema/index.ts";
 import type { BuiltPipeline } from "../pipeline/index.ts";
-import { createSession } from "../session/index.ts";
 import { buildPipelineRunRequest } from "./build-pipeline-run-request.ts";
 import { buildResumeRequest, buildRunRequest } from "./build-run-request.ts";
-import type { ConnectOptions } from "./connect-options.ts";
 import type { ResumeOptions } from "./resume-options.ts";
 import { executeRun } from "./execute-run.ts";
 import { finishPipelineRun } from "./finish-pipeline-run.ts";
 import { finishRun } from "./finish-run.ts";
+import { answeringEvents } from "./answering-events.ts";
+import { followAnswer } from "./follow-answer.ts";
 import { followRun } from "./follow-run.ts";
 import { pipelineRunOptions } from "./pipeline-run-options.ts";
 import type { PipelineOutcome } from "./pipeline-run-types.ts";
-import { resolveEndpoint } from "./resolve-endpoint.ts";
-import type { RunOptions, RunOutcome } from "./run-types.ts";
-import { createTransport, type Transport } from "./transport.ts";
+import { startRunBody } from "./start-run-body.ts";
+import type { FollowOptions, RunOptions, RunOutcome } from "./run-types.ts";
+import { createTransport, type Transport, type TransportOptions } from "./transport.ts";
 
 type Schemas = TypeSchemaInput | undefined;
+
+/** The control answer's body is the server's to shape; the call succeeds on any 2xx. */
+const CONTROL_ANSWER = z.unknown();
 
 async function endedResult(events: AsyncGenerator<FluxNodeRunEvent>): Promise<Extract<FluxNodeRunEvent, { type: "ended" }>["result"]> {
   for await (const event of events) {
@@ -47,37 +65,33 @@ async function endedResult(events: AsyncGenerator<FluxNodeRunEvent>): Promise<Ex
   throw new SdkError("stream_lost", "The event stream closed without the run's ended event.");
 }
 
-/** A connection to a FluxIQ engine, local or cloud. Make one with `FluxIQ.connect()`. */
+function refusedBody(what: string, issues: Array<{ path: string; message: string }>): string {
+  return `The ${what} is not valid: ${issues.map((issue) => `${issue.path === "" ? "(body)" : issue.path}: ${issue.message}`).join("; ")}`;
+}
+
+/** A connection to a FluxIQ server: the local engine, the hosted service, a self-hosted or a cloud server. Make one with `FluxIQ.connect()`. */
 export class FluxIQ {
-  /** The engine's address. */
+  /** The server's origin. */
   readonly url: string;
   readonly #transport: Transport;
+  readonly #settings: FluxIQClientSettings | undefined;
 
-  private constructor(url: string, transport: Transport) {
-    this.url = url;
-    this.#transport = transport;
+  protected constructor(link: ServerLink) {
+    this.url = link.url;
+    const transport: TransportOptions = { baseUrl: link.url, session: link.session, fetch: link.fetch };
+    if (link.credentials !== undefined) transport.credentials = link.credentials;
+    this.#transport = createTransport(transport);
+    this.#settings = link.settings;
   }
 
   /**
-   * Finds the engine and the credential and proves the key once, so a broken key or an
-   * unreachable engine fails here. The credential chain: an explicit option,
-   * `FLUXIQ_KEY` or `FLUXIQ_KEY_FILE`, `FLUXIQ_KEY_PROFILE`, a profile named in
-   * `fluxiq.config.json`, the `[default]` profile of `~/.fluxiq/credentials`, and
-   * otherwise open mode (a local engine only).
+   * Connects to the server `options` describe (`FluxIQServerConnection`): no `url` is the local engine; `credential`
+   * is an `api-key`, a `paired-client` token or the `panel-session` cookie, and none is open mode. This entry reads
+   * no environment or file and makes no request, so a refused token fails on the first call. `settings` go with
+   * every run as `context.clientSettings`.
    */
-  static async connect(options: ConnectOptions = {}): Promise<FluxIQ> {
-    const env = options.env ?? process.env;
-    const cwd = options.cwd ?? process.cwd();
-    const chain: { apiKey?: string; keyFile?: string; profile?: string } = {};
-    if (options.apiKey !== undefined) chain.apiKey = options.apiKey;
-    if (options.keyFile !== undefined) chain.keyFile = options.keyFile;
-    if (options.profile !== undefined) chain.profile = options.profile;
-    const credential = resolveCredential(chain, { env, cwd });
-    const url = resolveEndpoint(options.url, credential, env, cwd);
-    const fetcher = options.fetch ?? globalThis.fetch;
-    const session = createSession({ baseUrl: url, credential, fetch: fetcher });
-    await session.headers();
-    return new FluxIQ(url, createTransport({ baseUrl: url, session, fetch: fetcher }));
+  static async connect(options: FluxIQConnectOptions = {}): Promise<FluxIQ> {
+    return new FluxIQ(linkToServer(options));
   }
 
   /**
@@ -90,9 +104,9 @@ export class FluxIQ {
     return finishRun<OutputOf<O>>(node as unknown as AnyFluxNode, result);
   }
 
-  /** Continues a run that ended `budget_out` or `waiting_for_person`, from its `resumeHandle`. */
+  /** Continues a run that ended `budget_out`, `stopped` or `waiting_for_person`, from its `resumeHandle`; `addBudgetUsd` raises its budget. */
   async resume<I extends Schemas, O extends Schemas>(node: FluxNode<I, O>, resumeHandle: string, options: ResumeOptions = {}): Promise<RunOutcome<OutputOf<O>>> {
-    const events = executeRun(this.#transport, buildResumeRequest(resumeHandle, options), node as unknown as AnyFluxNode, options);
+    const events = executeRun(this.#transport, buildResumeRequest(resumeHandle, options), node as unknown as AnyFluxNode, options, this.#settings);
     return finishRun<OutputOf<O>>(node as unknown as AnyFluxNode, await endedResult(events));
   }
 
@@ -103,7 +117,7 @@ export class FluxIQ {
    */
   stream<I extends Schemas, O extends Schemas>(node: FluxNode<I, O>, inputs: InputOf<I>, options: RunOptions = {}): AsyncGenerator<FluxNodeRunEvent> {
     const any = node as unknown as AnyFluxNode;
-    return executeRun(this.#transport, buildRunRequest(any, inputs, options), any, options);
+    return executeRun(this.#transport, buildRunRequest(any, inputs, options), any, options, this.#settings);
   }
 
   /** Runs `node` once per sample, one after another, as `fluxiq learn` does before deployment. */
@@ -137,18 +151,61 @@ export class FluxIQ {
 
   /** Continues a pipeline run that ended `budget_out` or `waiting_for_person`, from its `resumeHandle`. */
   async resumePipeline<R = JsonObject>(built: BuiltPipeline, resumeHandle: string, options: ResumeOptions = {}): Promise<PipelineOutcome<R>> {
-    const events = executeRun(this.#transport, buildResumeRequest(resumeHandle, options), undefined, pipelineRunOptions(built, options));
+    const events = executeRun(this.#transport, buildResumeRequest(resumeHandle, options), undefined, pipelineRunOptions(built, options), this.#settings);
     return finishPipelineRun<R>(built, await endedResult(events));
   }
 
   /** Runs a pipeline and yields every event; the program's callbacks are answered before the event is yielded. The last event is `ended`. */
   streamPipeline(built: BuiltPipeline, inputs: JsonObject = {}, options: RunOptions = {}): AsyncGenerator<FluxNodeRunEvent> {
-    return executeRun(this.#transport, buildPipelineRunRequest(built, inputs, options), undefined, pipelineRunOptions(built, options));
+    return executeRun(this.#transport, buildPipelineRunRequest(built, inputs, options), undefined, pipelineRunOptions(built, options), this.#settings);
+  }
+
+  /**
+   * Starts a run and answers at once with its state, usually `running`, without following it or answering its
+   * events: for a client that shows a run (`follow`, `answer`, `stop`, `control`, `getRun`) rather than drives it.
+   * Carry on a run with `{ resumeHandle, addBudgetUsd }`. The connection's settings go as `context.clientSettings`.
+   */
+  startRun(request: FluxNodeRunRequestInput): Promise<FluxNodeRunStateBody> {
+    return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.runs, body: startRunBody(request, this.#settings), answer: fluxNodeStartRunResponseSchema });
+  }
+
+  /**
+   * Runs an existing Flow of the project `home` as its FluxNode and answers at once with the run's state, as
+   * `startRun` does: the server resolves which FluxNode the Flow is, the same way for every client, registering one from
+   * the Flow's goal when it says none. `start` is where to begin when the Flow's task keeps no start of its own; the rest
+   * is the run request's (`inputs`, `options`, `context` beside its `home`, `idempotencyKey`, ...).
+   */
+  startFlowRun(flowId: string, home: string, request: Omit<FluxNodeRunRequestInput, "spec" | "name" | "specHash" | "resumeHandle" | "pipeline" | "flow" | "addBudgetUsd"> & { start?: string } = {}): Promise<FluxNodeRunStateBody> {
+    const { start, context, ...rest } = request;
+    return this.startRun({ ...rest, flow: { flowId, ...(start === undefined ? {} : { start }) }, context: { ...context, home: { projectId: home } } });
+  }
+
+  /** Answers an event that waits for one: a person's `done` or `declined`, a check, or a transform's records. */
+  async answer(runId: string, answer: FluxNodeEventAnswer): Promise<void> {
+    const checked = parseFluxNodeEventAnswer(answer);
+    if (!checked.ok) throw new SdkError("invalid_inputs", refusedBody("answer", checked.issues), { issues: checked.issues });
+    await this.#transport.json({ method: "POST", path: fluxNodeApiPath("runAnswers", { runId }), body: checked.value, answer: fluxNodeAnswerEventResponseSchema });
+  }
+
+  /** A person takes the run over (`take_over`), or hands it back (`hand_back`). */
+  async control(runId: string, action: FluxNodeRunControl["action"]): Promise<void> {
+    const checked = parseFluxNodeRunControl({ action });
+    if (!checked.ok) throw new SdkError("invalid_inputs", refusedBody("control", checked.issues), { issues: checked.issues });
+    await this.#transport.json({ method: "POST", path: fluxNodeApiPath("runControl", { runId }), body: checked.value, answer: CONTROL_ANSWER });
   }
 
   /** A run's state, with its result once it has ended. */
   getRun(runId: string): Promise<FluxNodeRunStateBody> {
     return this.#transport.json({ method: "GET", path: fluxNodeApiPath("run", { runId }), answer: fluxNodeRunStateSchema });
+  }
+
+  /**
+   * What a run did, read from what the server keeps for it: its events and result, and for its attempt the trail of
+   * calls and steps with their outcomes, the steps it wrote, its runtime session (run detail, action records, runtime
+   * events, recovery) and every dataset it stored, with all of its rows. Parts the server could not read are in `gaps`.
+   */
+  getRunEvidence(runId: string): Promise<FluxNodeRunEvidence> {
+    return this.#transport.json({ method: "GET", path: fluxNodeApiPath("runEvidence", { runId }), answer: fluxNodeRunEvidenceSchema });
   }
 
   /** A page of runs, newest first. */
@@ -168,16 +225,50 @@ export class FluxIQ {
    * A FluxNode's learned Flow as a reviewable document; with `pin`, the engine replays exactly that Flow from now on.
    * A pinned FluxNode's runs hold their changes as proposals (`export.proposals`); pinning adopts the one `proposal` names, else the newest waiting.
    */
-  exportFlow(name: string, options: { specHash?: string; pin?: boolean; proposal?: string } = {}): Promise<FluxNodeFlowExport> {
-    const body: { specHash?: string; pin: boolean; proposal?: string } = { pin: options.pin ?? false };
+  exportFlow(name: string, options?: { specHash?: string; pin?: boolean; proposal?: string; home?: string }): Promise<FluxNodeFlowExport>;
+  /**
+   * An existing Flow of project `home` exported by its id, whether or not it is any FluxNode's yet: the same document,
+   * which `importFlow` takes. Its FluxNode is the one a `startFlowRun` of it would run, resolved without registering
+   * anything; `start` is where to begin for a Flow whose task keeps none.
+   */
+  exportFlow(flow: { flowId: string; home: string; start?: string }): Promise<FluxNodeFlowExport>;
+  exportFlow(target: string | { flowId: string; home: string; start?: string }, options: { specHash?: string; pin?: boolean; proposal?: string; home?: string } = {}): Promise<FluxNodeFlowExport> {
+    if (typeof target !== "string") {
+      const byId: { flowId: string; home: { projectId: string }; start?: string } = { flowId: target.flowId, home: { projectId: target.home } };
+      if (target.start !== undefined) byId.start = target.start;
+      return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.flowExport, body: byId, answer: fluxNodeFlowExportSchema });
+    }
+    const name = target;
+    const body: { specHash?: string; pin: boolean; proposal?: string; home?: { projectId: string } } = { pin: options.pin ?? false };
     if (options.specHash !== undefined) body.specHash = options.specHash;
     if (options.proposal !== undefined) body.proposal = options.proposal;
+    if (options.home !== undefined) body.home = { projectId: options.home };
     return this.#transport.json({ method: "POST", path: fluxNodeApiPath("fluxNodeExport", { name }), body, answer: fluxNodeFlowExportSchema });
   }
 
-  /** Follows a run that is already going, from its first event or after `after`. Answers nothing. */
-  follow(runId: string, after = 0): AsyncGenerator<FluxNodeRunEvent> {
-    return followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after });
+  /**
+   * Takes a Flow `exportFlow` gave (here or on another server) into a project under a FluxNode name, so that FluxNode's
+   * next run replays it: `name` defaults to the export's, `home` to the owner project. A name already registered there
+   * with another spec is refused unless `replace` is true.
+   */
+  importFlow(flow: FluxNodeFlowExport, options: { name?: string; home?: string; replace?: boolean } = {}): Promise<FluxNodeImportFlowResponse> {
+    const body: { flow: FluxNodeFlowExport; name?: string; home?: { projectId: string }; replace: boolean } = { flow, replace: options.replace ?? false };
+    if (options.name !== undefined) body.name = options.name;
+    if (options.home !== undefined) body.home = { projectId: options.home };
+    return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.flowImport, body, answer: fluxNodeImportFlowResponseSchema });
+  }
+
+  /**
+   * Follows a run's events (server-sent events) from its first event, or after `after`, until `ended` or `signal` aborts,
+   * which stops following and never the run. Given handlers (`FollowOptions`: a `node` whose check answers `check_needed`,
+   * `onPersonNeeded`, `transforms`), it answers the events it has a handler for before yielding them, as `run` does, so a
+   * run started with `startRun` (or elsewhere) is followed and answered in one loop; an event it has no handler for waits
+   * for whoever can answer it. `follow(runId, after, signal)` still reads without answering.
+   */
+  follow(runId: string, after: number | FollowOptions = 0, signal?: AbortSignal): AsyncGenerator<FluxNodeRunEvent> {
+    const options: FollowOptions = typeof after === "number" ? { after, ...(signal === undefined ? {} : { signal }) } : after;
+    const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+    return answeringEvents(this.#transport, runId, events, { answer: followAnswer(options), onEvent: options.onEvent });
   }
 }
 

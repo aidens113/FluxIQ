@@ -8,11 +8,10 @@
 // raised on loop detection's ladder (`./ladder-top.ts`), which steers the
 // model and offers its own decision of how to go on. A loop whose caller takes
 // the signal ends the round there only if that caller says so; any other loop
-// goes on, running the caller's own move first where it names one -- a
-// candidate build's retest of its latest revision (`./stall-recovery.ts`,
-// t477). The note never names a draft a loop does not have
-// (`../repeat-guard/candidate-feedback.ts`). Never silent, and never ended by a
-// count: the purse ends a loop that will not stop repeating.
+// goes on, running the caller's own move first where it names one
+// (`./stall-recovery.ts`, t477). The note never names a draft a loop does not
+// have (`../repeat-guard/feedback.ts`, `undrafted`). Never silent, and never
+// ended by a count: the purse ends a loop that will not stop repeating.
 
 import { automationStudioLlmDecisionContextSignature, automationStudioLlmDecisionContextSupersede } from "../decision-context/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID } from "../evidence-recall/tool-id.ts";
@@ -50,10 +49,9 @@ export function automationStudioLlmEvidenceHandleRefusedRepeat(
   const inARow = context.repeats.refusedAgain(iteration);
   const stop = automationStudioLlmEvidenceRepeatStop(context, inARow, undefined, iteration) ?? automationStudioLlmEvidenceLoopOverdue(context, iteration);
   if (stop) return stop;
-  // A loop that drafts nothing -- a project's supervisor, a reset -- is never told a Flow so far is tested and judged (t591).
-  const candidate = context.input.discoveryOnly === true;
+  // A loop that drafts nothing is never told a Flow so far is tested and judged (t591).
   // Where the model decides how to go on (`./refusal-decision-ask.ts`), a refused repeat asks for that decision too.
-  const note = automationStudioLlmEvidenceRefusalDecisionAsk(context, automationStudioLlmEvidenceRepeatRefusalNote({ toolId: decision.toolId, earlier, inARow, candidate, undrafted: !candidate && context.input.draft === false, recallOffered: context.toolIds.has(AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) }), decision.toolId, earlier, inARow);
+  const note = automationStudioLlmEvidenceRefusalDecisionAsk(context, automationStudioLlmEvidenceRepeatRefusalNote({ toolId: decision.toolId, earlier, inARow, undrafted: context.input.draft === false, recallOffered: context.toolIds.has(AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) }), decision.toolId, earlier, inARow);
   context.accountEvidence(note);
   automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID);
   evidence.push({ callId: `${AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID}.${iteration}`, toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, value: note });

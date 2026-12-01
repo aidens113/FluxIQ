@@ -48,6 +48,16 @@ export type AuthenticatedKeyPrincipal = {
   expiresAtMs: number;
 };
 
+/**
+ * One key session named without its bearer: the key and the SHA-256 digest of the session's
+ * token, which is what the key store keeps. Work a key session started (a FluxNode run) carries
+ * this, never the bearer, so the session can be proved again at each later use.
+ */
+export type KeySessionReference = {
+  keyId: string;
+  sessionRef: string;
+};
+
 export type KeySessionIssue = {
   keyId: string;
   nonceDigest: string;
@@ -76,6 +86,12 @@ export type KeySessionService = {
   listKeys(binding: KeyBinding): Promise<EnrolledKeyRecord[]>;
   exchange(proof: unknown): Promise<KeySessionResponse>;
   authenticate(token: string): Promise<AuthenticatedKeyPrincipal>;
+  /**
+   * Proves again, without the bearer, a session `authenticate` accepted: the session and its key are
+   * neither revoked nor expired, it is this deployment's, it belongs to `reference.keyId`, and the
+   * person is still eligible for the key's workspace. Refuses with `key.unauthorized`. Records no use.
+   */
+  validateSession(reference: KeySessionReference): Promise<AuthenticatedKeyPrincipal>;
   /** Trusted administrative ports; HTTP composition must authorize their caller. */
   revokeKey(keyId: string): Promise<boolean>;
   revokeSession(token: string): Promise<boolean>;

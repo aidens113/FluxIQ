@@ -7,7 +7,5 @@
 // which held column is one the request names (`held-column.ts`), and which named columns held rows lack
 // (`table-lacks.ts`).
 export * from "./condition-words.ts";
-export * from "./every-result.ts";
 export * from "./held-column.ts";
-export * from "./request-exclusion-test.ts";
 export * from "./table-lacks.ts";

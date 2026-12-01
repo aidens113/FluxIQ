@@ -18,19 +18,15 @@ export function automationStudioLlmEvidenceToolAdmission(input: {
   mutationEpoch: number;
   draftKey?: string | undefined;
   withholds(toolId: string, value: JsonObject): boolean;
-  discoveryOnly: boolean;
   finalDecision: boolean;
   remaining: AutomationStudioLlmEvidenceLoopRemaining | undefined | false;
-  deadlineExpired: boolean;
   rerunning?: boolean;
   /** Only a selected, sealed successful original may bypass its successful answer once. */
   priorSuccessful?: boolean;
 }) {
   const tool = input.toolsById.get(input.toolId);
-  const candidateOfferedTool = input.discoveryOnly && input.offered.some((offered) => offered.toolId === input.toolId);
-  const deadline = candidateOfferedTool && input.deadlineExpired;
-  const final = input.finalDecision && Boolean(input.remaining && input.remaining.limitedBy !== "cost") && !candidateOfferedTool;
-  if (!tool) return { tool, deadline, final };
+  const final = input.finalDecision && Boolean(input.remaining && input.remaining.limitedBy !== "cost");
+  if (!tool) return { tool, final };
   const signature = automationStudioLlmEvidenceRequestSignature({ tool, mutationEpoch: input.mutationEpoch, attemptEpoch: input.attemptEpoch, input: input.draftKey ? { ...input.value, draftKey: input.draftKey } : input.value });
   const answeredBy = input.answeredRequests.get(signature);
   const reobservation = !input.eligibleToolIds.has(input.toolId), withheld = input.withholds(input.toolId, input.value);
@@ -44,7 +40,7 @@ export function automationStudioLlmEvidenceToolAdmission(input: {
   const offered = input.offered.find((candidate) => candidate.toolId === input.toolId);
   const properties = offered?.inputSchema.properties;
   const node = properties && typeof properties === "object" && !Array.isArray(properties) ? properties.node : undefined;
-  return { tool, deadline, final, signature, triedHere, answered, code, by, withheld, reobservation, nodeOffered: acceptsNode(node, input.value.node) };
+  return { tool, final, signature, triedHere, answered, code, by, withheld, reobservation, nodeOffered: acceptsNode(node, input.value.node) };
 }
 
 /** Only the offered node selector is inspected; all parameter/permission validation remains with the runner. */

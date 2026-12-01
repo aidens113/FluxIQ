@@ -1,14 +1,17 @@
 // The HTTP API: paths, the event stream framing, and the bodies with rules of their own.
 import { describe, expect, it } from "vitest";
 import {
+  FLUXNODE_API_METHODS,
   FLUXNODE_API_PATHS,
   FLUXNODE_ERROR_HTTP_STATUS,
   fluxNodeApiPath,
   fluxNodeExportFlowRequestSchema,
   fluxNodeFlowExportSchema,
   fluxNodeListRunsQuerySchema,
+  fluxNodeRunControlSchema,
   fluxNodeRunStateSchema,
   formatFluxNodeEventFrame,
+  parseFluxNodeRunControl,
   parseFluxNodeEventFrame
 } from "../index.ts";
 import { FLUXNODE_ERROR_CODES, type FluxNodeRunEvent } from "../../run/index.ts";
@@ -31,6 +34,21 @@ describe("paths", () => {
     expect(fluxNodeApiPath("runEvents", { runId: "run 1/2" })).toBe("/api/fluxnode/v1/runs/run%201%2F2/events");
     expect(fluxNodeApiPath("fluxNodeExport", { name: "market.cheapest-listings" })).toBe("/api/fluxnode/v1/fluxnodes/market.cheapest-listings/export");
     expect(() => fluxNodeApiPath("run")).toThrow(TypeError);
+  });
+
+  it("fill the control path", () => {
+    expect(FLUXNODE_API_PATHS.runControl).toBe("/api/fluxnode/v1/runs/{runId}/control");
+    expect(FLUXNODE_API_METHODS.runControl).toEqual(["POST"]);
+    expect(fluxNodeApiPath("runControl", { runId: "run_1" })).toBe("/api/fluxnode/v1/runs/run_1/control");
+  });
+
+  it("parse a run control, and refuse any other action or key", () => {
+    expect(parseFluxNodeRunControl({ action: "take_over" }).ok).toBe(true);
+    expect(parseFluxNodeRunControl({ action: "hand_back" }).ok).toBe(true);
+    expect(parseFluxNodeRunControl({ action: "pause" }).ok).toBe(false);
+    expect(parseFluxNodeRunControl({ action: "take_over", extra: 1 }).ok).toBe(false);
+    expect(parseFluxNodeRunControl({}).ok).toBe(false);
+    expect(fluxNodeRunControlSchema.safeParse({ action: "hand_back" }).success).toBe(true);
   });
 
   it("give every error code a status", () => {

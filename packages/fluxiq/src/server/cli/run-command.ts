@@ -1,5 +1,4 @@
 import { DEV_USAGE, parseDevArguments } from "./dev-arguments.ts";
-import { createFluxNodeService } from "../../framework/automation-service/service/fluxnode/index.ts";
 import { FluxIQDataRootHeldError } from "../data-root-owner/index.ts";
 import { runDev, type DevServer } from "./run-dev.ts";
 import { runStorageCommand, STORAGE_USAGE } from "./storage/index.ts";
@@ -61,10 +60,7 @@ export async function runFluxIQCommand(argv: readonly string[]): Promise<void> {
   try {
     // Install shutdown handling before startup: the wrapper can die while a
     // browser is still launching, including on Windows where kill is abrupt.
-    dev = await runDev(parsed.value, console.log, { signal: controller.signal,
-      onHostFailure: () => process.exit(1),
-      createFluxNodes: (fluxiq, hosts) => createFluxNodeService({ service: fluxiq.programs.automationStudio, domainId: fluxiq.activeDomainId, hosts })
-    });
+    dev = await runDev(parsed.value, console.log, { signal: controller.signal, onHostFailure: () => process.exit(1) });
     if (stopping) {
       await dev.stop();
       return;

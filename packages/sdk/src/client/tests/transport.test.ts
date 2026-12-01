@@ -1,7 +1,7 @@
 import { fluxNodeListRunsResponseSchema, fluxNodeRunStateSchema } from "@fluxiq/contracts/fluxnode";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateKeyPair, loadPrivateKeyText } from "../../keys/index.ts";
-import { createSession } from "../../session/index.ts";
+import { createSession } from "../../keys/index.ts";
 import { checkedListingsScenario } from "../../tests/fake-engine/checked-listings-scenario.ts";
 import { startFakeEngine, type FakeEngine } from "../../tests/fake-engine/start-fake-engine.ts";
 import { createTransport } from "../transport.ts";

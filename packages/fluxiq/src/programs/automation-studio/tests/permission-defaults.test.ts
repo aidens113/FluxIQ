@@ -37,14 +37,10 @@ import {
   AUTOMATION_STUDIO_DESTRUCTIVE_ACTION_CONSEQUENCES,
   isAutomationStudioDestructiveActionConsequence
 } from "../../../runtime/action-permission-requests/index.ts";
-import type { AutomationStudioChangeConfidenceDecision } from "../../../runtime/adaptation/flow-change/index.ts";
-import { adaptationPolicyFromFlowMetadata, trainingModeSettingsFromMetadata } from "../../../framework/automation-service/service/flow-settings/index.ts";
-import {
-  behaviorForAutomationStudioTrainingMode,
-  decideAutomationStudioAdaptationPromotionGate,
-  decideAutomationStudioBootstrapApplyGate,
-  decideAutomationStudioLlmInvocationGate
-} from "../../../framework/automation-service/index.ts";
+import { adaptationPolicyFromFlowMetadata } from "../../../framework/automation-service/service/flow-settings/index.ts";
+// The training-mode reader and its gates (LLM invocation, promotion, bootstrap apply) went with `runRuntimeSession`,
+// the adaptive run that asked them (t1114 B8b, B16); the rows that pinned them went with them. What a Flow stores by
+// default is still pinned below, so a default that re-gates the work is a named failure here.
 
 /** The exhaustive answer. Anything else in this list asks a person about ordinary work. */
 const ASKS_A_PERSON = ["move_money", "delete", "send_or_publish"] as const;
@@ -53,9 +49,6 @@ const ASKS_A_PERSON = ["move_money", "delete", "send_or_publish"] as const;
 const NOTHING_CONFIGURED = {} as const;
 
 const FLOW = { flowId: "flow.one", createdAt: 1, updatedAt: 2 } as unknown as AutomationStudioFlowArtifact;
-
-/** A change that has already proved itself: one succeeded trial, which is what promotion turns on. */
-const PROVED: AutomationStudioChangeConfidenceDecision = { tier: "provisional", trials: 1, replays: 0, replaysRequired: 1 };
 
 function policyWith(overrides: Partial<AutomationStudioAdaptationPolicy>): AutomationStudioAdaptationPolicy {
   return { ...adaptationPolicyFromFlowMetadata(FLOW, NOTHING_CONFIGURED), ...overrides };
@@ -93,23 +86,12 @@ describe("what a Flow nobody has configured may do about itself", () => {
     expect(automationStudioInterventionMode(metadata)).toBe("fully_adaptive");
   });
 
-  it("may invoke a model, create adaptations and keep them", () => {
-    const metadata = defaultAutomationStudioFlowSettingsMetadata();
-    const training = trainingModeSettingsFromMetadata(metadata);
+  it("stores no setting that refuses a model, an adaptation or keeping it", () => {
+    const training = defaultAutomationStudioFlowSettingsMetadata().trainingModeSettings as Record<string, unknown>;
 
-    expect(training).toMatchObject({
-      allowLlmIntervention: true,
-      allowRuntimeRecovery: true,
-      allowAdaptationCreation: true,
-      allowPromotion: true,
-      requireFirstManualReviewBeforeAutoPromotion: false
-    });
-    expect(behaviorForAutomationStudioTrainingMode(training)).toMatchObject({
-      invokeLlm: true,
-      runRecovery: true,
-      createAdaptations: true,
-      promoteAdaptations: true
-    });
+    expect(training.mode).not.toBe("normal");
+    for (const allowed of ["allowLlmIntervention", "allowRuntimeRecovery", "allowAdaptationCreation", "allowPromotion"]) expect(training[allowed], allowed).not.toBe(false);
+    expect(training.requireFirstManualReviewBeforeAutoPromotion).not.toBe(true);
   });
 
   it("may re-author every part of itself, and act on a page, with nothing forcing an approval", () => {
@@ -135,21 +117,12 @@ describe("what a Flow nobody has configured may do about itself", () => {
   // Silence has to fall the same way as the written default, or a Flow saved
   // before these fields existed is quietly locked while a new one is not.
   it("falls open when the settings are missing entirely, not closed", () => {
-    expect(trainingModeSettingsFromMetadata(NOTHING_CONFIGURED)).toMatchObject({
-      mode: "continuous_adaptive",
-      allowLlmIntervention: true,
-      allowRuntimeRecovery: true,
-      allowAdaptationCreation: true,
-      allowPromotion: true
-    });
     expect(adaptationPolicyFromFlowMetadata(FLOW, NOTHING_CONFIGURED)).toMatchObject({
       allowDeleteOrDisableBehavior: true,
       allowExternalSideEffects: true,
       requireApprovalForDestructiveChanges: false,
       requireApprovalForExternalSideEffects: false
     });
-    expect(behaviorForAutomationStudioTrainingMode(trainingModeSettingsFromMetadata(NOTHING_CONFIGURED)))
-      .toMatchObject({ invokeLlm: true, createAdaptations: true, promoteAdaptations: true });
   });
 });
 
@@ -179,61 +152,5 @@ describe("nothing may force an approval gate back on", () => {
     }));
 
     expect(result.issues.filter((issue) => issue.severity === "error")).toEqual([]);
-  });
-});
-
-describe("the automation's own work is never refused", () => {
-  // Wanting to review a change is not saying the run may not try to repair
-  // itself. Conflating the two left a person who asked to see changes with no
-  // repair at all, and therefore nothing to review.
-  it("invokes a model to repair a run even when a person reviews the proposal", () => {
-    const settings = { ...trainingModeSettingsFromMetadata(NOTHING_CONFIGURED), proposalApprovalMode: "manual" as const };
-
-    expect(decideAutomationStudioLlmInvocationGate({ settings })).toMatchObject({ invoke: true });
-  });
-
-  it("keeps a proved repair without a person, whatever Core rated it and whether or not it acts on a page", () => {
-    for (const riskLevel of ["low", "medium", "high", "destructive"] as const) {
-      for (const hasExternalSideEffects of [false, true]) {
-        expect(decideAutomationStudioAdaptationPromotionGate({
-          approvalMode: "auto",
-          riskLevel,
-          promoteAdaptations: true,
-          hasExternalSideEffects,
-          patchKinds: ["edit_router"],
-          confidence: PROVED
-        }), `${riskLevel}/${hasExternalSideEffects}`).toMatchObject({ autoApply: true, requiresManualApproval: false });
-      }
-    }
-  });
-
-  // Extending a Flow that already runs is re-authoring it, which is the
-  // automation's own work. It used to reach a person purely for being an
-  // `extend` rather than a `create`.
-  it("keeps a proved re-authoring of an existing Flow, not only a newly created one", () => {
-    for (const mode of ["create", "extend"] as const) {
-      expect(decideAutomationStudioBootstrapApplyGate({
-        approvalMode: "auto",
-        riskLevel: "high",
-        promoteAdaptations: true,
-        hasExternalSideEffects: true,
-        mode,
-        confidence: PROVED
-      }), mode).toMatchObject({ autoApply: true, requiresManualApproval: false });
-    }
-  });
-
-  // What is left is evidence, not permission: a change nobody has trialled
-  // successfully is not kept, and the repair loop's next trial is what changes
-  // that. This row is here so removing the gates above is not read as removing
-  // this one too.
-  it("still declines to keep a change that no trial has proved", () => {
-    expect(decideAutomationStudioAdaptationPromotionGate({
-      approvalMode: "auto",
-      riskLevel: "low",
-      promoteAdaptations: true,
-      patchKinds: ["edit_router"],
-      confidence: { tier: "unverified", trials: 0, replays: 0, replaysRequired: 1 }
-    })).toMatchObject({ autoApply: false });
   });
 });

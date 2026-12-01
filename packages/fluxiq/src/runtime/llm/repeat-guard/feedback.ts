@@ -5,7 +5,6 @@
 
 import type { JsonObject } from "../../../core/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID } from "../evidence-recall/tool-id.ts";
-import { automationStudioLlmEvidenceCandidateRepeatInstruction } from "./candidate-feedback.ts";
 import { automationStudioLlmEvidenceRepeatCoveredRefused } from "./covered-refused.ts";
 import { automationStudioLlmLoopRefusalInstruction } from "./loop-detection/feedback.ts";
 import type { AutomationStudioLlmEvidenceRepeatedOutcome } from "./outcomes.ts";
@@ -140,8 +139,7 @@ function instructionFor(earlier: AutomationStudioLlmEvidenceRepeatedOutcome, rer
 }
 
 /**
- * The words a loop that drafts nothing and authors no candidate (`draft:
- * false`: a project's supervisor, a reset) is told in place of the draft
+ * The words a loop that drafts nothing (`draft: false`) is told in place of the draft
  * mode's (t591, from t587's note): it has no draft to amend.
  */
 const UNDRAFTED_WORDS: ReadonlyArray<readonly [string, string]> = [
@@ -165,18 +163,13 @@ export function automationStudioLlmEvidenceRepeatRefusalNote(input: {
   inARow: number;
   /** For a refused `amend_draft`, the step its rerun was of. */
   rerunStep?: number | undefined;
-  /** The loop authors a candidate (`discoveryOnly`): no draft (`./candidate-feedback.ts`). */
-  candidate?: boolean | undefined;
-  /** The loop drafts nothing (`draft: false`) and is no candidate: no draft to amend (`UNDRAFTED_WORDS`). */
+  /** The loop drafts nothing (`draft: false`): no draft to amend (`UNDRAFTED_WORDS`). */
   undrafted?: boolean | undefined;
   /** Whether the loop offers `core.recall_result`, which a `same_result` refusal points at; unsaid, it is named as offered only where it is. */
   recallOffered?: boolean | undefined;
 }): JsonObject {
   const recall = input.recallOffered === undefined ? "unknown" : input.recallOffered ? "offered" : "absent";
-  const loop = refusedOnALoop(input.earlier) ? automationStudioLlmLoopRefusalInstruction({ pattern: input.earlier.outcome, repeats: input.earlier.repeats, toolIds: input.earlier.toolIds }, input.candidate === true || input.undrafted === true ? "undrafted" : "drafted") : undefined;
-  const candidate = input.candidate === true && !loop
-    ? automationStudioLlmEvidenceCandidateRepeatInstruction({ toolId: input.toolId, earlier: input.earlier })
-    : undefined;
+  const loop = refusedOnALoop(input.earlier) ? automationStudioLlmLoopRefusalInstruction({ pattern: input.earlier.outcome, repeats: input.earlier.repeats, toolIds: input.earlier.toolIds }, input.undrafted === true ? "undrafted" : "drafted") : undefined;
   return {
     ok: false,
     code: AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE,
@@ -189,9 +182,8 @@ export function automationStudioLlmEvidenceRepeatRefusalNote(input: {
       ...(input.earlier.handleUnshown ? { handleUnshown: true } : {}),
       ...(input.earlier.rerunFailed ? { rerunFailed: true } : {})
     },
-    ...(candidate?.issues ? { issues: candidate.issues } : {}),
     refusedInARow: input.inARow,
     // A loop that drafts nothing has no draft to change first, though its tools may be keyed on what they test or dispatch (t849).
-    instruction: loop ?? (candidate ? candidate.instruction : input.undrafted === true ? undrafted(instructionFor(input.earlier.outcome === "same_draft" ? { ...input.earlier, outcome: "changed_nothing" } : input.earlier, input.rerunStep, recall)) : instructionFor(input.earlier, input.rerunStep, recall))
+    instruction: loop ?? (input.undrafted === true ? undrafted(instructionFor(input.earlier.outcome === "same_draft" ? { ...input.earlier, outcome: "changed_nothing" } : input.earlier, input.rerunStep, recall)) : instructionFor(input.earlier, input.rerunStep, recall))
   };
 }

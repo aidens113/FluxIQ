@@ -36,7 +36,7 @@
 //   outcome  "Working on it" and "Waiting for you" only while it is the
 //            action of the moment (the newest of work still under way);
 //            "Done", or "Done: 13 rows from 5 pages" when Core said what a
-//            finished action came to (its `result`), "Already done — not pressed again" for a
+//            finished action came to (its `result`), "Already done: not pressed again" for a
 //            run step Core skipped because this run had already done its act
 //            (`already-done.ts`), "Passed", "Didn't work:
 //            it wasn't on the page",

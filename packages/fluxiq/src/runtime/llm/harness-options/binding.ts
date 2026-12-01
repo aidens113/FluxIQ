@@ -16,7 +16,7 @@ import type { AutomationStudioActionConsequence, AutomationStudioActionPermissio
 import type {
   AutomationStudioRuntimeTargetOverrideEvidenceValidation,
   AutomationStudioRuntimeTargetOverrideFailedAction
-} from "../../adaptation/live-patch.ts";
+} from "../../adaptation/live-patch/index.ts";
 import type { AutomationStudioExplorationRefusalClassifier, AutomationStudioExplorationStateDigestPhase } from "../../adaptation/recovery/index.ts";
 import type { AutomationStudioLlmDomainSystemInstructions } from "../domain-instructions/index.ts";
 import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bootstrap/script-examples/index.ts";

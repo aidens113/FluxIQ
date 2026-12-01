@@ -5,6 +5,7 @@ import type { AutomationStudioGraphInputUseSession, AutomationStudioInputUseObse
 import type { AutomationStudioFlowArtifact, AutomationStudioPublishedFlowSnapshot } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioInputUseEntry } from "../../input-basis/index.ts";
 import type { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
+import type { AutomationStudioRunControlGate } from "../../../../../runtime/automation-host/index.ts";
 import type { AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioDomainReadings } from "../../../../../runtime/domain-readings/index.ts";
 import type { AutomationStudioFlowBootstrapActionPermissions } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
@@ -12,7 +13,7 @@ import type { AutomationStudioResultTrailStep, AutomationStudioResultTrailSemant
 import type { AutomationStudioGraphExecutionOptions } from "../../../executor/index.ts";
 import type { AutomationStudioAnswerFirstAttemptInput } from "../attempt/index.ts";
 import type { AutomationStudioAnswerFirstResultFeed } from "../result-feed/index.ts";
-import type { AutomationStudioAnswerFirstRowSink } from "../rows/index.ts";
+import type { AutomationStudioAnswerFirstRowSink, AutomationStudioAnswerFirstSessionPorts } from "../rows/index.ts";
 import type { AutomationStudioAnswerFirstSourceAuthority } from "./source-authority.ts";
 
 /** What the engine runs a Flow with: the parts a trial's environment holds (`../../trial-ports/environment.ts`). */
@@ -26,9 +27,16 @@ export type AutomationStudioAnswerFirstFlowRunEngine = {
   domainReadings?: AutomationStudioDomainReadings | undefined;
   /** The node definitions the run gate reads a Core node's output through (`../run-acts/run-gate.ts`). */
   definitions?: (() => ReadonlyArray<{ id: string; outputAction?: { fixedOutputId?: string; allowedOutputIds?: string[] } }>) | undefined;
+  /**
+   * The service's runtime sessions, as a trial's environment binds them: where the run is recorded as a run of the Flow,
+   * its trace included (`./flow-run.ts`, `automationStudioAnswerFirstFlowRunSession`). Absent, the run is recorded nowhere but the attempt's own trail.
+   */
+  sessions?: AutomationStudioAnswerFirstSessionPorts | undefined;
 };
 
 export type AutomationStudioAnswerFirstFlowRunPorts = {
+  /** The attempt's open run control (`../run-control/`): a person's take over holds the run at its next step. Absent, nobody can. */
+  runControl?: AutomationStudioRunControlGate | undefined;
   /** `caller`, where a caller drove the attempt: its `inputs` are the run's inputs (`./input-bound-steps.ts`). */
   input: Pick<AutomationStudioAnswerFirstAttemptInput, "projectId" | "flowId" | "registry" | "resolution" | "binding" | "instructionText" | "instructionIds" | "startLocation" | "caller" | "humanness"> & {
     size?: AutomationStudioAnswerFirstAttemptInput["size"];

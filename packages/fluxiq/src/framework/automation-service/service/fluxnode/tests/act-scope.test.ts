@@ -99,10 +99,10 @@ describe("a FluxNode run's lasting act", () => {
     expect(again.ok && again.value.runId).toBe(first.result.runId);
     expect(lane.library.renewals.card).toBe(1);
 
-    // A restart forgets the run, so the retry is a new run; its key and request are the first run's execution.
+    // A restart keeps the run (t1114, `../run-store/`), so the retry is answered by it: nothing runs.
     lane.restart();
     const retried = await lane.run(request, { answers: nothingAsked });
-    expect(retried.result.runId).not.toBe(first.result.runId);
+    expect(retried.result.runId).toBe(first.result.runId);
     expect(retried.result.status).toBe("achieved");
     expect(retried.decisions).toHaveLength(0);
     expect(lane.engineCards).toEqual([]);
@@ -142,7 +142,7 @@ describe("a FluxNode run's lasting act", () => {
     expect(other.result.status).toBe("achieved");
     expect(lane.library.renewals.card).toBe(2);
 
-    const resumed = await lane.run({ resumeHandle: first.result.resumeHandle }, { ...explore, answers: nothingAsked });
+    const resumed = await lane.run({ resumeHandle: first.result.resumeHandle, addBudgetUsd: 1 }, { ...explore, answers: nothingAsked });
     expect(["achieved", "budget_out"]).toContain(resumed.result.status);
     expect(lane.library.renewals.card).toBe(2);
   });
@@ -173,8 +173,9 @@ describe("a FluxNode run's lasting act", () => {
     expect(lane.library.renewals.card).toBe(5); // Only the fourth intended child act is new.
     expect(resumed.asked).toHaveLength(0);
     await lane.restartCore();
+    // The key is answered by the run it started, kept across the restart (t1114, `../run-store/`): nothing runs or is pressed again.
     const retry = await lane.run(request);
-    expect(retry.result.status).toBe("achieved");
+    expect(retry.result).toMatchObject({ runId: first.result.runId, status: "budget_out" });
     expect(lane.library.renewals.card).toBe(5);
     expect(retry.asked).toHaveLength(0);
   });

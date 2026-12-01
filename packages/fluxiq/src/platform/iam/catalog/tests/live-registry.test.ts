@@ -20,7 +20,8 @@ const destructivePath = new URL("../generated/destructive-actions.generated.ts",
 describe("live program registry", () => {
   const endpoints = createGlobalProgramRuntime().api.endpoints();
   const generation = generateIamActionCatalog(endpoints, IAM_APP_ROUTE_ACTIONS);
-  const readOnlyActions = iamActionsWithPermission(endpoints, "programs.read");
+  // The read-only policy's list: every program endpoint and registered app route that needs `programs.read`.
+  const readOnlyActions = iamActionsWithPermission(endpoints, "programs.read", IAM_APP_ROUTE_ACTIONS);
   const destructiveActions = iamDestructiveActions(endpoints);
   const catalogModule = renderIamActionCatalogModule(generation.catalog);
   const readOnly = renderReadOnlyActionsModule(readOnlyActions);

@@ -1,3 +1,4 @@
+import type { FluxNodeRunPort } from "@fluxiq/ui-components";
 import type { ConversationOnScreen } from "../../automation-studio/conversation";
 import type { ProgramCommandTransport } from "../../automation-studio/data/program-transport";
 import type { PanelModelKeysPort } from "../../model-keys";
@@ -36,6 +37,11 @@ export type ProgramChatTransportOptions = {
   activityTimers?: ActivityTimers;
   /** The page's change stream, which says when a thread or the activity is worth reading again; the shared one when absent. */
   changes?: PanelChangesPort;
+  /**
+   * The FluxNode run port the chat follows runs through. Absent, one over `@fluxiq/sdk`'s client, connected
+   * to the panel's own origin with the panel session (`createPanelFluxNodePort`); tests pass a fake.
+   */
+  fluxNodes?: FluxNodeRunPort;
   /**
    * Present: the chat is the panel's docked chat. Its chats are project chats; the person's earlier chats
    * from before every chat had a project (panel threads) are listed beside them and still open and

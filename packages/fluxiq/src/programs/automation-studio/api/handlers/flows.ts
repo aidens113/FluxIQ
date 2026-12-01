@@ -3,18 +3,14 @@
 import { createFlowInput, getFlowInput, getFlowMetadataDetailInput, listFlowsInput, updateFlowSettingsInput } from "@fluxiq/contracts/program-api-inputs";
 import { AUTOMATION_STUDIO_ENDPOINTS, type ApplyGraphPatchRequest, type CreateFlowRequest, type FlowIdProjectRequest, type FlowMetadataPageRequest, type FlowProjectRequest, type GraphViewportRequest, type SaveFlowRequest } from "../../../../api-contracts/automation.ts";
 import type { AutomationStudioService } from "../../../../framework/automation-service/index.ts";
-import { automationStudioResultCheckGrantForRequest, updateFlowSettingsForRequest, withFlowHumanness, withFlowSizeSettings, withStoredCheckAuthorization } from "../../../../framework/automation-service/service/flow-settings-requests/index.ts";
+import { updateFlowSettingsForRequest, withFlowHumanness, withFlowSizeSettings } from "../../../../framework/automation-service/service/flow-settings-requests/index.ts";
 import type { AutomationStudioApiDependencies } from "./dependencies.ts";
 import { endpointResource, type ProgramResourceRef } from "../../../_shared/iam/index.ts";
 import type { ProgramApiRequest } from "../../../_shared/api.ts";
 
-/** A saved Flow carries its metadata whole, so an authorization in it is replaced by what is stored, or dropped. */
-async function withoutClientCheckAuthorization<TFlow extends { flowId: string; metadata?: Record<string, any> }>(service: AutomationStudioService, projectId: string, flow: TFlow): Promise<TFlow> {
-  if (flow.metadata?.trainingModeSettings?.resultCheck?.authorization === undefined) return flow;
-  const exists = (await service.listFlows(projectId)).some((entry) => entry.flow.flowId === flow.flowId);
-  const stored = exists ? await service.getFlow(projectId, flow.flowId) : undefined;
-  return { ...flow, metadata: withStoredCheckAuthorization(flow.metadata, stored?.metadata) };
-}
+// A Flow's standing result-check authorization (`resultCheckAuthorization`, and the record it wrote under
+// `trainingModeSettings.resultCheck.authorization`) went with the unattended run that spent it (t1114 B16): a request
+// that still names one has it ignored, and a stored one is metadata nothing reads.
 
 function payloadObject(request: ProgramApiRequest): Record<string, unknown> {
   return request.payload !== null && typeof request.payload === "object" && !Array.isArray(request.payload) ? request.payload as Record<string, unknown> : {};
@@ -132,7 +128,7 @@ export function registerFlowEndpoints(dependencies: AutomationStudioApiDependenc
     handler: async (request) => {
       const payload = (request.payload && typeof request.payload === "object" ? request.payload : {}) as Partial<SaveFlowRequest> & { authSessionId?: unknown; authorizationPin?: unknown };
       if (!payload.flow || typeof payload.flow !== "object") return { ok: false, error: "Flow object is required." };
-      return { ok: true, payload: { flow: await service.saveFlow({ projectId: String(payload.projectId ?? ""), flow: await withoutClientCheckAuthorization(service, String(payload.projectId ?? ""), payload.flow), ...(typeof payload.expectedUpdatedAt === "number" ? { expectedUpdatedAt: payload.expectedUpdatedAt } : {}) }) } };
+      return { ok: true, payload: { flow: await service.saveFlow({ projectId: String(payload.projectId ?? ""), flow: payload.flow, ...(typeof payload.expectedUpdatedAt === "number" ? { expectedUpdatedAt: payload.expectedUpdatedAt } : {}) }) } };
     }
   });
   registry.register({
@@ -148,20 +144,7 @@ export function registerFlowEndpoints(dependencies: AutomationStudioApiDependenc
       const projectId = String(payload.projectId ?? "");
       const flowId = String(payload.flowId ?? payload.flow?.flowId ?? "");
       if (!payload.flow || typeof payload.flow !== "object") return { ok: false, error: "Flow settings are required." };
-      // Turning result checking on is granted as this request's own actor -- the
-      // person, or the client paired for them -- never as anyone a body names.
-      let checkAuthorization: ReturnType<typeof automationStudioResultCheckGrantForRequest>;
-      try {
-        checkAuthorization = automationStudioResultCheckGrantForRequest({ value: payload.resultCheckAuthorization, actor: request.actor, trustedClientIdOf: (sessionId) => dependencies.clientGateway?.trustedClientIdOf(sessionId), nowMs: Date.now() });
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
-      }
-      // The same IAM decision every use of the key is made under, asked now so
-      // a key this person may not use is refused here rather than on each run.
-      if (checkAuthorization && (!request.actor || !(await registry.authorize({ actor: request.actor, action: "secrets:UseKey", permission: "programs.write", resources: { kind: "key", keyId: checkAuthorization.keyId }, programId: "secret-keys" })).allowed)) {
-        return { ok: false, error: "You cannot use that model key, so it cannot pay for this Flow's result checks." };
-      }
-      return { ok: true, payload: { flow: await updateFlowSettingsForRequest(service, projectId, flowId, payload, checkAuthorization) } };
+      return { ok: true, payload: { flow: await updateFlowSettingsForRequest(service, projectId, flowId, payload) } };
     }
   });
   registry.register({

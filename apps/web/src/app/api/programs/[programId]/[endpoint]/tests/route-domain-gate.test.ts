@@ -57,15 +57,15 @@ const PROJECT_DOMAINS: Record<string, string | null> = {
 
 /** One endpoint of each kind the gate must hold for, with a body naming its project. */
 const GATED: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
-  ["a run", "run-runtime-session", { flowId: "flow-1" }],
-  ["a pause", "pause-runtime-session", { runId: "run-1", takeControl: true }],
+  ["a turn", "append-turn", { conversationId: "conversation-1", text: "List my loans" }],
+  ["a task change", "rename-task", { taskId: "task-1", title: "Loans" }],
   ["a Flow", "list-flow-summaries", {}],
   ["a recording", "remove-recording-entry", { recordingId: "rec-1", eventId: "event-1" }],
 ];
 
 const CLASSIFICATIONS: Record<string, string> = {
-  "run-runtime-session": "authoring",
-  "pause-runtime-session": "authoring",
+  "append-turn": "authoring",
+  "rename-task": "authoring",
   "list-flow-summaries": "read",
   "remove-recording-entry": "authoring",
   "get-runtime-build-identity": "read",
@@ -188,14 +188,6 @@ describe("a paired client's token is gated to projects in the domain its pairing
 
     expect(response.status).toBe(200);
     expect(assertProjectDomainAccess).not.toHaveBeenCalled();
-  });
-
-  it("refuses a run that names authorizedDomainIds, which would let it act beyond the bound domain", async () => {
-    const response = await POST(tokenRequest("run-runtime-session", { projectId: "project-web", flowId: "flow-1", authorizedDomainIds: ["desktop-automation"] }), params("run-runtime-session"));
-
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry authorizedDomainIds." });
-    expect(call).not.toHaveBeenCalled();
   });
 
   it("leaves the web panel's cookie calls ungated, whatever project and domain they name", async () => {

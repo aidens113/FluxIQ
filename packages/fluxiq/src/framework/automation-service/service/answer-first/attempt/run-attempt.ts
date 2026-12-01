@@ -35,12 +35,18 @@
 // result** (`../result-feed/`, lane t905): the draft's read steps' pages, never a look. The completion
 // check, the attempt's row and the ending all read the answer from it.
 //
+// **The offline engine after the draft** (`../offline-engine/`, t1114): once the rounds of an attempt that explored or
+// repaired have ended, the draft runs against every recording of its Flow, and failures are repaired by fresh rounds until
+// they pass or the purse, a Stop or loop detection ends it. A saved Flow that ran to its end explored nothing and skips it.
+// Where the Flow has recordings and the engine cannot run it on them, the attempt fails with the cause, once its answer
+// is stored, so nothing it found is lost.
+//
 // **A caller that drives it from code** (`input.caller`, a FluxNode; `../caller/`) may bring its
 // own task key (`./opening.ts`), check and judge mode (`../completion/check.ts`), person port and
 // grant (`../caller/applied.ts`, `../caller/scope-gate.ts`). Each is optional, and a chat
 // attempt has none of them, so it runs exactly as it did.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { automationStudioTaskAttemptNoLoopsCaught, type AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AutomationStudioAttemptActRecord, type AutomationStudioAttemptActRecordData } from "../../../../../runtime/answer-first/act-record/index.ts";
@@ -70,6 +76,7 @@ import { automationStudioAnswerFirstResultFeed, automationStudioAnswerFirstResto
 import { automationStudioAnswerFirstRunAgainScope, type AutomationStudioAnswerFirstRunAgainHold } from "../run-again/index.ts";
 import { automationStudioAnswerFirstTaskMemoryOf } from "../task-memory/index.ts";
 import { automationStudioAnswerFirstActEvidence, automationStudioAnswerFirstBeforeReadingsOf, automationStudioAnswerFirstCarriedEvidenceOf, automationStudioAnswerFirstCarriedTrail, automationStudioAnswerFirstEarlierBefore, automationStudioAnswerFirstWitnesses } from "../witnesses/index.ts";
+import { automationStudioAnswerFirstAccounting } from "./accounting.ts";
 import { automationStudioAnswerFirstBestEffort } from "./best-effort.ts";
 import { automationStudioAnswerFirstCallChain } from "./call-chain.ts";
 import type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
@@ -78,6 +85,8 @@ import { automationStudioAnswerFirstFlowStage } from "./flow-stage.ts";
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
 import { automationStudioAnswerFirstRecordOpening } from "./opening-row.ts";
 import { automationStudioAnswerFirstOpening } from "./opening.ts";
+import { automationStudioAnswerFirstOpenRunControl, automationStudioAnswerFirstRunControlGate } from "../run-control/index.ts";
+import { AutomationStudioAnswerFirstOfflineEngineFailed, automationStudioAnswerFirstOfflineAfterDraft, automationStudioAnswerFirstOfflineCheck, type AutomationStudioAnswerFirstOfflineStageResult } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
 import { automationStudioAnswerFirstAttemptPorts } from "./ports.ts";
 import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
@@ -119,26 +128,45 @@ async function attemptRun(given: AutomationStudioAnswerFirstAttemptInput): Promi
   live.claim(attemptId);
   try {
     const run = await opened(input, attemptId, hold, again);
-    // The judge's call is kept back only where a judge can be asked: money kept back for one that never runs refuses decisions the purse could pay for.
-    if (judgeMayBeAsked(input.caller)) automationStudioAnswerFirstKeepBackJudge(input.creation.purse);
-    // On the row before anything is sent, so the first round shows as working and a Core that dies in it leaves something to read as cut off. A carry-on's press has already written its own.
-    if (!hold) await automationStudioAnswerFirstKeep(run);
-    // The common path's purse is opened as a repair's, whose part it would write: this is an attempt's creation.
-    const ending = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedThenRounds(run));
-    if (ending === "setup_needed") {
-      await endedUntried(run, hold);
-      throw run.setupRefusal;
+    // Who this attempt is, for its recording should it throw (`../../flow-recordings/attempt.ts`), and its run open to a person's take over (`../run-control/`).
+    input.recording?.identify(() => ({ attemptId: run.attemptId, path: run.path }));
+    const closeControl = automationStudioAnswerFirstOpenRunControl(run);
+    try {
+      return await worked(run, hold);
+    } finally {
+      closeControl();
     }
-    const answer = await automationStudioAnswerFirstFinish(run, ending);
-    automationStudioAnswerFirstHoldAnswer(input.request, answer);
-    return answer;
   } finally {
     live.release(attemptId);
   }
 }
 
-/** The task's one permission question, the saved Flow's run where there is one, then the rounds if that did not end it. */
-async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Promise<AutomationStudioAnswerFirstRoundsEnding | "setup_needed"> {
+/** The attempt once opened: its rounds, the offline engine after the draft, its ending, and the run failing after it where the engine could not run. */
+async function worked(run: AutomationStudioAnswerFirstAttemptRun, hold: AutomationStudioAnswerFirstCarryOnHold | undefined): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
+  const { input } = run;
+  // The judge's call is kept back only where a judge can be asked: money kept back for one that never runs refuses decisions the purse could pay for.
+  if (judgeMayBeAsked(input.caller)) automationStudioAnswerFirstKeepBackJudge(input.creation.purse);
+  // On the row before anything is sent, so the first round shows as working and a Core that dies in it leaves something to read as cut off. A carry-on's press has already written its own.
+  if (!hold) await automationStudioAnswerFirstKeep(run);
+  // The common path's purse is opened as a repair's, whose part it would write: this is an attempt's creation.
+  const { ending, explored } = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedThenRounds(run));
+  if (ending === "setup_needed") {
+    // It tried nothing, so it keeps no recording.
+    input.recording?.identify(undefined);
+    await endedUntried(run, hold);
+    throw run.setupRefusal;
+  }
+  const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
+  run.simulation = offline.simulation;
+  const answer = await automationStudioAnswerFirstFinish(run, ending);
+  automationStudioAnswerFirstHoldAnswer(input.request, answer);
+  // Its answer is stored: the run fails with the cause now (header), as a check after the model's work that failed, with what it spent.
+  if (offline.failure !== undefined) throw flowBootstrapPhaseFailure("post_provider_validation", automationStudioAnswerFirstAccounting(run), "flow_bootstrap.offline_engine_failed", new AutomationStudioAnswerFirstOfflineEngineFailed(offline.failure));
+  return answer;
+}
+
+/** The task's one permission question, the saved Flow's run where there is one, then the rounds if that did not end it; `explored` when the rounds ran. */
+async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Promise<{ ending: AutomationStudioAnswerFirstRoundsEnding | "setup_needed"; explored: boolean }> {
   const { input } = run;
   let started = false;
   const start = async (classes: readonly string[] = []): Promise<void> => {
@@ -151,7 +179,22 @@ async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Pro
   // witness look or engine step. A rejected assembly still starts before the exploration rounds.
   const ended = await automationStudioAnswerFirstFlowStage(run, start);
   await start();
-  return ended ?? await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, undefined));
+  if (ended !== undefined) return { ending: ended, explored: false };
+  return { ending: await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, undefined)), explored: true };
+}
+
+/** The offline engine after the draft, over this attempt (header; `../offline-engine/after-draft.ts`). A repair turn is the rounds again, told what failed. */
+async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationStudioAnswerFirstRoundsEnding, explored: boolean): Promise<AutomationStudioAnswerFirstOfflineStageResult> {
+  const { input } = run;
+  const purse = input.creation.purse;
+  return await automationStudioAnswerFirstOfflineAfterDraft({
+    offline: input.offline, explored, ending,
+    stopped: () => input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true,
+    purseOut: () => purse.refusal !== undefined || run.completion.state.purseRefused === true || purse.leftUsd() <= 0,
+    check: (started) => automationStudioAnswerFirstOfflineCheck(run, input.offline!, { confirmed: ending === "achieved", started }),
+    repair: (note) => automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note)),
+    draftKey: () => createHash("sha256").update(JSON.stringify(run.steps)).digest("hex")
+  });
 }
 
 /** Nothing was tried, so nothing is kept of it but the session it opened, which says so. A session not written costs that record, and the person is still told what to do. A carry-on tried nothing either: its press hands the row back as it was (`../carry-on/carry-on.ts`). */
@@ -340,7 +383,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
         void automationStudioAnswerFirstKeep(run);
       })
     } : undefined,
-    executeTool: cancellation.tool(chain)
+    // Held before each call while a person holds the attempt (`../run-control/hold-gate.ts`).
+    executeTool: cancellation.tool(automationStudioAnswerFirstRunControlGate(() => run, chain))
   });
   // A carried-on attempt that has been on the site goes on from the page as it stands, and only one that never got there goes to the start location.
   const arrived = (carried?.prior.liveSteps ?? 0) > 0;

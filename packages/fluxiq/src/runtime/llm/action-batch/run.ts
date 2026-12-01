@@ -20,7 +20,8 @@ export async function automationStudioLlmActionBatchRun(input: {
   iteration: number;
   decision: Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "action_batch" }>;
   callIds: Set<string>;
-  admit(call: Call): ReturnType<typeof automationStudioLlmEvidenceToolAdmission>;
+  /** The call's admission, and whether the loop's time ran out before it: a batch member never starts past the deadline. */
+  admit(call: Call): ReturnType<typeof automationStudioLlmEvidenceToolAdmission> & { deadline: boolean };
   runCall(callId: string, call: Call, tool: AutomationStudioLlmEvidenceTool, signature: string, settled: (receipt: Receipt, observationFailed?: boolean) => void, stop: () => void): Promise<AutomationStudioLlmEvidenceLoopResult | undefined>;
   recover(call: Call): Promise<AutomationStudioLlmEvidenceLoopResult | undefined>;
   controls: AutomationStudioLlmActionBatchControls;

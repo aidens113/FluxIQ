@@ -109,9 +109,9 @@ describe("PanelAssistant", () => {
     ]);
     expect(await texts(assistant, sent.conversation.conversationId)).toEqual([
       "rename this flow to Cheapest listings",
-      "**Looking for a way to do that** — to find how to rename. Found 1 way to go about it.",
-      "**Reading one Flow** — to read the Flow first. Done.",
-      "**Renaming a Flow** — you asked for a clearer name. Done.",
+      "**Looking for a way to do that**: to find how to rename. Found 1 way to go about it.",
+      "**Reading one Flow**: to read the Flow first. Done.",
+      "**Renaming a Flow**: you asked for a clearer name. Done.",
       "Renamed it to “Cheapest listings”."
     ]);
     expect(model.requests[0]!.instructions).toContain("Where the person is: On Flows › “Old search”.");

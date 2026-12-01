@@ -423,37 +423,24 @@ its person's own starting humanness. The endpoints:
 - Automation Studio, the project switcher: `projects` (`programs.read`,
   `read`), narrowed to an empty body and projected to each project's `id`,
   `name` and `updatedAt`, never its owner
-- Automation Studio: `list-runtime-sessions`, `cancel-runtime-session`,
-  `cancel-flow-bootstrap`
-- Automation Studio, Take over and Hand back: `pause-runtime-session` and
-  `resume-runtime-session` (`runtime.control`, `authoring`, like Stop: holding
-  a run removes nothing and acts nowhere), and `get-runtime-run-control`
-  (`programs.read`, `read`). Their bodies carry only the run's ids, the
-  `takeControl` / `afterManualAction` flags and the person's own short note,
-  so they are not narrowed, and their answer is the run's control and progress,
-  so it is not projected. A token reaches a run the way it reaches Stop: by the
-  project and run ids it names, as the approving person, and only in a project
-  of the domain its pairing bound (below)
+- Automation Studio: `list-runtime-sessions`. Stop, Take over and Hand back are
+  no longer program endpoints (t1114): a client stops or holds a run through the
+  FluxNode API (`runs/{id}/stop`, `runs/{id}/control`), reached through the
+  authenticated FluxNode mount, and only for runs it started
 - Automation Studio, automation panel: `list-flow-summaries`, `list-flow-runs`,
   `get-flow-run-detail`, `list-flow-adaptations`, `export-run-dataset`,
-  `run-runtime-session`, `generate-recording-proposal`,
+  `generate-recording-proposal`,
   `review-recording-flow-proposal`, `remove-recording-entry`
 - Automation Studio, a task's attempts: `get-task-attempt` and
   `list-conversation-task-attempts` (`programs.read`, `read`; not narrowed or
   projected: a result's rows are what `export-run-dataset` already answers). See
   [Reading an attempt back](llm-flow-bootstrap.md#reading-an-attempt-back)
-- Automation Studio, carrying an attempt on: `carry-on-task-attempt`
-  (`flows.write`, `authoring`; narrowed to `projectId`, `attemptId` and `addUsd`, so a token
-  never names a Flow, a mode, a grant or a session). It spends the approving person's own
-  key through the same generation the chat's build uses, and answers at once
-- Automation Studio, running a task again: `run-task-again` (`flows.write`, `authoring`; narrowed to
-  `projectId` and `taskId`). A person's Run again on a task's answer: a new attempt with an empty act
-  record, on the approving person's own key, answered at once
+- Carrying an attempt on and running a task again are FluxNode runs (resume with `addBudgetUsd`, start by
+  name), through the FluxNode mount; their program endpoints are gone (t1114)
 - Automation Studio, the subflow library: `list-project-parts` and `get-project-part`
   (`programs.read`, `read`), `save-project-part` (`flows.write`, `authoring`; narrowed to
-  `projectId`, `flowId`, `subflowId`, `name` and `purpose`) and `run-project-part`
-  (`runtime.control`, `authoring`; narrowed to `projectId`, `partId`, `version`, `inputs`,
-  `permittedConsequences`, `acknowledgedRepeat` and `newRunId`). See
+  `projectId`, `flowId`, `subflowId`, `name` and `purpose`). Running a part has no endpoint
+  since t1114. See
   [The subflow library](subflow-library.md)
 - Automation Studio, recording controls: `get-recording-capture-policy`
   (`programs.read`, `read`; not narrowed or projected, below)
@@ -610,23 +597,6 @@ bound it:
 A token call's request is also narrowed (`narrowPairedClientRequest`), and a
 refusal is 403 with a sentence naming the field, never its value:
 
-- `run-runtime-session` must name a saved Flow by `flowId`, and may not carry an
-  inline `flow`, `inputs`, `permittedConsequences`, `dryRunLlm`,
-  `useReusableContext`, `authorizedDomainIds` (which would let the run act in
-  domains beyond the bound one), or `authorizedExternalSideEffects` other than
-  `false`.
-  Its `adaptiveMode` must be `no_llm_intervention` or `deterministic`; an absent
-  mode, which would mean fully adaptive, is set to `no_llm_intervention`. A
-  paired token never allows a consequence on the person's behalf.
-- The one exception is the extension's Automations Run (t267). A run may carry
-  `runIntent: "explore_and_adapt"`, and no other intent. It may then carry no
-  `adaptiveMode`, and it runs under the Flow's own mode, so a saved Flow whose
-  page changed can be repaired. The run retains the paired actor and resolves
-  its authenticated trusted client for each model use. Its person's configured
-  key pays subject to current IAM; no live panel unlock is required.
-- Without that intent, a paired token never asks the model into a run. One LLM
-  call remains possible: a Flow's standing result check, which the person
-  authorized on that Flow in the web panel, runs on a token run as on any other.
 - `generate-recording-proposal` may not be `llm_assisted` and may not carry
   `instructions` or `constraints`.
 - `review-recording-flow-proposal` may only approve, and may not carry
@@ -683,6 +653,11 @@ Core itself executes, the handler also runs it, for whichever client sent the
 message (`runtime/conversations/commands/`). This is how the extension's chat
 builds and runs automations. It is also how the web panel's chat now runs the
 same capabilities. The ids are:
+
+Since t1114 the work commands (`flow.createHere`, `flow.explore`, `flow.improve`, `run.execute`) start a
+FluxNode run in process (`runtime/conversations/fluxnodes/`) and answer the turn with its `run`; the
+endpoints the table below names for building and running (`generate-flow-bootstrap-adaptation`,
+`run-runtime-session`) no longer exist. The table is kept as history of what each command did.
 
 | Id | What Core does |
 | --- | --- |

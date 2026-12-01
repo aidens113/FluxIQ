@@ -11,7 +11,6 @@ import { AutomationStudioSchemaMigrationRunner } from "../../schema-migrations.t
 import { CanonicalAuthorityWholeSql, type CanonicalWholeSqlCapability } from "../../canonical-authority/index.ts";
 import { AUTOMATION_STUDIO_STAGED_PROJECT_AUTHORITY_MIGRATION } from "../accepted-state/index.ts";
 import { AUTOMATION_STUDIO_AUTHORITY_GUARD_MIGRATION } from "../authority-guard/index.ts";
-import { AUTOMATION_STUDIO_CANDIDATE_VERIFICATION_MIGRATION } from "../candidate-verification/index.ts";
 import { AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION } from "../command-ledger/index.ts";
 
 // Its own directory per case: a fixed path under the working directory was
@@ -157,7 +156,6 @@ describe("AutomationStudioProjectAdministration", () => {
 const EXTENSIONS = {
   "accepted-state": AUTOMATION_STUDIO_STAGED_PROJECT_AUTHORITY_MIGRATION,
   "authority-guard": AUTOMATION_STUDIO_AUTHORITY_GUARD_MIGRATION,
-  "candidate-verification": AUTOMATION_STUDIO_CANDIDATE_VERIFICATION_MIGRATION,
   "command-ledger": AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION
 };
 

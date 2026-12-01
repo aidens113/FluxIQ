@@ -11,7 +11,7 @@ type Gate =
   | { allowed: false; reason: "budget_exhausted" | "not_offered" | "action_not_executable" | "repeat_refused"; next?: Next };
 
 /** The ordinary offering, loop-check and refusal handling apply before every new batch member. */
-export function automationStudioLlmActionBatchGate(ctx: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, call: Call, read: ReturnType<typeof automationStudioLlmEvidenceToolAdmission>, controls: AutomationStudioLlmActionBatchControls): Gate {
+export function automationStudioLlmActionBatchGate(ctx: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, call: Call, read: ReturnType<typeof automationStudioLlmEvidenceToolAdmission> & { deadline: boolean }, controls: AutomationStudioLlmActionBatchControls): Gate {
   ctx.counters.unusableInARow = 0;
   if (read.deadline || read.final) return { allowed: false, reason: "budget_exhausted" };
   const unavailable = !read.tool || read.withheld || read.nodeOffered === false;

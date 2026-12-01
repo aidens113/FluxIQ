@@ -20,8 +20,8 @@ export type AutomationStudioRuntimeSessionAdmissionPorts = {
    * a person's plain Flow run holds no lease, so only its session can show it.
    */
   ownLeaseAdmits?: boolean;
-  /** Writes the new run's `queued` session. */
-  startRuntimeSession(): Promise<AutomationStudioRuntimeSession>;
+  /** Writes the new run's `queued` session (a part run's own check writes none). */
+  openSession(): Promise<AutomationStudioRuntimeSession>;
 };
 
 /**
@@ -50,15 +50,15 @@ export async function admitAutomationStudioRuntimeSession(
   // of that browser. Independent resources in one project may run together;
   // a stale async frame confers no such admission.
   if (ports.ownLeaseAdmits !== false && lease?.sessionId !== undefined && ports.leaseBinding!.isCurrent(lease)
-    && ports.leaseBinding!.requiresLease(lease.sessionId) === true) return await ports.startRuntimeSession();
-  if (!projectId || !adaptive) return await ports.startRuntimeSession();
+    && ports.leaseBinding!.requiresLease(lease.sessionId) === true) return await ports.openSession();
+  if (!projectId || !adaptive) return await ports.openSession();
   if (ports.admissions.has(projectId)) throw new Error("Only one adaptive runtime run can be admitted per project at a time.");
   ports.admissions.add(projectId);
   try {
     const active = (await ports.listRuntimeSessions(projectId)).filter((candidate) =>
       ACTIVE_STATUSES.has(candidate.status) && candidate.metadata?.adaptiveRuntime === true);
     if (active.length >= 1) throw new Error("Only one adaptive runtime run can be active per project.");
-    return await ports.startRuntimeSession();
+    return await ports.openSession();
   } finally {
     ports.admissions.delete(projectId);
   }

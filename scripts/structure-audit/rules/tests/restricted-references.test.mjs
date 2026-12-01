@@ -103,6 +103,60 @@ test("tests are audited like source", () => {
   assert.equal(count('await fetch("https://api.vendor.example");', "src/feature/tests/client.test.ts"), 1);
 });
 
+test("an entry with tests: false leaves test scripts and everything under a test root out, and nothing else", () => {
+  const config = { testRootDirNames: ["tests", "e2e"], restrictedReferences: [{ ...ENTRY, tests: false }] };
+  const flagged = (file) => run(makeCtx({ [file]: "const key = process.env.VENDOR_SECRET;" }, config)).length;
+  assert.equal(flagged("src/feature/tests/client.test.ts"), 0);
+  assert.equal(flagged("src/feature/client.spec.mjs"), 0);
+  assert.equal(flagged("src/feature/tests/fake-engine.ts"), 0);
+  assert.equal(flagged("src/feature/tests/deep/harness.ts"), 0);
+  assert.equal(flagged("apps/site/e2e/flow.ts"), 0);
+  assert.equal(flagged("src/feature/client.ts"), 1);
+  assert.equal(flagged("src/contests/client.ts"), 1);
+  assert.equal(flagged("src/feature/tests.ts"), 1);
+  // Without a configured test root, "tests" is the one.
+  assert.equal(run(makeCtx({ "src/e2e/flow.ts": "process.env.VENDOR_SECRET;", "src/tests/flow.ts": "process.env.VENDOR_SECRET;" }, { restrictedReferences: [{ ...ENTRY, tests: false }] })).map((finding) => finding.path).join(), "src/e2e/flow.ts");
+});
+
+// --- This repository's own entries: a second caller fails the audit. ---
+
+// The word a pattern is written around, taken from its source and kept only if the pattern matches it: an
+// identifier for a name, a hyphenated word (an endpoint) for a string. Null for anything else, such as a host.
+function literalOf(pattern, word) {
+  const literal = pattern.source.match(word)?.[0];
+  if (!literal) return null;
+  pattern.lastIndex = 0;
+  return pattern.test(literal) ? literal : null;
+}
+const planted = (entry) => [
+  ...(entry.names ?? []).map((pattern) => literalOf(pattern, /[A-Za-z_]\w*/)).filter(Boolean).map((name) => `const value = target.${name};`),
+  ...(entry.strings ?? []).flatMap((pattern) => {
+    const text = literalOf(pattern, /[a-z][a-z0-9]*(?:-[a-z0-9]+)+/);
+    if (!text) return [];
+    pattern.lastIndex = 0;
+    // As a route path's last segment too, where the pattern is written to catch one.
+    return [`await call(${JSON.stringify(text)});`, ...(pattern.test(`/${text}`) ? [`await fetch(\`/api/programs/\${program}/${text}\`);`] : [])];
+  })
+];
+const allowedPlace = (allowed) => (/\.[cm]?[jt]sx?$/.test(allowed) ? allowed : `${allowed}/planted.ts`);
+
+test("every configured entry fails a second caller outside its allow list, and passes the files it allows", async () => {
+  const { CONFIG } = await import("../../config.mjs");
+  // Every entry this repository configures is exercised by at least one planted reference, or says why it cannot be.
+  for (const entry of CONFIG.restrictedReferences ?? []) assert.ok(planted(entry).length > 0 || !(entry.names?.length || entry.strings?.some((pattern) => /-/.test(pattern.source))), `${entry.name} has nothing to plant`);
+  for (const entry of CONFIG.restrictedReferences ?? []) {
+    const ownFindings = (file, source) => run(makeCtx({ [file]: source }, CONFIG)).filter((finding) => finding.message.includes(`a restricted ${entry.name} reference`));
+    for (const source of planted(entry)) {
+      const door = ownFindings("planted/second-door.ts", source);
+      assert.equal(door.length, 1, `${entry.name}: ${source}`);
+      assert.equal(door[0].severity, "fail");
+      assert.equal(door[0].ratchet, false);
+      for (const allowed of entry.allow ?? []) assert.equal(ownFindings(allowedPlace(allowed), source).length, 0, `${entry.name} allows ${allowed}`);
+      assert.equal(ownFindings("planted/tests/second-door.test.ts", source).length, entry.tests === false ? 0 : 1, `${entry.name} in a test`);
+    }
+  }
+});
+
 test("each occurrence is its own finding, at its own line", () => {
   const findings = findingsIn('fetch("https://api.vendor.example/a");\nfetch("https://api.vendor.example/b");\n');
   assert.deepEqual(findings.map((finding) => finding.line), [1, 2]);

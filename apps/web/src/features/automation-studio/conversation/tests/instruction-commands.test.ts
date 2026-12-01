@@ -2,13 +2,23 @@
 // transport is a double; Core's decision is scripted as the wire answer the
 // `append-turn` handler gives.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProgramCommandTransport } from "../../data/program-transport";
+import { replacePanelFluxNodeClient } from "../../fluxnode-runs";
+import { fakeFluxNodeClient } from "../../fluxnode-runs/tests/fake-fluxnode-client";
 import { sendConversationInstruction } from "../instruction-commands";
 
 type Call = { endpoint: string; payload: Record<string, unknown> };
 
-/** A transport that answers `append-turn` with `core`, and everything else with success. */
+/** Running a Flow is a FluxNode run through the SDK client; a fake stands in for it. */
+let client = fakeFluxNodeClient();
+beforeEach(() => {
+  client = fakeFluxNodeClient();
+  replacePanelFluxNodeClient(client);
+});
+afterEach(() => replacePanelFluxNodeClient(null));
+
+/** A transport that answers `append-turn` with `core`, the Flow's FluxNode by name, and everything else with success. */
 function transport(core: { ok: boolean; payload?: unknown; error?: string }) {
   const calls: Call[] = [];
   const answer = async (endpoint: string, payload: Record<string, unknown> = {}) => {
@@ -60,10 +70,11 @@ describe("the composer sends an instruction, not a remark", () => {
     expect(result.dispatch?.capability?.id).toBe("run.execute");
     expect(result.dispatch?.arguments).toMatchObject({ projectId: "project.home", flowId: "flow.kettle-1" });
     expect(result.dispatch?.outcome.status).toBe("done");
-    const ran = calls.find((call) => call.endpoint === "run-runtime-session");
-    expect(ran?.payload).toMatchObject({ projectId: "project.home", flowId: "flow.kettle-1" });
+    expect(calls.map((call) => call.endpoint)).not.toContain("run-runtime-session");
+    expect(client.started).toHaveLength(1);
+    expect(client.started[0]).toMatchObject({ flowId: "flow.kettle-1", home: "project.home" });
     const record = calls.at(-1)!;
-    expect(record).toMatchObject({ endpoint: "append-turn", payload: { conversationId: "c1", text: "Ran the Flow.", attachmentKind: "panel-capability-result", attachmentRef: "run.execute" } });
+    expect(record).toMatchObject({ endpoint: "append-turn", payload: { conversationId: "c1", text: "The Flow is running (run run-1).", attachmentKind: "panel-capability-result", attachmentRef: "run.execute" } });
     expect(record.payload).not.toHaveProperty("capabilities");
   });
 
@@ -104,7 +115,8 @@ describe("the composer sends an instruction, not a remark", () => {
     const result = await sendConversationInstruction(api, { projectId: "project.home", conversationId: "c1", text: "run my kettle flow" });
     expect(result.execution).toBeNull();
     expect(result.dispatch?.capability?.id).toBe("run.execute");
-    expect(calls.some((call) => call.endpoint === "run-runtime-session")).toBe(true);
+    expect(client.started).toHaveLength(1);
+    expect(calls.some((call) => call.endpoint === "run-runtime-session")).toBe(false);
   });
 
   it("treats an unreadable execution as none, and runs the capability here", async () => {
@@ -121,8 +133,9 @@ describe("the composer sends an instruction, not a remark", () => {
       const result = await sendConversationInstruction(api, { projectId: "project.home", conversationId: "c1", text: "run my kettle flow" });
       expect(result.execution).toBeNull();
       expect(result.dispatch?.capability?.id).toBe("run.execute");
-      expect(calls.some((call) => call.endpoint === "run-runtime-session")).toBe(true);
+      expect(calls.some((call) => call.endpoint === "run-runtime-session")).toBe(false);
     }
+    expect(client.started).toHaveLength(unreadable.length);
   });
 
   it("keeps the message when it could not be stored, and says so when only the answer could not be written", async () => {

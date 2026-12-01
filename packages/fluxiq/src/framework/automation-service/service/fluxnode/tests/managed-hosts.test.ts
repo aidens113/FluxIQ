@@ -236,9 +236,9 @@ describe("leased FluxNode leaf execution", () => {
     expect(() => createFluxNodeService({ service: lane.service, domainId: "other", hosts: f.pool })).toThrow("domain_mismatch");
     const missing = fluxNodeSpecSchema.parse(findLoansSpec());
     Reflect.deleteProperty(missing, "runtime"); // Also fail closed for a malformed in-process caller before wire validation.
-    for (const spec of [missing, fluxNodeSpecSchema.parse(findLoansSpec({ runtime: "other" }))]) {
-      expect(await lane.fluxNodes.start(OWNER, { spec, inputs: { title: "Atlas" } })).toMatchObject({ ok: false, refusal: { code: "invalid_request" } });
-    }
+    // A spec with no runtime is no spec, refused as the contract refuses one (t1114); another runtime is not this pool's.
+    expect(await lane.fluxNodes.start(OWNER, { spec: missing, inputs: { title: "Atlas" } })).toMatchObject({ ok: false, refusal: { code: "invalid_spec", issues: [expect.objectContaining({ path: "/spec/runtime" })] } });
+    expect(await lane.fluxNodes.start(OWNER, { spec: fluxNodeSpecSchema.parse(findLoansSpec({ runtime: "other" })), inputs: { title: "Atlas" } })).toMatchObject({ ok: false, refusal: { code: "invalid_request" } });
     expect(f.leaves).toHaveLength(0);
   });
 
@@ -253,7 +253,9 @@ describe("leased FluxNode leaf execution", () => {
     const owner = vi.spyOn(acts, "fluxNodeExecutionOwner");
     const spec = fluxNodeSpecSchema.parse(findLoansSpec({ name: "library.unserved-leaf", runtime: "other" }));
     if (runtime === undefined) Reflect.deleteProperty(spec, "runtime");
-    expect(await lane.fluxNodes.register(OWNER, { spec })).toMatchObject({ ok: true });
+    // A spec with no runtime is no spec: refused in words at registration, never hashed (where it threw, t1114),
+    // so the leaf is never registered and the pipeline over it is refused before admission all the same.
+    expect(await lane.fluxNodes.register(OWNER, { spec })).toMatchObject(runtime === undefined ? { ok: false, refusal: { code: "invalid_spec", issues: [expect.objectContaining({ path: "/spec/runtime" })] } } : { ok: true });
     const child = parseDataPipeline({ name: "library.unserved-child", source: { kind: "input", field: "titles" },
       steps: [{ id: "find", kind: "map", target: { fluxNode: spec.name }, inputs: { title: { field: "title" } }, as: "found" }] });
     if (!child.ok) throw new Error("The fixture child pipeline is invalid.");
@@ -263,7 +265,7 @@ describe("leased FluxNode leaf execution", () => {
     if (!parent.ok) throw new Error("The fixture parent pipeline is invalid.");
     try {
       const started = await lane.fluxNodes.start(OWNER, { pipeline: parent.value, inputs: nested ? { batches: [{ titles: [{ title: "Atlas" }] }] } : { titles: [{ title: "Atlas" }] } });
-      expect(started).toMatchObject({ ok: false, refusal: { code: "invalid_request", message: expect.stringContaining("runtime") } });
+      expect(started).toMatchObject({ ok: false, refusal: { code: "invalid_request", ...(runtime === undefined ? {} : { message: expect.stringContaining("runtime") }) } });
       expect(owner).not.toHaveBeenCalled();
       expect(await lane.fluxNodes.list(OWNER, { limit: 20 })).toMatchObject({ ok: true, value: { runs: [] } });
       expect(f.leaves).toHaveLength(0);

@@ -147,6 +147,15 @@ export type ChatTaskOutcome = {
   spendUnknown?: true;
   /** Where its steps came from, when the attempt's record says. */
   provenance?: ChatAttemptProvenance;
+  /**
+   * A FluxNode run's resume handle, on a wait or a budget-out run: what Carry on starts a run from
+   * (`ChatTransport.fluxNodes`). Not part of the contract's records, and never shown.
+   */
+  resumeHandle?: string;
+  /** What the offline engine did in a FluxNode run: shown on the answer. Not part of the contract's records. */
+  offline?: { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
+  /** A FluxNode run waiting on setup (a missing model key, say): its own words, shown in place of the standard line. Not part of the contract's records. */
+  waitingWords?: string;
 };
 
 /** Which outcomes a thread holds. */

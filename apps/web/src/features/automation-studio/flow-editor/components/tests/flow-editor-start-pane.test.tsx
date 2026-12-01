@@ -1,10 +1,11 @@
 // The pane a person lands on offers the right door for the Flow in front of
 // them: describing the job for a blank Flow, improving it for one a build has
 // already written. Before t178 a built Flow got a sentence and no way in.
+// Both doors are FluxNode runs through the SDK client; a fake client stands in.
 
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const loadReadiness = vi.fn();
 vi.mock("../../../runtime", async (importOriginal) => ({
@@ -19,12 +20,14 @@ const transport = { get: vi.fn(), post: vi.fn() };
 const runtimeCommands = {
   taskInstructions: transport,
   loadReadiness,
-  generateBootstrap: vi.fn(),
+  buildByRun: vi.fn(),
   saveGenerationInstruction: vi.fn(),
-  generateFromWebsite: vi.fn()
+  exploreByRun: vi.fn()
 };
 
 import { FlowEditorView } from "../FlowEditorView";
+import { replacePanelFluxNodeClient } from "../../../fluxnode-runs";
+import { fakeFluxNodeClient } from "../../../fluxnode-runs/tests/fake-fluxnode-client";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,46 +39,52 @@ const flow = {
   metadata: { flowRepresentationVersion: 1, flowRepresentationKind: "orchestration", llmProvider: "deepseek", llmModel: "deepseek-flash", llmSecretKeyId: "key.deepseek" }
 };
 
-async function mount(readiness: Record<string, unknown>, onOpenAdaptation = vi.fn()) {
+async function mount(readiness: Record<string, unknown>) {
   loadReadiness.mockResolvedValue({ instructions: [], router: null, subflowTotal: 0, error: "", ...readiness });
   let renderer!: ReactTestRenderer;
-  await act(async () => { renderer = create(<FlowEditorView {...({ taskGraph: null, authoringFlow: flow, projectId: "project.one", onOpenAdaptation } as any)} />); });
+  await act(async () => { renderer = create(<FlowEditorView {...({ taskGraph: null, authoringFlow: flow, projectId: "project.one" } as any)} />); });
   return renderer;
 }
 const sections = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.type === "section").map((node) => node.props["aria-label"]);
 
+function answerEndpoints(extra: Record<string, unknown>) {
+  transport.post.mockImplementation(async (endpoint: string) => {
+    if (endpoint in extra) return extra[endpoint];
+    if (endpoint === "get-flow-instruction-readiness") return { ok: true, payload: { ready: false, instructionIds: [] } };
+    if (endpoint === "list-recordings") return { ok: true, payload: { recordings: [] } };
+    if (endpoint === "save-flow-instruction") return { ok: true, payload: { instruction: { instructionId: "instruction.improvement", status: "active" } } };
+    return { ok: true, payload: {} };
+  });
+}
+
 describe("the Flow editor's start pane", () => {
+  afterEach(() => replacePanelFluxNodeClient(null));
   for (const kind of ["blank", "improve"] as const) {
-    it(`preserves the ${kind} request after failed generation without navigating`, async () => {
-      const failure = { ok: false, payload: { diagnostic: { code: "flow_bootstrap.provider_timeout" } } };
+    it(`keeps the ${kind} request after a run that could not be started`, async () => {
+      replacePanelFluxNodeClient(fakeFluxNodeClient({ refuseAll: { apiCode: "invalid_request", message: "The run was refused." } }));
       runtimeCommands.saveGenerationInstruction.mockResolvedValue({ ok: true, payload: { instruction: { status: "active" } } });
-      runtimeCommands.generateFromWebsite.mockResolvedValue(failure);
-      transport.post.mockImplementation(async (endpoint: string) => endpoint === "get-flow-instruction-readiness" ? { ok: true, payload: { ready: false, instructionIds: [] } } : endpoint === "list-recordings" ? { ok: true, payload: { recordings: [] } } : endpoint === "save-flow-instruction"
-        ? { ok: true, payload: { instruction: { instructionId: "instruction.improvement", status: "active" } } } : failure);
-      const navigate = vi.fn();
-      const renderer = await mount(kind === "blank" ? {} : { router: { routerId: "r" }, subflowTotal: 1 }, navigate);
+      runtimeCommands.exploreByRun.mockResolvedValue({ ok: false, error: "The run was refused." });
+      answerEndpoints({});
+      const renderer = await mount(kind === "blank" ? {} : { router: { routerId: "r" }, subflowTotal: 1 });
       await act(async () => renderer.root.findAllByType("textarea").find((node) => node.props["aria-label"] !== "Automation task")!.props.onChange({ target: { value: "Keep my request" } }));
-      await act(async () => renderer.root.findAllByType("button").find((node) => node.children.includes(kind === "blank" ? "Explore and create proposal" : "Improve automation"))!.props.onClick());
-      expect(navigate).not.toHaveBeenCalled();
+      await act(async () => renderer.root.findAllByType("button").find((node) => node.children.includes(kind === "blank" ? "Explore and build" : "Improve automation"))!.props.onClick());
       expect(renderer.root.findAllByType("textarea").find((node) => node.props["aria-label"] !== "Automation task")!.props.value).toBe("Keep my request");
       expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(1);
-      expect(renderer.root.findAllByType("button").some((node) => node.children.includes("Review suggested change"))).toBe(false);
       await act(async () => renderer.unmount());
     });
-    it(`opens the returned ${kind} proposal and offers an explicit review action`, async () => {
-      const proposed = { ok: true, payload: { adaptation: { flowId: flow.flowId, adaptationId: `proposal.${kind}`, status: "proposed" } } };
+    it(`says how the ${kind} run ended`, async () => {
+      const client = fakeFluxNodeClient();
+      replacePanelFluxNodeClient(client);
       runtimeCommands.saveGenerationInstruction.mockResolvedValue({ ok: true, payload: { instruction: { status: "active" } } });
-      runtimeCommands.generateFromWebsite.mockResolvedValue(proposed);
-      transport.post.mockImplementation(async (endpoint: string) => endpoint === "get-flow-instruction-readiness" ? { ok: true, payload: { ready: false, instructionIds: [] } } : endpoint === "list-recordings" ? { ok: true, payload: { recordings: [] } } : endpoint === "save-flow-instruction"
-        ? { ok: true, payload: { instruction: { instructionId: "instruction.improvement", status: "active" } } } : proposed);
-      const navigate = vi.fn();
-      const renderer = await mount(kind === "blank" ? {} : { router: { routerId: "r" }, subflowTotal: 1 }, navigate);
+      runtimeCommands.exploreByRun.mockResolvedValue({ ok: true, line: "I got what you asked for, and it was checked once against what you asked.", flowId: flow.flowId, result: {} });
+      answerEndpoints({});
+      const renderer = await mount(kind === "blank" ? {} : { router: { routerId: "r" }, subflowTotal: 1 });
       await act(async () => renderer.root.findAllByType("textarea").find((node) => node.props["aria-label"] !== "Automation task")!.props.onChange({ target: { value: "Do the job" } }));
-      const action = kind === "blank" ? "Explore and create proposal" : "Improve automation";
+      const action = kind === "blank" ? "Explore and build" : "Improve automation";
       await act(async () => renderer.root.findAllByType("button").find((node) => node.children.includes(action))!.props.onClick());
-      expect(navigate).toHaveBeenCalledWith(flow.flowId, `proposal.${kind}`);
-      await act(async () => renderer.root.findAllByType("button").find((node) => node.children.includes("Review suggested change"))!.props.onClick());
-      expect(navigate).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(renderer.toJSON())).toContain("I got what you asked for");
+      if (kind === "improve") expect(client.started[0]).toMatchObject({ flowId: "flow.one", home: "project.one" });
+      expect(renderer.root.findAllByType("button").some((node) => node.children.includes("Review suggested change"))).toBe(false);
       await act(async () => renderer.unmount());
     });
   }

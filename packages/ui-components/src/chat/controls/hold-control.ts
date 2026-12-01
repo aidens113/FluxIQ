@@ -13,8 +13,8 @@ const WORDS: Record<Press, { label: string; busy: string; failed: string }> = {
  * Take over and Hand back, beside Stop, for a run (never a build).
  *
  * While a run works, "Take over" asks Core to hold it at the next step so the
- * person can use the page (`runs.takeOver`, Core's `pause-runtime-session`
- * with `takeControl`). While Core says the run is held (phase `paused`), the
+ * person can use the page (`runs.takeOver`, the FluxNode run control
+ * `runs/{id}/control` with `take_over`). While Core says the run is held (phase `paused`), the
  * control says whose page it is and from which step FluxIQ continues, with
  * "Hand back" (`runs.handBack`). The Lab presses both by these names. Where the
  * client has no `runs.openInstructions`, the recovery button never shows.

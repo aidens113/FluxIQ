@@ -25,7 +25,11 @@ export function routeFluxNodePath(pathname: string): FluxNodeRoute {
     if (parts.length === 3 && third === "events") return { endpoint: "runEvents", runId: second };
     if (parts.length === 3 && third === "answers") return { endpoint: "runAnswers", runId: second };
     if (parts.length === 3 && third === "stop") return { endpoint: "runStop", runId: second };
+    if (parts.length === 3 && third === "control") return { endpoint: "runControl", runId: second };
+    if (parts.length === 3 && third === "evidence") return { endpoint: "runEvidence", runId: second };
   }
+  if (parts.length === 2 && first === "flows" && second === "import") return { endpoint: "flowImport" };
+  if (parts.length === 2 && first === "flows" && second === "export") return { endpoint: "flowExport" };
   if (parts.length === 3 && first === "fluxnodes" && second !== undefined && third === "export") return { endpoint: "fluxNodeExport", name: second };
   return { endpoint: "unknown" };
 }

@@ -1,5 +1,6 @@
 // The lookup a chat turn takes to start a known task with no model call (task speed S6): it asks the
-// read route "automate this" asks, with the page on screen, and knows a task only in answer-first mode.
+// read route "automate this" asks, with the page on screen, in every authoring mode: a chat task is a
+// FluxNode run whatever the mode (t1114 I-5).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioConversationCommandContext } from "../command.ts";
@@ -35,10 +36,10 @@ describe("whether a chat message is a known task", () => {
     expect(await automationStudioConversationKnownTask(throwing)("Save the tables")).toBe(false);
   });
 
-  it("asks nothing outside answer-first mode", async () => {
+  it("asks in another authoring mode too", async () => {
     vi.stubEnv("FLUXIQ_AUTHORING_MODE", "candidate");
     const { asked, context: given } = context(() => ({ ok: true, payload: { flowId: "flow.1" } }));
-    expect(await automationStudioConversationKnownTask(given)("Save the tables")).toBe(false);
-    expect(asked).toEqual([]);
+    expect(await automationStudioConversationKnownTask(given)("Save the tables")).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 });

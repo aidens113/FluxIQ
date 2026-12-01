@@ -20,8 +20,9 @@ function compare(a: string, b: string): number {
  * same action merge into one entry listing every registration as a source
  * (ordered by programId, then endpoint) when their access level and
  * destructive flag agree, otherwise it throws. An app route's action is its
- * own entry with a `route` source; one an endpoint already declares throws.
- * The result is validated with `iamActionCatalogSchema`.
+ * own entry with a `route` source, naming its variant when it has one; one an
+ * endpoint already declares throws. The result is validated with
+ * `iamActionCatalogSchema`.
  */
 export function generateIamActionCatalog(endpoints: readonly IamEndpointRegistration[], routes: readonly IamRouteRegistration[] = []): IamCatalogGeneration {
   const groups = new Map<string, IamEndpointRegistration[]>();
@@ -65,7 +66,7 @@ export function generateIamActionCatalog(endpoints: readonly IamEndpointRegistra
       action: route.action,
       accessLevel: route.accessLevel,
       resourceTypes: ["*"],
-      sources: [{ kind: "route", method: route.method, path: route.path }],
+      sources: [{ kind: "route", method: route.method, path: route.path, ...(route.variant === undefined ? {} : { variant: route.variant }) }],
       destructive: route.destructive,
       description: route.description
     });

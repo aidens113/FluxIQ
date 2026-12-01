@@ -90,7 +90,7 @@ async function readThroughWiring(service: AutomationStudioService) {
 describe("the host's trace wiring under the service's content protection", () => {
   it("seals what it persists with the protection the service binds after it is built, and reads it back", async () => {
     const { service, host, projectDirectory } = await servedHost();
-    service.bindReusableLlmContext({ enabled: true, contentProtection: protection(), selectForFreshEvidence: () => undefined });
+    service.bindReusableLlmContext({ enabled: true, contentProtection: protection() });
     await recordThroughHost(host);
     const pool = AutomationStudioGatewayTraceServicePools.of(service);
     await pool?.closeIdleProject(PROJECT);

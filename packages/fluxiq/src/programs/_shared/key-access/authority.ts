@@ -1,20 +1,25 @@
 import type { ClientGatewayService } from "../../../client-gateway/index.ts";
-import type { AutomationStudioResultCheckGrantor } from "../../../runtime/result-verification/check-authorization/index.ts";
 import type { IdentityAccessService } from "../../identity-access/index.ts";
+import { KeySessionError, type KeySessionService } from "../../../platform/keys/index.ts";
 import type { SecretKeysService, SecretKeyUseAuthority, SecretKeyUsePrincipal } from "../../secret-keys/index.ts";
 import type { GlobalProgramApiRegistry, ProgramApiActor } from "../api.ts";
 import { PAIRED_CLIENT_PERMISSIONS } from "../paired-client/index.ts";
 
-export type SecretKeyPrincipalAuthority = (principal: SecretKeyUsePrincipal) => Promise<{ actor: ProgramApiActor; expiresAtMs: number } | null>;
-
-type StandingPrincipal = Extract<SecretKeyUsePrincipal, { kind: "standing" }>;
+/**
+ * A hosted tenant's own check of a principal: primary identity and membership. Never asked about a key session,
+ * which the host's key sessions prove (`SecretKeySessionProof`), so a tenant's resolver needs no branch for one.
+ */
+export type SecretKeyPrincipalAuthority = (principal: Exclude<SecretKeyUsePrincipal, { kind: "key-session" }>) => Promise<{ actor: ProgramApiActor; expiresAtMs: number } | null>;
 
 /**
- * The live grant a `standing` principal is bound to, or null when none matches:
- * the Flow's stored result-check authorization, found by its id, for that
- * person and purpose, unexpired. Supplied by the host, which owns the Flows.
+ * How a `key-session` principal is proved: the host's key sessions (`KeySessionService.validateSession`), the
+ * workspace this runtime serves (a key enrolled for another is refused), and the directory its people sign in to.
  */
-export type SecretKeyStandingGrantResolver = (principal: StandingPrincipal) => Promise<{ grantedThrough: AutomationStudioResultCheckGrantor; keyId: string; expiresAtMs: number } | null>;
+export type SecretKeySessionProof = {
+  sessions: () => Promise<Pick<KeySessionService, "validateSession">>;
+  workspaceId: string;
+  people: () => Promise<IdentityAccessService>;
+};
 
 
 /** How long one decision for a principal with no session of its own stands. The use it authorizes is claimed at once. */
@@ -27,16 +32,12 @@ export function localSecretKeyUseAuthority(input: {
   keys: SecretKeysService;
   api: GlobalProgramApiRegistry;
   resolvePrincipal?: SecretKeyPrincipalAuthority;
-  /**
-   * Binds a `standing` principal to its stored grant. Required: a host that
-   * left it out once refused every Flow's result check and repair silently,
-   * so leaving it out is now a type error instead.
-   */
-  resolveStanding: SecretKeyStandingGrantResolver;
+  /** Proves a `key-session` principal. Absent (a host that issues no key sessions), every key session is refused. */
+  keySessions?: SecretKeySessionProof | undefined;
 }): SecretKeyUseAuthority {
   /** The person as the identity directory has them now, with the permissions the channel they act through allows. */
-  const directoryActor = async (userId: string, sessionId: string, client: boolean): Promise<ProgramApiActor | null> => {
-    const directory = await input.identity.snapshot();
+  const directoryActor = async (userId: string, sessionId: string, client: boolean, identity: IdentityAccessService = input.identity): Promise<ProgramApiActor | null> => {
+    const directory = await identity.snapshot();
     const user = directory.users.find((candidate) => candidate.id === userId && candidate.enabled);
     const role = user && directory.roles.find((candidate) => candidate.id === user.roleId);
     if (!role) return null;
@@ -47,26 +48,17 @@ export function localSecretKeyUseAuthority(input: {
   return async ({ principal, key }) => {
     let actor: ProgramApiActor;
     let expiresAtMs: number;
-    if (principal.kind === "standing") {
-      // A person's standing grant for one Flow (a result check, or the repair
-      // clause beside it). It is used with nobody present, so there is no
-      // session to validate: instead the grant itself must still be stored,
-      // the person must still be enabled, and a client they granted it
-      // through must still be vouched for by the gateway.
-      const grant = await input.resolveStanding(principal);
-      if (!grant || grant.keyId !== key.id || !(grant.expiresAtMs > Date.now())) return null;
-      const viaClient = grant.grantedThrough.kind === "client" ? grant.grantedThrough.trustedClientId : undefined;
-      if (viaClient !== undefined && !await input.gateway.vouchesForClient(viaClient, principal.userId)) return null;
-      if (input.resolvePrincipal) {
-        const current = await input.resolvePrincipal(viaClient !== undefined ? { kind: "client", userId: principal.userId, trustedClientId: viaClient } : principal);
-        if (!current || current.actor.userId !== principal.userId || current.expiresAtMs <= Date.now()) return null;
-        actor = current.actor;
-      } else {
-        const found = await directoryActor(principal.userId, viaClient !== undefined ? `trusted-client:${viaClient}` : `standing:${principal.authorizationId}`, viaClient !== undefined);
-        if (!found) return null;
-        actor = found;
-      }
-      expiresAtMs = Math.min(Date.now() + UNSESSIONED_DECISION_MS, grant.expiresAtMs);
+    // A Flow's standing result-check grant, which once let a run nobody watched use a person's key, went with that
+    // run (t1114 B16): no grant can be stored or redeemed, so a `standing` principal is refused outright.
+    if (principal.kind === "standing") return null;
+    if (principal.kind === "key-session") {
+      const proved = await provedKeySession(input.keySessions, principal);
+      if (!proved) return null;
+      // As their own sign-in would act: the person's role in the directory they sign in to, with no channel.
+      const found = await directoryActor(principal.userId, `key-session:${principal.keyId}`, false, await input.keySessions!.people());
+      if (!found) return null;
+      actor = found;
+      expiresAtMs = proved.expiresAtMs;
     } else if (input.resolvePrincipal) {
       const current = await input.resolvePrincipal(principal);
       if (!current || current.actor.userId !== principal.userId || current.expiresAtMs <= Date.now()) return null;
@@ -89,19 +81,33 @@ export function localSecretKeyUseAuthority(input: {
     if (ownerUserId !== principal.userId) {
       // Another person's key pays only as the workspace's lent key: chosen for
       // the workspace and offered by its holder, both read again at this use,
-      // so withdrawing either stops it. That holds for the assistant and for a
-      // Flow's standing result check or repair alike, which uses the key the
-      // person's chats use (the grant names it, and must still match above).
-      if (principal.kind !== "standing" && principal.purpose !== "workspace-assistant") return null;
+      // so withdrawing either stops it. That holds for the assistant.
+      if (principal.purpose !== "workspace-assistant") return null;
       const choice = await input.keys.modelKeys.resolveAssistant();
       if (!choice.ok || choice.keyId !== key.id || choice.ownerId !== ownerUserId || !choice.chosenForWorkspace || !choice.offeredByHolder) return null;
-      // The offer delegates only this use, never key reveal: the assistant's
-      // message, or the checking of a Flow the person may still configure.
-      const delegated = principal.kind === "standing"
-        ? { action: "studio:UpdateFlowSettings", permission: "flows.write", resources: { kind: "project-child", projectId: principal.projectId, child: "flow", childId: principal.flowId }, programId: "automation-studio" } as const
-        : { action: "studio:SendPanelMessage", permission: "programs.write", resources: { kind: "user", self: true }, programId: "automation-studio" } as const;
-      if (!(await input.api.authorize({ actor, ...delegated })).allowed) return null;
+      // The offer delegates only this use, never key reveal: the assistant's message.
+      if (!(await input.api.authorize({ actor, action: "studio:SendPanelMessage", permission: "programs.write", resources: { kind: "user", self: true }, programId: "automation-studio" })).allowed) return null;
     } else if (!(await input.api.authorize({ actor, action: "secrets:UseKey", permission: "programs.write", resources: { kind: "key", keyId: key.id }, programId: "secret-keys" })).allowed) return null;
     return { ownerUserId, expiresAtMs };
   };
+}
+
+type KeySessionPrincipal = Extract<SecretKeyUsePrincipal, { kind: "key-session" }>;
+
+/**
+ * The key session proved again through the host's key sessions, or null: none configured, a session or key
+ * revoked or expired, a person no longer eligible, or a session of another key, person or workspace. A key store
+ * that cannot answer is not a refusal: its failure propagates, and the use fails with it.
+ */
+async function provedKeySession(proof: SecretKeySessionProof | undefined, principal: KeySessionPrincipal): Promise<{ expiresAtMs: number } | null> {
+  if (!proof) return null;
+  let proved: Awaited<ReturnType<KeySessionService["validateSession"]>>;
+  try {
+    proved = await (await proof.sessions()).validateSession({ keyId: principal.keyId, sessionRef: principal.sessionRef });
+  } catch (error) {
+    if (error instanceof KeySessionError) return null;
+    throw error;
+  }
+  if (proved.keyId !== principal.keyId || proved.principal.id !== principal.userId || proved.principal.workspaceId !== proof.workspaceId) return null;
+  return { expiresAtMs: proved.expiresAtMs };
 }

@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { KeySessionError, checkSessionProofTime, decodeKeyValue, readEnrolledPublicKey, readSessionProof, verifySessionProof, type KeySessionService } from "../model/index.ts";
+import { KeySessionError, checkSessionProofTime, readEnrolledPublicKey, readSessionProof, verifySessionProof, type KeySessionLookup, type KeySessionService } from "../model/index.ts";
 import { keySessionConfiguration } from "./configuration.ts";
 import { keyBindingPrincipal } from "./key-binding-principal.ts";
+import { keySessionTokenDigest as tokenDigest } from "./session-token-digest.ts";
 import type { KeySessionServiceOptions } from "./options.ts";
 
 const NONCE_RETENTION_MS = 600_000;
@@ -10,19 +11,29 @@ function digest(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-function tokenDigest(token: string): string {
-  if (typeof token !== "string" || !token.startsWith("fxs1.")) throw new KeySessionError("key.unauthorized");
-  try {
-    decodeKeyValue(token.slice(5), 32);
-  } catch {
-    throw new KeySessionError("key.unauthorized");
-  }
-  return digest(token);
-}
+const SESSION_REF = /^[0-9a-f]{64}$/u;
 
 /** Registered-key proof exchange and bearer authentication. This service does not grant resource permissions. */
 export function createKeySessionService(options: KeySessionServiceOptions): KeySessionService {
   const config = keySessionConfiguration(options);
+  /**
+   * A stored session by its digest, proved for this deployment and its person's eligibility, then read again
+   * after that check's IO, since revocation or expiry may have happened meanwhile. `touch` records the use.
+   */
+  const proveSession = async (hashed: string, touch: boolean, keyId?: string): Promise<KeySessionLookup> => {
+    const candidate = await options.store.findSession(hashed, config.time());
+    if (!candidate || candidate.session.audience !== config.audience || (keyId !== undefined && candidate.key.keyId !== keyId)) throw new KeySessionError("key.unauthorized");
+    await config.requireEligible(candidate.key);
+    const live = touch ? await options.store.touchSession(hashed, config.time()) : await options.store.findSession(hashed, config.time());
+    if (!live || live.session.audience !== config.audience || live.key.keyId !== candidate.key.keyId || live.key.userId !== candidate.key.userId || live.key.workspaceId !== candidate.key.workspaceId) throw new KeySessionError("key.unauthorized");
+    return live;
+  };
+  const principalOf = (live: KeySessionLookup) => ({
+    principal: keyBindingPrincipal(live.key),
+    keyId: live.key.keyId,
+    createdAtMs: live.session.createdAtMs,
+    expiresAtMs: live.session.expiresAtMs
+  });
   return {
     async enrollKey(input) {
       if (typeof input !== "object" || input === null || Object.keys(input).some((field) => !["userId", "workspaceId", "publicKey"].includes(field))) {
@@ -83,20 +94,12 @@ export function createKeySessionService(options: KeySessionServiceOptions): KeyS
       if (result !== "issued") throw new KeySessionError("key.unknown");
       return { sessionToken, expiresAt, serverTime: nowMs };
     },
-    async authenticate(token) {
-      const hashed = tokenDigest(token);
-      const candidate = await options.store.findSession(hashed, config.time());
-      if (!candidate || candidate.session.audience !== config.audience) throw new KeySessionError("key.unauthorized");
-      await config.requireEligible(candidate.key);
-      // Read again after the external eligibility check: revocation/expiry may have happened while it awaited IO.
-      const live = await options.store.touchSession(hashed, config.time());
-      if (!live || live.session.audience !== config.audience || live.key.userId !== candidate.key.userId || live.key.workspaceId !== candidate.key.workspaceId) throw new KeySessionError("key.unauthorized");
-      return {
-        principal: keyBindingPrincipal(live.key),
-        keyId: live.key.keyId,
-        createdAtMs: live.session.createdAtMs,
-        expiresAtMs: live.session.expiresAtMs
-      };
+    authenticate: async (token) => principalOf(await proveSession(tokenDigest(token), true)),
+    async validateSession(reference) {
+      const keyId: unknown = reference?.keyId;
+      const sessionRef: unknown = reference?.sessionRef;
+      if (typeof keyId !== "string" || !keyId || typeof sessionRef !== "string" || !SESSION_REF.test(sessionRef)) throw new KeySessionError("key.unauthorized");
+      return principalOf(await proveSession(sessionRef, false, keyId));
     },
     revokeKey: (keyId) => options.store.revokeKey(keyId, config.time()),
     revokeSession: (token) => options.store.revokeSession(tokenDigest(token), config.time())

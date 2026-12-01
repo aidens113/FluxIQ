@@ -22,13 +22,14 @@ vi.mock("../../../runtime/llm/caller-key-chat/index.ts", async (importOriginal) 
 });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 async function close(runtime: ReturnType<typeof createGlobalProgramRuntime>) { await runtime.automationStudio.close(); runtime.secretKeys.close(); }
-it("disabled construction omits all three provider paths while retaining original services", async () => {
+// The standing result-check provider, once a third path, went with the run that asked it (t1114 B16): nothing builds it either way.
+it("disabled construction omits both provider paths while retaining original services", async () => {
   const options = { modelProvidersEnabled: false };
   const reveal = vi.spyOn(SecretKeysService.prototype, "revealKeyWithAuthorization");
   const request = vi.spyOn(globalThis, "fetch");
   const runtime = createGlobalProgramRuntime(undefined, options);
   try {
-    expect(calls.construct.mock.calls[0]?.[0]?.resultCheckProviderResolver).toBeUndefined();
+    expect(calls.construct.mock.calls[0]?.[0]).not.toHaveProperty("resultCheckProviderResolver");
     expect(calls.execution).not.toHaveBeenCalled(); expect(calls.chat).not.toHaveBeenCalled();
     expect(runtime.automationStudio.getFlowBootstrapGenerationRuntimeReadiness().providerResolverConfigured).toBe(false);
     expect(runtime.api).toBeDefined(); expect(runtime.identityAccess).toBeDefined(); expect(runtime.secretKeys).toBeDefined(); expect(runtime.automationStudioClientGateway).toBeDefined();
@@ -39,7 +40,7 @@ it("disabled construction omits all three provider paths while retaining origina
 it.each([undefined, { modelProvidersEnabled: true }])("default/enabled retains all original provider wiring: %j", async (options) => {
   const runtime = createGlobalProgramRuntime(undefined, options);
   try {
-    expect(calls.construct.mock.calls[0]?.[0]?.resultCheckProviderResolver).toBeTypeOf("function");
+    expect(calls.construct.mock.calls[0]?.[0]).not.toHaveProperty("resultCheckProviderResolver");
     expect(calls.execution).toHaveBeenCalledOnce(); expect(calls.chat).toHaveBeenCalledOnce();
     expect(runtime.automationStudio.getFlowBootstrapGenerationRuntimeReadiness().providerResolverConfigured).toBe(true);
   } finally { await close(runtime); }

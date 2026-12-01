@@ -5,6 +5,7 @@ import { ClientGatewayTraceRecorder } from "../../../client-gateway/index.ts";
 import { AUTOMATION_STUDIO_GATEWAY_TRACE_CONTROL } from "./control-vocabulary.ts";
 import { AutomationStudioGatewayTraceFlushingSink } from "./flushing-sink.ts";
 import { AutomationStudioGatewayTraceOpenEpisode } from "./open-episode.ts";
+import { AutomationStudioGatewayTraceOperationsSink } from "./operations-sink.ts";
 import { screenAutomationStudioGatewayTracePayload } from "./payload-screen.ts";
 import { AutomationStudioGatewayTraceRegistry } from "./registry.ts";
 import { AutomationStudioGatewayTraceScreeningSink } from "./screening-sink.ts";
@@ -168,6 +169,7 @@ export class AutomationStudioGatewayTraceEpisodes {
   /** Throws when the trace cannot open: no store for the project, or a recorder or flush policy that refuses. */
   private open(episode: AutomationStudioGatewayTraceEpisode, traceId: string): AutomationStudioGatewayTraceOpenEpisode {
     const buffer = this.options.buffer ?? DEFAULT_BUFFER;
+    const store = this.options.storeFor(episode.projectId);
     const recorder = new ClientGatewayTraceRecorder(
       {
         traceId,
@@ -179,16 +181,20 @@ export class AutomationStudioGatewayTraceEpisodes {
         context: { schema: episode.context.schema, value: screenedContext(episode.context.value) },
         streams: this.streams
       },
-      { store: this.options.storeFor(episode.projectId), now: this.options.now, maxBufferedEvents: buffer.maxEvents, maxBufferedArtifactBytes: buffer.maxArtifactBytes }
+      { store, now: this.options.now, maxBufferedEvents: buffer.maxEvents, maxBufferedArtifactBytes: buffer.maxArtifactBytes }
     );
     const flushing = new AutomationStudioGatewayTraceFlushingSink(recorder, this.options.flush, (error) => this.reportFailure({ stage: "flush", episodeId: episode.episodeId, traceId, error }));
+    // Screened first, so the operations kept beside the trace are the ones it stores.
+    const taken = new AutomationStudioGatewayTraceOperationsSink(flushing);
     return new AutomationStudioGatewayTraceOpenEpisode({
       projectId: episode.projectId,
       episodeId: episode.episodeId,
       traceId,
       activity: episode.activity,
       flowId: episode.flowId ?? null,
-      sink: new AutomationStudioGatewayTraceScreeningSink(flushing)
+      sink: new AutomationStudioGatewayTraceScreeningSink(taken),
+      store,
+      operations: () => taken.operations()
     });
   }
 

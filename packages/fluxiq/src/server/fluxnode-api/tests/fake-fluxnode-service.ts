@@ -99,13 +99,33 @@ export function createFakeFluxNodeService(stored: FluxNodeRunEvent[] = []): Fake
       record("stop", caller, runId, request);
       return runId === "ended" ? { ok: false, refusal: { code: "run_ended", message: "The run has ended." } } : { ok: true, value: FAKE_RUN_STATE };
     },
+    async control(caller, runId, request) {
+      record("control", caller, runId, request);
+      if (runId === "missing") return missing;
+      return runId === "ended" ? { ok: false, refusal: { code: "run_ended", message: "The run has ended." } } : { ok: true, value: FAKE_RUN_STATE };
+    },
     async list(caller, query) {
       record("list", caller, query);
       return { ok: true, value: { runs: [] } };
     },
+    async evidence(caller, runId) {
+      record("evidence", caller, runId);
+      if (runId === "missing") return missing;
+      return { ok: true, value: { runId, name: FAKE_RUN_STATE.name, state: "running", startedAt: 1, cost: FAKE_RUN_STATE.cost, events: [...log], attempts: [], gaps: [] } };
+    },
     async exportFlow(caller, name, request) {
       record("exportFlow", caller, name, request);
       return { ok: false, refusal: { code: "unknown_fluxnode", message: "There is no such FluxNode." } };
+    },
+    async exportFlowById(caller, request) {
+      record("exportFlowById", caller, request);
+      if (request.flowId === "flow_elsewhere") return { ok: false, refusal: { code: "invalid_request", message: "No Flow with the id given as flow.flowId is in the project given as context.home." } };
+      return { ok: true, value: { format: "fluxiq.fluxnode-flow", formatVersion: 1, name: "chat.notes", specHash: "a".repeat(64), flowId: request.flowId, flowPath: "nodes/chat/notes", flowVersion: 1, pinned: false, exportedAt: 5, stepsDigest: "b".repeat(64), flow: { artifact: {} } } };
+    },
+    async importFlow(caller, request) {
+      record("importFlow", caller, request);
+      if (request.name === "taken.name") return { ok: false, refusal: { code: "invalid_request", message: "That name is already a FluxNode here with another spec." } };
+      return { ok: true, value: { name: request.name ?? request.flow.name, specHash: request.flow.specHash, projectId: request.home?.projectId ?? "p_owner", flowId: "flow_new", flowPath: "nodes/notes/today", stepsDigest: "c".repeat(64), created: true } };
     }
   };
 }

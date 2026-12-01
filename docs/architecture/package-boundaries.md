@@ -201,6 +201,74 @@ commercial contract templates remain separate owner-controlled release work.
 
 ## Migration Notes
 
+### Next minor (unreleased): FluxNodes are the only door into the build and run engine (`fluxiq`, `@fluxiq/contracts`)
+
+User, 2026-11-30: "FLUXNODES ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD ... there is NO alternative
+pathway." Read this entry if you call any Automation Studio endpoint below, set
+`FLUXIQ_AUTHORING_MODE`, `FLUXIQ_OFFLINE_TRIALS` or `FLUXIQ_CANDIDATE_START_URL`, or import the names
+listed here.
+
+**Removed.**
+- Program endpoints (handlers, `AUTOMATION_STUDIO_ENDPOINTS` names, IAM actions, paired-client entries,
+  panel-assistant tools): `generate-flow-bootstrap-adaptation`, `cancel-flow-bootstrap`,
+  `get-flow-bootstrap-generation-readiness`, `get-flow-bootstrap-failure`, `run-runtime-session`,
+  `start-runtime-session`, `cancel-runtime-session`, `pause-runtime-session`, `resume-runtime-session`,
+  `get-runtime-run-control`, `run-project-part` and `replay-policy-against-recording`. Their inputs in
+  `@fluxiq/contracts/program-api-inputs` went with them. A client builds, runs, stops and holds work by
+  running a FluxNode (`@fluxiq/sdk`, the FluxNode API's `runs`, `runs/{id}/stop`, `runs/{id}/control`).
+- The `legacy`, `candidate` and `project` authoring modes. `AUTOMATION_STUDIO_AUTHORING_MODES` is
+  `["answer-first"]`; `resolveAutomationStudioBuildAuthoringMode` is gone. `generateFlowBootstrapAdaptation`
+  always runs one answer-first attempt, and refuses an answer-first `extend`.
+- `AUTOMATION_STUDIO_FLOW_BOOTSTRAP_GENERATION_READINESS`, `parseAutomationStudioFlowBootstrapGenerationReadiness`,
+  `GenerateFlowBootstrapAdaptationRequest`, `GenerateFlowBootstrapAdaptationResponse`,
+  `GenerateFlowBootstrapAdaptationFailureDiagnostic` and `ReplayPolicyAgainstRecordingRequest`.
+- `AutomationStudioService.replayPolicyAgainstRecording`, the `prepareCandidateStart` service option,
+  the candidate start hook (`FLUXIQ_CANDIDATE_START_URL`) and the trace host's `startHook`, and
+  offline-first trials in builds (`service/offline-first/`, `FLUXIQ_OFFLINE_TRIALS`, the trace host's
+  `installOfflineTrials`). The offline engine an answer-first attempt runs (`service/offline-trial/state`)
+  is unchanged.
+- From `fluxiq/automation`: `runAutomationStudioRecordedTraceSession`, `automationStudioServiceWholeTrialPorts`,
+  `automationStudioProjectSingleSubflowRebuild`, `AutomationStudioCandidateTrialPorts` and
+  `AUTOMATION_STUDIO_PROJECT_BUILD_MAX_DURATION_MS`.
+
+**Unchanged.** `save-flow-generation-instruction`, `review-flow-adaptation` (Flow version management),
+and the run reads (`list-runtime-sessions`, `get-runtime-session`, `get-flow-run-detail`). Older entries
+below that name the removed endpoints are history.
+
+**Then removed too (t1114 B8b).** `carry-on-task-attempt` and `run-task-again`: a client resumes the run
+with `addBudgetUsd` or starts the FluxNode by name. The service's `runRuntimeSession` and
+`startRuntimeSession` went with the older evidence-guided build loop that only `runRuntimeSession`'s run
+repair still reached, and with everything the symbol-level pass found nothing kept reaching: the adaptive run
+(`service/runtime-adaptation/`, the in-run repair, the run's result check and repair, the recovery
+annotation), the candidate build's reset ledger, trial gate and submission, and the project build's agents.
+The structure audit's restricted-references rule now carries one "engine entry" entry: the names
+`generateFlowBootstrapAdaptation`, `runRuntimeSession` and `startRuntimeSession` may be read only in
+`service/fluxnode/` and `service.ts`, and no removed endpoint name may appear in a string, tests aside.
+
+**And what that left driving nothing (t1114 B16).** Each was proved unreached by any kept caller, dynamic
+imports and settings reads included, before it went:
+- The evidence loop's candidate and planning branches: `AutomationStudioLlmEvidenceLoopInput.discoveryOnly`,
+  `finishingTools` and `planning`, the candidate wrap-up (`AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CANDIDATE_WRAP_UP_DECISIONS`,
+  `AUTOMATION_STUDIO_LLM_EVIDENCE_CANDIDATE_FINISHING_TOOLS`, `automationStudioLlmEvidenceFinishingToolIds`), the
+  candidate receipt (`runtime/llm/candidate-receipt/`), the candidate repeat notes and the unchanged-submission
+  standing (`repeat-guard/candidate-feedback.ts`, `unchanged-standing.ts`), and `AutomationStudioLlmEvidencePlanningTools`.
+  A stall note no longer carries `authoringMode: "candidate"` or `next`. Loop detection still reads `fix`,
+  `judges` and `accepted` on a call, which the Lab's replay of saved step logs sets.
+- The standing result-check authorization: the `resultCheckProviderResolver` service option, everything in
+  `runtime/result-verification/check-authorization/`, `update-flow-settings`' `resultCheckAuthorization`
+  (now ignored, never refused), `localSecretKeyUseAuthority`'s `resolveStanding` and
+  `SecretKeyStandingGrantResolver`, and the result-check settings reader. Secret Keys' per-use authority now
+  refuses a `standing` principal outright; the principal kind stays in `SecretKeyUsePrincipal` only because a
+  host's resolver in `apps/web` still names it. A Flow that stored an authorization keeps it as metadata
+  nothing reads. `AUTOMATION_STUDIO_RESULT_CHECK_DEFAULTS` and the schedule's types stay, for the settings view.
+- The training-mode reader and gates: `trainingModeSettingsFromMetadata`, `runtime/adaptation/training-modes.ts`
+  (`behaviorForAutomationStudioTrainingMode`, the invocation, approval, promotion and bootstrap-apply gates,
+  the stability and uncertainty summaries). Stored `trainingModeSettings` stay as written.
+- The reusable context's fresh-evidence selector: `selectForFreshEvidence` and its input and selection types.
+  A host that still passes one has it ignored.
+- All of `AUTOMATION_STUDIO_SITE_RESET_WORDS` but `undoRefused`, and the reset conditions' words and closed list
+  (`reset-answers/condition-words.ts`, `failed.ts`).
+
 ### Next minor (unreleased): `anyOf` groups are alternatives, and binding and the answer name fields by evidence (`@fluxiq/contracts`, `fluxiq`)
 
 t1074 (runs run-mwyn25dg-3ba0b41c, run-mwyfx9fs-06a170bf, run-mwynbry2-f3c88dc7).

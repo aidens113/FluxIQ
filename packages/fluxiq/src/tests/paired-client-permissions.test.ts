@@ -23,7 +23,6 @@ async function keyAccessClientActor(): Promise<{ permissions: string[]; channel?
     gateway: { vouchesForClient: async () => true },
     keys: {},
     api: { authorize },
-    resolveStanding: async () => null,
   } as unknown as Parameters<typeof localSecretKeyUseAuthority>[0]);
   await authority({ principal: { kind: "client", userId: "owner", trustedClientId: "client" }, key: { id: "key", createdBy: "owner" } } as Parameters<typeof authority>[0]);
   expect(authorize).toHaveBeenCalledTimes(1);

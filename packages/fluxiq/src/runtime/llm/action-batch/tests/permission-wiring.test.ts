@@ -8,7 +8,7 @@ it("continues benign node actions through the production permission wrapper with
   let revision = 0;
   const dispatched: string[] = [];
   const permission = automationStudioFlowBootstrapActionPermissions({
-    permittedConsequences: [], instructionIds: [], authoringMode: "candidate",
+    permittedConsequences: [], instructionIds: [], 
     executeTool: async ({ callId, value, permission: check }) => {
       const observes = value.node === "isolated.capture";
       const verdict = await check!({

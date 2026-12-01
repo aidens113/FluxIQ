@@ -13,15 +13,15 @@
 // declared, the type. A run that ended before anything passed, after a "no" from the type or the
 // check, is `refuted` with that reason; otherwise it is `unverified`.
 
-import type { AutomationStudioTaskAttempt, AutomationStudioTaskAttemptWaitReason } from "@fluxiq/contracts/automation";
-import { validateJsonValue, type DataLineage, type FluxNodeRunPathKind, type FluxNodeRunResult, type FluxNodeRunStatus, type FluxNodeSpec, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
+import type { AutomationStudioTaskAttemptWaitReason } from "@fluxiq/contracts/automation";
+import { validateJsonValue, type DataLineage, type FluxNodeRunResult, type FluxNodeRunStatus, type FluxNodeSpec, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../flow-bootstrap-commands/index.ts";
+import { fluxNodePathOfAttempt } from "./attempt-path.ts";
 import { FLUXNODE_SUMMARY_ROWS, type FluxNodeCheckBridge } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
 import { fluxNodeInferredType, fluxNodeShapedOutputs, fluxNodeStoredRows, type FluxNodeShapedOutputs } from "./outputs/index.ts";
 
-const PATHS: Readonly<Record<AutomationStudioTaskAttempt["path"], FluxNodeRunPathKind>> = Object.freeze({ explore: "explored", run_flow: "replayed", run_flow_then_repair: "repaired", run_flow_then_explore: "explored" });
 const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> = Object.freeze({
   permission: "A person needs to allow a lasting act before the run can go on.",
   person_only_check: "A person needs to clear a check on the page before the run can go on.",
@@ -30,6 +30,8 @@ const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> =
   interrupted: "Core restarted while the run was working, and a person needs to say whether it should go on."
 });
 const ID = /^[A-Za-z0-9._:-]{1,128}$/u;
+const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
+const MOST_WORDS = 4000;
 
 export type FluxNodeResultInput = {
   run: FluxNodeRun;
@@ -42,29 +44,42 @@ export type FluxNodeResultInput = {
   owner: object;
   resumeHandle: string;
   endedAt: number;
+  /** What a person must set up before the attempt can start (`../answer-first/setup/`): no attempt began, so the run waits for them, in these words. */
+  setup?: { say: string } | undefined;
 };
 
 export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<FluxNodeRunResult> {
   const { run, answered } = input;
   const attempt = answered?.attempt;
-  const status = statusOf(answered);
+  const setup = answered ? undefined : setupWords(input.setup);
+  const status = setup ? "waiting_for_person" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
     ...(outputs === undefined ? {} : { outputs }),
     ...(outputs !== undefined && input.spec.outputs === undefined ? { outputsType: fluxNodeInferredType(outputs) } : {}),
     verdict: verdictOf(status, answered, input.bridge),
-    path: attempt ? PATHS[attempt.path] : "explored",
+    path: attempt ? fluxNodePathOfAttempt(attempt.path) : "explored",
     cost: attempt ? { calls: attempt.spend.calls, tokens: attempt.spend.inputTokens + attempt.spend.outputTokens, usd: attempt.spend.usd } : { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
-    ...(status === "budget_out" || status === "waiting_for_person" ? { resumeHandle: input.resumeHandle } : {}),
-    ...(status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check } : {}),
+    // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot.
+    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson) ? { resumeHandle: input.resumeHandle } : {}),
+    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
+    projectId: run.target.projectId,
+    ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
     ...(lineage.length ? { lineage } : {}),
     ...datasetsOf(answered),
     ...(run.carried.correlationId === undefined ? {} : { correlationId: run.carried.correlationId }),
     ...(run.overridesDigest === undefined ? {} : { overridesDigest: run.overridesDigest })
   };
   return result;
+}
+
+/** A setup step's words as a person reads them: no control characters, at most the contract's length; nothing when it says nothing. */
+function setupWords(setup: { say: string } | undefined): string | undefined {
+  if (!setup) return undefined;
+  const words = [...setup.say.replace(NO_CONTROL, " ").trim()].slice(0, MOST_WORDS).join("");
+  return words || "Something needs setting up before this run can start. Check the model configuration.";
 }
 
 function statusOf(answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined): FluxNodeRunStatus {

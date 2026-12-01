@@ -7,8 +7,5 @@
 // the two screens disclose the same authored object in two sections of one
 // request: siblings can be read against each other, and the asymmetry between
 // them is what t154 was for.
-export * from "./authored-state-screen.ts";
-export * from "./flow-graph.ts";
 export * from "./parameter-screen.ts";
 export * from "./secret-named-key.ts";
-export * from "./step-parameters.ts";

@@ -78,35 +78,28 @@ Missing legacy entries remain unknown. Trial and saved-result projections carry
 the same evidence without importing domain contracts, evaluating a domain predicate,
 adding an executable binding or granting a positive judgement.
 
-How the product's own creation and improvement builds are authored is one runtime
-setting with one owner, `flows/authoring/model/authoring-mode/`: `FLUXIQ_AUTHORING_MODE` in the
-Core process environment, `project` (the default since 2026-10-16), `candidate`,
-`legacy` or `answer-first`. Any other value refuses instead of falling back. Nothing else holds a
-mode literal of its own.
+How a build is authored has one answer since t1114: **answer-first**, the only mode
+(`flows/authoring/model/authoring-mode/`). FluxNodes are the only way to use FluxIQ Core
+(user, 2026-11-30), and the FluxNode service is the only production caller of
+`AutomationStudioService.generateFlowBootstrapAdaptation`, which always runs one answer-first
+attempt whatever mode a caller names: see [The answer-first attempt](#the-answer-first-attempt).
+An answer-first request that asks to `extend` a Flow is refused; a Flow is improved by a run of
+its FluxNode. `FLUXIQ_AUTHORING_MODE` is still read so a process started with an old value
+refuses: unset, blank or `answer-first` is accepted, anything else throws.
 
-- `answer-first` (opt-in, Answer First plan; t861) is one live exploration that must
-  reach the person's result. It has no trial, reset or dry run inside it and proposes
-  no adaptation: see [The answer-first attempt](#the-answer-first-attempt). An extend in this
-  mode builds as `candidate` until a saved Flow's later attempt lands. The chat reaches
-  it as `authoringMode: "configured"`, resolved in `flow-bootstrap-requests/generate.ts`.
+The `legacy`, `candidate` and `project` modes were removed with every door that could select
+them (t1114, decision D7): the `generate-flow-bootstrap-adaptation`, `cancel-flow-bootstrap`,
+`get-flow-bootstrap-generation-readiness` and `get-flow-bootstrap-failure` endpoints, the
+request handler `service/flow-bootstrap-requests/generate.ts`, the candidate and project
+branches of the service's build, the project build (`service/project-build*/`), the
+offline-first trials in builds (`service/offline-first/`, `FLUXIQ_OFFLINE_TRIALS`) and the
+candidate start hook (`FLUXIQ_CANDIDATE_START_URL`). The older evidence-guided loop described
+below under the legacy and candidate headings survives only as the re-author build inside a
+saved Flow's run repair (`service/runtime-adaptation/reauthor-build.ts`), which no endpoint
+reaches; the rest of this document's candidate and project sections are history, kept until
+that run path and the shared trial infrastructure are retired.
 
-- `legacy` is the explicit opt-out for the evidence-guided draft behavior
-  (Core `e9b7d691` through the parent of t330's merge `66a310cc`). The chat's
-  `flow.createHere` and `flow.explore` build with the evidence loop, its build
-  tests and judges, then approve and apply the proposed adaptation onto the blank
-  Flow and say the automation is ready. `flow.improve` asks before applying its
-  extend. The web panel's Explore and Improve show the proposal for review.
-- `candidate` separates discovery from submission of a complete Flow. Submission
-  alone stores an unverified draft. With a trial runner, Core runs the exact
-  submitted revision from its declared start and judges the trial before
-  completion can promote through the ordinary proposal path. Without a trial
-  runner, completion remains draft-only; a stored draft grants no acceptance.
-- `project` builds that same candidate through agents: a project supervisor
-  plans the Flow's subflows and briefs a bounded builder per subflow, then
-  assembles their proposals and tests the whole candidate. Its result and
-  promotion are the candidate's (below, "Authoring mode `project`").
-
-### Authoring mode `project`
+### Authoring mode `project` (removed in t1114; history)
 
 `project` (automation-project-agents-plan, unit A5c) replaces the candidate
 build's single loop with a project supervisor and its builders, behind the same
@@ -1335,7 +1328,10 @@ held by the task and would end in "Run failed" (t885, run-mw9xfwvd-ccc692b2). A 
 mode, runs as before. Asked by Flow, the route fails loudly on a gone Flow or unreadable memory, and the chat then
 runs the Flow as any other.
 
-**Running again.** `run-task-again` `{ projectId, taskId }` is a person's press of Run again on a task's answer: a new
+*History (t1114 B8b): both presses below are FluxNode runs a client starts itself, and their endpoints are
+gone. Run again starts the task's FluxNode by name; Carry on resumes its run with `addBudgetUsd`.*
+
+**Running again.** `run-task-again` `{ projectId, taskId }` was a person's press of Run again on a task's answer: a new
 attempt at the task, from the Flow and start place its memory keeps, with an empty act record. It is
 `authoring` under `flows.write` (`studio:RunTaskAgain`), asserts domain access, is on a token's list and is
 narrowed to those two fields. That it was pressed reaches the attempt by a scope only the route sets
@@ -1485,17 +1481,11 @@ row warning shows the category without the digest and lists the recurring
 issues ("..., the same issues each time: <code> at line <n>",
 `runtime/llm/decision-handlers/refusal-run.ts`).
 
-**An identical resubmission is told so in candidate terms.** The repeat guard
-keys `core.submit_candidate` on its `flow` (or `plan`) alone, so a changed
-`summary` does not make an unchanged script a new call
-(`runtime/llm/repeat-guard/outcomes.ts`). A refused script sent again is not checked
-again: its note says so, carries the earlier refusal's `issues` as given, tells
-the model to change the lines they name and keep the rest, and says what one
-more unchanged send does -- the build ends with nothing tested at three repeats
-refused in a row (`runtime/llm/repeat-guard/candidate-feedback.ts`). Candidate mode is
-`discoveryOnly`; the note and the refusal-run warning never mention the draft,
-a rerun, marking a step optional or the Flow being tested and judged as it
-stands, which the legacy notes still say.
+**An identical resubmission was told so in candidate terms.** The candidate
+loop (`discoveryOnly`), its keying of `core.submit_candidate` on its Flow alone,
+its repeat notes (`repeat-guard/candidate-feedback.ts`) and its wrap-up and
+stall words went with the candidate build (t1114 B8b, B16): the evidence loop
+now only drafts, and its notes are the draft loop's.
 
 ### Script statements a candidate may write
 
@@ -3475,7 +3465,7 @@ instruction, every decision, the test and the judge are all held against it.
 
 ## Generation readiness capability
 
-The authenticated, read-only `get-flow-bootstrap-generation-readiness` endpoint
+(Removed in t1114, with the build endpoint it described; the panel reads the service's runtime readiness directly. History follows.) The authenticated, read-only `get-flow-bootstrap-generation-readiness` endpoint
 is requested with HTTP `GET` (and no request payload) and returns the exact
 `automation-studio.flow-bootstrap-generation-readiness.v1`
 capability document before any build authorization or provider work. The
@@ -4002,17 +3992,13 @@ first step under the declared arrival (t262): the rerun keeps the arrival node,
 its declared parameter holds the deeper address, and that address agrees with
 the start location, so no arrival is restored in front of it.
 
-Reusable context is an explicit per-request option layered on this fresh
-inspection path. The service invokes a host-supplied, domain-neutral
-`selectForFreshEvidence` projection only after at least one current evidence
-result exists, then exact-filters and deterministically packs protected
-project-local records. The provider-neutral harness receives at most five
-items under its independent 10%-of-input/fixed-byte ceiling. Every item is
-marked advisory; current evidence remains authoritative, and the harness
-rejects cached projections containing selector or target fields. Feature-off,
-unconfigured, and non-opted-in requests do not add a reusable-context packet.
-Ordinary non-evidence-guided Bootstrap generation cannot opt in because it has
-no fresh inspection.
+Reusable context was an explicit per-request option layered on this fresh
+inspection path: the legacy evidence-guided build invoked a host-supplied
+`selectForFreshEvidence` projection after its first current evidence result
+and packed matching protected records as advisory items. That build went
+(t1114 B8b), and the selector with it (t1114 B16): a host that still binds one
+has it ignored. The reusable-context store, its content protection and its
+status stay as the host configures them.
 
 Bootstrap proposals and their creation audit retain only safe cache status,
 fresh/reused contribution counts, packed byte/token counts, and selected

@@ -36,7 +36,9 @@ export type FluxNodeRunMode = (typeof FLUXNODE_RUN_MODES)[number];
  * - `model`: the model id to use, such as "claude-haiku-5-5";
  * - `mode`: see `FLUXNODE_RUN_MODES`;
  * - `timeoutMs`: the longest the run may take, at most 7 days;
- * - `humanness`: an integer 0 to 100, how human the run's input looks; 0 (the default) is today's path.
+ * - `humanness`: an integer 0 to 100, how human the run's input looks; 0 (the default) is today's path;
+ * - `recordings`: whether the run keeps recordings of its explorations; default true;
+ * - `offlineEngine`: whether the offline engine checks drafts against those recordings; default true.
  */
 export const fluxNodeOptionsSchema = z
   .object({
@@ -46,7 +48,9 @@ export const fluxNodeOptionsSchema = z
     model: z.string().regex(FLUXNODE_MODEL_ID_PATTERN, "A model id is 1 to 128 of letters, digits, \".\", \"_\", \":\", \"/\" and \"-\"."),
     mode: z.enum(FLUXNODE_RUN_MODES),
     timeoutMs: z.number().int().positive().max(7 * 24 * 60 * 60 * 1000),
-    humanness: humannessSchema
+    humanness: humannessSchema,
+    recordings: z.boolean(),
+    offlineEngine: z.boolean()
   })
   .partial()
   .strict();
@@ -62,6 +66,8 @@ export type FluxNodeResolvedOptions = {
   model?: string;
   timeoutMs?: number;
   humanness?: number;
+  recordings: boolean;
+  offlineEngine: boolean;
 };
 
 /** The run's options: each override wins over the declaration, and Core's defaults fill the rest. */
@@ -70,7 +76,9 @@ export function resolveFluxNodeOptions(declared: FluxNodeOptions | undefined, ov
     retries: Math.max(FLUXNODE_MIN_RETRIES, overrides?.retries ?? declared?.retries ?? FLUXNODE_MIN_RETRIES),
     judge: overrides?.judge ?? declared?.judge ?? "auto",
     budgetUsd: overrides?.budgetUsd ?? declared?.budgetUsd ?? FLUXNODE_DEFAULT_BUDGET_USD,
-    mode: overrides?.mode ?? declared?.mode ?? "auto"
+    mode: overrides?.mode ?? declared?.mode ?? "auto",
+    recordings: overrides?.recordings ?? declared?.recordings ?? true,
+    offlineEngine: overrides?.offlineEngine ?? declared?.offlineEngine ?? true
   };
   const model = overrides?.model ?? declared?.model;
   if (model !== undefined) resolved.model = model;

@@ -2,7 +2,9 @@
 // path has already made (binding, provider, permission ground, routing, harness options,
 // instruction authority, the purse), and the service's own stores by what they do.
 
+import type { AutomationStudioTaskAttemptPath } from "@fluxiq/contracts/automation";
 import type { AutomationStudioRuntimeSession } from "../../../../../flows/authoring/model/index.ts";
+import type { AutomationStudioRunControlRegistry } from "../../../run-control/index.ts";
 import type { AutomationStudioAnswerFirstFlowWriter } from "../apply-proven/index.ts";
 import type { AutomationStudioAnswerFirstSourceOwner } from "../flow-run/index.ts";
 import type { AutomationStudioFlowCandidateDraftStore } from "../../candidate-drafts/index.ts";
@@ -20,6 +22,7 @@ import type { automationStudioFlowBootstrapDraftActs, AutomationStudioHarnessOpt
 import type { AutomationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../../runtime/loop-limits/index.ts";
 import type { AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import type { AutomationStudioAnswerFirstOfflineInput } from "../../flow-recordings/index.ts";
 
 export type AutomationStudioAnswerFirstAttemptInput = {
   /** The generate call's own input: what the answer is held under for a Stop (`./stop-answer.ts`). */
@@ -84,4 +87,22 @@ export type AutomationStudioAnswerFirstAttemptInput = {
   partActs?: AutomationStudioAnswerFirstPartActs | undefined;
   /** A caller's own settings for this attempt, read (`../caller/options.ts`): its task key, its check and judge, its person port and its scope. The model and budget were applied before it opened. Absent on a chat attempt, which is then exactly as it was. */
   caller?: AutomationStudioAnswerFirstCallerOptions | undefined;
+  /**
+   * The offline engine's input (t1114, I-9): its two settings as resolved, the Flow's recordings, this attempt's own so far, and
+   * the domain's half of the state engine. The engine runs after the draft and as the model's tool (`../offline-engine/`).
+   * Absent only in older tests, where the engine says plainly that it was not run.
+   */
+  offline?: AutomationStudioAnswerFirstOfflineInput | undefined;
+  /**
+   * Where the attempt says who it is to its recording (`../../flow-recordings/attempt.ts`), so one that throws after
+   * exploring or repairing still keeps it: a reader of its id and path, set once it has opened, and taken back
+   * (`undefined`) where it tried nothing. Absent, nothing is told.
+   */
+  recording?: { identify(current: (() => { attemptId: string; path: AutomationStudioTaskAttemptPath }) | undefined): void } | undefined;
+  /**
+   * The service's run control (`../../../run-control/`): the attempt opens its session's run there while it works, so a
+   * person's take over holds it before its next call to the target and hand back lets it go on (`../run-control/`).
+   * Absent, nobody can hold it.
+   */
+  runControl?: Pick<AutomationStudioRunControlRegistry, "open" | "close"> | undefined;
 };

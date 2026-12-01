@@ -25,7 +25,8 @@ export type AutomationStudioServiceTrialCollaborators = Readonly<{
   /** The Flow's LLM execution dependency digest now. */
   dependencyDigest(projectId: string, flowId: string): Promise<string>;
   catalogue(): Pick<AutomationStudioCatalogue, "listPublishedFlowSnapshots" | "listFlowPublicationRecords">;
-  startRuntimeSession(input: { projectId: string; flowId: string; runId: string; metadata: JsonObject }): Promise<AutomationStudioRuntimeSession>;
+  /** A queued run record for a trial's run to be stored under; it runs nothing. */
+  openRunSession(input: { projectId: string; flowId: string; runId: string; metadata: JsonObject }): Promise<AutomationStudioRuntimeSession>;
   writeRuntimeSession(projectId: string, session: AutomationStudioRuntimeSession): Promise<void>;
   /** The executor's parts a run's options are made from (`../runtime-session/graph-options.ts`). */
   executor(): Pick<Parameters<typeof automationStudioRunGraphOptions>[0], "io" | "runtimeService" | "nativeNodeRuntime" | "hostRuntime">;

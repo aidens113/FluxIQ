@@ -1,7 +1,7 @@
 // The warning before the last refusal of a run, in the words of the loop it is sent in (`../refusal-run.ts`, t587).
 // A8 launch 6 (`run-mv85vjqo-4c022aec`, step 107): the project supervisor, a loop that drafts nothing, was told the Flow
-// would be tested and judged as it stands; nothing was, and the build threw. The draft and candidate wordings are pinned
-// byte for byte as they were before.
+// would be tested and judged as it stands; nothing was, and the build threw. The draft wording is pinned byte for byte as
+// it was before.
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
 import { automationStudioLlmEvidenceRefusalRun } from "../../evidence-progress/index.ts";
@@ -30,10 +30,8 @@ describe("the warning that one more refusal of a kind is caught as a repeat", ()
     expect(told).not.toContain("tested and judged as it stands");
   });
 
-  it("words the draft-mode and candidate-mode warnings for their loops, and never says a round ends", () => {
+  it("words the draft-mode warning for its loop, and never says a round ends", () => {
     expect(warning({})).toBe(`Your last 2 decisions were refused, or changed nothing, for the same reason (${reason}), so another decision of that kind will not get further. One more refused for it is caught as a repeat, and you decide how to go on. `
       + "Do not send another decision of that kind: do what next beside the refusal says instead, run what the Flow still lacks, or complete if the Flow already does what the person asked.");
-    expect(warning({ draft: false, discoveryOnly: true })).toBe(`Your last 2 decisions were refused, or changed nothing, for the same reason (${reason}), so another decision of that kind will not get further. One more refused for it is caught as a repeat, and you decide how to go on. `
-      + "Do not send another decision of that kind: do what next beside the refusal says instead -- correct the lines a refused submission names and submit the whole candidate again -- or read the page below for what the Flow still needs.");
   });
 });

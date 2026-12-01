@@ -1,13 +1,17 @@
-// One open traced episode: who it is (project, episode, trace, activity, Flow)
-// and the screening sink its trace records through. The client gateway reaches
+// One open traced episode: who it is (project, episode, trace, activity, Flow),
+// the screening sink its trace records through, the store that trace is written
+// to, and the action commands it has taken so far. The client gateway reaches
 // `sink` through the episodes' capture source; HTTP run control reaches the
-// episode through the registry and records with `recordControl`.
+// episode through the registry and records with `recordControl`; a Flow
+// recording reads `store` and `operations` (`./attempt-recording/`).
 
 import type {
   ClientGatewayTraceActivity,
   ClientGatewayTraceManifest,
+  ClientGatewayTraceOperation,
   ClientGatewayTraceRecordResult,
-  ClientGatewayTraceSink
+  ClientGatewayTraceSink,
+  ClientGatewayTraceStore
 } from "../../../client-gateway/index.ts";
 import { automationStudioGatewayTraceControlInput } from "./control-event.ts";
 import { AUTOMATION_STUDIO_GATEWAY_TRACE_CONTROL } from "./control-vocabulary.ts";
@@ -21,14 +25,24 @@ export class AutomationStudioGatewayTraceOpenEpisode {
   readonly flowId: string | null;
   /** The screening sink: every event this episode's trace takes goes through it. */
   readonly sink: ClientGatewayTraceSink;
+  /** The store this episode's trace is written to (flushed to it as it goes, closed into it at the end). */
+  readonly store: ClientGatewayTraceStore;
+  private readonly taken: () => readonly ClientGatewayTraceOperation[];
 
-  constructor(identity: { projectId: string; episodeId: string; traceId: string; activity: ClientGatewayTraceActivity; flowId: string | null; sink: ClientGatewayTraceSink }) {
+  constructor(identity: { projectId: string; episodeId: string; traceId: string; activity: ClientGatewayTraceActivity; flowId: string | null; sink: ClientGatewayTraceSink; store: ClientGatewayTraceStore; operations: () => readonly ClientGatewayTraceOperation[] }) {
     this.projectId = identity.projectId;
     this.episodeId = identity.episodeId;
     this.traceId = identity.traceId;
     this.activity = identity.activity;
     this.flowId = identity.flowId;
     this.sink = identity.sink;
+    this.store = identity.store;
+    this.taken = identity.operations;
+  }
+
+  /** The action commands this episode's trace has recorded so far, screened, in order. */
+  operations(): readonly ClientGatewayTraceOperation[] {
+    return this.taken();
   }
 
   /**

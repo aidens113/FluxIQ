@@ -40,7 +40,6 @@ export * from "./sentence.ts";
 export * from "./stop.ts";
 export * from "./stored-columns.ts";
 export * from "./together-rows.ts";
-export * from "./unread-columns.ts";
 export * from "./without-tested-label.ts";
 export * from "./working-rows.ts";
 export * from "./working-sets.ts";

@@ -83,7 +83,7 @@ describe("the explored-packet label", () => {
 
   it("is written in one place, and every other module takes it from there", () => {
     const scanned = sourceFiles(join(RUNTIME_DIR, "llm")).concat(sourceFiles(join(RUNTIME_DIR, "adaptation", "recovery")));
-    expect(scanned).toContain(join(RUNTIME_DIR, "adaptation", "recovery", "annotation", "exploration.ts"));
+    expect(scanned).toContain(join(RUNTIME_DIR, "adaptation", "recovery", "context.ts"));
     expect(scanned).toContain(join(RUNTIME_DIR, "llm", "harness", "context-packet.ts"));
     expect(scanned).toContain(DEFINITION);
     for (const file of scanned.filter((path) => path !== DEFINITION)) {

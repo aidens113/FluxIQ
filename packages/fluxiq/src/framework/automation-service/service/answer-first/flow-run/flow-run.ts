@@ -48,6 +48,15 @@
 // run `run-mwo3dp11-a47a032d`'s third attempt ran its saved Flow, date sort and all, and its judges, shown none of
 // it, said no sort was recorded (0331-0510).
 //
+// **The run is recorded as a run of the Flow** (t1114 B13, `automationStudioAnswerFirstFlowRunSession`): a runtime session
+// of its own, `<attempt run id>.flow-run`, opened as it starts and written once with the engine's own trace as it ends, as
+// a build's trial records its run (`../../candidate-trial/run.ts`, `runIn`). Core's one projection of a session
+// (`../../summaries/conversions.ts`, `runtimeSessionToFlowRunDetail`) then reads, from what the engine traced and nothing
+// else, each step's action record (its node, its action, its outcome, the rung a retry or a held state took, its readiness
+// and how its target was found), the recovery attempts and the interventions; the trail keeps none of those. Its metadata
+// names the attempt's run (`attemptFlowRun`); the attempt's rows stay under the attempt's own run. Recording never costs
+// the run its answer: a session that cannot be opened or written is said in the step log, and the run goes on.
+//
 // **How human the run acts is resolved by precedence** (`resolveHumanness`): a caller's own level, then the
 // task's stored level, then the run Flow's stored level, then the request's starting value. With none of them
 // the options carry no level, which is today's path exactly. A stored 0 wins over a starting value.
@@ -91,6 +100,8 @@ import type { AutomationStudioHostRuntimeBoundary } from "../../../../../runtime
 import type { AutomationStudioAnswerFirstFlowRunEngine, AutomationStudioAnswerFirstFlowRunPorts } from "./ports.ts";
 import type { AutomationStudioAnswerFirstSourceRead } from "./source-authority.ts";
 import { automationStudioAnswerFirstFlowRunStepsRan, type AutomationStudioAnswerFirstFlowRunEnded } from "./steps-ran.ts";
+import type { AutomationStudioRuntimeSession } from "../../../../../flows/authoring/model/index.ts";
+import type { AutomationStudioGraphExecutionTrace } from "../../../executor/index.ts";
 
 type Assembled = Extract<AutomationStudioAnswerFirstFlowRunAssembly, { ok: true }>;
 type Saved = { steps: readonly AutomationStudioFlowDraftStep[]; stepsDigest: string; candidateId?: string | undefined; stated?: readonly AutomationStudioAnswerFirstStatedToggle[] | undefined };
@@ -123,17 +134,23 @@ export async function automationStudioAnswerFirstFlowRun(ports: AutomationStudio
   if (outside !== undefined) return { kind: "outside_scope", said: outside };
   const watch = automationStudioAnswerFirstFlowRunWatch(ports.stepped);
   const pages = automationStudioAnswerFirstFlowRunLivePages(ports.result, { buildPlan: assembly.buildPlan, locator: assembly.locator, saved: saved.steps });
+  const recorded = automationStudioAnswerFirstFlowRunSession(ports.runId, saved.stepsDigest);
   try {
     const declined = await automationStudioAnswerFirstFlowRunPermission(ports, assembly, saved.steps);
     if (stopped()) return { kind: "stopped" };
     if (declined) return { kind: "permission_declined", consequences: declined };
+    // The run is recorded as a run of the Flow, its trace written as it ends (header).
+    await recorded.begin(ports.engine());
     const went = await run(ports, assembly, saved, basis, watch, signal, () => halt.abort(), scope, pages);
     const ended = await handedOver(ports, went, signal, (from) => run(ports, assembly, saved, basis, watch, signal, () => halt.abort(), scope, pages, from));
     pages.ended(ended.graph);
-    if (ended.code === CANCELLED || stopped()) return { kind: "stopped" };
+    const stoppedNow = ended.code === CANCELLED || stopped();
+    await recorded.end({ trace: ended.trace, reachedEnd: ended.reachedEnd, code: ended.code, stopped: stoppedNow });
+    if (stoppedNow) return { kind: "stopped" };
     return outcome(ports, assembly, saved, ended, watch);
   } catch (error) {
     pages.ended(undefined);
+    await recorded.end({ reachedEnd: false, code: THREW, stopped: stopped() || isCancellation(error) });
     if (stopped() || isCancellation(error)) return { kind: "stopped" };
     return outcome(ports, assembly, saved, { reachedEnd: false, code: THREW }, watch);
   }
@@ -249,7 +266,7 @@ function gatedOptions(ports: AutomationStudioAnswerFirstFlowRunPorts, assembly: 
     const stored = await ports.sink.recordBatch(batch);
     pages.captured(batch);
     return stored;
-  }, ...(parking ? { parking } : {}), ...(caller ? { inputs: { ...given.inputs, ...caller } } : {}), ...(humanness !== undefined ? { humanness } : {}), ...(port ? { inputUse: port } : {}) };
+  }, ...(parking ? { parking } : {}), ...(ports.runControl ? { runControl: ports.runControl } : {}), ...(caller ? { inputs: { ...given.inputs, ...caller } } : {}), ...(humanness !== undefined ? { humanness } : {}), ...(port ? { inputUse: port } : {}) };
   return watch.asked(automationStudioAnswerFirstRunActGate(watch.sent(own), { record: ports.record, settle: true, claimedActs, scope: { projectId: ports.input.projectId, flowId: ports.input.flowId }, ...(engine.definitions ? { definitions: engine.definitions } : {}) }));
 }
 
@@ -286,4 +303,49 @@ async function sourceOf(ports: AutomationStudioAnswerFirstFlowRunPorts, saved: S
     if (source?.status === "unknown" || source?.status === "bound" && typeof source.record?.candidate?.summary === "string") return source;
   } catch { return { status: "unknown", code: "unavailable" }; }
   return { status: "unknown", code: "unavailable" };
+}
+
+/** The session a saved Flow's run inside the attempt run `runId` is recorded under (header). */
+export function automationStudioAnswerFirstFlowRunSessionId(runId: string): string {
+  return `${runId}.flow-run`;
+}
+
+/** How the run ended, as its session says it. */
+type Recorded = { trace?: AutomationStudioGraphExecutionTrace | undefined; reachedEnd: boolean; code?: string | undefined; stopped?: boolean };
+
+/**
+ * The recording of one saved Flow's run (header): `begin` opens its session `running` where the engine has sessions,
+ * `end` writes it once with the engine's trace and how it ended. Neither ever throws.
+ */
+export function automationStudioAnswerFirstFlowRunSession(attemptRunId: string, stepsDigest: string, now: () => number = Date.now): { begin(engine: Pick<AutomationStudioAnswerFirstFlowRunEngine, "sessions">): Promise<void>; end(ended: Recorded): Promise<void> } {
+  let open: { session: AutomationStudioRuntimeSession; startedAt: number; write: (session: AutomationStudioRuntimeSession) => Promise<void> } | undefined;
+  let ended = false;
+  const marker = { attemptRunId, stepsDigest };
+  return {
+    async begin(engine) {
+      const sessions = engine.sessions;
+      if (!sessions || open) return;
+      try {
+        const opened = await sessions.openSession({ runId: automationStudioAnswerFirstFlowRunSessionId(attemptRunId), metadata: { attemptFlowRun: marker } });
+        const startedAt = now();
+        await sessions.writeSession({ ...opened, status: "running", startedAt });
+        open = { session: opened, startedAt, write: sessions.writeSession };
+      } catch {
+        automationStudioLlmStepLogNote("The saved Flow's run could not be recorded as a run of the Flow; it goes on, and its steps reach only the attempt's own record.");
+      }
+    },
+    async end(run) {
+      if (!open || ended) return;
+      ended = true;
+      const status: AutomationStudioRuntimeSession["status"] = run.stopped ? "cancelled" : run.trace?.status === "succeeded" || run.trace?.status === "failed" || run.trace?.status === "cancelled" ? run.trace.status : run.reachedEnd ? "succeeded" : "failed";
+      try {
+        await open.write({
+          ...open.session, status, startedAt: open.startedAt, finishedAt: Math.max(open.startedAt, now()), ...(run.trace ? { trace: run.trace } : {}),
+          metadata: { ...(open.session.metadata ?? {}), attemptFlowRun: { ...marker, reachedEnd: run.reachedEnd, ...(run.code === undefined ? {} : { code: run.code }) } }
+        });
+      } catch {
+        automationStudioLlmStepLogNote("The saved Flow's run could not write how it ended to its record; its answer stands.");
+      }
+    }
+  };
 }

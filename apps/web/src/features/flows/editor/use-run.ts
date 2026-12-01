@@ -1,43 +1,64 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import type { ProgramCommandTransport } from "../../automation-studio/data/program-transport";
-import { asRecord, runResult, textOf } from "../../home/model";
-import { freshId, runPayload } from "../requests";
+import { useCallback, useRef, useState } from "react";
+import { RUN_STARTING_STATE, runLiveStateAfter, usePersonAsk, type RunLiveState } from "../../automation-studio/fluxnode-runs";
+import { followRuntimeRun, handBackRuntimeRun, startRuntimeRun, stopRuntimeRun, takeOverRuntimeRun } from "../../automation-studio/runtime";
+import { runEnding, type RunEnding } from "./run-ending";
 
 /** Where the Run button is: nothing yet, asking for inputs, a run going, or how it ended. */
 export type RunState =
   | { state: "idle" }
   | { state: "asking" }
-  | { state: "running"; runId: string }
-  | { state: "ended"; runId: string; label: string; tone: string }
+  | { state: "running"; runId: string; live: RunLiveState; holder: "fluxiq" | "person" }
+  | ({ state: "ended"; runId: string } & RunEnding)
   | { state: "lost"; runId: string }
   | { state: "refused"; reason: string; runId?: string };
 
 /**
- * A whole run of the Flow from its start. The run is named before it begins, so the page links
- * to it in Runs while it goes. The request waits for the run's end; when the page stops waiting
- * first, it says the run may still be going rather than calling it failed.
+ * A whole run of the Flow from its start, as a run of the Flow's FluxNode through the FluxNode API with the
+ * panel session. The run is named as soon as it starts, so the page links to it in Runs while it goes, and it is
+ * followed to its end. Stop, Take control and Return control are the run's own; whether it is working live or
+ * checking itself offline is the run's own events. A run that needs the person asks them in a window; when the
+ * page stops following, it says the run may still be going rather than calling it failed.
  */
-export function useRun(studio: ProgramCommandTransport, flow: { projectId: string; flowId: string }, onEnded: () => void) {
+export function useRun(flow: { projectId: string; flowId: string }, onEnded: () => void) {
   const [run, setRun] = useState<RunState>({ state: "idle" });
+  const person = usePersonAsk();
+  const current = useRef<string | null>(null);
   const ask = useCallback(() => setRun({ state: "asking" }), []);
   const cancel = useCallback(() => setRun({ state: "idle" }), []);
   const start = useCallback(async (inputs: Record<string, unknown>) => {
-    const runId = freshId();
-    setRun({ state: "running", runId });
-    const response = await studio.post("run-runtime-session", runPayload(flow, inputs, runId));
-    const session = asRecord(asRecord(response.payload)?.runtimeSession);
-    const status = textOf(session?.status);
-    if (response.ok && status) {
-      const result = runResult(status);
-      setRun({ state: "ended", runId, label: result.label, tone: result.tone });
-    } else if (response.status === 0) {
-      setRun({ state: "lost", runId });
-    } else {
-      setRun({ state: "refused", reason: response.error ?? "The Flow could not be run.", ...(status ? { runId } : {}) });
+    const started = await startRuntimeRun({ ...flow, inputs });
+    if (!started.ok) {
+      setRun({ state: "refused", reason: started.error || "The Flow could not be run." });
+      return;
     }
+    const runId = started.run.runId;
+    current.current = runId;
+    setRun({ state: "running", runId, live: RUN_STARTING_STATE, holder: "fluxiq" });
+    const ended = await followRuntimeRun(runId, {
+      onEvent: (event) => setRun((was) => (was.state === "running" && was.runId === runId ? { ...was, live: runLiveStateAfter(was.live, event) } : was)),
+      askPerson: person.ask
+    });
+    current.current = null;
+    if (ended.ok) setRun({ state: "ended", runId, ...runEnding(ended.result.status) });
+    else setRun({ state: "lost", runId });
     onEnded();
-  }, [studio, flow, onEnded]);
-  return { run, ask, cancel, start };
+  }, [flow, onEnded, person.ask]);
+  const stop = useCallback(async () => {
+    const runId = current.current;
+    if (!runId) return;
+    const stopped = await stopRuntimeRun(runId);
+    if (!stopped.ok) setRun((was) => (was.state === "running" ? { state: "refused", reason: stopped.error, runId } : was));
+  }, []);
+  const hold = useCallback(async (holder: "fluxiq" | "person") => {
+    const runId = current.current;
+    if (!runId) return;
+    const answered = await (holder === "person" ? takeOverRuntimeRun(runId) : handBackRuntimeRun(runId));
+    if (answered.ok) setRun((was) => (was.state === "running" && was.runId === runId ? { ...was, holder } : was));
+    else setRun((was) => (was.state === "running" ? { state: "refused", reason: answered.error, runId } : was));
+  }, []);
+  const takeControl = useCallback(() => hold("person"), [hold]);
+  const returnControl = useCallback(() => hold("fluxiq"), [hold]);
+  return { run, ask, cancel, start, stop, takeControl, returnControl, person };
 }

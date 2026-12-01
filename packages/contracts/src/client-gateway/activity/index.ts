@@ -2,6 +2,7 @@
 export * from "./activity.ts";
 export * from "./agent.ts";
 export * from "./capability-id.ts";
+export * from "./offline.ts";
 export * from "./phase.ts";
 export * from "./project-card.ts";
 export * from "./recovery/index.ts";

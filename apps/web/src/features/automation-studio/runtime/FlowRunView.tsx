@@ -3,17 +3,15 @@
 import { DataTable, StatusBadge, SummaryStrip } from "../../programs/shared-ui";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CircleCheck } from "lucide-react";
-import type { AutomationStudioActionPermissionRequest } from "fluxiq/automation/action-permissions";
 import { RunHistory } from "./RunHistory";
-import { RunPermissionRequest } from "./RunPermissionRequest";
 import { RunControlBar } from "./RunControlBar";
 import { useRunControl } from "./useRunControl";
 import { commitRuntimeRunChanged } from "./run-commands";
+import { flowRunSummary, PersonNeededModal, RUN_STARTING_STATE, runLiveStateAfter, usePersonAsk, type RunLiveState } from "../fluxnode-runs";
 import { sortRuntimeRunsForDebugView } from "./run-detail-model";
 import {
   buildAutomationRuntimeRunPayload,
   createRuntimeReadinessRequestGate,
-  isAutomationRuntimeExplicitLlmRunMode,
   parseRuntimeRunInputDocument,
   runtimeFlowInputPorts,
   runtimeFlowReadinessIssues,
@@ -21,11 +19,10 @@ import {
   runtimeTypedInputError,
   runtimeTypedInputErrors,
   updateRuntimeRunInputText,
-  type AutomationRuntimeRunMode,
   type AutomationRuntimeUiRunMode,
   type RuntimeReadinessIssue
 } from "./run-input-model";
-import { useRuntimeDetailCommands, useRuntimeExecutionCommands, type RuntimeDetailCommands, type RuntimeExecutionCommands } from "./runtime-host";
+import { useRuntimeExecutionCommands, type RuntimeExecutionCommands } from "./runtime-host";
 import { subscribeToAutomationStudioMutations } from "../stores/mutation-transaction-store";
 import { registerAutomationStudioRuntimeActions, updateAutomationStudioRuntimeActions } from "../workspace/studio-action-registry";
 import { AUTOMATION_LLM_PROGRESS_LABELS } from "../authoring/blank-flow-authoring-model";
@@ -47,56 +44,21 @@ export type FlowRunViewProps = {
   onOpenAdaptation?(flowId: string | undefined, adaptationId: string): void;
   onOpenReadinessTarget?(target: RuntimeReadinessIssue["target"]): void;
 };
-/**
- * The run a permission request came back from, and what it ran with. Allowing
- * is honoured only while all of it still holds: the permission answers the
- * question this run asked, not one a changed Flow or changed inputs might ask.
- */
-type RunPermissionContext = {
-  projectId: string;
-  flowId: string;
-  runId: string;
-  mode: AutomationRuntimeUiRunMode;
-  inputText: string;
-  maxSteps: string;
-  runDetail: unknown;
-};
-
-/** How long a run whose request was cut short is read back for, and how often. */
-const RUN_READ_BACK_LIMIT_MS = 15 * 60_000;
-const RUN_READ_BACK_INTERVAL_MS = 2_000;
-const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
-
-/** The request timed out on its way back; the run it started is not known to have stopped. */
-function requestWasCutShort(result: { status?: number; code?: string }): boolean {
-  return result.status === 408 || result.status === 504 || result.code === "request_timeout";
-}
-
-/** The execute answer rebuilt from the run's own detail, as `run-runtime-session` builds it. */
-function runResultFromDetail(runDetail: any) {
-  const summary = runDetail?.summary ?? {};
-  const adaptationIds: string[] = Array.isArray(runDetail?.adaptationIds) ? runDetail.adaptationIds : [];
-  return {
-    runtimeSession: { runId: summary.runId, flowId: summary.flowId, status: summary.status },
-    runSummary: summary,
-    runDetailLink: { runId: summary.runId },
-    createdAdaptationIds: adaptationIds,
-    interventionCount: summary.interventionCount ?? 0,
-    terminalReason: summary.status,
-    ...(typeof summary.durableBehaviorChanged === "boolean" ? { durableBehaviorChanged: summary.durableBehaviorChanged } : {})
-  };
+/** What each run mode asks of the Flow's FluxNode: exploring starts fresh; no LLM intervention replays only what was saved. */
+function runChoiceOf(mode: AutomationRuntimeUiRunMode): { mode: "auto" | "explore"; budgetUsd?: number } {
+  if (mode === "explore_and_adapt") return { mode: "explore" };
+  if (mode === "no_llm_intervention") return { mode: "auto", budgetUsd: 0 };
+  return { mode: "auto" };
 }
 
 export function FlowRunView(props: FlowRunViewProps) {
   const commands = useRuntimeExecutionCommands();
-  const detailCommands = useRuntimeDetailCommands();
-  return <FlowRunViewContent {...props} commands={commands} loadRunDetail={detailCommands.loadDetail} />;
+  return <FlowRunViewContent {...props} commands={commands} />;
 }
 
-export function FlowRunViewContent(props: FlowRunViewProps & { commands: RuntimeExecutionCommands; loadRunDetail?: RuntimeDetailCommands["loadDetail"] }) {
+export function FlowRunViewContent(props: FlowRunViewProps & { commands: RuntimeExecutionCommands }) {
   const orderedSessions = useMemo(() => sortRuntimeRunsForDebugView(props.runtimeSessions), [props.runtimeSessions]);
   const [inputText, setInputText] = useState("{}");
-  const [maxSteps, setMaxSteps] = useState("50");
   const [runningMode, setRunningMode] = useState<string | null>(null);
   const [runError, setRunError] = useState("");
   const [lastRun, setLastRun] = useState<any | null>(null);
@@ -105,7 +67,8 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
   const [activeRunStartedAt, setActiveRunStartedAt] = useState<number | null>(null);
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [lastMode, setLastMode] = useState<AutomationRuntimeUiRunMode>("fully_adaptive");
-  const [runPermission, setRunPermission] = useState<RunPermissionContext | null>(null);
+  const [liveState, setLiveState] = useState<RunLiveState>(RUN_STARTING_STATE);
+  const person = usePersonAsk();
   const runGenerationRef = useRef(0);
   const [readiness, setReadiness] = useState<{ loading: boolean; instructions: any[]; router: any | null; subflowTotal: number; error: string; instructionReadiness?: { ready: boolean; instructionIds: string[] } }>({ loading: false, instructions: [], router: null, subflowTotal: 0, error: "" });
   const readinessRequestGateRef = useRef<ReturnType<typeof createRuntimeReadinessRequestGate> | null>(null);
@@ -133,7 +96,6 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
     setInputText(JSON.stringify(defaults));
     setLocalRunIds([]);
     runGenerationRef.current += 1;
-    setRunPermission(null);
   }, [props.flow?.flowId, props.projectId]);
   useEffect(() => {
     void loadReadiness();
@@ -144,143 +106,48 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
       flowId: props.flow.flowId
     });
   }, [loadReadiness, props.flow?.flowId, props.projectId]);
-  // A run that stopped to ask carries the question in its run detail, not in
-  // the execute answer. The compact detail keeps the run's metadata, which is
-  // where Core writes it. A later run, or another Flow, supersedes the read.
-  const readRunPermission = async (generation: number, context: Omit<RunPermissionContext, "runDetail">, loaded?: any) => {
-    let runDetail: any = loaded;
-    if (runDetail === undefined) {
-      if (!props.loadRunDetail) return;
-      try {
-        const detail = await props.loadRunDetail({ projectId: context.projectId, runId: context.runId, compact: true });
-        runDetail = detail.ok ? detail.payload?.runDetail : undefined;
-      } catch {
-        /* best-effort: the run is already shown, and its detail stays readable in Previous Runs */
-        return;
-      }
-    }
-    if (runGenerationRef.current !== generation || runDetail?.metadata?.permissionRequest === undefined) return;
-    setRunPermission({ ...context, runDetail });
-  };
-  // A command gets 30 seconds, and an exploring recovery takes longer. When
-  // the request that started a run is cut short, the run goes on in Core, so
-  // it is read back by its id until it ends -- otherwise its result, and any
-  // question it came back with, would never reach the person. `null` is a run
-  // still unfinished at the limit, or one this view no longer shows.
-  const readRunBack = async (generation: number, runId: string): Promise<any | null> => {
-    if (!props.loadRunDetail || !props.projectId) return null;
-    const deadline = Date.now() + RUN_READ_BACK_LIMIT_MS;
-    while (Date.now() < deadline && runGenerationRef.current === generation) {
-      await new Promise((resolve) => setTimeout(resolve, RUN_READ_BACK_INTERVAL_MS));
-      try {
-        const detail = await props.loadRunDetail({ projectId: props.projectId, runId, compact: true });
-        const runDetail = detail.ok ? detail.payload?.runDetail : undefined;
-        if (TERMINAL_RUN_STATUSES.has(runDetail?.summary?.status)) return runDetail;
-      } catch {
-        /* best-effort: a run not written yet, or one failed read, is read again until the limit */
-      }
-    }
-    return null;
-  };
   /**
-   * `permittedConsequences` is present only when a person allowed a run's
-   * request, and is then exactly that request's `missing` classes: the run is
-   * permitted what was asked and nothing more. A run started any other way
-   * carries none. A model-assisted run needs nothing else: pressing Run calls
-   * the endpoint.
+   * Running a Flow starts its FluxNode and follows the run to its end. A run that needs the person asks them in a
+   * window and goes on with their answer; a run that cannot go on without them ends waiting for them.
    */
-  const runFlow = async (mode: AutomationRuntimeUiRunMode, permittedConsequences?: AutomationStudioActionPermissionRequest["missing"]) => {
-    const explicitLlmMode = isAutomationRuntimeExplicitLlmRunMode(mode);
-    const runtimeMode: AutomationRuntimeRunMode = explicitLlmMode ? "manual_approval" : mode;
+  const runFlow = async (mode: AutomationRuntimeUiRunMode) => {
     const generation = ++runGenerationRef.current;
-    const ranWith = { projectId: props.projectId ?? "", flowId: props.flow?.flowId ?? "", mode, inputText, maxSteps };
-    setRunPermission(null);
     setRunningMode(mode);
     setRunError("");
     const inputErrors = runtimeTypedInputErrors(props.flow, runtimeRunInputValues(inputText));
     if (inputErrors.length) { setRunError(inputErrors[0] ?? "Run inputs are invalid."); setRunningMode(null); return; }
-    const payload = buildAutomationRuntimeRunPayload({ projectId: props.projectId, flowId: props.flow?.flowId, mode: runtimeMode, inputText, maxSteps });
+    const payload = buildAutomationRuntimeRunPayload({ projectId: props.projectId, flowId: props.flow?.flowId, inputText });
     if (!payload.ok) { setRunError(payload.error); setRunningMode(null); return; }
     setLastMode(mode);
-    if (explicitLlmMode) {
-      // Named here rather than by Core, so the run can be read back if this
-      // request is cut short (Core's `newRunId`).
-      const newRunId = globalThis.crypto.randomUUID();
-      const result = await props.commands.execute({
-        ...payload.payload,
-        runIntent: mode,
-        ...(permittedConsequences?.length ? { permittedConsequences: [...permittedConsequences] } : {}),
-        newRunId
-      });
-      const runId = result.payload?.runtimeSession?.runId;
-      if (result.ok && result.payload?.runtimeSession && runId) {
-        setRunningMode(null);
-        rememberLocalRun(runId);
-        commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId });
-        setLiveRunId(runId);
-        setLastRun(result.payload);
-        await readRunPermission(generation, { ...ranWith, runId });
-        return;
-      }
-      if (!requestWasCutShort(result)) { setRunningMode(null); setRunError(result.code === "automation.instructions_required" || result.code === "automation.instruction_led_authoring_required" ? "Author task instructions in Instructions before running this automation." : "The LLM-assisted run could not be completed."); return; }
-      rememberLocalRun(newRunId);
-      setLiveRunId(newRunId);
-      const runDetail = await readRunBack(generation, newRunId);
-      setRunningMode(null);
-      commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId: newRunId });
-      if (!runDetail) { if (runGenerationRef.current === generation) setRunError("The run is still going on the server. Open it in Previous Runs when it ends."); return; }
-      setLastRun(runResultFromDetail(runDetail));
-      await readRunPermission(generation, { ...ranWith, runId: newRunId }, runDetail);
-      return;
-    }
-    const queued = await props.commands.start({ projectId: payload.payload.projectId, flowId: payload.payload.flowId, inputs: payload.payload.inputs });
-    if (!queued.ok || !queued.payload?.runtimeSession?.runId) { setRunningMode(null); setRunError(queued.error ?? "Runtime session could not be queued."); return; }
-    const runId = queued.payload.runtimeSession.runId;
+    const started = await props.commands.startRun({ projectId: payload.payload.projectId, flowId: payload.payload.flowId, inputs: payload.payload.inputs, ...runChoiceOf(mode) });
+    if (!started.ok) { setRunningMode(null); setRunError(started.error); return; }
+    const runId = started.run.runId;
     rememberLocalRun(runId);
     commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId });
     setActiveRunId(runId);
     setActiveRunStartedAt(Date.now());
     setLiveRunId(runId);
-    const result = await props.commands.execute({ ...payload.payload, runId });
-    const readBack = !result.ok && requestWasCutShort(result) ? await readRunBack(generation, runId) : undefined;
+    setLiveState(RUN_STARTING_STATE);
+    const ended = await props.commands.followRun(runId, {
+      onEvent: (event) => { if (runGenerationRef.current === generation) setLiveState((current) => runLiveStateAfter(current, event)); },
+      askPerson: person.ask
+    });
     setRunningMode(null);
     setActiveRunId(null);
     setActiveRunStartedAt(null);
     commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId });
-    if (readBack) {
-      setLastRun(runResultFromDetail(readBack));
-      await readRunPermission(generation, { ...ranWith, runId }, readBack);
-      return;
-    }
-    if (!result.ok || !result.payload?.runtimeSession) { setRunError(result.error ?? "Runtime session could not be completed."); return; }
-    setLastRun(result.payload);
-    await readRunPermission(generation, { ...ranWith, runId });
+    if (!ended.ok) { setRunError(ended.error); return; }
+    setLastRun(flowRunSummary(ended.result));
   };
   const requestRun = (mode: AutomationRuntimeUiRunMode) => { void runFlow(mode); };
-  // Allow and run again: the same run intent, permitted exactly the missing
-  // classes, and only while the Flow and inputs are the ones the run
-  // asked with. Don't allow sends nothing and only forgets the question.
-  const allowRunPermission = (request: AutomationStudioActionPermissionRequest) => {
-    const pending = runPermission;
-    if (!pending || !isAutomationRuntimeExplicitLlmRunMode(pending.mode)) return;
-    if (pending.projectId !== (props.projectId ?? "") || pending.flowId !== (props.flow?.flowId ?? "") || pending.inputText !== inputText || pending.maxSteps !== maxSteps) {
-      setRunPermission(null);
-      setRunError("The Flow or its run inputs changed since this run asked. Run it again before allowing anything.");
-      return;
-    }
-    setRunError("");
-    void runFlow(pending.mode, request.missing);
-  };
   const stopRun = async () => {
     if (!props.projectId || !activeRunId) return;
-    const result = await props.commands.cancel({ projectId: props.projectId, runId: activeRunId });
-    if (!result.ok) setRunError(result.error ?? "Run could not be stopped.");
+    const result = await props.commands.stop(activeRunId);
+    if (!result.ok) setRunError(result.error);
     else commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId: activeRunId });
   };
-  // The run a person can pause: the one this panel started, or an authorized
-  // run whose id is known while its request is still open.
-  const controlledRunId = activeRunId ?? (runningMode ? liveRunId : null);
-  const runControl = useRunControl({ projectId: props.projectId, runId: controlledRunId, commands: props.commands });
+  // The run a person can take over: the one this panel started and is following.
+  const runControl = useRunControl({ runId: activeRunId, live: liveState, commands: props.commands });
   const studioRuntimeActions = {
     // The header's Play and Stop drive the run panel a person is looking at, not
     // whichever one mounted last. The object-scoped view ids make a Run and test
@@ -288,10 +155,10 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
     // panel. `FlowGraphCanvas` resolves graph actions the same way.
     active: () => props.activeRef?.current ?? true,
     canPlay: Boolean(props.projectId && props.flow?.flowId && !runningMode && !activeRunId),
-    canPause: runControl.canPause,
+    canPause: runControl.canTakeOver,
     canStop: Boolean(props.projectId && activeRunId),
     play: () => { requestRun(lastMode); },
-    pause: () => { void runControl.pause(false); },
+    pause: () => { void runControl.takeOver(); },
     stop: () => { void stopRun(); }
   };
   useEffect(() => registerAutomationStudioRuntimeActions(studioRuntimeActionId, studioRuntimeActions), [studioRuntimeActionId]);
@@ -311,10 +178,8 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
         readiness={readiness}
         flow={props.flow}
         inputText={inputText}
-        maxSteps={maxSteps}
         runningMode={runningMode}
         onInputText={setInputText}
-        onMaxSteps={setMaxSteps}
         onRun={requestRun}
         activeRunId={activeRunId}
         activeRunStartedAt={activeRunStartedAt}
@@ -325,14 +190,10 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
         onOpenLiveLog={() => activeRunId && setLiveRunId(activeRunId)}
         {...(props.onOpenReadinessTarget ? { onOpenTarget: props.onOpenReadinessTarget } : {})}
       />
-      {controlledRunId ? <RunControlBar control={runControl} {...(props.onOpenReadinessTarget ? { onOpenInstructions: () => props.onOpenReadinessTarget?.("instructions") } : {})} /> : null}
+      {activeRunId ? <RunControlBar control={runControl} {...(props.onOpenReadinessTarget ? { onOpenInstructions: () => props.onOpenReadinessTarget?.("instructions") } : {})} /> : null}
       {runError ? <div role="alert"><p className="automation-runtime-message">{runError}</p>{props.onOpenReadinessTarget ? <button className="button" onClick={() => props.onOpenReadinessTarget?.("instructions")} type="button">Open task Instructions</button> : null}</div> : null}
-      {lastRun ? <RuntimePostRunSummary result={lastRun} {...(props.onOpenAdaptation ? { onOpenAdaptation: props.onOpenAdaptation } : {})} {...(runPermission && runPermission.runId === lastRun.runtimeSession?.runId ? { permission: {
-        runDetail: runPermission.runDetail,
-        busy: Boolean(runningMode),
-        onDismiss: () => setRunPermission(null),
-        ...(isAutomationRuntimeExplicitLlmRunMode(runPermission.mode) ? { onAllow: allowRunPermission } : {})
-      } } : {})} /> : null}
+      {lastRun ? <RuntimePostRunSummary result={lastRun} {...(props.onOpenAdaptation ? { onOpenAdaptation: props.onOpenAdaptation } : {})} /> : null}
+      <PersonNeededModal ask={person} />
       <RuntimeHistoryAndReplays
         flowId={props.flow?.flowId}
         focusRunId={liveRunId ?? lastRun?.runtimeSession?.runId}
@@ -357,7 +218,6 @@ export function RuntimeRunControlPanel(props: {
   disabled: boolean;
   flow: any;
   inputText: string;
-  maxSteps: string;
   runningMode: string | null;
   readiness: { loading: boolean; instructions: any[]; router: any | null; subflowTotal: number; error: string; instructionReadiness?: { ready: boolean; instructionIds: string[] } };
   activeRunId: string | null;
@@ -369,7 +229,6 @@ export function RuntimeRunControlPanel(props: {
   onOpenLiveLog(): void;
   onOpenTarget?(target: RuntimeReadinessIssue["target"]): void;
   onInputText(value: string): void;
-  onMaxSteps(value: string): void;
   onRun(mode: AutomationRuntimeUiRunMode): void;
 }) {
   const [selectedMode, setSelectedMode] = useState<AutomationRuntimeUiRunMode>("fully_adaptive");
@@ -408,7 +267,6 @@ export function RuntimeRunControlPanel(props: {
           <span>{runtimeModeDescription(selectedMode)}</span>
         </div>
         <div className="automation-runtime-run-actions">
-          <label><span>Step limit</span><input min={1} type="number" value={props.maxSteps} onChange={(event) => props.onMaxSteps(event.target.value)} /></label>
           <button className="button button-primary" disabled={props.disabled || props.readiness.loading || Boolean(props.readiness.error) || readinessIssues.length > 0 || inputErrors.length > 0 || !inputDocument.ok} onClick={() => props.onRun(selectedMode)} type="button">
             {props.runningMode === "diagnose_and_adapt" ? `${AUTOMATION_LLM_PROGRESS_LABELS.generatingProposal}...` : props.runningMode === "explore_and_adapt" ? `${AUTOMATION_LLM_PROGRESS_LABELS.inspectingLiveTarget}...` : props.runningMode ? "Running..." : "Run"}
           </button>
@@ -457,37 +315,32 @@ function RuntimeHistoryAndReplays(props: { projectId: string | null; flowId?: st
   </section>;
 }
 
+const PATH_LINES: Readonly<Record<string, string>> = Object.freeze({
+  replayed: "This run replayed the steps it had already learned.",
+  repaired: "This run repaired the steps it had learned where the page had changed, and kept the repair for next time.",
+  explored: "This run explored the site and kept what it learned for next time."
+});
+
+/** The run's ending: how it ended, how it got there and what it cost. */
 export function RuntimePostRunSummary(props: {
   result: any;
   onOpenAdaptation?(flowId: string | undefined, adaptationId: string): void;
-  /** The run's own detail and the answers to a permission request it may carry. */
-  permission?: { runDetail: unknown; busy: boolean; onAllow?(request: AutomationStudioActionPermissionRequest): void; onDismiss(): void };
 }) {
   const session = props.result.runtimeSession ?? {};
   const adaptationIds = Array.isArray(props.result.createdAdaptationIds) ? props.result.createdAdaptationIds : [];
-  const durable = props.result.durableBehaviorChanged;
-  const learning = durable === true
-    ? "This run kept a change for future runs."
-    : durable === false
-      ? adaptationIds.length
-        ? "Changes were recorded, but this run did not keep a change for future runs. Open the adaptation details to see whether a change is proposed, waiting, or held back."
-        : "This run did not keep a change for future runs."
-      : "Whether this run kept a change is not available.";
+  const learning = PATH_LINES[props.result.path] ?? "How this run got its result is not available.";
   return (
     <section className="automation-runtime-log-section">
       <header><strong>Last Run</strong><span>{session.runId ?? "-"}</span></header>
-      {props.permission ? <RunPermissionRequest busy={props.permission.busy} onDismiss={props.permission.onDismiss} runDetail={props.permission.runDetail} {...(props.permission.onAllow ? { onAllow: props.permission.onAllow } : {})} /> : null}
       <p className="automation-runtime-message" role="status">{learning}</p>
       <SummaryStrip items={[
         ["Status", session.status ?? "-"],
-        ["Actions", props.result.runSummary?.actionAttemptCount ?? session.trace?.attempts?.length ?? 0],
-        ["Recovery", props.result.runSummary?.metadata?.recoveryAttemptCount ?? 0],
-        ["Interventions", props.result.interventionCount ?? 0],
-        ["Adaptations", adaptationIds.length],
-        ["Durable", durable === true ? "yes" : durable === false ? "no" : "unknown"]
+        ["Path", props.result.path ?? "-"],
+        ["Cost", typeof props.result.costUsd === "number" ? `$${props.result.costUsd.toFixed(2)}` : "-"],
+        ["Adaptations", adaptationIds.length]
       ]} />
       <DataTable label="Run result summary" columns={["Field", "Value"]} rows={[
-        ["Terminal reason", props.result.terminalReason ?? session.trace?.message ?? session.status ?? "-"],
+        ["Terminal reason", props.result.terminalReason ?? session.status ?? "-"],
         ["Run detail", props.result.runDetailLink?.runId ?? session.runId ?? "-"],
         ["Adaptations", adaptationIds.length ? adaptationIds.map((adaptationId: string) => <button aria-label={`Review ${adaptationId}`} className="automation-runtime-row-action" key={adaptationId} onClick={() => props.onOpenAdaptation?.(props.result.runSummary?.flowId ?? session.flowId, adaptationId)} type="button">Review {adaptationId}</button>) : "-"]
       ]} empty="No run result." />

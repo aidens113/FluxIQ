@@ -43,6 +43,8 @@ export function automationStudioAnswerFirstAttemptAs(run: AutomationStudioAnswer
     // A carry-on's is what the press made it, less whatever the host's total held the purse below that: it says what the attempt really has.
     budget: { usd: prior ? prior.budgetUsd - Math.max(0, prior.askedUsd - purse.ceilingUsd) : purse.ceilingUsd },
     liveSteps: run.liveSteps,
+    // What the offline engine said of the draft against the Flow's recordings (`../offline-engine/`).
+    ...(run.simulation ? { simulation: { ...run.simulation } } : {}),
     loopsCaught: run.loopsCaught ?? automationStudioTaskAttemptNoLoopsCaught(),
     // Its caller turned checking off (its judge `off` and no check of its own), so its result is taken as it stands, unverified (`./ending.ts`).
     ...(checkingOff(run) ? { checkingOff: true as const } : {}),

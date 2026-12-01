@@ -79,7 +79,7 @@ describe("an edit to the draft (D18)", () => {
       await observed.decide(request(2));
     });
     expect(thoughts()).toEqual([["Changing the Flow", REORDER, "succeeded"]]);
-    expect(cards()).toEqual([["Changing the Flow — done", "succeeded"]]);
+    expect(cards()).toEqual([["Changing the Flow: done", "succeeded"]]);
     expect(JSON.stringify(seen)).not.toContain("draft Flow");
   });
 
@@ -92,7 +92,7 @@ describe("an edit to the draft (D18)", () => {
       await observed.decide(request(2));
     });
     expect(thoughts()).toEqual([]);
-    expect(cards()).toEqual([["Changing the Flow — done", "succeeded"]]);
+    expect(cards()).toEqual([["Changing the Flow: done", "succeeded"]]);
     expect(JSON.stringify(seen)).not.toMatch(/unreproducible|retest/u);
   });
 
@@ -106,7 +106,7 @@ describe("an edit to the draft (D18)", () => {
       await observed.decide(request(3));
     });
     expect(seen.filter((event) => event.detail?.status !== "started").map((event) => event.label)).toEqual([
-      "Changing the Flow", "Changing the Flow — done", "Changing the Flow", "Changing the Flow — done"
+      "Changing the Flow", "Changing the Flow: done", "Changing the Flow", "Changing the Flow: done"
     ]);
   });
 });
@@ -115,7 +115,7 @@ describe("a test step that did not hold (D21)", () => {
   it("says it once, plainly, in the status row", async () => {
     const observed = loop(async () => ({}) as never, async () => ({ kind: "llm_evidence_tool_execution", evidence: {}, effectApplied: false, resultCode: "core.replay.unreproducible" }));
     await inScope(() => observed.executeTool({ callId: "dryrun.1.3", toolId: "core.run_node", value: { replay: "step", node: "web.output.dom-click", parameters: { element: { accessibleName: "7-in-1" } } } }));
-    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “7-in-1” — didn't work when tried again");
+    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “7-in-1”: didn't work when tried again");
   });
 });
 

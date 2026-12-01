@@ -1,29 +1,7 @@
-import type { AutomationStudioResultNoWeighed } from "../refuted-no/index.ts";
-import { CONTRADICTED, CONTRADICTED_ORDER, PART_CONTRADICTED } from "./contradicted-labels.ts";
-import type { JudgeReading } from "./types.ts";
+import { CONTRADICTED, CONTRADICTED_ORDER } from "./contradicted-labels.ts";
 
 /** What a reading Core's record wholly refutes says of itself, after its call's number and before Core's findings. */
 const WHOLLY = "contradicted by Core's record: ";
-
-/**
- * A no's reading labelled with what Core's record refutes of it (header, t628),
- * as t501 labels a reading: its call and Core's findings, then its own words,
- * unchanged. Wholly refuted, it is "contradicted"; otherwise the label says the
- * record contradicts part of it, and the rest stands. `expected` restates the
- * request and is left as it is.
- */
-export function refutedLabelled(reading: JudgeReading, refuted: { call: 1 | 2 } & AutomationStudioResultNoWeighed): JudgeReading {
-  const label = refuted.wholly
-    ? `Judge call ${refuted.call} (${WHOLLY}${refuted.findings.join(" ")})`
-    : `Judge call ${refuted.call} (${PART_CONTRADICTED}: ${refuted.findings.join(" ")})`;
-  return {
-    ...reading,
-    ...(reading.observed ? { observed: `${label}: ${reading.observed}` } : {}),
-    ...(reading.advice ? { advice: `${label}: ${reading.advice}` } : {}),
-    // The fact beside the label, for a gate to read (header, t641).
-    recordContradicts: refuted.wholly ? "whole" : "part"
-  };
-}
 
 // The advice a builder is shown of a judged trial (t687): each call's part as
 // Core labelled it, less the advice of a reading Core's record wholly refutes.
@@ -39,13 +17,12 @@ export function refutedLabelled(reading: JudgeReading, refuted: { call: 1 | 2 } 
 //
 // **What is read, and only that.** The advice as the agreement labelled it:
 // one call's part after another, each `Judge call N (<label>): <advice>` or
-// `Judge call N: <advice>` (`./both-readings.ts`, this file, and
-// `../refuted-no/reask.ts` write them so). A part whose label is the wholly
-// refuted one (`WHOLLY`, then Core's findings) is left out. Not the paging
-// (t501) or order (t511) labels, which begin alike but say Core's record
-// contradicts what the reading says of pages or order, never every claim it
-// makes. Advice with no such label is one reading Core did not refute, shown as
-// it is.
+// `Judge call N: <advice>`. A part whose label is the wholly refuted one
+// (`WHOLLY`, then Core's findings) is left out. Not the paging (t501) or order
+// (t511) labels, which begin alike but say Core's record contradicts what the
+// reading says of pages or order, never every claim it makes. Advice with no
+// such label is one reading Core did not refute, shown as it is. The labelling
+// of a refuted reading went with the run's result check (t1114 B8b).
 
 /** The start of each call's part of a labelled field. */
 const CALL_PART = /Judge call [12](?: \(|: )/gu;

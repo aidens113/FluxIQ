@@ -61,11 +61,4 @@
 // feedback and the plans the gates hold, so the gates import it without the reads that import the
 // flow-bootstrap back; the builder of a record, which does, is
 // `../standing-no-record/`.
-export * from "./contradiction.ts";
-export * from "./earlier-advice-located.ts";
-export * from "./earlier-advice.ts";
-export * from "./kept/index.ts";
-export * from "./memory.ts";
-export * from "./record-shape.ts";
 export * from "./types.ts";
-export * from "./written-conditions.ts";

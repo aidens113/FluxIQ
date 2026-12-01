@@ -3,7 +3,7 @@
 // counts its row reports. A round is thrown away; this is not.
 
 import type { AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
-import type { AutomationStudioTaskAttemptLoopsCaught, AutomationStudioTaskAttemptPath } from "@fluxiq/contracts/automation";
+import type { AutomationStudioTaskAttemptLoopsCaught, AutomationStudioTaskAttemptPath, AutomationStudioTaskAttemptSimulation } from "@fluxiq/contracts/automation";
 import type { AutomationStudioInputUseObservation } from "../../../../../engine/automation/input-use/index.ts";
 import type { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
 import type { AutomationStudioFlowDraftResultProcessing, AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
@@ -22,6 +22,7 @@ import type { AutomationStudioAnswerFirstWitnesses } from "../witnesses/index.ts
 import type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
 import type { AutomationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import type { AutomationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
+import type { AutomationStudioRunControlGate } from "../../../../../runtime/automation-host/index.ts";
 import type { AutomationStudioAnswerFirstAttemptPorts } from "./ports.ts";
 
 export type AutomationStudioAnswerFirstAttemptRun = {
@@ -107,4 +108,12 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   setupRefusal?: unknown;
   /** What the attempt waits for right now, for its stored row. */
   waitingFor?: "permission" | "person_only_check" | "stuck_in_a_loop" | undefined;
+  /** What the offline engine said of the draft against the Flow's recordings (`../offline-engine/`); absent where it was skipped. */
+  simulation?: AutomationStudioTaskAttemptSimulation | undefined;
+  /** The attempt's open run control (`../run-control/`): what a person's take over holds. Absent without one. */
+  control?: AutomationStudioRunControlGate | undefined;
+  /** Calls the run control has seen go out, for the step it names. */
+  controlSteps?: number | undefined;
+  /** A run the person held was stopped while held: an ending as a person's Stop is (`./rounds.ts`). */
+  controlStopped?: boolean | undefined;
 };

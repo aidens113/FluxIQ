@@ -16,7 +16,8 @@ import { AutomationStudioService } from "../../../service.ts";
 import { caller, mockProvider } from "../../../tests/service-bootstrap/tests/fixtures.ts";
 import type { AutomationStudioFlowPaths, AutomationStudioProjectPaths } from "../../paths/index.ts";
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
-import { automationStudioAnswerFirstAttemptPorts, automationStudioAnswerFirstAttemptStoreOf, automationStudioAnswerFirstRunActStoreOf, automationStudioAnswerFirstRunAgain, automationStudioAnswerFirstTaskMemoryOf } from "../index.ts";
+import { randomUUID } from "node:crypto";
+import { automationStudioAnswerFirstAttemptPorts, automationStudioAnswerFirstAttemptStoreOf, automationStudioAnswerFirstRunActStoreOf, automationStudioAnswerFirstRunAgainScope, automationStudioAnswerFirstTaskMemoryOf } from "../index.ts";
 import { libraryTarget, libraryTargetNodes, LOANS_OUTPUT, type LibraryTarget } from "./fake-library-engine.ts";
 import { fakeLibraryBinding, judgedYes, LOOK_TOOL, READ_LOANS, runNode, toolCall, type FakeLibraryFault } from "./fake-library.ts";
 
@@ -142,10 +143,15 @@ export async function laterAttempts(cleanups: (() => Promise<void>)[], options: 
     const answered = given.runAgain ? await (async () => {
       const taskId = taskIds.get(given.instruction ?? TASK);
       if (!taskId) throw new Error("Run again needs an attempt at the task first");
-      const press = await automationStudioAnswerFirstRunAgain(service, stores, { projectId: project.id, taskId, goalWords: async () => given.instruction ?? TASK }, async ({ startLocation }) => await generate(startLocation));
-      if (!press.ok) throw new Error(`Run again was refused: ${press.say}`);
-      pressed = press.attemptId;
-      return await press.finished;
+      // What a Run again holds while its new attempt goes on: a new attempt of the task, on its Flow, under its
+      // caller's kept options. The press is no endpoint any more (a client starts the task's FluxNode, t1114), so the
+      // lane holds it itself.
+      const kept = await memory.get(project.id, taskId);
+      if (!kept?.flowId) throw new Error("Run again needs the task's Flow");
+      const lastCaller = kept.attempts.at(-1)?.caller;
+      const hold = { projectId: project.id, flowId: kept.flowId, taskId, attemptId: `attempt.${randomUUID()}`, opened: false, ...(lastCaller ? { caller: lastCaller } : {}) };
+      pressed = hold.attemptId;
+      return await automationStudioAnswerFirstRunAgainScope.run(hold, async () => await generate(kept.startLocation));
     })() : await generate();
     clearTimeout(guard);
     if (answered.status !== "answered") throw new Error(`expected an answer, got ${answered.status}`);

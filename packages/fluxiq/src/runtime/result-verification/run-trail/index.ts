@@ -7,6 +7,5 @@ export { automationStudioResultTrailSemanticStep, automationStudioResultSemantic
 export { automationStudioReadJudgeCheckpoint, automationStudioMakeJudgeCheckpoint, type AutomationStudioJudgeEvidenceCheckpoint } from "./checkpoint/index.ts";
 export { automationStudioResultTrailRepeatsOnce } from "./repeats.ts";
 export { automationStudioResultTrailScreened } from "./screen.ts";
-export { automationStudioResultTrailOfAttempts, automationStudioResultTrailOfObservations, automationStudioResultTrailStepOfCall } from "./of/index.ts";
-export { automationStudioResultTrailFitting } from "./fitting.ts";
+export { automationStudioResultTrailOfAttempts, automationStudioResultTrailStepOfCall } from "./of/index.ts";
 export { AUTOMATION_STUDIO_RESULT_SIZE_REFUSED, automationStudioResultSummaryFormForWindow } from "./window.ts";

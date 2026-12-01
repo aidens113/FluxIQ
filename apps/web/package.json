@@ -19,6 +19,7 @@
     "gateway:build": "node scripts/build-client-gateway-server.mjs"
   },
   "dependencies": {
+    "@fluxiq/sdk": "workspace:*",
     "@fluxiq/ui-components": "workspace:*",
     "@xyflow/react": "^12.8.4",
     "fluxiq": "workspace:*",

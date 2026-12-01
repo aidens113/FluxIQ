@@ -6,7 +6,7 @@
 
 import type { AutomationStudioTaskResultRows } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../core/index.ts";
-import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/collaborator-registry.ts";
+import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/index.ts";
 
 const PAGE = 200;
 

@@ -11,19 +11,5 @@
 // steps a trial never ran on some passes, read against each part's acting
 // steps, which make a part whose act never ran `not_run`.
 export * from "./acts.ts";
-export * from "./acts-split.ts";
 export * from "./after-read.ts";
 export * from "./contracts.ts";
-export * from "./contradicted.ts";
-export * from "./delta.ts";
-export * from "./findings.ts";
-export * from "./packet.ts";
-export * from "./part-acting.ts";
-export * from "./pass-witnesses.ts";
-export * from "./proof.ts";
-export * from "./read-log.ts";
-export * from "./readings.ts";
-export * from "./session.ts";
-export * from "./steps.ts";
-export * from "./unwitnessed/index.ts";
-export * from "./witnesses.ts";

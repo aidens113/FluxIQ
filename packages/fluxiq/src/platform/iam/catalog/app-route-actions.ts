@@ -1,11 +1,43 @@
 import type { IamRouteRegistration } from "./route-registration.ts";
 
+const FLUXNODE_PATH = "/api/fluxnode/v1/[...path]";
+
+/**
+ * One endpoint of the FluxNode API's one catch-all route, named by its endpoint (the variant). Every caller needs
+ * the same permission for it (the panel's sign-in, a paired client and an API key), and a `programs.read` one is in
+ * the read-only policy. Each acts on the workspace: whose run it is, is the FluxNode service's own check.
+ */
+function fluxNodeRoute(method: "GET" | "POST", variant: string, action: string, permission: NonNullable<IamRouteRegistration["permission"]>, description: string): IamRouteRegistration {
+  const accessLevel = permission !== "programs.read" ? "Write" : action.startsWith("studio:List") ? "List" : "Read";
+  return { action, method, path: FLUXNODE_PATH, variant, permission, accessLevel, destructive: false, description };
+}
+
+/**
+ * The FluxNode API's actions (t1114 B5, B12, B13): registering a FluxNode, starting, listing, reading and following
+ * one's own runs and what they did, answering, stopping and taking over a run, and exporting or importing a Flow.
+ */
+const FLUXNODE_ROUTE_ACTIONS: readonly IamRouteRegistration[] = [
+  fluxNodeRoute("POST", "specs", "studio:CreateFluxNodeSpec", "flows.write", "Registers a FluxNode declaration in the workspace, as the person calling."),
+  fluxNodeRoute("POST", "runs", "studio:CreateFluxNodeRun", "runtime.control", "Starts a FluxNode run, or carries one on, as the person calling, paid by their own model key."),
+  fluxNodeRoute("GET", "runs", "studio:ListFluxNodeRuns", "programs.read", "Lists the FluxNode runs the person calling started."),
+  fluxNodeRoute("GET", "run", "studio:GetFluxNodeRun", "programs.read", "Reads the state and result of one FluxNode run the person calling started."),
+  fluxNodeRoute("GET", "runEvents", "studio:FollowFluxNodeRun", "programs.read", "Follows the events of one FluxNode run the person calling started, as they happen."),
+  fluxNodeRoute("GET", "runEvidence", "studio:GetFluxNodeRunEvidence", "programs.read", "Reads what one FluxNode run the person calling started did: its events, each attempt's steps, actions, recovery and datasets."),
+  fluxNodeRoute("POST", "runAnswers", "studio:AnswerFluxNodeRun", "runtime.control", "Answers a question one FluxNode run the person calling started is waiting on."),
+  fluxNodeRoute("POST", "runStop", "studio:StopFluxNodeRun", "runtime.control", "Stops one FluxNode run the person calling started."),
+  fluxNodeRoute("POST", "runControl", "studio:ControlFluxNodeRun", "runtime.control", "Takes over, or hands back, one FluxNode run the person calling started."),
+  fluxNodeRoute("POST", "fluxNodeExport", "studio:ExportFluxNodeFlow", "flows.write", "Exports the Flow a FluxNode learned, and pins it when asked."),
+  fluxNodeRoute("POST", "flowExport", "studio:ExportFluxNodeFlowById", "flows.write", "Exports an existing Flow of a home project by its id, whether or not any FluxNode runs it yet."),
+  fluxNodeRoute("POST", "flowImport", "studio:ImportFluxNodeFlow", "flows.write", "Imports an exported Flow under a FluxNode name, so that FluxNode's next run replays it.")
+];
+
 /**
  * The app route actions registered in the catalog, so the policy editor and
  * the simulator know them. The web app's route IAM table checks that each is
- * the action its route is decided by.
+ * the action its route is decided by, variant and permission included.
  */
 export const IAM_APP_ROUTE_ACTIONS: readonly IamRouteRegistration[] = Object.freeze([
+  ...FLUXNODE_ROUTE_ACTIONS,
   {
     action: "iam:GetBillingStatus",
     method: "GET",

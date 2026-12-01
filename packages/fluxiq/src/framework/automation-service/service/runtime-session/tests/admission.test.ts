@@ -26,7 +26,7 @@ function ports(sessions: () => Promise<AutomationStudioRuntimeSession[]>) {
     leaseBinding: LEASE_BINDING,
     admissions: new Set<string>(),
     listRuntimeSessions: vi.fn(sessions),
-    startRuntimeSession: vi.fn(async () => started),
+    openSession: vi.fn(async () => started),
     started
   };
 }
@@ -40,7 +40,7 @@ describe("admitting a run", () => {
     await scope.run({ role: "run", briefId: "a" }, async () => {
       await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("Only one adaptive runtime run");
     });
-    expect(access.startRuntimeSession).not.toHaveBeenCalled();
+    expect(access.openSession).not.toHaveBeenCalled();
   });
   it("admits independent leased browsers in one project and retains the unleased project gate", async () => {
     let epoch = 0;
@@ -50,7 +50,7 @@ describe("admitting a run", () => {
     await Promise.all(["one", "two"].map((briefId) => scope.run({ role: "run", briefId }, async () => {
       await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).resolves.toBe(access.started);
     })));
-    expect(access.startRuntimeSession).toHaveBeenCalledTimes(2);
+    expect(access.openSession).toHaveBeenCalledTimes(2);
     await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("Only one adaptive runtime run");
   });
 
@@ -82,7 +82,7 @@ describe("admitting a run", () => {
     await scope.run({ role: "part-run", briefId: "part" }, async () => {
       await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("Only one adaptive runtime run");
     });
-    expect(access.startRuntimeSession).not.toHaveBeenCalled();
+    expect(access.openSession).not.toHaveBeenCalled();
   });
   it("starts a run that is not adaptive, or has no project, without reading the sessions", async () => {
     const access = ports(async () => { throw new Error("not read"); });
@@ -91,7 +91,7 @@ describe("admitting a run", () => {
     await expect(admitAutomationStudioRuntimeSession(access, null, true)).resolves.toBe(access.started);
 
     expect(access.listRuntimeSessions).not.toHaveBeenCalled();
-    expect(access.startRuntimeSession).toHaveBeenCalledTimes(2);
+    expect(access.openSession).toHaveBeenCalledTimes(2);
   });
 
   it("starts an adaptive run when no other adaptive run is active, and releases the project", async () => {
@@ -111,7 +111,7 @@ describe("admitting a run", () => {
 
     await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("Only one adaptive runtime run can be active per project.");
 
-    expect(access.startRuntimeSession).not.toHaveBeenCalled();
+    expect(access.openSession).not.toHaveBeenCalled();
     expect(access.admissions.size).toBe(0);
   });
 
@@ -130,12 +130,12 @@ describe("admitting a run", () => {
 
     await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("sessions unreadable");
 
-    expect(access.startRuntimeSession).not.toHaveBeenCalled();
+    expect(access.openSession).not.toHaveBeenCalled();
     expect(access.admissions.size).toBe(0);
   });
 
   it("releases the project when the session cannot be started", async () => {
-    const access = { ...ports(async () => []), startRuntimeSession: vi.fn(async () => { throw new Error("write failed"); }) };
+    const access = { ...ports(async () => []), openSession: vi.fn(async () => { throw new Error("write failed"); }) };
 
     await expect(admitAutomationStudioRuntimeSession(access, "project.one", true)).rejects.toThrow("write failed");
 

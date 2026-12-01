@@ -49,18 +49,14 @@ describe("a Flow Bootstrap generation request", () => {
   });
 });
 
-it("candidate authoring is opt-in and requires evidence-guided generation", () => {
+it("answer-first is the only mode, requires evidence-guided generation, and never extends a Flow (t1114)", () => {
   expect(readAutomationStudioFlowBootstrapGenerationRequest(input())).not.toHaveProperty("authoringMode");
-  expect(readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "candidate" }))).toMatchObject({ authoringMode: "candidate" });
-  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "candidate", evidenceGuided: undefined }))).toThrow(/Candidate authoring/);
-  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "other" }))).toThrow(/Candidate authoring/);
-});
-
-it("project authoring is read as its own mode, requires evidence-guided generation, and refuses an extend until A7", () => {
-  expect(readAutomationStudioFlowBootstrapGenerationRequest(input({ mode: "create", authoringMode: "project" }))).toMatchObject({ mode: "create", authoringMode: "project" });
-  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ mode: "create", authoringMode: "project", evidenceGuided: undefined }))).toThrow(/Candidate authoring/);
-  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "project" }))).toThrow(/Project authoring cannot extend/);
-  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "legacy" }))).toThrow(/Candidate authoring/);
+  expect(readAutomationStudioFlowBootstrapGenerationRequest(input({ mode: "create", authoringMode: "answer-first" }))).toMatchObject({ mode: "create", authoringMode: "answer-first" });
+  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ mode: "create", authoringMode: "answer-first", evidenceGuided: undefined }))).toThrow(/Answer-first authoring requires/);
+  expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ authoringMode: "answer-first" }))).toThrow(/does not extend a Flow/);
+  for (const removed of ["candidate", "project", "legacy", "other"]) {
+    expect(() => readAutomationStudioFlowBootstrapGenerationRequest(input({ mode: "create", authoringMode: removed }))).toThrow(/Answer-first authoring requires/);
+  }
 });
 
 it("reads humanness as a whole number from 0 to 100, 0 included, and leaves it absent when not sent", () => {

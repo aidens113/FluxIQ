@@ -4,7 +4,7 @@
 // of Core and not a second copy of the conversation.
 //
 // Ports this client can carry: the conversation, the activity, the change
-// feed, Stop / Take over / Hand back, the recordings a person may attach, and
+// feed, the FluxNode run port (the SDK client; Stop / Take over / Hand back go through it), the recordings a person may attach, and
 // whether a model key is enabled. Left absent, on purpose:
 //
 //   runs.openInstructions   the Studio shows a run's task instructions, not this chat
@@ -22,6 +22,7 @@ import { createPanelConversationPort } from "./panel-conversation-port";
 import { createModelsPort } from "./models-port";
 import type { ProgramChatTransportOptions } from "./options";
 import { createRecordingsPort } from "./recordings-port";
+import { createPanelFluxNodePort } from "./panel-fluxnode-port";
 import { createRunPort } from "./run-port";
 import { withOnScreen } from "./with-on-screen";
 
@@ -29,11 +30,15 @@ import { withOnScreen } from "./with-on-screen";
 export type ProgramChatTransport = ChatTransport & { readonly activity: ProgramActivityPort };
 
 export function createProgramChatTransport(api: ProgramCommandTransport, options: ProgramChatTransportOptions): ProgramChatTransport {
+  // The FluxNode wrapper's port, over the SDK client: a turn that answers with a run is followed through it, and
+  // Stop, Take over, Run again and Carry on go through it.
+  const fluxNodes = options.fluxNodes ?? createPanelFluxNodePort();
   return {
     conversation: withKeyRefresh(conversationFor(api, options), options),
     changes: createChangesPort(options),
     activity: createProgramActivityPort(api, { projectId: options.projectId, ...(options.activityTimers ? { timers: options.activityTimers } : {}), ...(options.changes ? { changes: options.changes } : {}) }),
-    runs: createRunPort(api, options),
+    runs: createRunPort(fluxNodes, options),
+    fluxNodes,
     recordings: createRecordingsPort(api, options),
     ...(options.secretKeys ? { models: createModelsPort(options.secretKeys) } : {}),
     ...(options.modelKeys ? { modelKeys: options.modelKeys } : {})

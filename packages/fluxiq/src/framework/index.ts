@@ -86,6 +86,10 @@ export type FluxIQOptions = {
   secretKeyProtectionStoreId?: string;
   secretKeyPrincipalAuthority?: GlobalProgramRuntimeOptions["secretKeyPrincipalAuthority"];
   secretKeyIdentityAuthority?: GlobalProgramRuntimeOptions["secretKeyIdentityAuthority"];
+  /** The host's key sessions, which prove a person acting through an API key's session at each model-key release. */
+  secretKeySessions?: GlobalProgramRuntimeOptions["secretKeySessions"];
+  /** The managed-host pool for the runtime's one FluxNode service, made once its gateway exists (`fluxiq dev --hosts`). */
+  fluxNodeHosts?: GlobalProgramRuntimeOptions["fluxNodeHosts"];
   envFiles?: string[];
   /**
    * Key custody owned by the host rather than this instance (a workspace
@@ -217,6 +221,8 @@ export class FluxIQ {
       ...(options.secretKeyProtectionStoreId ? { secretKeyProtectionStoreId: options.secretKeyProtectionStoreId } : {}),
       ...(options.secretKeyPrincipalAuthority ? { secretKeyPrincipalAuthority: options.secretKeyPrincipalAuthority } : {}),
       ...(options.secretKeyIdentityAuthority ? { secretKeyIdentityAuthority: options.secretKeyIdentityAuthority } : {}),
+      ...(options.secretKeySessions ? { secretKeySessions: options.secretKeySessions } : {}),
+      ...(options.fluxNodeHosts ? { fluxNodeHosts: options.fluxNodeHosts } : {}),
       ...(options.iam ? { iam: options.iam } : {}),
       ...(options.clientGatewayTrustAuthority ? { clientGatewayTrustAuthority: options.clientGatewayTrustAuthority } : {}),
       ...(options.clientGatewaySessionMetadata ? { clientGatewaySessionMetadata: options.clientGatewaySessionMetadata } : {}),

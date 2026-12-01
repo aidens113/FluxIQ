@@ -7,7 +7,9 @@
 // **The ending is the attempt's.** It ends with its result, its budget gone, or a stop; the program's
 // Stop cancels the attempt through the Flow's build cancellation, and the attempt then ends stopped,
 // with what it has. A Stop that comes before the attempt has registered is tried again until it
-// lands or the attempt is over. `timeoutMs` is a Stop on a clock.
+// lands or the attempt is over. `timeoutMs` is a Stop on a clock. An attempt that could not start
+// because something needs setting up first (a missing model key: `../answer-first/setup/`) ends the run
+// waiting for a person, in the setup step's own words (`waitingReason: "setup"`).
 //
 // **The goal, filled with the inputs, is the Flow's instruction** (`./owner-flows.ts`): the words the
 // attempt explores on. The inputs themselves go with the attempt, so a saved Flow replays on them.
@@ -24,21 +26,34 @@
 // **Its lasting acts are its own execution's** (`./act-scope/`): the attempt carries only what this run's
 // scope landed before, which is nothing for a new run. Records are written through by the attempt under
 // their scope, independent of later runs and restarts; a continuation keeps the first attempt's task key.
+//
+// **Its `context`** (t1114 I-2, `./run-context/`) is what the chat door passes for the same task: the words
+// identity, the one question at start, the recordings linked to the goal, the thread noted, humanness, what
+// interpreting it cost and its data processing. A person's run is paid by that person (`run.payer`), and it
+// runs in the environment it was admitted to (`runtimeOf`, `./runtime-view/`), on every call.
 
 import { fillFluxNodeGoal, fluxNodeSecretInputs, resolveFluxNodeOptions, resolveFluxNodeOverrides, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import type { AutomationStudioRuntimeView } from "../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
 import { runWithAutomationStudioRunSecrets } from "../../../../runtime/run-secrets/index.ts";
+import { ClientGatewayRuntimeTransport } from "../../../../runtime/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
+import type { AutomationStudioAnswerFirstSetupNeeded } from "../answer-first/setup/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../flow-bootstrap-commands/index.ts";
 import { fluxNodeActScope } from "./act-scope/index.ts";
-import { fluxNodeCallerOptions, fluxNodePermittedConsequences } from "./caller-options.ts";
+import { fluxNodeCallerOptions } from "./caller-options.ts";
 import { fluxNodeCheckBridge, fluxNodePersonSink, fluxNodeStepEvents } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
-import type { FluxNodeOwnerFlows, FluxNodeRegisteredSpec } from "./owner-flows.ts";
+import type { FluxNodeHomes } from "./homes/index.ts";
+import type { FluxNodeRegisteredSpec } from "./owner-flows.ts";
+import { AutomationStudioOfflineSettingsCallerLayers, automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
+import { fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeRunOverridesFrame } from "./overrides-frame.ts";
+import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
+import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
 
@@ -47,8 +62,8 @@ const STOP_RETRY_MS = 25;
 
 export type FluxNodeRunContext = {
   service: AutomationStudioService;
-  flows: Pick<FluxNodeOwnerFlows, "instruct">;
-  /** Who the attempt's model calls are made for; their key pays. */
+  flows: Pick<FluxNodeHomes, "instruct">;
+  /** Who the attempt's model calls are made for when the run has no payer of its own; their key pays. */
   modelCaller: AutomationStudioLlmModelCaller;
   /** Where the attempt starts, in the bound domain's own spelling, or nothing to explore where the target stands. */
   startLocationOf: (spec: FluxNodeSpec) => string | undefined;
@@ -59,6 +74,8 @@ export type FluxNodeRunContext = {
   /** The FluxNodes' pins (`./pin/`). Absent, no run is pinned. */
   pins?: Pick<FluxNodePins, "begin" | "settleUnpinned"> | undefined;
   hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> | undefined;
+  /** The environment a spec's runtime runs in (`./runtime-view/`): a view, or nothing for the bound one. Throws for a runtime nothing serves. */
+  runtimeOf?: ((spec: FluxNodeSpec) => AutomationStudioRuntimeView | undefined) | undefined;
   now: () => number;
 };
 
@@ -90,6 +107,7 @@ export async function runFluxNode(context: FluxNodeRunContext, run: FluxNodeRun,
 async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registered: FluxNodeRegisteredSpec, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { spec } = registered;
   const inputs = run.carried.inputs;
+  const asked = run.carried.context;
   const secrets = fluxNodeSecretInputs(spec.inputs, inputs);
   const options = resolveFluxNodeOptions(spec.options, run.carried.options);
   run.budgetUsd = options.budgetUsd;
@@ -105,34 +123,58 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   // The Flow the attempt works in: the FluxNode's own, or beside it while it is pinned.
   const on: FluxNodeRegisteredSpec = pinned ? { ...registered, flowId: pinned.flowId } : registered;
   const actScope = run.carried.actScope ?? fluxNodeActScope({ runId: run.runId });
-  const callerOptions = fluxNodeCallerOptions({ spec, specHash: registered.specHash, runId: run.runId, actScope, taskKey: run.carried.taskKey, options, inputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names), bridge, personAsk, judgeChanged, pinned: pinned?.replaysPin, runOverrides: frame });
-  run.carried.taskKey = callerOptions.taskKey;
+  const runtime = context.runtimeOf?.(spec);
+  const callerOptions = fluxNodeCallerOptions({
+    spec, specHash: registered.specHash, runId: run.runId, actScope, taskKey: run.carried.taskKey, options, inputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names), bridge, personAsk, judgeChanged, pinned: pinned?.replaysPin, runOverrides: frame,
+    words: asked?.taskIdentity === "words", runtime
+  });
+  // A words-keyed run gives the attempt no key; the binding's marker stays (`./caller-key.ts`).
+  run.carried.taskKey = callerOptions.taskKey ?? run.carried.taskKey;
+  // The offline settings the run brings (client, spec, run), set around the engine call and read back for the result.
+  const layers = fluxNodeOfflineSettingsLayers({ context: asked, spec: spec.options, run: run.carried.options });
+  const settings = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => await automationStudioOfflineSettingsFor(context.service, on.projectId));
+  // The clients the run may act in: the one it names, and only a person's own (`runtime/client-gateway-transport.ts`).
+  const acting = { ...(asked?.clientSessionId === undefined ? {} : { sessionId: asked.clientSessionId }), ...(run.owner.principal === "person" ? { operatorUserId: run.owner.actorUserId } : {}) };
   const goal = fillFluxNodeGoal(spec.goal, fluxNodeSecretGoalInputs(inputs, secrets.names));
   if (!goal.ok) throw new Error(`fluxnode.goal_unfilled: ${goal.issues.map((issue) => issue.code).join(", ")}`);
   const attempt = { over: false };
   const stopListening = fluxNodeStepEvents(run);
+  const stopSessions = fluxNodeSessionRuns(run, on);
+  const offline = fluxNodeOfflineRows(on);
   const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => run.stop("The run's time ran out."), options.timeoutMs);
   let answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined;
+  let setup: { say: string } | undefined;
   try {
     if (!run.stopRequested) {
       await runWithAutomationStudioRunSecrets(secrets.values, async () => await runWithAutomationStudioRunOverrides(frame, async () => {
-        await context.flows.instruct(on, goal.value);
+        await context.flows.instruct(on, goal.value, asked?.evidence?.recordingIds);
+        if (asked?.conversationId !== undefined && !(await fluxNodeNoteConversation(context.service, on.projectId, asked.conversationId, on.flowId))) {
+          run.tell({ type: "step", flowId: on.flowId, stepId: "fluxnode.conversation", label: "Core could not note this run on its chat thread, so the thread may not show it. The run goes on.", state: "failed" });
+        }
         if (run.stopRequested) return;
         run.whenStopped(() => cancelUntilLanded(context.service, on, attempt));
         const start = context.startLocationOf(spec);
-        const generated = await context.service.generateFlowBootstrapAdaptation({
-          projectId: on.projectId, flowId: on.flowId, caller: context.modelCaller, authoringMode: "answer-first",
-          permittedConsequences: fluxNodePermittedConsequences(spec.scope.acts), ...(start === undefined ? {} : { startLocation: start })
+        const engine = async () => await context.service.generateFlowBootstrapAdaptation({
+          projectId: on.projectId, flowId: on.flowId, caller: run.payer ?? context.modelCaller, authoringMode: "answer-first",
+          ...fluxNodeAttemptRequest(spec, asked), ...(start === undefined ? {} : { startLocation: start })
         }, callerOptions);
+        const generated = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => (Object.keys(acting).length ? await ClientGatewayRuntimeTransport.actingFor(acting, engine) : await engine()));
         answered = generated.status === "answered" ? generated : undefined;
+        // The segment this run ran: a carried-on attempt's evidence finds its earlier segments by it (`./evidence/flow-runs.ts`).
+        if (answered?.attempt.runId !== undefined) run.segmentRunId = answered.attempt.runId;
+        // A setup step travels under the result type (`../answer-first/setup/setup-needed.ts`); read by its status, without loading the attempt from here.
+        setup = (generated as { status?: unknown }).status === "setup_needed" ? generated as unknown as AutomationStudioAnswerFirstSetupNeeded : undefined;
       }));
     }
   } finally {
     attempt.over = true;
     stopListening();
+    stopSessions();
+    offline.stop();
     if (timer !== undefined) clearTimeout(timer);
   }
-  const result = await fluxNodeResultOf({ run, spec, inputs, answered, bridge, owner: context.service, resumeHandle, endedAt: context.now() });
+  const ended = await fluxNodeResultOf({ run, spec, inputs, answered, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup });
+  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
   return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest: resolved.judgeDigest };

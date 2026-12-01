@@ -40,9 +40,10 @@ describe("AutomationStudioService reusable LLM context", () => {
 
   it("binds an explicit host-owned protection configuration and rejects malformed startup configuration", async () => {
     const service = new AutomationStudioService({ dataDir });
-    expect(() => service.bindReusableLlmContext({ enabled: true, contentProtection: { providerId: "", seal: async () => ({ content: Buffer.alloc(0), encryption: "x" }), open: async () => Buffer.alloc(0) }, selectForFreshEvidence: async () => undefined })).toThrow("host configuration is invalid");
+    expect(() => service.bindReusableLlmContext({ enabled: true, contentProtection: { providerId: "", seal: async () => ({ content: Buffer.alloc(0), encryption: "x" }), open: async () => Buffer.alloc(0) } })).toThrow("host configuration is invalid");
     expect(service.reusableLlmContextStatus()).toMatchObject({ enabled: false, writeEnabled: false });
-    service.bindReusableLlmContext({ enabled: true, contentProtection, selectForFreshEvidence: async () => undefined });
+    // A host written before the fresh-evidence selector went still passes one: it is ignored, never refused.
+    service.bindReusableLlmContext({ enabled: true, contentProtection, ...{ selectForFreshEvidence: async () => undefined } });
     expect(service.reusableLlmContextStatus()).toMatchObject({ enabled: true, writeEnabled: true, contentProtection: contentProtection.providerId });
     const project = await service.createProject({ name: "Host protected", domainId: "domain.one" });
     await expect(service.putReusableLlmContext({ projectId: project.id, record: write("host.bound") })).resolves.toMatchObject({ recordId: "host.bound" });

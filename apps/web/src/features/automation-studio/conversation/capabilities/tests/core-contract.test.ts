@@ -39,26 +39,6 @@ import { CONTRACT_PIN, closeContractSeed, contractClassifications, openContractW
  * file looks for. The list is expected to stay short.
  */
 const EXPECTED_REFUSALS: Readonly<Record<string, { error: RegExp; because: string }>> = {
-  // Exploring opens the real website through a paired browser, and Core runs it
-  // on the evidence tools that browser binds. The contract world has no
-  // browser, and a Core with no evidence tools bound must refuse an
-  // exploration rather than build from nothing, so this refusal is the correct
-  // behaviour. It is Core's service refusing after the handler accepted the
-  // request and read every field; a request defect would be
-  // refused earlier, in other words, and would still fail here.
-  "flow.explore": {
-    error: /^Flow Bootstrap generation failed \(flow_bootstrap\.evidence_runtime_unavailable\)\.$/u,
-    because: "The contract world binds no browser, so Core has no evidence tools to explore with."
-  },
-  // Improving a Flow extends the steps it already has. The world's Flow has a
-  // Router and Subflows but no steps in any of them, so after the handler has
-  // read every field -- `mode` among them -- the service refuses to extend a Flow with nothing to
-  // amend. That is Core declining an empty Flow, not a request defect; a
-  // malformed request would be refused by the handler instead.
-  "flow.improve": {
-    error: /^Flow Bootstrap generation failed \(flow_bootstrap\.blank_target_required\)\.$/u,
-    because: "The world's Flow has a Router and Subflows but no steps in them, so there is nothing to extend."
-  },
   // The world's seeded adaptation edits an expectation (`expect.ready`) that no
   // node in its Flow carries. Core approves it -- the request is sound -- and
   // then refuses to apply a patch to a node that does not exist, which is the
@@ -123,7 +103,9 @@ describe("every chat capability sends a request Core accepts", () => {
     console.log([`capability contract: ${passed}/${results.length} variants accepted by Core across ${panelCapabilities().length} capabilities`, ...lines].join("\n"));
   });
 
-  for (const capability of panelCapabilities()) {
+  // A FluxNode-run capability reaches Core through the FluxNode API, not a program endpoint, so this world cannot
+  // exercise it; its own tests do, with a fake SDK client (`dispatch.test.ts`, `flow-runs.test.ts`).
+  for (const capability of panelCapabilities().filter((candidate) => !candidate.fluxNode)) {
     const labels = variantLabels(capability);
     if (labels instanceof Error) {
       it(`${capability.id} can be exercised`, () => {
@@ -167,7 +149,7 @@ describe("every chat capability sends a request Core accepts", () => {
       for (const endpoint of result.endpoints.split(", ")) set.add(endpoint);
       reached.set(result.capability, set);
     }
-    const unreached = panelCapabilities().flatMap((capability) => capability.endpoints
+    const unreached = panelCapabilities().filter((capability) => !capability.fluxNode).flatMap((capability) => capability.endpoints
       .filter((endpoint) => !reached.get(capability.id)?.has(endpoint))
       .map((endpoint) => `${capability.id} -> ${endpoint}`));
     expect(unreached, "Declared endpoints no variant reached. Add a variant in core-contract-arguments.ts.").toEqual([]);
@@ -225,7 +207,7 @@ describe("the capability catalog agrees with Core's own classification", () => {
 
   it("calls a capability a read exactly when Core does", async () => {
     const known = await classified();
-    const disagreements = panelCapabilities().flatMap((capability) => {
+    const disagreements = panelCapabilities().filter((capability) => !capability.fluxNode).flatMap((capability) => {
       const allReads = capability.endpoints.every((endpoint) => known.get(endpoint) === "read");
       const changesNothing = capability.consequences.length === 0;
       return allReads === changesNothing ? [] : [`${capability.id}: consequences=[${capability.consequences.join(",")}], Core classes ${capability.endpoints.map((endpoint) => `${endpoint}=${known.get(endpoint)}`).join(", ")}`];
