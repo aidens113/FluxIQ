@@ -60,6 +60,7 @@ describe("environmentClientServerUrl", () => {
   it("never opts in for an API key, nor for any other scheme", () => {
     const apiKey = { kind: "api-key" as const, key: "synthetic-key" };
     expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential: apiKey }, { allowUnencryptedConnection: true })).toThrow("environment_client.insecure_url");
+    expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential: apiKey }, { allowUnencryptedConnection: true }), "the refusal says the option is never allowed with an API key").toThrow(/allowUnencryptedConnection is never allowed with an API key/u);
     for (const url of ["ftp://gateway.test/client", "file:///client", "gopher://gateway.test/"]) {
       expect(() => environmentClientServerUrl({ url, credential }, { allowUnencryptedConnection: true }), url).toThrow("environment_client.unsupported_url");
     }

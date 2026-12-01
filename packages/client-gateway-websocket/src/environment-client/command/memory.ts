@@ -10,11 +10,12 @@
 // again, the ids received, the ids answered `not_seen` and the sessions held
 // live until Core retires them (`server.retire_commands`) or declares it will
 // never ask about them (`server.outstanding_commands`), with no count and no
-// timer. The client vouches that a command never reached it only for one sent
-// on a session its storage recorded; for anything older, or after its storage
-// was emptied, it answers `unknown`.
+// timer, and the session records while anything needs them. The client vouches
+// that a command never reached it only for one sent on a session its storage
+// recorded; for anything older, or after its storage was emptied, it answers
+// `unknown`. Each retirement and declaration applied is acknowledged.
 
-import type { ClientGatewayActionResult, ClientGatewayOutstandingCommands, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionResult, ClientGatewayCommandsForgotten, ClientGatewayOutstandingCommands, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { ClientGatewayCommandReconciliation, ClientGatewayInFlightRecordStore, ClientGatewaySeenCommandStore, type ClientGatewayReconcileQuestion } from "../../reconcile/index.ts";
@@ -31,6 +32,8 @@ export type EnvironmentCommandMemoryDeps = {
   readonly queuedResult: (commandId: string) => Promise<ClientGatewayActionResult | undefined>;
   /** Sends a result as `client.action_result`, or queues it while the socket is down. */
   readonly send: (result: ClientGatewayActionResult) => Promise<void>;
+  /** Sends `client.commands_forgotten` once a retirement or declaration is applied. */
+  readonly acknowledge: (ack: ClientGatewayCommandsForgotten) => Promise<void>;
   readonly now?: () => number;
 };
 
@@ -45,6 +48,7 @@ export class EnvironmentCommandMemory {
       seen: this.seen,
       queuedResult: deps.queuedResult,
       send: deps.send,
+      acknowledge: deps.acknowledge,
       commits: (actionType) => environmentCommandCommits(environment, actionType),
       interruptedResult: environmentInterruptedResult,
       notSeenResult: environmentNotSeenResult,
@@ -76,7 +80,13 @@ export class EnvironmentCommandMemory {
     }
   }
 
-  /** Records a command about to be carried out, with the session it came on. Its parameters are never kept. */
+  /**
+   * Records a command about to be carried out, with the session it came on:
+   * its received mark, then its in-flight record. It throws
+   * `ClientGatewayRecordNotKeptError` when either could not be kept, and the
+   * command is then carried out only when its act cannot last
+   * (`clientGatewayMayActUnrecorded`). Its parameters are never kept.
+   */
   async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; sessionId?: string | undefined }): Promise<void> {
     await this.reconciliation.begin(command);
   }
@@ -101,7 +111,7 @@ export class EnvironmentCommandMemory {
     this.reconciliation.sessionEnded(sessionId);
   }
 
-  /** Core declared every earlier command it may still ask about: what is kept from before and not named is forgotten. */
+  /** Core declared every earlier command it may still ask about: what is kept from before and not named is forgotten, when the declaring session is open here. */
   async declared(declaration: ClientGatewayOutstandingCommands): Promise<void> {
     await this.reconciliation.declared(declaration);
   }

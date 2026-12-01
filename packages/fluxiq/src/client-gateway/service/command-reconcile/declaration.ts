@@ -23,8 +23,13 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 type Deps = {
   transport: ClientGatewayTransport;
   audit: ClientGatewayAuditLog;
-  /** Hears that the declaration went out, so every command it leaves out counts as told on this session. */
-  told?: (session: InternalSession) => void;
+  /**
+   * Hears that the declaration is about to go out to a session that answers
+   * reconcile questions, in the same turn `commands` were read, so what it
+   * leaves out is known before the client can acknowledge it
+   * (`client.commands_forgotten`). A send that then fails is never acknowledged.
+   */
+  declaring?: (session: InternalSession) => void;
 };
 
 /**
@@ -37,11 +42,11 @@ export async function clientGatewayDeclareOutstandingCommands(deps: Deps, sessio
   if (!clientGatewaySessionAnswersReconcile(session)) return;
   try {
     const payload = { sessionId: session.sessionId, commands: commands.map((command) => ({ commandId: command.commandId, sessionId: command.sessionId })) };
+    deps.declaring?.(session);
     await deps.transport.send(session.sessionId, deps.transport.message("server.outstanding_commands", payload, session));
   } catch {
     // best-effort: an undelivered declaration leaves the client keeping everything it had, and its next session hears a new one.
     return;
   }
-  deps.told?.(session);
   deps.audit.record("command.outstanding_declared", "The client was told which earlier commands Core may still ask about, so it may forget the rest.", { sessionId: session.sessionId, count: commands.length });
 }

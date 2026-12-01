@@ -14,8 +14,9 @@ export type EnvironmentClientOptions = {
   connection: FluxIQServerConnection;
   /**
    * `true` lets a plain `ws:` or `http:` address name another machine. Off by
-   * default and never honoured for an API key: the token then crosses the
-   * network in clear, so it is for a trusted local network only.
+   * default, and never allowed with an API key: such an address is then
+   * refused (`environment_client.insecure_url`). The token crosses the network
+   * in clear, so it is for a trusted local network only.
    */
   allowUnencryptedConnection?: boolean;
   /** The environment as it stands now. The helper checks it before it is sent. */

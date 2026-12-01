@@ -21,14 +21,22 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 // out, which tells it the same thing, and holds true across a Core restart,
 // which a list kept here would not survive. A client that dropped the message
 // keeps the id until that declaration, which errs toward knowing too much,
-// never toward answering `not_seen` for a command it had.
+// never toward answering `not_seen` for a command it had. A client that
+// applied a retirement or a declaration acknowledges it
+// (`client.commands_forgotten`), and only then does Core forget what it kept to
+// file a late result for a command it gave up on (`../command-history.ts`).
 
 type Deps = {
   sessions: ClientGatewaySessionRegistry;
   transport: ClientGatewayTransport;
   audit: ClientGatewayAuditLog;
-  /** Hears the commands a session was told are settled, once the message went out. */
-  told?: (sessionId: string, commandIds: readonly string[]) => void;
+  /**
+   * Hears the commands a session is about to be told are settled, just before
+   * the message goes out, so the client's acknowledgement of it
+   * (`client.commands_forgotten`) cannot arrive before Core knows what it
+   * acknowledges. A send that then fails is never acknowledged.
+   */
+  retiring?: (sessionId: string, commandIds: readonly string[]) => void;
 };
 
 export class ClientGatewayCommandRetirement {
@@ -53,12 +61,12 @@ export class ClientGatewayCommandRetirement {
     try {
       // A session that has just become ready hears its declaration first (`../sessions.ts`, ready gate).
       this.deps.sessions.passReadyGate(session);
+      this.deps.retiring?.(session.sessionId, commandIds);
       await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.retire_commands", { commandIds }, session));
     } catch {
       // best-effort: not sent, and not kept; the client's next declaration leaves these commands out.
       return;
     }
-    this.deps.told?.(session.sessionId, commandIds);
     this.deps.audit.record("command.retired", "The client was told which commands are settled for good, so it may forget them.", { sessionId: session.sessionId, count: commandIds.length });
   }
 

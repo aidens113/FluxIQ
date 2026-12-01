@@ -79,7 +79,7 @@ describe("the gateway trace tap, under a traced episode", () => {
     await gateway.close();
   });
 
-  it("never records the client's reconcile bookkeeping: the declaration of what Core may still ask about, nor a retirement", async () => {
+  it("never records the client's reconcile bookkeeping: the declaration of what Core may still ask about, a retirement, nor the client's acknowledgement of either", async () => {
     const scope = traceScope();
     const trace = openTrace("trace.bookkeeping");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
@@ -94,12 +94,16 @@ describe("the gateway trace tap, under a traced episode", () => {
       await gateway.receive(session.sessionId, clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded" }));
       await response.result;
       await waitFor(() => sent.some((item) => item.type === "server.retire_commands"));
+      await gateway.receive(session.sessionId, clientMessage("client.commands_forgotten", { declarationSessionId: session.sessionId, reporting: [] }));
+      await gateway.receiveRaw(session.sessionId, JSON.stringify(clientMessage("client.commands_forgotten", { retired: [response.commandId], reporting: [] })));
     });
     expect(sent.map((item) => item.type)).toEqual(expect.arrayContaining(["server.outstanding_commands", "server.execute_action", "server.retire_commands"]));
     const events = await trace.events();
     expect(ofKind(events, "outbound", "server.execute_action"), "the episode was traced").toHaveLength(1);
+    expect(ofKind(events, "inbound", "client.action_result"), "the session's inbound was traced").toHaveLength(1);
     expect(ofKind(events, "outbound", "server.outstanding_commands")).toEqual([]);
     expect(ofKind(events, "outbound", "server.retire_commands")).toEqual([]);
+    expect(events.filter((event) => event.messageType === "client.commands_forgotten")).toEqual([]);
     await gateway.close();
   });
 

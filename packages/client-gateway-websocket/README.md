@@ -152,11 +152,22 @@ made twice blindly.
   storage area as its other records, one key per session, and marks it open in
   this process; `sessionEnded(sessionId)` says it closed. Calling
   `sessionReady` again for an open session writes nothing more.
-- `begin` writes a record before a command is carried out, tagged with the
-  `sessionId` the command came on, `placed` names where it was sent (a
-  `ClientGatewayCommandPlace`, opaque to Core), and `settled` clears the record
-  once the result is sent or queued. `release` stops tracking a command that
-  ended without a result and leaves its record.
+- `begin` writes, before a command is carried out, first the mark that it was
+  received and then its in-flight record, both tagged with the `sessionId` the
+  command came on. Once the mark is kept, no later failure can make the
+  command read as never received. Either write failing makes `begin` throw
+  `ClientGatewayRecordNotKeptError` (`lasting` says whether the act can make a
+  lasting change), and the client stops vouching for that session: at once in
+  this process, and in storage once any pending write of the session's record
+  has settled (`begin` never waits on that write). A host carries out an act
+  that can last only after `begin` resolved; `clientGatewayMayActUnrecorded`
+  says whether it may still carry out a command whose `begin` threw, which is
+  true only for an act that cannot last. Otherwise the host answers the
+  command as a retryable failure whose effect is `unacted`.
+- `placed` names where a command was sent (a `ClientGatewayCommandPlace`,
+  opaque to Core), and `settled` clears the record once the result is sent or
+  queued. `release` stops tracking a command that ended without a result and
+  leaves its record.
 - After the next `session_ready`, `reportLeftovers` reports each record that no
   running command owns as the host's interrupted result, and clears it.
 - `answerRepeat` answers a command id that arrives again from what the client
@@ -176,7 +187,9 @@ made twice blindly.
 - `retire(commandIds)` handles Core's `server.retire_commands`. It forgets
   exactly those ids: the kept answer, the received mark and a `not_seen`
   refusal. An id retired while its command still runs keeps nothing once it
-  settles.
+  settles. Once applied it is acknowledged through the optional `acknowledge`
+  dependency (`client.commands_forgotten`) as `{ retired, reporting }`, where
+  `reporting` names the retired commands still running here.
 - `declared(declaration)` handles Core's `server.outstanding_commands`, which
   comes as a session becomes ready and names every earlier command Core may
   still ask about, with the session each was sent on
@@ -186,11 +199,25 @@ made twice blindly.
   left in flight is reported as interrupted before it goes. It never touches
   what was received on the declaring session, on a session open when it became
   ready, or on one ready since, nor a command running now. A value an older
-  build kept with no session counts as from before. Retirements and
-  declarations apply one at a time, in the order they came.
+  build kept with no session counts as from before. It is applied only when
+  its session is open in this process (`sessionReady` called, not ended); any
+  other declaration is ignored whole. Once applied it is acknowledged as
+  `{ declarationSessionId, reporting }`, where `reporting` names every command
+  running here. A record left in flight is reported before either
+  acknowledgement, and a failed acknowledgement rejects for the host to
+  report. Retirements and declarations apply one at a time, in the order they
+  came.
 - Nothing else lets an id go: there is no count limit and no timer. After a
   Core restart, or a long absence, the next declaration is what lets the old
   ids go.
+- Session records stay bounded even against a Core that never declares. A
+  stored session record lasts while its session is open here, a kept mark or
+  in-flight record is tagged with it, or the latest declaration applied here
+  named it. When a session new to this process becomes ready, the records that
+  need nothing and were already stored when the previous such session became
+  ready are dropped: one generation of grace, so a declaration that follows a
+  ready can still name the session before it. Dropping a record only ever
+  turns a later `not_seen` into `unknown`.
 
 Which acts commit, and what an interrupted or refused command reports, are the
 host's facts, passed in as `commits`, `interruptedResult` and `notSeenResult`.

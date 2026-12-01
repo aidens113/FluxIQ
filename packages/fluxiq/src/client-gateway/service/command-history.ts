@@ -1,4 +1,4 @@
-import type { ClientGatewayActionResultStatus, ClientGatewayReportedActionStatus } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionResultStatus, ClientGatewayCommandsForgotten, ClientGatewayReportedActionStatus } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayActionResultReading } from "./action-result-reading.ts";
 
 // The commands this gateway sent recently, so that a result arriving after Core
@@ -17,23 +17,29 @@ import type { ClientGatewayActionResultReading } from "./action-result-reading.t
 // Only an answer from the client the command was sent to counts, on whatever
 // session it reconnected on.
 //
-// How long a command is kept follows what it is kept for, never a count:
+// How long a command is kept follows what may still come back for it, never a
+// count or a timer:
 //
 //  - **Its route** (the session it went to, so its client can be asked about
 //    it or hear it declared: `./command-reconcile/`) lasts exactly while the
 //    command is open. Every open command is askable, however many there are.
 //  - **Its late-result record** lasts while its client may still send a result
-//    for it. A client that answers reconcile questions sends none once it has
-//    been told the command is settled (`server.retire_commands`, or a
-//    declaration that leaves it out), apart from the one answer that telling
-//    can still draw on that same session: the report of a record it had left
-//    in flight. So a command whose answer Core took is dropped when its client
-//    is told; one Core gave up on (timed out, uncertain, closed) is kept until
-//    the session it was told on is gone for good. A command its client was
-//    never told about (it does not answer reconcile questions, or never came
-//    back) is kept until the session it went to is gone for good. "Gone for
-//    good" is the session registry dropping an ended session
-//    (`./sessions.ts`, `onGone`).
+//    for it. A command whose answer Core took (closed as settled) is dropped
+//    the moment it closes: a copy of that answer is only a repeat, and a repeat
+//    is unknown. One Core gave up on (timed out, uncertain, closed) is kept
+//    until one of these:
+//      - its client acknowledges (`client.commands_forgotten`) the retirement
+//        that named it, or a declaration that covered it, without naming it
+//        among the commands it will still report;
+//      - when it was named, its late result is filed (one result per command);
+//      - its client has no session left in the session registry at all
+//        (`./sessions.ts`, `onGone`), so nothing of it can answer.
+//    A declaration covers the closed commands of its client as they stand when
+//    it goes out; a command that closes later is covered by its own retirement.
+//    The session a command first went to being dropped decides nothing: its
+//    client may answer on any session it reconnected on. A client built
+//    before the acknowledgement never sends one, and its commands are kept
+//    while it is still known.
 //
 // A result for a command no longer kept is simply unknown.
 
@@ -81,8 +87,10 @@ type Sent = {
   dispatchedAt: number;
   closedAs?: ClientGatewayCommandClosure;
   closedAt?: number;
-  /** The session its client was told on that it is settled for good. */
-  toldOn?: string;
+  /** Its client was sent the retirement naming it. */
+  retired?: true;
+  /** The sessions whose declaration covered it, while that session is still in the registry. */
+  coveredBy?: Set<string>;
 };
 
 /** What became of a result for a command no caller awaits. */
@@ -96,13 +104,17 @@ const ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/u;
 export class ClientGatewayCommandHistory {
   private readonly sent = new Map<string, Sent>();
   private readonly listeners = new Set<ClientGatewayLateActionResultListener>();
+  private readonly clientKnown: (clientId: string) => boolean;
 
   /**
-   * `sessionKnown`: whether the session registry still holds a session. A
-   * command that closes after the session it went to is gone for good is
-   * dropped as it closes, since no later `sessionGone` will name that session.
+   * `clientKnown`: whether the session registry still holds any session of a
+   * client, live or ended. Unset, every client counts as known. A command
+   * that closes once its client has no session left is dropped as it closes,
+   * since no later `sessionGone` will find it.
    */
-  constructor(private readonly now: () => number, private readonly sessionKnown: (sessionId: string) => boolean = () => true) {}
+  constructor(private readonly now: () => number, options: { clientKnown?: (clientId: string) => boolean } = {}) {
+    this.clientKnown = options.clientKnown ?? (() => true);
+  }
 
   /** Remembers a command as it is dispatched. An owner that is not a pair of plain ids is dropped. */
   opened(input: { commandId: string; sessionId: string; clientId: string; actionType: string; durable: boolean; owner?: ClientGatewayCommandOwnerRef | undefined }): void {
@@ -126,52 +138,90 @@ export class ClientGatewayCommandHistory {
   }
 
   /**
-   * The command's client was told on `sessionId` that it is settled for good.
-   * One whose answer Core took is dropped now; any other is kept until that
-   * session is gone for good. An open command is never told.
+   * A retirement naming `commandId` is being sent to its client, so an
+   * acknowledgement of it may drop the command. Marked before it goes out, so
+   * an acknowledgement arriving before the send settles still finds the mark.
+   * An open command is never retired.
    */
-  told(commandId: string, sessionId: string): void {
+  retiring(commandId: string): void {
     const sent = this.sent.get(commandId);
-    if (!sent || sent.closedAs === undefined) return;
-    if (sent.closedAs === "settled") this.sent.delete(commandId);
-    else sent.toldOn = sessionId;
+    if (sent && sent.closedAs !== undefined) sent.retired = true;
   }
 
   /**
-   * A declaration went to `clientId` on `sessionId`: every closed command of
-   * that client not told yet is told now, since the declaration leaves it out.
+   * A declaration is going to `clientId` on `sessionId`: it covers every
+   * command of that client closed by now, since it leaves them out. Marked as
+   * it is built, in the turn it is sent, so a command closing afterwards is not
+   * covered by it.
    */
   declared(clientId: string, sessionId: string): void {
-    for (const sent of [...this.sent.values()]) {
-      if (sent.clientId === clientId && sent.closedAs !== undefined && sent.toldOn === undefined) this.told(sent.commandId, sessionId);
+    for (const sent of this.sent.values()) {
+      if (sent.clientId === clientId && sent.closedAs !== undefined) (sent.coveredBy ??= new Set()).add(sessionId);
     }
   }
 
-  /** `sessionId` is gone for good: every closed command whose client can only have answered on it is dropped. */
+  /**
+   * `clientId` acknowledged a retirement or a declaration
+   * (`client.commands_forgotten`, read by `../command-reconcile/forgotten-reading.ts`).
+   * Every closed command of that client the retirement named, or the
+   * declaration covered, is dropped, apart from those it says it will still
+   * report. All or nothing: when it names a command sent to another client,
+   * nothing changes and the answer is false. An id this history no longer
+   * holds is passed over; an open command or one never retired is kept.
+   */
+  forgotten(clientId: string, ack: ClientGatewayCommandsForgotten): boolean {
+    const named = [...(ack.retired ?? []), ...ack.reporting];
+    if (named.some((commandId) => this.foreign(commandId, clientId))) return false;
+    const reporting = new Set(ack.reporting);
+    const dropped = ack.retired !== undefined
+      ? ack.retired.filter((commandId) => this.sent.get(commandId)?.retired === true)
+      : [...this.sent.values()].filter((sent) => sent.clientId === clientId && sent.coveredBy?.has(ack.declarationSessionId ?? "") === true).map((sent) => sent.commandId);
+    for (const commandId of dropped) if (!reporting.has(commandId)) this.sent.delete(commandId);
+    return true;
+  }
+
+  /** Whether this history holds `commandId` as sent to a client other than `clientId`. */
+  private foreign(commandId: string, clientId: string): boolean {
+    const sent = this.sent.get(commandId);
+    return sent !== undefined && sent.clientId !== clientId;
+  }
+
+  /**
+   * `sessionId` is gone for good. A declaration it was sent can no longer be
+   * acknowledged, and every closed command of a client with no session left
+   * is dropped: nothing of that client can answer.
+   */
   sessionGone(sessionId: string): void {
     for (const sent of [...this.sent.values()]) {
-      if (sent.closedAs !== undefined && (sent.toldOn ?? sent.sessionId) === sessionId) this.sent.delete(sent.commandId);
+      sent.coveredBy?.delete(sessionId);
+      if (sent.closedAs !== undefined && !this.clientKnown(sent.clientId)) this.sent.delete(sent.commandId);
     }
   }
 
-  /** Records how Core stopped waiting for a command. The first closure stands. */
+  /**
+   * Records how Core stopped waiting for a command. The first closure stands.
+   * One whose answer Core took is dropped now, as is one whose client has no
+   * session left; any other is kept for its late result.
+   */
   closed(commandId: string, closedAs: ClientGatewayCommandClosure): void {
     const sent = this.sent.get(commandId);
     if (!sent || sent.closedAs) return;
     sent.closedAs = closedAs;
     sent.closedAt = this.now();
-    if (!this.sessionKnown(sent.sessionId)) this.sent.delete(commandId);
+    if (closedAs === "settled" || !this.clientKnown(sent.clientId)) this.sent.delete(commandId);
   }
 
   /**
    * Reads a result for a command no caller awaits. A command still open here
    * but awaited by nobody is between its closure and the record of it, and
-   * counts as uncertain.
+   * counts as uncertain. A closed command's late result is the one result it
+   * has, so the command is dropped as that result is taken.
    */
   intake(sender: { sessionId: string; clientId: string }, reading: ClientGatewayActionResultReading): ClientGatewayLateIntake {
     const sent = this.sent.get(reading.result.commandId);
     if (!sent) return { kind: "unknown_command" };
     if (sent.clientId !== sender.clientId) return { kind: "foreign_client" };
+    if (sent.closedAs !== undefined) this.sent.delete(sent.commandId);
     const failureCode = reading.result.failure && typeof reading.result.failure.code === "string" && ID_PATTERN.test(reading.result.failure.code) ? reading.result.failure.code : undefined;
     const late: ClientGatewayLateActionResult = {
       commandId: sent.commandId,

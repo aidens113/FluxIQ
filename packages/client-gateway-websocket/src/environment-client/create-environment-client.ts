@@ -3,10 +3,10 @@ import type { JsonObject } from "@fluxiq/contracts/core";
 import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Environment, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FluxIQClientGatewayConnection } from "../connection/index.ts";
 import { ClientGatewayOutbox, clientGatewayMemoryOutboxStore } from "../outbox/index.ts";
-import { clientGatewayReadDeclaration, type ClientGatewayReconcileQuestion } from "../reconcile/index.ts";
+import { clientGatewayMayActUnrecorded, clientGatewayReadDeclaration, type ClientGatewayReconcileQuestion } from "../reconcile/index.ts";
 import { clientGatewayMemoryArea } from "../storage-area/index.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
-import { EnvironmentCommandMemory } from "./command/index.ts";
+import { EnvironmentCommandMemory, environmentRecordNotKeptResult } from "./command/index.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
@@ -46,10 +46,14 @@ type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error">;
  * reported as a retryable failure when its act cannot last, else as unknown;
  * and what is kept of a command is forgotten when Core retires it
  * (`server.retire_commands`) or, as a later session becomes ready, declares it
- * will never ask about it (`server.outstanding_commands`), and not before. It
+ * will never ask about it (`server.outstanding_commands`, applied only for the
+ * session its message came on), and not before; each retirement and
+ * declaration applied is acknowledged (`client.commands_forgotten`). It
  * records each session it holds in its storage and tags each command with the
  * session it came on, so it tells Core a command never reached it only for
- * one sent on a session its storage recorded.
+ * one sent on a session its storage recorded. An act that can last is carried
+ * out only once its record is kept; when it cannot be, the command is answered
+ * as a retryable failure that did nothing.
  */
 export function createEnvironmentClient(environment: Environment, options: EnvironmentClientOptions): EnvironmentClient {
   const initialToken = environmentClientCredentialToken(options.connection);
@@ -99,8 +103,8 @@ export function createEnvironmentClient(environment: Environment, options: Envir
         if (message.type === "server.outstanding_commands") {
           const declaration = clientGatewayReadDeclaration(message.payload);
           // A declaration it cannot read is not applied: nothing is forgotten that Core may still ask about.
-          if (declaration === undefined) return;
-          holdSession(declaration.sessionId);
+          // A declaration is for the session its message came on (the envelope's, else the one held); naming any other, it is ignored whole.
+          if (declaration === undefined || declaration.sessionId !== (message.sessionId ?? heldSession)) return;
           void memory.declared(declaration).catch((error: unknown) => reportError(error, "Earlier actions could not be forgotten."));
           return;
         }
@@ -140,7 +144,8 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     area: options.storage ?? clientGatewayMemoryArea(),
     keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
     queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
-    send: async (result) => await connection.send("client.action_result", result)
+    send: async (result) => await connection.send("client.action_result", result),
+    acknowledge: async (ack) => await connection.send("client.commands_forgotten", ack)
   });
 
   /** The session the connection now holds is recorded; one held before it has ended. */
@@ -211,16 +216,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     // A command id this client already had is answered from what it kept and never carried out again.
     if (await memory.answered(commandId)) return;
     try {
-      try {
-        await memory.begin({ commandId, actionType, parameters, sessionId });
-      } catch (error) {
-        // The command still runs: refusing it over its own record would fail an act that can work. The host hears it.
-        reportError(error, "The record of an action in flight could not be kept.");
-      }
-      const before = lastCaptured;
-      const answered = await resultOf(commandId, actionType, parameters);
-      // Screened against the screen the act was aimed at and the one it left, before anything else sees it.
-      const result = screenEnvironmentClientResult(answered, environmentClientHeldValues(environment, [before, lastCaptured]));
+      const result = (await beganRecorded(commandId, actionType, parameters, sessionId)) ? await carriedOut(commandId, actionType, parameters) : environmentRecordNotKeptResult(commandId, Date.now());
       // A send that fails leaves the record, so a repeat of this id, or the next session, reports it as unknown.
       await connection.send("client.action_result", result);
       try {
@@ -231,6 +227,29 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     } finally {
       memory.release(commandId);
     }
+  }
+
+  /**
+   * Records the command before it is carried out. `false` when its record
+   * could not be kept and its act can last: it is then not carried out, so a
+   * lost answer can never later read as never received. An act that cannot
+   * last still runs. The host hears every failure.
+   */
+  async function beganRecorded(commandId: string, actionType: string, parameters: JsonObject | undefined, sessionId: string | undefined): Promise<boolean> {
+    try {
+      await memory.begin({ commandId, actionType, parameters, sessionId });
+      return true;
+    } catch (error) {
+      reportError(error, "The record of an action in flight could not be kept.");
+      return clientGatewayMayActUnrecorded(error);
+    }
+  }
+
+  /** Carries the command out and screens its result against the screen the act was aimed at and the one it left, before anything else sees it. */
+  async function carriedOut(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<ClientGatewayActionResult> {
+    const before = lastCaptured;
+    const answered = await resultOf(commandId, actionType, parameters);
+    return screenEnvironmentClientResult(answered, environmentClientHeldValues(environment, [before, lastCaptured]));
   }
 
   async function answerReconcile(commandId: string, question: ClientGatewayReconcileQuestion): Promise<void> {

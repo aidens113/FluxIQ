@@ -1,5 +1,6 @@
 // Drives one environment client over a fake socket: started, paired by token, its session ready.
 import { vi } from "vitest";
+import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FakeSocket } from "../../connection/tests/fake-socket.ts";
@@ -47,4 +48,14 @@ export function sentOf(socket: FakeSocket, type: string): Array<{ payload: Recor
 
 export function command(socket: FakeSocket, commandId: string, actionType: string, parameters?: JsonObject): void {
   socket.serverSays("server.execute_action", { commandId, actionType, ...(parameters === undefined ? {} : { parameters }) });
+}
+
+/**
+ * A server message whose envelope names the session it came on, as Core sends
+ * it. The fake socket's own `serverSays` names none; this one reaches the
+ * socket's listeners the same way an arriving message does.
+ */
+export function serverSaysOn(socket: FakeSocket, sessionId: string, type: string, payload: Record<string, unknown>): void {
+  const message = { id: `server-message.on.${sessionId}.${type}`, type, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), sessionId, payload };
+  (socket as unknown as { dispatch(type: string, event: unknown): void }).dispatch("message", { data: JSON.stringify(message) });
 }

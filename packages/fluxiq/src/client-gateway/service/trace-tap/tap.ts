@@ -82,6 +82,12 @@ const ROUTED_BY_COMMAND: ReadonlySet<string> = new Set(["client.action_result", 
  * which only tells a client what it may forget.
  */
 const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed", "server.retire_commands", "server.outstanding_commands"]);
+/**
+ * Never recorded, inbound: the client's acknowledgement of that bookkeeping
+ * (`client.commands_forgotten`), which nothing answers either. It only lets
+ * Core forget what it kept for a result the client has said it will not send.
+ */
+const UNTRACED_INBOUND: ReadonlySet<string> = new Set(["client.commands_forgotten"]);
 const NO_REDACTIONS: readonly ClientGatewayTraceRedaction[] = Object.freeze([]);
 const NO_DELIVERY: ClientGatewayTraceDelivery = Object.freeze({ result: null, event: null });
 
@@ -138,6 +144,7 @@ export class ClientGatewayTraceTap {
   inboundText(sessionId: string, text: string, parsed: unknown): ClientGatewayTraceInboundCapture | undefined {
     if (!this.mayHaveTargets()) return undefined;
     const fields = readFields(parsed);
+    if (fields.type !== null && UNTRACED_INBOUND.has(fields.type)) return undefined;
     const sinks = this.inboundSinks(sessionId, fields);
     if (sinks.length === 0) return undefined;
     const credentialed = fields.type !== null && Object.hasOwn(CLIENT_GATEWAY_TRACE_CREDENTIAL_FIELDS, fields.type);
@@ -149,6 +156,7 @@ export class ClientGatewayTraceTap {
   inboundMessage(sessionId: string, message: ClientGatewayClientMessage): ClientGatewayTraceInboundCapture | undefined {
     if (!this.mayHaveTargets()) return undefined;
     const fields = readFields(message);
+    if (fields.type !== null && UNTRACED_INBOUND.has(fields.type)) return undefined;
     const sinks = this.inboundSinks(sessionId, fields);
     if (sinks.length === 0) return undefined;
     const credentialed = fields.type !== null && Object.hasOwn(CLIENT_GATEWAY_TRACE_CREDENTIAL_FIELDS, fields.type);

@@ -4,9 +4,12 @@
 //
 // Duties, each on one moment of a command's life:
 //
-//  - **Before it is carried out**, a record is written (`begin`), refined with
-//    where it was sent (`placed`), and cleared when its result is sent or
-//    queued (`settled`).
+//  - **Before it is carried out**, the mark that it was received is written,
+//    then its in-flight record (`begin`); the record is refined with where it
+//    was sent (`placed`), and cleared when its result is sent or queued
+//    (`settled`). Either write failing makes `begin` throw
+//    (`ClientGatewayRecordNotKeptError`), and a host then carries out only an
+//    act that cannot last (`clientGatewayMayActUnrecorded`).
 //  - **After the next `session_ready`**, a record no running command of this
 //    client owns is a command an earlier worker lost. It is reported as the
 //    domain's interrupted result (`interruptedResult`) and cleared
@@ -23,22 +26,28 @@
 //    Core has made the act again.
 //  - **Core retiring commands** (`server.retire_commands`, `retire`): they are
 //    settled for good, so exactly those ids are forgotten.
-//  - **Core declaring what it may still ask about** when a session becomes
-//    ready (`server.outstanding_commands`, `declared`): what is kept from
-//    before that session and not named is forgotten (`./declaration.ts`).
+//  - **Core declaring what it may still ask about** when a session open here
+//    becomes ready (`server.outstanding_commands`, `declared`): what is kept
+//    from before that session and not named is forgotten
+//    (`./declaration.ts`). A declaration for any other session is ignored.
+//  - **Acknowledging** each retirement and declaration once applied
+//    (`client.commands_forgotten`), naming which of those commands this client
+//    will still send a result for; a record left in flight is reported first.
 //
 // How far back it vouches. Each session this client holds is recorded in the
-// same storage area as the ids it received (`sessionReady`). `not_seen` is
-// answered only for a command sent on a session that area recorded: every id
-// received on it was marked there, so no mark means it never came. For any
-// other command, and on an area the browser emptied or that is new, the answer
-// is `unknown`, with whether its act can be lasting.
+// same storage area as the ids it received (`./session-records.ts`).
+// `not_seen` is answered only for a command sent on a session that area
+// recorded: every id received on it was marked there, so no mark means it
+// never came. For any other command, and on an area the browser emptied or
+// that is new, the answer is `unknown`, with whether its act can be lasting.
 //
-// Retention. The answers kept to send again, the ids received, the ids
-// answered `not_seen` and the session records are kept until Core retires
-// them or declares it will never ask about them, however many there are and
-// however long that takes; no count and no timer lets one go, because letting
-// one go early is what would turn a later `unknown` into a wrong `not_seen`.
+// Retention. The answers kept to send again, the ids received and the ids
+// answered `not_seen` are kept until Core retires them or declares it will
+// never ask about them, however many there are and however long that takes;
+// no count and no timer lets one go, because letting one go early is what
+// would turn a later `unknown` into a wrong `not_seen`. Session records are
+// kept while anything needs them (`./session-records.ts`); dropping one only
+// turns a later `not_seen` into `unknown`.
 // Retirements and declarations are applied one at a time, in the order they
 // came, so neither undoes the other and a record left in flight is reported
 // once.
@@ -46,13 +55,20 @@
 // Which acts commit and what an interrupted or never-received command is
 // reported as are the domain's facts, handed in as dependencies.
 
-import type { ClientGatewayActionResult, ClientGatewayOutstandingCommands, ClientGatewayReconcileAnswer, ClientGatewayReconcileRequest } from "@fluxiq/contracts/client-gateway";
+import type {
+  ClientGatewayActionResult,
+  ClientGatewayCommandsForgotten,
+  ClientGatewayOutstandingCommands,
+  ClientGatewayReconcileAnswer,
+  ClientGatewayReconcileRequest
+} from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import { clientGatewayReconcileAnswer } from "./answer.ts";
 import { clientGatewayUndeclared, type ClientGatewayUndeclared } from "./declaration.ts";
-import { ClientGatewayHeldSessions } from "./held-sessions.ts";
+import { ClientGatewayRecordNotKeptError } from "./record-not-kept-error.ts";
 import type { ClientGatewayInFlightRecordStore } from "./record-store.ts";
 import type { ClientGatewaySeenCommandStore } from "./seen-store.ts";
+import { ClientGatewaySessionRecords } from "./session-records.ts";
 import type { ClientGatewayCommandPlace, ClientGatewayInFlightRecord } from "./types.ts";
 
 export type ClientGatewayCommandReconciliationDeps = {
@@ -74,6 +90,12 @@ export type ClientGatewayCommandReconciliationDeps = {
    * as never received, and no command is ever answered `not_seen`.
    */
   readonly seen?: ClientGatewaySeenCommandStore;
+  /**
+   * Sends `client.commands_forgotten` once a retirement or declaration is
+   * applied. Its failure is the host's to report. Absent, nothing is
+   * acknowledged, as by a client built before it.
+   */
+  readonly acknowledge?: (ack: ClientGatewayCommandsForgotten) => Promise<void>;
   readonly now?: () => number;
 };
 
@@ -95,24 +117,27 @@ export class ClientGatewayCommandReconciliation {
   private readonly retiring = new Set<string>();
   /** The session each command begun here came on, until it settles. */
   private readonly sessionOf = new Map<string, string>();
-  private readonly held = new ClientGatewayHeldSessions();
-  /** The write of each open session's record, so a question about that session waits for it. */
-  private readonly recording = new Map<string, Promise<void>>();
-  /**
-   * Sessions on which a command could not be recorded before it was carried
-   * out: never vouched for again in this process, and their stored record is
-   * removed. Kept until a declaration lets the session go.
-   */
-  private readonly unvouched = new Set<string>();
+  private readonly sessions: ClientGatewaySessionRecords;
   /** Retirements and declarations, applied one at a time in the order they came. */
   private applying: Promise<void> = Promise.resolve();
 
-  constructor(private readonly deps: ClientGatewayCommandReconciliationDeps) {}
+  constructor(private readonly deps: ClientGatewayCommandReconciliationDeps) {
+    this.sessions = new ClientGatewaySessionRecords({
+      seen: deps.seen,
+      now: () => this.now(),
+      referenced: async () => await this.referencedSessions(),
+      inTurn: async (task) => await this.inTurn(task)
+    });
+  }
 
   /**
    * Records a command about to be carried out, before anything is sent on,
-   * with the session it came on. Its parameters decide committing and are
-   * never kept.
+   * with the session it came on: first the mark that it was received, then
+   * its in-flight record. Once the mark is kept, no later failure can make it
+   * read as never received. Either write failing throws
+   * `ClientGatewayRecordNotKeptError`, and the host then carries the command
+   * out only when its act cannot last. Its parameters decide committing and
+   * are never kept.
    */
   async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; sessionId?: string | undefined }, place?: ClientGatewayCommandPlace): Promise<void> {
     this.running.add(command.commandId);
@@ -128,13 +153,13 @@ export class ClientGatewayCommandReconciliation {
       this.sessionOf.set(command.commandId, command.sessionId);
     }
     try {
-      await this.deps.store.write(record);
       await this.deps.seen?.mark(command.commandId, record.startedAt, record.committing, command.sessionId);
+      await this.deps.store.write(record);
     } catch (error) {
-      // The host may still carry the command out, so its session is no longer vouched for: no mark could then mean it ran.
-      if (command.sessionId !== undefined) await this.stopVouching(command.sessionId);
-      else await this.stopVouchingForAny();
-      throw error;
+      // Defence in depth: a host may still carry out an act that cannot last, so its session is no longer vouched for.
+      if (command.sessionId !== undefined) await this.sessions.stopVouching(command.sessionId);
+      else await this.sessions.stopVouchingForAny();
+      throw new ClientGatewayRecordNotKeptError(command.commandId, record.committing, error);
     }
   }
 
@@ -170,30 +195,16 @@ export class ClientGatewayCommandReconciliation {
    * the received ids are kept in, one key per session, so a command sent on it
    * with no mark there is one this client never received; and it is open in
    * this process until `sessionEnded`. Called again for an open session, it
-   * writes nothing more.
+   * writes nothing more. For a session new to this process, the session
+   * records nothing needs any more are dropped too (`./session-records.ts`).
    */
   sessionReady(sessionId: string): Promise<void> {
-    if (this.unvouched.has(sessionId)) {
-      this.held.ready(sessionId);
-      return Promise.resolve();
-    }
-    const recorded = this.recording.get(sessionId);
-    if (!this.held.ready(sessionId) && recorded !== undefined) return recorded;
-    const write = (async () => {
-      await this.deps.seen?.markSession(sessionId, this.now());
-    })();
-    this.recording.set(sessionId, write);
-    // A write that failed is tried again by the next call; until one lands, nothing on this session is vouched for.
-    write.catch(() => {
-      if (this.recording.get(sessionId) === write) this.recording.delete(sessionId);
-    });
-    return write;
+    return this.sessions.ready(sessionId);
   }
 
-  /** The session this client held has closed. Its record stays in storage until a declaration lets it go. */
+  /** The session this client held has closed. Its record stays in storage while anything needs it. */
   sessionEnded(sessionId: string): void {
-    this.held.ended(sessionId);
-    this.recording.delete(sessionId);
+    this.sessions.ended(sessionId);
   }
 
   /**
@@ -227,7 +238,7 @@ export class ClientGatewayCommandReconciliation {
     const record = running || kept !== undefined ? undefined : await this.deps.store.read(commandId);
     const seen = running || kept !== undefined || record !== undefined ? undefined : await this.deps.seen?.read(commandId);
     const lasting = record?.committing ?? seen?.committing ?? (record === undefined && seen === undefined ? this.lastingOf(question) : undefined);
-    const reachesBack = await this.reachesBack(question);
+    const reachesBack = await this.sessions.reachesBack(question.sessionId);
     // A command that arrived during the reads above is running now, and is answered so.
     const answer = clientGatewayReconcileAnswer(commandId, {
       running: running || this.running.has(commandId),
@@ -247,10 +258,14 @@ export class ClientGatewayCommandReconciliation {
    * that it was received, and a `not_seen` refusal. One still running keeps
    * nothing once it settles. A record an earlier worker left for one is
    * reported as interrupted once, so Core's evidence hears of it, and cleared.
+   * Then the retirement is acknowledged, naming the retired commands still
+   * running here, whose results are still to come.
    */
   async retire(commandIds: readonly string[]): Promise<void> {
     await this.inTurn(async () => {
-      for (const commandId of new Set(commandIds)) await this.retireOne(commandId);
+      const retired = [...new Set(commandIds)];
+      for (const commandId of retired) await this.retireOne(commandId);
+      await this.deps.acknowledge?.({ retired, reporting: retired.filter((commandId) => this.running.has(commandId)) });
     });
   }
 
@@ -262,12 +277,17 @@ export class ClientGatewayCommandReconciliation {
    * records. A record left in flight is reported as interrupted before it
    * goes. Nothing received on the declaring session, on a session open when it
    * became ready, or on one ready since is touched, nor a command running
-   * here. The declaring session is recorded first if it was not yet.
+   * here. Then the declaration is acknowledged, naming every command running
+   * here. It is applied only when its session is open in this process (ready
+   * here and not ended) when its turn comes; any other is ignored whole and
+   * not acknowledged.
    */
   async declared(declaration: ClientGatewayOutstandingCommands): Promise<void> {
-    await this.sessionReady(declaration.sessionId);
     await this.inTurn(async () => {
-      await this.forgetUndeclared(clientGatewayUndeclared(declaration, this.held.spared(declaration.sessionId), this.running));
+      if (!this.sessions.isOpen(declaration.sessionId)) return;
+      const named = new Set(declaration.commands.map((command) => command.sessionId));
+      await this.forgetUndeclared(clientGatewayUndeclared(declaration, this.sessions.spared(declaration.sessionId), this.running), named);
+      await this.deps.acknowledge?.({ declarationSessionId: declaration.sessionId, reporting: [...this.running] });
     });
   }
 
@@ -306,16 +326,9 @@ export class ClientGatewayCommandReconciliation {
    * answered `unknown`, never a wrong `not_seen`. Each test reads `running`
    * as it stands, so a command that arrives meanwhile is kept.
    */
-  private async forgetUndeclared(undeclared: ClientGatewayUndeclared): Promise<void> {
+  private async forgetUndeclared(undeclared: ClientGatewayUndeclared, named: ReadonlySet<string>): Promise<void> {
+    await this.sessions.forgetUndeclared(undeclared, named);
     const seen = this.deps.seen;
-    if (seen !== undefined) {
-      for (const sessionId of await seen.sessions()) {
-        if (undeclared.session(sessionId)) await seen.forgetSession(sessionId);
-      }
-    }
-    for (const sessionId of this.unvouched) {
-      if (undeclared.session(sessionId)) this.unvouched.delete(sessionId);
-    }
     if (seen !== undefined) {
       for (const mark of await seen.all()) {
         if (undeclared.command(mark.commandId, mark.sessionId)) await seen.forget(mark.commandId);
@@ -352,44 +365,16 @@ export class ClientGatewayCommandReconciliation {
     return true;
   }
 
-  /** Whether what this client keeps reaches back to when the asked command was sent: a session its storage recorded. */
-  private async reachesBack(question: ClientGatewayReconcileQuestion): Promise<boolean> {
-    const { sessionId } = question;
-    if (sessionId === undefined || this.deps.seen === undefined || this.unvouched.has(sessionId)) return false;
-    await this.recording.get(sessionId)?.then(
-      () => undefined,
-      /* best-effort: only waits for the write; its failure went to whoever recorded the session, and the read below tells whether it landed */ () => undefined
-    );
-    return await this.deps.seen.hasSession(sessionId);
-  }
-
-  /**
-   * A command on `sessionId` may run unrecorded, so nothing on that session is
-   * vouched for from now on: in this process at once, and after a restart once
-   * its stored record is gone.
-   */
-  private async stopVouching(sessionId: string): Promise<void> {
-    this.unvouched.add(sessionId);
-    await this.deps.seen?.forgetSession(sessionId).catch(
-      /* best-effort: this process already refuses to vouch for the session; the failed write that brought us here goes to the host */ () => undefined
-    );
-  }
-
-  /**
-   * A command that named no session could not be recorded: it came on a
-   * session open here now or on one this area recorded, so none of them is
-   * vouched for. The open ones stop at once; the recorded ones once they can
-   * be listed.
-   */
-  private async stopVouchingForAny(): Promise<void> {
-    for (const sessionId of this.held.openSessions()) await this.stopVouching(sessionId);
-    const seen = this.deps.seen;
-    if (seen === undefined) return;
-    await seen.sessions().then(async (sessionIds) => {
-      for (const sessionId of sessionIds) await this.stopVouching(sessionId);
-    }).catch(
-      /* best-effort: the failed write that brought us here goes to the host; the open sessions already stopped */ () => undefined
-    );
+  /** The sessions a kept received mark or in-flight record is tagged with: their records are still needed. */
+  private async referencedSessions(): Promise<ReadonlySet<string>> {
+    const referenced = new Set<string>();
+    for (const mark of await this.deps.seen?.all() ?? []) {
+      if (mark.sessionId !== undefined) referenced.add(mark.sessionId);
+    }
+    for (const record of await this.deps.store.all()) {
+      if (record.sessionId !== undefined) referenced.add(record.sessionId);
+    }
+    return referenced;
   }
 
   /** Whether the act Core names can be lasting, by the domain's own rule; unknown when Core named no act. */

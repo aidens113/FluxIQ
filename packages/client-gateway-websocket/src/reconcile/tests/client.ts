@@ -4,7 +4,7 @@
 // a browser restart leaves. The domain's outcome builders are fakes: Core
 // decides when they are used, never what they say.
 
-import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionResult, ClientGatewayCommandsForgotten } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { ClientGatewayStorageArea } from "../../storage-area/index.ts";
 import {
@@ -20,10 +20,15 @@ export type ReconcileClientOptions = {
   seen?: boolean;
   /** Wire it as hosts did before the area's `durable` flag was removed, saying the area outlives the client. It must change nothing now. */
   legacyDurable?: boolean;
+  /** The acknowledgement fails with this message, as a send that the socket refused. */
+  acknowledgeFails?: string;
 };
 
 export function reconcileClient(area: ClientGatewayStorageArea, options: ReconcileClientOptions = {}) {
   const sent: ClientGatewayActionResult[] = [];
+  const acknowledged: ClientGatewayCommandsForgotten[] = [];
+  /** Results sent and acknowledgements, in the order they left: `result:<id>` or `ack`. */
+  const order: string[] = [];
   const store = new ClientGatewayInFlightRecordStore(area);
   const seen = options.seen === false ? undefined : new ClientGatewaySeenCommandStore(area);
   const deps: ClientGatewayCommandReconciliationDeps = {
@@ -32,6 +37,12 @@ export function reconcileClient(area: ClientGatewayStorageArea, options: Reconci
     queuedResult: async (commandId) => options.queued?.find((result) => result.commandId === commandId),
     send: async (result) => {
       sent.push(result);
+      order.push(`result:${result.commandId}`);
+    },
+    acknowledge: async (ack) => {
+      if (options.acknowledgeFails !== undefined) throw new Error(options.acknowledgeFails);
+      acknowledged.push(ack);
+      order.push("ack");
     },
     commits: (actionType: string, parameters: JsonObject | undefined) => actionType === "demo.press" || parameters?.submit === true,
     interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number): ClientGatewayActionResult => ({
@@ -51,7 +62,7 @@ export function reconcileClient(area: ClientGatewayStorageArea, options: Reconci
     now: () => 500
   };
   const reconciliation = new ClientGatewayCommandReconciliation(options.legacyDurable === true ? Object.assign(deps, { durable: true }) : deps);
-  return { reconciliation, store, seen, sent };
+  return { reconciliation, store, seen, sent, acknowledged, order };
 }
 
 export const press = { commandId: "cmd-press", actionType: "demo.press", parameters: {} };

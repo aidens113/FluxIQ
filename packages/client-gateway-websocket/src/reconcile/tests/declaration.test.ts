@@ -173,11 +173,11 @@ describe("ClientGatewayCommandReconciliation.declared", () => {
     expect(c.sent).toEqual([]);
   });
 
-  it("records the declaring session first when the declaration comes before the session was marked ready", async () => {
+  it("ignores whole a declaration that comes before its session was marked ready, recording nothing", async () => {
     const area = clientGatewayMemoryArea();
     const c = reconcileClient(area);
     await c.reconciliation.declared({ sessionId: "wire.5", commands: [] });
-    expect(await keys(area)).toEqual(["fluxiq.sessionHeld.wire.5"]);
-    expect(await c.reconciliation.reconcile("cmd-x", { sessionId: "wire.5" })).toMatchObject({ state: "not_seen" });
+    expect(await keys(area)).toEqual([]);
+    expect(await c.reconciliation.reconcile("cmd-x", { sessionId: "wire.5" })).toEqual({ commandId: "cmd-x", state: "unknown" });
   });
 });

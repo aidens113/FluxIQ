@@ -1559,8 +1559,16 @@ client that is away. Instead, when such a session becomes ready, Core sends
 `server.outstanding_commands` before any command or question on it, naming every
 earlier command it may still ask about (open, with its route remembered) and the
 session each was sent on, so the client forgets the rest. A failed send of either
-message is dropped, and the client keeps what it had. Both are bookkeeping that
-nothing answers, so a traced episode never records either. `server.reconcile_command` may carry the session the command was
+message is dropped, and the client keeps what it had. A client that applied
+either acknowledges it with `client.commands_forgotten`
+(`ClientGatewayCommandsForgotten`: `retired`, the ids of the retirement, or
+`declarationSessionId`, the session the declaration came on, plus `reporting`,
+the ids among them it will still send a result for). Core reads it all or
+nothing (`client-gateway/service/command-reconcile/forgotten-reading.ts`): a
+malformed payload, another session's declaration, or an id of a command sent
+to another client changes nothing and is audited as
+`command.forgotten_refused`. All three are bookkeeping that nothing answers, so
+a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
 sent on, its `actionType` and its `parameters`, and is asked only about a command
 still open. A client's `unknown` answer with `lasting: false` settles as `failed`,
 retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
@@ -1568,18 +1576,25 @@ retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasti
 `unknown` stays `timed_out` and is held back.
 
 A result for a command the gateway sent but no longer awaits -- timed out,
-marked uncertain on the durable path, closed with the gateway, or already
-settled -- is late (`client-gateway/service/command-history.ts`). No count
-bounds what the gateway remembers; each part lasts as long as it is needed. A
-command's route (where it went, so its client can be asked about it or hear it
-declared) lasts exactly while the command is open, so every open command is
-askable however many are open. Its late-result record lasts while its client
-may still answer. For a client that answers reconcile questions, a command
-whose answer Core took is dropped once the client is told it is settled; one
-Core gave up on is kept until the session the client was told on is gone for
-good. A command whose client was never told is kept until the session it went
-to is gone for good. "Gone for good" means the session registry dropped the
-ended session past its retention. A late result resolves nothing and
+marked uncertain on the durable path, or closed with the gateway -- is late
+(`client-gateway/service/command-history.ts`). No count or timer bounds what
+the gateway remembers; each part lasts while something may still come back
+for it. A command's route (where it went, so its client can be asked about it
+or hear it declared) lasts exactly while the command is open, so every open
+command is askable however many are open. A command whose answer Core took
+(its result, or a reconcile answer that settled it) is dropped the moment it
+closes, for every client, so a repeat of that answer is an unknown command.
+One Core gave up on keeps its late-result record until its client
+acknowledges the retirement that named it or a declaration that covered it
+without naming it in `reporting`; or, when named, until its one late result is
+filed; or until its client has no session left in the session registry, live
+or ended. A declaration covers the closed commands of its client as they stand
+when it goes out; a command that closes afterwards is covered by its own
+retirement. The session a command first went to being dropped from the
+registry decides nothing while its client is still known, so a late result on
+the session it reconnected on is still filed. A client built before the
+acknowledgement never sends one, and its commands are kept while it is known.
+A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the
 client the command was sent to, on any session it reconnected on, it is also

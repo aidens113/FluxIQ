@@ -1,7 +1,8 @@
 // A result for a command Core no longer awaits (browser contract B3, C8): the
-// command timed out, was marked uncertain, was closed, or was already settled.
-// It is recorded as late for the run's evidence, never applied as a fresh
-// outcome, and never resolves another waiter.
+// command timed out, was marked uncertain, or was closed. It is recorded as
+// late for the run's evidence, never applied as a fresh outcome, and never
+// resolves another waiter. A command whose answer Core took is forgotten at
+// once, so a repeat of that answer is unknown.
 
 import { describe, expect, it, vi } from "vitest";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayClientMessage, type ClientGatewayLateActionResult, type ClientGatewayReportedActionResult } from "../index.ts";
@@ -51,7 +52,7 @@ describe("a result for a command Core no longer awaits", () => {
     await gateway.close();
   });
 
-  it("repeating a settled command's answer is late, and the caller keeps the outcome it was given", async () => {
+  it("repeating a settled command's answer is refused as unknown: Core took its answer and forgot it, and the caller keeps the outcome it was given", async () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000 });
     const sessionId = await pair(gateway, "extension.repeat");
     const lates = listen(gateway);
@@ -60,8 +61,8 @@ describe("a result for a command Core no longer awaits", () => {
     await gateway.receive(sessionId, actionResult({ commandId: response.commandId, status: "unknown", failure: ambiguous, payload: { status: "interrupted", effect: "unknown" } }));
 
     await expect(response.result).resolves.toMatchObject({ status: "succeeded", message: "pressed" });
-    expect(lates).toEqual([expect.objectContaining({ commandId: response.commandId, closedAs: "settled", status: "unknown", reportedStatus: "unknown", interrupted: true })]);
-    expect(lates[0]).not.toHaveProperty("owner");
+    expect(lates).toEqual([]);
+    expect(gateway.snapshot().auditLog.some((entry) => entry.type === "command.late_result")).toBe(false);
     await gateway.close();
   });
 

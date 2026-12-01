@@ -112,7 +112,8 @@ export class ClientGatewaySessionRegistry {
 
   /**
    * Hears each ended session the registry drops past its retention: gone for
-   * good, never sent to or heard from again. A listener must not throw.
+   * good, never sent to or heard from again. It is called after the session
+   * left the map. A listener must not throw.
    */
   onGone(listener: (sessionId: string) => void): void {
     this.goneListeners.add(listener);
@@ -155,6 +156,15 @@ export class ClientGatewaySessionRegistry {
 
   size(): number {
     return this.sessions.size;
+  }
+
+  /**
+   * Whether the registry holds any session of `clientId`, live or ended and
+   * still kept. It drops nothing, so an `onGone` listener may call it.
+   */
+  hasClient(clientId: string): boolean {
+    for (const session of this.sessions.values()) if (session.clientId === clientId) return true;
+    return false;
   }
 
   touch(session: InternalSession): void {

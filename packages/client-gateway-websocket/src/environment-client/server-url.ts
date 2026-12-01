@@ -40,6 +40,12 @@ export function environmentClientServerUrl(connection: FluxIQServerConnection, o
   }
   const optedIn = options.allowUnencryptedConnection === true && connection.credential?.kind !== "api-key";
   if (plain !== undefined && !isLoopback(parsed.hostname) && !optedIn) {
+    if (options.allowUnencryptedConnection === true) {
+      throw new EnvironmentClientError(
+        "environment_client.insecure_url",
+        "allowUnencryptedConnection is never allowed with an API key: the key would cross the network in clear. Use a wss:// address for another machine, or a ws:// address on this machine."
+      );
+    }
     throw new EnvironmentClientError(
       "environment_client.insecure_url",
       "a plain ws:// or http:// address may only name this machine (localhost, 127.x.x.x or [::1]); use wss:// for another machine, so its token never crosses the network in clear. A panel-session credential does not avoid this: it carries no cookies except inside the panel's own app, so anywhere else the client pairs and is given a token like any other."
