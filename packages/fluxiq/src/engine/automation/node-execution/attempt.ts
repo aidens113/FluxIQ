@@ -424,14 +424,20 @@ export class AutomationStudioNodeAttemptExecution {
         const mapped = automationStudioResultPathOutputs(outputs, declaredOutputs);
         result = { ...result, outputs: source.merge(outputs, mapped), ...targetResolution, ...route };
       }
-      if (issued && target.consumer && options.commandRun) {
+      // A receipted act whose required records failed to save, or whose answer
+      // has no status the executor handles, is never consumed: its receipt
+      // stays open, so the run is latched there and cannot reach the next node
+      // as though the result were handled. Its verified capture is still told
+      // (a source and the act's outcome are separate facts) before the throw.
+      const unhandled = issued !== undefined && (dispatched.failure?.code === "record_output.persist_failed" || dispatched.status !== "success" && dispatched.status !== "failed");
+      if (issued && !unhandled && target.consumer && options.commandRun) {
         const handled = this.handling.get(target.consumer) ?? new Map();
         handled.set(issued.capability, { context: issued.context, run: options.commandRun, witness: Object.freeze({}) });
         this.handling.set(target.consumer, handled);
         await options.commandRun.consume(target.consumer, issued.capability, issued.context);
       }
       result = await publishAutomationStudioSourceCaptured(options.sourceCaptured, captured, result);
-      if (issued && (dispatched.failure?.code === "record_output.persist_failed" || dispatched.status !== "success" && dispatched.status !== "failed")) throw new Error("executor.required_result_unhandled");
+      if (unhandled) throw new Error("executor.required_result_unhandled");
       if (result.status === "failed") break;
     }
     return result;

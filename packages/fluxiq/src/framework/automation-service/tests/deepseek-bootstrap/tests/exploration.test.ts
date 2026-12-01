@@ -149,7 +149,16 @@ describe("creating a Flow through an exploration, with no grant", () => {
   // A build that only looks is no longer stopped by a count of calls (t1056): it looks until the run's budget -- here its
   // tokens -- is spent, and its ending names that budget.
   it("names the ending of an exploration that ran out after more than sixteen decisions", async () => {
-    const run = await create({ maxCalls: 20, reply: (_call, iteration) => look(iteration) });
+    // The run budget is 600,000 tokens (30,000 a call for 20 calls). Every look adds its result to the evidence and a
+    // request is never trimmed to fit, so at the harness's 30,000 token window the packed request outgrew it
+    // (`llm_budget.request_total_exceeded`) before the run budget was spent, now that the decision schema is larger
+    // (t1104). A window twice the size, with the same run budget, leaves the budget the bound this case measures.
+    const run = await create({
+      maxCalls: 20,
+      tokenLimits: { maxInputTokens: 58_000, maxOutputTokens: 2_000, maxTotalTokens: 60_000 },
+      maxTotalTokensPerRun: 600_000,
+      reply: (_call, iteration) => look(iteration)
+    });
 
     const n = run.sentIterations.length;
     expect(n).toBeGreaterThan(20);

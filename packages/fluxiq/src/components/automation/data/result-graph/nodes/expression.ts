@@ -7,7 +7,7 @@ import { resultGraphOperation } from "../operation.ts";
 export const resultGraphExpressionNode = defineBuiltinNode({
   id: "builtin.data.result-expression", label: "Compute Value", description: "Evaluate a declared expression over records and explicit caller inputs.", class: "data", scope: "both", icon: "calculator",
   inputs: [{ id: "records", label: "Records", valueType: "array", required: true }], outputs: [{ id: "value", label: "Value", valueType: "any", role: "data" }],
-  parameters: [{ id: "expression", label: "Expression", valueType: "json", required: true, allowStateBinding: false }],
+  parameters: [{ id: "expression", label: "Expression", description: "The calculation to evaluate over the records and the inputs you give it.", valueType: "json", required: true, allowStateBinding: false }],
   execute(context) {
     return resultGraphOperation(() => {
     const { scope } = resultGraphNodeContext.read(context.resultGraph);

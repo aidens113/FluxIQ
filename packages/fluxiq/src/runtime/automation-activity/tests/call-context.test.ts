@@ -106,7 +106,7 @@ describe("a test's repeated step names its row, and its list read its rows", () 
       ["Confirm · Jonas Weber", "Checked, not pressed"],
       ["Confirm · Lin Zhao", "Checked, not pressed"]
     ]);
-    expect(ended()[2]!.label).toBe("Trying the Flow from the start: clicking “Confirm” for “Jonas Weber” — checked, not pressed");
+    expect(ended()[2]!.label).toBe("Trying the Flow from the start: clicking “Confirm” for “Jonas Weber”: checked, not pressed");
     // Only the row's name, never its other values.
     expect(JSON.stringify(seen)).not.toContain("mutual friends");
   });

@@ -62,7 +62,7 @@ describe("a candidate test's card", () => {
     expect(closing[0]!.detail?.text).toMatch(/^Result:\s*candidate\.trial_execution_failed\b/u);
     expect(cards[0]).toMatchObject({ kind: "test", outcome: "failed" });
     expect(cards[0]?.why).toBe("step 2, “No thanks”, didn't work and was passed over: the step's control was not found on the page; step 4, “Add to cart”, didn't work: the step ran and did not work; 1 step done, 1 skipped");
-    expect(closing[0]!.label).toBe("Testing the whole Flow from the start — didn't pass");
+    expect(closing[0]!.label).toBe("Testing the whole Flow from the start: didn't pass");
     for (const said of [closing[0]!.label, cards[0]?.why ?? ""]) { expect(said).not.toMatch(INTERNAL); expect(said).not.toContain(digest); }
   });
 
@@ -81,7 +81,7 @@ describe("a candidate test's card", () => {
     const { closing, cards } = await build(async ({ revision, digest }) => ({ revision, digest, verdict: "yes", feedback: {} }), { stale: true });
     expect(cards[0]).toMatchObject({ kind: "test", outcome: "failed", refused: { all: true, because: "only the latest saved steps can be tested" } });
     expect(closing[0]!.detail?.text).toMatch(/^Result:\s*candidate\.trial_stale_revision\b/u);
-    expect(closing[0]!.label).toBe("Testing the whole Flow from the start — not done");
+    expect(closing[0]!.label).toBe("Testing the whole Flow from the start: not done");
   });
 
   it("the same step failing in two tests says that step has to change", async () => {

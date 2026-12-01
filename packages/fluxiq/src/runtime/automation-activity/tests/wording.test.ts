@@ -42,7 +42,7 @@ function observed(resultCode: string): AutomationStudioLlmEvidenceLoopInput {
 describe("observed tool calls", () => {
   it("say the action in the label and title, keep ids in ref and text, and never the evidence", async () => {
     await inBuild(() => observed("web.action.succeeded").executeTool(call("click.quote", { node: CLICK, parameters: { element: QUOTE }, consequences: [] })));
-    expect(seen.map((event) => event.label)).toEqual(["Clicking “Get a free quote”", "Clicking “Get a free quote” — done"]);
+    expect(seen.map((event) => event.label)).toEqual(["Clicking “Get a free quote”", "Clicking “Get a free quote”: done"]);
     expect(seen[1]!.detail).toEqual({ kind: "tool", title: "Clicking “Get a free quote”", status: "succeeded", ref: "core.run_node", text: `Result: web.action.succeeded · Node: ${CLICK}` });
     for (const event of seen) expect(`${event.label} ${event.detail?.title}`).not.toMatch(RAW_ID);
     expect(JSON.stringify(seen)).not.toContain("12.99");
@@ -50,7 +50,7 @@ describe("observed tool calls", () => {
 
   it("say a refused action didn't work", async () => {
     await inBuild(() => observed("web.action.rejected.target_unobserved").executeTool(call("click.x", { node: CLICK, parameters: {} })));
-    expect(seen[1]!.label).toBe("Clicking on the page — didn't work");
+    expect(seen[1]!.label).toBe("Clicking on the page: didn't work");
   });
 
   // t193 (`run-muqiojz4-04a7a8fc`, `S/0090`): a press refused for naming no
@@ -74,7 +74,7 @@ describe("observed tool calls", () => {
     for (const [code, said] of [["core.replay.remembered", "already done on the site"], ["core.replay.present", "already done on the site"], ["core.replay.verified", "checked, not pressed"], ["core.replay.replayed", "done"]] as const) {
       seen = [];
       await inBuild(() => observed(code).executeTool(call("dryrun.1.5", { replay: "step", node: CLICK, parameters: { element: QUOTE } })));
-      expect(seen[1]!.label).toBe(`Trying the Flow from the start: clicking “Get a free quote” — ${said}`);
+      expect(seen[1]!.label).toBe(`Trying the Flow from the start: clicking “Get a free quote”: ${said}`);
     }
   });
 
@@ -89,7 +89,7 @@ describe("observed tool calls", () => {
       executeTool: async (input) => { sent.push(input); return { kind: "llm_evidence_tool_execution", evidence: {}, effectApplied: false, resultCode: "core.replay.failed" }; }
     });
     await inBuild(() => loop.executeTool({ ...call("dryrun.1.15", { replay: "step", node: CLICK, parameters: { element: QUOTE } }), excusable: "interruption" } as never));
-    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “Get a free quote” — skipped: not there, optional");
+    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “Get a free quote”: skipped: not there, optional");
     expect(seen[1]!.detail?.text).toBe(`Result: core.replay.failed · Excused: interruption · Node: ${CLICK}`);
     expect(sent[0]).not.toHaveProperty("excusable");
     // A step that held is not excused, whatever the call said it would be.
@@ -101,7 +101,7 @@ describe("observed tool calls", () => {
   it("say a dry run step that did not repeat, as verifying", async () => {
     await inBuild(() => observed("core.replay.unreproducible").executeTool(call("dryrun.1.3", { replay: "step", node: CLICK, parameters: { element: QUOTE } })));
     expect(seen.map((event) => event.phase)).toEqual(["verifying", "verifying"]);
-    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “Get a free quote” — didn't work when tried again");
+    expect(seen[1]!.label).toBe("Trying the Flow from the start: clicking “Get a free quote”: didn't work when tried again");
   });
 
   it("say a passed completion check without claiming the Flow works", async () => {

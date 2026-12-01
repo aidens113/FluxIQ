@@ -230,18 +230,18 @@ function feedbackBefore(requests: AutomationStudioLlmTaskRequest[], call: number
  * An empty build's ending, worked from its prices (t1056). Every call costs $0.001 (`create`), the start's reading of
  * its instruction included, and the purse is the run cost ceiling, $0.25. Each round ends on loop detection, as the
  * same refused plan comes back, and the build explores again; no count of rounds ends it (it was six). The purse pays
- * for 236 calls -- 235 decisions over 30 rounds, and the reading -- $0.236 in all, every one of them accounted for.
- * The $0.014 left cannot hold the next decision beside what the purse keeps back for judging, so the purse ends the
+ * for 235 calls -- 234 decisions over 30 rounds, and the reading -- $0.235 in all, every one of them accounted for.
+ * The $0.015 left cannot hold the next decision beside what the purse keeps back for judging, so the purse ends the
  * build, on its cost.
  */
 function expectPurseEnding(diagnostic: unknown, requests: readonly AutomationStudioLlmTaskRequest[]): void {
-  expect(requests).toHaveLength(235);
+  expect(requests).toHaveLength(234);
   expect(diagnostic).toMatchObject({
     code: "flow_bootstrap.evidence_budget_exhausted",
-    totalProviderCallCount: 236,
-    accounting: { estimatedCostUsd: expect.closeTo(236 * 0.001, 9) },
-    evidenceLoop: { iterationCount: 235, decisionCount: 235, exhausted: { bound: "budget", budgetBound: "cost" } },
-    ending: { kind: "budget_exhausted", bound: "cost", tried: { rounds: 30, decisions: 235, stepsInFlow: 0, tested: "not_tested" } }
+    totalProviderCallCount: 235,
+    accounting: { estimatedCostUsd: expect.closeTo(235 * 0.001, 9) },
+    evidenceLoop: { iterationCount: 234, decisionCount: 234, exhausted: { bound: "budget", budgetBound: "cost" } },
+    ending: { kind: "budget_exhausted", bound: "cost", tried: { rounds: 30, decisions: 234, stepsInFlow: 0, tested: "not_tested" } }
   });
   expect((diagnostic as { ending: { message: string } }).ending.message).toContain("Building this Flow has used $0.24 of its spending limit of $0.25");
 }

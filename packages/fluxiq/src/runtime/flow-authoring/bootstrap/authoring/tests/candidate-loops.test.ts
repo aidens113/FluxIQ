@@ -241,11 +241,19 @@ describe("lane D on the first rows only: repeat over with repeat most", () => {
   });
 
   it("refuses a repeat most beside repeat over that is not a whole number of rows in For Each's range", () => {
-    for (const bound of ["lots", "0", "2.5", "10001"]) {
+    for (const bound of ["lots", "0", "2.5"]) {
       const accepted = written([...LANE_D.slice(0, 14), `  repeat most: ${bound}`, ...LANE_D.slice(14)].join("\n"));
       expect(errors(accepted.issues).map((issue) => `${issue.code} @ ${issue.path}`)).toEqual(["flow_script.repeat_invalid @ flow.line.13"]);
-      expect(errors(accepted.issues)[0]!.message).toContain("repeat most is a whole number of passes from 1 to 10000");
+      expect(errors(accepted.issues)[0]!.message).toContain("repeat most is a whole number of passes from 1.");
     }
+  });
+
+  // For Each has no row ceiling (bc7be576c: no count may end a run), so a stop
+  // past the old 10,000 is taken as written, not refused.
+  it("takes a repeat most past 10,000 rows as For Each's stop", () => {
+    const { accepted, node } = forEach([...LANE_D.slice(0, 14), "  repeat most: 10001", ...LANE_D.slice(14)]);
+    expect(errors(accepted.issues)).toEqual([]);
+    expect(node.parameters).toEqual({ ...forEach(LANE_D).node.parameters, stopAfter: 10001 });
   });
 
   it("is the loop a drafted repeat over with most builds, node for node and edge for edge", () => {
