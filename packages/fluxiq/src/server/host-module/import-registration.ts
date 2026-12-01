@@ -1,5 +1,7 @@
 import { pathToFileURL } from "node:url";
+import { registerEnvironment } from "../../framework/environments/index.ts";
 import type { FluxIQ } from "../../framework/index.ts";
+import { defaultEnvironment } from "../../platform/panel/index.ts";
 
 /** What a domain host module exports: a synchronous registration that binds its domain to an instance. */
 export type FluxIQHostModuleRegistration = (fluxiq: FluxIQ) => FluxIQ | void;
@@ -24,13 +26,23 @@ export async function importFluxIQHostModule(modulePath: string): Promise<Record
   }
 }
 
-/** The registration a loaded host module exports, by name or as its default, or null when it exports none. */
+/**
+ * The registration a loaded host module exports, by name or as its default, or null when it exports none.
+ * A module that default-exports an environment (`defineEnvironment`'s result) is registered with
+ * `registerEnvironment`, after its `registerFluxIQHost` when it has one, as the panel's loader does.
+ */
 export function fluxIQHostModuleRegistration(namespace: Record<string, unknown>): FluxIQHostModuleRegistration | null {
   // import() of a CommonJS host exposes module.exports as the default export.
   const commonJsExports = typeof namespace.default === "object" && namespace.default !== null
     ? namespace.default as Record<string, unknown>
     : {};
   const register = [namespace.registerFluxIQHost, commonJsExports.registerFluxIQHost, namespace.default, commonJsExports.default]
-    .find((candidate) => typeof candidate === "function");
-  return (register as FluxIQHostModuleRegistration | undefined) ?? null;
+    .find((candidate) => typeof candidate === "function") as FluxIQHostModuleRegistration | undefined;
+  const environment = defaultEnvironment(namespace);
+  if (!environment) return register ?? null;
+  return (fluxiq) => {
+    register?.(fluxiq);
+    registerEnvironment(fluxiq, environment);
+    return fluxiq;
+  };
 }

@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
+import { registerEnvironment } from "../../../framework/environments/index.ts";
 import { getPlatformRegistry } from "../registry/index.ts";
 import type { FluxIQPlatform } from "../types.ts";
+import { defaultEnvironment } from "./default-environment.ts";
 import { importHostModule } from "./import-host-module.ts";
 import { loadedHostModulesStore } from "./loaded-host-modules-store.ts";
 import { parseHostModulePaths } from "./parse-host-module-paths.ts";
@@ -15,7 +17,8 @@ function pick<T>(namespace: Record<string, unknown>, name: string, allowDefault:
 
 /**
  * Imports each module of a comma list in order, hands the platform to its
- * `registerFluxIQPlatform` and collects its `registerFluxIQHost`. Idempotent
+ * `registerFluxIQPlatform` and collects its `registerFluxIQHost`, or, for a
+ * module that default-exports an environment, a registration of it. Idempotent
  * for the same list in one process, including concurrent calls; a different
  * list throws. A failed load stays failed to avoid repeating partial registrations.
  */
@@ -54,6 +57,9 @@ async function loadModules(paths: string[], importModule: (modulePath: string) =
     pick<(platform: FluxIQPlatform) => void>(namespace, "registerFluxIQPlatform", false)?.(platform);
     const instance = pick<HostInstanceRegistration>(namespace, "registerFluxIQHost", true);
     if (instance) instanceRegistrations.push(instance);
+    // A module may default-export an environment instead: Core registers it on the instance.
+    const environment = defaultEnvironment(namespace);
+    if (environment) instanceRegistrations.push((fluxiq) => { registerEnvironment(fluxiq, environment); });
   }
   return { paths, instanceRegistrations };
 }
