@@ -9,7 +9,8 @@ import type { AutomationStudioRunState } from "../index.ts";
 import { automationStudioRuntimeRepeatDigest } from "../../../runtime/repeat/index.ts";
 import { automationStudioRuntimeRepeatExecutionKind } from "../../../runtime/repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatEvidence } from "../../../runtime/repeat/index.ts";
-import { automationStudioRecordJsonFragments, createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/records";
+import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
+import { automationStudioRecordJsonFragments } from "@fluxiq/contracts/records";
 
 const immutableDigests = new WeakMap<object, string>();
 const immutableJson = new WeakSet<object>();

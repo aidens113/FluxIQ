@@ -387,7 +387,7 @@ describe("a repeat that stops one step short, and an act declared as a class nob
   });
 
   it("holds a single act to its own step's declaration, and an act whose verb names no such class to nothing", () => {
-    const offer = "Send the seller an offer of Â£140 for the cheapest folding bike.";
+    const offer = "Send the seller an offer of £140 for the cheapest folding bike.";
     const send = (consequences: string[]) => checkAutomationStudioInstructedActs({ instructionText: offer, result: { summary: "x", acts: [{ action: "a1", step: "d2" }] }, draftSteps: [listing, declaring(2, consequences)] });
     expect(send(["send_or_publish"]).ok).toBe(true);
     const unasked = send([]);

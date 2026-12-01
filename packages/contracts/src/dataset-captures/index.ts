@@ -6,5 +6,4 @@ export type { AutomationStudioDatasetCaptureFinish } from "./finish.ts";
 export type { AutomationStudioDatasetCaptureFailure } from "./failure.ts";
 export type { AutomationStudioDatasetCaptureWriter } from "./writer.ts";
 export type { AutomationStudioDatasetCaptureReader } from "./reader.ts";
-export { createAutomationStudioDatasetCaptureDigest } from "./digest.ts";
 export * from "./readback/index.ts";
