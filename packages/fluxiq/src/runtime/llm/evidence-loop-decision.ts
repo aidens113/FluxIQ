@@ -275,7 +275,7 @@ function closedCode(value: unknown): value is string {
 function readCallRecord(value: unknown, evidence: JsonValue, resultCode: unknown): { draft: NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]> } | { refused: AutomationStudioLlmEvidenceToolResultCheck } | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) return { refused: "draft.not_object" };
-  if (!exactKeys(value, ["actionId", "input", "ranWith", "effect", "proposes", "replay", "control", "interruption", "written", "toggle", "reads", "changed", "conditions", "chosen"])) return { refused: "draft.unknown_key" };
+  if (!exactKeys(value, ["actionId", "input", "ranWith", "effect", "proposes", "replay", "control", "interruption", "tookOffer", "written", "toggle", "reads", "changed", "conditions", "chosen"])) return { refused: "draft.unknown_key" };
   if (value.actionId !== undefined && !validId(value.actionId)) return { refused: "draft.action_id" };
   if (value.input !== undefined && !isJsonObject(value.input)) return { refused: "draft.input" };
   if (value.ranWith !== undefined && !isJsonObject(value.ranWith)) return { refused: "draft.ran_with" };
@@ -290,7 +290,11 @@ function readCallRecord(value: unknown, evidence: JsonValue, resultCode: unknown
   // The host's word that the call answered a layer gone after it. Only `true`
   // says it; anything else is read as saying nothing, never as a refusal --
   // the call happened either way (`../flow-draft/step.ts`, `interruption`).
-  const interruption = value.interruption === true;
+  // The host's word that the press took what was offered rather than declining or closing it, read the same way
+  // (`../flow-authoring/draft/step.ts`, `tookOffer`). An interruption is answered through its way out, never its
+  // offer, so a press that took one answered no interruption, whatever else the statement says.
+  const tookOffer = value.tookOffer === true;
+  const interruption = value.interruption === true && !tookOffer;
   // Written, not run (t252): only `true`, and only beside the code that says
   // so. A caller that ignored `write` and acted answered another code, so its
   // step is an ordinary recorded one rather than a false "written".
@@ -322,6 +326,7 @@ function readCallRecord(value: unknown, evidence: JsonValue, resultCode: unknown
     ...(replay ? { replay } : {}),
     ...(control === undefined ? {} : { control }),
     ...(interruption ? { interruption: true as const } : {}),
+    ...(tookOffer ? { tookOffer: true as const } : {}),
     ...(written ? { written: true as const } : {}),
     ...(toggle ? { toggle } : {}),
     ...(reads === undefined ? {} : { reads }),

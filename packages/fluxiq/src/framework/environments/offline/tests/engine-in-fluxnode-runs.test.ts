@@ -12,10 +12,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TestEnvironmentTransition } from "../../../../../../client-gateway-websocket/src/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
-import { automationStudioFlowRecordingsOf } from "../../../automation-service/service/flow-recordings/index.ts";
+import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { ClientGatewayTraceMemoryStore, type ClientGatewayTraceEvent } from "../../../../client-gateway/index.ts";
+import { AutomationStudioFlowRecordingTraces, automationStudioFlowRecordingsOf } from "../../../automation-service/service/flow-recordings/index.ts";
 import { kioskAction, kioskComplete, kioskLane, kioskSpec, shownId, type KioskDecision, type KioskLane, type KioskRun } from "../../../tests/kiosk-fluxnode-lane.ts";
 import { TICKET_TRANSITIONS, ticketScreens } from "../../../tests/kiosk-ticket-screens.ts";
 import { kioskNode } from "../../tests/made-up-environment.ts";
+import { environmentViewDigest } from "../../views/index.ts";
 
 vi.setConfig({ testTimeout: 300_000 });
 
@@ -54,49 +57,59 @@ describe("the offline engine for an environment, inside FluxNode runs", () => {
     expect((await recordingsOf(lane, first)).map((each) => each.route)).toEqual(["explore"]);
   });
 
-  it("repairs a second exploration's draft until both recordings, in two layouts, pass with no call in the engine", async () => {
+  it("records the screen each act started on in the run's own recording, from what Core already held, and asks the client for nothing", async () => {
+    const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
+    const first = await lane.run({ spec: kioskSpec() }, { script: BUY_FERRY });
+    const screens = ticketScreens();
+
+    const trace = await recordedTrace(lane, first);
+    const acts: { startedOn: string | undefined; metadata: unknown }[] = [];
+    let latest: string | undefined;
+    for (const event of trace) {
+      // The first act's screen was sent before the trace claimed the session: it is in the claim record.
+      if (event.kind === "lifecycle" && event.messageType === "session.claimed" && event.payload.encoding === "json") {
+        for (const held of (event.payload.value as { held?: { state?: { view?: EnvironmentView } }[] }).held ?? []) {
+          if (held.state?.view !== undefined) latest = environmentViewDigest(held.state.view);
+        }
+      }
+      if (event.kind === "inbound" && event.messageType === "client.state_update" && event.payload.encoding === "text") {
+        const view = (JSON.parse(event.payload.text) as { payload?: { state?: { view?: EnvironmentView } } }).payload?.state?.view;
+        if (view !== undefined) latest = environmentViewDigest(view);
+      }
+      if (event.kind === "outbound" && event.messageType === "server.execute_action" && event.payload.encoding === "json") {
+        const payload = (event.payload.value as { payload: { actionType: string; metadata?: unknown } }).payload;
+        if (payload.actionType.startsWith("kiosk.")) acts.push({ startedOn: latest, metadata: payload.metadata });
+      }
+    }
+    // The first act began on the screen the client was showing, which only the claim record holds (each later act's screen is the
+    // one the act before it answered with). No command holds a screen.
+    expect(acts).toHaveLength(3);
+    expect(acts[0]!.startedOn).toBe(environmentViewDigest(screens.list!));
+    expect(acts.map((act) => (act.metadata as { environmentView?: unknown } | undefined)?.environmentView)).toEqual([undefined, undefined, undefined]);
+    // Core sent the client no message to ask for any screen.
+    expect(trace.filter((event) => event.kind === "outbound" && event.messageType === "server.capture_snapshot")).toEqual([]);
+  });
+
+  it("passes a second exploration's draft on both recordings, in two layouts, with no repair and no call in the engine", async () => {
     const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
     await lane.run({ spec: kioskSpec() }, { script: BUY_FERRY });
     // The client now shows the moved layout: every control at another place with another ref.
     expect(lane.client.screen()).toBe("list-moved");
 
-    const told: Checked[] = [];
-    const second = await lane.run({ name: "kiosk.night-ferry", options: { mode: "explore" } }, { script: [
-      NO_DATA, ...buy("2"), kioskComplete("Bought one Night ferry ticket."),
-      // The repair turn: the draft starts with the saved Flow's steps, then this exploration's own. Run whole it buys two
-      // tickets, which both recordings refuse; the model drops the steps it did not take in this exploration.
-      (request) => {
-        told.push(offlineChecked(request));
-        return { kind: "amend_draft", amendments: draftLines(request).filter((line) => line.disposition === "kept" && line.actionId.startsWith("kiosk.") && !line.callId.endsWith("-2")).map((line) => ({ step: line.step, change: "drop" })) };
-      },
-      { kind: "tool_call", callId: "check-fix", toolId: "core.run_offline", input: {} },
-      kioskComplete("Bought one Night ferry ticket, and the Flow fits every recording.")
-    ] });
+    const second = await lane.run({ name: "kiosk.night-ferry", options: { mode: "explore" } }, { script: [NO_DATA, ...buy("2"), kioskComplete("Bought one Night ferry ticket.")] });
 
-    // Before the repair: both recordings refused the second copy of the purchase, after the first copy passed on each.
-    expect(told).toHaveLength(1);
-    expect(told[0]).toMatchObject({ verdict: "failed", passed: 0, failed: 2 });
-    for (const recording of told[0]!.recordings) {
-      expect(recording.status).toBe("failed");
-      expect(recording.steps.slice(0, 3).map((step) => step.status)).toEqual(["passed", "passed", "passed"]);
-      expect(recording.steps[3]).toMatchObject({ status: "failed" });
-    }
-    // After it: both pass, in the layout each was recorded in.
+    // The Flow holds only the steps this exploration took (the saved Flow's steps it did not run are left out of it), so it
+    // finds each target by identity in the layout each recording was made in, and both recordings pass at once.
     expect(second.result).toMatchObject({ status: "achieved", path: "explored", offline: { ran: true, verdict: "passed", passed: 2, failed: 0, notCovered: 0 } });
-    const ended = offlineEvents(second).filter((event) => event.phase === "ended");
-    expect(ended).toEqual([
-      { phase: "ended", scope: "after_draft", outcome: { passed: 0, failed: 2, notCovered: 0, verdict: "failed" } },
-      { phase: "ended", scope: "tool", outcome: { passed: 2, failed: 0, notCovered: 0, verdict: "passed" } },
+    expect(offlineEvents(second).filter((event) => event.phase === "ended")).toEqual([
       { phase: "ended", scope: "after_draft", outcome: { passed: 2, failed: 0, notCovered: 0, verdict: "passed" } }
     ]);
-    // Measured: the exploration's five decisions and the judge, the repair turn's three (its core.run_offline call one of
-    // them) and the judge again on the repaired result, and nothing else (the engine: 0, over three engine runs).
-    expect(stagesOf(second)).toBe("EEEEEJRRRJ");
+    // Measured: the exploration's five decisions and the judge, and nothing else (the engine: 0).
+    expect(stagesOf(second)).toBe("EEEEEJ");
     expect(second.asked).toHaveLength(second.decisions.length + second.judgeCalls.length);
     // Only the model's own acts reached the client: three per run.
     expect(lane.client.performed().map((act) => act.screen)).toEqual(["list", "checkout", "receipt", "list-moved", "checkout-moved", "receipt-moved"]);
-    const kept = await recordingsOf(lane, second);
-    expect(kept.map((each) => each.recordingId).sort()).toEqual(told[0]!.recordings.map((each) => each.recording).sort());
+    expect((await recordingsOf(lane, second)).map((each) => each.route)).toEqual(["explore", "explore"]);
   });
 
   it("deletes a recording a redesign replaced, with why kept beside the Flow, and passes on the one left", async () => {
@@ -196,6 +209,14 @@ function offlineEvents(run: KioskRun): JsonObject[] {
 
 async function recordingsOf(lane: KioskLane, run: KioskRun) {
   return await automationStudioFlowRecordingsOf(lane.fluxiq.programs.automationStudio).list(run.result.projectId!, run.result.flowId!);
+}
+
+/** The events of the one recording `run` made, in order. */
+async function recordedTrace(lane: KioskLane, run: KioskRun): Promise<readonly ClientGatewayTraceEvent[]> {
+  const [recording] = await recordingsOf(lane, run);
+  const copied = await AutomationStudioFlowRecordingTraces.traceOf(recording!, { asTraceId: recording!.recordingId, into: new ClientGatewayTraceMemoryStore() });
+  if (copied === undefined) throw new Error("the recording carries no trace");
+  return await copied.store.readEventRange(copied.traceId, 1, Number.MAX_SAFE_INTEGER);
 }
 
 /** Every request the model was sent in `run`, in order: E an exploration decision, R a repair-turn decision, J the judge. */

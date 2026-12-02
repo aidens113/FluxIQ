@@ -3,8 +3,8 @@
 // Every statement comes from a record: the check from `label`, what happened on the site
 // from `acts` (never the model's prose), what is saved from `saved`, the times and cost
 // from `spend`. The model's own words are shown only as `answerText`, told as its own.
-// There is one failing shape, a spent budget (`budget_out`); a person's Stop is a quiet
-// "Stopped"; a wait says what it waits for.
+// A task attempt has one failing shape, a spent budget (`budget_out`); a FluxNode run can also fail (`failed`) for
+// a cause it names, which the answer says; a person's Stop is a quiet "Stopped"; a wait says what it waits for.
 
 import type { ChatTaskOutcome, ChatTaskResult } from "../../ports/index.ts";
 import type { AnswerKind, AnswerModel } from "./answer-types.ts";
@@ -43,6 +43,9 @@ function opening(outcome: ChatTaskOutcome, options: AnswerModelOptions): Opening
       const got = content ? `What I got: ${gotSummary(result)}.` : "I did not get a result yet.";
       return { kind: "budget_out", headline: "I reached this task's budget.", ...(spent === undefined ? {} : { lead: spent }), gotLine: got };
     }
+    case "failed":
+      // A FluxNode run that failed: said as a failure with its cause, never as a stop, and what it found is said apart.
+      return { kind: "failed", headline: "I could not finish this", lead: outcome.failure?.cause ?? "Something went wrong that I could not get past.", ...(content ? { gotLine: `What I got: ${gotSummary(result)}.` } : {}) };
     case "achieved":
     case "finished_unchecked":
       return result === undefined ? undefined : { kind: result.kind, headline: resultHeadline(result) };
@@ -75,7 +78,7 @@ export function answerModel(outcome: ChatTaskOutcome, given: AnswerModelOptions)
   if (start === undefined) return undefined;
   const { attempt, result, saved } = outcome;
   const parts = hasContent(result) ? resultParts(result) : emptyParts(result);
-  const ended = attempt.status === "achieved" || attempt.status === "finished_unchecked" || attempt.status === "budget_out" || attempt.status === "stopped_by_person";
+  const ended = attempt.status === "achieved" || attempt.status === "finished_unchecked" || attempt.status === "budget_out" || attempt.status === "stopped_by_person" || attempt.status === "failed";
   const model: AnswerModel = {
     attemptId: attempt.attemptId,
     taskId: attempt.taskId,

@@ -77,7 +77,7 @@ those levels: the client's `context.clientSettings`, the spec's `options`, and t
 
 ## How runs end, and carrying on
 
-The four endings are unchanged ([README](../README.md#how-a-run-ends)). What is new:
+The five endings are described in the [README](../README.md#how-a-run-ends). What is new:
 
 - **Something needs setting up first.** When the attempt cannot start (for example no model key is
   configured), the run ends `waiting_for_person` with `waitingReason: "setup"` and `waitingFor`
@@ -109,8 +109,16 @@ A run the engine stopped under (it was working when the process ended) reads bac
 `waiting_for_person`, saying Core restarted, with a resume handle: carrying it on continues its act
 record, so an act that may have landed is never pressed again.
 
+When the engine closes on purpose, it stops each task it is working on where it stands rather than
+leaving it running behind it. A call already sent to your client is no longer waited for, so closing
+finishes even when a client has gone away, and that call is recorded as one that may have landed,
+since nothing can say whether it did. The task's row and act record are written before closing
+finishes, and the task waits to be carried on, as above.
+
 A secret input's value is never written to the record. A run with secret inputs reads back and
-lists as it was, but cannot be resumed after a restart; start it again with its inputs. A record
+lists as it was, but cannot be resumed after a restart: it ends `failed`, saying why. It may already
+have done part of its work, and starting it again is a new run that does not carry what the first
+one did, so check what it did before you start it again with its inputs. A record
 that cannot be read makes the service answer `internal` until it is repaired, rather than leaving a
 run out. An engine with no data directory keeps run records in memory only.
 

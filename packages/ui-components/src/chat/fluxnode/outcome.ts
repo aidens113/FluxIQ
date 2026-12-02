@@ -4,7 +4,8 @@
 // A run that `achieved` with no confirmed verdict is `finished_unchecked`: found, never ticked, because
 // an attempt is never `achieved` without a confirmed check (`ChatFinishedRunAttempt`). A FluxNode run has
 // no steps counted and no loop record, so those read as zero; its budget is what its cost events last
-// said (`context.budgetUsd`), and the whole cost once its budget is gone.
+// said (`context.budgetUsd`), and the whole cost once its budget is gone. A run that `failed` is its own ending,
+// `failed`, never a stop, and carries its code and cause as `failure` for the answer to say.
 
 import type { ChatJsonObject, ChatTaskOutcome, ChatTaskResult, FluxNodeRunResultView } from "../ports/index.ts";
 import { outputsRows } from "./outputs-rows.ts";
@@ -13,6 +14,8 @@ import { outputsRows } from "./outputs-rows.ts";
 export type FluxNodeOutcomeContext = { projectId?: string; budgetUsd?: number; liveSteps?: number };
 
 const PREVIEW_ROWS = 50;
+/** Said of a failed run whose result names no cause (an engine older than the ending fields). */
+const FAILED_WITHOUT_CAUSE = "Something went wrong that it could not get past.";
 const NO_LOOPS = { steered: 0, refused: 0, changeApproach: 0, askPerson: 0 };
 
 function columnsOf(rows: readonly ChatJsonObject[]): Array<{ id: string; label: string }> {
@@ -80,6 +83,7 @@ function attemptOf(result: FluxNodeRunResultView, context: FluxNodeOutcomeContex
     case "achieved": return { ...fields, status: result.verdict.label === "confirmed" ? "achieved" : "finished_unchecked" };
     case "budget_out": return { ...fields, status: "budget_out" };
     case "stopped": return { ...fields, status: "stopped_by_person" };
+    case "failed": return { ...fields, status: "failed" };
     case "waiting_for_person": return { ...fields, status: "waiting_for_person", waitingFor: result.waitingReason === "setup" ? "model_key_locked" : "person_only_check" };
   }
 }
@@ -91,6 +95,7 @@ export function fluxNodeOutcome(result: FluxNodeRunResultView, context: FluxNode
     result: resultOf(result),
     ...(result.resumeHandle === undefined ? {} : { resumeHandle: result.resumeHandle }),
     ...(result.offline === undefined ? {} : { offline: result.offline }),
+    ...(result.status === "failed" ? { failure: { code: result.endingCode ?? "run_failed", cause: result.endingCause ?? FAILED_WITHOUT_CAUSE } } : {}),
     ...(result.status === "waiting_for_person" && result.waitingReason === "setup" && result.waitingFor !== undefined ? { waitingWords: result.waitingFor } : {})
   };
 }

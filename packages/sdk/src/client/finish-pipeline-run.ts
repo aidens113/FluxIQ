@@ -1,6 +1,6 @@
 // Turns a pipeline run's `ended` result into what the program gets: for an achieved run every output record is
 // checked once more against the pipeline's declared output type, so typed records are never a lie; the other
-// three endings come back as they are.
+// four endings come back as they are.
 
 import type { FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { validateJsonValue } from "@fluxiq/contracts/fluxnode";

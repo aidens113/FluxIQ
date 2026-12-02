@@ -9,8 +9,7 @@ export type SecretKeyUsePrincipal =
    * and the session by the digest the key store keeps (never its bearer). The host's key sessions prove both again
    * at every use, so a revoked key or session, an expired session or a person no longer eligible pays nothing.
    */
-  | { kind: "key-session"; userId: string; keyId: string; sessionRef: string; purpose?: "workspace-assistant" }
-  | { kind: "standing"; userId: string; authorizationId: string; projectId: string; flowId: string; purpose: "loop_verification" | "repair" };
+  | { kind: "key-session"; userId: string; keyId: string; sessionRef: string; purpose?: "workspace-assistant" };
 
 /** Rechecked at mint and consumption against current identity, tenant and IAM authority. */
 export type SecretKeyUseAuthority = (input: { principal: SecretKeyUsePrincipal; key: SecretKeySummary }) => Promise<{ ownerUserId: string; expiresAtMs: number } | null>;

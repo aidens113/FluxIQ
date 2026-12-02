@@ -24,10 +24,11 @@ async function withCredential(options: ConnectOptions & Required<Pick<ConnectOpt
   if (options.apiKey !== undefined || options.keyFile !== undefined || options.profile !== undefined) {
     throw new SdkError("connection", "Give credential, or apiKey, keyFile or profile, not both.", { hint: "credential names the key outright; the others find one." });
   }
-  const url = resolveEndpoint(options.url, undefined, env, cwd);
   const { credential } = options;
+  const url = resolveEndpoint(options.url, undefined, env, cwd, { allowUnencryptedConnection: options.allowUnencryptedConnection, withApiKey: credential.kind === "api-key" });
   if (credential.kind !== "api-key" || !isSigningKeyText(credential.key)) {
     const portable: FluxIQConnectOptions = { url, credential };
+    if (options.allowUnencryptedConnection !== undefined) portable.allowUnencryptedConnection = options.allowUnencryptedConnection;
     if (options.settings !== undefined) portable.settings = options.settings;
     if (options.fetch !== undefined) portable.fetch = options.fetch;
     return linkToServer(portable);
@@ -50,5 +51,5 @@ export async function nodeLink(options: ConnectOptions): Promise<ServerLink> {
   if (options.keyFile !== undefined) chain.keyFile = options.keyFile;
   if (options.profile !== undefined) chain.profile = options.profile;
   const credential = resolveCredential(chain, { env, cwd });
-  return provenLink(resolveEndpoint(options.url, credential, env, cwd), credential, options);
+  return provenLink(resolveEndpoint(options.url, credential, env, cwd, { allowUnencryptedConnection: options.allowUnencryptedConnection }), credential, options);
 }

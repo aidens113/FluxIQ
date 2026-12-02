@@ -28,16 +28,32 @@ Both export `FluxIQ`, `defineFluxNode`, `pipeline`, `z`, the errors and the conn
 `url` is the server's address. Only its origin (scheme, host and port) is used; a path or query is dropped.
 
 - `https://` on any host: the hosted service, a self-hosted server, a cloud server.
-- `http://` only on this computer: `localhost`, `127.0.0.1` or `[::1]`.
+- `http://` on this computer: `localhost`, `127.0.0.1` or `[::1]`.
+- `http://` on another computer, only with `allowUnencryptedConnection: true` (below).
 - No `url`: the local engine at `http://127.0.0.1:3000` (`DEFAULT_ENGINE_URL`).
 
-Anything else (plain `http://` to another machine, a user name or password in the address, a `#fragment`) is refused
-with `SdkError` code `connection` and issue code `connection.url`, before any request.
+Anything else (plain `http://` to another machine without that option, a user name or password in the address, a
+`#fragment`) is refused with `SdkError` code `connection` and issue code `connection.url`, before any request.
 
-The SDK has **no** option to allow a plain address to another machine. A token never crosses a network
-unencrypted through `FluxIQ.connect`. (`createEnvironmentClient`, the client that attaches an environment to a
-server, has one narrow option for trusted local networks; see
-[connecting to servers](../examples/connecting-to-servers.md#the-environment-client-and-plain-addresses).)
+`allowUnencryptedConnection` (optional, default `false`) lets `url` be a plain `http://` address on another
+computer, for a network you trust. Whatever credential you give then crosses that network unencrypted. It is never
+allowed together with an API key: the connect call fails with a clear error. `https://` addresses and `http://`
+addresses on this computer never need it.
+
+```ts
+import { FluxIQ } from "@fluxiq/sdk";
+
+const token = process.env.FLUXIQ_PAIRED_TOKEN;
+if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
+
+const fluxiq = await FluxIQ.connect({
+  url: "http://192.168.1.10:3000",
+  credential: { kind: "paired-client", token },
+  allowUnencryptedConnection: true
+});
+```
+
+See [connecting to servers](../examples/connecting-to-servers.md#a-plain-address-on-a-trusted-network).
 Keep tokens and keys out of the address: a user name, password or `#fragment` in it is refused, and a
 credential belongs in `credential`.
 

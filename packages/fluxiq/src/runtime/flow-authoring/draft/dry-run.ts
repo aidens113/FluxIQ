@@ -320,6 +320,12 @@ export function automationStudioFlowDraftDryRunIssueCodes(verdict: AutomationStu
   ])];
 }
 
+/**
+ * Said after the instruction, beside the one case the test marks optional by itself: a press that took an offer is
+ * never marked (`./sometimes-present.ts`, `tookOffer`). A line of its own so the instruction's text stays as it was.
+ */
+const OFFER_NEVER_OPTIONAL = " A step whose press took an offer is never made optional by the test: it stays in the Flow as written, so repair it or drop it.";
+
 const DRY_RUN_INSTRUCTION = "You said the Flow is ready, so it was tested: run once from the beginning with no model attached, the way the finished Flow will run. The target was put back the way your first step found it, and every step you kept was run in order with the argument the Flow will use. "
   + "A step that does not replay is a step the Flow cannot rely on, so the Flow is not proposed until they all do. Repair it live from where the test stopped -- the draft is not run from the beginning again until you say it is ready again. "
   + "failed: the step did not run this time. Rerun it with a corrected argument (amend_draft rerun), or run the step it needed first and keep that one too. "
@@ -395,7 +401,7 @@ export function automationStudioFlowDraftDryRunFeedback(verdict: AutomationStudi
       ...(steps && outcome.status !== "replayed" ? actedOnLine(outcome, steps) : {})
     })),
     ...(missing ? { notInFlow: missing } : {}),
-    instruction: DRY_RUN_INSTRUCTION
+    instruction: DRY_RUN_INSTRUCTION + OFFER_NEVER_OPTIONAL
   };
 }
 

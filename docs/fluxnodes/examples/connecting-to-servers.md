@@ -177,7 +177,8 @@ noted. See [errors](../reference/errors.md#connection-issue-codes).
 
 | You wrote | Why it is refused |
 | --- | --- |
-| `url: "http://fluxiq.example.org"` | A plain `http://` address to another machine would send your credential across the network in clear. Use `https://`. Plain `http://` is allowed only on this computer: `localhost`, `127.0.0.1` or `[::1]`. |
+| `url: "http://fluxiq.example.org"` | A plain `http://` address to another machine would send your credential across the network in clear. Use `https://`. Plain `http://` is allowed on this computer (`localhost`, `127.0.0.1` or `[::1]`), and on another machine only with [`allowUnencryptedConnection`](#a-plain-address-on-a-trusted-network). |
+| `allowUnencryptedConnection: true` together with `credential: { kind: "api-key", ... }` (or an API key from the Node chain) | The key would cross the network in clear, so it is never allowed. Use a `paired-client` token. |
 | `url: "https://user:secret@fluxiq.example.org"` or a `#fragment` | A user name, password or fragment in the address is refused. Put the credential in `credential`. |
 | A token in a start address, such as `start: "https://app.example/?token=..."` | Not a connection error, but never do it. A start address is stored with the FluxNode's spec and its learned Flow, so a token in it would be saved. Pass a secret as a secret input instead (see [the spec](../reference/spec.md#secret-inputs)). |
 | `credential: { kind: "api-key", key: "-----BEGIN PRIVATE KEY-----..." }` from `@fluxiq/sdk/client` | The browser-safe entry never signs, and a private key must never be put in a web page (`key_unreadable`). Use `@fluxiq/sdk` in Node, or a paired-client token. |
@@ -186,7 +187,28 @@ noted. See [errors](../reference/errors.md#connection-issue-codes).
 | A key in `fluxiq.config.json` | A project never holds a key (`key_insecure`). Name a profile instead. |
 | Settings that are not `true` or `false` | `recordings` and `offlineEngine` take booleans. |
 
-The SDK has no option to allow an unencrypted connection to another machine.
+## A plain address on a trusted network
+
+`allowUnencryptedConnection` (optional, default `false`) lets `url` be a plain `http://` address on another
+computer, for a network you trust. Whatever credential you give then crosses that network unencrypted. It is never
+allowed together with an API key: the connect call fails with a clear error. `https://` addresses and `http://`
+addresses on this computer never need it.
+
+```ts
+import { FluxIQ } from "@fluxiq/sdk";
+
+const token = process.env.FLUXIQ_PAIRED_TOKEN;
+if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
+
+const fluxiq = await FluxIQ.connect({
+  url: "http://192.168.1.10:3000",
+  credential: { kind: "paired-client", token },
+  allowUnencryptedConnection: true
+});
+```
+
+It works the same in `@fluxiq/sdk/client`. The address is still judged as an `https://` one in every other way, so a
+user name, password or fragment in it is refused.
 
 ## The environment client and plain addresses
 
@@ -235,8 +257,8 @@ machine. Know its limits before you use it:
 - It is **never allowed with an API key**. The client refuses (`environment_client.insecure_url`).
 - Today the environment client refuses an `api-key` credential in any case
   (`environment_client.credential_unsupported`). Use a `paired-client` token.
-- It exists only on `createEnvironmentClient`. `FluxIQ.connect` in `@fluxiq/sdk` and `@fluxiq/sdk/client`
-  has **no** such option.
+- `FluxIQ.connect` has the same option, with the same limits; see
+  [a plain address on a trusted network](#a-plain-address-on-a-trusted-network).
 
 ```ts
 import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";

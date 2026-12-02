@@ -60,6 +60,28 @@ describe("FluxIQ.connect (browser-safe)", () => {
     expect(call.credentials).toBe("include");
   });
 
+  it("takes plain http to another machine only with allowUnencryptedConnection, and never with an api key", async () => {
+    const paired = { kind: "paired-client", token: "pair_1" } as const;
+    const lan = "http://192.168.1.10:3000";
+    expect((await refusal({ url: lan, credential: paired })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
+    expect((await refusal({ url: lan, credential: paired, allowUnencryptedConnection: false })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
+    const call = await firstCall({ url: `${lan}/some/page`, credential: paired, allowUnencryptedConnection: true });
+    expect(call.url).toBe("http://192.168.1.10:3000/api/fluxnode/v1/runs/run_1");
+    expect(call.headers.authorization).toBe("Bearer pair_1");
+    const withKey = await refusal({ url: lan, credential: { kind: "api-key", key: "fxk_live.0123456789abcdef" }, allowUnencryptedConnection: true });
+    expect(withKey.code).toBe("connection");
+    expect(withKey.message).toMatch(/never allowed with an API key/u);
+  });
+
+  it("leaves https and loopback as they were when allowUnencryptedConnection is given, and still refuses bad addresses", async () => {
+    expect((await firstCall({ url: "https://getfluxiq.com", allowUnencryptedConnection: true })).url).toBe("https://getfluxiq.com/api/fluxnode/v1/runs/run_1");
+    expect((await firstCall({ url: "http://localhost:3100", allowUnencryptedConnection: true })).url).toBe("http://localhost:3100/api/fluxnode/v1/runs/run_1");
+    const key = { kind: "api-key", key: "fxk_live.0123456789abcdef" } as const;
+    expect((await firstCall({ url: "https://getfluxiq.com", credential: key, allowUnencryptedConnection: true })).headers.authorization).toBe("Bearer fxk_live.0123456789abcdef");
+    expect((await refusal({ url: "http://user:pw@192.168.1.10:3000", allowUnencryptedConnection: true })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
+    expect((await refusal({ url: "ftp://192.168.1.10", allowUnencryptedConnection: true })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
+  });
+
   it("refuses a signing key, which must never leave the program, before any request", async () => {
     const pem = generateKeyPair().privateKeyPem;
     expect((await refusal({ credential: { kind: "api-key", key: pem } })).code).toBe("key_unreadable");

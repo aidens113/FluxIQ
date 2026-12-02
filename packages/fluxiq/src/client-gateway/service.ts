@@ -36,6 +36,7 @@ import {
   ClientGatewayPairingRegistry,
   ClientGatewayProjectFocus,
   ClientGatewaySessionRegistry,
+  ClientGatewayTraceHolders,
   ClientGatewayTraceTap,
   ClientGatewayTransport,
   ClientGatewayCredentialCustodian,
@@ -153,6 +154,12 @@ export class ClientGatewayService {
    */
   readonly actionProgress: ClientGatewayActionProgressPort;
   private readonly trace: ClientGatewayTraceTap;
+  /**
+   * The domains that say what Core already holds for a session that no recorded message carries (its latest
+   * view of it, each held as a state update payload). A trace that claims the session records it with the
+   * claim, so a replay begins from what the session showed, and the client is never asked for it.
+   */
+  readonly traceHolders = new ClientGatewayTraceHolders();
   private readonly pairings: ClientGatewayPairingRegistry;
   /**
    * Managed hosts (`service/enrolment/`): minting a host's one-time
@@ -177,7 +184,7 @@ export class ClientGatewayService {
     });
     const trustedClients = new ClientGatewayTrustedClientRegistry(config);
     // Routes what the gateway sends and receives into the traces of the episodes that claim it; inert without `options.trace`.
-    const trace = new ClientGatewayTraceTap({ source: options.trace, clientIdOf: (sessionId) => sessions.get(sessionId)?.clientId, sessionViewOf: (sessionId) => sessions.get(sessionId) });
+    const trace = new ClientGatewayTraceTap({ source: options.trace, clientIdOf: (sessionId) => sessions.get(sessionId)?.clientId, sessionViewOf: (sessionId) => sessions.get(sessionId), holdsOf: (sessionId) => this.traceHolders.of(sessionId) });
     const transport = new ClientGatewayTransport(sessions, config.now, trace, config.createId);
     // Collaborators call back into this service's public surface through this
     // object, never through the collaborator that owns the method, so an
@@ -351,7 +358,6 @@ export class ClientGatewayService {
   onEvent(handler: ClientGatewayEventHandler): () => void {
     return this.events.subscribe(handler);
   }
-
   /**
    * Hears every action result that arrives after Core stopped waiting for its
    * command -- timed out, marked uncertain, closed or already settled -- from

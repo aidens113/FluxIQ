@@ -18,6 +18,14 @@ export type ClientGatewayTraceTapOptions = {
    * public fields are read from it. Omitted: no view is recorded, as before.
    */
   sessionViewOf?: (sessionId: string) => ClientGatewaySession | undefined;
+  /**
+   * What Core already holds for the session that no recorded message carries, because the client sent
+   * it before the trace claimed the session: a domain's latest view of it, each held as a state update
+   * payload (`{ metadata, state }`). Read when a trace first claims the session and recorded on its
+   * `session.claimed` event, so a replay begins from what the session showed; nothing is asked of the
+   * client. Omitted: nothing is held, as before.
+   */
+  holdsOf?: (sessionId: string) => readonly JsonObject[];
 };
 
 /** A session's public view as a trace records it when it first claims the session (P3 D23); never a token or pairing code. */

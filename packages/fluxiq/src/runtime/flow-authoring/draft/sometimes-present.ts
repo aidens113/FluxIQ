@@ -13,7 +13,7 @@
 // and the draft entry tells the model to say it. This is the same answer, given
 // by the replay itself when the replay has proved it.
 //
-// **When a step counts as only sometimes there.** All four must hold:
+// **When a step counts as only sometimes there.** All five must hold:
 //
 // - the replay ran the step again, and its target was not there:
 //   `unreproducible`, never `failed`, `changed` or a step that was only checked;
@@ -21,6 +21,13 @@
 //   Flow may skip it, and a step that does an act must never be skipped. That
 //   is also what the instructed-acts check refuses (`step_is_optional`);
 // - the step does not already say when it runs;
+// - the host does not say the step's press took what was offered
+//   (`./step.ts`, `tookOffer`). An interruption is answered through its way
+//   out, never its offer. A site that remembers an offer taken (a
+//   subscription, say) does not show it again, so the test from the start
+//   finds the press missing; a Flow that skipped it then would take the offer
+//   on some runs and not on others. Such a step stays one the Flow always
+//   runs, and the test's refusal says why (`../../llm/node-tools/dry-run-gate.ts`);
 // - every later step of the same replay passed without it, or is itself one of
 //   these, and at least one later step was run and replayed. The rest of the
 //   Flow, run from the start, did not need it. A missing last step proves
@@ -43,7 +50,9 @@
 // rewritten; the routing the Flow is written from reads it
 // (`../flow-bootstrap/authoring/draft-routing.ts`), and so does every
 // judgement of the draft, through the steps the Flow would not always run
-// (`./routing.ts`). Both read one predicate (`./interruption.ts`).
+// (`./routing.ts`). Both read one predicate (`./interruption.ts`). A step
+// whose press took an offer never carries `interruption`: the parse path drops
+// it beside `tookOffer` (`../../llm/evidence-loop-decision.ts`).
 
 import type { AutomationStudioFlowDraftDryRun } from "./dry-run.ts";
 import { automationStudioFlowDraftReplayOutcomeBlocks } from "./dry-run.ts";
@@ -77,7 +86,7 @@ export function automationStudioFlowDraftSometimesPresentStepIds(input: {
     if (id !== undefined && excused.has(id)) continue;
     const step = id === undefined ? undefined : automationStudioFlowDraftStepById(input.steps, id);
     const missing = outcome.status === "unreproducible" && outcome.mode === undefined;
-    if (laterPassed && laterReplayed && missing && id !== undefined && step && !step.acts?.length && step.routing === undefined) {
+    if (laterPassed && laterReplayed && missing && id !== undefined && step && !step.acts?.length && step.routing === undefined && step.tookOffer !== true) {
       found.add(id);
       continue;
     }

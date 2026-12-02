@@ -15,4 +15,5 @@ export * from "./schemas.ts";
 export * from "./session-view.ts";
 export * from "./streams.ts";
 export * from "./tap.ts";
+export * from "./trace-holders.ts";
 export type * from "./types.ts";

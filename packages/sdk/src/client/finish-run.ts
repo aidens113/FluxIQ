@@ -1,6 +1,6 @@
 // Turns a run's `ended` result into what the program gets: for an achieved run the
 // outputs are checked once more against the declared type, so a typed `outputs` is
-// never a lie, and the other three endings come back as they are.
+// never a lie, and the other four endings come back as they are.
 
 import type { FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { validateJsonValue } from "@fluxiq/contracts/fluxnode";

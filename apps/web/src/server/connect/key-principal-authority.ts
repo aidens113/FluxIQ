@@ -6,7 +6,6 @@ import { getBrowserTrustRepository } from "../browser-trust";
 /** Re-resolve primary identity and tenant membership for each saved-key use. */
 export function workspaceKeyPrincipalAuthority(workspaceId: string): NonNullable<FluxIQOptions["secretKeyPrincipalAuthority"]> {
   return async (principal) => {
-    if (principal.kind === "standing") return null;
     const { getFluxIQAfterReload, getFluxIQWorkspaces } = await import("../../lib/fluxiq");
     const { getPlatformServices } = await import("../provisioning-listener");
     const primary = await getFluxIQAfterReload();

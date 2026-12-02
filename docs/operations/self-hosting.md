@@ -185,8 +185,9 @@ const fluxiq = await FluxIQ.connect({
 });
 ```
 
-- `url` must be `https://` for any host that is not this computer. The SDK has
-  no option to allow a plain `http://` address to another machine.
+- `url` must be `https://` for any host that is not this computer, unless you
+  pass `allowUnencryptedConnection: true` for a network you trust (never with an
+  API key).
 - Node's `@fluxiq/sdk` can also find the server and key for you, in this order:
   the `apiKey`, `keyFile` or `profile` option, then `FLUXIQ_KEY`,
   `FLUXIQ_KEY_FILE` and `FLUXIQ_KEY_PROFILE`, then the `profile` in the

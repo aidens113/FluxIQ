@@ -14,6 +14,12 @@ export type AutomationStudioOfflineEngineActsPlace = {
 export type AutomationStudioOfflineEngineActsBound = {
   adapter: FluxIQRuntimeAdapter;
   close(): void;
+  /**
+   * Set once the acts found the recording holds nothing for them to begin in (an older recording
+   * with no starting screen): the domain's plain words for it. The engine then reports the
+   * recording as not covered, never as a failure of the Flow. `undefined` otherwise.
+   */
+  notCoveredWhy?(): string | undefined;
 };
 
 /**

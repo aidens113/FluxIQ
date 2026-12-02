@@ -39,9 +39,6 @@ export function localSecretKeyUseAuthority(input: {
   return async ({ principal, key }) => {
     let actor: ProgramApiActor;
     let expiresAtMs: number;
-    // A Flow's standing result-check grant, which once let a run nobody watched use a person's key, went with that
-    // run (t1114 B16): no grant can be stored or redeemed, so a `standing` principal is refused outright.
-    if (principal.kind === "standing") return null;
     if (principal.kind === "key-session") {
       const proved = await provedKeySession(input.keySessions, principal);
       if (!proved) return null;

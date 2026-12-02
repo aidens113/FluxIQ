@@ -104,4 +104,5 @@ with `run_request.overrides_on_pipeline` (see [errors](../reference/errors.md)).
 
 A pipeline ends as a run does. A mapped call that ends `budget_out`, `stopped` or
 `waiting_for_person` ends the pipeline the same way. Continue it with
-`fluxiq.resumePipeline(built, run.resumeHandle!)`.
+`fluxiq.resumePipeline(built, run.resumeHandle!)`. A pipeline step that cannot go on ends the pipeline `failed`
+with `endingCode: "pipeline_failed"` and an `endingCause` saying why; there is nothing to resume.

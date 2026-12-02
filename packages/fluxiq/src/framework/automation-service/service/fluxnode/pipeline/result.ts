@@ -1,4 +1,4 @@
-import type { DataLineage, DatasetRef, FluxNodeCost, FluxNodeRunPathKind, FluxNodeRunResult, FluxNodeRunStatus, FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
+import type { DataLineage, DatasetRef, FluxNodeCost, FluxNodeRunEndingCode, FluxNodeRunPathKind, FluxNodeRunResult, FluxNodeRunStatus, FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
 import type { JsonValue } from "../../../../../core/index.ts";
 import type { PipelineRecord } from "../../pipelines/index.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
@@ -20,6 +20,8 @@ export type PipelineResultInput = {
   cost: FluxNodeCost;
   resumeHandle: string;
   waitingFor?: string | undefined;
+  /** The pipeline failed: its status is then `failed` under this code, and the cause is said in plain words. */
+  failed?: { code: FluxNodeRunEndingCode; cause: string } | undefined;
   endedAt: number;
 };
 
@@ -30,7 +32,8 @@ export type PipelineResultInput = {
  * result's `specHash` is the pipeline's hash.
  */
 export function fluxNodePipelineResult(input: PipelineResultInput): FluxNodeRunResult {
-  const { run, registered, status } = input;
+  const { run, registered } = input;
+  const status: FluxNodeRunStatus = input.failed ? "failed" : input.status;
   const outputs: JsonValue | undefined = input.records === undefined ? undefined : input.records.map((record) => record.data);
   const lineage: DataLineage[] = (input.records ?? []).flatMap((record, index) => record.lineage.map((entry) => ({ ...entry, pointer: `/${index}${entry.pointer}` }))).slice(0, MOST_LINEAGE);
   const datasets = (input.datasets ?? []).slice(0, MOST_DATASETS);
@@ -44,6 +47,7 @@ export function fluxNodePipelineResult(input: PipelineResultInput): FluxNodeRunR
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
     ...(status === "budget_out" || status === "waiting_for_person" ? { resumeHandle: input.resumeHandle } : {}),
     ...(status === "waiting_for_person" ? { waitingFor: input.waitingFor ?? "A person needs to act before the run can go on." } : {}),
+    ...(input.failed ? { endingCode: input.failed.code, endingCause: input.failed.cause } : {}),
     ...(lineage.length ? { lineage } : {}),
     ...(datasets.length ? { datasets } : {}),
     ...(run.carried.correlationId === undefined ? {} : { correlationId: run.carried.correlationId })

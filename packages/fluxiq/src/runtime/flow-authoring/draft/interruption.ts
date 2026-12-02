@@ -29,9 +29,11 @@ import { automationStudioFlowDraftStepIsProposed } from "./step.ts";
  * Whether the host says this proposed step answered an interruption that may
  * be skipped when it is not there: `interruption` set, no act claimed -- a step
  * that does one of the person's acts is never skipped -- and no routing of its
- * own, which already says when it runs.
+ * own, which already says when it runs. A press that took an offer is never
+ * one, whatever else the step says (an imported step may carry both): an
+ * interruption is answered through its way out, never its offer.
  */
 export function automationStudioFlowDraftStepAnsweredInterruption(step: AutomationStudioFlowDraftStep): boolean {
-  if (step.interruption !== true || step.acts?.length || step.routing !== undefined) return false;
+  if (step.interruption !== true || step.tookOffer === true ||step.acts?.length || step.routing !== undefined) return false;
   return automationStudioFlowDraftStepIsProposed(step);
 }

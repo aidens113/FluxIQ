@@ -72,7 +72,7 @@ the check or an override, and the learned Flow is kept. See [spec](reference/spe
 
 ## How a run ends
 
-A run never "fails". It ends one of four ways.
+A run keeps going until it has its result or its budget is gone, so a run rarely fails. It ends one of five ways.
 
 | Status | Meaning |
 | --- | --- |
@@ -80,6 +80,16 @@ A run never "fails". It ends one of four ways.
 | `budget_out` | The budget is gone. You get the best partial result and a resume handle. |
 | `stopped` | Your program aborted it, or a person pressed Stop. A person's Stop comes with a resume handle, so they can carry it on. |
 | `waiting_for_person` | Only a person can go on (a sign-in, a robot check, or something to set up first, such as a model key: `waitingReason: "setup"`). You get a resume handle. |
+| `failed` | The run could not do what it set out to, and says why in `endingCode` and, in plain words, `endingCause`. There is nothing to resume. |
+
+`failed` is set in only three cases:
+
+- `offline_engine_failed`: the Flow has recordings, the offline engine is on, and it could not run the Flow on them.
+- `pipeline_failed`: a pipeline step could not go on.
+- `run_failed`: a defect stopped Core from carrying the run out.
+
+A person's Stop stays `stopped`, and a spent budget stays `budget_out`. A step that fails is retried or worked
+around; it does not end the run.
 
 A person's request from a chat runs as a FluxNode too, as that person, in their own project. See
 [runs, people and home projects](guides/runs-and-people.md).

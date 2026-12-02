@@ -47,6 +47,16 @@ describe("FluxIQ.connect (Node)", () => {
     expect((error as SdkError).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
   });
 
+  it("takes a plain-http address off this computer only with allowUnencryptedConnection, and never with a key", async () => {
+    const recorder = recordingFetch();
+    const env = { FLUXIQ_ENDPOINT: "http://10.0.0.5:3000" };
+    const fluxiq = await FluxIQ.connect({ credential: { kind: "paired-client", token: "pair_9" }, env, cwd: process.cwd(), fetch: recorder.fetch, allowUnencryptedConnection: true });
+    await fluxiq.getRun("run_1");
+    expect(recorder.calls.map((call) => call.url)).toEqual(["http://10.0.0.5:3000/api/fluxnode/v1/runs/run_1"]);
+    const withKey = await FluxIQ.connect({ apiKey: generateKeyPair().privateKeyPem, env, cwd: process.cwd(), allowUnencryptedConnection: true }).catch((caught: unknown) => caught);
+    expect((withKey as SdkError).message).toMatch(/never allowed with an API key/u);
+  });
+
   it("still finds the key through the chain and proves it", async () => {
     keyed = await startKeyedEngine({ scenario: checkedListingsScenario() });
     const fluxiq = await FluxIQ.connect({ env: { FLUXIQ_ENDPOINT: keyed.engine.url, FLUXIQ_KEY: keyed.privateKeyPem }, cwd: process.cwd(), settings: { offlineEngine: false } });

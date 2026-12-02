@@ -50,7 +50,6 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   const found = resolveTargets(context, scope, action, call, params, session.view);
   if (!found.ok) return found.refusal;
   let nodes = found.nodes;
-  let foundIn = session.view;
   const actionCall = callOf(context, call, params, nodes);
   const consequences = consequencesOf(context, actionCall, call);
   if (!consequences.ok) return consequences.refusal;
@@ -71,7 +70,6 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
         if (!now || !environmentSameIdentity(rules, node, now)) return changedRefusal(context, scope, after.view, name, String(params[name]));
       }
       nodes = again.nodes;
-      foundIn = after.view;
       // What `lastingAct` says may rest on attributes identity does not compare, so it is asked again of the targets found.
       const now = consequencesOf(context, callOf(context, call, params, nodes), call);
       if (!now.ok) return now.refusal;
@@ -88,8 +86,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     refs[name] = node.ref;
     ref ??= node.ref;
   }
-  // The view the targets were found in goes with the command, so the run's recording holds it (`../../targets/action-command.ts`).
-  const outcome = await port.execute(session.sessionId, environmentActionCommand(call.node, refs, ref, undefined, foundIn));
+  const outcome = await port.execute(session.sessionId, environmentActionCommand(call.node, refs, ref));
   if (outcome.status === "unanswered") return { ...environmentRefusal(outcome.code, `The ${environment.title} client gave no answer.`), effectApplied: false };
   const answer = outcome.result;
   const result = environment.result(environmentActionReply(answer));

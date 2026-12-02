@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineEnvironment, environmentNodeId, environmentViewWithoutSecrets, ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
+import { defineEnvironment, environmentNodeId, ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
 import { z } from "@fluxiq/sdk";
 import type { JsonObject } from "../../../../core/index.ts";
 import { environmentNodeIdentityRecord, environmentNodeRules, environmentViewNodes } from "../../../../runtime/environment-nodes/index.ts";
@@ -48,8 +48,8 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     context.client.sendView(moved);
     const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 12.5 } });
     expect(outcome.status).toBe("succeeded");
-    // The view the target was found in rides with the command, its secret values dropped, so a recording holds it.
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-moved", amount: 12.5 }, target: { ref: "r-pay-moved" }, metadata: { environmentView: environmentViewWithoutSecrets(moved) } }]);
+    // The command holds the client's ref and nothing else: the screen it was found in is in the recording another way.
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-moved", amount: 12.5 }, target: { ref: "r-pay-moved" } }]);
   });
 
   it("refuses an ambiguous or missing target as unacted, so Core's recovery takes it", async () => {

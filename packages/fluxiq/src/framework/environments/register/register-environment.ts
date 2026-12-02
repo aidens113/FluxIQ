@@ -8,7 +8,8 @@ import { environmentClientPort } from "../client/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import { environmentDomainIo, environmentDomainRegistration } from "../domain/index.ts";
 import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
-import { environmentNames } from "../names/index.ts";
+import type { JsonObject } from "../../../core/index.ts";
+import { environmentNames, type EnvironmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
 import { environmentOfflineEngineActs, environmentTraceStateDomain } from "../offline/index.ts";
 import { environmentRecordingDomain } from "../recording/index.ts";
@@ -60,6 +61,14 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, dispatch));
   fluxiq.programs.automationStudio.bindLlmEvidenceRuntime(evidence);
   store.listen();
+  // A trace claims a session at its first command, after the client sent the screen that command begins on: the claim records what Core holds, so no message asks the client for it (`../offline/start-view.ts`).
+  fluxiq.programs.clientGateway.traceHolders.add((sessionId) => environmentHeldView(store, names, sessionId));
+}
+
+/** The session's newest view as a state update payload, for a trace's claim of the session to hold; none when the session has sent none. */
+function environmentHeldView(store: EnvironmentViewStore, names: EnvironmentNames, sessionId: string): JsonObject[] {
+  const view = store.latest(sessionId);
+  return view === undefined ? [] : [{ metadata: { domainId: names.domainId, inputId: names.viewInput }, state: { view: view as unknown as JsonObject } }];
 }
 
 function refuseUnregistrable(fluxiq: FluxIQ, environment: Environment, domainId: string, adapterId: string): void {

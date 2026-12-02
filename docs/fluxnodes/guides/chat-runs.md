@@ -130,7 +130,7 @@ run's events. If the command ends without starting a run, it still answers `star
 thread says why.
 
 When the run ends, the thread gets one plain line, written as a `panel-capability-result` turn. None
-of the four endings is a failure:
+of the first four endings is a failure, and the fifth, `failed`, says why:
 
 | Ending | Line |
 | --- | --- |
@@ -140,6 +140,7 @@ of the four endings is a failure:
 | `stopped` by the person | "Stopped, as you asked. What I found so far is kept." |
 | `waiting_for_person`, setup | Core's own words for the setup step, such as adding a model key. |
 | `waiting_for_person` | "This needs you before it can go on: ..." |
+| `failed` | The run's `endingCause`, in plain words (for example, that the offline engine could not run the Flow on its recordings). |
 
 The answer itself (its rows, acts and label) is the attempt's, and the thread reads it back by
 route (`list-conversation-task-attempts`, `get-task-attempt`).

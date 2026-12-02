@@ -24,6 +24,7 @@
 // `closed` (or reads as closed when a new trace claims) loses its claims.
 
 import type { ClientGatewayClientMessage, ClientGatewayServerMessage } from "@fluxiq/contracts/client-gateway";
+import type { JsonObject } from "../../../core/index.ts";
 import {
   clientGatewayTraceArtifactDigest,
   type ClientGatewayTraceArtifactInput,
@@ -95,6 +96,7 @@ export class ClientGatewayTraceTap {
   private readonly source: ClientGatewayTraceCaptureSource | undefined;
   private readonly clientIdOf: (sessionId: string) => string | undefined;
   private readonly sessionViewOf: ClientGatewayTraceTapOptions["sessionViewOf"];
+  private readonly holdsOf: ClientGatewayTraceTapOptions["holdsOf"];
   private readonly claims = new Map<ClientGatewayTraceSink, Claim>();
   private readonly routes = new Map<string, Route>();
   /** Per trace, the opaque reference it gave each session it met (`session-1`, ...), so an event says whose it is without a session id or token. */
@@ -104,6 +106,7 @@ export class ClientGatewayTraceTap {
     this.source = options.source;
     this.clientIdOf = options.clientIdOf;
     this.sessionViewOf = options.sessionViewOf;
+    this.holdsOf = options.holdsOf;
   }
 
   /**
@@ -295,13 +298,33 @@ export class ClientGatewayTraceTap {
     if (first) this.recordClaimedView(sink, sessionId);
   }
 
-  /** The session's public view, into the trace that just claimed it; nothing when the session record cannot be read. */
+  /**
+   * The session's public view, into the trace that just claimed it; nothing when the session record cannot be read.
+   * With it goes what Core already holds for the session (`holdsOf`), which the client sent before this trace
+   * claimed it and so is in no recorded message: a replay reads it as what the session showed when the run began.
+   * Nothing is asked of the client for it.
+   */
   private recordClaimedView(sink: ClientGatewayTraceSink, sessionId: string): void {
     const session = this.sessionViewOf?.(sessionId);
     if (session === undefined) return;
     const event = CLIENT_GATEWAY_TRACE_LIFECYCLE_EVENTS.sessionClaimed;
-    const value = { event, sessionId, clientId: session.clientId, view: clientGatewayTraceSessionView(session) };
+    const value = { event, sessionId, clientId: session.clientId, view: clientGatewayTraceSessionView(session), ...this.heldFor(sessionId) };
     this.recordInto(sink, this.tapInput("lifecycle", event, null, CLIENT_GATEWAY_TRACE_TAP_SCHEMAS.lifecycle, value, NO_REDACTIONS), sessionId);
+  }
+
+  /**
+   * What Core holds for the session (`holdsOf`), as the fields of the claim record: `held` when something is held.
+   * A holder that throws is said so on the claim (`heldUnreadable`, the kind of its error only), never read as
+   * nothing held, so a replay can tell a session with no screen from one whose screen could not be read.
+   */
+  private heldFor(sessionId: string): { held?: readonly JsonObject[]; heldUnreadable?: string } {
+    if (this.holdsOf === undefined) return {};
+    try {
+      const held = this.holdsOf(sessionId);
+      return held.length === 0 ? {} : { held };
+    } catch (error) {
+      return { heldUnreadable: errorKind(error) };
+    }
   }
 
   /** A new trace is claiming: drop every claim whose trace has closed since. */

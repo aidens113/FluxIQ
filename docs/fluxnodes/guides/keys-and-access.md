@@ -18,7 +18,8 @@ The mechanics of every credential on the wire are in [authenticating](authentica
 | Self-hosted | `https://<your host>` | The owner is claimed once with a setup code at `https://<your host>/setup`. See [self-hosting](../../operations/self-hosting.md#claim-the-owner). |
 | Hosted workspace | `https://<the service's address>` | The account you made when you signed up. |
 
-Anything that is not this computer must be `https://`. The SDK has no option to allow a plain address.
+Anything that is not this computer must be `https://`, unless you pass `allowUnencryptedConnection: true` for a network
+you trust (never with an API key; see [connecting to servers](../examples/connecting-to-servers.md#a-plain-address-on-a-trusted-network)).
 
 ## The three credentials, and how you get each
 

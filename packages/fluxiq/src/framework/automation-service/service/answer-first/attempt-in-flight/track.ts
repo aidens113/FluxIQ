@@ -1,0 +1,20 @@
+import { AutomationStudioTaskAttemptClosed } from "./closed-error.ts";
+import { automationStudioTaskAttemptsHeldOf } from "./held-of.ts";
+
+/**
+ * Runs one task attempt's whole build as one of this service's (`../../../service.ts`, the build's entry), handing it the
+ * service's closing signal (`./held-of.ts`): it counts as in flight until it ends, however it ends, and a closing service
+ * waits for it (`./close.ts`). The whole build, not the attempt alone: what the build does after its attempt answers
+ * (keeping the attempt's recording, ending the build) writes too, and must land before the stores close. A service
+ * that has started to close starts no new one.
+ */
+export async function trackAutomationStudioTaskAttempt<T>(owner: object, work: (closing: AbortSignal) => Promise<T>): Promise<T> {
+  const held = automationStudioTaskAttemptsHeldOf(owner);
+  if (held.closing.signal.aborted) throw new AutomationStudioTaskAttemptClosed();
+  // Started at once, so it is counted and hears the signal from the moment it is accepted; a throw becomes its rejection.
+  const running = (async () => await work(held.closing.signal))();
+  const counted = running.then(() => undefined, () => undefined);
+  held.running.add(counted);
+  void counted.then(() => held.running.delete(counted));
+  return await running;
+}

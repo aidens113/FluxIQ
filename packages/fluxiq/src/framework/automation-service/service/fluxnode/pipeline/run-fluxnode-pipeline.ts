@@ -61,7 +61,7 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
     if (error.code === "pipeline.aborted" || run.stopRequested) return finished({ status: "stopped" });
     run.tell({ type: "step", flowId: registered.flowId, stepId: (error.stepId ?? "pipeline").replace(/[^A-Za-z0-9._:-]/gu, "_").slice(0, 128), label: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, 200), state: "failed" });
     const refuted: FluxNodeVerdict | undefined = error instanceof PipelineRejectedError ? { label: "refuted", by: "type", reason: error.message.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) } : undefined;
-    return finished({ status: "stopped", ...(refuted ? { verdict: refuted } : {}) });
+    return finished({ status: "failed", failed: { code: "pipeline_failed", cause: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) }, ...(refuted ? { verdict: refuted } : {}) });
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }

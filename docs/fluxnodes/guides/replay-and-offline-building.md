@@ -50,10 +50,15 @@ A replay skips the offline engine: there is nothing new to test. It runs only af
 This works the same for every environment. An environment you define with `defineEnvironment` and register with
 `registerEnvironment` gets the offline engine with nothing extra to write: Core builds the engine's view of your
 recordings from the nodes, actions and recording mapper you already declared, and your environment's acts are played
-against the recording, never sent to a real client. Each act your client receives carries the screen its targets were
-found in, so a recording holds the starting screen the engine needs. Core's own tests prove it on a made-up kiosk
-environment: after an exploration, after a repair across two recordings, and after a redesign that replaces an old
-recording, the engine made 0 model calls every time, and the later replay made none at all.
+against the recording, never sent to a real client. Core already holds the latest screen your client sent, so when a
+run begins acting on a client, the recording of that run takes in that screen as the one its first step started on.
+Nothing is asked of your client for it and no command carries a screen; every later screen reaches the recording the way
+it always did, from your client's own messages. A recording made before Core kept the starting screen holds none: the
+engine says so plainly in that recording's result, marks it as not covered (it cannot vouch for the Flow, and it is
+never a failure of the run), never guesses a screen, and runs the Flow's other recordings as usual. Core's own tests
+prove it on a made-up kiosk environment: after an exploration, after a second exploration in another layout, and after
+a redesign that replaces an old recording, the engine made 0 model calls every time, and the later replay made none at
+all.
 
 ## 4. The settings
 

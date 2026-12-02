@@ -204,6 +204,20 @@ export type AutomationStudioFlowDraftStep = {
    */
   interruption?: true;
   /**
+   * The host says this step's press took what was offered -- accepted an
+   * offer, such as a subscription, rather than declining or closing it -- as
+   * the caller stated it on its own call, from its own reading of what it
+   * pressed (t1125).
+   *
+   * An interruption is answered through its way out, never its offer. A site
+   * that remembers the offer taken does not show it again, so the test from
+   * the start may find such a step missing; it is still never made optional
+   * (`./sometimes-present.ts`), because a Flow that skipped it would take the
+   * offer on some runs and not on others. A call that says this never also
+   * answered an interruption: the parse path drops `interruption` beside it.
+   */
+  tookOffer?: true;
+  /**
    * The host says this step flipped whether the control it acted on is chosen,
    * as the caller stated it on its own call (`./reversal.ts`).
    *

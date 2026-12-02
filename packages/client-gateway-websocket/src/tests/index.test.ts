@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_GATEWAY_PROTOCOL_VERSION,
-  FluxIQAutomationStudioWebSocketClient,
   FluxIQClientGatewayWebSocketClient,
   type ClientGatewayServerMessage,
   type FluxIQWebSocketLike
@@ -127,81 +126,6 @@ describe("FluxIQClientGatewayWebSocketClient", () => {
     expect(other).toEqual([]);
   });
 
-  it("mirrors Automation Studio recording methods over websocket messages", async () => {
-    const sockets: FakeWebSocket[] = [];
-    const client = new FluxIQAutomationStudioWebSocketClient({
-      client: { clientId: "domain.client", clientType: "custom", name: "Domain client" },
-      WebSocketImpl: class extends FakeWebSocket {
-        constructor(url: string) {
-          super(url);
-          sockets.push(this);
-        }
-      },
-      idFactory: idFactory(),
-      now: () => 500
-    });
-    await client.connect();
-    await new Promise<void>((resolve) => {
-      const off = client.on("session_ready", () => {
-        off();
-        resolve();
-      });
-      sockets[0]!.receive(serverMessage("server.session_ready", { sessionId: "session.1", token: "token.1" }, { sessionId: "session.1" }));
-    });
-
-    await client.createRecording({
-      projectId: "project.1",
-      recordingId: "recording.1",
-      startedAt: 1,
-      initialState: { timestamp: 1, namespaces: {} },
-      environment: { id: "env.1", label: "Domain env", kind: "custom", domainId: "example.domain" },
-      metadata: { purpose: "test" }
-    });
-    await client.appendRecordingDomainEvent({
-      projectId: "project.1",
-      recordingId: "recording.1",
-      domainId: "example.domain",
-      eventType: "counter.changed",
-      payload: { value: 7 }
-    });
-    await client.appendRecordingEvent({
-      projectId: "project.1",
-      recordingId: "recording.1",
-      entry: { type: "marker", label: "Checkpoint" }
-    });
-    await client.finalizeRecording({ projectId: "project.1", recordingId: "recording.1", endedAt: 700 });
-
-    expect(sockets[0]!.sent.slice(1).map((message) => JSON.parse(message).type)).toEqual([
-      "client.start_recording",
-      "client.recording_event",
-      "client.recording_entry",
-      "client.stop_recording"
-    ]);
-    expect(JSON.parse(sockets[0]!.sent[1] ?? "{}")).toMatchObject({
-      type: "client.start_recording",
-      payload: {
-        projectId: "project.1",
-        recordingId: "recording.1",
-        startedAt: 1,
-        domainId: "example.domain",
-        initialState: { timestamp: 1, namespaces: {} }
-      }
-    });
-    expect(JSON.parse(sockets[0]!.sent[2] ?? "{}")).toMatchObject({
-      type: "client.recording_event",
-      payload: {
-        recordingId: "recording.1",
-        domainId: "example.domain",
-        eventType: "counter.changed",
-        payload: { value: 7 },
-        metadata: { projectId: "project.1" }
-      }
-    });
-    expect(JSON.parse(sockets[0]!.sent[4] ?? "{}")).toMatchObject({
-      type: "client.stop_recording",
-      payload: { projectId: "project.1", recordingId: "recording.1", endedAt: 700 }
-    });
-  });
 });
 
 class FakeWebSocket implements FluxIQWebSocketLike {
@@ -257,9 +181,4 @@ function serverMessage<TType extends ClientGatewayServerMessage["type"]>(
     ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
     payload
   } as Extract<ClientGatewayServerMessage, { type: TType }>;
-}
-
-function idFactory(): () => string {
-  let index = 0;
-  return () => `message.${++index}`;
 }

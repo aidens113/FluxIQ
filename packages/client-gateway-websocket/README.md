@@ -6,7 +6,10 @@ holds a device (a browser, a phone, a desktop, a kiosk) and answers the engine w
 
 Most programs never import it. You need it when you build a client for an environment:
 `createEnvironmentClient` reports what the device shows and does what the engine asks, and
-`createTestEnvironmentClient` runs the same environment with no device and no socket.
+`createTestEnvironmentClient` runs the same environment with no device and no socket. The package also exports the
+connection, host-lease, outbox, reconcile, session-pick and storage helpers those clients use, and re-exports the
+protocol and recording types from `@fluxiq/contracts`. It has no Automation Studio client class: the old
+`FluxIQAutomationStudioWebSocketClient` and its options type were removed, and `createEnvironmentClient` replaces them.
 
 It is browser-safe and depends only on `@fluxiq/contracts`. It does not install the FluxIQ Node runtime, SQLite, QR
 generation, TypeDoc, or React.

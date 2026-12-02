@@ -49,6 +49,8 @@ export type AutomationStudioAnswerFirstOfflineRunSeen = {
 export type AutomationStudioAnswerFirstOfflineWorld = {
   gateway: AutomationStudioOfflineTrialGateway;
   ports(seen: AutomationStudioAnswerFirstOfflineRunSeen): AutomationStudioCandidateTrialPorts;
+  /** The domain's words for why the recording holds nothing its acts could begin in, once they found so (`acts`, header); then the recording is not covered. */
+  notCoveredWhy?(): string | undefined;
   close(): Promise<void>;
 };
 
@@ -123,6 +125,7 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
   };
   return {
     gateway, ports,
+    notCoveredWhy: () => acts?.notCoveredWhy?.(),
     close: async () => {
       acts?.close();
       await gateway.close();

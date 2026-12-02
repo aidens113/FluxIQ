@@ -48,22 +48,6 @@ describe("independent client key authority", () => {
   });
 });
 
-// The standing result-check grant went with the unattended run that spent it (t1114 B16): no grant can be stored or
-// redeemed, so a `standing` principal pays nothing, whoever's key and whatever the workspace offers.
-describe("a standing principal", () => {
-  const standing = { kind: "standing" as const, userId: "owner", authorizationId: "grant.one", projectId: "project.one", flowId: "flow.one", purpose: "loop_verification" as const };
-
-  it("is refused for the person's own key and for the workspace's lent key, and asks IAM nothing", async () => {
-    const f = fixture();
-    expect(await f.authority({ principal: standing, key: f.key })).toBeNull();
-    f.key.createdBy = "other-owner";
-    f.state.chosen = true;
-    f.state.offered = true;
-    expect(await f.authority({ principal: standing, key: f.key })).toBeNull();
-    expect(f.authorize).not.toHaveBeenCalled();
-  });
-});
-
 describe("a person acting through an API key's session", () => {
   const KEY_SESSION = { kind: "key-session" as const, userId: "owner", keyId: "fxk_ABCDEFGHIJKLMNOPQRSTUVWXYZ", sessionRef: "a".repeat(64) };
 

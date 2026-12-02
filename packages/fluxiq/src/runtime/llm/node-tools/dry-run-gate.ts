@@ -371,7 +371,7 @@ export function automationStudioFlowDraftDryRunGate(
       // that did not replay are marked `again`, and its issues are the same.
       // One line says nothing changed, that it was not run again, and what to
       // change. Nothing is replayed, so the target has not moved.
-      const feedback = { ...automationStudioFlowDraftDryRunFeedback(refused.verdict, asked, input.steps), unchanged: unchangedLine(input.steps, refused.verdict, "not_replayed") };
+      const feedback = { ...automationStudioFlowDraftDryRunFeedback(refused.verdict, asked, input.steps), ...offersSaid(input.steps, refused.verdict), unchanged: unchangedLine(input.steps, refused.verdict, "not_replayed") };
       input.accountEvidence(feedback);
       input.showEvidence({ callId: `${AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID}.${attempts}.again`, toolId: AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID, value: feedback });
       return refusal(automationStudioFlowDraftDryRunIssueCodes(refused.verdict), refusedSteps(refused.verdict));
@@ -438,7 +438,7 @@ export function automationStudioFlowDraftDryRunGate(
       input.accountEvidence(replay.evidence.value);
       input.showEvidence({ callId: replay.evidence.callId, toolId: AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_PAGE_TOOL_ID, value: replay.evidence.value });
     }
-    const verdictFeedback = automationStudioFlowDraftDryRunFeedback(replay.verdict, asked, input.steps);
+    const verdictFeedback = { ...automationStudioFlowDraftDryRunFeedback(replay.verdict, asked, input.steps), ...offersSaid(input.steps, replay.verdict) };
     const feedback = again ? { ...verdictFeedback, unchanged: unchangedLine(input.steps, replay.verdict, sameFailures(previous, replay.verdict) ? "replayed" : "replayed_differently") } : verdictFeedback;
     for (const outcome of replay.verdict.outcomes) {
       if (outcome.status !== "replayed") asked.add(automationStudioFlowDraftReplayOutcomeKey(outcome));
@@ -523,6 +523,28 @@ function unchangedLine(steps: readonly AutomationStudioFlowDraftStep[], verdict:
   return `${head} Change ${named} before you say the Flow is ready: rerun ${one ? "it" : "each"} with a corrected argument (amend_draft rerun), or drop it.`;
 }
 
+/**
+ * What a refusal says, as `offers`, when a step the host says took what was offered (`tookOffer`) stood in the way
+ * because the test did not find it: such a step is never made optional
+ * (`../../flow-authoring/draft/sometimes-present.ts`), while the verdict's own words say an unreproducible step
+ * without acts usually is. So the model is told, in plain words, why this one was not and what to do instead.
+ * Nothing when no such step stood in the way.
+ */
+function offersSaid(steps: readonly AutomationStudioFlowDraftStep[], verdict: AutomationStudioFlowDraftDryRun): { offers?: string } {
+  const positions = verdict.outcomes
+    .filter((outcome) => outcome.status === "unreproducible" && outcome.mode === undefined && automationStudioFlowDraftReplayOutcomeBlocks(outcome))
+    .filter((outcome) => steps.find((candidate) => candidate.position === outcome.step)?.tookOffer === true)
+    .map((outcome) => outcome.step);
+  if (!positions.length) return {};
+  const one = positions.length === 1;
+  const named = one ? `Step ${positions[0]}` : `Steps ${positions.slice(0, -1).join(", ")} and ${positions[positions.length - 1]}`;
+  return {
+    offers: `${named} took what was offered rather than closing it, and what ${one ? "it" : "each"} pressed was not there when the Flow ran from the start. `
+      + `A step that takes an offer is never skipped, so ${one ? "it was" : "they were"} not made optional: the Flow would take the offer on some runs and not on others. `
+      + `If the task asks for the offer, make the steps before ${one ? "it" : "them"} reach the offer again; if it does not, drop the step${one ? "" : "s"}.`
+  };
+}
+
 /** Whether two refused replays of one Flow failed on the same steps with the same answers. */
 function sameFailures(before: AutomationStudioFlowDraftDryRun | undefined, after: AutomationStudioFlowDraftDryRun): boolean {
   const failures = (verdict: AutomationStudioFlowDraftDryRun) => JSON.stringify([verdict.reset, verdict.outcomes.filter(automationStudioFlowDraftReplayOutcomeBlocks).map((outcome) => [outcome.step, outcome.status])]);
@@ -546,7 +568,8 @@ function unrunnableWord(step: AutomationStudioFlowDraftStep, offLibrary: readonl
  * Makes optional the steps this refused replay proved are only sometimes there,
  * and answers the verdict that passes once they are, when that leaves nothing in
  * the way. Changes nothing, and answers `undefined`, when it does not: a step is made optional only by a replay the Flow then passes, so a
- * refusal the model must answer is never half-answered for it.
+ * refusal the model must answer is never half-answered for it. A step whose press took what was offered is never one
+ * (`tookOffer`): an interruption is answered through its way out, never its offer, and the refusal says so (`offersSaid`).
  */
 function madeOptional(steps: AutomationStudioFlowDraftStep[], verdict: AutomationStudioFlowDraftDryRun): AutomationStudioFlowDraftDryRun | undefined {
   const sometimesPresent = automationStudioFlowDraftSometimesPresentStepIds({ steps, verdict });

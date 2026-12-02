@@ -49,9 +49,9 @@ describe("a run's record", () => {
     expect(back.eventsAfter(0).map((event) => event.type)).toEqual(["step", "cost", "ended"]);
   });
 
-  it("one whose secret inputs were withheld cannot be continued from its record, so it ends stopped", () => {
+  it("one whose secret inputs were withheld cannot be continued from its record, so it ends failed, saying why", () => {
     const back = fluxNodeRunRestored(recordOf("fnr-4", "p1", { secretsWithheld: true }), "resume.fnr-0000000004", () => 50);
-    expect(back.result).toMatchObject({ status: "stopped" });
+    expect(back.result).toMatchObject({ status: "failed", endingCode: "run_failed", endingCause: expect.stringMatching(/secret inputs/u) });
     expect(back.result?.resumeHandle).toBeUndefined();
     expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
   });

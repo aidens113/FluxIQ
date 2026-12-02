@@ -18,6 +18,13 @@
 // is told to `keep`. Those words are Core's note, never a reading of the page: the judge's evidence tells them in
 // Core's words and hands only a reading beside them to the host's projector
 // (`runtime/result-verification/judge-evidence/earlier-before-note.ts`, t1043).
+//
+// **Core's move (t1125).** Each read is a look Core takes itself, not a call the model wrote, and the look marks
+// itself as Core's move at its home (`service/end-view/look.ts`, `runtime/llm/harness-options/core-move.ts`), so the
+// domain answers it as one. The web domain refuses every look the model asks for (there is no look command, user
+// 2026-11-28) unless Core's frame says the call is Core's own. Unmarked, both sides of every web run were refused
+// unread, so a judge's yes on a run that saved, sent or changed something was always held unconfirmed
+// (`judge_evidence.before_state_missing`, `after_state_missing`).
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_EARLIER_BEFORE_WORDS as WORDS } from "./earlier-words.ts";
 import type { AutomationStudioAnswerFirstWitnessesInput } from "./input.ts";

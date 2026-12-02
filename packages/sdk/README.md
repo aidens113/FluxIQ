@@ -36,7 +36,7 @@ if (run.status === "achieved") console.log(run.outputs.tasks); // typed
 ```
 
 - `inputs` and `outputs` take zod schemas or raw JSON Schema in the contracts' subset. A `pattern` beside a `format` is dropped; a bare `pattern` is an `SdkError` that suggests a format.
-- A run ends `achieved`, `budget_out`, `stopped` or `waiting_for_person`. The last three can carry a `resumeHandle` for `fluxiq.resume(node, handle, { addBudgetUsd })`.
+- A run ends `achieved`, `budget_out`, `stopped`, `waiting_for_person` or `failed`. A budget-out, waiting or person-stopped run carries a `resumeHandle` for `fluxiq.resume(node, handle, { addBudgetUsd })`. A `failed` run has nothing to resume: its `endingCode` names why (`offline_engine_failed`, `pipeline_failed` or `run_failed`) and its `endingCause` says it in plain words.
 - `check` runs in your process when the engine asks. `onPersonNeeded` answers a person-only moment. `signal` stops the run.
 - `fluxiq.stream(node, inputs)` yields every event of a run as it happens.
 - `pipeline("name").fromInput("rows").map(node, {...}).sink(...).build()` builds a data pipeline definition.

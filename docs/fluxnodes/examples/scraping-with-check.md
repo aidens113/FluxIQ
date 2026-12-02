@@ -90,6 +90,10 @@ switch (run.status) {
   case "stopped":
     console.log("Stopped.");
     break;
+  case "failed":
+    // endingCode is offline_engine_failed, pipeline_failed or run_failed. Nothing to resume.
+    console.log(run.endingCode, run.endingCause);
+    break;
 }
 ```
 

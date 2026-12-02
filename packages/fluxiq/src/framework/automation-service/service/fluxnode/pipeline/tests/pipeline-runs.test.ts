@@ -102,14 +102,15 @@ describe("a pipeline maps a FluxNode over records", () => {
     expect(run.asked).toHaveLength(0);
   });
 
-  it("ends stopped when the program's callback raises, and refuses an unregistered mapped target before admission", async () => {
+  it("ends failed, with its code and cause, when the program's callback raises, and refuses an unregistered mapped target before admission", async () => {
     const lane = await fluxNodeLane(cleanups);
     const callback: DataPipelineInput = { name: "demo.raises", source: { kind: "input", field: "rows" }, steps: [{ id: "bad", kind: "transform", callback: "breaks" }] };
     const raised = await lane.run({ pipeline: callback, inputs: { rows: [{ n: 1 }] } }, {
       answers: (event) => (event.type === "transform_needed" ? { type: "transform_answer", eventId: event.eventId, error: "the callback broke" } : undefined)
     });
     expectContractShapes(raised);
-    expect(raised.result.status).toBe("stopped");
+    expect(raised.result).toMatchObject({ status: "failed", endingCode: "pipeline_failed", endingCause: expect.stringContaining("the callback broke") });
+    expect(raised.result.resumeHandle).toBeUndefined();
     expect(raised.events.find((event) => event.type === "step" && event.state === "failed")).toMatchObject({ label: expect.stringContaining("the callback broke") });
 
     const before = await lane.fluxNodes.list(OWNER, { limit: 20 });

@@ -628,8 +628,10 @@ Recording over WebSocket is project-bound.
    panel writes it on every project or Flow switch and adopts it on load, and a
    paired client may set the same per-person value itself
    ([Current Project](#current-project)). It does not expire.
-3. A paired client sends `client.start_recording` (the low-level
-   `FluxIQAutomationStudioWebSocketClient.createRecording(...)` builds it).
+3. A paired client sends `client.start_recording`, a message of the protocol
+   (`ClientGatewayStartRecordingRequest`, from `@fluxiq/contracts/client-gateway`).
+   The package has no class that builds it for you; an environment client is made
+   with `createEnvironmentClient`.
 4. FluxIQ resolves an optional operator+client project override first and then
    that operator's default project. It cannot use another operator's context.
    FluxIQ creates the recording there, marks the client session as recording,

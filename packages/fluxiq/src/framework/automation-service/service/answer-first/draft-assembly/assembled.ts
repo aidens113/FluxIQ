@@ -1,7 +1,8 @@
 // The Flow an attempt's steps make (plan, D3, D11; t1114 B10c): the one assembly both the saved draft (`../attempt/draft-save.ts`)
 // and the offline engine (`../offline-engine/check.ts`) use, so the Flow the engine runs is exactly the Flow that is saved.
 //
-// From the attempt's steps, in order: a caller's input values bound as the Flow's inputs (`../flow-run/input-bound-steps.ts`);
+// From the attempt's steps, in order: the known start's steps this attempt never ran left out (`./known-start.ts`, t1125);
+// a caller's input values bound as the Flow's inputs (`../flow-run/input-bound-steps.ts`);
 // the reads that only repeat a paging loop's own work by hand left out, with the presses that moved the list on for
 // them (`../result/loop-copies.ts`, run-mwcncux8); the result's processing written into its output steps' record outputs
 // (`../result-processing/`, t970); the check a legacy completion goes through; every step whose rows are the answer
@@ -24,6 +25,7 @@ import { automationStudioAnswerFirstResultVersionOf } from "../result-feed/index
 import { automationStudioAnswerFirstStepsWithResultProcessing } from "../result-processing/index.ts";
 import type { AutomationStudioAnswerFirstStatedToggle } from "../task-memory/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../attempt/index.ts";
+import { automationStudioAnswerFirstWithoutUnrunKnownStart } from "./known-start.ts";
 
 type Verdict = Extract<Awaited<ReturnType<typeof checkAutomationStudioFlowBootstrapCompletion>>, { ok: true }>;
 
@@ -48,7 +50,8 @@ export type AutomationStudioAnswerFirstDraftAssembly =
 export async function automationStudioAnswerFirstDraftAssembled(run: AutomationStudioAnswerFirstAttemptRun, summary: string, options: { upTo?: number | undefined; quiet?: boolean | undefined } = {}): Promise<AutomationStudioAnswerFirstDraftAssembly> {
   const { input } = run;
   try {
-    const bound = input.caller?.inputs ? automationStudioAnswerFirstInputBoundSteps(run.steps, input.caller.inputs) : run.steps;
+    const own = automationStudioAnswerFirstWithoutUnrunKnownStart(run, run.steps);
+    const bound = input.caller?.inputs ? automationStudioAnswerFirstInputBoundSteps(own, input.caller.inputs) : own;
     const upTo = options.upTo;
     const ranged = upTo === undefined ? bound : bound.filter((step) => step.position <= upTo);
     // The result feed holds the steps without the loop copies while the output group is read off them (header).

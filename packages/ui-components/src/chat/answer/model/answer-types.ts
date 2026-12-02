@@ -2,7 +2,7 @@
 // holds no wording of its own and a test reads the words without a DOM.
 
 /** What the answer is: the four a task can find, and the ways it can be unfinished. */
-export type AnswerKind = "rows" | "done_on_site" | "plain_answer" | "partial" | "budget_out" | "waiting" | "stopped";
+export type AnswerKind = "rows" | "done_on_site" | "plain_answer" | "partial" | "budget_out" | "waiting" | "stopped" | "failed";
 
 /** The check, said honestly: a tick only when confirmed, a failed mark when refuted, no mark otherwise. */
 export type AnswerCheck = { state: "confirmed" | "unverified" | "refuted"; mark: "tick" | "cross" | "none"; words: string };

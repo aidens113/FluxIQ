@@ -161,7 +161,7 @@ Query parameters, all optional.
 | Parameter | Meaning |
 | --- | --- |
 | `name` | Only this FluxNode. |
-| `state` | `running`, `achieved`, `budget_out`, `stopped` or `waiting_for_person`. |
+| `state` | `running`, `achieved`, `budget_out`, `stopped`, `waiting_for_person` or `failed`. |
 | `correlationId` | Only runs with this id. |
 | `limit` | 1 to 200. Default 50. |
 | `cursor` | The `nextCursor` of the last page. |
@@ -179,7 +179,7 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | Field | Meaning |
 | --- | --- |
 | `runId`, `name`, `specHash` | The run and the FluxNode it ran. A pipeline has no spec hash. |
-| `state` | `running`, or one of the four endings. |
+| `state` | `running`, or one of the five endings. |
 | `startedAt` | Epoch milliseconds. |
 | `eventsPath` | Where the events stream from. |
 | `cost` | What it has spent so far. |
@@ -193,7 +193,7 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | --- | --- |
 | `runId`, `name`, `specHash` | As above. |
 | `flowId`, `flowPath` | The Flow it used or began. |
-| `status` | `achieved`, `budget_out`, `stopped` or `waiting_for_person`. |
+| `status` | `achieved`, `budget_out`, `stopped`, `waiting_for_person` or `failed`. A person's Stop stays `stopped`, and a spent budget stays `budget_out`. |
 | `outputs` | What it produced. Typed by your `outputs` when declared. |
 | `outputsType` | The type Core inferred, when you declared none. |
 | `verdict` | `{ label, by?, reason? }`. `label` is `confirmed`, `refuted` or `unverified`. `by` is `type`, `check` or `judge`, present exactly when the label is `confirmed` or `refuted`. A `refuted` verdict has a `reason`. An `achieved` run is never `refuted`. |
@@ -203,6 +203,8 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | `resumeHandle` | Present for `budget_out` and `waiting_for_person`, and for a `stopped` run a person stopped; never otherwise. |
 | `waitingFor` | What a person must do. Present exactly when the run waits for a person. |
 | `waitingReason` | With `waiting_for_person`: `setup` when something must be set up before the run can start (such as a model key), `person` otherwise. |
+| `endingCode` | Present exactly when the run is `failed`, and says why: `offline_engine_failed` (the Flow has recordings and the offline engine could not run it on them), `pipeline_failed` (a pipeline step could not go on) or `run_failed` (Core could not carry the run out). |
+| `endingCause` | Present exactly when the run is `failed`: the cause in plain words, for a person to read. A `failed` run has nothing to resume. |
 | `projectId`, `attemptId` | The project the run's Flow lives in, and the attempt it ran as when it ran one. |
 | `offline` | What the offline engine did: `ran`, `verdict`, `passed`, `failed`, `notCovered`, a `note` when it did not run, and `settings` (`recordings`, `offlineEngine`, each `{ value, setBy }`). See [the offline engine](../guides/runs-and-people.md#the-offline-engine). |
 | `lineage` | Where output values came from. At most 1000 entries. |
@@ -239,7 +241,7 @@ Every event has `runId`, `seq` and `at` (epoch milliseconds).
 | `cost` | `cost`, `budgetUsd` | No |
 | `ended` | `result` | No. The last event of every run. |
 
-A step that is `failed` is retried or worked around. The run itself never ends as failed.
+A step that is `failed` is retried or worked around. A failed step does not end the run. A run ends `failed` only for the three reasons its `endingCode` names (see [the result](#the-result)).
 
 If a `person_needed` event is not answered by `waitUntil`, the run ends `waiting_for_person`
 with a resume handle. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
