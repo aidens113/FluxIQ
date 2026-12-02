@@ -1,6 +1,6 @@
 {
   "name": "@fluxiq/contracts",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "Browser-safe shared contracts for FluxIQ programs, clients, and recording integrations.",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -72,6 +72,10 @@
     "./apps": {
       "types": "./dist/apps.d.ts",
       "import": "./dist/apps.js"
+    },
+    "./settings": {
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js"
     }
   },
   "files": [
