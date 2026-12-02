@@ -1,3 +1,4 @@
+export * from "./act-writes.ts";
 export * from "./node-answer.ts";
 export * from "./run-gate.ts";
 export * from "./settling.ts";

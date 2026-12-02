@@ -5,7 +5,7 @@
 import type { AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioTaskAttemptLoopsCaught, AutomationStudioTaskAttemptPath, AutomationStudioTaskAttemptSimulation } from "@fluxiq/contracts/automation";
 import type { AutomationStudioInputUseObservation } from "../../../../../engine/automation/input-use/index.ts";
-import type { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
+import type { AutomationStudioAttemptActRecord, AutomationStudioAttemptActRecordData } from "../../../../../runtime/answer-first/act-record/index.ts";
 import type { AutomationStudioFlowDraftResultProcessing, AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioFlowBootstrapActionPermissions } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioHarnessOptionLoopBinding } from "../../../../../runtime/llm/index.ts";
@@ -62,6 +62,8 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   /** When this segment began: the gap before a person's press is no time spent working. */
   segmentStartedAtMs: number;
   record: AutomationStudioAttemptActRecord;
+  /** How `record` is written; an achieved ending says so here, and every write after carries the done mark (`../run-acts/act-writes.ts`, t1124). */
+  actWrites: { endedAchieved(): void; persist(data: AutomationStudioAttemptActRecordData): Promise<void> };
   /** One per attempt, handed to every round (t859): what was tried and how, across fresh rounds. */
   tried: AutomationStudioLlmLoopAttemptRecord;
   /** How many landings of one act the person's request asks for (`../../../../../runtime/answer-first/asked-count/`). */

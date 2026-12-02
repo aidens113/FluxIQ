@@ -57,7 +57,7 @@ async function remembered(steps: AutomationStudioFlowDraftStep[], routingOf: Aut
   let memory: Record<string, unknown> = { attempts: [], notes: [] };
   const run = {
     input: { projectId: "project.permits", flowId: "flow.permits", routing: routingOf }, taskId: "task.permits", attemptId: "attempt.1", ordinal: 1, steps, startedWith: [], askedAgain: false,
-    route: { kind: "build" }, completion: { state: {} }, record: new AutomationStudioAttemptActRecord(), result: NO_PROCESSING,
+    route: { kind: "build" }, completion: { state: {} }, record: new AutomationStudioAttemptActRecord(), actWrites: { endedAchieved: () => undefined, persist: async () => undefined }, result: NO_PROCESSING,
     memory: { update: async (_project: string, _task: string, change: (current: unknown) => Record<string, unknown>) => (memory = change(memory)) }
   } as unknown as AutomationStudioAnswerFirstAttemptRun;
   expect((await automationStudioAnswerFirstRemember(run, "achieved", { label: "confirmed", candidateId: undefined, stated: [], spend: { calls: 0, usd: 0 }, atMs: 1 })).ok).toBe(true);

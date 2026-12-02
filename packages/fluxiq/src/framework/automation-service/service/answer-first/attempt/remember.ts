@@ -4,6 +4,15 @@
 // **Notes.** The model's own from its completion. Where it left none and something failed, Core
 // writes one from what it knows: which step, and how the attempt ended. Never a page's words and
 // never the judge's, which quote the page.
+//
+// **The done mark is kept after every write of the act record, never under one (t1124).** The record writes its whole
+// self into the task memory on each change, one write at a time, and an achieved ending marks what stood in that same
+// slot. The draft's save names acts by their steps after the ending's first flush (`./draft-save.ts`), so a write of the
+// record could still be on its way here, and landing after the mark it put back the record without it: a lasting act
+// a later run would trust as not done. So the writes are told first (`endedAchieved`, `../run-acts/act-writes.ts`) and each that
+// goes out from then on is marked, every write asked before is waited for, one last marked write of the whole record
+// goes to the Flow's store and the task's memory, so no copy anywhere says an achieved act was not done, and only then
+// is the mark kept here with the rest of what the task keeps.
 
 import type { AutomationStudioTaskResultLabel } from "@fluxiq/contracts/automation";
 import { automationStudioAttemptActMarkDoneInAchieved } from "../../../../../runtime/answer-first/act-record/index.ts";
@@ -27,6 +36,13 @@ type Ended = { label: AutomationStudioTaskResultLabel; candidateId: string | und
 export async function automationStudioAnswerFirstRemember(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationStudioAnswerFirstRoundsEnding, ended: Ended): Promise<{ ok: boolean }> {
   const { projectId, flowId } = run.input;
   const scope = run.input.caller?.actScope;
+  const achieved = ending === "achieved" || ending === "taken_unverified";
+  // Said before its earlier writes are waited for, so none that goes out from here on can drop the mark (header).
+  if (achieved) run.actWrites.endedAchieved();
+  // Then one last write of the whole record, marked, so the Flow's store holds the mark as the task does (header).
+  // Sent even where an earlier write failed: it is the whole record, and may put back what that one missed.
+  const drained = await drainedRecord(run);
+  const written = (achieved ? await markedEverywhere(run) : true) && drained;
   // The result's processing is kept in its output steps, as the saved Flow holds it (`./result-processing.ts`, t970).
   run.steps = automationStudioAnswerFirstStepsWithResultProcessing(run);
   const save = async () => {
@@ -47,7 +63,6 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
     return await run.memory.update(projectId, run.taskId, (current) => {
       const best = automationStudioAnswerFirstBetterFlow(current.best, next, { flowFailedLive: flowFailedLive(run), wholeRunYes: wholeRunYes(run), keptAssembles: keptAssembles(run, current.best) });
       const known = current.attempts.some((each) => each.attemptId === run.attemptId);
-      const achieved = ending === "achieved" || ending === "taken_unverified";
       const scoped = scope !== undefined && current.actsByScope && Object.hasOwn(current.actsByScope, scope) ? current.actsByScope[scope] : undefined;
       return {
         ...current, flowId, ...(best ? { best } : {}), latest: next,
@@ -60,9 +75,32 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
       };
     }, { scoped: scope !== undefined });
   };
-  if (scope === undefined) return await automationStudioAnswerFirstBestEffort(save);
+  if (scope === undefined) return { ok: (await automationStudioAnswerFirstBestEffort(save)).ok && written };
   await save();
-  return { ok: true };
+  return { ok: written };
+}
+
+/** The last write of the whole record, marked, to the Flow's store and the task's memory (header). A failure is said by the ending, as a record write's is. */
+async function markedEverywhere(run: AutomationStudioAnswerFirstAttemptRun): Promise<boolean> {
+  try {
+    await run.actWrites.persist(run.record.data());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every write of the act record asked so far has landed (header). Where one failed, the task holds an older record: the mark
+ * is kept on that all the same, and the ending says part of the record was not written.
+ */
+async function drainedRecord(run: AutomationStudioAnswerFirstAttemptRun): Promise<boolean> {
+  try {
+    await run.record.flushed();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A run that sent nothing proves nothing: every step of it may have been refused as already done, and it is judged all the same. */
