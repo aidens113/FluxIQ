@@ -7,6 +7,7 @@
 // time per task** (and per project for the index), so two endings lose nothing of each other.
 // **Notes are screened when written**, each at most 600 characters, a note with nothing left
 // dropped. Notes keep the last 10, attempts the last 100. With no data root it lives in memory.
+// **A closing service waits for every queued write** (`drained`), so none lands after the next Core has read the file.
 
 import { readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -41,6 +42,8 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
   private readonly memory = new Map<string, Held>();
   private readonly indexes = new Map<string, Index>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** Every write and removal under way, whole: the task's file and then the index (`drained`). */
+  private readonly writing = new Set<Promise<unknown>>();
 
   constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root" | "projectFile">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">) {}
 
@@ -53,7 +56,7 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
   /** Changes the task's memory one write at a time. `change` gets the memory (an empty one for a new task) and answers the whole new memory. */
   async update(projectId: string, taskId: string, change: (current: AutomationStudioAnswerFirstTaskMemory) => AutomationStudioAnswerFirstTaskMemory, options?: { scoped: boolean }): Promise<AutomationStudioAnswerFirstTaskMemory> {
     // Unscoped, a store that could not be read or written is the typed store error; scoped state keeps the driver's own error.
-    return options?.scoped ? await this.write(projectId, taskId, change, options) : await automationStudioAnswerFirstTaskMemoryIo(() => this.write(projectId, taskId, change, options));
+    return await this.tracked(options?.scoped ? this.write(projectId, taskId, change, options) : automationStudioAnswerFirstTaskMemoryIo(() => this.write(projectId, taskId, change, options)));
   }
 
   private async write(projectId: string, taskId: string, change: (current: AutomationStudioAnswerFirstTaskMemory) => AutomationStudioAnswerFirstTaskMemory, options?: { scoped: boolean }): Promise<AutomationStudioAnswerFirstTaskMemory> {
@@ -87,6 +90,22 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
     return structuredClone(kept);
   }
 
+  /**
+   * Every write asked of this store so far has landed, and any queued behind them while waiting: a closing service
+   * waits on this, so a write still on its way is not lost to the next Core that opens the same files (t1124).
+   */
+  async drained(): Promise<void> {
+    while (this.writing.size > 0) await Promise.allSettled([...this.writing]);
+  }
+
+  /** A write from its task's file to its index line, held until it has settled for `drained`. */
+  private tracked<T>(work: Promise<T>): Promise<T> {
+    this.writing.add(work);
+    const settled = () => { this.writing.delete(work); };
+    work.then(settled, settled);
+    return work;
+  }
+
   /** Every task the project holds memory of, by what is on disk (or in memory with no data root). One that cannot be read is left out. */
   async list(projectId: string): Promise<AutomationStudioAnswerFirstTaskMemory[]> {
     if (!this.paths.root) return [...this.memory.values()].filter((held) => held.projectId === projectId).map((held) => structuredClone(held.memory));
@@ -114,6 +133,10 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
    * Answers whether there was an entry.
    */
   async remove(projectId: string, taskId: string): Promise<boolean> {
+    return await this.tracked(this.removed(projectId, taskId));
+  }
+
+  private async removed(projectId: string, taskId: string): Promise<boolean> {
     const existed = await this.queued(JSON.stringify([projectId, taskId]), async () => {
       const held = await this.readTask(projectId, taskId);
       if (this.paths.root) await rm(this.taskFile(projectId, taskId), { force: true });

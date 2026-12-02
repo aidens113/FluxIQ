@@ -257,4 +257,25 @@ describe("the task memory", () => {
     expect(automationStudioAnswerFirstTaskMemoryOf(owner, ports)).toBe(automationStudioAnswerFirstTaskMemoryOf(owner, ports));
     expect(automationStudioAnswerFirstTaskMemoryOf({}, ports)).not.toBe(automationStudioAnswerFirstTaskMemoryOf(owner, ports));
   });
+
+  it("is drained only once every write asked of it has landed, the index's after the task's included (t1124)", async () => {
+    const { paths } = await onDisk();
+    let open: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { open = resolve; });
+    // The project's folders are made inside the task's queue: holding them holds the write where a slow disk would.
+    const store = new AutomationStudioAnswerFirstTaskMemoryStore(paths, { ensureProjectStructure: async () => { await held; } } as unknown as typeof PROJECTS);
+    const writing = store.update("project.1", "task.a", withAttempt("attempt.1"));
+    let drained = false;
+    const draining = store.drained().then(() => { drained = true; });
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(drained).toBe(false);
+    open();
+    await draining;
+    // A new store, as the next Core, reads the write and its index line without waiting on anything of the first.
+    const next = new AutomationStudioAnswerFirstTaskMemoryStore(paths, PROJECTS);
+    expect((await next.get("project.1", "task.a"))?.attempts.map((attempt) => attempt.attemptId)).toEqual(["attempt.1"]);
+    expect(await next.attemptLocation("project.1", "attempt.1")).toEqual({ taskId: "task.a", flowId: "flow.1" });
+    await writing;
+    await expect(store.drained()).resolves.toBeUndefined();
+  });
 });

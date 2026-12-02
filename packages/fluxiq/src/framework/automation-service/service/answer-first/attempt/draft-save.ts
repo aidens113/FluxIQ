@@ -49,7 +49,8 @@ export async function automationStudioAnswerFirstSaveDraft(run: AutomationStudio
     }
     const record = await input.stores.drafts.save(draftRecord(run, made.summary, made.buildPlan));
     // Each act a call made is named by the saved step that call became, so the next run refuses that step by its name whatever its parameters say (`../run-acts/step-stamps.ts`, t1075).
-    // Only once the Flow is saved: a name for a Flow nobody keeps would name a step of another. The ending flushes the record after this.
+    // Only once the Flow is saved: a name for a Flow nobody keeps would name a step of another. This writes the record after the ending's
+    // first flush, so the task's memory waits for it before it keeps the done mark (`./remember.ts`, t1124).
     namedBySteps(run, made);
     // Its parts go to the library; a failure there is reported by name on the trace and changes nothing here (`../../project-parts/draft-parts.ts`).
     await input.parts?.saveDraft({ projectId: input.projectId, flowId: input.flowId, candidateId: record.candidateId, buildPlan: made.verdict.buildPlan, instructionIds: input.instructionIds, instructionText: input.instructionText, startLocation: input.startLocation });

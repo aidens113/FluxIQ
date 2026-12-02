@@ -49,7 +49,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { automationStudioTaskAttemptNoLoopsCaught, type AutomationStudioRunDatasetSummary } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../core/index.ts";
-import { AutomationStudioAttemptActRecord, type AutomationStudioAttemptActRecordData } from "../../../../../runtime/answer-first/act-record/index.ts";
+import { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime/answer-first/attempt-purse/index.ts";
 import { automationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
@@ -71,7 +71,7 @@ import { automationStudioAnswerFirstKnownParts } from "../../project-parts/index
 import { automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioAnswerFirstCopyRows, automationStudioAnswerFirstRowSink, automationStudioAnswerFirstSession } from "../rows/index.ts";
-import { automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
+import { automationStudioAnswerFirstActWrites, automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
 import { automationStudioAnswerFirstResultFeed, automationStudioAnswerFirstRestoreResult } from "../result-feed/index.ts";
 import { automationStudioAnswerFirstRunAgainScope, type AutomationStudioAnswerFirstRunAgainHold } from "../run-again/index.ts";
 import { automationStudioAnswerFirstTaskMemoryOf } from "../task-memory/index.ts";
@@ -226,19 +226,9 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   // The instruction is the person's: Core refuses to save or count one written from a command's argument (`../../flow-bootstrap-commands/save-goal.ts`, `../../instruction-led/task.ts`).
   const asked = automationStudioAnswerFirstAskedRepeats(input.instructionText);
   // The same answer as the loop's `askedRepeats` (`./round.ts`), so the record and the detector agree on how many of one act the person asked for.
-  // A scoped execution must durably keep its own record on every write: another run may replace both latest slots before it resumes.
-  // Unscoped chat retains its best-effort task copy; the Flow's store must always take the record before a press.
-  const persist = async (data: AutomationStudioAttemptActRecordData): Promise<void> => {
-    await acts.save(projectId, flowId, data);
-    const scope = input.caller?.actScope;
-    const kept = { attemptId, flowId, data, ...(opening.setAside ? { earlier: opening.setAside } : {}) };
-    const save = () => opening.memory.update(projectId, opening.taskId, (current) => ({
-      ...current, acts: kept,
-      ...(scope === undefined ? {} : { actsByScope: { ...current.actsByScope, [scope]: kept } })
-    }), { scoped: scope !== undefined });
-    if (scope === undefined) await automationStudioAnswerFirstBestEffort(save);
-    else await save();
-  };
+  // Each write to the Flow's store, then the task's memory; after an achieved ending, each carries the done mark (`../run-acts/act-writes.ts`, t1124).
+  const actWrites = automationStudioAnswerFirstActWrites({ acts, memory: opening.memory, projectId, flowId, taskId: opening.taskId, attemptId, scope: input.caller?.actScope, setAside: opening.setAside });
+  const { persist } = actWrites;
   const record = new AutomationStudioAttemptActRecord({ ...(opening.seed ? { seed: opening.seed } : {}), persist, asked: () => asked(run.claim) });
   input.partActs?.use(record);
   const tried = automationStudioLlmLoopAttemptRecord(carried?.tried);
@@ -392,7 +382,7 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
     input, ports: automationStudioAnswerFirstAttemptPorts(input.owner), store, memory: opening.memory,
     taskId: opening.taskId, route: opening.route, startedFrom: opening.startedFrom, startedWith: carried?.startedWith ?? opening.steps, path: carried?.path ?? "explore", decidedAfterRun: carried?.decidedAfterRun ?? false, forwardPassed: new Set(), askedAgain: again !== undefined || carried?.askedAgain === true,
     attemptId, ordinal: opening.ordinal, runId, startedAtMs: carried?.startedAtMs ?? session.startedAt, segmentStartedAtMs: session.startedAt, ...(session.processingReferenceTimeMs === null ? {} : { processingReferenceTimeMs: session.processingReferenceTimeMs }), ...(carried ? { prior: carried.prior } : {}),
-    record, tried, asked, sink, result, session: ending, witnesses, completion, trail, permissions, options: arrived ? input.continuingOptions() : input.harnessOptions,
+    record, actWrites, tried, asked, sink, result, session: ending, witnesses, completion, trail, permissions, options: arrived ? input.continuingOptions() : input.harnessOptions,
     steps: [...opening.steps], usage: { estimatedInputTokens: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 },
     liveSteps: carried?.prior.liveSteps ?? 0, arrived, loopsCaught: carried?.loopsCaught ?? automationStudioTaskAttemptNoLoopsCaught(), backoffs: 0, waitedMs: 0, askPerson: false
   };
