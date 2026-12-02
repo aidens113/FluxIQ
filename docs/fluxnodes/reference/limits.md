@@ -26,8 +26,8 @@ Every bound in one place. A value outside its bound is refused with a named code
 | `goal` | 1 to 4000 characters. No control characters. |
 | `start` | 1 to 2048 characters. |
 | `uses` | At most 64 names. |
-| `scope.sites` | At most 64. Each a host name, with an optional port, up to 253 characters. |
-| `scope.apps` | At most 64. Each 1 to 128 characters. |
+| `scope.sites` | For a web environment. At most 64. Each a host name, with an optional port, up to 253 characters. |
+| `scope.apps` | For an app environment. At most 64. Each 1 to 128 characters. |
 | `scope.acts` | At most 8. |
 
 ## Types (inputs and outputs)
@@ -81,7 +81,7 @@ Text may hold newlines and tabs, and no other control character.
 | What | Bound |
 | --- | --- |
 | One model request | The context window of the model that serves it, less the room kept for its reply |
-| Elements, rows or pages sent | No count limit |
+| Environment nodes, rows or views sent | No count limit |
 
 With `overrides.models`, each role's requests are built to its own model's window, not the
 explore model's. A judge on a smaller model gets a request sized to that model.
@@ -89,8 +89,8 @@ explore model's. A judge on a smaller model gets a request sized to that model.
 When what a run got does not fit the judge's window whole, the judge is still asked. Core
 summarises evidence items one at a time until the request fits, and never drops one silently:
 
-1. The views of the site go first: the start, the end, and the end view.
-2. Then what was looked at, the pages read, the acts, and the model's own words.
+1. The views of the environment go first: the start, the end, and the end view.
+2. Then what was looked at, the views read, the acts, and the model's own words.
 3. The rows go last: first down to their labels, then down to counts.
 
 Each summarised item stays in its place as `core.summarised`. It says what the item held,
@@ -120,6 +120,14 @@ counts as not judged.
 | Event stream keep-alive | Every 15 seconds |
 | `stop` waits for the run to end | Up to 30 seconds |
 | `person_needed` waits for your answer | 10 minutes by default |
+
+## Connections
+
+| What | Bound |
+| --- | --- |
+| `api-key` credential, key length | At most 16384 characters, not empty |
+| `paired-client` token | At most 4096 characters, visible ASCII, no spaces |
+| Server address | `https://` anywhere, `http://` only on this computer; no user name, password or `#fragment`; only its origin is used |
 
 ## Pipelines
 

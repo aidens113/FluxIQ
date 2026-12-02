@@ -1,8 +1,15 @@
 # How a chat message becomes a FluxNode run
 
-A FluxNode run is the only way to have FluxIQ do work. The chat is a client of that, like any
-other: when a person's message asks for work, Core turns it into a FluxNode run, started as that
-person, and the chat shows the run. This page describes what Core does on the way, in
+A FluxNode run is the only way to have FluxIQ do work. The chat is a wrapper over FluxNode runs:
+when a person's message asks for work, Core turns it into a FluxNode run, started as that person,
+and the chat shows and controls the run. Every client mounts the same chat from
+`@fluxiq/ui-components`, whatever environment it works in (a browser, a phone, a desktop app).
+
+A client mounts it with `createChatWidget`. Beside its conversation transport the client supplies
+a `fluxNodes` port, which follows and controls runs the way any FluxNode caller does.
+`fluxNodeRunPortOverSdk(client)` builds that port from a connected `@fluxiq/sdk` client, so it
+works against a local engine, a hosted panel, a self-hosted server or the cloud. The chat holds no
+connection of its own. This page describes what Core does on the way, in
 `runtime/conversations/` (the commands and `fluxnodes/`) and
 `framework/automation-service/service/conversation-requests/`.
 
@@ -33,10 +40,10 @@ and start no run.
 
 ## The run's spec
 
-A task is the person's words on the site where they asked, and it is a FluxNode of its own:
+A task is the person's words from the place where they asked, and it is a FluxNode of its own:
 
 - **`name`:** `chat.` followed by the 40 hex digits of the task's own key (see
-  [Task key](#task-key)). The same words on the same site name the same FluxNode on every message.
+  [Task key](#task-key)). The same words from the same start name the same FluxNode on every message.
 - **`runtime`:** the runtime that the environment serving the person's project names. Core never
   picks a runtime itself. It reads the process's runtime-bundle registry for the project's domain,
   or for no domain when the project has none. Where nothing names a runtime, no run starts, and
@@ -47,8 +54,8 @@ A task is the person's words on the site where they asked, and it is a FluxNode 
   (`conversation-requests/on-screen.ts`) passes the client's own string on, within the start's
   length and character limits; the environment judges the start when the run is admitted.
 - **`scope`:** `{ acts }`, the lasting acts Core's reading of the message declared, as FluxNode act
-  classes (`change`, `send`, `money`, `delete`). The scope names no `sites`: Core treats an
-  address as opaque and does not read a host out of it.
+  classes (`change`, `send`, `money`, `delete`). The scope names no `sites` or `apps`: Core
+  treats the start as opaque and does not read a host or an app out of it.
 - **No `outputs` and no check.** The judge decides whether the result answers the request.
 
 The request is parsed by the FluxNode contract before it is sent, so the service receives exactly
@@ -100,7 +107,7 @@ it on the way.
 ## The known-task shortcut
 
 Before Core's model reads a message, Core checks whether the message is, word for word, a task
-that already has a saved Flow on the page the person has open. If it is, the message goes straight
+that already has a saved Flow from the place the person has open. If it is, the message goes straight
 to `flow.createHere` with no model call, and create-here starts the task's FluxNode by name. The
 saved Flow then replays, with no model call once it is proven (see [Task key](#task-key)).
 
@@ -140,7 +147,7 @@ route (`list-conversation-task-attempts`, `get-task-attempt`).
 ## Run again and Carry on
 
 The two presses on a task's answer are FluxNode runs a client starts itself. There is no program endpoint
-for either: `run-task-again` and `carry-on-task-attempt` are gone (t1114), and the structure audit's
+for either: `run-task-again` and `carry-on-task-attempt` are gone, and the structure audit's
 "engine entry" rule fails the build if either name comes back in product code.
 
 **Run again**: start the task's FluxNode by name (`POST /runs` with `name`), as any run of it starts.

@@ -4,7 +4,7 @@ A FluxNode makes model calls in three roles.
 
 | Role | What it does | Read by |
 | --- | --- | --- |
-| `explore` | Works the task out live on the site, and authors the Flow. | The `explorer.*`, `domain.*` and `core.*` sections. |
+| `explore` | Works the task out live in the environment, and authors the Flow. | The `explorer.*`, `domain.*` and `core.*` sections. |
 | `judge` | Reads the result against what was asked. | The `judge.*` sections and your criteria. |
 | `repair` | Fixes a Flow step that broke. | `core.in_run_repair`. |
 
@@ -14,9 +14,20 @@ judges.
 ## One model for the whole run
 
 ```ts
-defineFluxNode({ /* ... */ options: { model: "claude-sonnet-5-5" } });
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
-await fluxiq.run(node, inputs, { overrides: { model: "claude-haiku-5-5" } });
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] },
+  options: { model: "claude-sonnet-5-5" }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { model: "claude-haiku-5-5" } });
 ```
 
 `model` is a model id: 1 to 128 of letters, digits, `.`, `_`, `:`, `/` and `-`, starting with a
@@ -26,13 +37,27 @@ default.
 ## A model per role
 
 ```ts
-overrides: {
-  models: {
-    explore: "claude-sonnet-5-5", // the hard part: worth a stronger model
-    judge: "claude-haiku-5-5",    // a short, structured read: a cheaper one is usually enough
-    repair: "claude-sonnet-5-5"
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, {
+  overrides: {
+    models: {
+      explore: "claude-sonnet-5-5", // the hard part: worth a stronger model
+      judge: "claude-haiku-5-5",    // a short, structured read: a cheaper one is usually enough
+      repair: "claude-sonnet-5-5"
+    }
   }
-}
+});
 ```
 
 Each role is optional. A role you leave out uses `options.model`, or the engine's default. A

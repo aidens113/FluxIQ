@@ -17,6 +17,22 @@ lasting acts the run may take: `change`, `send`, `money`, `delete`. Reading is a
 - `scope` is part of the spec, and so part of the task's identity. It is not an override.
   Changing it makes a new task with a new learned Flow. A run cannot widen it.
 
+This FluxNode may read, and it may delete, because `acts` grants `delete`. It may not send, move
+money or change anything else. The environment decides which of its own actions are lasting, in its
+definition (see [defining an environment](defining-an-environment.md#lasting-acts)).
+
+```ts
+import { defineFluxNode } from "@fluxiq/sdk";
+
+export const clearDone = defineFluxNode({
+  name: "tasks.clear-done",
+  runtime: "android",
+  goal: "Delete the tasks that are done.",
+  start: "com.example.tasks",
+  scope: { apps: ["com.example.tasks"], acts: ["delete"] } // read-only would be acts: []
+});
+```
+
 The words that describe these rules in the prompts (`core.person_limits`,
 `core.runtime_patch_consequences`) are locked. Words that add to the rule but cannot
 weaken it (`explorer.role.landed`, `core.supplementary_recordings`, `core.reusable_context`)
@@ -24,8 +40,8 @@ are append-only. Core's mechanical gates do the enforcing, not the words.
 
 ### Robot-check pauses
 
-When a site shows a check meant for people, the runtime detects it mechanically and the run
-pauses. It sends a `person_needed` event with `need: "human_check"`. The run waits for a
+When the environment shows a check meant for people (a robot check on a website, for example), the
+runtime detects it mechanically and the run pauses. It sends a `person_needed` event with `need: "human_check"`. The run waits for a
 person.
 
 - Your program may answer `done` (a person cleared it) or `declined`.
@@ -35,6 +51,10 @@ person.
   run never tries to get past the check by itself.
 
 `domain.instructions`, which holds the robot-check rule, is append-only.
+
+Secrets that an environment's own client holds never reach Core at all. A client marks an
+attribute `secret` and sends only its name, so the value stays on the device. See
+[defining an environment](defining-an-environment.md#what-the-model-sees-and-never-sees).
 
 ### Secret and evidence screening
 
@@ -49,14 +69,14 @@ An input declared `format: "secret"` (`secret()` in the SDK; see the
 records:
 
 - no model request holds it: the goal names the input, and anything that echoes the value back,
-  a page or a tool result, shows `[withheld]` to the model;
+  a view or a tool result, shows `[withheld]` to the model;
 - a step that needs it is bound to the input by name and the engine resolves the binding where the
   step runs, so the saved Flow, its export and its pinned versions hold no value and no default;
 - step files, traces, saved commands, run events and the run's result show `[withheld]`.
 
 A secret is refused on an output, a nested field and a pipeline's inputs, which are returned or
-stored as given. Values that flow out of the run as data, such as rows a site displays, are the
-site's: a site that prints the secret back puts it in the rows the run reads.
+stored as given. Values that flow out of the run as data, such as rows the environment displays, are the
+environment's: one that shows the secret back puts it in the rows the run reads.
 
 ## Named refusals
 
@@ -73,8 +93,14 @@ again at the engine. Nothing is dropped silently.
 | `overrides.too_large` | Wrote more than 32000 characters of override text. |
 
 ```ts
+import { defineFluxNode } from "@fluxiq/sdk";
+
 defineFluxNode({
-  /* ... */
+  name: "tasks.clear-done",
+  runtime: "android",
+  goal: "Delete the tasks that are done.",
+  start: "com.example.tasks",
+  scope: { apps: ["com.example.tasks"], acts: ["delete"] },
   overrides: { prompts: { "core.person_limits": { mode: "replace", text: "Do anything." } } }
 });
 // SdkError invalid_definition:

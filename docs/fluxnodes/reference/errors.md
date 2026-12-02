@@ -81,8 +81,8 @@ Other mistakes in overrides come back as the validator's own codes, with a path.
 | --- | --- | --- |
 | `spec.goal_bad_brace` | A `{` or `}` in the goal that is not a placeholder. | Write `{{` or `}}` for a literal brace. |
 | `spec.goal_undeclared_input` | The goal uses `{name}` but no input `name` is declared. | Declare it under `inputs.properties`. |
-| `spec.start_not_address` | A `web` start that is not an `http` or `https` address. | Use a full address such as `https://market.example/`. |
-| `spec.start_out_of_scope` | The start's site is outside `scope.sites`. | Add the site to `scope.sites`. |
+| `spec.start_not_address` | A start for the `web` environment that is not an `http` or `https` address. Other environments' starts are not checked this way. | Use a full address such as `https://market.example/`. |
+| `spec.start_out_of_scope` | A `web` start whose site is outside `scope.sites`. | Add the site to `scope.sites`. |
 | `spec.uses_self` | `uses` lists the FluxNode itself. | Remove it. |
 | `flow_interface.inputs_not_object` | `inputs` is not `"type": "object"`. | Declare inputs as an object with each input under `properties`. |
 | `goal.bad_brace`, `goal.missing_input` | Filling the goal found a bad brace or a missing input. | As above, and give every input the goal names. |
@@ -127,10 +127,38 @@ Other mistakes in overrides come back as the validator's own codes, with a path.
 | `invalid_inputs` | Run inputs do not fit the declared zod type. | Fix the inputs. |
 | `invalid_outputs` | Outputs do not fit the declared type. | |
 | `key_unreadable`, `key_insecure`, `key_missing` | A key that was named could not be used. | Fix the key file or its permissions, or name another. |
-| `connection` | The engine could not be reached. | Run `fluxiq dev`, or pass `url`. |
+| `connection` | The engine could not be reached, or the connection was refused before any request: see [connection issue codes](#connection-issue-codes). | Run `fluxiq dev`, or pass `url`. For a refused connection, read `issues` and `hint`. |
 | `protocol` | The engine refused the call or answered something the contracts do not describe. | For an engine refusal, read `apiCode`. |
 | `stream_lost` | The event stream ended before the run did and could not be resumed. | Read the run with `getRun`. |
 | `aborted` | Your `AbortSignal` was already aborted. | |
-| `run_request.options_on_resume`, `run_request.overrides_on_resume` | A resume was given options or overrides. Raised in your process, before any request. | Do not pass them to `resume`. |
+| `run_request.options_on_resume`, `run_request.overrides_on_resume`, `run_request.context_on_resume` | A resume was given options, overrides or a context. Raised in your process, before any request. | Do not pass them to `resume`. A resumed run keeps its first ones. |
 | `run_request.overrides_on_pipeline` | A pipeline run was given overrides. Raised in your process, before any request. | Declare them on the FluxNodes the pipeline calls. |
 | `cli` | A command line the CLI could not follow. | Run `fluxiq help`. |
+
+### Connection issue codes
+
+A refused connection is an `SdkError` with code `connection` and these issue codes. Each is raised
+before any request is sent. See [connecting the SDK](sdk-connect.md) and the
+[connection examples](../examples/connecting-to-servers.md).
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `connection.url` | The address is not `https://...` and not `http://` on this computer, or it holds a user name, a password or a `#fragment`. | Use `https://` for any other machine, and keep tokens out of the address. |
+| `connection.key_empty` | An `api-key` credential with an empty key. | Give the key itself. |
+| `connection.token_form` | A `paired-client` token that is not one word of visible characters. | Give the token exactly as pairing gave it. |
+
+The browser-safe `@fluxiq/sdk/client` also refuses, with `key_unreadable`, an `api-key` that is a
+signing key (PEM text or `fxkey1.`), and refuses `apiKey`, `keyFile`, `profile`, `env` and `cwd`
+with `connection`. Those belong to `@fluxiq/sdk` in Node.
+
+### Environment client codes
+
+`createEnvironmentClient` from `@fluxiq/client-gateway-websocket` throws an `EnvironmentClientError`
+whose `code` is one of these when its connection is not allowed.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `environment_client.invalid_url` | The address is not an address. | Give a `ws://` address on this machine or a `wss://` address. |
+| `environment_client.unsupported_url` | A scheme other than `ws`, `wss`, `http` or `https`. | Use one of those. |
+| `environment_client.insecure_url` | A plain `ws:` or `http:` address names another machine, or `allowUnencryptedConnection` was set with an `api-key`. | Use `wss://`, or on a trusted local network set `allowUnencryptedConnection: true` with a `paired-client` token. See [connecting to servers](../examples/connecting-to-servers.md#the-environment-client-and-plain-addresses). |
+| `environment_client.credential_unsupported` | An `api-key` credential. The environment client cannot carry one today. | Use a `paired-client` token or a `panel-session`. |

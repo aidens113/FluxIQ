@@ -9,12 +9,12 @@ import { defineFluxNode } from "@fluxiq/sdk";
 
 const node = defineFluxNode({
   name: "shop.price",
-  runtime: "web",
+  runtime: "android",
   goal: "Read the price of {sku}.",
-  start: "https://shop.example/",
-  scope: { sites: ["shop.example"], acts: [] },
+  start: "com.example.shop",
+  scope: { apps: ["com.example.shop"], acts: [] },
   overrides: {
-    prompts: { "explorer.role.task": { mode: "append", text: "Prefer the product header over the sidebar." } },
+    prompts: { "explorer.role.task": { mode: "append", text: "Prefer the product header over the side menu." } },
     judgeCriteria: ["The price includes the currency."],
     models: { judge: "claude-haiku-5-5" },
     deadlines: { llmCallMs: 30_000 },
@@ -55,7 +55,7 @@ one append, or one replacement.
 
 `prompts` is keyed by section id. Each entry is one of:
 
-```ts
+```ts nocheck
 { mode: "append", text: "..." }   // added after the default, joined by a blank line
 { mode: "replace", text: "..." }  // replaces the default
 { mode: "default" }               // per run only: undo a declared entry
@@ -86,7 +86,7 @@ The `role` says which model call reads the section.
 | `explorer.role.task` | open | explore | That the work is to get the person their result, in one live pass. |
 | `explorer.role.work_list` | open | explore | How to work a list: do the first row by hand, write it as a general step with a repeat, then run forward. |
 | `explorer.role.general_flow` | open | explore | That the draft is a general Flow, not a record of key presses, with values that change between rows bound. |
-| `explorer.role.rows` | open | explore | That rows are read from pages and never typed in. |
+| `explorer.role.rows` | open | explore | That rows are read from the environment and never typed in. |
 | `explorer.role.landed` | append_only | explore | The rule that an act already done is never done again. |
 | `explorer.role.completion` | open | explore | How the explorer ends, and that its completion is checked once. |
 | `explorer.role.saved_flow` | open | explore | How to treat a Flow an earlier attempt saved: fix the step that stopped, then run forward. |
@@ -120,7 +120,7 @@ See [customizing prompts](../guides/customizing-prompts.md).
 
 ## Judge criteria
 
-```ts
+```ts nocheck
 overrides: { judgeCriteria: ["Every listing has a price.", "No listing is a sponsored result."] }
 ```
 
@@ -152,7 +152,7 @@ The exported map is `FLUXNODE_CORE_TOOL_POLICIES`. Replacing an append-only tool
 
 ## Models
 
-```ts
+```ts nocheck
 overrides: { models: { explore: "claude-sonnet-5-5", judge: "claude-haiku-5-5", repair: "claude-sonnet-5-5" } }
 ```
 
@@ -194,7 +194,7 @@ them. See [retries and deadlines](../guides/retries-and-deadlines.md).
 | --- | --- | --- | --- | --- |
 | `minStepGapMs` | 0 | 600000 | none | The least gap between two steps. |
 
-Pace slows a run to be gentle on a site. It does not make it faster.
+Pace slows a run to be gentle on its environment. It does not make it faster.
 
 ## Total size
 

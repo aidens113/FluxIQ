@@ -2,7 +2,7 @@
 
 Use this checklist before shipping substantial Automation Studio changes,
 especially changes that affect Flow runtime behavior, adaptive recovery,
-LLM-assisted edits, persistence, or the web workbench.
+LLM-assisted edits, persistence, or the panel workbench.
 
 ## Required Validation
 

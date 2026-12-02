@@ -204,7 +204,7 @@ bytes in the project object store, verifies that the stored digest matches the
 URL digest, and returns the
 canonical `automation-object://project/<projectId>/<sha256>` reference plus the
 authenticated API path. This lets importers use screenshots as optional visual
-backgrounds while FluxIQ keeps element bounds, labels, anchors, and evidence
+backgrounds while FluxIQ keeps node bounds, labels, anchors, and evidence
 overlays as structured, selectable state data.
 
 Project object index updates are serialized per project in the framework
@@ -219,10 +219,12 @@ different coordinate kinds in one combined canvas. Screenshot image layers and
 screenshot BBoxes use viewport coordinates (`boundsKind: "screenshot"` and
 usually `renderKind: "screenshot-bbox"`), then render at the current
 `scrollX`/`scrollY` position inside the document canvas when document metadata
-is available. Full-page structured element state uses document coordinates
+is available. Full-page structured node state uses document coordinates
 (`boundsKind: "document"` and optionally `renderKind: "direct-rendered"`). The
-web State View can therefore show a reliable viewport screenshot and reconstruct
-known elements outside the screenshot without scroll-stitched images.
+State View can therefore show a reliable viewport screenshot and reconstruct
+known nodes outside the screenshot without scroll-stitched images. These
+coordinate kinds apply to environments that have a scrolling document, such as
+the web.
 
 Recording deletion prunes project object-store entries that are no longer
 referenced by any remaining project recording or derived Automation Studio
@@ -293,25 +295,25 @@ permission failure.
 
 These endpoints require the recheck:
 
-- `create-user` — a new account is durable authority. The caller chooses its
+- `create-user`: a new account is durable authority. The caller chooses its
   role and its initial password, and the account outlives the session that
   made it.
-- `update-user`, when it changes `roleId` or `enabled` — a promotion is the
+- `update-user`, when it changes `roleId` or `enabled`: a promotion is the
   same authority arriving at an existing account, enabling an account hands
   access back, and disabling one takes it from whoever was relying on it. A
   disabled administrator that could be switched on again with nothing proved
   would be a dormant escalation. The gate is on those two fields rather than on
   the endpoint: a rename or display-name edit carries no authority and stays
   open, so routine profile maintenance does not ask for a password.
-- `set-password`, `set-pin` — credential rotation, through
+- `set-password`, `set-pin`: credential rotation, through
   `setPasswordAuthorized` and `setPinAuthorized`.
-- `begin-totp`, `confirm-totp` — enrollment issues the authenticator secret for
+- `begin-totp`, `confirm-totp`: enrollment issues the authenticator secret for
   an account and replaces any secret already set up for it, so an ungated
   enrollment achieves what an ungated disable would, and more.
-- `disable-totp` — removes authenticator protection.
-- `create-session` — a minted session is a bearer credential for the named
+- `disable-totp`: removes authenticator protection.
+- `create-session`: a minted session is a bearer credential for the named
   user, so it lets one account act as another.
-- `unlock-vault` — the vault credentials travel with a `userId` the caller
+- `unlock-vault`: the vault credentials travel with a `userId` the caller
   chooses, and the recheck binds the unlock to the calling session.
 
 These endpoints deliberately do not, and the omission is a decision rather than

@@ -4,6 +4,12 @@
 uses, so a mistake shows up where you wrote it. It throws an `SdkError` with code
 `invalid_definition` and one line per issue.
 
+A FluxNode runs in an **environment**: the place its steps happen. An environment is anything a
+client can show to Core as environment nodes and act on, such as a web browser, an Android
+device or a desktop app. The client defines its environment once with `defineEnvironment`, and a
+FluxNode names it through `runtime`. Web is one environment among others. This is a FluxNode for
+a web environment:
+
 ```ts
 import { defineFluxNode, z } from "@fluxiq/sdk";
 
@@ -24,6 +30,22 @@ node.spec; // the validated spec
 await node.hash(); // the spec hash
 ```
 
+This one is for an Android environment. Only `runtime`, `start` and `scope` change.
+
+```ts
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
+const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  outputs: z.object({ tasks: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+```
+
 Unknown keys are refused everywhere in a spec.
 
 ## Fields
@@ -31,9 +53,9 @@ Unknown keys are refused everywhere in a spec.
 | Field | Required | What it is |
 | --- | --- | --- |
 | `name` | yes | The FluxNode's name. 1 to 7 dotted parts of lowercase `a-z`, `0-9`, `_` and `-`, each starting and ending with a letter or digit, at most 64 characters a part and 128 in all. Example: `market.cheapest-listings`. The learned Flow is filed at `nodes/market/cheapest-listings`. |
-| `runtime` | yes | Where the steps run. `web`, `android`, `linux` and `windows` are the ones Core knows. Any other id of 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter, is accepted for a host that declares it. |
+| `runtime` | yes | The environment the steps run in: the `runtime` its client gives to `defineEnvironment`. An id of 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter. `web`, `android`, `linux` and `windows` are named in Core's contracts; any other id is accepted for an environment that declares it, such as `kiosk`. |
 | `goal` | yes | What to achieve, as one sentence or more. 1 to 4000 characters, trimmed, no control characters. A `{placeholder}` names a declared input. `{{` and `}}` write a literal brace. |
-| `start` | yes | Where a run starts. 1 to 2048 characters. For `web`, an `http` or `https` address inside `scope.sites`. For another runtime, that runtime's own start (an app, a screen). |
+| `start` | yes | Where a run starts, in the environment's own terms: a web address, an app id, a screen. 1 to 2048 characters, no control characters. The environment defines what it means. Core checks one case today: for `web`, `start` must be an `http` or `https` address inside `scope.sites`. For any other runtime Core keeps it as written. Never put a token or password in it. |
 | `inputs` | no | The input type: a JSON Schema in the supported subset whose `type` is exactly `"object"`. With zod, `z.object({...})`. |
 | `outputs` | no | The output type, in the same subset. A zod schema types `run.outputs` for you. |
 | `scope` | yes | The standing grant. See below. |
@@ -54,11 +76,14 @@ placeholder names the input and never holds its value.
 ## Scope
 
 The scope is the standing grant. You give it before the run starts, so nothing asks mid-run.
+It names the places the run may use and the lasting acts it may take. `sites` is for a web
+environment and `apps` is for an environment made of apps. Core validates the three fields below
+and no others.
 
 | Field | Meaning |
 | --- | --- |
-| `sites` | Host names the run may use, such as `market.example` or `localhost:3000`. No scheme and no path. Each covers itself and its subdomains. A port, when given, must match. Lowercased. At most 64. Absent means no restriction by site. |
-| `apps` | App ids or names the run may use, such as `com.example.messages`. 1 to 128 characters of letters, digits, `.`, `_`, `+`, `-` and spaces. At most 64. |
+| `sites` | Web environments: host names the run may use, such as `market.example` or `localhost:3000`. No scheme and no path. Each covers itself and its subdomains. A port, when given, must match. Lowercased. At most 64. Absent means no restriction by site. |
+| `apps` | App environments: app ids or names the run may use, such as `com.example.messages`. 1 to 128 characters of letters, digits, `.`, `_`, `+`, `-` and spaces. At most 64. Absent means no restriction by app. |
 | `acts` | The lasting acts granted: `change`, `send`, `money`, `delete`. At most 8. `[]` grants none, so the run may only read. `"read"` is accepted and dropped, because reading is always allowed. |
 
 An act outside the scope is refused. The run looks for another way within its budget. See
@@ -66,7 +91,7 @@ An act outside the scope is refused. The run looks for another way within its bu
 
 ## The check
 
-```ts
+```ts nocheck
 check: ({ outputs, inputs }) => true | false | "a reason"
 ```
 
@@ -115,10 +140,10 @@ A password, an API key or anything else the engine must never show or keep is a 
 import { defineFluxNode, secret, z } from "@fluxiq/sdk";
 
 const signIn = defineFluxNode({
-  name: "notes.sign-in", runtime: "web", start: "https://notes.example/",
+  name: "notes.sign-in", runtime: "android", start: "com.example.notes",
   goal: "Sign in as {user} with the password {password} and list the notebooks.",
   inputs: z.object({ user: z.string(), password: secret() }),
-  scope: { sites: ["notes.example"], acts: [] }
+  scope: { apps: ["com.example.notes"], acts: [] }
 });
 ```
 
@@ -142,14 +167,25 @@ const signIn = defineFluxNode({
   than using a remembered value. A replay with another value types the new one.
 
 Withholding replaces every occurrence of the value in any text, so a very short secret also
-blanks matching page text the model reads. See [safety](../guides/safety.md#secret-inputs).
+blanks matching text in the environment that the model reads. See [safety](../guides/safety.md#secret-inputs).
 
 ## Registering without running
 
 ```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "shop.price",
+  runtime: "android",
+  goal: "Read the price of {sku}.",
+  start: "com.example.shop",
+  inputs: z.object({ sku: z.string() }),
+  scope: { apps: ["com.example.shop"], acts: [] }
+});
+
 const fluxiq = await FluxIQ.connect();
 const done = await fluxiq.register(node);
-// { name, specHash, flowPath, created, previousSpecHash? }
+console.log(done.name, done.specHash, done.flowPath, done.created, done.previousSpecHash);
 ```
 
 Registering is safe to repeat. `created` is false when the name and hash were already
