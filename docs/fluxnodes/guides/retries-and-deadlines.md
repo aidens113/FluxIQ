@@ -1,7 +1,7 @@
 # Retries and deadlines
 
-Sites are slow, pages move and networks drop. FluxIQ retries on its own, and you control how
-much.
+Environments are slow, views change and networks drop. FluxIQ retries on its own, and you control
+how much. The examples use a task-list app on a phone as the environment.
 
 ## Retries
 
@@ -10,9 +10,20 @@ Every step is retried automatically: the first attempt plus 3 retries, on every 
 attempt. You can raise the count and never lower it.
 
 ```ts
-const node = defineFluxNode({ /* ... */ options: { retries: 6 } }); // 7 attempts per step
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
-await fluxiq.run(node, inputs, { overrides: { retries: 8 } });     // for one run
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] },
+  options: { retries: 6 } // 7 attempts per step
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { retries: 8 } }); // for one run
 ```
 
 `retries` is between 3 and 100. See [options](../reference/options.md#retries).
@@ -28,13 +39,27 @@ whose earlier attempt may have landed is never repeated.
 `retryWaits` sets how long a step waits between attempts.
 
 ```ts
-overrides: {
-  retryWaits: {
-    backoffMs: [500, 1500, 3000, 6000], // waits between attempts, in order
-    perNodeMs: 120_000,                  // the most all waits at one step may add up to
-    perRunMs: 600_000                    // the most all waits in one run may add up to
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, {
+  overrides: {
+    retryWaits: {
+      backoffMs: [500, 1500, 3000, 6000], // waits between attempts, in order
+      perNodeMs: 120_000,                  // the most all waits at one step may add up to
+      perRunMs: 600_000                    // the most all waits in one run may add up to
+    }
   }
-}
+});
 ```
 
 Core's defaults are `[250, 1000, 2000]`, 60 seconds a step and 5 minutes a run. When you raise
@@ -48,13 +73,27 @@ everywhere does not grind.
 ## Deadlines
 
 ```ts
-overrides: {
-  deadlines: {
-    llmCallMs: 30_000,    // one model call: 1 to 45 seconds, Core's default 20
-    judgeMs: 120_000,     // the judge: 30 seconds to 30 minutes
-    personWaitMs: 300_000 // wait for a person-needed answer: 1 second to 7 days, Core's default 10 minutes
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, {
+  overrides: {
+    deadlines: {
+      llmCallMs: 30_000,    // one model call: 1 to 45 seconds, Core's default 20
+      judgeMs: 120_000,     // the judge: 30 seconds to 30 minutes
+      personWaitMs: 300_000 // wait for a person-needed answer: 1 second to 7 days, Core's default 10 minutes
+    }
   }
-}
+});
 ```
 
 - `llmCallMs` bounds one model call. The engine refuses a value above 45 seconds.
@@ -70,7 +109,19 @@ If the model service does not answer, Core waits, and asks again. The wait doubl
 from a base to a cap.
 
 ```ts
-overrides: { deadlines: { modelSilence: { baseMs: 2_000, capMs: 30_000 } } }
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { deadlines: { modelSilence: { baseMs: 2_000, capMs: 30_000 } } } });
 ```
 
 Core's defaults are 5 seconds, doubling, capped at 60 seconds. This changes only the delay
@@ -79,14 +130,26 @@ with its result or with its budget gone, not because a service was down.
 
 ## Pace
 
-`pace.minStepGapMs` sets the least gap between two steps. Use it to be gentle with a site that
+`pace.minStepGapMs` sets the least gap between two steps. Use it to be gentle with a service that
 rate-limits.
 
 ```ts
-overrides: { pace: { minStepGapMs: 400 } }
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { pace: { minStepGapMs: 400 } } });
 ```
 
-A rate-limit popup is not an error to hide. A good Flow learns to wait, dismiss it and go back.
+A rate-limit notice is not an error to hide. A good Flow learns to wait, dismiss it and go back.
 Slowing the pace helps a run avoid it.
 
 ## A timeout for the whole run
@@ -95,7 +158,19 @@ Slowing the pace helps a run avoid it.
 and ends `stopped` with what it has.
 
 ```ts
-await fluxiq.run(node, inputs, { overrides: { timeoutMs: 900_000 } });
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { timeoutMs: 900_000 } });
 ```
 
 To stop a run yourself, pass an `AbortSignal`, or call `fluxiq.stop(runId)`.

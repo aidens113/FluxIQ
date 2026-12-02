@@ -9,9 +9,11 @@ repository and release; it is not copied into the Core image. The app can use
 `app.getfluxiq.com` while that site keeps the main domain.
 
 This package deploys the Core panel, API and client gateway. It does not
-include this project's downstream browser product, a browser-worker image,
-browser profiles or browser-domain registration. Connecting an external
-browser client remains a separate product deployment. A service-profile VM
+include any downstream client product, an environment-worker image, device or
+browser profiles, or environment registration. Connecting an environment client
+(a browser extension, an Android driver, a desktop agent) through
+`@fluxiq/sdk` remains a separate deployment; see
+[Self-Hosting](self-hosting.md#connect-a-client). A service-profile VM
 does not establish multi-tenant or paid-execution readiness: C2/C3 application
 isolation, account lifecycle, entitlement and execution acceptance are
 separate rollout gates.

@@ -13,15 +13,23 @@ again. A run ends only with its result, or with its budget gone, or when stopped
 ## Check
 
 ```ts
-const node = defineFluxNode({
-  /* ... */
-  outputs: z.object({ price: z.number(), currency: z.string() }),
-  check: ({ outputs, inputs }) => (outputs.price > 0 ? true : `The price for ${inputs.sku} was ${outputs.price}.`)
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
+export const countOpen = defineFluxNode({
+  name: "tasks.count-open",
+  runtime: "android",
+  goal: "Count the tasks in the {list} list that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({ list: z.string() }),
+  outputs: z.object({ open: z.number().int(), titles: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] },
+  check: ({ outputs, inputs }) =>
+    outputs.open === outputs.titles.length ? true : `The ${inputs.list} list said ${outputs.open} open tasks but ${outputs.titles.length} titles came back.`
 });
 ```
 
 A string is a reason, and it goes back into the run. Make it specific. "wrong" teaches the run
-nothing. "Two listings share a title" tells it what to fix. See [spec](../reference/spec.md#the-check).
+nothing. "Two tasks share a title" tells it what to fix. See [spec](../reference/spec.md#the-check).
 
 ## Judge modes
 
@@ -30,11 +38,21 @@ nothing. "Two listings share a title" tells it what to fix. See [spec](../refere
 | Mode | The judge runs | Use it when |
 | --- | --- | --- |
 | `auto` (default) | Only when you declared no `check`. With a declared `outputs` type and no check, the engine uses `always`, so the type is checked, then the judge. | You want a check to be enough when you wrote one. |
-| `always` | After the type and your check. | The check is cheap and the judge adds meaning, such as "is this the right product". |
+| `always` | After the type and your check. | The check is cheap and the judge adds meaning, such as "is this the right list". |
 | `off` | Never. | You trust the type and check. With neither, the result is `achieved` but its verdict is `unverified`. |
 
 ```ts
-options: { judge: "always" }
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
+export const judged = defineFluxNode({
+  name: "tasks.count-open-judged",
+  runtime: "android",
+  goal: "Count the tasks that are not done.",
+  start: "com.example.tasks",
+  outputs: z.object({ open: z.number().int() }),
+  scope: { apps: ["com.example.tasks"], acts: [] },
+  options: { judge: "always" }
+});
 ```
 
 ## The verdict
@@ -54,19 +72,45 @@ An `achieved` run is never `refuted`.
 Criteria are extra things the judge must hold the result to, in your words.
 
 ```ts
-overrides: {
-  judgeCriteria: [
-    "Every listing has a price.",
-    "No listing is a sponsored result."
-  ]
-}
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.count-open-criteria",
+  runtime: "android",
+  goal: "Count the tasks that are not done.",
+  start: "com.example.tasks",
+  outputs: z.object({ open: z.number().int() }),
+  scope: { apps: ["com.example.tasks"], acts: [] },
+  options: { judge: "always" },
+  overrides: {
+    judgeCriteria: [
+      "Every counted task has a title.",
+      "No task from the archive is counted."
+    ]
+  }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {});
 ```
 
 At most 20, each 1 to 500 characters. They are added to the judge's question. Set them on the
 declaration, or for one run. A run's list **replaces** the declared list. `[]` clears it.
 
 ```ts
-await fluxiq.run(node, inputs, { overrides: { judgeCriteria: [] } }); // no extra criteria this run
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.count-open-criteria",
+  runtime: "android",
+  goal: "Count the tasks that are not done.",
+  start: "com.example.tasks",
+  outputs: z.object({ open: z.number().int() }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(node, {}, { overrides: { judgeCriteria: [] } }); // no extra criteria this run
 ```
 
 Criteria need a judge to read them. With `judge: "off"` they have no effect, and with `auto`
@@ -95,7 +139,19 @@ The engine holds this record in memory, so a restart forgets it.
 ## Reading the outcome
 
 ```ts
-const run = await fluxiq.run(node, inputs);
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const node = defineFluxNode({
+  name: "tasks.count-open",
+  runtime: "android",
+  goal: "Count the tasks that are not done.",
+  start: "com.example.tasks",
+  outputs: z.object({ open: z.number().int() }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+const run = await fluxiq.run(node, {});
 run.verdict;  // { label: "confirmed", by: "judge" }
 run.cost;     // { calls, tokens, usd }
 run.path;     // "replayed", "repaired" or "explored"

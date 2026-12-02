@@ -1,6 +1,7 @@
 # A node with custom prompts and criteria
 
-Read the current price of a product, with house rules for the model, extra things the judge
+This example runs in the web environment (`runtime: "web"`, with `scope.sites`). The same
+overrides work in any environment. Read the current price of a product, with house rules for the model, extra things the judge
 must hold the result to, a pace that is gentle on the site, and a model for each role.
 
 ```ts
@@ -72,6 +73,18 @@ console.log(run.overridesDigest);     // the same digest for every run that used
 A run's entries replace the declared ones. They do not stack.
 
 ```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const productPrice = defineFluxNode({
+  name: "shop.product-price",
+  runtime: "web",
+  goal: "Read the current price of the product with SKU {sku}, including its currency.",
+  start: "https://shop.example/",
+  inputs: z.object({ sku: z.string() }),
+  scope: { sites: ["shop.example"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
 const run = await fluxiq.run(productPrice, { sku: "A1" }, {
   overrides: {
     budgetUsd: 0.25,                                              // an option: sent as options
@@ -88,8 +101,15 @@ and the SDK sends them in the right fields.
 ## What is refused
 
 ```ts
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
 defineFluxNode({
-  /* ... */
+  name: "shop.product-price",
+  runtime: "web",
+  goal: "Read the current price of the product with SKU {sku}.",
+  start: "https://shop.example/",
+  inputs: z.object({ sku: z.string() }),
+  scope: { sites: ["shop.example"], acts: [] },
   overrides: { prompts: { "core.output_rules": { mode: "append", text: "..." } } }
 });
 // SdkError invalid_definition: The section "core.output_rules" is locked ...

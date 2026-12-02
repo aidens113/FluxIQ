@@ -3,14 +3,15 @@
 Automation Studio is Flow-first. Legacy Task, Routine, and owner-bound Flow
 documents remain readable during the compatibility window, but new authoring,
 recording approvals, publication, composition, and runtime work use canonical
-Flows.
+Flows. Flows are built, tested and run only through FluxNode runs; this
+runbook is about the stored documents, not about running anything.
 
 This runbook deliberately separates compatibility migration from physical data
 removal. Locking writes does not delete legacy source artifacts.
 
-## Web compatibility surfaces
+## Panel compatibility surfaces
 
-Persistence compatibility is separate from the retired universal web renderer.
+Persistence compatibility is separate from the retired universal panel renderer.
 Automation Studio no longer ships `views/legacy-renderer-adapter.tsx`, and
 `Renderer.tsx` now exports only the typed `AutomationViewHost` contract and its
 request types. Canonical views are published independently into the workspace

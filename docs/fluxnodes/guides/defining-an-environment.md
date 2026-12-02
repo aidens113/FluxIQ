@@ -1,0 +1,339 @@
+# Defining an environment
+
+An environment is anything FluxIQ can see and act on through a client: a website, a phone app, a
+desktop program, a kiosk, a terminal. You describe it once with `defineEnvironment`. After that,
+FluxNodes run in it the same way they run anywhere else, and the first run learns a Flow that later
+runs replay with no model calls.
+
+This guide is for a developer adding a new environment. The worked example is a ticket kiosk. For a
+longer one with a client, secrets and tests, read [an Android environment](../examples/android-environment.md).
+For the full reference of every field, see [environments](../../architecture/environments.md).
+
+## What you build, and what Core builds
+
+You write two things:
+
+- **A definition.** It says what the things in the environment are like, what can be done to
+  them, and what the model should know. The server and the client both import it.
+- **A client.** It runs beside the device. It reports what the device shows and does what Core
+  asks.
+
+Core does the rest: it gives each thing on the screen an id, decides when two readings mean the
+same thing, shows the model a short view, runs the model's actions, saves what worked as a Flow,
+and tests and replays that Flow later. Nothing in that list needs code from you.
+
+Say **environment node** for a thing in the environment: a button, a row, a field, a file, a
+window. Each environment node has attributes (a label, a role, a position) that the client reports.
+
+## 1. Define it
+
+```ts
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
+
+export default defineEnvironment({
+  id: "kiosk",
+  title: "Ticket kiosk",
+  runtime: "kiosk", // the runtime a FluxNode names to run here
+
+  // What the client reports for each thing on the screen.
+  attributes: {
+    kind: { weight: 10, showToModel: true },
+    key: { weight: 40, compare: "exact" },
+    text: { weight: 60, showToModel: true, modelFormat: "quoted" },
+    selected: { showToModel: true },
+    bounds: { weight: 5 } // a box: { x, y, width, height }
+  },
+
+  // An id is made from kind and key. A node counts as the same one from 0.5 up.
+  identity: { idFrom: ["kind", "key"], sameNodeAt: 0.5 },
+
+  // What the client can do. Each action is a library node named kiosk.<action>.
+  actions: {
+    press: {
+      description: "Press a button or choose an item.",
+      params: z.object({ target: environmentNodeId() })
+    },
+    enter: {
+      description: "Type text into a field.",
+      params: z.object({ target: environmentNodeId(), text: z.string().min(1) })
+    },
+    read: {
+      description: "Read a node's full text.",
+      params: z.object({ target: environmentNodeId() }),
+      returns: "data"
+    },
+    pay: {
+      description: "Pay for the chosen tickets.",
+      params: z.object({}),
+      lasting: "money" // always lasting, whatever it targets
+    }
+  },
+
+  guidance: {
+    instructions: "You are working a ticket kiosk. Each line is one thing on the screen. Press buttons, enter text into fields, and read a node to get its full text."
+  }
+});
+```
+
+`defineEnvironment` checks the definition and returns it frozen. A mistake throws an
+`EnvironmentDefinitionError` whose message begins with a fixed code, such as
+`environment.undeclared_id_attribute`.
+
+### Attributes
+
+Each attribute has up to four settings.
+
+| Setting | What it does |
+| --- | --- |
+| `weight` | How much the attribute counts when Core decides whether two readings are the same node. Absent or 0 means it does not count. |
+| `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. Left out, it follows the value: a string is `text`, a number or flag is `exact`. |
+| `showToModel` | The model sees this attribute. It is opt-in: absent means the model never sees it. |
+| `modelFormat` | How a shown attribute is written: `named` (`text="x"`, the default), `value` or `quoted`. |
+
+You decide which attributes a model sees. In the kiosk, `kind`, `text` and `selected` are shown.
+`key` and `bounds` are not, but `key` still feeds the id and the matching.
+
+### Identity
+
+`idFrom` names the attributes Core hashes into an id. Core mints the ids with a key only it
+holds, so an id says nothing about the values it came from, and the client never makes one. When a
+node changes a little (its text is edited), Core scores the new reading against the old one using
+the weights, and keeps the id if the match is clear and at least `sameNodeAt`.
+
+## What the model sees, and never sees
+
+The model reads the screen as lines. Each has an id, then the attributes you marked
+`showToModel`, in the order declared, then the node's actions after a middle dot:
+
+```
+[nq4bx] kind="list"
+  [n7hd2] kind="item" "Day pass" selected=false · press, read
+  [nfw3k] kind="item" "Weekend pass" selected=true · press, read
+[nc6vm] kind="button" "Pay" · press
+[n3p5e] kind="field" "Name on ticket" · enter, read
+```
+
+The model:
+
+- **sees** ids, the attributes marked `showToModel`, and each node's actions;
+- **never sees** the client's own pointer to a node (its `ref`), any attribute you did not mark
+  `showToModel`, a secret value, or the raw data the client read the screen from.
+
+The model names a node only by its id. Core refuses a call whose id was never shown, whose node
+is gone, or whose node no longer reads as it did when shown, and the model is then shown the
+screen as it now stands.
+
+## Lasting acts
+
+An act is lasting when it changes something that stays changed: `change`, `send`, `money` or
+`delete`. An action's `lasting` field marks it as always lasting (`pay` above). When it depends on
+the call, add `lastingAct`, which looks at one call and returns a class or nothing:
+
+```ts
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
+
+export default defineEnvironment({
+  id: "kiosk",
+  title: "Ticket kiosk",
+  runtime: "kiosk",
+  attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
+  identity: { idFrom: ["kind", "text"] },
+  actions: {
+    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) }
+  },
+  // Pressing is not lasting, except on the button that cancels a booking.
+  lastingAct: (call) => (call.action === "press" && call.nodes.target?.text === "Cancel booking" ? "delete" : undefined),
+  guidance: { instructions: "You are working a ticket kiosk." }
+});
+```
+
+A lasting call is allowed only when the FluxNode's `scope.acts` grants its class, and it asks a
+plain permission question once, when the run starts. See [safety](safety.md).
+
+## 2. Register it on the server
+
+The usual way is a host module: a built ES module that default-exports the definition.
+
+```js
+// host.mjs
+export { default } from "./dist/kiosk-environment.js"; // the built output of step 1
+```
+
+Start the engine with `FLUXIQ_HOST_MODULE=./host.mjs`. When the instance opens, Core calls
+`registerEnvironment` for you. You can also call it on an instance you hold:
+
+```ts
+import type { FluxIQ } from "fluxiq";
+import { defineEnvironment, registerEnvironment } from "fluxiq/automation";
+
+declare const fluxiq: FluxIQ; // the instance you hold
+
+const environment = defineEnvironment({
+  id: "kiosk",
+  title: "Ticket kiosk",
+  runtime: "kiosk",
+  attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
+  identity: { idFrom: ["kind", "text"] },
+  actions: {},
+  guidance: { instructions: "You are working a ticket kiosk." }
+});
+
+registerEnvironment(fluxiq, environment); // your real definition is the one from step 1
+```
+
+An instance takes one environment today. A mistake, such as a domain id that is already taken,
+throws an `EnvironmentRegistrationError` before anything is registered.
+
+## 3. Connect a device
+
+The client reports what the device shows and does what Core asks. The device here is a stand-in
+object; in your code it is whatever drives the real thing.
+
+```ts
+import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
+
+const environment = defineEnvironment({
+  id: "kiosk",
+  title: "Ticket kiosk",
+  runtime: "kiosk",
+  attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
+  identity: { idFrom: ["kind", "key"] },
+  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
+  guidance: { instructions: "You are working a ticket kiosk." }
+});
+
+// Yours: not part of FluxIQ.
+const device = {
+  idle: async () => true,
+  controls: async () => [{ pointer: "p1", kind: "button", key: "pay", text: "Pay", pressable: true }],
+  press: async (pointer: string) => { console.log("pressed", pointer); }
+};
+
+const client = createEnvironmentClient(environment, {
+  connection: { url: "ws://127.0.0.1:4777/client" },
+
+  // The screen as a view. `ref` is your own pointer to each node.
+  capture: async () => ({
+    settled: await device.idle(),
+    nodes: (await device.controls()).map((control) => ({
+      ref: control.pointer,
+      attributes: { kind: control.kind, key: control.key, text: control.text },
+      actions: control.pressable ? ["press"] : []
+    }))
+  }),
+
+  // Core names an action; `refs.target` is the ref you gave in `capture`.
+  perform: async (action, refs) => {
+    if (action === "press") await device.press(refs.target!);
+    return {}; // the client captures the screen after the act
+  },
+
+  onPairing: (code) => console.log(`Approve this device in the panel. Code: ${code ?? "(none)"}`)
+});
+
+await client.start();
+```
+
+Things to know:
+
+- With no `credential`, the client asks to be paired and a person approves it in the panel. Give
+  it a `{ kind: "paired-client", token }` credential once you have a token. `panel-session` also
+  works. `createEnvironmentClient` refuses the `api-key` credential today.
+- A `wss:` or `https:` address may name any machine. A `ws:` or `http:` address works only for a
+  server on the same machine as the client. For a server on a trusted local network, set
+  `allowUnencryptedConnection: true` in the client's options. It is off by default, is never
+  allowed with an API key, and sends the token in clear.
+- Keep tokens out of the address.
+- A client marks an attribute secret by listing its name in a node's `secret` and leaving the value
+  out. The value never leaves the client.
+- `settled: true` is the client's own report that the screen has stopped changing. Core never
+  guesses it with a timer.
+
+## 4. Run a FluxNode on it
+
+A FluxNode names the environment's `runtime`. `start` and the scope say where it begins and what it
+may do. The environment decides the form of `start` (an app id, a screen, a path).
+
+```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const buyDayPass = defineFluxNode({
+  name: "kiosk.buy-day-pass",
+  runtime: "kiosk",
+  goal: "Buy {count} day passes for {name}.",
+  start: "home",
+  inputs: z.object({ count: z.number().int().min(1).max(6), name: z.string() }),
+  outputs: z.object({ receipt: z.string() }),
+  scope: { acts: ["money"] }
+});
+
+const fluxiq = await FluxIQ.connect();
+const run = await fluxiq.run(buyDayPass, { count: 2, name: "Sam" });
+console.log(run.status, run.path);
+```
+
+The first run explores with a model and saves a Flow. Later runs replay it. See
+[replay and offline building](replay-and-offline-building.md).
+
+## 5. Test it with no device and no model
+
+`createTestEnvironmentClient` stands in for the client. You give it screens and rules for how actions
+move between them. No device is touched and no model is called.
+
+```ts
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
+
+const environment = defineEnvironment({
+  id: "kiosk",
+  title: "Ticket kiosk",
+  runtime: "kiosk",
+  attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
+  identity: { idFrom: ["kind", "key"] },
+  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
+  guidance: { instructions: "You are working a ticket kiosk." }
+});
+
+const home = { ref: "b1", attributes: { kind: "button", key: "start", text: "Start" }, actions: ["press"] };
+const menu = { ref: "b2", attributes: { kind: "button", key: "pay", text: "Pay" }, actions: ["press"] };
+
+it("moves from the home screen to the menu", async () => {
+  const client = createTestEnvironmentClient(environment, {
+    screens: {
+      home: { settled: true, nodes: [home] },
+      menu: { settled: true, nodes: [menu] }
+    },
+    on: [{ action: "press", target: "b1", from: "home", to: "menu" }]
+  });
+
+  await client.attach({ send: async () => {} });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
+
+  assert.equal(client.screen(), "menu");
+  assert.deepEqual(client.performed().map((done) => done.action), ["press"]);
+});
+```
+
+The test client refuses what a real one would: an action the environment does not declare,
+parameters that do not fit, a node that is not on the screen, and an action the node does not
+list. Each refusal is a `failed` reply with a code such as `environment.action_not_offered`.
+
+## The offline engine comes with it
+
+You write no code for learning or offline testing. `registerEnvironment` gives every environment
+its half of the offline build engine, made from what the definition declares. A run that explores or
+repairs saves its recording. The build then tests the Flow offline against every recording, with
+no live actions and no model calls of its own, and fixes what fails. Later runs replay the saved
+Flow with no model calls. Recordings and the offline engine are on by default. A person can turn
+either off in the panel, or in a FluxNode's `options`. See
+[replay and offline building](replay-and-offline-building.md).
+
+A person's own acts can become recordings too. Add `recording` to the definition, which maps each
+event the client reports to an action call.

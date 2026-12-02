@@ -1,6 +1,6 @@
 # An Android environment
 
-> **This is an example.** No Android host is built. The device driver below (`device`) stands for
+> **This is an example.** No Android host ships with FluxIQ. The device driver below (`device`) stands for
 > code you would write against your own tooling. Everything else uses the real exports:
 > `defineEnvironment`, `registerEnvironment`, `createEnvironmentClient` and
 > `createTestEnvironmentClient`. The definition and its test run today with no device. Read
@@ -16,7 +16,8 @@ Put the definition in a file both the server and the client import.
 
 ```ts
 // tasks-environment.ts
-import { defineEnvironment, environmentNodeId, z } from "fluxiq/automation";
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
 
 export default defineEnvironment({
   id: "tasks",
@@ -91,10 +92,22 @@ Start the engine with `FLUXIQ_HOST_MODULE=./host.mjs`. When the instance opens, 
 `registerEnvironment` with it. You can also call it yourself on an instance you hold:
 
 ```ts
-import { registerEnvironment } from "fluxiq/automation";
-import environment from "./tasks-environment.ts";
+import type { FluxIQ } from "fluxiq";
+import { defineEnvironment, registerEnvironment } from "fluxiq/automation";
 
-registerEnvironment(fluxiq, environment);
+declare const fluxiq: FluxIQ; // the instance you hold
+
+const environment = defineEnvironment({
+  id: "tasks",
+  title: "Task list app",
+  runtime: "android",
+  attributes: { role: { weight: 10, showToModel: true }, label: { weight: 60, showToModel: true } },
+  identity: { idFrom: ["role", "label"] },
+  actions: {},
+  guidance: { instructions: "You are working an app on a phone." }
+});
+
+registerEnvironment(fluxiq, environment); // your real definition is the one from step 1
 ```
 
 An instance takes one environment today. A mistake such as a taken domain id is refused with an
@@ -104,8 +117,8 @@ An instance takes one environment today. A mistake such as a taken domain id is 
 
 The client reports what the device shows and does what Core asks.
 
-```ts
-// client.ts
+```ts nocheck
+// client.ts: it imports the file from step 1 and a device driver that you write
 import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
 import environment from "./tasks-environment.ts";
 import { device } from "./my-android-driver.ts"; // yours: not part of FluxIQ
@@ -147,7 +160,9 @@ connection a `{ kind: "paired-client", token }` credential once you have a token
 A `ws://` or `http://` address works only for a server on the same machine as the client
 (`localhost`, `127.x.x.x` or `[::1]`). For a server elsewhere, use `wss://` or `https://`; the
 client refuses a plain address to another machine, because its token would cross the network in
-clear, and refuses every other scheme.
+clear, and refuses every other scheme. On a trusted local network you can set
+`allowUnencryptedConnection: true` in the client's options to allow it. It is off by default and
+never allowed with an API key.
 
 Secret values never leave the client. The value of an attribute a control lists in `secret` (the
 password field's `label` above) is dropped from every screen, action result and recorded act
@@ -190,8 +205,13 @@ const run = await fluxiq.run(readTasks, {});
 if (run.status === "achieved") console.log(run.outputs.tasks);
 ```
 
-Today the FluxNode start does not yet check `start` or the scope against the environment; that
-call lands with task t1114.
+You wrote no code for learning. The first run explores with a model and saves a Flow. The offline
+engine then tests that Flow against the run's recordings with no live actions and no model calls of
+its own, because `registerEnvironment` gives every environment its half of that engine. Later runs
+replay the Flow with no model calls. See [replay and offline building](../guides/replay-and-offline-building.md).
+
+Today a FluxNode's `start` and scope are not yet checked against the environment's own `scope`
+functions. The definition accepts them now, so it does not change when the check arrives.
 
 ## 5. What the model sees
 
@@ -232,10 +252,34 @@ was shown in one run is let go when the run ends.
 `createTestEnvironmentClient` stands in for the client. You give it recorded screens and rules
 for how actions move between them.
 
+The test below repeats a short form of the step 1 definition so it stands alone. In your project,
+import the real one.
+
 ```ts
+import assert from "node:assert/strict";
+import { it } from "node:test";
 import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
-import { expect, it } from "vitest";
-import environment from "./tasks-environment.ts";
+import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
+import { z } from "zod";
+
+const environment = defineEnvironment({
+  id: "tasks",
+  title: "Task list app",
+  runtime: "android",
+  attributes: {
+    role: { weight: 10, showToModel: true },
+    resourceId: { weight: 40, compare: "exact" },
+    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
+    checked: { showToModel: true }
+  },
+  identity: { idFrom: ["role", "resourceId"] },
+  actions: {
+    tap: { description: "Tap a control.", params: z.object({ target: environmentNodeId() }) },
+    type: { description: "Type text into a field.", params: z.object({ target: environmentNodeId(), text: z.string().min(1) }) },
+    read: { description: "Read a control's full text.", params: z.object({ target: environmentNodeId() }), returns: "data" }
+  },
+  guidance: { instructions: "You are working an app on a phone. Tap controls and type into fields." }
+});
 
 const field = { ref: "f1", attributes: { role: "field", resourceId: "new_task", label: "New task" }, actions: ["type", "read"] };
 const add = { ref: "b1", attributes: { role: "button", resourceId: "add", label: "Add task" }, actions: ["tap"] };
@@ -259,8 +303,8 @@ it("adds a task", async () => {
   await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "tasks.type", parameters: { target: "f1", text: "Water plants" } } });
   await client.receive({ type: "server.execute_action", payload: { commandId: "c2", actionType: "tasks.tap", parameters: { target: "b1" } } });
 
-  expect(client.screen()).toBe("added");
-  expect(client.performed().map((done) => done.action)).toEqual(["type", "tap"]);
+  assert.equal(client.screen(), "added");
+  assert.deepEqual(client.performed().map((done) => done.action), ["type", "tap"]);
 });
 ```
 

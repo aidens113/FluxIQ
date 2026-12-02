@@ -3,6 +3,11 @@
 A FluxNode is a task you declare in code and FluxIQ does for you. You say what you
 want, where to start, and what the answer looks like. FluxIQ works out how.
 
+FluxNodes are the only way into FluxIQ. A script, a chat, an extension and an app all wrap
+them. A FluxNode runs in an **environment**: a web browser, an Android device, a desktop app,
+a kiosk, anything a client can show to Core as environment nodes and act on. The web is one
+environment among others. This one runs in a web environment:
+
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
@@ -22,18 +27,44 @@ const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 })
 if (run.status === "achieved") console.log(run.outputs.listings);
 ```
 
+This one runs in an Android environment. Only `runtime`, `start` and `scope` differ:
+
+```ts
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
+const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  outputs: z.object({ tasks: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+```
+
 > **Key feature: replay and offline building.** A task is explored with a model once, tested offline against
 > every recording of how it was learned, then replayed with zero model calls. Read
 > [replay and offline building](guides/replay-and-offline-building.md).
 
 ## The learned Flow
 
-The first run of a FluxNode explores. A model works the task out on the real site, step by
-step, and FluxIQ saves what worked as a **Flow**.
+The first run of a FluxNode explores. A model works the task out in the real environment, step by
+step, and FluxIQ saves what worked as a **Flow**. The build then tests that Flow offline against
+every recording of how it was learned, with no live actions and no model calls of its own.
 
 Later runs replay that Flow. A replay that passes your check makes no model call and costs
-$0. If the site changes and a step breaks, FluxIQ repairs the Flow. If repair cannot fix it,
-it explores again. You never write selectors, and you never maintain a script.
+$0. If the environment changes and a step breaks, FluxIQ repairs the Flow and saves the repair.
+If repair cannot fix it, it explores again. You never write selectors, and you never maintain a
+script. Recordings and the offline engine are on by default. A person can turn either off in the
+panel, or in a FluxNode's `options`.
+
+## What the model sees
+
+An environment describes itself to Core as environment nodes. The client defines each node's
+attributes with `defineEnvironment`, and gives each attribute a matching weight and an opt-in
+`showToModel`. Core scores the attributes to recognize the same node again and mints each node's id.
+The model sees only the ids, the attributes marked `showToModel`, and each node's actions. See
+[an Android environment](examples/android-environment.md).
 
 The Flow is filed under the FluxNode's name and spec hash. Change the goal, the types, the
 scope, the runtime or the start, and you get a new task beside the old one. Change an option,
@@ -97,15 +128,38 @@ exploring calls a model.
 
 Never put a key value in your program, your FluxNode, or this repository.
 
-Save the FluxNode above as `node.ts` with this at the end, then run it with your usual
-TypeScript runner.
+A FluxNode that runs in a web environment needs a client attached to that environment. The
+[Android example](examples/android-environment.md) shows how an environment client attaches.
+
+The four steps are connect, define, run and read the result. This program does all four. Save it
+as `node.ts` and run it with your usual TypeScript runner.
 
 ```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+// Define: what to do, where to start, and what the answer looks like.
+const cheapestListings = defineFluxNode({
+  name: "market.cheapest-listings",
+  runtime: "web",
+  goal: "Find the {count} cheapest listings for {query}.",
+  start: "https://market.example/",
+  inputs: z.object({ query: z.string(), count: z.number().int().max(10) }),
+  outputs: z.object({ listings: z.array(z.object({ title: z.string(), price: z.number() })) }),
+  scope: { sites: ["market.example"], acts: ["read"] },
+  check: ({ outputs, inputs }) => outputs.listings.length === inputs.count || "wrong number of listings"
+});
+
+// Connect: the local engine here. Pass a url and a credential for any other server.
 const fluxiq = await FluxIQ.connect();
+
+// Run, then read the result.
 const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 });
 console.log(run.status, run.path, run.cost);
 if (run.status === "achieved") console.log(run.outputs.listings);
 ```
+
+To connect to a hosted panel, a self-hosted server or the cloud instead, give `FluxIQ.connect` a `url`
+and a `credential`. See [connecting to servers](examples/connecting-to-servers.md).
 
 The first run prints `path: "explored"` and a cost above zero. Run it again. It prints
 `path: "replayed"` and `calls: 0`.
@@ -157,6 +211,7 @@ Guides
 
 Examples
 
+- [Connecting to servers](examples/connecting-to-servers.md): the local engine, a hosted panel, a self-hosted server and the cloud, with each credential.
 - [A scraping node with a check](examples/scraping-with-check.md)
 - [A node with custom prompts and criteria](examples/custom-prompts-and-criteria.md)
 - [A pipeline](examples/pipeline.md)

@@ -6,21 +6,25 @@ sections is in [overrides](../reference/overrides.md#sections).
 
 ## Append or replace
 
-```ts
-import { defineFluxNode } from "@fluxiq/sdk";
+The examples read a task-list app on a phone, so the text fits any environment. A FluxNode names
+its environment with `runtime`. See [defining an environment](defining-an-environment.md).
 
-const node = defineFluxNode({
-  name: "shop.price",
-  runtime: "web",
-  goal: "Read the price of {sku}.",
-  start: "https://shop.example/",
-  scope: { sites: ["shop.example"], acts: [] },
+```ts
+import { defineFluxNode, z } from "@fluxiq/sdk";
+
+export const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks in the {list} list that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({ list: z.string() }),
+  scope: { apps: ["com.example.tasks"], acts: [] },
   overrides: {
     prompts: {
       // Add a hint after Core's own text. Most changes should be this.
-      "explorer.role.task": { mode: "append", text: "Prices are in the product header, not the sidebar." },
+      "explorer.role.task": { mode: "append", text: "Lists are named in the top bar, not the side menu." },
       // Swap Core's text for yours.
-      "core.efficiency": { mode: "replace", text: "Prefer the fewest steps. Never open more than two tabs." }
+      "core.efficiency": { mode: "replace", text: "Prefer the fewest steps. Never open a task to read what its row already shows." }
     }
   }
 });
@@ -64,10 +68,23 @@ screening) are mechanical and are not reachable from any override. See [safety](
 Set a prompt on the declaration for every run, and again on one run to change it there.
 
 ```ts
-await fluxiq.run(node, { sku: "A1" }, {
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks in the {list} list that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({ list: z.string() }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+
+await fluxiq.run(openTasks, { list: "Home" }, {
   overrides: {
     prompts: {
-      "explorer.role.task": { mode: "append", text: "Prefer the price shown after sign-in." }
+      "explorer.role.task": { mode: "append", text: "Prefer the list shown after sign-in." }
     }
   }
 });
@@ -79,7 +96,22 @@ top. So this run reads Core's default plus the run's one append, not the declare
 To drop a declared entry for one run and go back to Core's default:
 
 ```ts
-{ overrides: { prompts: { "explorer.role.task": { mode: "default" } } } }
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks in the {list} list that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({ list: z.string() }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+
+await fluxiq.run(openTasks, { list: "Home" }, {
+  overrides: { prompts: { "explorer.role.task": { mode: "default" } } }
+});
 ```
 
 ## Judge text
@@ -96,7 +128,7 @@ that is not on Core's list are append-only.
 
 ## Tips
 
-- Say what, not how. "Prices are in the header" lasts. "Click the third link" breaks.
+- Say what, not how. "Lists are named in the top bar" lasts. "Tap the third row" breaks.
 - Put what the task is in the `goal`. Overrides are for how the model should behave while it
   does it, and the goal is part of the task's identity while overrides are not.
 - Keep an eye on `overridesDigest` in the result. Two runs with the same digest read the same words.

@@ -1,8 +1,11 @@
 # SDK: connecting to a server
 
-`FluxIQ.connect` reaches every kind of FluxIQ server the same way: the local engine (`fluxiq dev`), the hosted
-service, a self-hosted server and a cloud server. It takes one shape, `FluxIQServerConnection`, from
-`@fluxiq/contracts/connection`:
+`FluxIQ.connect` reaches every kind of FluxIQ server the same way: the local engine (`fluxiq dev`), a hosted
+panel, a self-hosted server and a cloud server. FluxNodes are the only way into FluxIQ, so every client
+(a script, the chat, an extension, an Android app) connects through this one call, or through the HTTP API
+it wraps. It takes one shape, `FluxIQServerConnection`, from `@fluxiq/contracts/connection`. A small
+complete example for each server and each credential is in
+[connecting to servers](../examples/connecting-to-servers.md).
 
 ```ts
 type FluxIQServerConnection = {
@@ -31,6 +34,13 @@ Both export `FluxIQ`, `defineFluxNode`, `pipeline`, `z`, the errors and the conn
 Anything else (plain `http://` to another machine, a user name or password in the address, a `#fragment`) is refused
 with `SdkError` code `connection` and issue code `connection.url`, before any request.
 
+The SDK has **no** option to allow a plain address to another machine. A token never crosses a network
+unencrypted through `FluxIQ.connect`. (`createEnvironmentClient`, the client that attaches an environment to a
+server, has one narrow option for trusted local networks; see
+[connecting to servers](../examples/connecting-to-servers.md#the-environment-client-and-plain-addresses).)
+Keep tokens and keys out of the address: a user name, password or `#fragment` in it is refused, and a
+credential belongs in `credential`.
+
 ## Credentials
 
 | `credential` | What each call carries | Notes |
@@ -52,11 +62,8 @@ import { FluxIQ } from "@fluxiq/sdk/client";
 // The local engine, open mode.
 const local = await FluxIQ.connect();
 
-// The hosted service with a key.
-const hosted = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key: issuedKey } });
-
-// A self-hosted server, from a paired client.
-const selfHosted = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "paired-client", token } });
+// A hosted panel, from a paired client.
+const hosted = await FluxIQ.connect({ url: "https://panel.example.com", credential: { kind: "paired-client", token: "pc_example_token" } });
 
 // A cloud server's panel, from a page it serves.
 const panel = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
@@ -69,12 +76,29 @@ import { FluxIQ } from "@fluxiq/sdk";
 const fluxiq = await FluxIQ.connect();
 
 // Node: a signing key named outright, proven by the key exchange.
-const proven = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key: process.env.MY_FLUXIQ_KEY! } });
+const proven = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "api-key", key: process.env.MY_FLUXIQ_KEY! } });
 ```
 
 In Node, a `credential` is used as given and the chain is not walked. Giving `credential` together with `apiKey`,
 `keyFile` or `profile` is refused. The address still comes from `url`, then `FLUXIQ_ENDPOINT`, then the profile's or
 project's, then the local engine.
+
+## The Node key chain
+
+With no `credential`, `@fluxiq/sdk` looks for a key in this order. The first source that names a key wins. A key
+that was named and cannot be used is an error, never a step down the chain.
+
+1. An option: `apiKey` (the key itself), `keyFile` or `profile`.
+2. `FLUXIQ_KEY`, then `FLUXIQ_KEY_FILE`.
+3. `FLUXIQ_KEY_PROFILE`.
+4. The `profile` named in the project's `fluxiq.config.json`, found from the working directory upward.
+5. The `[default]` profile of `~/.fluxiq/credentials`, when that file has one.
+6. Nothing: open mode, which only a local engine accepts.
+
+The keys in this chain are signing keys (PEM text or `fxkey1.<base64url>`), proven once at connect and never sent.
+A profile in `~/.fluxiq/credentials` names an `endpoint` and a `key_file` that lives under `~/.fluxiq/keys/`. A
+project's `fluxiq.config.json` may name a `profile` and an `endpoint`. It never holds a key, and one found in it is
+refused (`key_insecure`).
 
 ## Client settings
 

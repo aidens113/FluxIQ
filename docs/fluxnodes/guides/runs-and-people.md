@@ -33,7 +33,7 @@ the Flows the person's chat made there:
 - The goal is saved as the Flow's generation goal, the same instruction the chat writes, so the
   task's words are the same whichever way it was asked.
 - A name met there for the first time, on a run keyed by its words, takes the Flow the task already
-  lives under in that project (the Flow the chat saved for the same words and site), when that Flow
+  lives under in that project (the Flow the chat saved for the same words and start), when that Flow
   is no other FluxNode's. What that task learned is then used, and a replay makes no model call.
 
 ## A run's `context`
@@ -45,7 +45,7 @@ the spec hash. It is not allowed with a pipeline. A resumed run keeps the first 
 | --- | --- |
 | `home` | The project the Flow lives in (above). |
 | `taskIdentity` | `words` names the task by its words and the start's origin, as the chat does, instead of by name and spec hash. A saved chat Flow then replays with no model call. `spec` (or absent) is the usual FluxNode key. |
-| `confirmActs` | `at_start` asks the one permission question when the run starts, as the chat does. The spec's act classes are the classes asked about, nothing lasting is allowed until the person answers, and the question arrives as a `person_needed` event with `need: "confirm"`. Answering `done` allows them. The spec's `scope` still limits the run: its `sites`, and which classes may be allowed at all. Without `confirmActs`, the spec's `scope` is the standing grant and nothing is asked. |
+| `confirmActs` | `at_start` asks the one permission question when the run starts, as the chat does. The spec's act classes are the classes asked about, nothing lasting is allowed until the person answers, and the question arrives as a `person_needed` event with `need: "confirm"`. Answering `done` allows them. The spec's `scope` still limits the run: its `sites` or `apps`, and which classes may be allowed at all. Without `confirmActs`, the spec's `scope` is the standing grant and nothing is asked. |
 | `conversationId` | Notes the chat thread as holding the run's Flow, so the thread lists the attempt. A note that could not be written is told as a failed `step` event; the run goes on. |
 | `evidence.recordingIds` | Recordings linked to the goal as supporting evidence. They need a home project, and each must be in it, finished and described, or the run is refused before anything is made. |
 | `processing` | The client's data-processing description, passed to the attempt as the chat passes it. One Core cannot read is refused. |
@@ -117,7 +117,7 @@ run out. An engine with no data directory keeps run records in memory only.
 ## Taking over a run
 
 Core's FluxNode service has `control(caller, runId, { action })`. `take_over` holds the run at its
-next step so the person can use the page; `hand_back` lets it go on after their own steps. It works
+next step so the person can use the screen; `hand_back` lets it go on after their own steps. It works
 on the run's live session, as the panel's Take over and Hand back do. When the run is not at a step
 that can be held (it is exploring, or waiting on a question), nothing is held and the answer says
 so with `invalid_request`. A run that has ended answers `run_ended`.

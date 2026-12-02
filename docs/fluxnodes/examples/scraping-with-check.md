@@ -1,7 +1,9 @@
 # A scraping node with a check
 
-Read the cheapest listings for a search. The type guarantees the shape, and a check guarantees
-the answer is sensible. The first run explores. Later runs replay at no model cost.
+Read the cheapest listings for a search. The inputs say what to look for, the `outputs` type
+guarantees the shape, and a check guarantees the answer is sensible. The first run explores. Later
+runs replay at no model cost. This example runs in the web environment (`runtime: "web"`, with
+`scope.sites`); the inputs, outputs and check work the same in any environment.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
@@ -59,6 +61,19 @@ on the site.
 ## Handling every ending
 
 ```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const cheapestListings = defineFluxNode({
+  name: "market.cheapest-listings",
+  runtime: "web",
+  goal: "Find the {count} cheapest listings for {query}, cheapest first.",
+  start: "https://market.example/",
+  inputs: z.object({ query: z.string(), count: z.number().int().min(1).max(10) }),
+  outputs: z.object({ listings: z.array(z.object({ title: z.string(), price: z.number(), url: z.string().url() })) }),
+  scope: { sites: ["market.example"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
 const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 });
 
 switch (run.status) {
@@ -70,7 +85,7 @@ switch (run.status) {
     await fluxiq.resume(cheapestListings, run.resumeHandle!);
     break;
   case "waiting_for_person":
-    console.log(run.waitingFor); // for example: clear a check on the page
+    console.log(run.waitingFor); // for example: a person must clear a check
     break;
   case "stopped":
     console.log("Stopped.");
