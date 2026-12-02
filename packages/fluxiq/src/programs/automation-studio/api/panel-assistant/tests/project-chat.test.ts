@@ -124,7 +124,7 @@ describe("the panel's chat in a project, handing a message to the panel assistan
     expect(await s.handOver(answer)).toMatchObject({ ok: true, payload: { ending: "replied" } });
     expect(s.handlers.rename).toHaveBeenCalledTimes(1);
     expect(s.handlers.rename.mock.calls[0]![0].payload).toEqual({ flow: { name: "Cheapest listings" }, projectId: PROJECT, flowId: "flow.old" });
-    expect(s.project.said().slice(2)).toEqual(["**Renaming a Flow** — you asked. Done.", "Renamed."]);
+    expect(s.project.said().slice(2)).toEqual(["**Renaming a Flow**: you asked. Done.", "Renamed."]);
   });
 
   it("raises an Allow card in the project's thread that only its raiser may answer, once; a paired client is sent to the panel", async () => {
@@ -147,7 +147,7 @@ describe("the panel's chat in a project, handing a message to the panel assistan
     await s.chat.answer(s.request(s.person), PROJECT, { askId: card.askId, kind: "grant" });
     await s.assistant.idle();
     expect(s.handlers.delete).toHaveBeenCalledTimes(1);
-    expect(s.project.said().slice(-2)).toEqual(["**Deleting a Flow** — You allowed it. Done.", "Deleted it."]);
+    expect(s.project.said().slice(-2)).toEqual(["**Deleting a Flow**: You allowed it. Done.", "Deleted it."]);
     // Any other ask in the thread is not the assistant's: it is answered as before.
     expect(await s.chat.answer(s.request(s.person), PROJECT, { askId: "ask.other", kind: "grant" })).toBeUndefined();
   });

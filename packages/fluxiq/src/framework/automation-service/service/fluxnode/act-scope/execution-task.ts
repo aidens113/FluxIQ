@@ -59,5 +59,5 @@ function readBinding(stored: JsonObject, identity: Identity): Binding {
 }
 
 function allowed(identity: Identity): Set<string> {
-  return new Set([fluxNodeCallerKey(identity), fluxNodeCallerKey({ ...identity, pinned: true }), fluxNodeCallerKey({ ...identity, explore: identity.scope })]);
+  return new Set([fluxNodeCallerKey(identity), fluxNodeCallerKey({ ...identity, pinned: true }), fluxNodeCallerKey({ ...identity, explore: identity.scope }), fluxNodeCallerKey({ ...identity, words: true })]);
 }

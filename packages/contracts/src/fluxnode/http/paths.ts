@@ -18,7 +18,11 @@ export const FLUXNODE_API_BASE_PATH = `/api/fluxnode/${FLUXNODE_API_VERSION}`;
  * - `runEvents`: GET the run's events as server-sent events;
  * - `runAnswers`: POST the program's answer to an event;
  * - `runStop`: POST stops a run;
- * - `fluxNodeExport`: POST exports a FluxNode's learned Flow, and pins it when asked.
+ * - `runControl`: POST takes a run over or hands it back;
+ * - `runEvidence`: GET what a run did: its events, and each attempt's steps, actions, runtime events, recovery and datasets;
+ * - `fluxNodeExport`: POST exports a FluxNode's learned Flow, and pins it when asked;
+ * - `flowImport`: POST imports an exported Flow under a FluxNode name, so its next run replays it;
+ * - `flowExport`: POST exports an existing Flow of a home project by its id, whether or not it is any FluxNode's yet.
  */
 export const FLUXNODE_API_PATHS = Object.freeze({
   specs: `${FLUXNODE_API_BASE_PATH}/specs`,
@@ -27,7 +31,11 @@ export const FLUXNODE_API_PATHS = Object.freeze({
   runEvents: `${FLUXNODE_API_BASE_PATH}/runs/{runId}/events`,
   runAnswers: `${FLUXNODE_API_BASE_PATH}/runs/{runId}/answers`,
   runStop: `${FLUXNODE_API_BASE_PATH}/runs/{runId}/stop`,
-  fluxNodeExport: `${FLUXNODE_API_BASE_PATH}/fluxnodes/{name}/export`
+  runControl: `${FLUXNODE_API_BASE_PATH}/runs/{runId}/control`,
+  runEvidence: `${FLUXNODE_API_BASE_PATH}/runs/{runId}/evidence`,
+  fluxNodeExport: `${FLUXNODE_API_BASE_PATH}/fluxnodes/{name}/export`,
+  flowImport: `${FLUXNODE_API_BASE_PATH}/flows/import`,
+  flowExport: `${FLUXNODE_API_BASE_PATH}/flows/export`
 } as const);
 
 /** The HTTP method of each endpoint, keyed as `FLUXNODE_API_PATHS` is. `runs` has two: POST to start, GET to list. */
@@ -38,7 +46,11 @@ export const FLUXNODE_API_METHODS = Object.freeze({
   runEvents: ["GET"],
   runAnswers: ["POST"],
   runStop: ["POST"],
-  fluxNodeExport: ["POST"]
+  runControl: ["POST"],
+  runEvidence: ["GET"],
+  fluxNodeExport: ["POST"],
+  flowImport: ["POST"],
+  flowExport: ["POST"]
 } as const);
 
 export type FluxNodeApiEndpoint = keyof typeof FLUXNODE_API_PATHS;

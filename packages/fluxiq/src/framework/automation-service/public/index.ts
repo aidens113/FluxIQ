@@ -7,7 +7,6 @@ export * from "../../../flows/executable/result-data-graph/index.ts";
 export * from "../../../engine/automation/data-graph/index.ts";
 export type { AutomationStudioSourceCapturedEvent, AutomationStudioSourceCapturedOutputBinding } from "../../../engine/automation/source-capture/index.ts";
 export { recordAutomationStudioCreatedProjectOwner } from "../../persistence/automation/ownership/index.ts";
-export { runAutomationStudioRecordedTraceSession } from "../service/recorded-trace-session/index.ts";
 export type { AutomationStudioRecordedTraceEnvironment, AutomationStudioRecordedTraceGap, AutomationStudioRecordedTraceOutcome, AutomationStudioRecordedTraceSessionInput } from "../service/recorded-trace-session/index.ts";
 export { projectAutomationStudioFailureControlRecord } from "@fluxiq/contracts/automation";
 export type { AutomationStudioDatasetCaptureBegin, AutomationStudioDatasetCaptureChunk, AutomationStudioDatasetCaptureFailure, AutomationStudioDatasetCaptureFinish, AutomationStudioDatasetCaptureReader, AutomationStudioDatasetCaptureReceipt, AutomationStudioDatasetCaptureRef, AutomationStudioDatasetCaptureWriter } from "@fluxiq/contracts/records";
@@ -29,3 +28,13 @@ export * from "../index.ts";
 export * from "../../persistence/automation/index.ts";
 export * from "../testing/index.ts";
 export * from "../../../api-contracts/automation/document-types/index.ts";
+
+// The public service type. A FluxNode is the only way to start a build or a run, so the
+// in-process build entry has no callable type on what a host holds. The type stays a
+// subtype of the class, so Core's own functions still accept it, and the binders keep
+// returning it, so a chain stays narrow. Core-internal code imports the class from its path.
+import { AutomationStudioService as AutomationStudioServiceEngine } from "../service.ts";
+
+type AutomationStudioServiceEngineEntries = { readonly generateFlowBootstrapAdaptation: never };
+export type AutomationStudioService = AutomationStudioServiceEngine & AutomationStudioServiceEngineEntries;
+export const AutomationStudioService: new (...given: ConstructorParameters<typeof AutomationStudioServiceEngine>) => AutomationStudioService = AutomationStudioServiceEngine as unknown as new (...given: ConstructorParameters<typeof AutomationStudioServiceEngine>) => AutomationStudioService;

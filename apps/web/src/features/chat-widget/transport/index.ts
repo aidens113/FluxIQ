@@ -1,5 +1,6 @@
 export { chatFailure, type ChatFailure } from "./chat-failure";
 export { chatResult } from "./chat-result";
+export { connectPanelFluxNodeClient, createPanelFluxNodePort } from "./panel-fluxnode-port";
 export type { ProgramChatTransportOptions } from "./options";
 export { createProgramChatTransport } from "./program-chat-transport";
 export { createComposedConversationPort, type ComposedConversationOptions } from "./composed-conversation-port";

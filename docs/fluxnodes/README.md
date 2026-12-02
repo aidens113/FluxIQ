@@ -22,6 +22,10 @@ const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 })
 if (run.status === "achieved") console.log(run.outputs.listings);
 ```
 
+> **Key feature: replay and offline building.** A task is explored with a model once, tested offline against
+> every recording of how it was learned, then replayed with zero model calls. Read
+> [replay and offline building](guides/replay-and-offline-building.md).
+
 ## The learned Flow
 
 The first run of a FluxNode explores. A model works the task out on the real site, step by
@@ -43,8 +47,11 @@ A run never "fails". It ends one of four ways.
 | --- | --- |
 | `achieved` | The outputs passed the type, then your check, then the judge as configured. |
 | `budget_out` | The budget is gone. You get the best partial result and a resume handle. |
-| `stopped` | Your program aborted it, or a person pressed Stop. |
-| `waiting_for_person` | Only a person can go on (a sign-in, a robot check). You get a resume handle. |
+| `stopped` | Your program aborted it, or a person pressed Stop. A person's Stop comes with a resume handle, so they can carry it on. |
+| `waiting_for_person` | Only a person can go on (a sign-in, a robot check, or something to set up first, such as a model key: `waitingReason: "setup"`). You get a resume handle. |
+
+A person's request from a chat runs as a FluxNode too, as that person, in their own project. See
+[runs, people and home projects](guides/runs-and-people.md).
 
 ## Five-minute quickstart
 
@@ -83,7 +90,8 @@ exploring calls a model.
   default model. A FluxNode can name another with its `model` option.
 - **If it is missing.** With no enabled model key the engine has no model to call and says so: "No
   model is available for this. Add a model key in FluxIQ's settings, then ask again." A missing
-  key is a setup step, never a lock. A key stored before host protection (a legacy key) needs its
+  key is a setup step, never a lock: the run ends `waiting_for_person` with `waitingReason: "setup"`
+  and those words in `waitingFor`, and its resume handle carries it on once the key is added. A key stored before host protection (a legacy key) needs its
   owner to sign in to the FluxIQ panel once to finish upgrading it, and a legacy key with no owner
   has to be added again. A run that replays a learned Flow makes no model call and needs no key.
 
@@ -131,6 +139,7 @@ Reference
 - [Options](reference/options.md): retries, judge, budget, model, mode, timeout, humanness.
 - [Overrides](reference/overrides.md): prompt sections, tools, criteria, models, deadlines, waits, pace.
 - [HTTP API](reference/http-api.md): every endpoint, request, response and the event stream.
+- [Connecting the SDK](reference/sdk-connect.md): `FluxIQ.connect` for the local engine, hosted, self-hosted and cloud servers, and each credential.
 - [Errors](reference/errors.md): every named code, its cause and its fix.
 - [Limits](reference/limits.md): every bound in one table.
 
@@ -142,6 +151,9 @@ Guides
 - [Choosing models](guides/choosing-models.md)
 - [Pinning a Flow](guides/pinning.md)
 - [Safety](guides/safety.md)
+- [Runs, people and home projects](guides/runs-and-people.md)
+- [Authenticating](guides/authenticating.md): the two servers, the three credentials, and what a person may reach.
+- [How a chat message becomes a FluxNode run](guides/chat-runs.md)
 
 Examples
 

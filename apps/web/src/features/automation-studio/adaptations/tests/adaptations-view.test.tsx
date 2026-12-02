@@ -39,21 +39,23 @@ describe("Automation Adaptations workspace", () => {
     expect(adaptationObjectTarget("edit_action_target", "action.submit")).toEqual({ view: "nodes", targetId: "action.submit", label: "Open Node" });
   });
 
-  it("renders the adaptive post-run story with durable change and adaptation link", () => {
+  it("renders the post-run story with how the run got its result and an adaptation link", () => {
     const html = renderToStaticMarkup(createElement(RuntimePostRunSummary, {
       result: {
         runtimeSession: { runId: "run.adaptive.1", flowId: "flow.checkout", status: "succeeded" },
         runSummary: { flowId: "flow.checkout", actionAttemptCount: 4, metadata: { recoveryAttemptCount: 1 } },
         interventionCount: 2,
         createdAdaptationIds: ["adaptation.retry"],
-        durableBehaviorChanged: true,
+        path: "repaired",
+        costUsd: 0.5,
         terminalReason: "Adaptive retry succeeded."
       }
     }));
 
     expect(html).toContain("Last Run");
-    expect(html).toContain("Durable");
-    expect(html).toContain("yes");
+    expect(html).toContain("Path");
+    expect(html).toContain("repaired");
+    expect(html).toContain("$0.50");
     expect(html).toContain("Adaptive retry succeeded.");
     expect(html).toContain("adaptation.retry");
     expect(html).toContain('type="button"');

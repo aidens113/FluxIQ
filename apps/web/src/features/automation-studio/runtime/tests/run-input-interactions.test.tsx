@@ -21,7 +21,7 @@ const flow = {
 
 function Harness(props: { onRun: ReturnType<typeof vi.fn>; readiness?: typeof ready; flowOverride?: typeof flow }) {
   const [inputText, setInputText] = useState('{"attempts":2}');
-  return <RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={props.flowOverride ?? flow} inputText={inputText} maxSteps="50" readiness={props.readiness ?? ready} runningMode={null} onInputText={setInputText} onMaxSteps={() => undefined} onOpenLiveLog={() => undefined} onRetry={() => undefined} onRetryReadiness={() => undefined} onRun={props.onRun} onStop={() => undefined} />;
+  return <RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={props.flowOverride ?? flow} inputText={inputText} readiness={props.readiness ?? ready} runningMode={null} onInputText={setInputText} onOpenLiveLog={() => undefined} onRetry={() => undefined} onRetryReadiness={() => undefined} onRun={props.onRun} onStop={() => undefined} />;
 }
 
 function button(renderer: ReactTestRenderer, text: string) {
@@ -72,11 +72,11 @@ describe("runtime run-input interactions", () => {
     const openTarget = vi.fn();
     const retry = vi.fn();
     let renderer!: ReactTestRenderer;
-    await act(async () => { renderer = create(<RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={{ ...flow, nodes: [] }} inputText='{"email":"ready"}' maxSteps="50" readiness={{ loading: false, instructions: [], router: null, subflowTotal: 0, error: "" }} runningMode={null} onInputText={() => undefined} onMaxSteps={() => undefined} onOpenLiveLog={() => undefined} onOpenTarget={openTarget} onRetry={() => undefined} onRetryReadiness={retry} onRun={() => undefined} onStop={() => undefined} />); });
+    await act(async () => { renderer = create(<RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={{ ...flow, nodes: [] }} inputText='{"email":"ready"}' readiness={{ loading: false, instructions: [], router: null, subflowTotal: 0, error: "" }} runningMode={null} onInputText={() => undefined} onOpenLiveLog={() => undefined} onOpenTarget={openTarget} onRetry={() => undefined} onRetryReadiness={retry} onRun={() => undefined} onStop={() => undefined} />); });
     await act(async () => button(renderer, "Open Instructions")!.props.onClick());
     await act(async () => button(renderer, "Open Subflows")!.props.onClick());
     expect(openTarget.mock.calls).toEqual([["instructions"], ["subflows"]]);
-    await act(async () => renderer.update(<RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={flow} inputText='{"email":"ready"}' maxSteps="50" readiness={{ loading: false, instructions: [], router: null, subflowTotal: 0, error: "offline" }} runningMode={null} onInputText={() => undefined} onMaxSteps={() => undefined} onOpenLiveLog={() => undefined} onRetry={() => undefined} onRetryReadiness={retry} onRun={() => undefined} onStop={() => undefined} />));
+    await act(async () => renderer.update(<RuntimeRunControlPanel activeRunId={null} activeRunStartedAt={null} canRetry={false} disabled={false} flow={flow} inputText='{"email":"ready"}' readiness={{ loading: false, instructions: [], router: null, subflowTotal: 0, error: "offline" }} runningMode={null} onInputText={() => undefined} onOpenLiveLog={() => undefined} onRetry={() => undefined} onRetryReadiness={retry} onRun={() => undefined} onStop={() => undefined} />));
     expect(button(renderer, "Run")?.props.disabled).toBe(true);
     await act(async () => button(renderer, "Retry")!.props.onClick());
     expect(retry).toHaveBeenCalledTimes(1);

@@ -7,29 +7,36 @@ import type {
   FluxNodeAnswerEventResponse,
   FluxNodeErrorCode,
   FluxNodeEventAnswer,
+  FluxNodeExportFlowByIdRequest,
   FluxNodeExportFlowRequest,
   FluxNodeFlowExport,
+  FluxNodeImportFlowRequest,
+  FluxNodeImportFlowResponse,
   FluxNodeIssue,
   FluxNodeListRunsQuery,
   FluxNodeListRunsResponse,
   FluxNodeRegisterSpecRequest,
   FluxNodeRegisterSpecResponse,
+  FluxNodeRunControl,
   FluxNodeRunEvent,
+  FluxNodeRunEvidence,
   FluxNodeRunRequest,
   FluxNodeRunStateBody,
   FluxNodeStopRunRequest
 } from "@fluxiq/contracts/fluxnode";
 
 /**
- * Who a call acts as. Keys are P3b's; until then the only caller is the local owner in open
- * mode, under `FluxNodeRunner` rights (run Flows in the owner's FluxNode project), never an
- * administrator (plan, K4 and K8).
+ * Who a call acts as, under `FluxNodeRunner` rights, never an administrator (plan, K4 and K8):
+ *
+ * - **the local owner** in open mode, who sees and controls every run;
+ * - **a person** signed in to the panel, through a paired client or with an API key (t1114 I-2), who sees and controls only
+ *   the runs they started: any other run is refused as `unknown_run`, exactly as a run that does not exist,
+ *   so another actor's run ids reveal nothing. Their model calls are paid by their own key
+ *   (`actorUserId`, `actorSessionId`: the authenticated session, never one a request body named).
  */
-export type FluxNodeCaller = {
-  principal: "owner";
-  policy: "FluxNodeRunner";
-  via: "open_mode";
-};
+export type FluxNodeCaller =
+  | { principal: "owner"; policy: "FluxNodeRunner"; via: "open_mode" }
+  | { principal: "person"; policy: "FluxNodeRunner"; via: "panel_session" | "paired_client" | "api_key"; actorUserId: string; actorSessionId: string };
 
 /** A refused call: the contracts' error code, safe words, and where the body was wrong. */
 export type FluxNodeServiceRefusal = {
@@ -44,7 +51,7 @@ export type FluxNodeServiceOutcome<T> = { ok: true; value: T } | { ok: false; re
 /**
  * One method per endpoint. Bodies arrive already parsed by the contracts' schemas; the
  * service still checks what only it can (a registered name, inputs against a registered
- * spec, an event that waits, a run that has not ended).
+ * spec, an event that waits, a run that has not ended, whose run it is).
  *
  * - `register`: POST specs. Idempotent by name and hash.
  * - `start`: POST runs. Returns as soon as the run is under way (`state: "running"`), or
@@ -55,9 +62,20 @@ export type FluxNodeServiceOutcome<T> = { ok: true; value: T } | { ok: false; re
  *   ones first, then live ones as they happen, ending after `ended`. The iteration stops
  *   early when `signal` aborts (the client went away); that never stops the run.
  * - `answer`: POST runs/{runId}/answers.
- * - `stop`: POST runs/{runId}/stop. The run ends `stopped` with what it has.
- * - `list`: GET runs, newest first.
+ * - `stop`: POST runs/{runId}/stop. The run ends `stopped` with what it has; a person's Stop
+ *   leaves a resume handle, so the run can be carried on.
+ * - `control`: POST runs/{runId}/control. `take_over` holds the run at its next step for the
+ *   person; `hand_back` lets it go on (`./run-control/`).
+ * - `list`: GET runs, newest first; a person sees only their own.
+ * - `evidence`: GET runs/{runId}/evidence. What the run did, read from what Core keeps for its attempt: its events and
+ *   result, the attempt's record, the runtime session it ran under and the datasets it stored, with their rows
+ *   (`./evidence/`). Another person's run is `unknown_run`, as with `get`.
  * - `exportFlow`: POST fluxnodes/{name}/export, pinning when asked (plan, N8).
+ * - `exportFlowById`: POST flows/export. An existing Flow of a home project exported by its id, whether or not it is any
+ *   FluxNode's yet, as the same document; its FluxNode is resolved as a run of `flow` resolves it, registering nothing
+ *   (`./by-flow/`).
+ * - `importFlow`: POST flows/import. An export taken into a project under a FluxNode name, so its next run replays
+ *   it (`./flow-import/`).
  */
 export type FluxNodeService = {
   /** In-process lifecycle only: refuse new work, stop admitted runs and await their finalization. Not an HTTP endpoint. */
@@ -68,6 +86,10 @@ export type FluxNodeService = {
   events(caller: FluxNodeCaller, runId: string, afterSeq: number, signal: AbortSignal): Promise<FluxNodeServiceOutcome<AsyncIterable<FluxNodeRunEvent>>>;
   answer(caller: FluxNodeCaller, runId: string, answer: FluxNodeEventAnswer): Promise<FluxNodeServiceOutcome<FluxNodeAnswerEventResponse>>;
   stop(caller: FluxNodeCaller, runId: string, request: FluxNodeStopRunRequest): Promise<FluxNodeServiceOutcome<FluxNodeRunStateBody>>;
+  control(caller: FluxNodeCaller, runId: string, request: FluxNodeRunControl): Promise<FluxNodeServiceOutcome<FluxNodeRunStateBody>>;
   list(caller: FluxNodeCaller, query: FluxNodeListRunsQuery): Promise<FluxNodeServiceOutcome<FluxNodeListRunsResponse>>;
+  evidence(caller: FluxNodeCaller, runId: string): Promise<FluxNodeServiceOutcome<FluxNodeRunEvidence>>;
   exportFlow(caller: FluxNodeCaller, name: string, request: FluxNodeExportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>>;
+  exportFlowById(caller: FluxNodeCaller, request: FluxNodeExportFlowByIdRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>>;
+  importFlow(caller: FluxNodeCaller, request: FluxNodeImportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeImportFlowResponse>>;
 };

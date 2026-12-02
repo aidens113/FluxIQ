@@ -63,7 +63,8 @@
 // Every other failure keeps what was on screen: a read retries as above, and a
 // send or an answer shows its sentence.
 
-import type { ChatConversationPort, ChatResult } from "../ports/index.ts";
+import type { ChatConversationPort, ChatResult, ChatRunStarted } from "../ports/index.ts";
+import { runStarted } from "../fluxnode/index.ts";
 import type { ChatTarget } from "../target.ts";
 import { sameThread } from "../same-thread.ts";
 import type { AnswerOutcome } from "./answer-outcome.ts";
@@ -143,6 +144,8 @@ export type ConversationReach = {
   withoutProject?: () => "waiting" | "empty" | undefined;
   /** True while the chat is out of sight: a read waits until it is asked for again. */
   quiet?: () => boolean;
+  /** Told of the FluxNode run a send's or an answer's reply carries (`run.runId`), once Core took it. */
+  onRun?: (run: ChatRunStarted) => void;
 };
 
 const SYSTEM_CLOCK: ConversationClock = {
@@ -531,6 +534,9 @@ export function createConversationController(
       } else if (shown) {
         shown = { ...shown, revision: undefined };
       }
+      // The run the answer started is followed from the thread it was sent in.
+      const started = runStarted(result.value);
+      if (started !== undefined) reach.onRun?.(started);
       // The send stays on its way until the thread holding it has been read
       // (U-B1). Ended here, a first message left the card with no turns, no
       // "Sending" line and nothing being sent for the length of that read, which
@@ -581,6 +587,8 @@ export function createConversationController(
         }
         return { ok: false, error: result.sentence };
       }
+      const resumed = runStarted(result.value);
+      if (resumed !== undefined) reach.onRun?.(resumed);
       if (asked !== generation) return { ok: true };
       notice = problemOf(result.value);
       if (shown) shown = { ...shown, revision: undefined };

@@ -9,8 +9,8 @@
  * not an http or https address, so it is "the page you had open"; with no page
  * at all it is "the website".
  *
- * `commands/page.ts` keeps the origin and path for the model and the handler,
- * which need to know which page it is; this is only for what the thread says.
+ * The model is shown where the person is as their client named it
+ * (`instructions/prompt.ts`); this is only for what the thread says.
  */
 export function automationStudioConversationSiteName(address: string | undefined | null): string {
   if (!address) return "the website";

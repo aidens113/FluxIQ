@@ -17,5 +17,8 @@
  * declined as "not a build" because the text named only steps kept as a draft. So it says the attempt
  * starts on the open page and goes wherever the job needs, and that what it returns may be something
  * found as well as something changed.
+ *
+ * **In any environment (t1114).** It said "on the web" and "on the site"; Core's chat serves every
+ * client, so it says where the person is, as the prompt shows it (`../../instructions/prompt.ts`).
  */
-export const AUTOMATION_STUDIO_CONVERSATION_ATTEMPT_SUMMARY = "Does what the person asks on the web in one live pass: it starts on the page they have open, goes wherever on the site the job needs (its search, menus, links and inner pages), and comes back with the result, whether that is something found, a list or table, an answer, or a change made. It keeps the steps it took as a draft Flow. The same words again are not a request to do it twice: start it as usual, and it checks what it already did, does not do that again, and reports the result. Only when the person's own words ask for something done before to be done again, ask them once before starting whether they want it done again, and start only when they answer yes.";
+export const AUTOMATION_STUDIO_CONVERSATION_ATTEMPT_SUMMARY = "Does what the person asks in one live pass: it starts where they are, goes wherever the job needs from there (searching, following menus and links, opening other parts), and comes back with the result, whether that is something found, a list or table, an answer, or a change made. It keeps the steps it took as a draft Flow. The same words again are not a request to do it twice: start it as usual, and it checks what it already did, does not do that again, and reports the result. Only when the person's own words ask for something done before to be done again, ask them once before starting whether they want it done again, and start only when they answer yes.";

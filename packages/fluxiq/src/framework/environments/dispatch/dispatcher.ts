@@ -88,7 +88,7 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
     if (unbound !== undefined) return refuse("environment.parameter_unbound", unacted("graph_validation_or_unknown_node", false), `Parameter ${unbound} of ${request.outputId} is bound to a value the run has not supplied. Nothing was done.`);
     const covered = coveredConsequences(environment, actionName, action, request, resolved.nodes);
     if (!covered.ok) return refuse(covered.code, unacted(covered.code === "environment.invalid_lasting" ? "graph_validation_or_unknown_node" : "blocked_by_capability_or_policy", false), covered.message);
-    const command = environmentActionCommand(request.outputId, resolved.parameters, resolved.ref, request.timeoutMs);
+    const command = environmentActionCommand(request.outputId, resolved.parameters, resolved.ref, request.timeoutMs, view);
     const outcome = await port.execute(sessionId, command, request.commandContext === undefined ? undefined : { context: request.commandContext, ...(request.signal ? { signal: request.signal } : {}) });
     if (outcome.status === "unanswered") {
       if (request.commandContext !== undefined) await ClientGatewayRequiredCommandContext.stop(request.commandContext, outcome.code);

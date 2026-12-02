@@ -10,7 +10,6 @@
 export * from "./consequences.ts";
 export * from "./cross-check.ts";
 export * from "./declaration.ts";
-export * from "./declaration-required.ts";
 export * from "./declared.ts";
 export * from "./destructive.ts";
 export * from "./gate.ts";

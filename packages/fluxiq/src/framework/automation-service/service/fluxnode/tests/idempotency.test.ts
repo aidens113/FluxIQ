@@ -59,7 +59,8 @@ describe("a FluxNode idempotency key", () => {
   });
 
   it("owns its resume execution while another facade retries the original key", async () => {
-    const lane = await fluxNodeLane(cleanups);
+    // The other facade keeps no run records to answer the key from (t1114 keeps them): its durable claim alone guards it.
+    const lane = await fluxNodeLane(cleanups, { forgetRuns: true });
     // The run declares itself action-only (t984) in a one-line call and presses; its purse pays for no completion, so the
     // resume's one decision is the completion the check is asked about. Each call is held at $0.001, nothing is kept back
     // for a judge (the caller's check stands in for it), and the declaration reports $0.0001: $0.0015 still offers the
@@ -70,7 +71,7 @@ describe("a FluxNode idempotency key", () => {
     await vi.waitFor(async () => expect((await readdir(lane.dataDir, { recursive: true })).filter((file) => file.endsWith(".owner"))).toHaveLength(0));
     const owning = lane.fluxNodes;
     lane.arm({ script: [complete("Saved.")] });
-    const resumed = await owning.start(OWNER, request({ resumeHandle: first.result.resumeHandle }));
+    const resumed = await owning.start(OWNER, request({ resumeHandle: first.result.resumeHandle, addBudgetUsd: 1 }));
     if (!resumed.ok) throw new Error(resumed.refusal.code);
     const events = await owning.events(OWNER, resumed.value.runId, 0, new AbortController().signal);
     if (!events.ok) throw new Error(events.refusal.code);
@@ -95,7 +96,7 @@ describe("a FluxNode idempotency key", () => {
     const first = await lane.run({ spec: spec(), inputs: { note: "first note" }, options: { budgetUsd: 0.001 }, idempotencyKey: "two-resumes" }, { script: [press()] });
     expect(first.result.status).toBe("budget_out");
     lane.arm({ taskProcessing: null, script: [complete("Saved.")] });
-    const body = request({ resumeHandle: first.result.resumeHandle });
+    const body = request({ resumeHandle: first.result.resumeHandle, addBudgetUsd: 1 });
     const starts = await Promise.all([lane.fluxNodes.start(OWNER, body), lane.fluxNodes.start(OWNER, body)]);
     const ids = starts.map((value) => {
       if (!value.ok) throw new Error(value.refusal.code);

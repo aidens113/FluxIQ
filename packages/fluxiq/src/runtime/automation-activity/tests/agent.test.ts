@@ -3,7 +3,6 @@
 import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { currentAutomationStudioActivityAgent, runWithAutomationStudioActivityAgent } from "../index.ts";
-import { bindAutomationStudioActivityRun } from "../index.ts";
 import { automationStudioActivityHub } from "../index.ts";
 import { emitAutomationStudioActivity } from "../index.ts";
 import { AutomationStudioActivityHub } from "../index.ts";
@@ -70,19 +69,6 @@ describe("the agent an activity event comes from", () => {
     }));
     expect(seen[0]!.agent).toEqual({ role: "builder", briefId: "b-1" });
     expect(currentAutomationStudioActivityAgent()).toBeUndefined();
-  });
-
-  it("leaves a run started inside an agent frame to bind as before, and stamps its events", async () => {
-    await runWithAutomationStudioActivityAgent({ role: "validator", briefId: "b-1" }, () =>
-      runWithAutomationStudioActivity({ kind: "run", id: "", projectId: "p1" }, async () => {
-        say("too early");
-        bindAutomationStudioActivityRun("run-9");
-        say("Running step 1");
-      }, { pending: true }));
-    expect(seen.map((event) => [event.activityId, event.label, event.agent])).toEqual([
-      ["run:run-9", "Run started", { role: "validator", briefId: "b-1" }],
-      ["run:run-9", "Running step 1", { role: "validator", briefId: "b-1" }]
-    ]);
   });
 
   it("emits nothing in an agent frame with no unit of work", () => {

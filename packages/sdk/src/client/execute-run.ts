@@ -3,32 +3,30 @@
 
 import {
   FLUXNODE_API_PATHS,
-  fluxNodeAnswerEventResponseSchema,
   fluxNodeApiPath,
   fluxNodeStartRunResponseSchema,
   fluxNodeStopRunResponseSchema,
-  parseFluxNodeRunRequest,
   type FluxNodeRunEvent,
   type FluxNodeRunRequestInput
 } from "@fluxiq/contracts/fluxnode";
+import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import type { AnyFluxNode } from "../define/index.ts";
-import { FluxNodeApiError, SdkError } from "../errors/index.ts";
+import { SdkError } from "../errors/index.ts";
 import { answerFor } from "./answer-event.ts";
+import { answeringEvents } from "./answering-events.ts";
 import { followRun } from "./follow-run.ts";
+import { startRunBody } from "./start-run-body.ts";
 import type { RunOptions } from "./run-types.ts";
 import type { Transport } from "./transport.ts";
 
-const BENIGN_ANSWER_ERRORS = new Set(["event_already_answered", "run_ended"]);
-
-/** Starts the run `request` describes and yields its events until `ended`. `node` supplies the check. */
-export async function* executeRun(transport: Transport, request: FluxNodeRunRequestInput, node: AnyFluxNode | undefined, options: RunOptions): AsyncGenerator<FluxNodeRunEvent> {
+/**
+ * Starts the run `request` describes and yields its events until `ended`. `node` supplies the check; `settings`
+ * are the connection's client settings, sent as `context.clientSettings`.
+ */
+export async function* executeRun(transport: Transport, request: FluxNodeRunRequestInput, node: AnyFluxNode | undefined, options: RunOptions, settings: FluxIQClientSettings | undefined): AsyncGenerator<FluxNodeRunEvent> {
   if (options.signal?.aborted === true) throw new SdkError("aborted", "The AbortSignal was already aborted, so the run was not started.");
-  const checked = parseFluxNodeRunRequest(request);
-  if (!checked.ok) {
-    const lines = checked.issues.map((issue) => `${issue.path === "" ? "(request)" : issue.path}: ${issue.message}`);
-    throw new SdkError("invalid_inputs", `The run request is not valid:\n  ${lines.join("\n  ")}`, { issues: checked.issues });
-  }
-  const state = await transport.json({ method: "POST", path: FLUXNODE_API_PATHS.runs, body: checked.value, answer: fluxNodeStartRunResponseSchema });
+  const body = startRunBody(request, settings);
+  const state = await transport.json({ method: "POST", path: FLUXNODE_API_PATHS.runs, body, answer: fluxNodeStartRunResponseSchema });
   const stopWhenAborted = (): void => {
     transport
       .json({ method: "POST", path: fluxNodeApiPath("runStop", { runId: state.runId }), body: {}, answer: fluxNodeStopRunResponseSchema })
@@ -38,18 +36,7 @@ export async function* executeRun(transport: Transport, request: FluxNodeRunRequ
   };
   options.signal?.addEventListener("abort", stopWhenAborted, { once: true });
   try {
-    for await (const event of followRun(transport, state.eventsPath)) {
-      options.onEvent?.(event);
-      const answer = await answerFor(event, node, options);
-      if (answer !== undefined) {
-        try {
-          await transport.json({ method: "POST", path: fluxNodeApiPath("runAnswers", { runId: state.runId }), body: answer, answer: fluxNodeAnswerEventResponseSchema });
-        } catch (error) {
-          if (!(error instanceof FluxNodeApiError && BENIGN_ANSWER_ERRORS.has(String(error.apiCode)))) throw error;
-        }
-      }
-      yield event;
-    }
+    yield* answeringEvents(transport, state.runId, followRun(transport, state.eventsPath), { answer: (event) => answerFor(event, node, options), onEvent: options.onEvent });
   } finally {
     options.signal?.removeEventListener("abort", stopWhenAborted);
   }

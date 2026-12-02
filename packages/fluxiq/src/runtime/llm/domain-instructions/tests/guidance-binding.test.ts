@@ -4,7 +4,7 @@ import type { AutomationStudioLlmEvidenceRuntimeBinding } from "../../harness-op
 import { automationStudioLlmEvidenceRuntimeBindingChecked as checked } from "../index.ts";
 
 const binding = (): AutomationStudioLlmEvidenceRuntimeBinding => ({ domainId: "archive", deniedEvidenceKeys: [], tools: [], executeTool: async () => ({}) });
-const stored = (service: AutomationStudioService) => (service as unknown as { llmEvidenceRuntime: AutomationStudioLlmEvidenceRuntimeBinding }).llmEvidenceRuntime;
+const stored = (service: AutomationStudioService) => (service as unknown as { slots: { evidence: AutomationStudioLlmEvidenceRuntimeBinding } }).slots.evidence;
 
 describe("guidance at the actual binding boundary", () => {
   it.each([false, true])("validates guidance independently with other metadata=%s", (companions) => {

@@ -1,10 +1,11 @@
 // A turn's humanness: a whole number from 0 to 100 reaches the command's
 // context, anything else is refused before the turn is written, and a turn
-// without it carries nothing.
+// without it carries nothing. The command's context is the person's, FluxNode
+// port included (t1114 I-5), and the run the command started is the answer's.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const started = vi.hoisted(() => ({ contexts: [] as unknown[] }));
+const started = vi.hoisted(() => ({ contexts: [] as unknown[], execution: null as unknown }));
 
 vi.mock("../../../../../runtime/conversations/index.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../../runtime/conversations/index.ts")>()),
@@ -13,7 +14,7 @@ vi.mock("../../../../../runtime/conversations/index.ts", async (importOriginal) 
   automationStudioConversationCommandPort: () => ({ call: async () => ({ ok: true }) }),
   startAutomationStudioConversationCommand: async ({ context }: { context: unknown }) => {
     started.contexts.push(context);
-    return null;
+    return started.execution;
   }
 }));
 
@@ -25,7 +26,7 @@ type Payload = Parameters<typeof appendConversationTurnForRequest>[3];
 
 const caller = { userId: "user", sessionId: "session", paired: false };
 
-function harness(taskActs?: string[]) {
+function harness(taskActs?: string[], response: unknown = null) {
   const written: unknown[] = [];
   const dependencies = {
     registry: {},
@@ -34,11 +35,12 @@ function harness(taskActs?: string[]) {
       listProjects: async () => ({ projects: [] }),
       conversations: {
         callerFor: () => caller,
+        fluxNodesFor: (actor: unknown) => ({ boundTo: actor }),
         appendTurn: async (turn: unknown) => {
           written.push(turn);
           return { turnId: "t" };
         },
-        respondToPersonTurn: async () => ({ turn: { turnId: "t" }, response: null, problem: null, ...(taskActs ? { taskActs } : {}) })
+        respondToPersonTurn: async () => ({ turn: { turnId: "t" }, response, problem: null, ...(taskActs ? { taskActs } : {}) })
       }
     }
   };
@@ -48,7 +50,10 @@ function harness(taskActs?: string[]) {
 }
 
 describe("a chat turn's humanness", () => {
-  beforeEach(() => { started.contexts.length = 0; });
+  beforeEach(() => {
+    started.contexts.length = 0;
+    started.execution = null;
+  });
 
   it("hands the existing interpretation's declared task acts to the command", async () => {
     await harness(["delete"]).append({});
@@ -73,5 +78,17 @@ describe("a chat turn's humanness", () => {
     expect(started.contexts).toHaveLength(1);
     expect(started.contexts[0]).not.toHaveProperty("humanness");
     expect(Object.keys(started.contexts[0] as object)).not.toContain("humanness");
+  });
+
+  it("gives the command the FluxNode service bound to the person whose turn it is", async () => {
+    await harness().append({});
+    expect(started.contexts[0]).toMatchObject({ fluxNodes: { boundTo: { userId: "user", sessionId: "session" } } });
+  });
+
+  it("answers with the run the command started, beside its execution", async () => {
+    const run = { runId: "fnr-1", name: "chat.abc" };
+    started.execution = { capabilityId: "flow.createHere", status: "started", summary: "Started.", run };
+    const answer = await harness(undefined, { turnId: "answer", decision: { kind: "reply" } }).append({});
+    expect(answer).toMatchObject({ response: { run, execution: { run } } });
   });
 });

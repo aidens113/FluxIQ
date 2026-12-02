@@ -8,11 +8,9 @@
 // raised on loop detection's ladder (`./ladder-top.ts`), which steers the
 // model and offers its own decision of how to go on. A loop whose caller takes
 // the signal ends the round there only if that caller says so; any other loop
-// goes on, running the caller's own move first where it names one -- a
-// candidate build's retest of its latest revision (`./stall-recovery.ts`,
-// t477). The note never names a draft a loop does not have
-// (`../repeat-guard/candidate-feedback.ts`). Never silent, and never ended by a
-// count: the purse ends a loop that will not stop repeating.
+// goes on. The note never names a draft a loop does not
+// have (`../repeat-guard/feedback.ts`, `undrafted`). Never silent, and never
+// ended by a count: the purse ends a loop that will not stop repeating.
 
 import { automationStudioLlmDecisionContextSignature, automationStudioLlmDecisionContextSupersede } from "../decision-context/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID } from "../evidence-recall/tool-id.ts";
@@ -28,11 +26,10 @@ import { automationStudioLlmEvidenceLadderTop } from "./ladder-top.ts";
 import { automationStudioLlmEvidenceRefusalDecisionAsk } from "./refusal-decision-ask.ts";
 import { automationStudioLlmEvidenceRefusedOfAKind } from "./refusal-run.ts";
 import { automationStudioLlmEvidenceRepeatStall } from "./repeat-stall.ts";
-import type { AutomationStudioLlmEvidenceStallOutcome } from "./stall-recovery.ts";
 import type { AutomationStudioLlmEvidenceDecisionHandlerContext, AutomationStudioLlmEvidenceDecisionNext } from "./types.ts";
 
-/** What the loop does after a refused repeat: ask again, end, stall the round with the error its caller built, or run the call its caller recovers the stall with. */
-export type AutomationStudioLlmEvidenceRefusedRepeatNext = Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }> | { kind: "stalled"; error: unknown } | Extract<AutomationStudioLlmEvidenceStallOutcome, { kind: "recover" }>;
+/** What the loop does after a refused repeat: ask again, end, or stall the round with the error its caller built. */
+export type AutomationStudioLlmEvidenceRefusedRepeatNext = Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }> | { kind: "stalled"; error: unknown };
 
 /** Refuses one tool call as a repeat of `earlier`, unrun. */
 export function automationStudioLlmEvidenceHandleRefusedRepeat(
@@ -50,10 +47,9 @@ export function automationStudioLlmEvidenceHandleRefusedRepeat(
   const inARow = context.repeats.refusedAgain(iteration);
   const stop = automationStudioLlmEvidenceRepeatStop(context, inARow, undefined, iteration) ?? automationStudioLlmEvidenceLoopOverdue(context, iteration);
   if (stop) return stop;
-  // A loop that drafts nothing -- a project's supervisor, a reset -- is never told a Flow so far is tested and judged (t591).
-  const candidate = context.input.discoveryOnly === true;
+  // A loop that drafts nothing is never told a Flow so far is tested and judged (t591).
   // Where the model decides how to go on (`./refusal-decision-ask.ts`), a refused repeat asks for that decision too.
-  const note = automationStudioLlmEvidenceRefusalDecisionAsk(context, automationStudioLlmEvidenceRepeatRefusalNote({ toolId: decision.toolId, earlier, inARow, candidate, undrafted: !candidate && context.input.draft === false, recallOffered: context.toolIds.has(AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) }), decision.toolId, earlier, inARow);
+  const note = automationStudioLlmEvidenceRefusalDecisionAsk(context, automationStudioLlmEvidenceRepeatRefusalNote({ toolId: decision.toolId, earlier, inARow, undrafted: context.input.draft === false, recallOffered: context.toolIds.has(AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) }), decision.toolId, earlier, inARow);
   context.accountEvidence(note);
   automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID);
   evidence.push({ callId: `${AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID}.${iteration}`, toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, value: note });
@@ -114,29 +110,13 @@ export function automationStudioLlmEvidenceRerunChangedNothing(
 export function automationStudioLlmEvidenceRepeatStop(
   context: AutomationStudioLlmEvidenceDecisionHandlerContext,
   inARow: number,
-  issueCode?: string
-): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined;
-/**
- * The same, for a caller that can run a call: given the iteration, a loop with
- * no caller to end it runs the caller's own move where it names one
- * (`./stall-recovery.ts`), and answers that call to run.
- */
-export function automationStudioLlmEvidenceRepeatStop(
-  context: AutomationStudioLlmEvidenceDecisionHandlerContext,
-  inARow: number,
-  issueCode: string | undefined,
-  recoverAt: number
-): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> | undefined;
-export function automationStudioLlmEvidenceRepeatStop(
-  context: AutomationStudioLlmEvidenceDecisionHandlerContext,
-  inARow: number,
   issueCode: string = AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE,
-  recoverAt?: number
-): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> | undefined {
+  iteration?: number
+): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined {
   const { noProgress } = context;
   noProgress.stepped();
   if (inARow < AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW) return undefined;
-  const next = automationStudioLlmEvidenceLadderTop(context, recoverAt ?? context.accounting.iterations, context.loops.stalling(), issueCode, recoverAt);
+  const next = automationStudioLlmEvidenceLadderTop(context, iteration ?? context.accounting.iterations, context.loops.stalling(), issueCode);
   if (next) return next;
   // Going on: the run of refusals counts again from nothing, and the loop is steered off it afresh.
   context.repeats.stallRecovered();
@@ -147,9 +127,9 @@ export function automationStudioLlmEvidenceRepeatStop(
 /**
  * The ladder's next step once refusing has not worked, whether or not its
  * refusals came in a row (`./ladder-top.ts`): nothing while the loop goes on,
- * the caller's move to run, or how the round stops where its caller ends it.
+ * or how the round stops where its caller ends it.
  */
-export function automationStudioLlmEvidenceLoopOverdue(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> | undefined {
+export function automationStudioLlmEvidenceLoopOverdue(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined {
   const signal = context.loops.due();
-  return signal ? automationStudioLlmEvidenceLadderTop(context, iteration, signal, undefined, iteration) : undefined;
+  return signal ? automationStudioLlmEvidenceLadderTop(context, iteration, signal, undefined) : undefined;
 }

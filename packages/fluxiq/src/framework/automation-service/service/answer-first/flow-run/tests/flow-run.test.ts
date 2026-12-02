@@ -261,13 +261,6 @@ describe("a saved Flow's run", () => {
     expect(fixture.counts.liveSteps).toBe(0);
   });
 
-  it("does not fetch anything back or put anything back: nothing resets, and a hook is not called", async () => {
-    const prepareCandidateStart = vi.fn(async () => ({}));
-    const fixture = await flowRunFixture({ over: { prepareCandidateStart } }, cleanups);
-    await ran(fixture);
-    expect(prepareCandidateStart).not.toHaveBeenCalled();
-  });
-
   it("goes to the start location only by the Flow's own first step, kept by the assembly at its saved position", async () => {
     const target = libraryTarget();
     target.page = "elsewhere";

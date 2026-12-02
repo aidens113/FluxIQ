@@ -38,6 +38,27 @@ const OWN_PANEL_ASSISTANT: readonly string[] = [
   "studio:AnswerPanelAsk"
 ];
 
+// A person's FluxNode runs (t1114 B12): list, read, follow, read what a run
+// did (its evidence), answer, stop, take over or hand back, and export a
+// Flow, each decided on the workspace FRN
+// (the FluxNode API names no project: a run's home is chosen by the service).
+// Granting them on the workspace reaches no one else's run, because the
+// FluxNode service itself answers a person only about runs that person
+// started: another person's run is `unknown_run`, and its list holds only the
+// caller's own (`framework/automation-service/service/fluxnode/`). Starting a
+// run and registering a FluxNode are `studio:Create*`, under `WorkspaceCreate`.
+const OWN_FLUXNODE_RUNS: readonly string[] = [
+  "studio:ListFluxNodeRuns",
+  "studio:GetFluxNodeRun",
+  "studio:FollowFluxNodeRun",
+  "studio:GetFluxNodeRunEvidence",
+  "studio:AnswerFluxNodeRun",
+  "studio:StopFluxNodeRun",
+  "studio:ControlFluxNodeRun",
+  "studio:ExportFluxNodeFlow",
+  "studio:ExportFluxNodeFlowById"
+];
+
 /**
  * `FluxIQUserAccess`: the own-data rule. What a user reaches is what they
  * own, plus creating and listing in the workspace, plus managing their own
@@ -65,7 +86,7 @@ const OWN_PANEL_ASSISTANT: readonly string[] = [
  *   them, and the workspace's default key, are the workspace's decisions and
  *   are not granted. Nothing else is granted on the workspace FRN: an
  *   unfiltered list across the workspace, and an action on no specific
- *   resource, are denied. Sending to the assistant on the workspace's key needs
+ *   resource, are denied, except `OwnFluxNodeRuns` below. Sending to the assistant on the workspace's key needs
  *   no key action: the key is released server-side for that one call
  *   (`OwnPanelAssistant`'s `SendPanelMessage`), and `OwnData` never reaches
  *   another person's key, so it is never revealed, listed or changed.
@@ -83,6 +104,10 @@ const OWN_PANEL_ASSISTANT: readonly string[] = [
  *   declares, and only when `fluxiq:RequestOrigin` is `panel`: a paired
  *   browser's call carries `extension-chat`, so its credential never reaches
  *   them through this statement (the handlers refuse it as well).
+ * - `OwnFluxNodeRuns`: the person's own FluxNode runs (`OWN_FLUXNODE_RUNS`)
+ *   on the workspace FRN, from any origin: the panel, a paired client and an
+ *   API key all reach them. The FluxNode service, not IAM, keeps each person
+ *   to the runs they started, so another person's run answers as unknown.
  * - `OwnModelKey`: saving, replacing and removing the key the person's own
  *   chats use (`IAM_OWN_MODEL_KEY_ACTIONS`), on `user/${fluxiq:PrincipalId}`,
  *   which each of those endpoints declares as its only resource, from any
@@ -146,6 +171,12 @@ export const IAM_USER_ACCESS = defineIamPredefinedPolicy("FluxIQUserAccess", "v1
     Action: [...OWN_PANEL_ASSISTANT],
     Resource: "frn:fluxiq:iam:${fluxiq:WorkspaceId}:user/${fluxiq:PrincipalId}",
     Condition: { StringEquals: { "fluxiq:RequestOrigin": "panel" } }
+  },
+  {
+    Sid: "OwnFluxNodeRuns",
+    Effect: "Allow",
+    Action: [...OWN_FLUXNODE_RUNS],
+    Resource: IAM_WORKSPACE_PATTERNS.workspace
   },
   {
     Sid: "OwnModelKey",

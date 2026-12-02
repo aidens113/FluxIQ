@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AutomationStudioFlowInstruction } from "../../../../../flows/authoring/model/index.ts";
 import { appendRecordingEntry, createRecordingSession } from "../../../../../flows/authoring/model/index.ts";
-import { AutomationInstructionError, automationInstructionTasks, instructionBoundRunGate, requiredRecordingDescription, supportingAutomationRecordings } from "../index.ts";
+import { AutomationInstructionError, automationInstructionTasks, requiredRecordingDescription, supportingAutomationRecordings } from "../index.ts";
 import { AutomationStudioRunControlRegistry } from "../../../run-control/index.ts";
 
 function task(): AutomationStudioFlowInstruction { return { schemaVersion: "0.1", instructionId: "task", title: "Written task", body: "Calculate the requested value.", scope: { kind: "flow", projectId: "p", flowId: "f" }, priority: 50, status: "active", requirement: "advisory", createdAt: 1, updatedAt: 1 }; }
@@ -36,17 +36,4 @@ describe("explicit instruction authority", () => {
   });
   it("propagates referenced recording read errors", async () => { await expect(supportingAutomationRecordings("p", [{ linkedRecordingIds: ["r"] }], async () => { throw new Error("storage_unavailable"); })).rejects.toThrow("storage_unavailable"); });
   it.each([undefined, "", " ", "x".repeat(4001)])("requires explicit nonblank bounded new descriptions", value => { expect(() => requiredRecordingDescription(value)).toThrow(AutomationInstructionError); });
-  it("a direct registry resume cannot bypass current authority", async () => {
-    const registry = new AutomationStudioRunControlRegistry();
-    const control = registry.open("p", "r");
-    registry.pause("p", "r");
-    const verify = vi.fn().mockRejectedValue(new AutomationInstructionError("automation.instructions_required"));
-    const gate = instructionBoundRunGate(control, verify);
-    const waiting = gate.checkpoint({ nodeId: "next", step: 2 });
-    const answer = expect(waiting).rejects.toMatchObject({ code: "automation.instructions_required" });
-    registry.resume("p", "r");
-    await answer;
-    expect(verify).toHaveBeenCalledOnce();
-    registry.close("p", "r");
-  });
 });

@@ -247,13 +247,11 @@ describe("prior successful calls in the actual evidence loop", () => {
       if (reason === "person_needed") return { ...normal, personNeeded: true };
       return { ...normal, failure: { stage: "execution", category: "ambiguous_or_unknown", effect: "ambiguous", code: "read.unknown", retryable: false } };
     } });
-    const recoverStall = vi.fn(() => ({ call: { toolId: "core.run_node", input: {} } }));
-    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), readCall("c", "three"), batchCall(["a", "b", "c"]), complete], { toolFailures: "observe", recoverStall });
+    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), readCall("c", "three"), batchCall(["a", "b", "c"]), complete], { toolFailures: "observe" });
     const ended = await result;
     expect(f.actualItems).toEqual(["one", "two", "three", "one", "two"]);
     expect(ended.accounting.toolCalls).toBe(5);
     expect(summary(decide, 4)).toMatchObject({ status: "stopped", executed: 2, skipped: 1, stoppedAt: 1 });
-    expect(recoverStall).not.toHaveBeenCalled();
     expect(JSON.stringify(decide.mock.calls)).not.toContain("private-host-error");
     expect(ended.trace.some((row) => row.callId === "batch.member.1")).toBe(true);
     if (ended.ok) expect(ended.steps).toHaveLength(3);
@@ -278,7 +276,7 @@ describe("prior successful calls in the actual evidence loop", () => {
     expect(f.actualItems).toEqual(["one", "two", "one"]);
   });
 
-  it("does not batch during candidate wrap-up or after a deadline crossed by the provider decision", async () => {
+  it("does not batch after a deadline crossed by the provider decision", async () => {
     const f = priorNodesFixture();
     let now = 0;
     const decide = vi.fn(async (request: Parameters<AutomationStudioLlmEvidenceLoopInput["decide"]>[0]) => {
@@ -289,28 +287,17 @@ describe("prior successful calls in the actual evidence loop", () => {
       }
       return complete;
     });
-    await f.run([], { decide, discoveryOnly: true, budget: { maxDurationMs: 10_000, now: () => now } }).result;
+    await f.run([], { decide, budget: { maxDurationMs: 10_000, now: () => now } }).result;
     expect(f.actualItems).toEqual(["one"]);
   });
 
-  it("withholds the batch when only candidate finishing remains", async () => {
+  it("does not replay or add steps when a member reaches the look guard", async () => {
     const f = priorNodesFixture();
-    const { result, decide } = f.run([readCall("a"), readCall("b", "two"), batchCall(["a", "b"]), complete], { discoveryOnly: true, budget: { maxTotalTokens: 80, maxTokensPerDecision: 10 } });
-    await result;
-    const request = decide.mock.calls[2]?.[0];
-    expect(request?.tools.some((tool) => tool.toolId === "core.run_nodes")).toBe(false);
-    expect(f.actualItems).toEqual(["one", "two"]);
-  });
-
-  it("does not recover, replay or add steps when a member reaches the look guard", async () => {
-    const f = priorNodesFixture();
-    const recoverStall = vi.fn(() => ({ call: { toolId: "core.run_node", input: {} } }));
     const originals = Array.from({ length: 7 }, (_, i) => readCall(`a${i}`, `item${i}`));
-    const { result } = f.run([...originals, batchCall(["a0", "a1"]), complete], { recoverStall });
+    const { result } = f.run([...originals, batchCall(["a0", "a1"]), complete], {});
     const ended = await result;
     // No count of looks ends the round (t1056): the batch runs both its looks, caught as a repeat, and the model completes.
     expect(ended).toMatchObject({ ok: true, accounting: { toolCalls: 9 } });
-    expect(recoverStall).not.toHaveBeenCalled();
     expect(ended.steps).toHaveLength(7);
     expect(f.actualItems).toHaveLength(9);
   });

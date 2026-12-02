@@ -1,13 +1,12 @@
 import { automationStudioAnswerFirstModelResolution } from "./service/answer-first/task-model/index.ts";
-import { AutomationInstructionError, AutomationStudioInstructionAuthority, requiredRecordingDescription, supportingAutomationRecordings, instructionBoundRunGate } from "./service/instruction-led/index.ts";
+import { AutomationInstructionError, AutomationStudioInstructionAuthority, requiredRecordingDescription, supportingAutomationRecordings } from "./service/instruction-led/index.ts";
 import { bindTrustedModuleIdentity, type TrustedModuleBuildIdentity } from "../../runtime/build-identity/modules/index.ts";
 import { readCoreRuntimeBuildIdentity } from "../../runtime/build-identity/index.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { AutomationStudioCommandContextController } from "./service/command-context/index.ts";
-import { AutomationStudioCommandExecutionController, AutomationStudioRequiredCommandRun } from "./service/command-execution/index.ts";
-import type { AutomationStudioRuntimeSessionRunInput } from "./service/runtime-session/index.ts";
+import { AutomationStudioCommandExecutionController } from "./service/command-execution/index.ts";
 import type { AutomationStudioSnapshot } from "../../api-contracts/automation.ts";
 import type { AutomationStudioHierarchyChildrenPage, AutomationStudioHierarchyNode, AutomationStudioProject, AutomationStudioProjectCategory, AutomationStudioProjectChangeFeedPage, AutomationStudioProjectHierarchy } from "../../api-contracts/automation.ts";
 import {
@@ -15,7 +14,6 @@ import {
   appendRecordingNote,
   automationStudioFlowRepresentationKind,
   createAutomationStudioFixture,
-  createBlankAutomationStudioFlowArtifact,
   withAutomationStudioFlowRepresentation,
   createPublishedFlowSnapshot,
   getCallFlowConfiguration,
@@ -71,46 +69,30 @@ import {
   validateAutomationStudioFlow
 } from "../../flows/authoring/model/index.ts";
 import type { LearnedTaskModel } from "./learning/index.ts";
-import { compileFlowSource, convertCodeOwnedFlowToVisual, generateFlowTypeScript, verifyCodeOwnedFlowCompilation, type AutomationStudioFlowCompilation } from "../../flows/authoring/dsl/index.ts";
+import { compileFlowSource, convertCodeOwnedFlowToVisual, type AutomationStudioFlowCompilation } from "../../flows/authoring/dsl/index.ts";
 import type { EvidenceClaim, EvidenceFact, EvidenceObservation, SignalMiningResult, StateActionCorrelation } from "./mining/index.ts";
-import { normalizeRecordingTimeline, selectActionContextStateEntryIds, type NormalizationOptions, type NormalizedTimeline } from "../../runtime/recording/normalization/index.ts";
-import { AUTOMATION_STUDIO_WITHHELD_VALUE, runAutomationStudioGraph, type AutomationStudioNodeAttemptTrace, type AutomationStudioRecoveryBudget } from "./executor/index.ts";
-import { runCanonicalAutomationStudioFlow } from "./composite-executor.ts";
-import { routeAutomationStudioRun, startAutomationStudioBuildRouting } from "./route-state/index.ts";
+import { normalizeRecordingTimeline, type NormalizationOptions, type NormalizedTimeline } from "../../runtime/recording/normalization/index.ts";
+import { startAutomationStudioBuildRouting } from "./route-state/index.ts";
 import {
-  behaviorForAutomationStudioTrainingMode,
-  computeAutomationStudioStabilityMetrics,
-  decideAutomationStudioTrainingBudget,
-} from "../../runtime/adaptation/training-modes.ts";
-import {
-  resolveAutomationStudioLlmTokenLimits,
   runAutomationStudioLlmHarness,
   type AutomationStudioLlmProvider,
   type AutomationStudioLlmProviderResolution,
   type AutomationStudioLlmProviderResolverInput,
 } from "../../runtime/llm/index.ts";
 export type { AutomationStudioLlmProviderResolution, AutomationStudioLlmProviderResolverInput } from "../../runtime/llm/index.ts";
-import { automationStudioJudgeEvidenceCapability } from "../../runtime/llm/harness-options/index.ts";
-import { adaptationConfidence, adaptationValidationCounts, annotateAutomationStudioRunDetailWithRuntimeLlm, automationStudioRecoveryConversationTurns, automationStudioUnresolvedFailedAttempt, evaluateFlowAdaptationPromotionGates, type AutomationStudioReauthorEndingWatch, type AutomationStudioRuntimeRecoveryPorts } from "../../runtime/adaptation/recovery/index.ts";
-import { AUTOMATION_STUDIO_LLM_DESCRIBE_NODES_TOOL_ID, assertAutomationStudioFlowBootstrapPlanHandlesResolved, automationStudioEvidenceBuildBound, automationStudioFlowBootstrapDraftStepIsWritable, automationStudioFlowBootstrapDraftActs, automationStudioFlowDraftDryRunGate, automationStudioFlowDraftReplayClearedCode, automationStudioHarnessInputWithDeniedEvidenceKeys, automationStudioHarnessOptionRegistry, automationStudioLlmEvidenceRecallStore, automationStudioLlmNodeDescriptions, automationStudioLlmUnusableDecisionError, checkAutomationStudioFlowBootstrapCompletion, resolveAutomationStudioFlowBootstrapPlanParameters, runAutomationStudioLlmEvidenceLoop, type AutomationStudioFlowBootstrapCompletionVerdict, type AutomationStudioLlmEvidenceLoopResult, type AutomationStudioLlmEvidenceLoopTrace, type AutomationStudioLlmEvidenceRuntimeBinding, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult, AutomationStudioLlmRunPurse, automationStudioFlowDraftPlanNodeIds, automationStudioLlmEvidenceLoopRouteChecked, automationStudioLlmBuildTrace, automationStudioLlmEvidenceRuntimeBindingChecked, automationStudioLlmResolutionWithinFlowSettings, automationStudioLlmResolverWithDomainInstructions, automationStudioLlmRunJudgeModelId, automationStudioLlmStepLogTool, automationStudioRuntimeAdaptationContextForLlmRun, type AutomationStudioRuntimeSessionLlm, type AutomationStudioLlmBuildPurseCharged, automationStudioLlmRunCostCeilingUsd } from "../../runtime/llm/index.ts";
-import { sayAutomationStudioResultCheck } from "../../runtime/result-verification/check-schedule/index.ts";
-import { automationStudioActivityDecisionReason, emitAutomationStudioActivity, observeAutomationStudioEvidenceLoop } from "../../runtime/automation-activity/index.ts";
-import { automationStudioAppliedJudgedBuildTrial, automationStudioFlowGraphVersion, automationStudioFlowJudgedBuildTrialFromMetadata, automationStudioMetadataWithFlowVersions, automationStudioRunFlowVersions, type AutomationStudioFlowGraphJudgement } from "../../runtime/flow-authoring/version/index.ts";
-import { automationStudioResultJudgedBuildTrialOfSavedFlow, automationStudioResultVerificationProvider, verifyAutomationStudioRuntimeSessionResult, type AutomationStudioResultVerificationPorts, type AutomationStudioResultVerificationStatus } from "../../runtime/result-verification/index.ts";
-import { automationStudioFlowDraftKeepSavedUntestedEdits, automationStudioFlowDraftReplayable } from "../../runtime/flow-authoring/draft/index.ts";
-import { automationStudioFlowBootstrapGenerationCatch, AutomationStudioFlowBootstrapGenerationError, automationStudioFlowBootstrapSeedSignature, automationStudioFlowBootstrapFailureDiagnosticOf, automationStudioFlowBootstrapIncompleteDraftContinuation, automationStudioFlowBootstrapIncompleteDraftKeeper, automationStudioInstructedActsChecklist, flowBootstrapEvidenceCompletionFailure, flowBootstrapHarnessFailure, runAutomationStudioFlowBootstrapBuildPhases, automationStudioFlowBootstrapUnchangedCompleteRefusal, automationStudioFlowBootstrapFinishingVerdictDetail, type AutomationStudioFlowBootstrapFinishingVerdict, type AutomationStudioFlowBootstrapRoundRequest, flowBootstrapPhaseFailure, type AutomationStudioFlowBootstrapFailureStage, type AutomationStudioFlowBootstrapPhaseFailureCode, automationStudioInstructedActs, automationStudioFlowBootstrapInstructionColumns } from "../../runtime/flow-authoring/bootstrap/index.ts";
-import { automationStudioNodeDeclarationRequired, parseAutomationStudioPermittedConsequences, type AutomationStudioActionConsequence } from "../../runtime/action-permission-requests/index.ts";
-import { AutomationStudioLearnedPaces, automationStudioEvidenceFlowBootstrapDraftCompletionSchema, automationStudioFlowBootstrapActionPermissions, automationStudioFlowBootstrapPersonNeeded, automationStudioFlowBootstrapSizeLimitsOf, validateAutomationStudioFlowBootstrapPlan, type AutomationStudioFlowBuildPlan } from "../../runtime/flow-authoring/bootstrap/index.ts";
-import { AutomationStudioSiteResetLedger, AutomationStudioSiteResetProjectLedger } from "../../runtime/flow-authoring/bootstrap/site-reset/index.ts";
-import { assertAutomationStudioBootstrapHasNoRecordingProvenance, automationStudioBootstrapTargetRefusal, bootstrapAdaptationAsFlowAdaptation, normalizeAutomationStudioFlowBuildPlan, sanitizedBootstrapAccounting, type AutomationStudioBootstrapAccounting, type AutomationStudioBootstrapAdaptation, type AutomationStudioBootstrapAdaptationMode, type AutomationStudioBootstrapAdaptationOrigin, type AutomationStudioBootstrapExistingTopology } from "../../runtime/flow-authoring/bootstrap/index.ts";
-import type { executeAutomationStudioRuntimePatch } from "../../runtime/adaptation/live-patch.ts";
+import { adaptationConfidence, adaptationValidationCounts, evaluateFlowAdaptationPromotionGates } from "../../runtime/adaptation/recovery/index.ts";
+import { AUTOMATION_STUDIO_LLM_DESCRIBE_NODES_TOOL_ID, assertAutomationStudioFlowBootstrapPlanHandlesResolved, automationStudioHarnessInputWithDeniedEvidenceKeys, automationStudioHarnessOptionRegistry, automationStudioLlmEvidenceRecallStore, automationStudioLlmNodeDescriptions, type AutomationStudioLlmEvidenceLoopTrace, type AutomationStudioLlmEvidenceRuntimeBinding, automationStudioLlmBuildTrace, automationStudioLlmEvidenceRuntimeBindingChecked, automationStudioLlmResolutionWithinFlowSettings, automationStudioLlmResolverWithDomainInstructions, type AutomationStudioLlmBuildPurseCharged, automationStudioLlmRunCostCeilingUsd } from "../../runtime/llm/index.ts";
+import { automationStudioAppliedJudgedBuildTrial } from "../../runtime/flow-authoring/version/index.ts";
+import { automationStudioFlowBootstrapGenerationCatch, AutomationStudioFlowBootstrapGenerationError, automationStudioFlowBootstrapFailureDiagnosticOf, automationStudioFlowBootstrapFinishingVerdictDetail, type AutomationStudioFlowBootstrapFinishingVerdict, flowBootstrapPhaseFailure, type AutomationStudioFlowBootstrapFailureStage, type AutomationStudioFlowBootstrapPhaseFailureCode } from "../../runtime/flow-authoring/bootstrap/index.ts";
+import { automationStudioFlowBootstrapActionPermissions, automationStudioFlowBootstrapSizeLimitsOf, validateAutomationStudioFlowBootstrapPlan, type AutomationStudioFlowBuildPlan } from "../../runtime/flow-authoring/bootstrap/index.ts";
+import { assertAutomationStudioBootstrapHasNoRecordingProvenance, bootstrapAdaptationAsFlowAdaptation, normalizeAutomationStudioFlowBuildPlan, sanitizedBootstrapAccounting, type AutomationStudioBootstrapAccounting, type AutomationStudioBootstrapAdaptation, type AutomationStudioBootstrapAdaptationMode, type AutomationStudioBootstrapAdaptationOrigin, type AutomationStudioBootstrapExistingTopology } from "../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../../runtime/loop-limits/index.ts";
 import { packAutomationStudioReusableLlmContext, type AutomationStudioReusableLlmContextPacket, type AutomationStudioReusableLlmContextPackingResult } from "../../runtime/llm/reusable-context/index.ts";
 import type { AutomationStudioHostRuntimeBoundary } from "../../runtime/native-nodes/index.ts";
 import type { AutomationStudioNativeNodeRuntime } from "../../runtime/native-nodes/index.ts";
 import { finalizeRecordingStateLinks } from "./state-linker.ts";
-import { type RecordingFlowProposalArtifact, type RecordingFlowProposalDestination } from "../../runtime/recording/recording-flow-proposal.ts";
-import { AutomationStudioGatewayTraceServicePools, automationStudioGatewayTraceBuildId, bindAutomationStudioGatewayTraceRun, withAutomationStudioGatewayTraceBuildActivity, withAutomationStudioGatewayTraceRunActivity } from "../../runtime/recording/gateway-trace/wiring/index.ts";
+import { type RecordingFlowProposalArtifact } from "../../runtime/recording/recording-flow-proposal.ts";
+import { AutomationStudioGatewayTraceServicePools, automationStudioGatewayTraceBuildId, withAutomationStudioGatewayTraceBuildActivity } from "../../runtime/recording/gateway-trace/wiring/index.ts";
 import { AutomationStudioNodeRegistry, type AutomationStudioNodeDefinition } from "./nodes/index.ts";
 import {
   addRecordingPipelineArtifactId,
@@ -122,11 +104,8 @@ import {
 } from "../../runtime/recording/pipeline-model.ts";
 import {
   average,
-  asStringArray,
   createTaskProposalModelFromMiningRun,
-  policyGraphToAutomationStudioFlow,
   uniqueEvidenceReferences,
-  withPolicyOutgoingEdges,
   type PolicyGraphPatch,
   type PolicyProposalArtifact
 } from "../../runtime/recording/policy-model.ts";
@@ -137,7 +116,7 @@ import {
   AutomationStudioProjectPaths,
   AutomationStudioLegacyRetirementStore,
   AutomationStudioBootstrapAdaptationStore,
-  AutomationStudioFlowBootstrapIncompleteDraftStore, AutomationStudioFlowBootstrapCreationSpendStore, AutomationStudioFlowCandidateDraftStore,
+  AutomationStudioFlowBootstrapCreationSpendStore, AutomationStudioFlowCandidateDraftStore,
   AutomationStudioObjectDocuments,
   AutomationStudioFlowStore,
   AutomationStudioAdaptationPatches,
@@ -167,13 +146,11 @@ import {
   pipelineArtifactKinds,
   flowMapRouteGroups,
   flowMapSortedRules,
-  flowSummaryFromFlow,
   isJsonRecord,
-  jsonObjectFromUnknown,
   removeUndefinedSubflowFields,
   uniqueStrings,
   upsertBy,
-  compactJsonObject, decideAutomationStudioAdaptiveRetry, automationStudioRunDetailWithDeclinedAdaptiveRetry,
+  compactJsonObject,
   errorMessage,
   AutomationStudioProposalGeneration,
   AutomationStudioFlowSubflowMigration,
@@ -184,7 +161,7 @@ import {
   AutomationStudioRecordingDeletion, removePathWithRetry,
   type AutomationPipelineArtifacts,
   type ReplayResultArtifact,
-  recordingTimelineForProposalMapping, openRecordingProposalNotice, recordingProposalForMapper, appendRecordingProposalToFlow, recordingCandidateDefinition, materializeRecordingNode,
+  recordingTimelineForProposalMapping, openRecordingProposalNotice, recordingProposalForMapper,
   AutomationStudioProposalApproval,
   clampInteger,
   embedAutomationStudioTaskGraphs, inspectAutomationStudioFlowMigration, type AutomationStudioFlowMigrationInspection, listAutomationStudioProposalSummaries, repairAutomationStudioFlowSummaryMetadataIndex, updateAutomationStudioProject, withAutomationStudioCanonicalFlowHierarchySubflows,
@@ -212,25 +189,21 @@ import {
   pipelineIndexWithoutRecording,
   type AutomationStudioProjectIndex,
   type AutomationStudioProjectRecord,
-  type AutomationStudioSubflowSummary,
   type RecordingIndex,
-  automationStudioFlowBootstrapInstructionAuthority, automationStudioFlowBootstrapExecutionAuthority, recordAutomationStudioFlowGraphJudgements, saveProjectPartsOfAppliedAdaptation, AutomationStudioProjectParts, automationStudioFlowWriterKeepingPartCalls, automationStudioOpenPartRun,
+  automationStudioFlowBootstrapInstructionAuthority, automationStudioFlowBootstrapExecutionAuthority, saveProjectPartsOfAppliedAdaptation, AutomationStudioProjectParts, automationStudioFlowWriterKeepingPartCalls, automationStudioOpenPartRun,
   AutomationStudioRecordingEntryRemoval
 } from "./service/index.ts";
 import { AutomationStudioConversations } from "../../runtime/conversations/index.ts";
 import { AutomationStudioDomainBuildStateStore } from "../../runtime/flow-authoring/domain-build-state/index.ts";
 import { AutomationStudioRunControlRegistry } from "./run-control/index.ts";
 import { readAutomationStudioFlowRunDetail } from "./service/run-detail-read/index.ts";
-import { AutomationStudioParkedRunExpiry, AutomationStudioOrphanedRunSweep, AutomationStudioLateActionResults, automationStudioHeldRepairVerification, bindAutomationStudioInRunRepair, writeAutomationStudioRuntimeSessionFiles, admitAutomationStudioRuntimeSession, automationStudioPageHeldReader, assertAutomationStudioRunRequirements, automationStudioRunGraphOptions, automationStudioSubflowGraphIsOwned, automationStudioBindRouterSubflowFrame, annotateAutomationStudioRunDetailWithRecoveryState, automationStudioRequestedRunId, endAutomationStudioRuntimeSessionAfterThrow } from "./service/runtime-session/index.ts";
+import { AutomationStudioParkedRunExpiry, AutomationStudioOrphanedRunSweep, AutomationStudioLateActionResults, writeAutomationStudioRuntimeSessionFiles } from "./service/runtime-session/index.ts";
 export type { AutomationPipelineArtifacts, AutomationStudioAdaptationPolicySummary, AutomationStudioAdaptationSummary, AutomationStudioAdaptationSummaryPage, AutomationStudioChangeProposalSummary, AutomationStudioFlowRunSummaryPage, AutomationStudioInstructionSummary, AutomationStudioInstructionSummaryPage, AutomationStudioRouterSummary, AutomationStudioSubflowSummary, AutomationStudioSubflowSummaryPage, AutomationStudioWriteProjectObjectAssetInput, AutomationStudioWriteProjectObjectAssetResult, CreateFlowSubflowInput, CreateRecordingFlowProposalsResult, GenerateRecordingProposalInput, GenerateRecordingProposalResult, NormalizationReviewArtifact, ProcessFinalizedRecordingResult, ReplayResultArtifact } from "./service/index.ts";
-import { ProgramJsonStore, programDataFile, programStateConnections, safeSegment } from "../persistence/program-state/storage.ts";
-import type { JsonObject, JsonValue } from "../../core/index.ts";
+import { ProgramJsonStore, safeSegment } from "../persistence/program-state/storage.ts";
+import type { JsonObject } from "../../core/index.ts";
 import type { IoRegistry } from "../../io/index.ts";
 import type { RuntimeService } from "../../runtime/index.ts";
-import { automationStudioRunEndViewReader } from "./service/end-view/index.ts";
-import { promoteAutomationStudioCandidateTrial, type AutomationStudioPrepareCandidateStart } from "./service/candidate-trial/index.ts";
-import { AUTOMATION_STUDIO_PROJECT_BUILD_SUPERVISOR_LEDGER, AutomationStudioProjectBuildPermissions, automationStudioProjectBuildWholeTrials, promoteAutomationStudioProjectBuild, runAutomationStudioProjectBuild } from "./service/project-build/index.ts";
-import { AutomationStudioServiceTrialCollaboratorRegistry, automationStudioServiceRegistryResolution, automationStudioServiceTrialEnvironment } from "./service/trial-ports/index.ts";
+import { AutomationStudioServiceTrialCollaboratorRegistry, automationStudioServiceRegistryResolution } from "./service/trial-ports/index.ts";
 import {
   type CanonicalAutomationStudioRepositories,
   createCanonicalAutomationStudioMemoryRepositories,
@@ -273,18 +246,18 @@ import {
   encodeAutomationStudioPageCursor
 } from "../persistence/automation/index.ts";
 import { adaptationApprovalModeForStore, adaptationEvidenceForStore, adaptationFromTypedStoreDetail, adaptationPolicySummaryFromPolicy, adaptationSummaryFromAdaptation, changeProposalSummaryFromProposal, type AutomationStudioChangeProposalSummaryPage, type ReviewFlowAdaptationInput } from "./service/adaptation-projections/index.ts";
-import { AutomationStudioBootstrapInstructionInventory, automationStudioFlowBootstrapGenerationContext, generateAutomationStudioFlowCandidateDraft, automationStudioFlowBootstrapUnusableDecisions, automationStudioFlowBootstrapLoopSignal, AutomationStudioBuildCancellation, saveAutomationStudioFlowGenerationGoal, assertAutomationStudioBootstrapPermissionAnswered, automationStudioFlowBootstrapBuildJudge, automationStudioFlowBootstrapBuiltLoop, automationStudioFlowBootstrapCreationPurse, assertAutomationStudioBootstrapTarget, automationStudioBootstrapAppliedParent, assertExactObjectFields, automationStudioBootstrapPermissionOutcome, automationStudioBootstrapStateDigestHook, automationStudioFlowBootstrapExtendSubject, automationStudioFlowBootstrapGenerationReadiness, automationStudioObservedTestTool, bootstrapAdaptationAuditEvent, bootstrapHarnessAccounting, evidenceTraceAuditDetail, readAutomationStudioFlowBootstrapGenerationRequest, requiredBootstrapCommandId, requiredBootstrapDigest, requiredBootstrapSettingsRevision, sanitizeEvidenceLoopTrace, type AutomationStudioBootstrapPermissionOutcome, type AutomationStudioFlowBootstrapGenerationReadiness, type AutomationStudioGenerateFlowBootstrapAdaptationInput, type AutomationStudioGenerateFlowBootstrapAdaptationResultFor, type AutomationStudioGenerateFlowBootstrapAdaptationResult, type AutomationStudioAnswerFirstCallerOptions } from "./service/flow-bootstrap-commands/index.ts";
+import { AutomationStudioBootstrapInstructionInventory, automationStudioFlowBootstrapGenerationContext, AutomationStudioBuildCancellation, saveAutomationStudioFlowGenerationGoal, assertAutomationStudioBootstrapPermissionAnswered, automationStudioFlowBootstrapCreationPurse, assertAutomationStudioBootstrapTarget, automationStudioBootstrapAppliedParent, automationStudioFlowBootstrapGenerationReadiness, bootstrapAdaptationAuditEvent, evidenceTraceAuditDetail, readAutomationStudioFlowBootstrapGenerationRequest, sanitizeEvidenceLoopTrace, type AutomationStudioBootstrapPermissionOutcome, type AutomationStudioFlowBootstrapGenerationReadiness, type AutomationStudioGenerateFlowBootstrapAdaptationInput, type AutomationStudioGenerateFlowBootstrapAdaptationResultFor, type AutomationStudioGenerateFlowBootstrapAdaptationResult, type AutomationStudioAnswerFirstCallerOptions } from "./service/flow-bootstrap-commands/index.ts";
 import { flowMapExpansionStatus, nextRouteGroupOrder, nextRouteOrder, removeUndefinedRouteRuleFields, routeConditionFromInput, routeRuleMetadataWithGroup, routeRuleMetadataWithoutGroup, sqlRouterGroupToFlowGroup, sqlRouterRouteToFlowRule, withFlowMapRouteGroups, type AutomationStudioRouterRoutePage, type AutomationStudioRouterTargetReferenceBatch, type AutomationStudioSubflowTargetPage, type UpsertFlowMapRouteGroupInput, type UpsertFlowMapRouteInput } from "./service/flow-map-routes/index.ts";
-import { adaptationPolicyFromFlowMetadata, automationStudioFlowHumanness, automationStudioFlowSettingsFingerprint, mergedFlowSettingsMetadata, trainingModeSettingsFromMetadata } from "./service/flow-settings/index.ts";
+import { adaptationPolicyFromFlowMetadata, automationStudioFlowSettingsFingerprint, mergedFlowSettingsMetadata } from "./service/flow-settings/index.ts";
 import { normalizeCustomHierarchyNode, requiredHierarchyId } from "./service/hierarchy-nodes/index.ts";
 import { readJsonLinePage } from "./service/json-lines/index.ts";
 import { listAutomationStudioProjectProblems, type AutomationStudioProblemPage } from "./service/problems/index.ts";
 import { executionPublicationDependencyState } from "./service/publication-dependencies/index.ts";
-import { countRecordingEntryTypes, recordingProposalReplacementBase, recordingSummaryFromSession, recordingUpdatedAt, summaryRecordingSession, type RecordingSummaryItem, type RecordingSummaryList } from "./service/recording-projections/index.ts";
+import { countRecordingEntryTypes, recordingSummaryFromSession, recordingUpdatedAt, summaryRecordingSession, type RecordingSummaryItem, type RecordingSummaryList } from "./service/recording-projections/index.ts";
 import { buildRecordingStateIndex, missingRecordingStateLookup, recordingEntryIsActionLike, resolveRecordingStateIndexItem, type RecordingEntryStateLookupInput, type RecordingEntryStateLookupResult, type RepairRecordingStateIndexResult } from "./service/recording-state-index/index.ts";
-import { reusableLlmContextSummary, type AutomationStudioReusableLlmContextFeatureStatus, type AutomationStudioReusableLlmContextFreshEvidenceInput, type AutomationStudioReusableLlmContextHostConfiguration, type AutomationStudioReusableLlmContextOption, type AutomationStudioReusableLlmContextSelection, type AutomationStudioReusableLlmContextSummary } from "./service/reusable-context/index.ts";
-import { automationStudioAdaptationReplayRecorder, automationStudioLabFlowPurse, automationStudioRerunPreflight, automationStudioResultRepairPorts, automationStudioRepairedRunResultCheck, automationStudioRunResultCheck, resolveAutomationStudioResultCheckProvider, resolveAutomationStudioUnattendedRepairAuthority, resolveAutomationStudioRuntimeAdaptationContext, type AutomationStudioResultCheckCallerPays, type AutomationStudioResultCheckProviderRequest, type AutomationStudioResultCheckProviderResolution, type AutomationStudioRunResultCheck, normalizeAutomationStudioRuntimeInterventionMode, promoteAutomationStudioRuntimeAdaptation, recoveryBudgetFromRuntimeAdaptationContext, runtimeAdaptationContextDiagnostics, runtimeAdaptationContextWithRunOverride, rerunAutomationStudioSessionAfterRepair, runtimeRunDetailWithAdaptationContext, settleAutomationStudioRunJudgedPromotions, settleAutomationStudioRunJudgedReauthor, runtimeTrainingBudgetStateFromSummaries, type AutomationStudioRuntimeAdaptationContext, type AutomationStudioRuntimeInterventionMode } from "./service/runtime-adaptation/index.ts";
+import { reusableLlmContextSummary, type AutomationStudioReusableLlmContextFeatureStatus, type AutomationStudioReusableLlmContextHostConfiguration, type AutomationStudioReusableLlmContextOption, type AutomationStudioReusableLlmContextSummary } from "./service/reusable-context/index.ts";
 import { clampNumber, normalizePositiveInteger } from "./service/scalar-readings/index.ts";
+import { AutomationStudioServiceRuntimeSlots } from "./service/runtime-selection/index.ts";
 export type { AutomationStudioChangeProposalSummaryPage, ReviewFlowAdaptationInput } from "./service/adaptation-projections/index.ts";
 export type { AutomationStudioCandidateDraftTrial, AutomationStudioGeneratedCandidateTrial, AutomationStudioGenerateFlowBootstrapAdaptationInput, AutomationStudioGenerateFlowBootstrapAdaptationResult } from "./service/flow-bootstrap-commands/index.ts";
 export type { AutomationStudioRouterRoutePage, AutomationStudioRouterTargetReferenceBatch, AutomationStudioSubflowTargetPage, UpsertFlowMapRouteGroupInput, UpsertFlowMapRouteInput } from "./service/flow-map-routes/index.ts";
@@ -292,9 +265,7 @@ export type { AutomationStudioFlowMigrationInspection } from "./service/legacy/i
 export type { AutomationStudioProblemPage } from "./service/problems/index.ts";
 export type { RecordingSummaryItem, RecordingSummaryList } from "./service/recording-projections/index.ts";
 export type { RecordingEntryStateLookupInput, RecordingEntryStateLookupResult, RepairRecordingStateIndexResult } from "./service/recording-state-index/index.ts";
-export type { AutomationStudioReusableLlmContextFeatureStatus, AutomationStudioReusableLlmContextFreshEvidenceInput, AutomationStudioReusableLlmContextHostConfiguration, AutomationStudioReusableLlmContextOption, AutomationStudioReusableLlmContextSelection, AutomationStudioReusableLlmContextSummary } from "./service/reusable-context/index.ts";
-export { normalizeAutomationStudioRuntimeInterventionMode } from "./service/runtime-adaptation/index.ts";
-export type { AutomationStudioRuntimeAdaptationContext } from "./service/runtime-adaptation/index.ts";
+export type { AutomationStudioReusableLlmContextFeatureStatus, AutomationStudioReusableLlmContextHostConfiguration, AutomationStudioReusableLlmContextOption, AutomationStudioReusableLlmContextSummary } from "./service/reusable-context/index.ts";
 export type AutomationStudioServiceOptions = {
   dataDir?: string;
   storageRootDir?: string;
@@ -302,11 +273,7 @@ export type AutomationStudioServiceOptions = {
   repositories?: CanonicalAutomationStudioRepositories;
   llmProviderResolver?: (input: AutomationStudioLlmProviderResolverInput) => AutomationStudioLlmProviderResolution | AutomationStudioLlmProvider | undefined | Promise<AutomationStudioLlmProviderResolution | AutomationStudioLlmProvider | undefined>;
   llmEvidenceRuntime?: AutomationStudioLlmEvidenceRuntimeBinding;
-  /** The model a Flow's standing result-check authorization buys, for a run with no actor session. The host resolves it because the credential is the host's; it is handed only the key the person authorized and the ceiling for this one call, and it is asked only once the schedule has said this run is checked and the authorization has been redeemed for `loop_verification`. */
-  resultCheckProviderResolver?: (input: AutomationStudioResultCheckProviderRequest) => Promise<AutomationStudioResultCheckProviderResolution | undefined> | AutomationStudioResultCheckProviderResolution | undefined;
   hostRuntime?: AutomationStudioHostRuntimeBoundary;
-  /** D1 (2026-10-07): puts the target back at a candidate's declared start before each candidate trial. The Lab sets it to its fixture reset; unset, each trial records `not_reset` (`service/candidate-trial/`). */
-  prepareCandidateStart?: AutomationStudioPrepareCandidateStart;
   uiCacheStore?: AutomationStudioUiCacheStore;
   seedFixture?: boolean;
   reusableLlmContext?: AutomationStudioReusableLlmContextOption;
@@ -357,7 +324,6 @@ export class AutomationStudioService {
   private readonly legacy: AutomationStudioLegacyRetirementStore;
   private readonly uiCache: AutomationStudioServiceUiCache;
   private readonly bootstrapAdaptations: AutomationStudioBootstrapAdaptationStore;
-  private readonly incompleteDrafts: AutomationStudioFlowBootstrapIncompleteDraftStore;
   readonly creationSpends: AutomationStudioFlowBootstrapCreationSpendStore; private readonly candidateDrafts: AutomationStudioFlowCandidateDraftStore; readonly projectParts: AutomationStudioProjectParts;
   private readonly objectDocuments: AutomationStudioObjectDocuments;
   private readonly flows: AutomationStudioFlowStore;
@@ -384,15 +350,11 @@ export class AutomationStudioService {
   private readonly locks = new AutomationStudioServiceLocks();
   private readonly bootstrapInstructionInventory = new AutomationStudioBootstrapInstructionInventory({ list: input => this.listFlowInstructionSummaries(input), get: (project, id) => this.getFlowInstruction(project, id) });
   private readonly repairedRecordingStateIndexReads = new Set<string>();
-  private readonly trialCollaborators = AutomationStudioServiceTrialCollaboratorRegistry.adopt(this, { getFlow: (projectId, flowId) => this.getFlow(projectId, flowId), dependencyDigest: (projectId, flowId) => this.getLlmExecutionDependencyDigest(projectId, flowId), catalogue: () => this.catalogue, startRuntimeSession: (input) => this.startRuntimeSession(input), writeRuntimeSession: (projectId, session) => this.writeRuntimeSession(projectId, session), executor: () => ({ io: this.ioRuntime, runtimeService: this.runtimeService, nativeNodeRuntime: this.nativeNodeRuntime, hostRuntime: this.hostRuntime }), runDatasets: () => this.runDatasets, conversations: () => this.conversations, binding: () => this.llmEvidenceRuntime, partLibrary: (projectId, flowId) => this.projectParts.graphs(projectId, flowId) }); // What a build's trials run with, read when asked, handed to the trial-ports seam (`service/trial-ports/`).
+  private readonly trialCollaborators = AutomationStudioServiceTrialCollaboratorRegistry.adopt(this, { getFlow: (projectId, flowId) => this.getFlow(projectId, flowId), dependencyDigest: (projectId, flowId) => this.getLlmExecutionDependencyDigest(projectId, flowId), catalogue: () => this.catalogue, openRunSession: (input) => this.openRunSession(input), writeRuntimeSession: (projectId, session) => this.writeRuntimeSession(projectId, session), executor: () => ({ io: this.slots.io, runtimeService: this.runtimeService, nativeNodeRuntime: this.slots.nodes, hostRuntime: this.slots.host }), runDatasets: () => this.runDatasets, conversations: () => this.conversations, binding: () => this.slots.evidence, partLibrary: (projectId, flowId) => this.projectParts.graphs(projectId, flowId) }); // What a build's trials run with, read when asked, handed to the trial-ports seam (`service/trial-ports/`).
   private readonly ready: Promise<void>;
-  private ioRuntime?: { io: IoRegistry; domainId: string | null };
-  private nativeNodeRuntime?: AutomationStudioNativeNodeRuntime;
-  private hostRuntime: AutomationStudioHostRuntimeBoundary | undefined;
+  private readonly slots = new AutomationStudioServiceRuntimeSlots(); // The bound evidence, host, nodes and IO, and the runtime a call selects for itself (`service/runtime-selection/`).
   private runtimeService?: RuntimeService;
   private llmProviderResolver?: AutomationStudioServiceOptions["llmProviderResolver"];
-  private llmEvidenceRuntime?: AutomationStudioServiceOptions["llmEvidenceRuntime"];
-  private resultCheckProviderResolver?: AutomationStudioServiceOptions["resultCheckProviderResolver"]; private readonly prepareCandidateStart?: AutomationStudioPrepareCandidateStart;
   private readonly runtimeAbortControllers = new Map<string, AbortController>(); readonly buildCancellation = new AutomationStudioBuildCancellation(); readonly coreRuntimeBuildIdentity = readCoreRuntimeBuildIdentity();
   /** Live runs a person can pause, take over and resume; read by the run-control endpoints. */
   readonly runControl = new AutomationStudioRunControlRegistry();
@@ -418,17 +380,14 @@ export class AutomationStudioService {
   });
   private reusableLlmContextEnabled: boolean;
   private reusableLlmContextContentProtection: AutomationStudioProjectContentProtection | undefined;
-  private reusableLlmContextFreshEvidenceSelector: NonNullable<AutomationStudioServiceOptions["reusableLlmContext"]>["selectForFreshEvidence"];
   readonly domainBuildState = new AutomationStudioDomainBuildStateStore(() => this.projectPaths); // What a registered domain keeps per build or per Flow, reached through `automationStudioDomainBuildState` (`./domain-build-state/`, t728).
   constructor(options: AutomationStudioServiceOptions = {}) {
     this.repositories = options.repositories ?? createCanonicalAutomationStudioMemoryRepositories();
-    this.llmProviderResolver = automationStudioLlmResolverWithDomainInstructions(options.llmProviderResolver, () => this.llmEvidenceRuntime); // Every provider resolved stamps the bound domain's instructions (`llm/domain-instructions/`).
-    this.llmEvidenceRuntime = automationStudioLlmEvidenceRuntimeBindingChecked(options.llmEvidenceRuntime); // A bad `systemInstructions` fails here, at bind, not mid-build.
-    this.resultCheckProviderResolver = automationStudioLlmResolverWithDomainInstructions(options.resultCheckProviderResolver, () => this.llmEvidenceRuntime);
-    this.hostRuntime = options.hostRuntime; if (options.prepareCandidateStart) this.prepareCandidateStart = options.prepareCandidateStart;
+    this.llmProviderResolver = automationStudioLlmResolverWithDomainInstructions(options.llmProviderResolver, () => this.slots.evidence); // Every provider resolved stamps the bound domain's instructions (`llm/domain-instructions/`).
+    this.slots.evidence = automationStudioLlmEvidenceRuntimeBindingChecked(options.llmEvidenceRuntime); // A bad `systemInstructions` fails here, at bind, not mid-build.
+    this.slots.host = options.hostRuntime;
     this.reusableLlmContextEnabled = options.reusableLlmContext?.enabled === true;
     this.reusableLlmContextContentProtection = options.reusableLlmContext?.contentProtection;
-    this.reusableLlmContextFreshEvidenceSelector = options.reusableLlmContext?.selectForFreshEvidence;
     let uiCacheStore = options.uiCacheStore;
     let projectRootDir: string | undefined;
     if (options.dataDir || options.storageRootDir) {
@@ -451,7 +410,6 @@ export class AutomationStudioService {
     this.indexes = new AutomationStudioServiceIndexes(this.projectPaths, this.projects);
     this.legacy = new AutomationStudioLegacyRetirementStore(this.projectPaths, this.projects, this.objectStore);
     this.bootstrapAdaptations = new AutomationStudioBootstrapAdaptationStore(this.projectPaths, this.flowPaths, this.projects);
-    this.incompleteDrafts = new AutomationStudioFlowBootstrapIncompleteDraftStore(this.projectPaths, this.flowPaths, this.projects);
     this.creationSpends = new AutomationStudioFlowBootstrapCreationSpendStore(this.projectPaths, this.flowPaths, this.projects); this.candidateDrafts = new AutomationStudioFlowCandidateDraftStore(this.projectPaths, this.flowPaths, this.projects); this.projectParts = new AutomationStudioProjectParts({ pool: this.runtimeProjectDatabasePool, ports: { ...automationStudioFacadePorts(this), instructionBodies: async (projectId, flowId) => (await this.getFlowInstructionSet({ projectId, flowId })).map((instruction) => instruction.body) }, run: { collaborators: () => this.trialCollaborators, getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId), driving: { admissions: this.adaptiveRuntimeAdmissions, listRuntimeSessions: (projectId) => this.listRuntimeSessions(projectId) }, openRun: (projectId, runId, abort) => automationStudioOpenPartRun({ abortControllers: this.runtimeAbortControllers, runControl: this.runControl }, projectId, runId, abort) } });
     this.objectDocuments = new AutomationStudioObjectDocuments(this.projectPaths, this.recordingPaths, this.projects, this.objectStore);
     this.flows = new AutomationStudioFlowStore(this.projectPaths, this.flowPaths, this.projects, this.indexes, this.repositories, this.projectDatabasePool);
@@ -461,9 +419,9 @@ export class AutomationStudioService {
     this.flowMutations = new AutomationStudioFlowMutations(this.projectPaths, this.flowPaths, this.projects, this.indexes, this.flows, this.flowWriter, automationStudioFacadePorts(this));
     this.adaptationPatches = new AutomationStudioAdaptationPatches(this.flows, this.flowWriter, this.flowMutations, automationStudioFacadePorts(this));
     this.durableAdaptations = this.projectParts.keepingRepairs(new AutomationStudioDurableAdaptations(this.flows, this.flowWriter, this.flowMutations, this.adaptationPatches, automationStudioFacadePorts(this)), { patches: this.adaptationPatches, flowWriter: this.flowWriter });
-    this.catalogue = new AutomationStudioCatalogue(this.projectPaths, this.projects, this.indexes, this.flows, this.repositories, () => this.ioRuntime?.domainId ?? null);
+    this.catalogue = new AutomationStudioCatalogue(this.projectPaths, this.projects, this.indexes, this.flows, this.repositories, () => this.slots.domainId ?? null);
     this.summaries = new AutomationStudioSummaryStore(this.projectPaths, this.flowPaths, this.projects, this.indexes, this.flows, this.flowMutations, this.bootstrapAdaptations, automationStudioFacadePorts(this), this.runtimeProjectDatabasePool);
-    this.evidenceMining = new AutomationStudioEvidenceMining(this.recordingDomains, this.recordings, this.repositories, automationStudioFacadePorts(this), (domainId) => this.nativeNodeRuntime?.getTargetHooks(domainId)?.stateElementKindReader);
+    this.evidenceMining = new AutomationStudioEvidenceMining(this.recordingDomains, this.recordings, this.repositories, automationStudioFacadePorts(this), (domainId) => this.slots.nodes?.getTargetHooks(domainId)?.stateElementKindReader);
     this.flowSubflowMigration = new AutomationStudioFlowSubflowMigration(this.flowWriter, automationStudioFacadePorts(this));
     this.flowGraphPatch = new AutomationStudioFlowGraphPatch(this.projects, this.flowWriter, automationStudioFacadePorts(this), this.projectDatabasePool);
     this.projectArtifacts = new AutomationStudioProjectArtifactStore(this.projectPaths, this.projects, this.legacy, this.objectDocuments, this.repositories, this.flowWriter, automationStudioFacadePorts(this), this.objectStore);
@@ -471,7 +429,7 @@ export class AutomationStudioService {
     this.flowRunAudit = new AutomationStudioFlowRunAudit(automationStudioFacadePorts(this));
     this.runDatasets = new AutomationStudioRunDatasets(this.projects, this.runtimeProjectDatabasePool); this.commandContexts = new AutomationStudioCommandContextController({ ...(this.projectDatabasePool ? { pool: this.projectDatabasePool } : {}), getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId) });
     this.commandExecution = new AutomationStudioCommandExecutionController({ ...(this.projectDatabasePool ? { pool: this.projectDatabasePool } : {}), getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId) });
-    this.conversations = new AutomationStudioConversations(this.runtimeProjectDatabasePool).bindDomainInstructions(() => this.llmEvidenceRuntime?.systemInstructions?.text); // The chat is told what every Flow model call is told.
+    this.conversations = new AutomationStudioConversations(this.runtimeProjectDatabasePool).bindDomainInstructions(() => this.slots.evidence?.systemInstructions?.text); // The chat is told what every Flow model call is told.
     this.recordingDeletion = new AutomationStudioRecordingDeletion(this.projectPaths, this.recordingPaths, this.indexes, this.objectDocuments, this.recordings, this.repositories, automationStudioFacadePorts(this), this.objectStore, this.recordingStateIndexes);
     this.proposalApproval = new AutomationStudioProposalApproval(this.projectPaths, this.projects, this.recordings, this.repositories, this.flowSubflowMigration, automationStudioFacadePorts(this));
     this.proposalGeneration = new AutomationStudioProposalGeneration(this.recordings, automationStudioFacadePorts(this));
@@ -481,12 +439,12 @@ export class AutomationStudioService {
   }
 
   bindLlmExecutionProvider(resolver: NonNullable<AutomationStudioServiceOptions["llmProviderResolver"]>): this {
-    this.llmProviderResolver = automationStudioLlmResolverWithDomainInstructions(resolver, () => this.llmEvidenceRuntime);
+    this.llmProviderResolver = automationStudioLlmResolverWithDomainInstructions(resolver, () => this.slots.evidence);
     return this;
   }
 
   bindLlmEvidenceRuntime(runtime: NonNullable<AutomationStudioServiceOptions["llmEvidenceRuntime"]>): this {
-    this.llmEvidenceRuntime = automationStudioLlmEvidenceRuntimeBindingChecked(runtime);
+    this.slots.evidence = automationStudioLlmEvidenceRuntimeBindingChecked(runtime);
     return this;
   }
 
@@ -496,13 +454,11 @@ export class AutomationStudioService {
       || typeof configuration.contentProtection.providerId !== "string"
       || !/^[A-Za-z0-9._:-]{1,200}$/u.test(configuration.contentProtection.providerId)
       || typeof configuration.contentProtection.seal !== "function"
-      || typeof configuration.contentProtection.open !== "function"
-      || typeof configuration.selectForFreshEvidence !== "function") {
+      || typeof configuration.contentProtection.open !== "function") {
       throw new Error("Reusable LLM context host configuration is invalid.");
     }
     this.reusableLlmContextEnabled = true;
     this.reusableLlmContextContentProtection = configuration.contentProtection;
-    this.reusableLlmContextFreshEvidenceSelector = configuration.selectForFreshEvidence;
     return this;
   }
 
@@ -514,19 +470,19 @@ export class AutomationStudioService {
 
   /** Connects Automation Studio policy execution to importer-registered IO. */
   bindIoRuntime(io: IoRegistry, domainId?: string | null): this {
-    this.ioRuntime = { io, domainId: domainId ?? null };
+    this.slots.io = { io, domainId: domainId ?? null };
     return this;
   }
 
   /** Binds explicitly registered importer and trusted-local Code Node implementations. */
-  bindNativeNodeRuntime(runtime: AutomationStudioNativeNodeRuntime, identity?: TrustedModuleBuildIdentity | null): this { bindTrustedModuleIdentity(this, identity); this.nativeNodeRuntime = runtime; return this; }
+  bindNativeNodeRuntime(runtime: AutomationStudioNativeNodeRuntime, identity?: TrustedModuleBuildIdentity | null): this { bindTrustedModuleIdentity(this, identity); this.slots.nodes = runtime; return this; }
 
-  bindHostRuntime(runtime: AutomationStudioHostRuntimeBoundary): this { this.hostRuntime = runtime; return this; }
+  bindHostRuntime(runtime: AutomationStudioHostRuntimeBoundary): this { this.slots.host = runtime; return this; }
 
   bindRuntimeService(runtime: RuntimeService): this { this.runtimeService = runtime; return this; }
 
   nativeRuntimeSummary(domainId?: string | null): { bound: boolean; definitionCount: number; recordingMapperCount: number } {
-    const runtime = this.nativeNodeRuntime;
+    const runtime = this.slots.nodes;
     return {
       bound: Boolean(runtime),
       definitionCount: runtime?.listDefinitions().length ?? 0,
@@ -739,7 +695,7 @@ export class AutomationStudioService {
     return await this.locks.withRecordingMutationLock(input.projectId, input.recordingId, async () => {
       const recording = await this.recordings.getRawRecordingSession(input.recordingId, input.projectId);
       if (recording.endedAt !== undefined) throw new Error("Finalized recordings are immutable.");
-      const preparedEntries = await this.objectDocuments.prepareRecordingEntriesForStorage(input.projectId, input.recordingId, input.entries, { domainId: recording.environment.domainId, preparer: this.nativeNodeRuntime?.getTargetHooks(recording.environment.domainId)?.recordingEntryTargetPreparer });
+      const preparedEntries = await this.objectDocuments.prepareRecordingEntriesForStorage(input.projectId, input.recordingId, input.entries, { domainId: recording.environment.domainId, preparer: this.slots.nodes?.getTargetHooks(recording.environment.domainId)?.recordingEntryTargetPreparer });
       const next = preparedEntries.reduce((current, entry) => appendRecordingEntry(current, entry), recording);
       const stored = await this.objectDocuments.dehydrateRecordingStateSnapshotRefs(next, input.projectId);
       if (input.projectId && next.endedAt !== undefined) {
@@ -785,7 +741,7 @@ export class AutomationStudioService {
       };
     }
     const domainId = recording.environment.domainId;
-    const expectsRecordingFlowProposal = Boolean(domainId && this.ioRuntime && this.nativeNodeRuntime?.listRecordingMappers(domainId).length);
+    const expectsRecordingFlowProposal = Boolean(domainId && this.slots.io && this.slots.nodes?.listRecordingMappers(domainId).length);
     if (expectsRecordingFlowProposal) {
       const issues: string[] = [];
       let recordingFlowProposals: RecordingFlowProposalArtifact[] | undefined;
@@ -864,7 +820,7 @@ export class AutomationStudioService {
     } catch (error) {
       issues.push(errorMessage(error, "Policy Flow proposal could not be created."));
     }
-    if (this.nativeNodeRuntime && this.ioRuntime) {
+    if (this.slots.nodes && this.slots.io) {
       try {
         const result = await this.createRecordingFlowProposals({ projectId: input.projectId, recordingId: input.recordingId, force: input.force === true });
         recordingFlowProposals = result.proposals;
@@ -1060,7 +1016,7 @@ export class AutomationStudioService {
     if (!model) throw new Error("Mined evidence is required before proposing a task.");
     const executableClusters = model.actionClusters.filter((cluster) => {
       const outputId = cluster.actionTemplate.outputId;
-      return Boolean(outputId) && (!this.ioRuntime || this.ioRuntime.io.hasOutput(this.ioRuntime.domainId, outputId!));
+      return Boolean(outputId) && (!this.slots.io || this.slots.io.io.hasOutput(this.slots.io.domainId, outputId!));
     });
     if (!model.actionClusters.length) {
       throw new Error("No executable output-bound actions were found in mined evidence. For extension/domain recordings, generate recording Flow proposals from registered recording mappers instead.");
@@ -1140,37 +1096,6 @@ export class AutomationStudioService {
 
   async approvePolicyProposal(input: { projectId: string; proposalId: string; targetFlowId?: string; targetTaskId?: string; policyOverride?: PolicyGraph; requireExistingFlow?: boolean; requireExistingTask?: boolean }): Promise<PolicyProposalArtifact> {
     throw new AutomationInstructionError("automation.instruction_led_authoring_required");
-  }
-
-  async replayPolicyAgainstRecording(input: { projectId: string; recordingId: string; policyId?: string }): Promise<ReplayResultArtifact> {
-    const recording = await this.getRecordingSession(input.recordingId, input.projectId);
-    const proposalPolicy = (await this.listPipelineArtifacts(input.projectId)).policyProposals.find((proposal) => !input.policyId || proposal.policy.policyId === input.policyId)?.policy;
-    const policy = input.policyId ? await this.repositories.policyGraphs.get(input.policyId) ?? proposalPolicy : proposalPolicy ?? (await this.repositories.policyGraphs.list())[0];
-    if (!policy) throw new Error("A policy is required before replay.");
-    const recordedActions = recording.timeline.filter((entry) => entry.type === "action" || entry.type === "domain_event").map((entry: any) => entry.actionType ?? entry.eventType);
-    const expectedActions = policy.nodes.flatMap((node) => node.actions.map((action) => action.actionType));
-    const missingActions = expectedActions.filter((action) => !recordedActions.includes(action));
-    const unexpectedActions = recordedActions.filter((action) => !expectedActions.includes(action));
-    const timingWarnings = recording.timeline.slice(1).flatMap((entry, index) => {
-      const previous = recording.timeline[index]!;
-      const gap = Math.max(0, entry.monotonicOffsetMs - previous.monotonicOffsetMs);
-      return gap > 30_000 ? [`Long recorded wait before ${entry.id}: ${gap}ms`] : [];
-    });
-    const result: ReplayResultArtifact = {
-      schemaVersion: "0.1",
-      replayId: `replay.${safeSegment(recording.recordingId)}.${Date.now()}`,
-      recordingId: recording.recordingId,
-      policyId: policy.policyId,
-      status: missingActions.length ? recordedActions.length ? "partial" : "failed" : "matched",
-      matchedActions: expectedActions.length - missingActions.length,
-      expectedActions: expectedActions.length,
-      missingActions,
-      unexpectedActions,
-      timingWarnings,
-      generatedAt: Date.now()
-    };
-    await this.recordings.writePipelineArtifact(input.projectId, "replayResults", result.replayId, result as unknown as JsonObject);
-    return result;
   }
 
   async inspectStateDiff(input: { previous: StateSnapshot; current: StateSnapshot; includeStable?: boolean }) {
@@ -1379,7 +1304,7 @@ export class AutomationStudioService {
 
   async assertProjectDomainAccess(projectId: string, domainId?: string | null): Promise<void> {
     const project = await this.projects.findProjectSummary(projectId);
-    if (!projectDomainMatches(project.domainId, domainId, this.ioRuntime?.domainId ?? null)) throw new Error("Automation Studio project is unavailable in this domain scope.");
+    if (!projectDomainMatches(project.domainId, domainId, this.slots.domainId ?? null)) throw new Error("Automation Studio project is unavailable in this domain scope.");
   }
 
   async listReusableLlmContexts(input: { projectId: string } & AutomationStudioReusableLlmContextList): Promise<AutomationStudioReusableLlmContextSummary[]> {
@@ -1417,40 +1342,8 @@ export class AutomationStudioService {
     });
   }
 
-  private async reusableLlmContextForFreshEvidence(input: AutomationStudioReusableLlmContextFreshEvidenceInput & { optedIn: boolean; maxInputTokens: number; actorId?: string; now?: number }): Promise<{ packet?: AutomationStudioReusableLlmContextPacket; metadata: JsonObject } | undefined> {
-    if (!input.optedIn || !this.reusableLlmContextEnabled) return undefined;
-    const miss = (reason: string): { metadata: JsonObject } => ({ metadata: { status: "miss", reason, freshContributionCount: input.freshEvidenceCount, reusedContributionCount: 0, sourceRecordIds: [], sourceRunIds: [], sourceAdaptationIds: [] } });
-    if (!this.reusableLlmContextContentProtection || !this.reusableLlmContextFreshEvidenceSelector) return miss("unavailable");
-    if (!Number.isSafeInteger(input.freshEvidenceCount) || input.freshEvidenceCount < 1) return miss("fresh_evidence_required");
-    try {
-      const selection = await this.reusableLlmContextFreshEvidenceSelector(input);
-      if (!selection?.domainId || !selection.evidenceKind || !selection.evidenceSchemaVersion || !selection.sanitizerVersion) return miss("selection_unavailable");
-      const packed = await this.packReusableLlmContexts({
-        projectId: input.projectId, flowId: input.flowId, ...(input.subflowId ? { subflowId: input.subflowId } : {}), domainId: selection.domainId,
-        evidenceKind: selection.evidenceKind, evidenceSchemaVersion: selection.evidenceSchemaVersion, sanitizerVersion: selection.sanitizerVersion,
-        compatibilityTags: selection.compatibilityTags ?? [], maxInputTokens: input.maxInputTokens,
-        ...(input.actorId ? { actorId: input.actorId } : {}), ...(input.now === undefined ? {} : { now: input.now })
-      });
-      const metadata: JsonObject = {
-        status: packed.selectedRecordIds.length ? "hit" : "miss",
-        reason: packed.selectedRecordIds.length ? "compatible_context_selected" : "no_compatible_context",
-        freshContributionCount: input.freshEvidenceCount,
-        reusedContributionCount: packed.selectedRecordIds.length,
-        consideredCount: packed.consideredCount,
-        packedBytes: packed.packedBytes,
-        estimatedTokens: packed.estimatedTokens,
-        sourceRecordIds: packed.selectedRecordIds,
-        sourceRunIds: packed.selectedSourceRunIds,
-        sourceAdaptationIds: packed.selectedSourceAdaptationIds
-      };
-      return { ...(packed.packet?.items.length ? { packet: packed.packet } : {}), metadata };
-    } catch {
-      return miss("retrieval_failed");
-    }
-  }
-
   getFlowBootstrapGenerationRuntimeReadiness(): AutomationStudioFlowBootstrapGenerationReadiness {
-    return automationStudioFlowBootstrapGenerationReadiness({ providerResolverConfigured: typeof this.llmProviderResolver === "function", candidateStartPrepared: this.prepareCandidateStart !== undefined, ...(this.nativeNodeRuntime ? { nativeNodeRuntime: this.nativeNodeRuntime } : {}), ...(this.llmEvidenceRuntime ? { llmEvidenceRuntime: this.llmEvidenceRuntime } : {}) }); }
+    return automationStudioFlowBootstrapGenerationReadiness({ providerResolverConfigured: typeof this.llmProviderResolver === "function", ...(this.slots.nodes ? { nativeNodeRuntime: this.slots.nodes } : {}), ...(this.slots.evidence ? { llmEvidenceRuntime: this.slots.evidence } : {}) }); }
 
   async getLlmExecutionBinding(projectId: string, flowId: string): Promise<{ executionDigest: string; settingsRevision: number }> {
     const [flow, executionDigest] = await Promise.all([
@@ -1477,50 +1370,49 @@ export class AutomationStudioService {
   }
 
   private async runFlowBootstrapLlmHarness(input: Parameters<typeof runAutomationStudioLlmHarness>[0]): ReturnType<typeof runAutomationStudioLlmHarness> {
-    this.buildCancellation.checkpoint(); const signal = this.buildCancellation.signal(); const result = await runAutomationStudioLlmHarness(automationStudioHarnessInputWithDeniedEvidenceKeys({ ...input, ...(signal ? { signal: AbortSignal.any([signal, ...(input.signal ? [input.signal] : [])]) } : {}) }, this.llmEvidenceRuntime)); return result;
+    this.buildCancellation.checkpoint(); const signal = this.buildCancellation.signal(); const result = await runAutomationStudioLlmHarness(automationStudioHarnessInputWithDeniedEvidenceKeys({ ...input, ...(signal ? { signal: AbortSignal.any([signal, ...(input.signal ? [input.signal] : [])]) } : {}) }, this.slots.evidence)); return result;
   }
 
-  async generateFlowBootstrapAdaptation<Input extends AutomationStudioGenerateFlowBootstrapAdaptationInput>(given: Input, answerFirst?: AutomationStudioAnswerFirstCallerOptions): Promise<AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>> { return await ((input: Input) => withAutomationStudioGatewayTraceBuildActivity({ ...input, domainReadings: this.nativeNodeRuntime?.getTargetHooks(this.ioRuntime?.domainId) ?? {} }, { instructions: () => this.getFlowInstructionSet({ projectId: input.projectId, flowId: input.flowId }), conversations: this.conversations }, () => this.buildCancellation.run(input.projectId, input.flowId, () => withAutomationStudioProjectDatabaseHeld({ pool: this.runtimeProjectDatabasePool, projects: this.projects }, input.projectId, () => automationStudioLlmBuildTrace.timed("build", () => input.authoringMode === "answer-first" ? this.generateFlowBootstrapAdaptationInternal(input, undefined, undefined, undefined, undefined, undefined, answerFirst).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstSetupOnRefusal(input, error)) : this.generateFlowBootstrapAdaptationInternal(input), (built) => `status=${built.status}`)))).catch(async (error: unknown) => input.authoringMode === "answer-first" ? (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstAnswerOnStop(input, error) : await Promise.reject(error)))(answerFirst ? { ...given, evidenceGuided: true, authoringMode: "answer-first" } as Input : given) as AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>; } // A caller's own settings (`AutomationStudioAnswerFirstCallerOptions`, unreachable from a request body) ask for answer-first themselves.
-  private readonly generateFlowBootstrapAdaptationInternal = async (input: AutomationStudioGenerateFlowBootstrapAdaptationInput, repairBrief?: AutomationStudioFlowInstruction, repairCostLeftUsd?: number, repairStartPages?: Readonly<Record<string, JsonObject>>, repairEnding?: AutomationStudioReauthorEndingWatch, repairCharged?: (receipt: AutomationStudioLlmBuildPurseCharged | undefined) => void, answerFirst?: AutomationStudioAnswerFirstCallerOptions): Promise<AutomationStudioGenerateFlowBootstrapAdaptationResult> => {
+  // The build. Answer First is the only way a build runs (t1114, D7): whatever mode a caller names, this runs one
+  // answer-first attempt. The FluxNode service is its one production caller (`./service/fluxnode/run-fluxnode.ts`).
+  async generateFlowBootstrapAdaptation<Input extends AutomationStudioGenerateFlowBootstrapAdaptationInput>(given: Input, answerFirst?: AutomationStudioAnswerFirstCallerOptions): Promise<AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>> {
+    const input = { ...given, evidenceGuided: true, authoringMode: "answer-first" } as Input;
+    return await this.slots.within(answerFirst, (answerFirst) => withAutomationStudioGatewayTraceBuildActivity({ ...input, domainReadings: this.slots.nodes?.getTargetHooks(this.slots.domainId) ?? {} }, { instructions: () => this.getFlowInstructionSet({ projectId: input.projectId, flowId: input.flowId }), conversations: this.conversations }, () => this.buildCancellation.run(input.projectId, input.flowId, () => withAutomationStudioProjectDatabaseHeld({ pool: this.runtimeProjectDatabasePool, projects: this.projects }, input.projectId, () => automationStudioLlmBuildTrace.timed("build", () => this.generateFlowBootstrapAdaptationInternal(input, answerFirst).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstSetupOnRefusal(input, error)), (built) => `status=${built.status}`)))).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstAnswerOnStop(input, error))) as AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>;
+  }
+  // The one build there is: an answer-first attempt. The older evidence-guided loop and its single-call path went with
+  // `runRuntimeSession`, whose run repair was their last caller (t1114 B8b).
+  private readonly generateFlowBootstrapAdaptationInternal = async (input: AutomationStudioGenerateFlowBootstrapAdaptationInput, answerFirst?: AutomationStudioAnswerFirstCallerOptions): Promise<AutomationStudioGenerateFlowBootstrapAdaptationResult> => {
     const unsafeInput = input as unknown as Record<string, unknown>;
     let failureStage: AutomationStudioFlowBootstrapFailureStage = "pre_provider_validation";
     let failureCode: AutomationStudioFlowBootstrapPhaseFailureCode = "flow_bootstrap.invalid_input";
-    let failureAccounting: AutomationStudioBootstrapAccounting | undefined;
     let buildProviderCharge: (() => AutomationStudioLlmBuildPurseCharged) | undefined, buildPermissions: Pick<ReturnType<typeof automationStudioFlowBootstrapActionPermissions>, "instructed"> | undefined; // The gate, so a failed build says what its instruction was read to ask for (`instructedConsequences`).
     try {
       // Every field of the request, read and refused in one place
       // (`./service/flow-bootstrap-commands/generation-request.ts`).
-      const { projectId, flowId, startLocation, caller, permittedConsequences, mode, authoringMode, interpretationCostUsd, interpretationCalls, humanness, taskActs, taskProcessing } = readAutomationStudioFlowBootstrapGenerationRequest(unsafeInput), answerFirstOptions = (await import("./service/answer-first/caller/index.ts")).automationStudioAnswerFirstCallerOptionsHeld(answerFirst, { projectId, flowId, startLocation }); // A person's press brings none: it goes on under those its attempt kept.
+      const { projectId, flowId, startLocation, caller, permittedConsequences, authoringMode, interpretationCostUsd, interpretationCalls, humanness, taskActs, taskProcessing } = readAutomationStudioFlowBootstrapGenerationRequest(unsafeInput), answerFirstOptions = (await import("./service/answer-first/caller/index.ts")).automationStudioAnswerFirstCallerOptionsHeld(answerFirst, { projectId, flowId, startLocation }); // A person's press brings none: it goes on under those its attempt kept.
       failureCode = "flow_bootstrap.generation_lock_failed";
       return await this.locks.withBootstrapGenerationLock(projectId, flowId, async () => {
         failureCode = "flow_bootstrap.blank_target_required"; this.buildCancellation.checkpoint();
-        const parent = authoringMode === "answer-first" && mode === "create" ? await this.getFlow(projectId, flowId) : await assertAutomationStudioBootstrapTarget({ projectId, flowId, mode, getFlow: (p, f) => this.getFlow(p, f), representation: (flow) => this.flowWriter.persistedFlowRepresentation(flow), hasRouter: async (p, f) => Boolean(await this.getFlowRouter(p, f)), subflowCount: async (p, f) => (await this.listFlowSubflowSummaries({ projectId: p, flowId: f, limit: 1, offset: 0 })).total });
-        // An extend starts from the Flow as it stands: its steps become the draft the model amends, and its ids are kept so the result is an edit (`./service/flow-bootstrap-commands/extend-subject.ts`); a re-author's seed keeps where each node started in the refuted run.
-        const extend = mode === "extend" ? await automationStudioFlowBootstrapExtendSubject({ projectId, flowId, startPages: repairStartPages, declarationRequired: (definitionId, parameters) => automationStudioNodeDeclarationRequired(this.nativeNodeRuntime?.sdk.nodes.get(definitionId)?.metadata, parameters), listSubflows: async () => (await this.listFlowSubflowSummaries({ projectId, flowId, limit: 50, offset: 0 })).subflows, getFlowRouter: () => this.getFlowRouter(projectId, flowId), getGraphFlow: (graphFlowId) => this.getFlow(projectId, graphFlowId) }) : undefined;
-        if (mode === "extend" && !extend) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.blank_target_required");
+        // An attempt answers a task on the Flow as it stands; it never extends one in place (`./service/flow-bootstrap-commands/generation/request.ts`).
+        const parent = await this.getFlow(projectId, flowId);
         failureCode = "flow_bootstrap.canonical_settings_binding_unavailable";
         const binding = await this.getLlmExecutionBinding(projectId, flowId);
-        failureCode = "flow_bootstrap.pending_adaptation_check_failed";
-        const pending = authoringMode === "answer-first" ? undefined : (await this.bootstrapAdaptations.listFlowBootstrapAdaptations(projectId, flowId))
-          .find((adaptation) => adaptation.status === "proposed" || adaptation.status === "validated");
-        if (pending) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.pending_adaptation_exists");
         failureCode = "flow_bootstrap.instruction_resolution_failed";
         const inventory = await this.bootstrapInstructionInventory.read(projectId, flowId, authoringMode !== undefined), instructions = inventory.instructions;
         if (!(await this.instructionAuthority.readiness({ projectId, flowId })).ready) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.active_instructions_required"); // The authority's refusal, as the Flow Bootstrap diagnostic (stage, no provider call, accounting) the API, chat and Lab classify builds by (t558).
         const supplementaryRecordings = await supportingAutomationRecordings(projectId, instructions, id => this.getRecordingSession(id, projectId), (domain, entry) => {
-          const io = this.ioRuntime?.io;
+          const io = this.slots.io?.io;
           if (entry.type === "action" && entry.outputId && io?.hasOutput(domain, entry.outputId)) return entry.outputId;
           if (entry.type === "domain_event") {
             const input = io?.getInput(domain, entry.eventType);
             if (input?.definition.role === "action" && input.definition.outputId && io?.hasOutput(domain, input.definition.outputId)) return input.definition.outputId;
           }
           return undefined;
-        }, (domain) => this.nativeNodeRuntime?.getTargetHooks(domain)?.recordedStepReader);
-        // A repair's brief rides beside the Flow's own instructions on every call the model sees, and nowhere else: not in the authority, the permission gate or the stored adaptation (`recovery/refuted-result/brief.ts`).
-        const promptInstructions = repairBrief ? { instructions: [...instructions, repairBrief] } : { instructions }; // Whole: no instruction token budget (2026-09-30).
+        }, (domain) => this.slots.nodes?.getTargetHooks(domain)?.recordedStepReader);
+        const promptInstructions = { instructions }; // Whole: no instruction token budget (2026-09-30).
         failureCode = "flow_bootstrap.bootstrap_context_failed";
-        const { registry, resolution } = automationStudioServiceRegistryResolution(this.nativeNodeRuntime, parent.scope); // The registry a build writes against, as the trial-ports seam takes it (`service/trial-ports/`).
-        const { resolvedInstructions, size, bootstrapInstructionText, bootstrapContext, originalSource } = automationStudioFlowBootstrapGenerationContext({ projectId, flowId, instructions, parent, registry, resolution, ...(authoringMode ? { originalInstructionInventory: { instructionIds: inventory.instructionIds } } : {}) });
+        const { registry, resolution } = automationStudioServiceRegistryResolution(this.slots.nodes, parent.scope); // The registry a build writes against, as the trial-ports seam takes it (`service/trial-ports/`).
+        const { resolvedInstructions, size, bootstrapInstructionText, originalSource } = automationStudioFlowBootstrapGenerationContext({ projectId, flowId, instructions, parent, registry, resolution, ...(authoringMode ? { originalInstructionInventory: { instructionIds: inventory.instructionIds } } : {}) });
         const candidateSource = originalSource.status === "bound" ? originalSource.binding : undefined;
         if (authoringMode && !candidateSource) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.active_instructions_required");
         failureStage = "provider_resolution";
@@ -1529,213 +1421,40 @@ export class AutomationStudioService {
         failureCode = "flow_bootstrap.provider_resolution_failed";
         const flowSettings = mergedFlowSettingsMetadata(parent.metadata);
         const modelId = answerFirstOptions?.model ?? (typeof flowSettings.llmModel === "string" && flowSettings.llmModel.trim() ? flowSettings.llmModel.trim() : undefined); // Starting-model preference; an existing task keeps its chosen model.
-        const unresolvedProvider = automationStudioLlmResolutionWithinFlowSettings(await automationStudioAnswerFirstModelResolution({ authoringMode, owner: this, stores: { paths: this.projectPaths, projects: this.projects }, resolver: this.llmProviderResolver, request: { projectId, flowId, caller, ...(modelId ? { modelId } : {}), ...(typeof parent.metadata?.llmProvider === "string" ? { providerId: parent.metadata.llmProvider } : {}), ...(parent.metadata ? { metadata: parent.metadata } : {}) }, instructionText: bootstrapInstructionText, activeInstructions: resolvedInstructions.instructions, startLocation, callerKey: answerFirstOptions?.taskKey, scoped: answerFirstOptions?.actScope !== undefined }), parent.metadata); // One task-fixed provider, with the Flow's existing spending and call limits.
+        const resolvedProvider = automationStudioLlmResolutionWithinFlowSettings(await automationStudioAnswerFirstModelResolution({ authoringMode, owner: this, stores: { paths: this.projectPaths, projects: this.projects }, resolver: this.llmProviderResolver, request: { projectId, flowId, caller, ...(modelId ? { modelId } : {}), ...(typeof parent.metadata?.llmProvider === "string" ? { providerId: parent.metadata.llmProvider } : {}), ...(parent.metadata ? { metadata: parent.metadata } : {}) }, instructionText: bootstrapInstructionText, activeInstructions: resolvedInstructions.instructions, startLocation, callerKey: answerFirstOptions?.taskKey, scoped: answerFirstOptions?.actScope !== undefined }), parent.metadata); // One task-fixed provider, with the Flow's existing spending and call limits.
+        // No model to resolve: an attempt whose result can be taken with no model call goes on without one, so a saved Flow that still does the job replays, and its first model call is the setup step (`./service/answer-first/setup/no-model.ts`).
+        const noModel = !resolvedProvider && authoringMode === "answer-first" ? await import("./service/answer-first/index.ts").then((answerFirst) => (answerFirst.automationStudioAnswerFirstEndsWithoutModel(answerFirstOptions) ? answerFirst : undefined)) : undefined;
+        const unresolvedProvider = noModel ? noModel.automationStudioAnswerFirstNoModelResolution() : resolvedProvider;
         if (!unresolvedProvider || !("provider" in unresolvedProvider)) {
           throw flowBootstrapPhaseFailure("provider_resolution", undefined, "flow_bootstrap.provider_resolution_invalid");
         }
         failureStage = "pre_provider_validation"; failureCode = "flow_bootstrap.pre_provider_validation_failed";
-        const runHarness: typeof this.runFlowBootstrapLlmHarness = async (request) => { try { return await this.runFlowBootstrapLlmHarness({ ...request, ...(supplementaryRecordings.length && request.metadata?.source !== "instructionAuthority" ? { supplementaryRecordings } : {}) }); } catch (error) { throw new AutomationStudioFlowBootstrapGenerationError(automationStudioFlowBootstrapFailureDiagnosticOf(error, "provider_request")); } };
-        let generatedSummary: string;
-        let buildPlan: AutomationStudioFlowBuildPlan;
-        let evidenceTrace: AutomationStudioLlmEvidenceLoopTrace[] | undefined; let buildJudged: AutomationStudioFlowBootstrapFinishingVerdict | undefined; // The yes the build finished on, recorded on its proposal (`flow-bootstrap/unfinished-build/finishing-verdict.ts`, cause R2).
-        // The ids an extend keeps. Filled once the loop has stopped, from the draft the model actually left behind: a step it dropped takes its node's id with it, which is how a node is removed.
-        let existingIds: AutomationStudioBootstrapExistingTopology | undefined;
-        // What the build declared, what its instruction asks for, Core's reading of the two together, and any request: read off the gate once the build has stopped.
-        let permission: AutomationStudioBootstrapPermissionOutcome = {};
-        let reusableContextResult: { packet?: AutomationStudioReusableLlmContextPacket; metadata: JsonObject } | undefined;
-        let accounting: AutomationStudioBootstrapAccounting;
-        let incomplete: ReturnType<typeof automationStudioFlowBootstrapIncompleteDraftKeeper> | undefined; // A stopped build keeps its draft, and a later one continues it (`flow-bootstrap/incomplete-draft/`).
-        const routing = await startAutomationStudioBuildRouting({ hostRuntime: this.hostRuntime, projectId, flowId, flowInputs: parent.interface.inputs, start: input.evidenceGuided ? "first_look" : "now", pageless: [AUTOMATION_STUDIO_LLM_DESCRIBE_NODES_TOOL_ID] }); // An evidence-guided build reads its route states off its calls (`route-state/build-routing.ts`).
+        const runHarness: typeof this.runFlowBootstrapLlmHarness = async (request) => { if (noModel) throw noModel.automationStudioAnswerFirstNoModelRefusal(); try { return await this.runFlowBootstrapLlmHarness({ ...request, ...(supplementaryRecordings.length && request.metadata?.source !== "instructionAuthority" ? { supplementaryRecordings } : {}) }); } catch (error) { throw new AutomationStudioFlowBootstrapGenerationError(automationStudioFlowBootstrapFailureDiagnosticOf(error, "provider_request")); } };
+        const routing = await startAutomationStudioBuildRouting({ hostRuntime: this.slots.host, projectId, flowId, flowInputs: parent.interface.inputs, start: input.evidenceGuided ? "first_look" : "now", pageless: [AUTOMATION_STUDIO_LLM_DESCRIBE_NODES_TOOL_ID] }); // An evidence-guided build reads its route states off its calls (`route-state/build-routing.ts`).
         // `startLocation` reaches the domain on every call this registry makes,
         // including the free first look: that look is where the domain says
         // "you are not there yet" instead of trying to read a target nobody opened.
-        // Not for a build that continues a stopped one: its draft already reached the start, and it carries on live from the page as it stands rather than being sent back there (`flow-bootstrap/incomplete-draft/`, user 2026-09-30).
-        const storedIncomplete = input.evidenceGuided && !authoringMode && !extend ? await this.incompleteDrafts.get(projectId, flowId) : undefined;
-        const callStartLocation = automationStudioFlowBootstrapIncompleteDraftContinuation(storedIncomplete, { baseDependencyDigest: binding.executionDigest, sourceInstructionIds: resolvedInstructions.instructionIds }) ? undefined : startLocation;
-        const nodeDescriptions = automationStudioLlmNodeDescriptions({ registry, resolution }), buildId = automationStudioGatewayTraceBuildId(), recallStore = automationStudioLlmEvidenceRecallStore(), harnessOptions = automationStudioHarnessOptionRegistry({ binding: this.llmEvidenceRuntime, nodeIds: registry.list(resolution).map((definition) => definition.id), startLocation: callStartLocation, nodeDescriptions }).evidenceLoopBinding({ projectId, flowId, buildId }, { ...resolution, allowSideEffectsWithoutPolicy: true }, { recall: recallStore }); // The nodes this build has been shown whole, shared by every round of it (`llm/node-tools/node-descriptions.ts`).
-        const bootstrapLoopLimits = automationStudioFlowBootstrapEvidenceLoopLimits(unresolvedProvider, automationStudioLlmRunCostCeilingUsd(adaptationPolicyFromFlowMetadata(parent, flowSettings).maxEstimatedCostUsdPerRun, repairCostLeftUsd)); // A repair build spends only what its repair has left (`service/runtime-adaptation/refuted-result-port.ts`).
+        const nodeDescriptions = automationStudioLlmNodeDescriptions({ registry, resolution }), buildId = automationStudioGatewayTraceBuildId(), recallStore = automationStudioLlmEvidenceRecallStore(), harnessOptions = automationStudioHarnessOptionRegistry({ binding: this.slots.evidence, nodeIds: registry.list(resolution).map((definition) => definition.id), startLocation, nodeDescriptions }).evidenceLoopBinding({ projectId, flowId, buildId }, { ...resolution, allowSideEffectsWithoutPolicy: true }, { recall: recallStore }); // The nodes this build has been shown whole, shared by every round of it (`llm/node-tools/node-descriptions.ts`).
+        const bootstrapLoopLimits = automationStudioFlowBootstrapEvidenceLoopLimits(unresolvedProvider, automationStudioLlmRunCostCeilingUsd(adaptationPolicyFromFlowMetadata(parent, flowSettings).maxEstimatedCostUsdPerRun));
         // One purse per Flow creation, the only cost authority, under which the build's whole body runs; its record is kept or dropped however the build ends (`service/flow-bootstrap-commands/creation-purse.ts`).
-        const creation = await automationStudioFlowBootstrapCreationPurse({ store: this.creationSpends, projectId, flowId, repair: Boolean(repairBrief) || authoringMode === "answer-first", interpretationCostUsd, interpretationCalls, ceilingUsd: authoringMode === "answer-first" ? (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstCeilingUsd({ flowSetting: (await import("../../runtime/answer-first/attempt-purse/index.ts")).automationStudioAnswerFirstExplicitLimitUsd(flowSettings), resolverTotalUsd: unresolvedProvider.maxTotalEstimatedCostUsd, callerUsd: answerFirstOptions?.budgetUsd }) : bootstrapLoopLimits.loop.budget.maxCostUsd ?? automationStudioLlmRunCostCeilingUsd() });
+        const creation = await automationStudioFlowBootstrapCreationPurse({ store: this.creationSpends, projectId, flowId, repair: authoringMode === "answer-first", carryInterpretation: authoringMode === "answer-first", interpretationCostUsd, interpretationCalls, ceilingUsd: authoringMode === "answer-first" ? (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstCeilingUsd({ flowSetting: (await import("../../runtime/answer-first/attempt-purse/index.ts")).automationStudioAnswerFirstExplicitLimitUsd(flowSettings), resolverTotalUsd: unresolvedProvider.maxTotalEstimatedCostUsd, callerUsd: answerFirstOptions?.budgetUsd }) : bootstrapLoopLimits.loop.budget.maxCostUsd ?? automationStudioLlmRunCostCeilingUsd() });
         buildProviderCharge = () => creation.purse.chargedReceipt();
         return await creation.run(async () => {
         const authority = automationStudioFlowBootstrapInstructionAuthority({ run: creation.reading(runHarness), projectId, flowId, instructions, active: resolvedInstructions.instructions, provider: unresolvedProvider });
-        const projectLedger = authoringMode === "project" ? new AutomationStudioSiteResetProjectLedger() : undefined, siteReset = projectLedger ? projectLedger.forBrief(AUTOMATION_STUDIO_PROJECT_BUILD_SUPERVISOR_LEDGER) : authoringMode === "candidate" ? new AutomationStudioSiteResetLedger() : undefined; // A candidate build's own lasting acts, which it undoes before each trial (`flow-bootstrap/site-reset/`, t462); a project build's ledger of every agent's acts, whose supervisor's own is the build-level gate's (`service/project-build/`). The gate below belongs to the build, not to the loop: a build that explored and one that wrote its Flow in a single call both put a step with a lasting consequence to the same person, through the Flow's own thread.
+        // The gate below belongs to the build, not to the loop: a build that explored and one that wrote its Flow in a single call both put a step with a lasting consequence to the same person, through the Flow's own thread.
         const permissionGround = { permittedConsequences, instructionIds: resolvedInstructions.instructionIds, authoringMode, deriveInstructed: authority.derive, ...(await import("./service/answer-first/index.ts")).automationStudioAnswerFirstChatPermissionGround({ owner: this, stores: { paths: this.projectPaths, flows: this.flowPaths, projects: this.projects }, projectId, flowId, instructionText: bootstrapInstructionText, taskActs, instructionClasses: async () => (await authority.derive()).map((entry) => entry.consequence) }), /* The chat's held answer, its one question when the build starts, and every answer kept (`service/answer-first/chat-permission/`, t976). */ // The gate's input but its executor and ledger: a project build's briefs each make their own gate from it.
           ...(this.conversations.available ? { ask: { port: creation.askPort(this.conversations.parkingPort({ projectId, subject: { kind: "flow", id: flowId } })), timeoutMs: input.permissionAskTimeoutMs, signal: this.buildCancellation.signal() }, say: (text: string) => this.conversations.writerFor({ projectId, subject: { kind: "flow", id: flowId } }).say(text) } : {}) };
         const personAsk = this.conversations.available ? { port: this.conversations.parkingPort({ projectId, subject: { kind: "flow", id: flowId } }) } : undefined;
-        const { permissions, personNeeded, rerunAuthority } = automationStudioFlowBootstrapExecutionAuthority({ permission: { ...permissionGround, ...(siteReset ? { siteReset } : {}), executeTool: this.buildCancellation.tool(harnessOptions.executeTool) }, tools: harnessOptions.tools, ask: personAsk, signal: this.buildCancellation.signal(), runtime: () => this.nativeNodeRuntime, binding: () => this.llmEvidenceRuntime, generation: creation, scope: parent.scope });
+        const { permissions } = automationStudioFlowBootstrapExecutionAuthority({ permission: { ...permissionGround, executeTool: this.buildCancellation.tool(harnessOptions.executeTool) }, tools: harnessOptions.tools, ask: personAsk, signal: this.buildCancellation.signal(), runtime: () => this.slots.nodes, binding: () => this.slots.evidence, generation: creation, scope: parent.scope });
         buildPermissions = permissions;
-        if (authoringMode !== "answer-first") await (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstPermissionForBuild(permissions, permissionGround);
-        if (authoringMode === "answer-first") return await (await import("./service/answer-first/index.ts")).runAutomationStudioAnswerFirstAttempt({ request: input, owner: this, stores: { paths: this.projectPaths, flows: this.flowPaths, projects: this.projects, drafts: this.candidateDrafts, datasets: this.runDatasets, openSession: ({ runId, metadata }) => this.startRuntimeSession({ projectId, flowId, runId, metadata }), writeSession: (session) => this.writeRuntimeSession(projectId, session) }, cancellation: this.buildCancellation, projectId, flowId, binding: this.llmEvidenceRuntime, controlParameterKeys: this.nativeNodeRuntime?.getTargetHooks(this.llmEvidenceRuntime?.domainId)?.controlParameterKeys, stepLogPageText: this.nativeNodeRuntime?.stepLogPageText, provider: unresolvedProvider, limits: bootstrapLoopLimits, creation, authority, permissionGround, personAsk, routing, runHarness, promptInstructions, activeInstructions: resolvedInstructions.instructions, instructionIds: resolvedInstructions.instructionIds, instructionText: bootstrapInstructionText, ...(taskActs ? { taskActs } : {}), ...(taskProcessing === undefined ? {} : { taskProcessing }), source: candidateSource, registry, resolution, size, startLocation, harnessOptions, continuingOptions: () => automationStudioHarnessOptionRegistry({ binding: this.llmEvidenceRuntime, nodeIds: registry.list(resolution).map((definition) => definition.id), startLocation: undefined, nodeDescriptions }).evidenceLoopBinding({ projectId, flowId, buildId }, { ...resolution, allowSideEffectsWithoutPolicy: true }, { recall: recallStore }), nodeDescriptions, baseDependencyDigest: binding.executionDigest, baseSettingsRevision: binding.settingsRevision, parts: this.projectParts, caller: answerFirstOptions, humanness: await (await import("./service/person-humanness/index.ts")).AutomationStudioPersonHumanness.startingFor(this, humanness, caller.actorUserId) }); else if (authoringMode === "candidate" || authoringMode === "project") {
-          if (!this.llmEvidenceRuntime?.tools.length) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.evidence_runtime_unavailable");
-          const signal = AbortSignal.any([creation.signal(permissions.signal), personNeeded.signal, ...(this.buildCancellation.signal() ? [this.buildCancellation.signal()!] : [])]);
-          const candidateId = `candidate.${randomUUID()}`, trialEnvironment = { ...automationStudioServiceTrialEnvironment(this.trialCollaborators, { projectId, flowId, sourceInstructionIds: resolvedInstructions.instructionIds, startLocation, registry, resolution, observedStateKeys: harnessOptions.observedStateKeys, prepareStart: this.prepareCandidateStart }), exploredToggles: permissions.exploredToggles, exploredInterruptions: permissions.exploredInterruptions, exploredPaces: new AutomationStudioLearnedPaces() }; // The build's trial environment, made by the function the trial-ports seam makes a host's with (`service/trial-ports/environment.ts`); its trials tell the build's toggle record what they pressed, and its interruption record what layers they closed (t799), the one every submission reads (t787: a project build's briefs share it, `service/project-build/brief-ports.ts`).
-          const trials = automationStudioProjectBuildWholeTrials({ candidateId, environment: trialEnvironment, binding: this.llmEvidenceRuntime, judge: { provider: unresolvedProvider.provider, timeoutMs: unresolvedProvider.timeoutMs, instructions, signal }, ledger: projectLedger, phase: repairBrief ? "repair" : "test" }), project = projectLedger ? { buildId, repair: Boolean(repairBrief), ledger: projectLedger, paths: { projects: this.projectPaths, flows: this.flowPaths }, host: this.hostRuntime?.hostResources, leaseBinding: this.trialCollaborators.hostLeaseAuthority.forDomain(this.llmEvidenceRuntime.domainId), hostRuntime: this.hostRuntime, cancellation: this.buildCancellation, flowInputs: parent.interface.inputs, instructions, binding: this.llmEvidenceRuntime, permissions: permissionGround, personAsk, runHarness, trialEnvironment, parts: this.projectParts } : undefined; // The trial runner (t340) and its judge (`service/project-build/whole-trials.ts`): each trial runs the exact submitted candidate once, from its declared start (D1's hook first, when set), in a session of its own under a run's executor options, and the judge, under the build's per-call timeout (t473), sees only that run; the candidate id is minted here because every trial names it. A project build's own ports (`service/project-build/`).
-          const generated = await (project ? automationStudioEvidenceBuildBound(project.buildId, runAutomationStudioProjectBuild.bind(undefined, project)) : generateAutomationStudioFlowCandidateDraft)({
-            ...(candidateSource ? { originalSource: candidateSource } : {}), candidateId, trial: trials.port, ...(siteReset ? { siteReset } : {}), trialSpend: trials.spent, trialRecords: trials.records,
-            submission: { projectId, flowId, registry, resolution, size, binding: this.llmEvidenceRuntime, permissionFor: permissions.planStep, exploredToggles: permissions.exploredToggles, exploredInterruptions: permissions.exploredInterruptions, exploredPaces: trialEnvironment.exploredPaces, instructionText: bootstrapInstructionText, baseDependencyDigest: binding.executionDigest, signal, ...(candidateSource ? { originalSource: candidateSource } : {}), ...(startLocation === undefined ? {} : { startLocation }) },
-            loop: { ...bootstrapLoopLimits.loop, rerunAuthority, stepLogPageText: this.nativeNodeRuntime?.stepLogPageText, tools: harnessOptions.tools, observedStateKeys: harnessOptions.observedStateKeys, pageChannel: harnessOptions.pageChannel, validateActionContinuation: harnessOptions.validateActionContinuation, actionContinuationScope: { projectId, flowId }, deniedEvidenceKeys: this.llmEvidenceRuntime.deniedEvidenceKeys, controlParameterKeys: this.nativeNodeRuntime?.getTargetHooks(this.llmEvidenceRuntime.domainId)?.controlParameterKeys, purse: creation.purse, signal, propagateDecisionErrors: true, executeTool: routing.recording(personNeeded.executeTool), nodeOf: nodeDescriptions.definition, definitionOf: (id) => registry.get(id, resolution), namedColumns: automationStudioFlowBootstrapInstructionColumns(bootstrapInstructionText), ...(this.llmEvidenceRuntime.describeCall ? { describeCall: (call: { toolId: string; value: JsonObject }) => this.llmEvidenceRuntime?.describeCall?.({ projectId, flowId, ...call }) } : {}) }, // The chat's words for each call, as the legacy round's (`activity/observer.ts`): exploration cards named no control without it (t378).
-            harness: { projectId, flowId, ...promptInstructions, provider: unresolvedProvider.provider, ...(unresolvedProvider.tokenLimits ? { tokenLimits: unresolvedProvider.tokenLimits } : {}), ...(unresolvedProvider.timeoutMs !== undefined ? { timeoutMs: unresolvedProvider.timeoutMs } : {}), flowBootstrap: { registry, resolution, size, ...(startLocation === undefined ? {} : { startLocation }) } },
-            runHarness: async (request) => {
-              const fresh = request.evidenceLoop!.evidence.filter((item) => !item.toolId.startsWith("core."));
-              if (input.useReusableContext === true && fresh.length) reusableContextResult = await this.reusableLlmContextForFreshEvidence({ optedIn: true, taskKind: "flow_bootstrap", projectId, flowId, freshEvidence: fresh.map((item) => item.value), freshEvidenceCount: fresh.length, maxInputTokens: resolveAutomationStudioLlmTokenLimits(unresolvedProvider.tokenLimits).limits.maxInputTokens, actorId: caller.actorUserId });
-              const shown = routing.shown(request.evidenceLoop!.evidence, this.llmEvidenceRuntime?.deniedEvidenceKeys ?? []);
-              return await runHarness({ ...request, evidenceLoop: { ...request.evidenceLoop!, evidence: shown.evidence.map((item) => ({ ...item })) }, flowBootstrap: { ...request.flowBootstrap!, routing: shown.context, describedNodeIds: nodeDescriptions.ids() }, ...(reusableContextResult?.packet ? { reusableContext: reusableContextResult.packet } : {}) });
-            }, wrapDecision: routing.observing, beforeDecision: () => { this.buildCancellation.checkpoint(); creation.endIfReadingRefused(); }, authorityUsage: authority.usage,
-            sourceInstructionIds: resolvedInstructions.instructionIds, baseSettingsRevision: binding.settingsRevision, currentBinding: () => this.getLlmExecutionBinding(projectId, flowId),
-            progress: (spent, stage) => { failureAccounting = spent; failureStage = stage; failureCode = stage === "persistence" ? "flow_bootstrap.persistence_failed" : stage === "post_provider_validation" ? "flow_bootstrap.post_provider_validation_failed" : stage === "provider_output_validation" ? "flow_bootstrap.provider_output_validation_failed" : "flow_bootstrap.provider_request_failed"; },
-            ending: (loop, spent) => permissions.endedOnRequest(loop, spent) ?? personNeeded.endedOnIntervention(loop, spent), store: { save: async (record, saveSignal) => { this.buildCancellation.checkpoint(); return await this.candidateDrafts.save(record, saveSignal); } }
-          });
-          // Saved as a draft whatever the verdict; only a standing yes for its exact revision and digest is proposed, through the legacy create path and its base-digest check (D2), and the chat approves and applies it as a legacy proposal (`service/candidate-trial/promotion.ts`).
-          const draft = generated.record, promoted = await (project ? promoteAutomationStudioProjectBuild.bind(undefined, project) : promoteAutomationStudioCandidateTrial)({ record: draft, standing: generated.trial, trials: trials.records(), readAuthoritative: () => this.candidateDrafts.getAuthoritative(projectId, flowId), currentBinding: () => this.getLlmExecutionBinding(projectId, flowId), signal,
-            propose: async (proposal) => { failureStage = "persistence"; failureCode = "flow_bootstrap.persistence_failed"; const outcome = await automationStudioBootstrapPermissionOutcome(project ? AutomationStudioProjectBuildPermissions.of(project).view(permissions) : permissions, () => authority.usage.calls); this.buildCancellation.checkpoint(); return await this.createFlowBootstrapAdaptation({ projectId, flowId, ...proposal, accounting: draft.accounting, ...outcome, actorId: caller.actorUserId }); } });
-          if (promoted.status === "proposed") { creation.ended(); return { projectId, flowId, adaptationId: promoted.adaptation.adaptationId, status: "proposed", riskLevel: promoted.adaptation.riskLevel, sourceInstructionIds: [...promoted.adaptation.sourceInstructionIds], baseDependencyDigest: promoted.adaptation.baseDependencyDigest, baseSettingsRevision: promoted.adaptation.baseSettingsRevision, accounting: structuredClone(draft.accounting), ...(promoted.adaptation.permissionRequest ? { permissionRequest: structuredClone(promoted.adaptation.permissionRequest) } : {}), candidate: promoted.candidate }; }
-          return { projectId, flowId, status: "draft", candidateId: draft.candidateId, revision: draft.candidate.revision, digest: draft.candidate.digest, sourceInstructionIds: [...draft.sourceInstructionIds], baseDependencyDigest: draft.candidate.baseDependencyDigest, baseSettingsRevision: draft.baseSettingsRevision, accounting: structuredClone(draft.accounting), verification: "not_performed", promotionAllowed: false, trial: promoted.trial };
-        }
-        if (input.evidenceGuided) {
-          if (!this.llmEvidenceRuntime?.tools.length) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.evidence_runtime_unavailable");
-          let estimatedInputTokens = 0;
-          const completionSchema = automationStudioEvidenceFlowBootstrapDraftCompletionSchema(size);
-          const loopAccounting = (spent: AutomationStudioLlmEvidenceLoopResult["accounting"]) => sanitizedBootstrapAccounting({ requestId: `evidence.${randomUUID()}`, estimatedInputTokens: estimatedInputTokens + authority.usage.estimatedInputTokens,
-            provider: unresolvedProvider.provider.metadata.provider, model: unresolvedProvider.provider.metadata.model,
-            inputTokens: spent.inputTokens + authority.usage.inputTokens, outputTokens: spent.outputTokens + authority.usage.outputTokens, totalTokens: spent.totalTokens + authority.usage.totalTokens, estimatedCostUsd: spent.estimatedCostUsd + authority.usage.estimatedCostUsd });
-          const accepted: { verdict?: Extract<AutomationStudioFlowBootstrapCompletionVerdict, { ok: true }> | undefined } = {}; const completion = (result: JsonObject, draftSteps: Parameters<typeof checkAutomationStudioFlowBootstrapCompletion>[0]["draftSteps"]) => checkAutomationStudioFlowBootstrapCompletion({ result, projectId, flowId, registry, resolution, size, binding: this.llmEvidenceRuntime, permissionFor: permissions.planStep, draftSteps, routeSignaturesOf: routing.signaturesOf, instructionText: bootstrapInstructionText, ...(startLocation === undefined ? {} : { startLocation }) }); // The completion check: of a completion, and of the Flow a round the judging reserve stopped left (`flow-bootstrap/unfinished-build/reserve-judging.ts`).
-          const stateDigest = automationStudioBootstrapStateDigestHook(this.llmEvidenceRuntime, { projectId, flowId, ...(callStartLocation === undefined ? {} : { startLocation: callStartLocation }) }); const keeper = incomplete = automationStudioFlowBootstrapIncompleteDraftKeeper({ enabled: !extend, stored: storedIncomplete, projectId, flowId, baseDependencyDigest: binding.executionDigest, sourceInstructionIds: resolvedInstructions.instructionIds, save: (record) => this.incompleteDrafts.save(record), discard: () => this.incompleteDrafts.delete(projectId, flowId) });
-          // One live round: the exploration, then any repair after its Flow was tested and judged (`flow-bootstrap/unfinished-build/`; user, 2026-09-30).
-          const signal = AbortSignal.any([creation.signal(permissions.signal), personNeeded.signal, ...(this.buildCancellation.signal() ? [this.buildCancellation.signal()!] : [])]); const executeTool = routing.recording(personNeeded.executeTool); const buildJudge = automationStudioFlowBootstrapBuildJudge({ provider: unresolvedProvider.provider, timeoutMs: unresolvedProvider.timeoutMs, instructions, deniedEvidenceKeys: this.llmEvidenceRuntime?.deniedEvidenceKeys, projectJudgeEvidence: this.llmEvidenceRuntime?.projectJudgeEvidence, ...automationStudioJudgeEvidenceCapability(this.llmEvidenceRuntime), projectId, flowId, signal, instructionText: bootstrapInstructionText, startLocation, arrival: this.llmEvidenceRuntime?.runsNodes?.arrival, plan: () => accepted.verdict?.buildPlan.plan, notes: () => accepted.verdict?.notes, observedStateKeys: harnessOptions.observedStateKeys, look: { tools: harnessOptions.tools, executeTool }, rowContextKeys: this.llmEvidenceRuntime?.rowContextKeys }); let lasting: Promise<ReadonlySet<string>> | undefined; const lastingActs = () => (lasting ??= permissions.instructedLastingActs(automationStudioInstructedActs(bootstrapInstructionText))); // Phase 2's judge, which also takes the page a passing test ended on (`service/flow-bootstrap-commands/build-judge.ts`); the instruction's lasting acts, read once, only when a test first sends steps again, and reused by the cross-check after the build (`flow-bootstrap/action-permissions.ts`, t174-w89).
-          const round = ({ budget, repair, stalled }: AutomationStudioFlowBootstrapRoundRequest) => (buildJudge.roundStarted(), runAutomationStudioLlmEvidenceLoop(observeAutomationStudioEvidenceLoop(automationStudioLlmEvidenceLoopRouteChecked({
-            tools: harnessOptions.tools, rerunAuthority, observedStateKeys: harnessOptions.observedStateKeys, pageChannel: harnessOptions.pageChannel, validateActionContinuation: harnessOptions.validateActionContinuation, actionContinuationScope: { projectId, flowId }, ...(this.llmEvidenceRuntime?.readRowsKey ? { readRowsKey: this.llmEvidenceRuntime.readRowsKey } : {}), deniedEvidenceKeys: this.llmEvidenceRuntime?.deniedEvidenceKeys, controlParameterKeys: this.nativeNodeRuntime?.getTargetHooks(this.llmEvidenceRuntime?.domainId)?.controlParameterKeys, observeTest: buildJudge.observeTest, lastingActs, ...(buildJudge.testEndView ? { testEndView: buildJudge.testEndView } : {}), fullRunRequired: true, nodeOf: nodeDescriptions.definition, definitionOf: (id: string) => registry.get(id, resolution), namedColumns: automationStudioFlowBootstrapInstructionColumns(bootstrapInstructionText), purse: creation.purse, ...(this.llmEvidenceRuntime?.describeCall ? { describeCall: (call: { toolId: string; value: JsonObject }) => this.llmEvidenceRuntime?.describeCall?.({ projectId, flowId, ...call }) } : {}), // The chat's words for each call (`activity/observer.ts`).
-            // The ladder's top rung ends the round, so the build tests what it has and repairs it (t1056, `loop-signal.ts`).
-            ...automationStudioFlowBootstrapLoopSignal(),
-            stepLogPageText: this.nativeNodeRuntime?.stepLogPageText, propagateDecisionErrors: true, unusableDecisions: automationStudioFlowBootstrapUnusableDecisions({ callerEnding: (progress) => permissions.endedOnRequest(progress, loopAccounting(progress.accounting)) ?? personNeeded.endedOnIntervention(progress, loopAccounting(progress.accounting)), stalled }), // Shared with the candidate loop (`service/flow-bootstrap-commands/unusable-decisions.ts`, t354).
-            // A completed plan is checked while the model can still correct it: a refused one is fed back and asked for again.
-            checkCompletion: async (result, context) => {
-              keeper.attempted(context.steps); const unchanged = automationStudioFlowBootstrapUnchangedCompleteRefusal({ repair, steps: context.steps, writable: automationStudioFlowBootstrapDraftStepIsWritable }); if (unchanged) { accepted.verdict = undefined; return unchanged; } const nothing = repairEnding?.completed({ seed: extend?.seed.steps, steps: context.steps, result }); if (nothing) { accepted.verdict = undefined; throw nothing; } // The Flow its judge said does not do what was asked, unchanged: an identical retry, refused (`flow-bootstrap/unfinished-build/unchanged-complete.ts`). A wrong-answer re-author that completed its seeded draft unchanged: the Flow needs no change, and the build ends here, untested (`recovery/refuted-result/nothing-to-change.ts`, W17).
-              const verdict = await completion(result, context.steps);
-              accepted.verdict = verdict.ok ? verdict : undefined;
-              return verdict.check;
-            },
-            completionSchema, signal,
-            // What the page was either side of each step, so the build's steps
-            // form the digest chain the reduction reads. Absent where the bound
-            // domain cannot observe its own state.
-            ...(stateDigest ? { captureStateDigest: stateDigest } : {}),
-            ...bootstrapLoopLimits.loop, budget,
-            // An extend does not start from nothing: the Flow it is editing is already the draft, and every amendment edits that; a repair starts from the Flow its judgement read.
-            // And the instruction's acts are shown beside the draft from the first decision, as the model's own checklist (audit A1, cause 1).
-            draft: { ...(repair ?? (extend ? { seed: extend.seed.steps } : keeper.draft ?? {})), ...(extend ? { seedStartedOn: extend.seed.startedOnByStepId } : {}), ...automationStudioFlowBootstrapDraftActs({ instructionText: bootstrapInstructionText, startLocation, arrival: this.llmEvidenceRuntime?.runsNodes?.arrival, registry, resolution, route: authority.route, activeInstructions: resolvedInstructions.instructions }) },
-            decide: routing.observing(async ({ iteration, tools, evidence, decisionSchema, canComplete, signal }) => {
-              const fresh = evidence.filter((item) => !item.toolId.startsWith("core.")); // What the domain observed; the loop's own `core.*` entries (budget, resume, feedback) are not evidence of the target.
-              if (input.useReusableContext === true && fresh.length) {
-                reusableContextResult = await this.reusableLlmContextForFreshEvidence({
-                  optedIn: true, taskKind: "flow_bootstrap", projectId, flowId,
-                  freshEvidence: fresh.map((item) => item.value), freshEvidenceCount: fresh.length,
-                  maxInputTokens: resolveAutomationStudioLlmTokenLimits(unresolvedProvider.tokenLimits).limits.maxInputTokens,
-                  actorId: caller.actorUserId
-                });
-              }
-              creation.endIfReadingRefused(); // The reading was refused: the build ends on cost here, not on a question.
-              const decision = await runHarness({ // The route states sit in the window after the calls that left them, and the routing context is constant (W2, `route-state/build-routing.ts`).
-                taskKind: "evidence_tool_decision", projectId, flowId, ...promptInstructions, ...((shown) => ({ evidenceLoop: { iteration, tools, evidence: shown.evidence.map((item) => ({ ...item })), decisionSchema, completionSchema, canComplete }, flowBootstrap: { registry, resolution, size, routing: shown.context, describedNodeIds: nodeDescriptions.ids(), ...(startLocation === undefined ? {} : { startLocation }) } }))(routing.shown(evidence, this.llmEvidenceRuntime?.deniedEvidenceKeys ?? [])),
-                // The node catalog is every offered node, whole: no 16,000-token allocation of its own (2026-09-30).
-                // (The evidence window and the routing context are given together, above.)
-                ...(reusableContextResult?.packet ? { reusableContext: reusableContextResult.packet } : {}),
-                provider: unresolvedProvider.provider, ...(unresolvedProvider.tokenLimits ? { tokenLimits: unresolvedProvider.tokenLimits } : {}), // No reply cap is sent (user, 2026-10-03, t254); the purse holds a decision's reply at its observed-maximum reserve (`llm/build-purse/build-call-reserves.ts`).
-                ...(unresolvedProvider.timeoutMs !== undefined ? { timeoutMs: unresolvedProvider.timeoutMs } : {}),
-                expectedOutput: "evidence_tool_decision", ...(signal ? { signal } : {})
-              });
-              estimatedInputTokens += decision.request.estimatedInputTokens; if (decision.ok) { failureStage = "provider_output_validation"; failureCode = "flow_bootstrap.provider_output_validation_failed"; } // A decision has come back, so a later throw is not "before the provider" (`run-muncqlr0-3348202b`).
-              if (!decision.ok || decision.response?.kind !== "evidence_tool_decision") throw automationStudioLlmUnusableDecisionError(decision) ?? flowBootstrapHarnessFailure(decision);
-              // The model's `summary` is its stated reason: kept beside the decision for the chat, never in it (`activity/decision-reason.ts`).
-              return automationStudioActivityDecisionReason.attach({ ...decision.response.decision, ...(decision.usage ? { usage: decision.usage } : {}) }, decision.response.summary);
-            }),
-            executeTool
-          }))));
-          const phases = await runAutomationStudioFlowBootstrapBuildPhases({
-            resultRepair: Boolean(repairBrief), judge: buildJudge.judge, round, purse: creation.purse, budget: bootstrapLoopLimits.loop.budget, ...automationStudioFlowBootstrapSeedSignature(extend ? extend.seed.steps : keeper.draft?.seed),
-            test: (steps, options) => automationStudioFlowDraftDryRunGate({ enabled: true, steps, executeTool: automationStudioObservedTestTool({ executeTool: automationStudioLlmStepLogTool(executeTool, process.env, this.nativeNodeRuntime?.stepLogPageText), ...(this.llmEvidenceRuntime?.describeCall ? { describeCall: (call: { toolId: string; value: JsonObject }) => this.llmEvidenceRuntime?.describeCall?.({ projectId, flowId, ...call }) } : {}) }), accountEvidence: () => 0, showEvidence: () => undefined, targetMoved: () => undefined, lastingActs, nodeOf: nodeDescriptions.definition, definitionOf: (id: string) => registry.get(id, resolution), namedColumns: automationStudioFlowBootstrapInstructionColumns(bootstrapInstructionText), signal, ...(options?.judged ? buildJudge.judgedTest() : {}) })(), // The loop's own test of a Flow, run on what a stopped round left: the judgement's replay from the start, no provider call; one the judge reads next is handed to it. Its replays are said in the chat as the loop's own test's are (R3-U-6, `service/flow-bootstrap-commands/observed-test-tool.ts`).
-            replayable: automationStudioFlowDraftReplayable, checklist: (steps) => automationStudioInstructedActsChecklist({ instructionText: bootstrapInstructionText, draftSteps: steps, startLocation, arrival: this.llmEvidenceRuntime?.runsNodes?.arrival }),
-            keep: (stopped, outstanding, steps, attempts) => keeper.unfinished(stopped, outstanding, steps, attempts), acceptStopped: async (loop) => { const verdict = await completion(loop.result, loop.steps); accepted.verdict = verdict.ok ? verdict : undefined; return verdict.ok; }, // The Flow the judging reserve's judge may finish the build with is the plan built.
-            // A question the round put to the person ends the build as that question, whatever else it left.
-            callerEnding: (progress) => (creation.readingRefused ? undefined : permissions.endedOnRequest(progress, loopAccounting(progress.accounting))) ?? personNeeded.endedOnIntervention(progress, loopAccounting(progress.accounting)),
-            announce: ({ phase, label, text }) => emitAutomationStudioActivity({ phase, label, detail: { kind: "note", title: label, text } })
-          });
-          const { built, loop } = await automationStudioFlowBootstrapBuiltLoop({ built: phases, creation, accounting: loopAccounting, permissions, personNeeded, accepted: accepted.verdict !== undefined, keeper }); // Every ending that is not a Flow, thrown in order; a request travels with an accepted plan (`service/flow-bootstrap-commands/built-loop.ts`).
-          evidenceTrace = built.trace; buildJudged = built.kind === "finished" ? built.finishing : undefined; permission = await automationStudioBootstrapPermissionOutcome(permissions, () => authority.usage.calls + buildJudge.calls()); if (accepted.verdict && extend) { const kept = automationStudioFlowDraftKeepSavedUntestedEdits({ steps: loop.steps, saved: extend.seed.steps, describe: this.llmEvidenceRuntime?.describeCall ? (call) => this.llmEvidenceRuntime?.describeCall?.({ projectId, flowId, ...call }) : undefined }); if (kept.length) { const verdict = await completion(loop.result, loop.steps); accepted.verdict = verdict.ok ? verdict : undefined; for (const each of kept) emitAutomationStudioActivity({ phase: "verifying", label: "Kept the saved step", detail: { kind: "note", title: "Kept the saved step", text: each.said } }); } } // The judge's calls are calls outside the loop, as the authority's are. A change to an optional saved step the test never exercised is not saved: the step goes back to its saved version, the plan is built again, and the chat says so (`flow-draft/carried-step/untested-edit.ts`, t439).
-          failureStage = "provider_output_validation";
-          accounting = loopAccounting(built.accounting); // Every round's spend, repairs included.
-          failureAccounting = accounting;
-          if (!accepted.verdict) throw flowBootstrapEvidenceCompletionFailure(loop, accounting, "flow_bootstrap.evidence_completion_plan_invalid");
-          generatedSummary = accepted.verdict.summary;
-          buildPlan = accepted.verdict.buildPlan;
-          if (extend) existingIds = { ...extend.existing, nodeIdByKey: automationStudioFlowDraftPlanNodeIds({ steps: loop.steps, nodeIdByStepId: extend.seed.nodeIdByStepId, plan: buildPlan.plan }) };
-        } else {
-          const result = await runHarness({
-            taskKind: "flow_bootstrap", projectId, flowId, ...promptInstructions,
-            flowBootstrap: { registry, resolution, size, routing: routing.context(), ...(startLocation === undefined ? {} : { startLocation }) },
-            provider: unresolvedProvider.provider, ...(unresolvedProvider.tokenLimits ? { tokenLimits: unresolvedProvider.tokenLimits } : {}),
-            ...(unresolvedProvider.maxEstimatedCostUsd !== undefined ? { maxEstimatedCostUsd: unresolvedProvider.maxEstimatedCostUsd } : {}),
-            ...(unresolvedProvider.timeoutMs !== undefined ? { timeoutMs: unresolvedProvider.timeoutMs } : {}),
-            expectedOutput: "flow_bootstrap", metadata: { source: "generateFlowBootstrapAdaptation" }
-          });
-          if (!result.ok || result.response?.kind !== "flow_bootstrap") throw flowBootstrapHarnessFailure(result);
-          generatedSummary = result.response.summary;
-          accounting = bootstrapHarnessAccounting(result, authority.usage);
-          failureStage = "provider_output_validation";
-          failureCode = "flow_bootstrap.provider_output_validation_failed";
-          failureAccounting = accounting;
-          // The domain's parameters, then validation. Nothing explored, so no handle was issued and naming one refuses the plan; the plan is the model's writing, so an element named any other way is refused too (t432).
-          const resolved = await resolveAutomationStudioFlowBootstrapPlanParameters({ plan: result.response.plan, registry, projectId, flowId, binding: this.llmEvidenceRuntime, handlesIssued: false, writtenByModel: true, permissionFor: permissions.planStep });
-          const validated = resolved.ok ? validateAutomationStudioFlowBootstrapPlan({ plan: resolved.plan, registry, resolution, size }) : undefined;
-          if (!validated?.ok || !validated.validated) throw permissions.endedOnRequest(undefined, accounting) ?? personNeeded.endedOnIntervention(undefined, accounting) ?? new Error("Flow Bootstrap generation returned an invalid plan.");
-          permission = await automationStudioBootstrapPermissionOutcome(permissions, () => authority.usage.calls);
-          buildPlan = validated.validated;
-        }
-        failureStage = "post_provider_validation";
-        failureCode = "flow_bootstrap.post_provider_validation_failed";
-        const currentBinding = await this.getLlmExecutionBinding(projectId, flowId);
-        if (currentBinding.executionDigest !== binding.executionDigest
-          || currentBinding.settingsRevision !== binding.settingsRevision) {
-          throw new Error("FLOW_BOOTSTRAP_STALE: Flow or settings changed during generation.");
-        }
-
-        failureStage = "persistence";
-        failureCode = "flow_bootstrap.persistence_failed";
-        this.buildCancellation.checkpoint(); const adaptation = await this.createFlowBootstrapAdaptation({
-          projectId,
-          flowId,
-          baseDependencyDigest: binding.executionDigest,
-          sourceInstructionIds: resolvedInstructions.instructionIds,
-          summary: generatedSummary,
-          buildPlan,
-          accounting,
-          // The third entry point, declared since modes existed and unreachable until now: a Flow that does not handle the case the run met (`flow-bootstrap/extend.ts`).
-          ...(existingIds ? { mode: "extend" as const, origin: { entryPoint: "edge_case" as const, instructionIds: [...resolvedInstructions.instructionIds] }, existingIds } : {}),
-          ...(evidenceTrace ? { evidenceTrace } : {}), ...(buildJudged ? { buildJudged } : {}),
-          ...permission,
-          ...(reusableContextResult ? { reusableContext: reusableContextResult.metadata } : {}),
-          actorId: caller.actorUserId
-        });
-        creation.ended();
-        await incomplete?.finished();
-        return {
-          projectId,
-          flowId,
-          adaptationId: adaptation.adaptationId,
-          status: "proposed",
-          riskLevel: adaptation.riskLevel,
-          sourceInstructionIds: [...adaptation.sourceInstructionIds],
-          baseDependencyDigest: adaptation.baseDependencyDigest,
-          baseSettingsRevision: adaptation.baseSettingsRevision,
-          accounting: structuredClone(accounting),
-          ...(adaptation.permissionRequest ? { permissionRequest: structuredClone(adaptation.permissionRequest) } : {})
-        };
+        // Recorded for its Flow and handed its offline input: the settings, the Flow's recordings, this attempt's recording and the domain's state-engine half (`./service/flow-recordings/attempt.ts`, t1114 B10a).
+        return await (await import("./service/flow-recordings/index.ts")).automationStudioFlowRecordingAttempt({ owner: this, projectId, flowId, buildId, place: startLocation ?? "", traceStateDomain: this.slots.nodes?.getTargetHooks(this.slots.evidence?.domainId)?.traceStateDomain }, async (offline, identify) => (await import("./service/answer-first/index.ts")).runAutomationStudioAnswerFirstAttempt({ ...(await import("./service/flow-recordings/index.ts")).automationStudioAnswerFirstOfflineField(offline), recording: { identify }, runControl: this.runControl, request: input, owner: this, stores: { paths: this.projectPaths, flows: this.flowPaths, projects: this.projects, drafts: this.candidateDrafts, datasets: this.runDatasets, openSession: ({ runId, metadata }) => this.openRunSession({ projectId, flowId, runId, metadata }), writeSession: (session) => this.writeRuntimeSession(projectId, session) }, cancellation: this.buildCancellation, projectId, flowId, binding: this.slots.evidence, controlParameterKeys: this.slots.nodes?.getTargetHooks(this.slots.evidence?.domainId)?.controlParameterKeys, stepLogPageText: this.slots.nodes?.stepLogPageText, provider: unresolvedProvider, limits: bootstrapLoopLimits, creation, authority, permissionGround, personAsk, routing, runHarness, promptInstructions, activeInstructions: resolvedInstructions.instructions, instructionIds: resolvedInstructions.instructionIds, instructionText: bootstrapInstructionText, ...(taskActs ? { taskActs } : {}), ...(taskProcessing === undefined ? {} : { taskProcessing }), source: candidateSource, registry, resolution, size, startLocation, harnessOptions, continuingOptions: () => automationStudioHarnessOptionRegistry({ binding: this.slots.evidence, nodeIds: registry.list(resolution).map((definition) => definition.id), startLocation: undefined, nodeDescriptions }).evidenceLoopBinding({ projectId, flowId, buildId }, { ...resolution, allowSideEffectsWithoutPolicy: true }, { recall: recallStore }), nodeDescriptions, baseDependencyDigest: binding.executionDigest, baseSettingsRevision: binding.settingsRevision, parts: this.projectParts, caller: answerFirstOptions, humanness: await (await import("./service/person-humanness/index.ts")).AutomationStudioPersonHumanness.startingFor(this, humanness, caller.actorUserId) }));
         });
       });
     } catch (error) {
       if (error instanceof AutomationInstructionError) throw error;
-      throw automationStudioFlowBootstrapGenerationCatch(error, failureStage, failureAccounting, failureCode, buildProviderCharge?.().calls, buildPermissions?.instructed());
-    } finally { repairCharged?.(buildProviderCharge?.()); }
+      throw automationStudioFlowBootstrapGenerationCatch(error, failureStage, undefined, failureCode, buildProviderCharge?.().calls, buildPermissions?.instructed());
+    }
   };
   async createFlowBootstrapAdaptation(input: {
     projectId: string;
@@ -1763,8 +1482,8 @@ export class AutomationStudioService {
       assertAutomationStudioFlowBootstrapPlanHandlesResolved(input.buildPlan.plan);
       const validation = validateAutomationStudioFlowBootstrapPlan({
         plan: input.buildPlan.plan, size: automationStudioFlowBootstrapSizeLimitsOf(parent),
-        registry: this.nativeNodeRuntime?.sdk.nodes ?? new AutomationStudioNodeRegistry(),
-        resolution: this.nativeNodeRuntime?.getRegistryResolution(parent.scope) ?? {
+        registry: this.slots.nodes?.sdk.nodes ?? new AutomationStudioNodeRegistry(),
+        resolution: this.slots.nodes?.getRegistryResolution(parent.scope) ?? {
           scope: parent.scope,
           runtimeCapabilities: [],
           permissions: []
@@ -1918,7 +1637,7 @@ export class AutomationStudioService {
 
   async compileAndSaveFlowSource(input: { projectId: string; flowId: string; moduleId: string; sourceText: string }): Promise<{ compilation: AutomationStudioFlowCompilation; flow?: AutomationStudioFlowArtifact }> {
     const existing = await this.getFlow(input.projectId, input.flowId);
-    const compilation = compileFlowSource(input.sourceText, { projectId: input.projectId, moduleId: input.moduleId, ...(this.nativeNodeRuntime ? { registry: this.nativeNodeRuntime.sdk.nodes } : {}) });
+    const compilation = compileFlowSource(input.sourceText, { projectId: input.projectId, moduleId: input.moduleId, ...(this.slots.nodes ? { registry: this.slots.nodes.sdk.nodes } : {}) });
     if (!compilation.ok) return { compilation };
     if (compilation.plan.flow.flowId !== existing.flowId) throw new Error("Compiled Flow ID must match the Flow being converted.");
     if (!sameFlowScope(compilation.plan.flow.scope, existing.scope)) throw new Error("Compiled Flow scope must match the project scope.");
@@ -1967,7 +1686,7 @@ export class AutomationStudioService {
     const now = Date.now();
     const availablePublications = await this.catalogue.listFlowPublicationRecords(input.projectId);
     const dependencyDigests = new Map(availablePublications.map((record) => [`${record.flowId}@${record.version}`, record.snapshot.flowDigest]));
-    const registry = this.nativeNodeRuntime?.sdk.nodes ?? new AutomationStudioNodeRegistry();
+    const registry = this.slots.nodes?.sdk.nodes ?? new AutomationStudioNodeRegistry();
     const recordingDefinitions = new Map((await this.listRecordingDerivedNodeDefinitions(input.projectId)).map((definition) => [definition.id, definition]));
     const resolvedDefinitions = new Map<string, AutomationStudioNodeDefinition>();
     const pinnedNodes = flow.nodes.map((node, index) => {
@@ -2063,7 +1782,7 @@ export class AutomationStudioService {
 
   async listNativeNodeDefinitions(projectId: string) {
     const project = await this.projects.findProject(projectId); const scope = flowScopeForProject(project);
-    const native = (this.nativeNodeRuntime?.listDefinitions() ?? []).filter((definition) => definition.availability.kind === "both" || (definition.availability.kind === "global" && scope.kind === "global") || (definition.availability.kind === "domain" && scope.kind === "domain" && definition.availability.domainId === scope.domainId));
+    const native = (this.slots.nodes?.listDefinitions() ?? []).filter((definition) => definition.availability.kind === "both" || (definition.availability.kind === "global" && scope.kind === "global") || (definition.availability.kind === "domain" && scope.kind === "domain" && definition.availability.domainId === scope.domainId));
     return [...native, ...(await this.listRecordingDerivedNodeDefinitions(projectId))];
   }
 
@@ -2073,9 +1792,9 @@ export class AutomationStudioService {
     const recording = await this.getRecordingSession(input.recordingId, input.projectId);
     const domainId = recording.environment.domainId ?? project.domainId ?? null;
     if (!domainId) return { proposals: [], issues: [...openRecordingProposalNotice(recording).issues, "Recording Flow proposal generation requires a recording or project domainId."] };
-    if (!this.nativeNodeRuntime) throw new Error("Recording proposal generation requires a bound importer runtime.");
-    if (!this.ioRuntime) throw new Error("Recording proposal generation requires a bound IO registry.");
-    const mappers = this.nativeNodeRuntime.listRecordingMappers(domainId).filter((item) => !input.mapperId || item.definition.id === input.mapperId);
+    if (!this.slots.nodes) throw new Error("Recording proposal generation requires a bound importer runtime.");
+    if (!this.slots.io) throw new Error("Recording proposal generation requires a bound IO registry.");
+    const mappers = this.slots.nodes.listRecordingMappers(domainId).filter((item) => !input.mapperId || item.definition.id === input.mapperId);
     if (input.mapperId && !mappers.length) throw new Error(`Unknown recording mapper for ${domainId}: ${input.mapperId}`);
     if (!mappers.length) return { proposals: [], issues: [...openRecordingProposalNotice(recording).issues, `No recording mappers are registered for domain ${domainId}.`] };
     if (!input.force) {
@@ -2098,7 +1817,7 @@ export class AutomationStudioService {
     }
     for (const mapper of mappers) {
       const pass = await recordingProposalForMapper({
-        mapper, io: this.ioRuntime.io, elementMatcher: this.nativeNodeRuntime.domainElementMatcher(domainId),
+        mapper, io: this.slots.io.io, elementMatcher: this.slots.nodes.domainElementMatcher(domainId),
         projectId: project.id, domainId, recording, mapperTimeline, entryCounts,
         stateIndex: recordingStateIndex, noticeMetadata: openRecordingProposalNotice(recording).metadata
       });
@@ -2340,344 +2059,28 @@ export class AutomationStudioService {
     return normalized;
   }
 
-  async startRuntimeSession(input: {
-    projectId?: string | null; runId?: string;
-    targetKind?: AutomationStudioRuntimeSession["targetKind"];
-    targetId?: string;
-    flow?: AutomationStudioFlowDocument;
-    flowId?: string;
-    inputs?: JsonObject;
-    authorizedDomainIds?: string[];
-    metadata?: JsonObject;
-  }): Promise<AutomationStudioRuntimeSession> {
-    await this.instructionAuthority.assert(input.projectId, input.flowId ?? input.flow?.flowId);
-    const canonical = input.projectId && input.flowId
-      ? await this.getFlow(input.projectId, input.flowId).catch(() => undefined)
-      : undefined;
-    const flow = input.flow ?? (canonical ? canonicalFlowDocument(canonical) : input.projectId && input.flowId ? await this.getProjectArtifact(input.projectId, "flow", input.flowId) as AutomationStudioFlowDocument : undefined);
+  // The queued run record an answer-first attempt's Flow run is stored under (`./service/trial-ports/environment.ts`).
+  // It runs nothing: FluxNode runs are the only way into the engine, so the public `startRuntimeSession` and
+  // `runRuntimeSession` are gone (t1114 B8b).
+  private async openRunSession(input: { projectId: string; flowId: string; runId: string; metadata: JsonObject }): Promise<AutomationStudioRuntimeSession> {
+    await this.instructionAuthority.assert(input.projectId, input.flowId);
+    const canonical = await this.getFlow(input.projectId, input.flowId).catch(() => undefined);
+    const flow = canonical ? canonicalFlowDocument(canonical) : await this.getProjectArtifact(input.projectId, "flow", input.flowId) as AutomationStudioFlowDocument | undefined;
     if (!flow) throw new Error("A flow document or project flow ID is required.");
-    const now = Date.now();
     const session: AutomationStudioRuntimeSession = {
       schemaVersion: "0.1",
-      runId: input.runId ?? randomUUID(),
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-      targetKind: input.targetKind ?? (canonical ? "flow" : flow.ownerKind === "policy" ? "flow" : flow.ownerKind),
-      targetId: input.targetId ?? canonical?.flowId ?? flow.ownerId,
+      runId: input.runId,
+      projectId: input.projectId,
+      targetKind: canonical ? "flow" : flow.ownerKind === "policy" ? "flow" : flow.ownerKind,
+      targetId: canonical?.flowId ?? flow.ownerId,
       flowId: flow.flowId,
       status: "queued",
-      queuedAt: now,
+      queuedAt: Date.now(),
       flow,
-      metadata: { ...(input.metadata ?? {}), inputs: Object.fromEntries(Object.keys(input.inputs ?? {}).map((key) => [key, AUTOMATION_STUDIO_WITHHELD_VALUE])), authorizedDomainIds: uniqueStrings(input.authorizedDomainIds ?? []), ...(canonical ? { canonicalFlow: true } : {}) }
+      metadata: { ...input.metadata, inputs: {}, authorizedDomainIds: [], ...(canonical ? { canonicalFlow: true } : {}) }
     };
-    if (input.projectId) await this.writeRuntimeSession(input.projectId, session);
+    await this.writeRuntimeSession(input.projectId, session);
     return session;
-  }
-
-  async resolveRuntimeAdaptationContext(input: { projectId: string; flow: AutomationStudioFlowArtifact; currentRunId?: string }): Promise<AutomationStudioRuntimeAdaptationContext> {
-    return await resolveAutomationStudioRuntimeAdaptationContext({
-      ports: {
-        listFlowRunSummaries: (request) => this.listFlowRunSummaries(request),
-        listFlowAdaptationSummaries: (request) => this.listFlowAdaptationSummaries(request),
-        getFlowAdaptation: (projectId, flowId, adaptationId) => this.getFlowAdaptation(projectId, flowId, adaptationId),
-        readResultCheckState: (request) => this.summaries.tryWithRuntimeStreamStore(request.projectId, async (store) => await store.readResultCheckState({ flowId: request.flowId, epoch: request.epoch }))
-      },
-      ...input
-    });
-  }
-
-  /**
-   * What a recovery reaches this service for, bound once for both: stage A
-   * through stage D for a failed run (`recovery/annotation/`, driven without a
-   * service) and the in-run repair at a failing step
-   * (`service/runtime-session/in-run-repair.ts`). `recovery/annotation/ports.ts`
-   * says what each port is.
-   */
-  private recoveryPorts(context: AutomationStudioRuntimeAdaptationContext | null): AutomationStudioRuntimeRecoveryPorts {
-    return {
-      ...(this.llmProviderResolver ? { resolveLlmProvider: async request => { await this.instructionAuthority.assert(request.projectId, request.flowId); return await this.llmProviderResolver!(request); } } : {}), ...(this.resultCheckProviderResolver ? { resolveUnattendedRepairAuthority: async () => await resolveAutomationStudioUnattendedRepairAuthority({ context, nowMs: Date.now(), resolveStandingProvider: async request => { await this.instructionAuthority.assert(request.projectId, request.flowId); return await this.resultCheckProviderResolver!(request); } }) } : {}),
-      ...(this.llmEvidenceRuntime ? { llmEvidenceRuntime: this.llmEvidenceRuntime, controlParameterKeys: this.nativeNodeRuntime?.getTargetHooks(this.llmEvidenceRuntime.domainId)?.controlParameterKeys } : {}), ...(this.nativeNodeRuntime ? { stepLogPageText: this.nativeNodeRuntime.stepLogPageText } : {}),
-      reusableLlmContextEnabled: this.reusableLlmContextEnabled,
-      flowInstructionSet: (request) => this.getFlowInstructionSet(request),
-      permissionForRecovery: async (projectId, flowId) => await (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstChatRecoveryGround({ owner: this, stores: { paths: this.projectPaths, flows: this.flowPaths, projects: this.projects } })(projectId, flowId),
-      reusableLlmContextForFreshEvidence: (request) => this.reusableLlmContextForFreshEvidence(request),
-      ...(this.conversations.available ? { conversationForRecovery: (request) => automationStudioRecoveryConversationTurns(this.conversations, request) } : {}),
-      flowForRecovery: async (projectId, flowId) => await this.getFlow(projectId, flowId).then((flow) => ({ scope: flow.scope, ...(flow.metadata ? { metadata: flow.metadata } : {}) })).catch(() => undefined),
-      flowRouterForRecovery: (projectId, flowId) => this.getFlowRouter(projectId, flowId),
-      subflowGraphForRecovery: (projectId, flowId, subflowId) => this.getFlowSubflow(projectId, flowId, subflowId).then((subflow) => (subflow?.graphFlowId ? this.getFlow(projectId, subflow.graphFlowId) : undefined)),
-      saveFlowChangeProposal: (proposal) => this.saveFlowChangeProposal(proposal),
-      saveFlowAdaptation: (adaptation) => this.saveFlowAdaptation(adaptation),
-      promoteRuntimeAdaptation: (request) => this.maybePromoteRuntimeAdaptation(request)
-    };
-  }
-
-  // Decides and records; never applies. An unattended apply waits for this run's judged end (`service/runtime-adaptation/judged-promotion.ts`).
-  private async maybePromoteRuntimeAdaptation(input: { adaptation: AutomationStudioFlowAdaptation; context: AutomationStudioRuntimeAdaptationContext }): Promise<AutomationStudioFlowAdaptation> {
-    return await promoteAutomationStudioRuntimeAdaptation({ ...input, ports: { listFlowAdaptationSummaries: (request) => this.listFlowAdaptationSummaries(request), getFlowAdaptation: (projectId, flowId, adaptationId) => this.getFlowAdaptation(projectId, flowId, adaptationId), saveFlowAdaptation: (adaptation) => this.saveFlowAdaptation(adaptation) } });
-  }
-
-  // The re-run both repairs end in, in `./service/runtime-adaptation/repair-rerun.ts`:
-  // `resume` picks up where a patched step failed, `start` runs a Flow an edit changed.
-  private async rerunAfterRepair(input: Omit<Parameters<typeof rerunAutomationStudioSessionAfterRepair>[0], "ports">): ReturnType<typeof rerunAutomationStudioSessionAfterRepair> {
-    await this.instructionAuthority.assert(input.projectId, input.adaptationContext.flowId);
-    return await rerunAutomationStudioSessionAfterRepair({ ...input, ports: {
-      getFlowSubflow: (projectId, flowId, subflowId) => this.getFlowSubflow(projectId, flowId, subflowId),
-      getFlow: (projectId, flowId) => this.getFlow(projectId, flowId),
-      assertOwnedSubflowGraph: async (projectId, flow) => { await this.flowWriter.assertOwnedSubflowGraph(projectId, flow); },
-      listPublishedFlowSnapshots: () => this.catalogue.listPublishedFlowSnapshots(),
-      deprecatedPublicationIds: async () => (await this.catalogue.listFlowPublicationRecords()).filter((record) => record.status === "deprecated").map((record) => `${record.flowId}@${record.version}`),
-      writeRuntimeSession: (projectId, session) => this.writeRuntimeSession(projectId, session),
-      saveFlowRunDetail: (detail) => this.saveFlowRunDetail(detail), getFlowBootstrapAdaptation: (projectId, flowId, adaptationId) => this.getFlowBootstrapAdaptation(projectId, flowId, adaptationId), applyFlowBootstrapAdaptation: (review) => this.reviewFlowBootstrapAdaptation({ ...review, action: "apply" }), // A held re-author's graph runs unapplied; unsupported topology refuses the rerun (`./service/runtime-adaptation/repair-rerun.ts`).
-      getFlowAdaptation: (projectId, flowId, adaptationId) => this.getFlowAdaptation(projectId, flowId, adaptationId), saveFlowAdaptation: (adaptation) => this.saveFlowAdaptation(adaptation),
-      applyFlowAdaptation: (request) => this.reviewFlowAdaptation({ ...request, action: "apply", actorId: "runtime" })
-    } });
-  }
-
-  async runRuntimeSession(input: AutomationStudioRuntimeSessionRunInput): Promise<AutomationStudioRuntimeSession> {
-    const continued = input.projectId && input.runId ? await this.getRuntimeSession(input.projectId, input.runId) : null;
-    if (continued && (input.flowId && input.flowId !== continued.flowId || input.flow && input.flow.flowId !== continued.flowId)) throw new AutomationInstructionError("automation.instructions_required");
-    await this.instructionAuthority.assert(input.projectId, continued?.flowId ?? input.flowId ?? input.flow?.flowId);
-    const commands = new AutomationStudioRequiredCommandRun(input, Boolean(this.projectDatabasePool)), requiredCommands = commands.required;
-    return await (this.projectPaths.root ? programStateConnections.forRoot(this.projectPaths.root) : { keepWhile: <T>(operation: () => Promise<T>) => operation() }).keepWhile(() => withAutomationStudioProjectDatabaseHeld({ pool: this.runtimeProjectDatabasePool, projects: this.projects }, input.projectId, () => withAutomationStudioGatewayTraceRunActivity({ projectId: input.projectId, flowId: input.flowId ?? input.flow?.flowId, domainReadings: this.nativeNodeRuntime?.getTargetHooks(this.ioRuntime?.domainId) ?? {} }, async () => await automationStudioLabFlowPurse({ store: this.creationSpends, projectId: input.projectId, flowId: input.flowId ?? input.flow?.flowId, interpretationCostUsd: input.interpretationCostUsd, interpretationCalls: input.interpretationCalls } /* A Lab-scoped run draws on its Flow's one purse (t438, `service/runtime-adaptation/flow-spend.ts`). */, async () => {
-    // Repairs hold the caller's and chat's permissions; uncovered acts are refused without asking mid-run.
-    const permittedConsequences = [...new Set([...parseAutomationStudioPermittedConsequences(input.permittedConsequences), ...(await (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstChatHeldGrants({ owner: this, stores: { paths: this.projectPaths, flows: this.flowPaths, projects: this.projects }, projectId: input.projectId, flowId: continued?.flowId ?? input.flowId ?? input.flow?.flowId }))])]; // With what the Flow's chat already allowed: a repair inside the run never asks (t976).
-    const runCaller = input.llmExecution ? { actorUserId: input.llmExecution.actorUserId, actorSessionId: input.llmExecution.actorSessionId } : undefined;
-    const runLlm = { runPurse: AutomationStudioLlmRunPurse.forRuntimeSession(continued, continued && input.projectId ? await this.getFlowRunDetail(input.projectId, continued.runId) : null), ...(input.llmExecution ? { llmExecution: input.llmExecution } : {}), ...(permittedConsequences.length ? { permittedConsequences } : {}) };
-    const idempotencyKey = typeof input.idempotencyKey === "string" && input.idempotencyKey.trim() ? input.idempotencyKey.trim() : "";
-    let session: AutomationStudioRuntimeSession | undefined; let adaptationContext: AutomationStudioRuntimeAdaptationContext | null = null; // Outside the try, so a run that threw settles under the context it ran with.
-    const judgedPorts = { getFlowRunDetail: (projectId: string, runId: string) => this.getFlowRunDetail(projectId, runId), saveFlowRunDetail: (saved: AutomationStudioFlowRunDetail) => this.saveFlowRunDetail(saved), getFlowAdaptation: (projectId: string, flowId: string, adaptationId: string) => this.getFlowAdaptation(projectId, flowId, adaptationId), saveFlowAdaptation: (adaptation: AutomationStudioFlowAdaptation) => this.saveFlowAdaptation(adaptation), applyFlowAdaptation: (request: { projectId: string; flowId: string; adaptationId: string; reason: string }) => this.reviewFlowAdaptation({ ...request, action: "apply" as const, actorId: "runtime" }), refutedPartTrial: (adaptation: AutomationStudioFlowAdaptation, runId: string) => this.projectParts.refutedTrial(adaptation, runId), applyFlowBootstrapAdaptation: (review: { projectId: string; flowId: string; adaptationId: string; actorId: string }) => this.reviewFlowBootstrapAdaptation({ ...review, action: "apply" as const }), rejectFlowBootstrapAdaptation: (review: { projectId: string; flowId: string; adaptationId: string; actorId: string }) => this.reviewFlowBootstrapAdaptation({ ...review, action: "reject" as const }), writeRuntimeSession: (projectId: string, written: AutomationStudioRuntimeSession) => this.writeRuntimeSession(projectId, written) }; // A runtime patch this run trialled, and a re-author it held, are applied, or left unapplied with the reason, only once the run's result is judged (`service/runtime-adaptation/judged-promotion.ts`, `judged-reauthor.ts`).
-    try {
-    if (input.projectId && idempotencyKey) {
-      // A failed read refuses the run: read as "no sessions", it would start a duplicate under the same key.
-      const matching = (await this.listRuntimeSessions(input.projectId)).find((candidate) => candidate.metadata?.idempotencyKey === idempotencyKey);
-      if (matching) return commands.idempotent(matching);
-    }
-    const existing = input.projectId && input.runId ? await this.getRuntimeSession(input.projectId, input.runId) : null;
-    commands.validateExisting(existing);
-    if (existing?.status === "cancelled" || existing?.status === "interrupted") return existing; // An ended run its process left mid-flight is never run again under its id.
-    const startInput: Parameters<AutomationStudioService["startRuntimeSession"]>[0] = {};
-    for (const field of ["projectId", "flow", "flowId", "inputs", "authorizedDomainIds"] as const) if (input[field] !== undefined) Object.assign(startInput, { [field]: input[field] });
-    const requestedRunId = await automationStudioRequestedRunId({ getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId) }, input);
-    if (requestedRunId) startInput.runId = requestedRunId;
-    if (idempotencyKey) startInput.metadata = { ...(startInput.metadata ?? {}), idempotencyKey };
-    if (requiredCommands) startInput.metadata = { ...(startInput.metadata ?? {}), commandOutcomeMode: "required" };
-    const runInterventionMode = requiredCommands ? "no_llm_intervention" : normalizeAutomationStudioRuntimeInterventionMode(input.adaptiveMode);
-    const adaptiveRunRequested = runInterventionMode !== "no_llm_intervention";
-    if (adaptiveRunRequested) startInput.metadata = { ...(startInput.metadata ?? {}), adaptiveRuntime: true, adaptiveMode: runInterventionMode };
-    session = existing ?? await admitAutomationStudioRuntimeSession({ leaseBinding: this.trialCollaborators.hostLeaseBinding(), admissions: this.adaptiveRuntimeAdmissions, listRuntimeSessions: (projectId) => this.listRuntimeSessions(projectId), pageHeld: automationStudioPageHeldReader({ leaseBinding: this.trialCollaborators.hostLeaseBinding(), hostResources: this.hostRuntime?.hostResources, listRuntimeSessions: (projectId) => this.listRuntimeSessions(projectId) }), startRuntimeSession: () => this.startRuntimeSession(startInput) }, input.projectId, adaptiveRunRequested); await bindAutomationStudioGatewayTraceRun(session, { inputs: input.inputs, conversations: this.conversations });
-    const startedAt = Date.now();
-    const abortController = new AbortController();
-    // What this run's result check came to: set once the adaptation context is resolved below, and read lazily by `resolveProvider` after the run finishes, which is when "is *this* run checked" can be answered at all.
-    let runResultCheck: AutomationStudioRunResultCheck | null = null;
-    const resultPorts: AutomationStudioResultVerificationPorts = { flowInstructionSet: (request) => this.getFlowInstructionSet(request), getFlowRunDetail: (projectId, runId) => this.getFlowRunDetail(projectId, runId), saveFlowRunDetail: (saved) => this.saveFlowRunDetail(saved), recordAdaptationReplays: automationStudioAdaptationReplayRecorder({ getFlowBootstrapAdaptation: (projectId, flowId, adaptationId) => this.bootstrapAdaptations.getFlowBootstrapAdaptation(projectId, flowId, adaptationId), saveFlowBootstrapAdaptation: (adaptation) => this.bootstrapAdaptations.saveFlowBootstrapAdaptation(adaptation), getFlowAdaptation: (projectId, flowId, adaptationId) => this.getFlowAdaptation(projectId, flowId, adaptationId), saveFlowAdaptation: (adaptation) => this.saveFlowAdaptation(adaptation) }), writeRuntimeSession: (projectId, written) => this.writeRuntimeSession(projectId, written), ...(this.runDatasets.available ? { listRunDatasets: (request) => this.runDatasets.listRunDatasetsForVerification(request), readRunDatasetEvidence: (request) => this.runDatasets.readRunDatasetEvidence(request), getRunDatasetPage: (request) => this.runDatasets.getRunDatasetPage(request) } : {}), ...(this.llmEvidenceRuntime?.deniedEvidenceKeys ? { deniedEvidenceKeys: this.llmEvidenceRuntime.deniedEvidenceKeys } : {}), projectJudgeEvidence: this.llmEvidenceRuntime?.projectJudgeEvidence, ...automationStudioJudgeEvidenceCapability(this.llmEvidenceRuntime), ...((readEndView) => (readEndView ? { readEndView } : {}))(automationStudioRunEndViewReader(this.llmEvidenceRuntime)) /* The page the run ended on, for the check (`service/end-view/`, t174-w89). */, ...(this.runtimeProjectDatabasePool ? { recordFlowGraphJudgements: async (judged: { projectId: string; judgement: AutomationStudioFlowGraphJudgement; zeroModel?: boolean; pinnedRan?: { judged: "yes" | "no"; versions: readonly { partId: string; version: number }[] } }) => await recordAutomationStudioFlowGraphJudgements({ pool: this.runtimeProjectDatabasePool!, ...judged }) } : {}), requestedOutput: async (scope) => automationStudioFlowJudgedBuildTrialFromMetadata((await this.getFlow(scope.projectId, scope.flowId)).metadata)?.requestedOutput /* The answers the build declared, saved with the promoted Flow (t764). */, judgedBuildTrial: automationStudioResultJudgedBuildTrialOfSavedFlow({ flowMetadata: async (projectId, flowId) => (await this.getFlow(projectId, flowId)).metadata }) /* The build's judged-yes trial apply recorded on the saved Flow, read only after a double no (`result-verification/build-yes-hold/saved-flow-trial.ts`, t662). */, resolveProvider: async (scope: { projectId: string; flowId: string }) => await resolveAutomationStudioResultCheckProvider({
-      scope, ...(input.resultCheckCallerPays ? { callerPays: input.resultCheckCallerPays } : {}),
-      check: runResultCheck,
-      // The caller who asked the model into this run wins: their key judges its answer.
-      ...(runCaller ? { resolveCallerProvider: async () => automationStudioResultVerificationProvider(automationStudioLlmResolutionWithinFlowSettings(await this.llmProviderResolver?.({ ...scope, caller: runCaller, ...(typeof canonical?.metadata?.llmProvider === "string" && canonical.metadata.llmProvider !== "host" ? { providerId: canonical.metadata.llmProvider } : {}), ...((judgeModelId) => judgeModelId === undefined ? {} : { modelId: judgeModelId })(automationStudioLlmRunJudgeModelId(canonical?.metadata?.llmModel, canonical?.metadata?.llmProvider)) /* the run's own judge model, else the Flow's, else its provider's starting default */, ...(canonical?.metadata ? { metadata: canonical.metadata } : {}) }), canonical?.metadata)) } : {}),
-      ...(this.resultCheckProviderResolver ? { resolveStandingProvider: async (request) => await this.resultCheckProviderResolver?.(request) } : {})
-    }), ...(input.projectId && this.conversations.available ? { sayResultCheck: async (found) => await sayAutomationStudioResultCheck({ thread: this.conversations.writerFor({ projectId: input.projectId!, subject: { kind: "run", id: found.runId } }), found: { ...found, status: found.status as AutomationStudioResultVerificationStatus } }) } : {}), rerunRepairedFlow: async ({ detail, subflowId }) => {
-      const session = input.projectId ? await this.getRuntimeSession(input.projectId, detail.summary.runId).catch(() => null) : null;
-      const pass = input.projectId && this.runDatasets.available ? this.runDatasets.restartedPass(input.projectId, detail.summary.runId) : undefined; /* The re-run is the run's answer: what earlier passes stored does not stay in it. */ const rerun = session && adaptationContext ? await this.rerunAfterRepair({ projectId: input.projectId!, session, detail, graphOptions: pass ? { ...graphOptions, onRecordBatch: pass.onRecordBatch } : graphOptions, adaptationContext, from: "start", ...(subflowId ? { subflowId } : {}) }) : null; if (rerun?.declinedCode) await this.saveFlowRunDetail(automationStudioRunDetailWithDeclinedAdaptiveRetry(detail, rerun.declinedCode)); if (rerun?.session) { await pass?.settle(rerun.session.status); await this.runDatasets.processEndedRunDatasets({ projectId: input.projectId!, runId: rerun.session.runId }); } // The re-run stored under the run, which left its datasets unprocessed until now.
-      if (rerun?.session) runResultCheck = automationStudioRepairedRunResultCheck({ context: adaptationContext, check: runResultCheck, nowMs: Date.now() }); return rerun?.session ? { session: rerun.session, ...(rerun.flow ? { flow: rerun.flow } : {}), ...(runResultCheck ? { resultCheck: { checked: runResultCheck.checked, epoch: runResultCheck.epoch, code: runResultCheck.code, reason: runResultCheck.reason } } : {}) } : undefined; // A re-authored Flow's re-run is judged as a repair, as the resume retry is below, and is verified with that re-decided check.
-    }, ...automationStudioResultRepairPorts({ projectId: input.projectId, flowId: () => adaptationContext?.flowId, maxCostUsd: () => adaptationContext?.policy.maxEstimatedCostUsdPerRun, caller: runCaller, permittedConsequences, rerunPreflight: async ({ detail, subflowId }) => await automationStudioRerunPreflight({ ports: { getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId), getFlow: (projectId, flowId) => this.getFlow(projectId, flowId), getFlowSubflow: (projectId, flowId, subflowId) => this.getFlowSubflow(projectId, flowId, subflowId) }, projectId: input.projectId!, detail, graphOptions, subflowId }), // Asked before a repair pays for a build or a patch whose only use is a re-run that would be declined.
-      annotate: async (refuted, costLeftUsd) => await annotateAutomationStudioRunDetailWithRuntimeLlm({ ports: this.recoveryPorts(adaptationContext), detail: refuted.detail, costLeftUsd, context: adaptationContext, failedTraceAttempt: refuted.failedTraceAttempt, resultSummary: refuted.resultSummary, ...(refuted.flow ? { runtimeFlow: refuted.flow } : {}), ...(refuted.subflowId ? { subflowId: refuted.subflowId } : {}), ...(input.authorizedExternalSideEffects !== undefined ? { authorizedExternalSideEffects: input.authorizedExternalSideEffects } : {}), graphOptions: this.runDatasets.trialOptions(graphOptions) /* The ladder's trial stores no row of this run. */, ...runLlm, ...(input.useReusableContext ? { useReusableContext: true as const } : {}) }),
-      generate: (request, brief, costLeftUsd, startPages, ending, onCharged) => this.buildCancellation.run(request.projectId, request.flowId, () => this.generateFlowBootstrapAdaptationInternal(request, brief, costLeftUsd, startPages, ending, onCharged), abortController.signal),
-      approve: (review) => this.reviewFlowBootstrapAdaptation({ ...review, action: "approve" }), reject: (review) => this.reviewFlowBootstrapAdaptation({ ...review, action: "reject" }) }) }; // Approved and held, never applied here: the judged end applies it (`judged` below); a held edit a later attempt replaces is rejected.
-    const heldTrial = this.runDatasets.heldTrial(input.projectId!, session.runId); /* A failed step's trial: its rows join the run only if a retry takes it up. */ const judged = async (verified: AutomationStudioRuntimeSession) => await settleAutomationStudioRunJudgedPromotions({ ports: judgedPorts, projectId: input.projectId!, flowId: adaptationContext?.flowId, context: adaptationContext, session: await settleAutomationStudioRunJudgedReauthor({ ports: judgedPorts, projectId: input.projectId!, flowId: adaptationContext?.flowId, session: verified }) }); const verifyRunResult = async (request: Parameters<typeof verifyAutomationStudioRuntimeSessionResult>[0]) => { await this.runDatasets.processEndedRunDatasets({ projectId: request.projectId, runId: request.session.runId }); if (request.session.trace?.repairs?.length && adaptationContext) runResultCheck = automationStudioRepairedRunResultCheck({ context: adaptationContext, check: runResultCheck, nowMs: Date.now() }); /* A fix that held in the run makes it a repaired run, judged as the resumed retry's is, against the graph it ran with its kept fixes (C6 step 8). */ return await verifyAutomationStudioRuntimeSessionResult(automationStudioHeldRepairVerification({ request: graphOptions?.subflowGraphs ? { ...request, runPurse: runLlm.runPurse, calledGraphs: graphOptions.subflowGraphs } : { ...request, runPurse: runLlm.runPurse } /* each called part read at the revision it ran, for its reads' own nodes (t574) */, ledger: adaptationContext?.inRunRepairs, check: runResultCheck })); }; // The run's datasets become their answers once its graph run ends, succeeded, failed or cancelled, and before its result is verified, so the check and every reader see the answer (read-list design P1).
-    // The options every run of a Flow gets, built where the candidate trial builds its own, so a trial runs under the same gate (`service/runtime-session/graph-options.ts`). A run a person asked the model into keeps the domains it was authorized for, like any other run. The run's captured rows reach the project's store under this run id, and a question it raises reaches the run's own thread, where its answer comes back from. A retry or live patch reuses these options and this session, so both land under the same run (K4c). Without project storage there is nowhere for a thread to live, and a run that asks still parks with nobody told.
-    // Strict: an unreadable canonical Flow fails the run rather than running it without its compilation check and adaptation context.
-    const canonical = input.projectId && session.metadata?.canonicalFlow === true ? await this.getFlow(input.projectId, session.flowId) : undefined;
-    const graphOptions: Parameters<typeof runAutomationStudioGraph>[1] = await automationStudioRunGraphOptions({ carryActs: { owner: this, paths: this.projectPaths, flows: this.flowPaths, projects: this.projects, projectId: input.projectId, flowId: session.flowId, runId: session.runId, runStatus: async (runId: string) => (await this.getRuntimeSession(input.projectId!, runId))?.status }, inputs: (input.inputs ?? {}) as Record<string, any>, referenceNow: session.startedAt ?? startedAt, signal: abortController.signal, io: this.ioRuntime, runtimeService: this.runtimeService, authorizedDomainIds: uniqueStrings(input.authorizedDomainIds ?? asStringArray(session.metadata?.authorizedDomainIds)), nativeNodeRuntime: this.nativeNodeRuntime, hostRuntime: this.hostRuntime, maxSteps: input.maxSteps, humanness: automationStudioFlowHumanness(canonical?.metadata) ?? await (await import("./service/person-humanness/index.ts")).AutomationStudioPersonHumanness.startingFor(this, input.humanness, runCaller?.actorUserId ?? input.personUserId), // The Flow's level, then the request's starting value, then the person's stored one (known only with `llmExecution`); a run-session has no task or run option.
-      ...(input.projectId && this.runDatasets.available ? { datasetCaptureReader: this.runDatasets.datasetCaptureReader(input.projectId), onRecordBatch: this.runDatasets.recordBatchHandler(input.projectId, session.runId), discardRecordBatches: this.runDatasets.batchDiscarder(input.projectId, session.runId) } : {}), ...(input.projectId && this.conversations.available ? { parking: this.conversations.parkingPort({ projectId: input.projectId, subject: { kind: "run", id: session.runId } }) } : {}) });
-    if (canonical?.source.mode === "code" && !verifyCodeOwnedFlowCompilation(canonical)) throw new Error("Code-owned Flow compilation is stale or invalid; execution refused.");
-    adaptationContext = !requiredCommands && input.projectId && canonical ? runtimeAdaptationContextWithRunOverride(await this.resolveRuntimeAdaptationContext({ projectId: input.projectId, flow: canonical, currentRunId: session.runId }), input) : null;
-    if (adaptationContext && input.llmExecution) adaptationContext = automationStudioRuntimeAdaptationContextForLlmRun(adaptationContext, input.llmExecution.intent);
-    if (adaptationContext) { graphOptions.recoveryBudget = recoveryBudgetFromRuntimeAdaptationContext(adaptationContext); graphOptions.allowLlmDiagnosis = adaptationContext.behavior.invokeLlm; }
-    if (adaptationContext) adaptationContext = bindAutomationStudioInRunRepair({ context: adaptationContext, graphOptions, ports: this.recoveryPorts(adaptationContext), runId: session.runId, ...runLlm, ...(input.authorizedExternalSideEffects !== undefined ? { authorizedExternalSideEffects: input.authorizedExternalSideEffects } : {}), ...(input.useReusableContext ? { useReusableContext: true as const } : {}) }); // An adapting run repairs a true failure at its failing step and carries on (C6 step 8, `service/runtime-session/in-run-repair.ts`).
-    // Decided here rather than at the verification call site because the state
-    // it reads was gathered with the run's history in hand; it is *applied*
-    // when the run finishes, which is what `resolveProvider` being lazy buys.
-    if (adaptationContext) runResultCheck = automationStudioRunResultCheck({ context: adaptationContext, nowMs: Date.now() });
-    if (input.projectId) {
-      this.runtimeAbortControllers.set(`${input.projectId}:${session.runId}`, abortController);
-      graphOptions.runControl = instructionBoundRunGate(this.runControl.open(input.projectId, session.runId, abortController.signal), () => this.instructionAuthority.assert(input.projectId, session!.flowId));
-      await this.writeRuntimeSession(input.projectId, {
-        ...session,
-        status: "running", startedAt: session.startedAt ?? startedAt,
-        metadata: {
-          ...(session.metadata ?? {}),
-          adaptiveRuntime: Boolean(adaptationContext),
-          adaptiveMode: runInterventionMode,
-          ...(idempotencyKey ? { idempotencyKey } : {})
-        }
-      });
-    }
-    if (requiredCommands) await commands.bind(this.commandExecution, { projectId: input.projectId!, runId: session.runId, rootFlowId: session.flowId, signal: abortController.signal }, graphOptions);
-    const runtimeCanonical = canonical && input.projectId ? await this.materializeRecordingDerivedFlow(input.projectId, canonical) : canonical;
-    const runtimeFlow = input.projectId ? await this.materializeRecordingDerivedDocument(input.projectId, session.flow) : session.flow;
-    if (input.projectId && runtimeCanonical) {
-      const router = await this.getFlowRouter(input.projectId, runtimeCanonical.flowId);
-      if (router) {
-        const subflowPage = await this.listFlowSubflowSummaries({ projectId: input.projectId, flowId: runtimeCanonical.flowId, limit: 100, offset: 0 });
-        const subflows = await Promise.all(subflowPage.subflows.map((item) => this.getFlowSubflow(input.projectId!, runtimeCanonical.flowId, item.subflowId)));
-        const route = await routeAutomationStudioRun({
-          projectId: input.projectId,
-          flowId: runtimeCanonical.flowId,
-          router,
-          subflows: subflows.filter((item): item is AutomationStudioFlowSubflow => Boolean(item)),
-          inputs: graphOptions.inputs as JsonObject,
-          callerState: jsonObjectFromUnknown((graphOptions.inputs as Record<string, unknown>).state),
-          hostRuntime: this.hostRuntime, signal: abortController.signal,
-          now: () => startedAt
-        });
-        const selectedFlowId = route.selectedSubflow?.graphFlowId ?? "";
-        const loadSubflowGraph = (graphFlowId: string) => this.getFlow(input.projectId!, graphFlowId).then((flow) => this.materializeRecordingDerivedFlow(input.projectId!, flow)).catch(() => undefined);
-        const selectedFlow = selectedFlowId ? await loadSubflowGraph(selectedFlowId) : undefined;
-        const selectedFlowIsOwned = automationStudioSubflowGraphIsOwned(route.selectedSubflow, selectedFlow, runtimeCanonical.flowId, (flow) => this.flowWriter.persistedFlowRepresentation(flow));
-        // The selected Subflow is the run's first frame: its mappings applied, its siblings callable (C1).
-        let routedFailedTraceAttempt: AutomationStudioNodeAttemptTrace | undefined;
-        const subflowFrame = automationStudioBindRouterSubflowFrame({ graphOptions, selected: route.selectedSubflow, selectedIsOwned: Boolean(selectedFlow && selectedFlowIsOwned), subflows: subflows.filter((item): item is AutomationStudioFlowSubflow => Boolean(item)), parentFlowId: runtimeCanonical.flowId, loadGraph: loadSubflowGraph, representationOf: (flow) => this.flowWriter.persistedFlowRepresentation(flow), library: this.projectParts.graphs(input.projectId, runtimeCanonical.flowId) });
-        // C10: refused before any step when a graph requires what neither the executor nor the client offers.
-        if (route.selectedSubflow && selectedFlow && selectedFlowIsOwned) assertAutomationStudioRunRequirements({ flows: [runtimeCanonical, selectedFlow], graphOptions, runtimeService: this.runtimeService, domainId: this.ioRuntime?.domainId ?? null });
-        const trace = route.selectedSubflow && selectedFlow && selectedFlowIsOwned
-          ? await commands.execute(async () => subflowFrame.withOutputs(await runCanonicalAutomationStudioFlow(selectedFlow, await this.catalogue.listPublishedFlowSnapshots(), graphOptions, (await this.catalogue.listFlowPublicationRecords()).filter((record) => record.status === "deprecated").map((record) => `${record.flowId}@${record.version}`), (executed) => { routedFailedTraceAttempt = automationStudioUnresolvedFailedAttempt(executed.attempts); })))
-          : {
-            status: "failed" as const,
-            startedAt,
-            finishedAt: Date.now(),
-            attempts: [],
-            values: {},
-            effects: [],
-            message: route.selectedSubflow
-              ? `Router selected Subflow ${route.selectedSubflow.subflowId}, but its graph Flow ${selectedFlowId || "was not configured"} could not be loaded or did not prove matching Subflow ownership.`
-              : route.diagnostics.map((diagnostic) => diagnostic.message).join(" ")
-          };
-        await commands.checkpoint(trace);
-        const next: AutomationStudioRuntimeSession = {
-          ...session, status: trace.status,
-          startedAt: session.startedAt ?? startedAt,
-          ...(trace.finishedAt !== undefined ? { finishedAt: trace.finishedAt } : {}),
-          // Which graphs this run executed, at the revision it executed them: the orchestration Flow, whose own version is what a router change moves, and the Subflow graph the router entered and the executor actually ran. A Subflow nobody selected was not judged and is not named. The revisions come off the documents the executor was handed, which `materializeCanonicalGraphFlow` already stamped, so nothing is re-read and no version can be named that this run did not run.
-          trace, metadata: automationStudioMetadataWithFlowVersions(session.metadata, automationStudioRunFlowVersions([automationStudioFlowGraphVersion({ flow: runtimeCanonical }), route.selectedSubflow && selectedFlow && selectedFlowIsOwned ? automationStudioFlowGraphVersion({ flow: selectedFlow, subflowId: route.selectedSubflow.subflowId }) : undefined, ...subflowFrame.calledVersions(trace)]))
-        };
-        await this.writeRuntimeSession(input.projectId, next);
-        const routedRunDetail = runtimeRunDetailWithAdaptationContext({
-          ...runtimeSessionToFlowRunDetail(next, input.projectId, adaptationContext?.recentAdaptations),
-          routeDecisions: [route.decision],
-          subflows: route.selectedSubflow ? [{
-            entryId: `subflow-entry.${next.runId}.${route.selectedSubflow.subflowId}`,
-            subflowId: route.selectedSubflow.subflowId,
-            enteredAt: startedAt,
-            ...(trace.finishedAt !== undefined ? { exitedAt: trace.finishedAt } : {}),
-            status: trace.status,
-            metadata: {
-              graphFlowId: selectedFlowId,
-              routeDecisionId: route.decision.decisionId,
-              ...(route.selectedSubflow.inputMapping?.length ? { inputMapping: route.selectedSubflow.inputMapping } : {}),
-              ...(route.selectedSubflow.outputMapping?.length ? { outputMapping: route.selectedSubflow.outputMapping } : {}),
-              ...(trace.finishedAt !== undefined ? { durationMs: trace.finishedAt - startedAt } : {}),
-              ...(trace.status !== "succeeded" && trace.message ? { failureReason: trace.message } : {})
-            }
-          }] : []
-        }, adaptationContext);
-        if (requiredCommands) { await this.saveFlowRunDetail(routedRunDetail); return next; }
-        const annotatedDetail = await annotateAutomationStudioRunDetailWithRecoveryState({ detail: routedRunDetail, recovering: Boolean(adaptationContext), saveFlowRunDetail: (detail) => this.saveFlowRunDetail(detail), annotate: (detail) => annotateAutomationStudioRunDetailWithRuntimeLlm({
-          ports: this.recoveryPorts(adaptationContext),
-          detail,
-          context: adaptationContext,
-          runtimeFlow: canonicalFlowDocument(selectedFlow ?? runtimeCanonical),
-          ...(route.selectedSubflow ? { subflowId: route.selectedSubflow.subflowId } : {}),
-          ...(input.authorizedExternalSideEffects !== undefined ? { authorizedExternalSideEffects: input.authorizedExternalSideEffects } : {}),
-          graphOptions: heldTrial.trialOptions(graphOptions),
-          ...runLlm,
-          ...(input.useReusableContext ? { useReusableContext: true as const } : {}),
-          ...(routedFailedTraceAttempt ? { failedTraceAttempt: routedFailedTraceAttempt } : {})
-        }) });
-        // A verified repair resumes a run a person asked the model into too. Withholding it here is
-        // what left an explicit repair applying a patch and then reporting the
-        // original failure, with nothing having re-run.
-        const retry = adaptationContext ? await this.rerunAfterRepair({
-          projectId: input.projectId,
-          session: next,
-          detail: annotatedDetail,
-          graphOptions: heldTrial.resumeOptions(graphOptions),
-          adaptationContext,
-          from: "resume",
-          ...(route.selectedSubflow ? { subflowId: route.selectedSubflow.subflowId } : {})
-        }) : null;
-        // Verified against the Flow the retry actually ran, and checked *because* it repaired itself: this run is the repair's own product, and the decision taken when it started was about a run nobody knew would be repaired. `resolveProvider` reads this variable, so it is replaced before the verification asks for a model.
-        if (!retry?.session) heldTrial.discard(); if (retry?.session) { await heldTrial.commit(); runResultCheck = automationStudioRepairedRunResultCheck({ context: adaptationContext, check: runResultCheck, nowMs: Date.now() }); return await judged(await verifyRunResult({ ports: resultPorts, projectId: input.projectId, session: retry.session, flow: retry.flow ?? canonicalFlowDocument(selectedFlow ?? runtimeCanonical), ...(route.selectedSubflow ? { subflowId: route.selectedSubflow.subflowId } : {}), ...(adaptationContext ? { policy: adaptationContext.policy } : {}), ...(runResultCheck ? { resultCheck: { checked: runResultCheck.checked, epoch: runResultCheck.epoch, code: runResultCheck.code, reason: runResultCheck.reason } } : {}), signal: abortController.signal })); }
-        await this.saveFlowRunDetail(automationStudioRunDetailWithDeclinedAdaptiveRetry(annotatedDetail, retry?.declinedCode));
-        return await judged(await verifyRunResult({ ports: resultPorts, projectId: input.projectId, session: next, flow: canonicalFlowDocument(selectedFlow ?? runtimeCanonical), ...(route.selectedSubflow ? { subflowId: route.selectedSubflow.subflowId } : {}), ...(adaptationContext ? { policy: adaptationContext.policy } : {}), ...(runResultCheck ? { resultCheck: { checked: runResultCheck.checked, epoch: runResultCheck.epoch, code: runResultCheck.code, reason: runResultCheck.reason } } : {}), signal: abortController.signal }));
-      }
-    }
-    const directRepresentation = runtimeCanonical ? this.flowWriter.persistedFlowRepresentation(runtimeCanonical) : undefined;
-    const representationDiagnostic = runtimeCanonical && directRepresentation === "legacy_single_graph"
-      ? { code: "flow.legacy_single_graph_execution", message: "Executed through bounded legacy single-graph compatibility. Migrate this Flow to a Router and Subflow graph." }
-      : undefined;
-    let failedTraceAttempt: AutomationStudioNodeAttemptTrace | undefined;
-    if (!runtimeCanonical || directRepresentation === "legacy_single_graph") assertAutomationStudioRunRequirements({ flows: [runtimeCanonical ?? runtimeFlow], graphOptions, runtimeService: this.runtimeService, domainId: this.ioRuntime?.domainId ?? null });
-    const trace = runtimeCanonical && directRepresentation !== "legacy_single_graph"
-      ? {
-        status: "failed" as const,
-        startedAt,
-        finishedAt: Date.now(),
-        attempts: [],
-        values: {},
-        effects: [],
-        message: directRepresentation === "subflow_graph"
-          ? "Subflow graph Flows cannot be launched directly; run their parent orchestration Flow."
-          : "Top-level orchestration Flow has no Router-selected Subflow execution path."
-      }
-      : runtimeCanonical
-      ? await commands.execute(async () => runCanonicalAutomationStudioFlow(runtimeCanonical, await this.catalogue.listPublishedFlowSnapshots(), graphOptions, (await this.catalogue.listFlowPublicationRecords()).filter((record) => record.status === "deprecated").map((record) => `${record.flowId}@${record.version}`), (executed) => { failedTraceAttempt = automationStudioUnresolvedFailedAttempt(executed.attempts); }))
-      : await commands.execute(async () => runAutomationStudioGraph(runtimeFlow, graphOptions));
-    await commands.checkpoint(trace);
-    const next: AutomationStudioRuntimeSession = {
-      ...session,
-      status: trace.status,
-      startedAt: session.startedAt ?? startedAt,
-      ...(trace.finishedAt !== undefined ? { finishedAt: trace.finishedAt } : {}),
-      trace, metadata: { ...automationStudioMetadataWithFlowVersions(session.metadata, automationStudioRunFlowVersions([runtimeCanonical ? automationStudioFlowGraphVersion({ flow: runtimeCanonical }) : undefined])), ...(representationDiagnostic ? { compatibilityDiagnostics: [representationDiagnostic] } : {}) }
-    };
-    if (input.projectId) await this.writeRuntimeSession(input.projectId, next);
-    if (requiredCommands) { await this.saveFlowRunDetail(runtimeSessionToFlowRunDetail(next, input.projectId!)); return next; }
-    if (input.projectId && adaptationContext) {
-      const runDetail = runtimeRunDetailWithAdaptationContext(runtimeSessionToFlowRunDetail(next, input.projectId), adaptationContext);
-      const annotatedDetail = await annotateAutomationStudioRunDetailWithRecoveryState({ detail: runDetail, recovering: true, saveFlowRunDetail: (detail) => this.saveFlowRunDetail(detail), annotate: (detail) => annotateAutomationStudioRunDetailWithRuntimeLlm({
-        ports: this.recoveryPorts(adaptationContext),
-        detail,
-        context: adaptationContext,
-        runtimeFlow: runtimeCanonical ? canonicalFlowDocument(runtimeCanonical) : runtimeFlow,
-        ...(input.authorizedExternalSideEffects !== undefined ? { authorizedExternalSideEffects: input.authorizedExternalSideEffects } : {}),
-        graphOptions: heldTrial.trialOptions(graphOptions),
-        ...runLlm,
-        ...(input.useReusableContext ? { useReusableContext: true as const } : {}),
-        ...(failedTraceAttempt ? { failedTraceAttempt } : {})
-      }) });
-      const retry = await this.rerunAfterRepair({
-        projectId: input.projectId,
-        session: next,
-        detail: annotatedDetail,
-        graphOptions: heldTrial.resumeOptions(graphOptions),
-        adaptationContext,
-        from: "resume"
-      });
-      if (!retry?.session) heldTrial.discard(); if (retry?.session) { await heldTrial.commit(); runResultCheck = automationStudioRepairedRunResultCheck({ context: adaptationContext, check: runResultCheck, nowMs: Date.now() }); return await judged(await verifyRunResult({ ports: resultPorts, projectId: input.projectId, session: retry.session, ...(retry.flow ? { flow: retry.flow } : runtimeCanonical ? { flow: canonicalFlowDocument(runtimeCanonical) } : { flow: runtimeFlow }), ...(adaptationContext ? { policy: adaptationContext.policy } : {}), ...(runResultCheck ? { resultCheck: { checked: runResultCheck.checked, epoch: runResultCheck.epoch, code: runResultCheck.code, reason: runResultCheck.reason } } : {}), signal: abortController.signal })); }
-      await this.saveFlowRunDetail(automationStudioRunDetailWithDeclinedAdaptiveRetry(annotatedDetail, retry?.declinedCode));
-    }
-    return input.projectId ? await judged(await verifyRunResult({ ports: resultPorts, projectId: input.projectId, session: next, ...(runtimeCanonical ? { flow: canonicalFlowDocument(runtimeCanonical) } : { flow: runtimeFlow }), ...(adaptationContext ? { policy: adaptationContext.policy } : {}), ...(runResultCheck ? { resultCheck: { checked: runResultCheck.checked, epoch: runResultCheck.epoch, code: runResultCheck.code, reason: runResultCheck.reason } } : {}), signal: abortController.signal })) : next;
-    } catch (error) {
-      if (requiredCommands) return await commands.endFailure({ getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId), writeRuntimeSession: (projectId, ended) => this.writeRuntimeSession(projectId, ended) }, input.projectId, session, error);
-      // A run that throws before it records an outcome is ended failed, so it neither stays active nor holds off the next adaptive run.
-      if (!input.projectId || !session) throw error; await this.runDatasets.processEndedRunDatasets({ projectId: input.projectId, runId: session.runId }); /* A run that threw is processed too; processing never replaces its error. */ const ending = await endAutomationStudioRuntimeSessionAfterThrow({ getRuntimeSession: (projectId, runId) => this.getRuntimeSession(projectId, runId), writeRuntimeSession: (projectId, ended) => this.writeRuntimeSession(projectId, ended), settleAfterThrow: async (ended) => settleAutomationStudioRunJudgedPromotions({ ports: judgedPorts, projectId: ended.projectId ?? input.projectId!, flowId: ended.flowId, context: adaptationContext, session: await settleAutomationStudioRunJudgedReauthor({ ports: judgedPorts, projectId: ended.projectId ?? input.projectId!, flowId: adaptationContext?.flowId, session: ended, reason: "run_errored" }), reason: "run_errored" }) }, input.projectId, session.runId, error); if ("session" in ending) return ending.session; throw ending.error; // A run whose project store went away hands back its ended session (t258).
-    } finally {
-      commands.close();
-      if (input.projectId && session) { this.runtimeAbortControllers.delete(`${input.projectId}:${session.runId}`); this.runControl.close(input.projectId, session.runId); }
-    }
-  }), { readRecord: async (ended) => (input.projectId ? (await this.getFlowRunDetail(input.projectId, ended.runId))?.metadata : undefined) /* A failed run's last row says what came back and why, from its record (`activity/run.ts`, t194 U3). */ }))); }
-
-  async cancelRuntimeSession(projectId: string, runId: string, reason = "Cancelled by user."): Promise<AutomationStudioRuntimeSession | null> {
-    return await this.parkedRunExpiry.cancel(projectId, runId, reason, () => this.runtimeAbortControllers.get(`${projectId}:${runId}`)?.abort(reason));
   }
 
   async getRuntimeSession(projectId: string, runId: string): Promise<AutomationStudioRuntimeSession | null> {
@@ -3381,8 +2784,8 @@ export class AutomationStudioService {
     assertAutomationStudioFlowBootstrapPlanHandlesResolved(adaptation.buildPlan.plan);
     const validation = validateAutomationStudioFlowBootstrapPlan({
       plan: adaptation.buildPlan.plan, size: automationStudioFlowBootstrapSizeLimitsOf(parent),
-      registry: this.nativeNodeRuntime?.sdk.nodes ?? new AutomationStudioNodeRegistry(),
-      resolution: this.nativeNodeRuntime?.getRegistryResolution(parent.scope) ?? {
+      registry: this.slots.nodes?.sdk.nodes ?? new AutomationStudioNodeRegistry(),
+      resolution: this.slots.nodes?.getRegistryResolution(parent.scope) ?? {
         scope: parent.scope,
         runtimeCapabilities: [],
         permissions: []
@@ -3654,8 +3057,8 @@ export class AutomationStudioService {
 
   private async validateRecordingFlowProposal(projectId: string, proposal: RecordingFlowProposalArtifact): Promise<RecordingFlowProposalArtifact> {
     const reasons: string[] = [];
-    const mapper = proposal.domainId && this.nativeNodeRuntime
-      ? this.nativeNodeRuntime.listRecordingMappers(proposal.domainId).find((item) => item.definition.id === proposal.mapper.id)
+    const mapper = proposal.domainId && this.slots.nodes
+      ? this.slots.nodes.listRecordingMappers(proposal.domainId).find((item) => item.definition.id === proposal.mapper.id)
       : undefined;
     if (!mapper) reasons.push(`Mapper ${proposal.mapper.id} is no longer registered.`);
     else {
@@ -3663,13 +3066,13 @@ export class AutomationStudioService {
       for (const candidate of proposal.candidates) if (mapper.definition.outputIds?.length && !mapper.definition.outputIds.includes(candidate.outputId)) reasons.push(`Output ${candidate.outputId} is no longer declared by mapper ${proposal.mapper.id}.`);
     }
     for (const candidate of proposal.candidates) {
-      if (!this.ioRuntime?.io.hasOutput(proposal.domainId, candidate.outputId)) reasons.push(`Output ${candidate.outputId} is no longer registered.`);
+      if (!this.slots.io?.io.hasOutput(proposal.domainId, candidate.outputId)) reasons.push(`Output ${candidate.outputId} is no longer registered.`);
       for (const inputId of candidate.sourceInputIds) {
-        const adapter = this.ioRuntime?.io.getInput(proposal.domainId, inputId);
+        const adapter = this.slots.io?.io.getInput(proposal.domainId, inputId);
         if (!adapter || (adapter.definition.role ?? "state") !== "action") reasons.push(`Source input ${inputId} is missing or is no longer action-role.`);
       }
       if (candidate.expectedConfirmation) {
-        const adapter = this.ioRuntime?.io.getInput(proposal.domainId, candidate.expectedConfirmation.inputId);
+        const adapter = this.slots.io?.io.getInput(proposal.domainId, candidate.expectedConfirmation.inputId);
         if (!adapter || (adapter.definition.role ?? "state") !== "action") reasons.push(`Confirmation input ${candidate.expectedConfirmation.inputId} is missing or is no longer action-role.`);
       }
     }
@@ -3679,18 +3082,6 @@ export class AutomationStudioService {
       .filter((flow) => flow.nodes.some((node) => node.metadata?.recordingProposalId === proposal.proposalId || (proposal.approvedDefinitions ?? []).some((definition) => definition.id === node.definitionId)))
       .map((flow) => typeof flow.metadata?.parentFlowId === "string" ? flow.metadata.parentFlowId : flow.flowId));
     return { ...proposal, status: "invalidated", invalidation: { invalidatedAt: proposal.invalidation?.invalidatedAt ?? Date.now(), reasons: uniqueStrings(reasons), affectedFlowIds }, updatedAt: Date.now() };
-  }
-
-  private async materializeRecordingDerivedFlow(projectId: string, flow: AutomationStudioFlowArtifact): Promise<AutomationStudioFlowArtifact> {
-    const definitions = await this.listRecordingDerivedNodeDefinitions(projectId);
-    const byId = new Map(definitions.map((definition) => [definition.id, definition]));
-    return { ...flow, nodes: flow.nodes.map((node) => materializeRecordingNode(node, byId.get(node.definitionId))) };
-  }
-
-  private async materializeRecordingDerivedDocument(projectId: string, flow: AutomationStudioFlowDocument): Promise<AutomationStudioFlowDocument> {
-    const definitions = await this.listRecordingDerivedNodeDefinitions(projectId);
-    const byId = new Map(definitions.map((definition) => [definition.id, definition]));
-    return { ...flow, nodes: flow.nodes.map((node) => materializeRecordingNode(node, byId.get(node.definitionId))) };
   }
 
   async listPipelineArtifacts(projectId: string, options: { revalidateRecordingFlowProposals?: boolean } = {}): Promise<AutomationPipelineArtifacts> {

@@ -1,6 +1,7 @@
 // @fluxiq-test-group real-sql
 import { generateKeyPair, loadPrivateKeyText, signProof } from "@fluxiq/sdk";
 import { afterEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { createKeySessionService } from "../index.ts";
 import { keySessionFixture } from "../../tests/key-session-fixture.ts";
 
@@ -128,5 +129,43 @@ describe("enrolled key session service", () => {
       expect(session.expiresAt - session.serverTime).toBe(sessionLifetimeMs);
     }
     expect(() => f.serviceFor({ origin: "http://127.0.0.1:3000" })).not.toThrow();
+  });
+
+  it("proves a session again by its key and digest alone, and refuses it once revoked, expired, another key's or ineligible", async () => {
+    const f = await keySessionFixture(cleanups);
+    const session = await f.service.exchange(f.proof());
+    const sessionRef = createHash("sha256").update(session.sessionToken, "utf8").digest("hex");
+    const reference = { keyId: f.key.keyId, sessionRef };
+    const before = (await f.store.getKey(f.key.keyId))?.lastUsedAtMs;
+    f.state.nowMs += 1000;
+    expect(await f.service.validateSession(reference)).toEqual({
+      principal: { type: "user", id: f.binding.userId, workspaceId: f.binding.workspaceId, frn: "frn:fluxiq:iam:workspace-1:user/user-1" },
+      keyId: f.key.keyId,
+      createdAtMs: f.state.nowMs - 1000,
+      expiresAtMs: f.state.nowMs - 1000 + 3_600_000
+    });
+    // Proving a session again records no use: only the bearer's own calls do.
+    expect((await f.store.getKey(f.key.keyId))?.lastUsedAtMs).toBe(before);
+    for (const bad of [{ keyId: "fxk_AAAAAAAAAAAAAAAAAAAAAAAAAA", sessionRef }, { keyId: f.key.keyId, sessionRef: sessionRef.toUpperCase() }, { keyId: f.key.keyId, sessionRef: session.sessionToken }, { keyId: "", sessionRef }]) {
+      await expect(f.service.validateSession(bad)).rejects.toMatchObject({ code: "key.unauthorized" });
+    }
+    await expect(f.serviceFor({ instanceId: "instance-2" }).validateSession(reference)).rejects.toMatchObject({ code: "key.unauthorized" });
+    f.state.eligible = false;
+    await expect(f.service.validateSession(reference)).rejects.toMatchObject({ code: "key.unauthorized" });
+    f.state.eligible = true;
+    const revokedAfterEligibility = f.serviceFor({ eligible: async () => {
+      await f.store.revokeSession(sessionRef, f.state.nowMs);
+      return true;
+    } });
+    await expect(revokedAfterEligibility.validateSession(reference)).rejects.toMatchObject({ code: "key.unauthorized" });
+
+    const next = await f.service.exchange(f.proof());
+    const nextReference = { keyId: f.key.keyId, sessionRef: createHash("sha256").update(next.sessionToken, "utf8").digest("hex") };
+    await expect(f.service.validateSession(nextReference)).resolves.toMatchObject({ keyId: f.key.keyId });
+    f.state.nowMs = next.expiresAt;
+    await expect(f.service.validateSession(nextReference)).rejects.toMatchObject({ code: "key.unauthorized" });
+    f.state.nowMs = next.expiresAt - 1;
+    await f.service.revokeKey(f.key.keyId);
+    await expect(f.service.validateSession(nextReference)).rejects.toMatchObject({ code: "key.unauthorized" });
   });
 });

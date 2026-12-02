@@ -13,6 +13,12 @@
 // reported success while returning the wrong thing; the default schedule costs
 // about $0.0074 over fifty runs, which is under a tenth of building the Flow
 // once. A person who does not want it turns it off, which is one setting.
+//
+// Only the panel's settings view reads these now, to show and edit the stored
+// schedule (`apps/web`, `flow-result-check-model.ts`). The run that obeyed the
+// schedule, its stored reader and the standing authorization beside it went
+// with `runRuntimeSession` (t1114 B8b, B16); the stored settings are kept as
+// written and nothing here interprets them.
 
 /**
  * How the interval between checks changes as a Flow keeps working.
@@ -54,15 +60,3 @@ export const AUTOMATION_STUDIO_RESULT_CHECK_DEFAULTS: Readonly<AutomationStudioR
   decay: 5,
   repairOnRefutation: true
 });
-
-/**
- * A shape name read from stored settings, or the default.
- *
- * An unrecognised shape resolves to the default rather than to `never`, the
- * same fail-closed reading `trainingModeValue` applies: a settings file written
- * by a newer build, or corrupted, must not silently stop a Flow being checked.
- */
-export function automationStudioResultCheckShapeValue(value: unknown): AutomationStudioResultCheckShape {
-  if (value === "initial_then_exponential" || value === "linear_decay" || value === "fixed_interval" || value === "every_run" || value === "never") return value;
-  return AUTOMATION_STUDIO_RESULT_CHECK_DEFAULTS.shape;
-}

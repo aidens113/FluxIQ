@@ -129,9 +129,9 @@ describe("panel assistant endpoints", () => {
     expect(s.handlers.rename.mock.calls[0]![0].payload).toEqual({ flow: { name: "Cheapest listings" }, projectId: "p.1", flowId: "flow.old" });
     expect(await s.said(conversationId)).toEqual([
       "rename this flow to Cheapest listings",
-      "**Looking for a way to do that** — to find how. Found 3 ways to go about it.",
-      "**Reading one Flow** — to read it first. Done.",
-      "**Renaming a Flow** — you asked. Done.",
+      "**Looking for a way to do that**: to find how. Found 3 ways to go about it.",
+      "**Reading one Flow**: to read it first. Done.",
+      "**Renaming a Flow**: you asked. Done.",
       "Renamed."
     ]);
     const viaAssistant = s.audit.records.filter((record) => record.via === "assistant").map((record) => record.action);
@@ -144,7 +144,7 @@ describe("panel assistant endpoints", () => {
     const limited: ProgramApiActor = { ...s.person, permissions: s.person.permissions.filter((permission) => permission !== "secrets.manage") };
     const { conversationId } = await send(s, "purge the caches", {}, limited);
     expect(s.handlers.purge).not.toHaveBeenCalled();
-    expect((await s.said(conversationId))[1]).toBe("**Purging a project's caches** — to free space. It was not done: Permission required: secrets.manage.");
+    expect((await s.said(conversationId))[1]).toBe("**Purging a project's caches**: to free space. It was not done: Permission required: secrets.manage.");
     expect(s.audit.records.find((record) => record.action === "studio:PurgeProjectCaches")).toMatchObject({ decision: "deny", via: "assistant" });
   });
 
@@ -154,7 +154,7 @@ describe("panel assistant endpoints", () => {
     expect(s.handlers.delete).toHaveBeenCalledTimes(1);
     expect(s.handlers.delete.mock.calls[0]![0].payload).toEqual({ projectId: "p.1", flowId: "flow.old" });
     expect(s.handlers.delete.mock.calls[0]![0].pressGrant).toBeUndefined();
-    expect(await s.said(conversationId)).toEqual(["delete Old search", "**Deleting a Flow** — you asked. Done.", "Deleted “Old search”."]);
+    expect(await s.said(conversationId)).toEqual(["delete Old search", "**Deleting a Flow**: you asked. Done.", "Deleted “Old search”."]);
     expect(s.audit.records.filter((record) => record.action === "studio:DeleteFlow").map((record) => [record.decision, record.via ?? null])).toEqual([["allow", null], ["allow", "assistant"]]);
   });
 
@@ -175,7 +175,7 @@ describe("panel assistant endpoints", () => {
     expect((await s.call(PANEL_ASSISTANT_ENDPOINTS.answer, { askId: card.askId, kind: "grant" })).ok).toBe(true);
     await s.assistant.idle();
     expect(s.handlers.delete).toHaveBeenCalledTimes(1);
-    expect(await s.said(conversationId)).toEqual(["clean things up", "Delete the Flow “Old search”? It cannot be undone.", "**Deleting a Flow** — You allowed it. Done.", "Deleted it."]);
+    expect(await s.said(conversationId)).toEqual(["clean things up", "Delete the Flow “Old search”? It cannot be undone.", "**Deleting a Flow**: You allowed it. Done.", "Deleted it."]);
 
     await send(s, "and the other one", { conversationId });
     const second = await s.lastAsk(conversationId);

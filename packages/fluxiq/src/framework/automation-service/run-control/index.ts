@@ -12,4 +12,3 @@ export { AUTOMATION_STUDIO_RUN_CONTROL_MAX_PAUSED_MS, AutomationStudioRunControl
 export { AutomationStudioRunControlRegistry, type AutomationStudioRunControlRegistryOptions } from "./registry.ts";
 export { AUTOMATION_STUDIO_RUN_PROGRESS_STATUSES, automationStudioRunProgress, type AutomationStudioRunProgress, type AutomationStudioRunProgressStatus } from "./progress-status.ts";
 export { automationStudioRunControlOf } from "./host-registry.ts";
-export { automationStudioMarkRunAdapting } from "./mark-adapting.ts";

@@ -1,0 +1,102 @@
+// The offline engine (t1114, I-7): one Flow run against every counted recording of it, through
+// `runAutomationStudioOfflineStateTrial` unchanged, in a world of its own (`./world.ts`) and under
+// an empty purse (`./zero-calls.ts`).
+//
+// Each recording gets its own run, its own trace and its own answer (`./recording-result.ts`).
+// A recording the engine cannot run on (no trace to read, a trace the engine refuses, a fault while
+// it ran) is `not_run` with what stopped it: whether that fails the attempt is the caller's to say
+// (`./after-draft.ts`). Recordings are run one after another: each one's run is the whole Flow, and
+// the world's gateway holds one recorded client at a time.
+//
+// **What it shows a person.** The simulated run's own steps would read in the chat as steps done for
+// real, so they are run in an activity frame that emits nothing; the engine's start and end are said
+// in their own rows instead (`./activity.ts`).
+
+import type { ClientGatewayTraceStateDomain } from "../../../../../client-gateway/index.ts";
+import { automationStudioActivityStorage } from "../../../../../runtime/activity/index.ts";
+import type { AutomationStudioFlowBuildPlan, AutomationStudioFlowBootstrapIssueLocator } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
+import type { AutomationStudioFlowCandidate } from "../../../../../runtime/flow-authoring/bootstrap/candidate/index.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import type { AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
+import { runAutomationStudioOfflineStateTrial, type AutomationStudioOfflineTrialSource, type AutomationStudioStateTrialReference } from "../../offline-trial/index.ts";
+import type { AutomationStudioAnswerFirstOfflineRange, AutomationStudioAnswerFirstOfflineRecordingResult, AutomationStudioAnswerFirstOfflineReport } from "./contracts.ts";
+import { automationStudioAnswerFirstOfflineReportOf } from "./report-of.ts";
+import { automationStudioAnswerFirstOfflineRecordingResult } from "./recording-result.ts";
+import type { AutomationStudioAnswerFirstOfflineRunSeen, AutomationStudioAnswerFirstOfflineWorld } from "./world.ts";
+import { automationStudioAnswerFirstOfflineZeroCalls } from "./zero-calls.ts";
+
+/** One recording the engine runs on, with what its own result is worth and whether it is the attempt's own. */
+export type AutomationStudioAnswerFirstOfflineCounted = {
+  recording: AutomationStudioFlowRecording;
+  reference: AutomationStudioStateTrialReference;
+  current: boolean;
+};
+
+export type AutomationStudioAnswerFirstOfflineEngineInput = {
+  candidate: AutomationStudioFlowCandidate;
+  candidateId: string;
+  /** The assembly the candidate was made from, and the steps it was made from: what each node's step is. */
+  assembly: { buildPlan: AutomationStudioFlowBuildPlan; locator: AutomationStudioFlowBootstrapIssueLocator | undefined };
+  steps: readonly AutomationStudioFlowDraftStep[];
+  recordings: readonly AutomationStudioAnswerFirstOfflineCounted[];
+  /** The trace a recording's run reads, or why there is none. */
+  sourceOf(recording: AutomationStudioFlowRecording): Promise<AutomationStudioOfflineTrialSource | { why: string }>;
+  domain: ClientGatewayTraceStateDomain;
+  /** A fresh world for one recording's run, given that recording's trace; closed when the run ends. */
+  world(source: AutomationStudioOfflineTrialSource): AutomationStudioAnswerFirstOfflineWorld;
+  signal: AbortSignal;
+  range?: AutomationStudioAnswerFirstOfflineRange | undefined;
+};
+
+export async function runAutomationStudioAnswerFirstOfflineEngine(input: AutomationStudioAnswerFirstOfflineEngineInput): Promise<AutomationStudioAnswerFirstOfflineReport> {
+  const { value: recordings, providerCalls } = await automationStudioAnswerFirstOfflineZeroCalls(async () => {
+    const results: AutomationStudioAnswerFirstOfflineRecordingResult[] = [];
+    for (const counted of input.recordings) {
+      input.signal.throwIfAborted();
+      results.push(await oneRecording(input, counted));
+    }
+    return results;
+  });
+  return automationStudioAnswerFirstOfflineReportOf(recordings, providerCalls);
+}
+
+async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput, counted: AutomationStudioAnswerFirstOfflineCounted): Promise<AutomationStudioAnswerFirstOfflineRecordingResult> {
+  const { recording } = counted;
+  const base = { recordingId: recording.recordingId, place: recording.place, route: recording.route, at: recording.at, current: counted.current, steps: [] };
+  let source: AutomationStudioOfflineTrialSource | { why: string };
+  try {
+    source = await input.sourceOf(recording);
+  } catch (error) {
+    return { ...base, status: "not_run", why: `its recording could not be read: ${said(error)}` };
+  }
+  if ("why" in source) return { ...base, status: "not_run", why: source.why };
+  const world = input.world(source);
+  const seen: AutomationStudioAnswerFirstOfflineRunSeen = { rowsByNode: new Map() };
+  try {
+    const { candidate } = input;
+    // The run's own rows and steps are the engine's, never the chat's (header).
+    const outcome = await automationStudioActivityStorage.run({ scope: { kind: "run", id: `offline.${recording.recordingId}`, projectId: "offline" }, pending: true }, () => runAutomationStudioOfflineStateTrial({
+      request: { candidateId: input.candidateId, revision: candidate.revision, digest: candidate.digest, signal: input.signal, candidate: structuredClone(candidate) },
+      ports: world.ports(seen),
+      source,
+      gateway: world.gateway,
+      phase: "test",
+      domain: input.domain,
+      reference: counted.reference
+    }));
+    if (outcome.status === "refused") return { ...base, status: "not_run", why: `the engine refused its recording (${outcome.reasonCode}): ${outcome.detail}` };
+    return automationStudioAnswerFirstOfflineRecordingResult({ base, outcome, seen, assembly: input.assembly, steps: input.steps, range: input.range });
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    return { ...base, status: "not_run", why: `the engine stopped on a fault: ${said(error)}` };
+  } finally {
+    await world.close();
+  }
+}
+
+/** What a fault says, by its kind and Core's own message, kept short. */
+function said(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown fault";
+  const words = `${error.name}: ${error.message}`;
+  return words.length > 300 ? `${words.slice(0, 297)}...` : words;
+}

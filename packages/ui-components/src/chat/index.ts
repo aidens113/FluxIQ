@@ -43,6 +43,29 @@ export {
 export { parseAssistantText, renderTextBlocks, type TextBlock, type TextRun } from "./format/index.ts";
 export { answerModel, createAnswerReader, createAnswerView, hasAnswerTurn, type AnswerHost, type AnswerKind, type AnswerModel, type AnswerModelOptions, type AnswerReader, type AnswerView } from "./answer/index.ts";
 export * from "./ports/index.ts";
+export {
+  createFluxNodeFollower,
+  createFluxNodeResultsPort,
+  createRunAskCard,
+  fluxNodeActivities,
+  fluxNodeAskResolved,
+  fluxNodeDisplay,
+  fluxNodeHeld,
+  fluxNodeMode,
+  fluxNodeRunPortOverSdk,
+  fluxNodeOutcome,
+  outputsRows,
+  routeRunPort,
+  runStarted,
+  withFollowedRuns,
+  type FluxNodeActivityContext,
+  type FluxNodeChange,
+  type FluxNodeFollower,
+  type FluxNodeFollowerDeps,
+  type FluxNodeOutcomeContext,
+  type FluxNodeQuestion,
+  type FluxNodeSdkClient
+} from "./fluxnode/index.ts";
 export { bindChatProjectNavigation, CHAT_PROJECT_NAVIGATION, createProjectDraftOwner } from "./project-navigation/index.ts";
 export {
   actionCard,

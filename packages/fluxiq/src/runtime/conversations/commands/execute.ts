@@ -3,10 +3,14 @@
 // The "Doing ..." turn is already in the thread when this runs
 // (`instructions/respond.ts`), so what is left is the work and its result.
 // Quick commands run in the request and answer `done` or `failed`. Long ones
-// -- create-here, explore, improve, a run -- are started and answered
-// `started` at once; their result arrives later as an automation turn with a
-// `panel-capability-result` attachment naming the capability, which is how a
-// client knows the thing it asked for has finished.
+// -- create-here, explore, improve, a run -- are FluxNode runs (t1114 I-5):
+// the request answers `started` as soon as the run is under way, carrying the
+// run so a client can follow its events, and the command's closing line
+// arrives later as an automation turn with a `panel-capability-result`
+// attachment naming the capability, which is how a client that reads only the
+// thread knows the thing it asked for has finished. A long command that ends
+// before any run starts (it could not start one) answers `started` too, and its
+// result says why in the thread.
 //
 // Every command runs inside the thread's ambient context (`../context/`), so a
 // question the build or run raises lands in the thread the person is typing
@@ -17,7 +21,7 @@
 
 import { runInAutomationStudioConversation } from "../context/index.ts";
 import { AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT } from "../instructions/index.ts";
-import type { AutomationStudioCandidateAuthoringResult } from "../../flow-authoring/bootstrap/authoring-result/index.ts";
+import type { AutomationStudioConversationFluxNodeRun } from "../fluxnodes/index.ts";
 import type {
   AutomationStudioConversationCommand,
   AutomationStudioConversationCommandContext,
@@ -35,12 +39,16 @@ export async function executeAutomationStudioConversationCommand(input: {
 }): Promise<AutomationStudioConversationCommandExecution> {
   const { command, context } = input;
   const capabilityId = command.capability.id;
-  const work = () => runInAutomationStudioConversation({ projectId: context.projectId, conversationId: context.conversationId }, () => settle(command, context, input.arguments));
   if (command.background) {
-    automationStudioConversationCommandWork.track(work(), { projectId: context.projectId, conversationId: context.conversationId });
-    return { capabilityId, status: "started", summary: `Started "${command.capability.title}". I will say here when it has finished.` };
+    // Answered once the work's run is under way, or the work ended without one; its closing line follows in the thread.
+    let told: (run: AutomationStudioConversationFluxNodeRun) => void = () => undefined;
+    const started = new Promise<AutomationStudioConversationFluxNodeRun>((resolve) => { told = resolve; });
+    const work = runInAutomationStudioConversation({ projectId: context.projectId, conversationId: context.conversationId }, () => settle(command, { ...context, runStarted: (run) => told(run) }, input.arguments));
+    automationStudioConversationCommandWork.track(work, { projectId: context.projectId, conversationId: context.conversationId });
+    const run = command.startsRun ? await Promise.race([started, work.then(() => undefined, () => undefined)]) : undefined;
+    return { capabilityId, status: "started", summary: `Started "${command.capability.title}". I will say here when it has finished.`, ...(run === undefined ? {} : { run }) };
   }
-  const outcome = await work();
+  const outcome = await runInAutomationStudioConversation({ projectId: context.projectId, conversationId: context.conversationId }, () => settle(command, context, input.arguments));
   return {
     capabilityId,
     status: outcome.status,
@@ -49,7 +57,7 @@ export async function executeAutomationStudioConversationCommand(input: {
     ...(outcome.flowId === undefined ? {} : { flowId: outcome.flowId }),
     ...(outcome.runId === undefined ? {} : { runId: outcome.runId }),
     ...(outcome.adaptationId === undefined ? {} : { adaptationId: outcome.adaptationId }),
-    ...(outcome.candidate === undefined ? {} : { candidate: outcome.candidate })
+    ...(outcome.run === undefined ? {} : { run: outcome.run })
   };
 }
 
@@ -68,13 +76,7 @@ async function settle(command: AutomationStudioConversationCommand, context: Aut
     ask: null,
     attachment: { kind: AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT, ref: command.capability.id }
   });
-  if (outcome.status === "done" && outcome.candidate) {
-    await context.host.appendAutomationTurn({ projectId: context.projectId, conversationId: context.conversationId,
-      // Pending only when no test of the whole Flow ran; otherwise what it came to (t738, `draftSavedLine`); nothing of it where the build's row told it (t753).
-      text: draftSavedLine(outcome.candidate, outcome.candidateTold === true), ask: null,
-      attachment: { kind: "candidate-draft", ref: outcome.candidate.candidateId } });
-  }
-  if (outcome.status === "done" && !outcome.candidate && outcome.confirm) {
+  if (outcome.status === "done" && outcome.confirm) {
     // A paired client has no drawer for it and would show the words alone; the panel's Suggested changes still hold it.
     if (outcome.confirm.shows && !context.paired) await context.host.appendAutomationTurn({ projectId: context.projectId, conversationId: context.conversationId, text: outcome.confirm.shows.text, ask: null, attachment: outcome.confirm.shows.attachment });
     const askId = await askToConfirmAutomationStudioConversationCommand(context, outcome.confirm);
@@ -89,33 +91,4 @@ async function settle(command: AutomationStudioConversationCommand, context: Aut
     }
   }
   return outcome;
-}
-
-/** The card line for a draft whose ending the build's row told, beside an answer that said it was kept (t753): no verdict, said once. */
-const DRAFT_TOLD = "What I wrote so far is kept here.";
-
-/** The card line for a draft no test of the whole Flow stands behind: no trial runner ran one. */
-const DRAFT_PENDING = "Draft kept: not run or checked yet, and the Flow is unchanged.";
-
-/** What the whole Flow's test came to, in words that finish the draft card's line. */
-const DRAFT_TESTED: Readonly<Record<NonNullable<AutomationStudioCandidateAuthoringResult["trial"]>["verdict"], string>> = Object.freeze({
-  yes: "Its test run from the start did what you asked, but the draft was not put into the Flow",
-  no: "Its test run from the start did not do what you asked",
-  unsure: "Its test run from the start could not be confirmed to do what you asked",
-  not_judged: "Its test run from the start was not checked",
-  execution_failed: "Its test run from the start did not get to the end",
-  not_tested: "It was never test-run from the start"
-});
-
-/**
- * The line beside a saved draft's card (t738). Everything-store
- * `run-mvgf04kw-310fc169` ended "Saved candidate draft. Verification pending"
- * straight after "Its test run from the start was judged not to do what you
- * asked": one fixed sentence for every draft. It says pending only when no test
- * of the whole Flow ran at all, and otherwise what that test came to, in the
- * words the draft's own answer uses (`./build.ts`).
- */
-function draftSavedLine(candidate: Pick<AutomationStudioCandidateAuthoringResult, "trial">, told: boolean): string {
-  if (told) return DRAFT_TOLD;
-  return candidate.trial ? `${DRAFT_TESTED[candidate.trial.verdict]}; I kept the draft, and nothing was put into the Flow.` : DRAFT_PENDING;
 }

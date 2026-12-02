@@ -23,7 +23,6 @@ export const AUTOMATION_FLOW_ENDPOINTS = {
   detail: "get-graph-viewport",
   nativeNodeDefinitions: "list-native-node-definitions",
   publishedFlowNodes: "list-published-flow-nodes",
-  run: "run-runtime-session",
   applyGraphPatch: "apply-graph-patch",
   publish: "publish-flow",
   deprecate: "deprecate-flow-publication",

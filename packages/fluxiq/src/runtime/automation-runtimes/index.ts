@@ -7,3 +7,5 @@ export { AutomationStudioRuntimeBundles } from "./registry.ts";
 export { validateAutomationStudioRuntimeBundles } from "./validation.ts";
 export type { AutomationStudioRuntimeProjectDomainLookup } from "./project-domain-lookup.ts";
 export { AutomationStudioRuntimeFallbackGuard } from "./fallback/index.ts";
+export type { AutomationStudioOfflineEngineActs, AutomationStudioOfflineEngineActsBound, AutomationStudioOfflineEngineActsPlace } from "./offline-acts/index.ts";
+export { AutomationStudioOfflineEngineActsRegistry } from "./offline-acts/index.ts";

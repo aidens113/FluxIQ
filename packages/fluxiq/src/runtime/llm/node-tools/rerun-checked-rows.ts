@@ -19,11 +19,13 @@
 // by step number: the repair seed and the judgement already share the seed's
 // numbers (`../../flow-bootstrap/unfinished-build/test-step-numbers.ts`).
 //
-// **Where an answer names its rows.** Core names no domain's key. A replayed
-// read names its rows under Core's own `readRows` (`rows`, by label,
-// `../../result-verification/build-test/read-rows.ts`); a live read holds its
-// kept records where the domain declares (`readRowsKey`, `holder.member` --
-// the web domain's `read.extracted`), each read by its label as Core labels a
+// **Where a read's rows are.** Core names no domain's key. The captured selected
+// rows on the call's whole result come first (`../kept-rows/kept-rows.ts`: since
+// t1106 a read's complete rows are private and never in its evidence); only an
+// answer recorded before that holds them in its evidence, a replayed read under
+// Core's own `readRows` (`../../result-verification/build-test/read-rows.ts`),
+// a live read where the domain declares (`readRowsKey`, `holder.member` --
+// the web domain's `read.extracted`). Each is read by its label as Core labels a
 // playback's rows (`../../service/summaries/extraction-summary.ts`): its first
 // value with a letter in it that is not an address, else its first value. A
 // value under a denied key, or one shaped like a credential, is never a label.
@@ -34,12 +36,10 @@ import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../flow-authoring/draft/index.ts";
 import { automationStudioRequestRowsAfterRerun, automationStudioRequestRowsNamedOf } from "../../result-verification/request-rows/index.ts";
 import { automationStudioEvidenceKey, screenAutomationStudioLlmEvidence } from "../harness/index.ts";
+import { automationStudioLlmKeptRows, type AutomationStudioLlmKeptRowsSource } from "../kept-rows/index.ts";
 
 /** The member of a rerun's answer that says which named rows it keeps now. */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_CHECKED_ROWS_NOW_KEY = "checkedRowsNow";
-
-/** Core's own member naming a read's rows by label: the judge's key, `readRows` (`../../result-verification/build-test/read-rows.ts`). */
-const READ_ROWS_KEY = "readRows";
 
 /** A value that is an address rather than text: Core's label rule's own. */
 const ADDRESS = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)/iu;
@@ -49,7 +49,7 @@ const ADDRESS = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)/iu;
  * when the call was no rerun of a read, the repair's judgement names no rows,
  * or the answer names no rows it kept.
  */
-export function automationStudioLlmEvidenceRerunCheckedRows(value: JsonValue, input: {
+export function automationStudioLlmEvidenceRerunCheckedRows(execution: AutomationStudioLlmKeptRowsSource, input: {
   replaces?: AutomationStudioFlowDraftStep | undefined;
   /** The repair's judgement, as the loop's resume carries it. */
   judgement?: JsonObject | undefined;
@@ -57,26 +57,16 @@ export function automationStudioLlmEvidenceRerunCheckedRows(value: JsonValue, in
   /** Where a live read's answer holds its kept records, `holder.member`, as the domain declared it. */
   readRowsKey?: string | undefined;
 }): JsonValue {
+  const value = execution.evidence;
   if (input.replaces?.effect !== "observe" || !isObject(value)) return value;
   const judge = input.judgement?.judge;
   const named = isObject(judge) ? automationStudioRequestRowsNamedOf(judge.checkedRows) : [];
   if (!named.length) return value;
-  const records = keptRecords(value, input.readRowsKey);
+  const records = automationStudioLlmKeptRows(execution, input.readRowsKey);
   if (!records) return value;
   const labels = rowLabels(records, input.deniedEvidenceKeys ?? []);
   const after = automationStudioRequestRowsAfterRerun(named, labels, input.replaces.position);
   return after ? { ...value, [AUTOMATION_STUDIO_LLM_EVIDENCE_CHECKED_ROWS_NOW_KEY]: { kept: after.kept, stillLeftOut: after.stillLeftOut, said: after.said } } : value;
-}
-
-/** The kept rows the answer names: Core's `readRows.rows`, else the list under the domain's declared `holder.member`. */
-function keptRecords(value: JsonObject, readRowsKey: string | undefined): readonly JsonValue[] | undefined {
-  const named = value[READ_ROWS_KEY];
-  if (isObject(named) && Array.isArray(named.rows)) return named.rows;
-  const [holder, member, ...more] = readRowsKey?.split(".") ?? [];
-  if (!holder || !member || more.length) return undefined;
-  const held = value[holder];
-  const rows = isObject(held) ? held[member] : undefined;
-  return Array.isArray(rows) ? rows : undefined;
 }
 
 /** Each record's label (see the header); a record with none is not a row the check could have named. */

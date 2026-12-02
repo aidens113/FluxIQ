@@ -1,6 +1,4 @@
-// "Run again": a person's press, and what it holds while the new attempt goes on.
-export type { AutomationStudioAnswerFirstRunAgainAnswer, AutomationStudioAnswerFirstRunAgainRefusedCode } from "./answer.ts";
+// What a new attempt of a task holds while it goes on: its goal words and its scope. The press itself is a FluxNode
+// run a client starts by name (t1114).
 export { automationStudioAnswerFirstGoalWords } from "./goal-words.ts";
 export { automationStudioAnswerFirstRunAgainScope, type AutomationStudioAnswerFirstRunAgainHold } from "./hold.ts";
-export { AUTOMATION_STUDIO_ANSWER_FIRST_RUN_AGAIN_REFUSED_WORDS } from "./refused-words.ts";
-export { automationStudioAnswerFirstRunAgain } from "./run-again.ts";

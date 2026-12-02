@@ -10,7 +10,7 @@ function fixture() {
     toolId: tool.toolId, value: { node: "catalogue.read", parameters: {} }, toolsById: new Map([[tool.toolId, tool]]),
     eligibleToolIds: new Set([tool.toolId]), offered: [tool],
     repeats, answeredRequests, latestObservations: new Map(), attemptEpoch: 0, mutationEpoch: 0,
-    discoveryOnly: false, finalDecision: false, remaining: undefined, deadlineExpired: false, withholds: () => false
+    finalDecision: false, remaining: undefined, withholds: () => false
   };
   return { base, repeats, answeredRequests };
 }
@@ -32,10 +32,9 @@ describe("shared ordinary admission", () => {
     expect(automationStudioLlmEvidenceToolAdmission({ ...f.base, priorSuccessful: true })).toMatchObject({ triedHere: { callId: "failed", outcome: "failed" } });
   });
 
-  it("retains final-slot/deadline gates and checks the currently offered canonical node", () => {
+  it("retains the final-slot gate and checks the currently offered canonical node", () => {
     const f = fixture();
     expect(automationStudioLlmEvidenceToolAdmission({ ...f.base, finalDecision: true, remaining: { decisionsLeft: 1, limitedBy: "tokens" } })).toMatchObject({ final: true });
-    expect(automationStudioLlmEvidenceToolAdmission({ ...f.base, discoveryOnly: true, deadlineExpired: true })).toMatchObject({ deadline: true });
     expect(automationStudioLlmEvidenceToolAdmission({ ...f.base, value: { node: "withdrawn.node" } })).toMatchObject({ nodeOffered: false });
   });
 });

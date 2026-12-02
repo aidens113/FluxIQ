@@ -103,15 +103,3 @@ export type GetTaskKnownFlowRequest = { projectId: string; instructionText: stri
 
 /** `startLocation` only when asked by `flowId`, and only where the task kept one. */
 export type GetTaskKnownFlowResponse = { flowId?: string; startLocation?: string };
-
-/** `carry-on-task-attempt`: a press of "add budget and carry on". `addUsd` may be zero for an attempt a restart cut off. A refusal comes back as a sentence a person reads. */
-export type CarryOnTaskAttemptRequest = { projectId: string; attemptId: string; addUsd: number };
-
-/** Answered at once; the attempt goes on after the answer. */
-export type CarryOnTaskAttemptResponse = { attemptId: string; budgetUsd: number };
-
-/** `run-task-again`: a person's press of Run again on a task's answer. It starts a new attempt with an empty act record: what that press means. A refusal comes back as a sentence a person reads. */
-export type RunTaskAgainRequest = { projectId: string; taskId: string };
-
-/** Answered at once; the new attempt goes on after the answer. */
-export type RunTaskAgainResponse = { attemptId: string };

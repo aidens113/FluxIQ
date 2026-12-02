@@ -1,29 +1,42 @@
-// Stop, Take over and Hand back tell the rest of the panel the run moved
-// (`runtime-run.changed`), so a run list or a run view open beside the chat
-// reads at once. A build stopped through its Flow names no run, and tells nobody.
+// Stop, Take over and Hand back go through the FluxNode run port (the SDK client), never through Core's build
+// and session endpoints, and each press that moved a run tells the rest of the panel (`runtime-run.changed`).
 
 import { describe, expect, it } from "vitest";
+import type { ChatResult, FluxNodeRunPort } from "@fluxiq/ui-components";
 import { subscribeToAutomationStudioMutations } from "../../../automation-studio/stores";
-import { fakeProgramApi } from "../../tests/fake-program-api";
 import { createRunPort } from "../run-port";
 
-function running(answers: Parameters<typeof fakeProgramApi>[0]) {
-  const heard: unknown[] = [];
-  const stop = subscribeToAutomationStudioMutations((transaction) => heard.push(transaction.mutation), { kinds: ["runtime-run.changed"] });
-  return { port: createRunPort(fakeProgramApi(answers), { projectId: () => "p1" }), heard, stop };
+function fakeFluxNodes(refuse?: string) {
+  const calls: unknown[][] = [];
+  const answer = (): ChatResult<void> => (refuse ? { ok: false, code: "failed", sentence: refuse } : { ok: true, value: undefined });
+  const port = {
+    stop: async (runId: string) => {
+      calls.push(["stop", runId]);
+      return answer();
+    },
+    control: async (runId: string, action: string) => {
+      calls.push(["control", runId, action]);
+      return answer();
+    }
+  } as unknown as FluxNodeRunPort;
+  return { port, calls };
 }
 
-describe("the run port tells the panel a run moved", () => {
-  it("after a run is stopped, taken over or handed back", async () => {
-    const { port, heard, stop } = running({
-      "cancel-runtime-session": { ok: true, payload: { cancellationRequested: true } },
-      "pause-runtime-session": { ok: true, payload: {} },
-      "resume-runtime-session": { ok: true, payload: {} }
-    });
-    await port.stop({ projectId: "p1", runId: "run-1" });
+function running(refuse?: string) {
+  const heard: unknown[] = [];
+  const stop = subscribeToAutomationStudioMutations((transaction) => heard.push(transaction.mutation), { kinds: ["runtime-run.changed"] });
+  const fake = fakeFluxNodes(refuse);
+  return { ...fake, port: createRunPort(fake.port, { projectId: () => "p1" }), heard, stop };
+}
+
+describe("the panel chat's run port", () => {
+  it("stops, takes over and hands back through the FluxNode port, and tells the panel the run moved", async () => {
+    const { port, calls, heard, stop } = running();
+    expect(await port.stop({ projectId: "p1", runId: "run-1" })).toEqual({ ok: true, value: { cancellationRequested: true } });
     await port.takeOver({ projectId: "p1", runId: "run-2" });
     await port.handBack({ projectId: "p1", runId: "run-3" });
     stop();
+    expect(calls).toEqual([["stop", "run-1"], ["control", "run-2", "take_over"], ["control", "run-3", "hand_back"]]);
     expect(heard).toEqual([
       { kind: "runtime-run.changed", projectId: "p1", runId: "run-1" },
       { kind: "runtime-run.changed", projectId: "p1", runId: "run-2" },
@@ -31,24 +44,19 @@ describe("the run port tells the panel a run moved", () => {
     ]);
   });
 
-  it("for each run a project-wide stop cancelled, and not for one Core refused", async () => {
-    const { port, heard, stop } = running({
-      "list-runtime-sessions": { ok: true, payload: { runtimeSessions: [{ runId: "run-1", status: "running" }, { runId: "run-2", status: "waiting" }] } },
-      "cancel-runtime-session": (payload) => (payload?.runId === "run-2" ? { ok: false, status: 409, error: "Already over." } : { ok: true, payload: {} })
-    });
-    expect(await port.stop({ projectId: "p1" })).toMatchObject({ ok: false });
-    stop();
-    expect(heard).toEqual([{ kind: "runtime-run.changed", projectId: "p1", runId: "run-1" }]);
-  });
-
-  it("not for a build stopped through its Flow, nor when Core refuses", async () => {
-    const { port, heard, stop } = running({
-      "cancel-flow-bootstrap": { ok: true, payload: { cancellationRequested: true } },
-      "pause-runtime-session": { ok: false, status: 409, error: "Not running." }
-    });
-    await port.stop({ projectId: "p1", flowId: "flow-1" });
-    await port.takeOver({ projectId: "p1", runId: "run-9" });
+  it("tells nobody when the FluxNode port refuses, and passes its words on", async () => {
+    const { port, heard, stop } = running("That run is not yours.");
+    expect(await port.stop({ projectId: "p1", runId: "run-1" })).toMatchObject({ ok: false, sentence: "That run is not yours." });
+    expect(await port.takeOver({ projectId: "p1", runId: "run-1" })).toMatchObject({ ok: false });
     stop();
     expect(heard).toEqual([]);
+  });
+
+  it("refuses in words a stop that names no run, and sends nothing", async () => {
+    const { port, calls, stop } = running();
+    expect(await port.stop({ projectId: "p1", flowId: "flow-7" })).toMatchObject({ ok: false, code: "invalid_request" });
+    expect(await port.stop({ projectId: "p1" })).toMatchObject({ ok: false });
+    stop();
+    expect(calls).toEqual([]);
   });
 });

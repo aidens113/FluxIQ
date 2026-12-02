@@ -69,7 +69,7 @@ const productDomains = new Set([
 ]);
 
 const approvedTopLevelDirectories = [
-  "adaptations", "authoring", "authorization", "bootstrap", "cache", "clients", "conversation", "data", "datasets", "development", "flow-editor", "graph",
+  "adaptations", "authoring", "authorization", "bootstrap", "cache", "clients", "conversation", "data", "datasets", "development", "flow-editor", "fluxnode-runs", "graph",
   "hierarchy", "inspector", "instructions", "model", "parameters", "problems",
   "presentation", "project", "recordings", "router", "runtime", "settings", "shared", "state", "stores", "styles",
   "subflows", "sync", "testing", "tests", "views", "workspace"

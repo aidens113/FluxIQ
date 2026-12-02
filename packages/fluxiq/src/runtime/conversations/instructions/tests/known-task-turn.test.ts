@@ -1,7 +1,7 @@
 // @fluxiq-test-group real-sql
 // A chat turn whose exact words are a task with a saved Flow (task speed S6), in a real thread. Pinned:
-// those words start the task with no model call at all, and any other message -- another request, a
-// paraphrase, the same words while an ask waits -- is still read by the model.
+// those words start the task's FluxNode by its name with no model call at all (t1114 I-5), and any other
+// message -- another request, a paraphrase, the same words while an ask waits -- is still read by the model.
 
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -9,7 +9,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AutomationStudioProjectDatabasePool } from "../../../../framework/persistence/automation/index.ts";
 import { parseAutomationStudioPanelCapabilities } from "../../../../framework/automation-service/panel-capabilities/index.ts";
-import { AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE } from "../../commands/index.ts";
+import { AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE, automationStudioConversationCommandWork, startAutomationStudioConversationCommand, type AutomationStudioConversationCommandContext } from "../../commands/index.ts";
+import { automationStudioConversationBoundFluxNodes, automationStudioConversationFluxNodeCaller, automationStudioConversationFluxNodeName } from "../../fluxnodes/index.ts";
+import { fakeEnvironments, fakeFluxNodes } from "../../fluxnodes/tests/fake-fluxnodes.ts";
 import { AutomationStudioConversations } from "../../conversations.ts";
 import type { AutomationStudioConversationModel } from "../index.ts";
 
@@ -21,6 +23,7 @@ const CAPABILITIES = [
   AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE.capability
 ];
 const QUICK = { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
+const PAGE = "http://127.0.0.1:4100/classifieds";
 
 let rootDir = "";
 let pool: AutomationStudioProjectDatabasePool | undefined;
@@ -45,13 +48,13 @@ async function thread(model: AutomationStudioConversationModel) {
   const looked: string[] = [];
   const say = (text: string) => conversations.respondToPersonTurn({
     projectId: PROJECT, conversationId: opened.conversationId, text, actorId: "user.aiden",
-    capabilities: CAPABILITIES, flows: FLOWS, onScreen: { pageUrl: "http://127.0.0.1:4100/classifieds" }, limits: QUICK,
+    capabilities: CAPABILITIES, flows: FLOWS, onScreen: { pageUrl: PAGE }, limits: QUICK,
     knownTask: async (words) => {
       looked.push(words);
       return words === WORDS;
     }
   });
-  return { say, looked };
+  return { say, looked, conversations, conversationId: opened.conversationId };
 }
 
 describe("a known task's words in the chat", () => {
@@ -75,6 +78,24 @@ describe("a known task's words in the chat", () => {
     expect(looked).toEqual([WORDS]);
     expect(answer.interpretationCostUsd).toBeUndefined();
     expect(answer.response).toMatchObject({ source: "known_task", attempts: 0, modelProblem: null, runNow: true, decision: { kind: "invoke", invocation: { capabilityId: "flow.createHere", arguments: { instruction: WORDS } } } });
+  });
+
+  it("start the task's FluxNode by its name, still with no model call", async () => {
+    const { asked, model } = counted();
+    const { say, conversations, conversationId } = await thread(model);
+    const name = automationStudioConversationFluxNodeName.ofWords(WORDS, PAGE);
+    const runs = fakeFluxNodes({ registered: [name] });
+    const context: AutomationStudioConversationCommandContext = {
+      port: { call: async (endpoint) => (endpoint === "get-task-known-flow" ? { ok: true, payload: { flowId: "flow.tables" } } : { ok: false, error: `No fake for ${endpoint}.` }) },
+      fluxNodes: automationStudioConversationBoundFluxNodes(runs, automationStudioConversationFluxNodeCaller({ userId: "user.aiden", sessionId: "panel.session" }, false), fakeEnvironments()),
+      host: conversations, projectId: PROJECT, conversationId, sessionId: "panel.session", paired: false, startLocation: PAGE
+    };
+    const answer = await say(WORDS);
+    const execution = await startAutomationStudioConversationCommand({ response: answer.response, context });
+    await automationStudioConversationCommandWork.idle();
+    expect(asked).toEqual([]);
+    expect(execution).toMatchObject({ capabilityId: "flow.createHere", status: "started", run: { runId: "fnr-1", name } });
+    expect(runs.started.map((start) => start.request)).toEqual([{ name, context: expect.objectContaining({ taskIdentity: "words", conversationId }), idempotencyKey: `chat.${answer.response!.turnId}` }]);
   });
 
   it("never swallow a message asking for something else", async () => {

@@ -15,9 +15,11 @@ import {
   adaptationPolicyFromFlowMetadata,
   hasAutomationStudioLockedDefaultSettings,
   mergedFlowSettingsMetadata,
-  trainingModeSettingsFromMetadata,
   withoutAutomationStudioLockedDefaultSettings
 } from "../index.ts";
+
+/** The stored training-mode settings, as written: nothing reads them as a mode since t1114 B16, but the migration still carries them. */
+const storedTraining = (metadata: JsonObject): Record<string, any> => (metadata.trainingModeSettings ?? {}) as Record<string, any>;
 
 /**
  * Exactly what `defaultAutomationStudioFlowSettingsMetadata()` returned before
@@ -154,13 +156,13 @@ describe("clearing the locked settings a defect shipped", () => {
 describe("what a migrated Flow is then allowed to do", () => {
   const settings = mergedFlowSettingsMetadata(lockedDefaultMetadata());
 
-  it("may invoke a model, author a repair and keep what it learned", () => {
-    const training = trainingModeSettingsFromMetadata(settings);
-    expect(training.mode).toBe("continuous_adaptive");
-    expect(training.allowLlmIntervention).toBe(true);
-    expect(training.allowAdaptationCreation).toBe(true);
-    expect(training.allowPromotion).toBe(true);
-    expect(training.proposalApprovalMode).toBe("auto");
+  it("stores no setting that refuses a model, a repair or keeping what it learned", () => {
+    const training = storedTraining(settings);
+    expect(training.mode).not.toBe("normal");
+    expect(training.allowLlmIntervention).not.toBe(false);
+    expect(training.allowAdaptationCreation).not.toBe(false);
+    expect(training.allowPromotion).not.toBe(false);
+    expect(["manual", "mixed"]).not.toContain(training.proposalApprovalMode);
   });
 
   it("may re-author every part of itself, with no approval forced on any of it", () => {
@@ -189,7 +191,7 @@ describe("what a migrated Flow is then allowed to do", () => {
   // but the 12,000-token cap, which was Core's own default and is cleared on its
   // own account (`../tokens-per-run-default-migration.ts`, 2026-09-30).
   it("keeps the budgets the Flow was created with, except the retired token cap", () => {
-    const training = trainingModeSettingsFromMetadata(settings);
+    const training = storedTraining(settings);
     expect(training.trainForRunCount).toBe(3);
     expect(training.budgets?.maxInterventionsPerRun).toBe(2);
     expect(training.budgets).not.toHaveProperty("maxTokensPerRun");

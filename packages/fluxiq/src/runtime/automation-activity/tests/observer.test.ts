@@ -9,7 +9,6 @@ import { AutomationStudioLlmUnusableDecisionError, runAutomationStudioLlmEvidenc
 import { runWithAutomationStudioActivity } from "../index.ts";
 import { activityActionOf } from "../../../ui/index.ts";
 import { automationStudioLlmEvidenceCompletionAttempt } from "../../llm/evidence-loop/index.ts";
-import { automationStudioReauthorEndingWatch } from "../../adaptation/recovery/refuted-result/index.ts";
 
 vi.mock("../wording/control-reader.ts", async (original) => ({
   ...(await original<object>()),
@@ -553,18 +552,6 @@ describe("a completion check that throws", () => {
     position: 1, id: "f1", iteration: 1, actionId: "web.click", input: { node: "web.click", parameters: {} },
     effect: "mutate", effectApplied: true, disposition: "kept", proposes: true
   }];
-
-  it("closes the note saying the repair found nothing to change, and rethrows the ending", async () => {
-    const watch = automationStudioReauthorEndingWatch();
-    const ending = watch.completed({ seed, steps: seed, result: { nothingToChange: true, summary: "The Flow already does it." } });
-    expect(ending).toBeInstanceOf(Error);
-    const observed = observeAutomationStudioEvidenceLoop(loopInput({ checkCompletion: async () => { throw ending!; } }));
-    await expect(inScope(async () => await observed.checkCompletion!({}, { steps: seed }))).rejects.toBe(ending);
-    expect(seen.map((event) => [event.label, event.detail?.kind, event.detail?.title, event.detail?.status])).toEqual([
-      ["Checking the proposed Flow", "note", "Completion check", "started"],
-      ["The repair found nothing in the Flow to change", "note", "Completion check", "succeeded"]
-    ]);
-  });
 
   it("closes the note as stopped for any other throw, and rethrows it unchanged", async () => {
     const error = new Error("check broke");

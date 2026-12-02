@@ -5,6 +5,7 @@ import {
   startAutomationStudioConversationCommand,
   type AutomationStudioConversationCommandExecution,
   type AutomationStudioConversationFlowReference,
+  type AutomationStudioConversationFluxNodeRun,
   type AutomationStudioConversationResponse,
   type AutomationStudioConversationTurn
 } from "../../../../runtime/conversations/index.ts";
@@ -16,12 +17,13 @@ import type { AutomationStudioConversationRequest, AutomationStudioConversationR
 
 /**
  * What `append-turn` answers: the stored turn, and for an instruction the reading, what came of it
- * and any problem. Named rather than inferred, so the published declaration refers to the reading's
+ * and any problem. Work the turn asked for is a FluxNode run (t1114 I-5): `run` names it as soon as it is
+ * under way, so a client follows its events, beside `execution`, which carries it too. Named rather than inferred, so the published declaration refers to the reading's
  * types by name instead of inlining them (an inlined `modelAccess` reached for the contracts
  * package by a workspace path, which the declaration gate refuses).
  */
 export type AutomationStudioConversationAppendTurnAnswer =
-  | { turn: AutomationStudioConversationTurn; response: (AutomationStudioConversationResponse & { execution: AutomationStudioConversationCommandExecution | null }) | null; problem: string | null }
+  | { turn: AutomationStudioConversationTurn; response: (AutomationStudioConversationResponse & { execution: AutomationStudioConversationCommandExecution | null; run?: AutomationStudioConversationFluxNodeRun }) | null; problem: string | null }
   | { turn: AutomationStudioConversationTurn };
 
 export async function appendConversationTurnForRequest(
@@ -61,7 +63,8 @@ export async function appendConversationTurnForRequest(
     });
     const context = commandContext(dependencies, request, { projectId, conversationId: personTurn.conversationId, startLocation: onScreen.pageUrl ?? null, attachedRecordingId: onScreen.recordingId, interpretationCostUsd: answer.interpretationCostUsd, interpretationCalls: answer.interpretationCalls, taskActs: answer.taskActs, taskProcessing: answer.taskProcessing, ...(humanness === undefined ? {} : { humanness }) });
     const execution = context ? await startAutomationStudioConversationCommand({ response: answer.response, context }) : null;
-    return { turn: answer.turn, response: answer.response ? { ...answer.response, execution } : null, problem: answer.problem };
+    const run = execution?.run;
+    return { turn: answer.turn, response: answer.response ? { ...answer.response, execution, ...(run === undefined ? {} : { run }) } : null, problem: answer.problem };
   }
   const turn = await service.conversations.appendTurn(personTurn);
   return { turn };

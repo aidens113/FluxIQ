@@ -1,6 +1,6 @@
 // A run step Core skipped because this run had already done its act for that
 // row (Core's `executor/step-loop/already-done.ts`, t411) is its own short
-// step message whose card reads "Already done — not repeated" for the row (its row names no act it could press): never a failure,
+// step message whose card reads "Already done: not repeated" for the row (its row names no act it could press): never a failure,
 // never a step done again, never a retry that worked.
 
 import assert from "node:assert/strict";
@@ -60,7 +60,7 @@ test("the skipped field decides, not the row's shape: an older Core's row withou
 
 test("an older Core's already-done rows still give Already done cards", () => {
   const messages = stepMessages([confirm(1, 4, "Lin Zhao"), olderAlreadyDone(2, 4, "Lin Zhao")], 100);
-  assert.deepEqual(messages.map((message) => cardWords(message.actions[0]!, false).outcome), ["Done", "Already done — not repeated"]);
+  assert.deepEqual(messages.map((message) => cardWords(message.actions[0]!, false).outcome), ["Done", "Already done: not repeated"]);
 });
 
 test("an already-done step is a short step message whose card says Already done for its row, after the steps that did the work", () => {
@@ -77,8 +77,8 @@ test("an already-done step is a short step message whose card says Already done 
   assert.deepEqual(words.map((card) => [card.target, card.state, card.outcome]), [
     ["Confirm · Amara Osei", "done", "Done"],
     ["Confirm · Lin Zhao", "done", "Done"],
-    ["Confirm · Amara Osei", "done", "Already done — not repeated"],
-    ["Confirm · Lin Zhao", "done", "Already done — not repeated"]
+    ["Confirm · Amara Osei", "done", "Already done: not repeated"],
+    ["Confirm · Lin Zhao", "done", "Already done: not repeated"]
   ]);
   for (const card of words) assert.doesNotMatch(card.label, /Didn't work|already_done|executor\./u);
   assert.deepEqual(messages.map((message) => message.actions[0]!.again), [undefined, undefined, undefined, undefined], "nothing is folded as done again");
@@ -116,7 +116,7 @@ for (const kind of ["build", "run"] as const) {
     const card = posts[0]!.actions[0]!;
     assert.equal(card.already, true);
     const words = cardWords(card, false);
-    assert.deepEqual([words.state, words.outcome], ["done", "Already done — not pressed again"]);
+    assert.deepEqual([words.state, words.outcome], ["done", "Already done: not pressed again"]);
     assert.doesNotMatch(words.label, /: Done$/u);
   });
 }
@@ -124,7 +124,7 @@ for (const kind of ["build", "run"] as const) {
 test("an engine already-done row for the step announced before it keeps its own card, and the earlier pass stays Done", () => {
   // The engine numbers its own skip (`step`), and it comes in place of a later pass of the same step.
   const messages = stepMessages([confirm(1, 4, "Lin Zhao"), alreadyDone(2, 4, "Lin Zhao")], 100);
-  assert.deepEqual(messages.map((message) => cardWords(message.actions[0]!, false).outcome), ["Done", "Already done — not repeated"]);
+  assert.deepEqual(messages.map((message) => cardWords(message.actions[0]!, false).outcome), ["Done", "Already done: not repeated"]);
 });
 
 test("an already-done step after a failed one is no retry that worked, and a step with no row still says Already done", () => {
@@ -137,7 +137,7 @@ test("an already-done step after a failed one is no retry that worked, and a ste
   const messages = stepMessages(events, 100);
   const cards = messages.map((message) => message.actions[0]!);
   assert.deepEqual(cards.map((card) => [card.outcome, card.retried === undefined]), [["failed", true], ["done", true], ["done", true]]);
-  assert.equal(cardWords(cards[1]!, false).outcome, "Already done — not repeated");
-  assert.equal(cardWords(cards[2]!, false).outcome, "Already done — not repeated");
+  assert.equal(cardWords(cards[1]!, false).outcome, "Already done: not repeated");
+  assert.equal(cardWords(cards[2]!, false).outcome, "Already done: not repeated");
   assert.equal(messages[2]!.title, "Step 5: Confirm");
 });

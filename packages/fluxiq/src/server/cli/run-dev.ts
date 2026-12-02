@@ -1,7 +1,6 @@
 import { FLUXNODE_API_BASE_PATH } from "@fluxiq/contracts/fluxnode";
 import { mkdir } from "node:fs/promises";
 import type { FluxIQ } from "../../framework/index.ts";
-import type { FluxNodeService } from "../../framework/automation-service/service/fluxnode/index.ts";
 import { claimFluxIQDataRoot } from "../data-root-owner/index.ts";
 import { initializeFluxIQServerStorage, startHeadlessServer, type HeadlessServerHandle } from "../headless/index.ts";
 import { loadFluxIQHostRegistration, resolveFluxIQHostModulePath } from "../host-module/index.ts";
@@ -12,12 +11,11 @@ import { FluxNodeHostPool } from "../../framework/automation-service/service/flu
 import { AutomationStudioHostLeaseAuthority } from "../../runtime/project-agents/host-resources/index.ts";
 
 /**
- * The seam for the FluxNode runner: given the opened instance (storage ready), builds the
- * service the FluxNode API calls. `runDev` does not construct the real service itself;
- * the caller (`run-command.ts`) passes the factory. Without one, no FluxNode API is served.
+ * How `fluxiq dev` is run. The FluxNode API it serves is always the instance's own one FluxNode
+ * service (`fluxiq.programs.fluxNodes`), the one its chat runs through too; with `--hosts`, that
+ * service is given the managed-host pool when the instance is built (`fluxNodeHosts`).
  */
 export type RunDevOptions = {
-  createFluxNodes?: (fluxiq: FluxIQ, hosts?: FluxNodeHostPool) => FluxNodeService | Promise<FluxNodeService>;
   /** Tests and embedded hosts may supply the launcher directly. */
   launcher?: FluxIQHostLauncher;
   signal?: AbortSignal;
@@ -32,7 +30,9 @@ export type DevServer = { server: HeadlessServerHandle; stop(): Promise<void> };
  * `FLUXIQ_HOST_MODULE` names, readies its storage, and serves it headless on
  * 127.0.0.1. Prints the gateway and API addresses; `stop` closes the listeners
  * and the instance. It first claims the data directory, so it refuses
- * (`FluxIQDataRootHeldError`) while the web panel or another `fluxiq dev` serves it.
+ * (`FluxIQDataRootHeldError`) while the web panel or another `fluxiq dev` serves it. It serves the
+ * instance's one FluxNode service at the FluxNode API, with the managed-host pool when `--hosts`
+ * asks for browsers.
  */
 export async function runDev(args: DevArguments, print: (line: string) => void = console.log, options: RunDevOptions = {}): Promise<DevServer> {
   options.signal?.throwIfAborted();
@@ -47,21 +47,26 @@ export async function runDev(args: DevArguments, print: (line: string) => void =
     role: "fluxiq dev",
     onWaiting: (owner, waitMs) => print(`Checking whether ${owner ? `${owner.role} (process ${owner.pid} on ${owner.hostname})` : "the server recorded for this data directory"} is still running (up to ${Math.round(waitMs / 1000)} seconds)...`)
   });
+  // Made by the instance once its gateway exists, for the domain it serves (none without one): the pool its one
+  // FluxNode service runs on, which the service checks serves its domain. This server closes it after the runs drain.
+  const made: { pool?: FluxNodeHostPool } = {};
+  const fluxNodeHosts = count > 0 ? (parts: { gateway: FluxIQ["programs"]["clientGateway"]; automationStudio: FluxIQ["programs"]["automationStudio"]; domainId: string }) =>
+    made.pool = new FluxNodeHostPool({ gateway: parts.gateway, domainId: parts.domainId, capacity: count, leaseAuthority: AutomationStudioHostLeaseAuthority.for(parts.automationStudio) }) : undefined;
   let fluxiq: FluxIQ;
   try {
-    fluxiq = await openHostInstance(args.dataDir, host);
+    fluxiq = await openHostInstance(args.dataDir, host, fluxNodeHosts ? { fluxNodeHosts } : {});
   } catch (error) {
     await claim.release();
     throw error;
   }
+  const fluxNodes = fluxiq.programs.fluxNodes;
   let server: HeadlessServerHandle | undefined;
   let managed: Awaited<ReturnType<typeof startManagedHosts>> | undefined;
-  let pool: FluxNodeHostPool | undefined;
-  let fluxNodes: FluxNodeService | undefined;
   let stopping: Promise<void> | undefined;
   const stop = (): Promise<void> => stopping ??= (async () => {
-    const drained = await Promise.allSettled([fluxNodes?.close?.()]);
-    const closed = await Promise.allSettled([pool?.close(), managed?.close()]);
+    // The runs drain before the pool they lease browsers from closes; closing the instance later finds this done.
+    const drained = await Promise.allSettled([fluxNodes.close?.()]);
+    const closed = await Promise.allSettled([made.pool?.close(), managed?.close()]);
     const listeners = await Promise.allSettled([server?.close()]);
     const instance = await Promise.allSettled([fluxiq.close()]);
     // Given up only once the instance is closed, so the next server never opens it while this one still writes.
@@ -72,9 +77,7 @@ export async function runDev(args: DevArguments, print: (line: string) => void =
   try {
     await initializeFluxIQServerStorage(fluxiq);
     if (count > 0 && !fluxiq.activeDomainId) throw new Error("Managed browsers require an active domain from FLUXIQ_HOST_MODULE.");
-    pool = count > 0 ? new FluxNodeHostPool({ gateway: fluxiq.programs.clientGateway, domainId: fluxiq.activeDomainId!, capacity: count, leaseAuthority: AutomationStudioHostLeaseAuthority.for(fluxiq.programs.automationStudio) }) : undefined;
-    fluxNodes = options.createFluxNodes ? await options.createFluxNodes(fluxiq, pool) : undefined;
-    server = await startHeadlessServer({ fluxiq, apiPort: args.apiPort, gatewayPort: args.gatewayPort, ...(fluxNodes ? { fluxNodes } : {}) });
+    server = await startHeadlessServer({ fluxiq, apiPort: args.apiPort, gatewayPort: args.gatewayPort, fluxNodes });
     if (launcher) managed = await startManagedHosts({ gateway: fluxiq.programs.clientGateway, launcher, count, domainId: fluxiq.activeDomainId!,
       gatewayUrl: server.gatewayUrl, coreApiUrl: server.apiUrl, dataDir: args.dataDir, headless: args.headless ?? false,
       profile: args.profileName === undefined ? { kind: "fresh" } : { kind: "named", name: args.profileName }, print,
@@ -96,10 +99,8 @@ export async function runDev(args: DevArguments, print: (line: string) => void =
   print("FluxIQ is serving without the web panel.");
   print(`  Gateway: ${server.gatewayUrl}`);
   print(`  API:     ${server.apiUrl}/api/programs/<program>/<endpoint>`);
-  if (options.createFluxNodes) {
-    print(`  FluxNode: ${server.apiUrl}${FLUXNODE_API_BASE_PATH}`);
-    print("FluxIQ accepts FluxNode calls from any program on this computer without a key. Run `fluxiq keys secure` to require one.");
-  }
+  print(`  FluxNode: ${server.apiUrl}${FLUXNODE_API_BASE_PATH}`);
+  print("FluxIQ accepts FluxNode calls from any program on this computer without a key. Run `fluxiq keys secure` to require one.");
   print(`  Data:    ${args.dataDir}`);
   print(`  Host:    ${host ? host.path : "none (set FLUXIQ_HOST_MODULE to serve a domain)"}`);
   print("Press Ctrl+C to stop.");

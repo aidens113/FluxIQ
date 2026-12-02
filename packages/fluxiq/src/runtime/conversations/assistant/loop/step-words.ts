@@ -1,5 +1,5 @@
 // What the person reads in the thread as the assistant works: one step message
-// per tool call ("**Deleting a Flow** — you asked to remove the old one. Done."),
+// per tool call ("**Deleting a Flow**: you asked to remove the old one. Done."),
 // and the plain sentence each way a message can stop. No code, id or tool name
 // is shown; a refusal is said in the words the program refused with.
 

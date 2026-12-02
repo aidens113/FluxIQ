@@ -12,7 +12,7 @@
 
 import type { JsonObject, JsonValue } from "../../core/index.ts";
 import type { AutomationStudioLlmActionContinuation } from "./action-continuation/index.ts";
-import type { AutomationStudioLlmEvidenceFinishingTools, AutomationStudioLlmEvidenceLoopBudget } from "./loop-budget.ts";
+import type { AutomationStudioLlmEvidenceLoopBudget } from "./loop-budget.ts";
 import { automationStudioLlmEvidenceLoopBudgetValid } from "./loop-budget.ts";
 import type { AutomationStudioLlmUsageSummary } from "./harness/index.ts";
 import type { AutomationStudioLlmStepLogPageReader } from "./step-log/index.ts";
@@ -24,7 +24,6 @@ import type { AutomationStudioFlowDraftDryRunGateInput, AutomationStudioFlowDraf
 import type { AutomationStudioRunEnvironment } from "../../framework/automation-service/environment/index.ts";
 import type { AutomationStudioLlmEvidenceLoopResume } from "./evidence-loop/index.ts";
 import { automationStudioLlmEvidenceLoopConfigurationIssue as issue, type AutomationStudioLlmEvidenceLoopConfigurationIssue } from "./configuration-issue/index.ts";
-import type { AutomationStudioLlmEvidencePlanningTools } from "./evidence-progress/index.ts";
 import type { AutomationStudioLlmPageChannel } from "./view-channel/index.ts";
 import type {
   AutomationStudioLlmEvidenceCompletionCheck,
@@ -38,20 +37,12 @@ import type {
 export type AutomationStudioLlmEvidenceCallWords = { target?: string | undefined; text?: string | undefined };
 
 export type AutomationStudioLlmEvidenceLoopInput = {
-  /** Explicit candidate authoring records discovery evidence without retaining draft steps. */
-  discoveryOnly?: true;
   /**
    * Suffixes the opening call's id, `initial.<toolId>.<scope>`, for a loop run
    * beside others for one Flow (a subflow builder, by its brief; t537). Absent,
    * the id is `initial.<toolId>` byte for byte (`./evidence-loop/call-id.ts`).
    */
   callScope?: string | undefined;
-  /**
-   * A discovery-only loop's own submit and test tools, which its wrap-up keeps
-   * running and its notes name (a subflow builder's; t537). Absent, they are
-   * the candidate's, `core.submit_candidate` and `core.test_candidate`.
-   */
-  finishingTools?: AutomationStudioLlmEvidenceFinishingTools | undefined;
   /** Backend-owned target revision for a tool whose request also depends on non-page state. Never provider data; unchanged targets keep the same key. */
   requestContextKey?: ((toolId: string) => string | undefined) | undefined;
   /** Host-owned authority to continue ordered actions against the newly observed target. */
@@ -86,14 +77,6 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    * this is not read for a refusal. Nothing the model replies can lift it.
    */
   askedRepeats?: AutomationStudioLlmLoopAskedRepeats | undefined;
-  /**
-   * A loop whose model plans and hands the work on rather than acting on the
-   * target (the project supervisor; t569): the tools that move its work
-   * forward, which are never taken for looks; and its way forward,
-   * which the no-progress redirect and the searching note name in place of the words that send a builder to act
-   * (`./evidence-progress/planning-tools.ts`). Absent, every note is as it was.
-   */
-  planning?: AutomationStudioLlmEvidencePlanningTools | undefined;
   /**
    * The domain's reading of a tool result's page text, for the step log's
    * `page.txt` alone (`./step-log/page-reader.ts`). Never read by the loop and
@@ -228,20 +211,6 @@ export type AutomationStudioLlmEvidenceLoopInput = {
       steps: readonly AutomationStudioFlowDraftStep[];
     }): unknown;
   };
-  /**
-   * The caller's own move for a loop that keeps repeating, while it still has
-   * one that may get the build further (t477; user: a build never gives up on a
-   * recoverable failure). Asked when loop detection's ladder reaches its top
-   * rung -- refusing has not stopped a run of looks, of refused repeats or of
-   * refusals of one kind -- with the issue codes of that run
-   * (`decision-handlers/stall-recovery.ts`). `call` is run as the loop's own
-   * call -- a candidate build's retest of its latest revision -- its answer is
-   * shown to the model with a note saying why, and the round goes on.
-   * `endedBecause` says why nothing was left. Absent, or answering neither, a
-   * loop with no `loopSignal` goes on steered; one with a caller that ends the
-   * round on the signal ends it as that caller says.
-   */
-  recoverStall?(stall: { issueCodes: readonly string[] }): { call: { toolId: string; input: JsonObject } } | { endedBecause: string } | undefined;
   /**
    * Check a completed result before the loop accepts it.
    *

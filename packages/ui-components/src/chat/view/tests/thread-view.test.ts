@@ -38,8 +38,8 @@ test("the person's turn is a bubble; each step is FluxIQ's own message with its 
     assert.equal(person!.getAttribute("data-author"), "person");
     assert.equal(person!.byClass("chat-bubble")[0]!.textContent, "Get me a quote");
     assert.equal(step!.getAttribute("data-kind"), "decision");
-    assert.equal(step!.byClass("chat-step-title")[0]!.textContent, QUOTE);
-    assert.equal(step!.byClass("chat-step-text")[0]!.textContent, ` — ${WHY}`);
+    assert.equal(step!.byClass("chat-step-title")[0]!.textContent, "", "the decision's own message is the spoken line, so its title is hidden");
+    assert.equal(step!.byClass("chat-step-text")[0]!.textContent, WHY);
     const card = step!.byClass("chat-card")[0]!;
     assert.equal(card.getAttribute("data-kind"), "click");
     assert.equal(card.byClass("chat-card-target")[0]!.textContent, "Get a free quote");
@@ -139,7 +139,7 @@ test("a recovery on a run step shows what happened and why, then its card", asyn
     assert.equal(step.getAttribute("data-kind"), "recovery");
     assert.equal(step.byClass("chat-step-line")[0]!.hidden, false, "the words are shown beside the card");
     assert.equal(step.byClass("chat-step-title")[0]!.textContent, "Cleared the way first");
-    assert.equal(step.byClass("chat-step-text")[0]!.textContent, " — Did this first, then carried on.");
+    assert.equal(step.byClass("chat-step-text")[0]!.textContent, ": Did this first, then carried on.");
     const card = step.byClass("chat-card")[0]!;
     assert.equal(card.byClass("chat-card-name")[0]!.textContent, "Extra step");
     assert.equal(card.byClass("chat-card-target")[0]!.textContent, "Close the sign-up box");

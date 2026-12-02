@@ -1,6 +1,10 @@
+// What each run mode on the Run and test panel asks of the Flow's FluxNode, and what a run that needs the person
+// does. Every mode is a FluxNode run: exploring starts fresh, "No LLM intervention" runs only what was saved, the
+// rest replay and repair. None is sent with a grant, a PIN or a password.
+
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("../RunHistory", () => ({ RunHistory: () => null }));
@@ -16,23 +20,23 @@ vi.mock("../../../programs/shared-ui", async (importOriginal) => {
 import { FlowRunViewContent } from "../FlowRunView";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+// The panel times a live run with `window.setInterval`; this suite runs in Node. Install the stand-in for this file only.
+const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, "window");
+beforeAll(() => { (globalThis as any).window ??= globalThis; });
+afterAll(() => { if (!hadWindow) delete (globalThis as any).window; });
 
 const flow = {
   flowId: "flow.diagnosis",
   name: "Diagnosis Flow",
   nodes: [{ id: "start" }],
   interface: { inputs: [] },
-  metadata: {
-    llmSecretKeyId: "key.deepseek",
-    llmExecutionSettings: {
-      tokenLimits: { maxInputTokens: 2000, maxOutputTokens: 512, maxTotalTokens: 3000 },
-      maxCalls: 1,
-      timeoutMs: 15000,
-      maxEstimatedCostUsd: 0.1,
-      retryCount: 0
-    }
-  }
+  metadata: { llmSecretKeyId: "key.deepseek" }
 };
+
+const ended = (over: Record<string, unknown> = {}) => ({
+  ok: true,
+  result: { runId: "run.one", name: "panel.flow.diagnosis", flowId: flow.flowId, flowPath: "nodes/x", status: "achieved", verdict: { label: "confirmed" }, path: "replayed", cost: { calls: 0, tokens: 0, usd: 0 }, timings: { startedAt: 1, endedAt: 2, durationMs: 1 }, ...over }
+});
 
 function button(renderer: ReactTestRenderer, text: string) {
   return renderer.root.findAllByType("button").find((candidate) =>
@@ -43,21 +47,20 @@ function button(renderer: ReactTestRenderer, text: string) {
 function commands(overrides: Record<string, unknown> = {}) {
   return {
     loadReadiness: vi.fn(async () => ({ loading: false, instructionReadiness: { ready: true, instructionIds: ["task.one"] }, instructions: [{ status: "active" }], router: null, subflowTotal: 0, error: "" })),
-    start: vi.fn(async () => ({ ok: true, payload: { runtimeSession: { runId: "run.one" } } })),
-    execute: vi.fn(async () => ({ ok: true, payload: { runtimeSession: { runId: "run.one", status: "failed" } } })),
-    cancel: vi.fn(async () => ({ ok: true })),
+    startRun: vi.fn(async () => ({ ok: true, run: { runId: "run.one", name: "panel.flow.diagnosis" } })),
+    followRun: vi.fn(async () => ended()),
+    stop: vi.fn(async () => ({ ok: true })),
     ...overrides
   } as any;
 }
 
-async function mount(runtimeCommands: ReturnType<typeof commands>, onOpenAdaptation = vi.fn()) {
+async function mount(runtimeCommands: ReturnType<typeof commands>) {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(<FlowRunViewContent
       commands={runtimeCommands}
       flow={flow}
       models={[]}
-      onOpenAdaptation={onOpenAdaptation}
       pipelineArtifacts={{ replayResults: [] }}
       policies={[]}
       projectId="project.one"
@@ -68,141 +71,92 @@ async function mount(runtimeCommands: ReturnType<typeof commands>, onOpenAdaptat
   return renderer;
 }
 
-async function runDiagnosis(renderer: ReactTestRenderer) {
-  await act(async () => button(renderer, "LLM diagnosis")!.props.onClick());
+async function runIn(renderer: ReactTestRenderer, mode: string) {
+  await act(async () => button(renderer, mode)!.props.onClick());
   await act(async () => button(renderer, "Run")!.props.onClick());
 }
 
-async function runAdaptation(renderer: ReactTestRenderer) {
-  await act(async () => button(renderer, "Diagnose and propose adaptation")!.props.onClick());
-  await act(async () => button(renderer, "Run")!.props.onClick());
-}
-
-describe("Run and test mounted diagnosis authorization", () => {
+describe("Run and test modes as runs of the Flow's FluxNode", () => {
   it("counts a run started by this view before the project summary refreshes", async () => {
-    const runtimeCommands = commands({
-      execute: vi.fn(async () => ({ ok: true, payload: { runtimeSession: { runId: "run.local", status: "succeeded" } } }))
-    });
-    const renderer = await mount(runtimeCommands);
-    await act(async () => button(renderer, "No LLM intervention")!.props.onClick());
-    await act(async () => button(renderer, "Run")!.props.onClick());
-
+    const renderer = await mount(commands());
+    await runIn(renderer, "No LLM intervention");
     const header = renderer.root.findByProps({ className: "automation-runtime-stage-header" });
     expect(header.findAllByType("span").at(-1)?.children).toEqual(["1", " ", "run"]);
     await act(async () => renderer.unmount());
   });
 
-  it("runs a diagnosis on one press, naming its intent and no grant", async () => {
+  it("runs the default mode as an automatic run: replay what is learned and repair it", async () => {
     const runtimeCommands = commands();
     const renderer = await mount(runtimeCommands);
-    await runDiagnosis(renderer);
-
-    expect(runtimeCommands.execute).toHaveBeenCalledTimes(1);
-    expect(runtimeCommands.execute).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      runIntent: "diagnosis_only",
-      adaptiveMode: "manual_approval"
-    }));
-    const sent = runtimeCommands.execute.mock.calls[0]?.[0];
-    expect(sent).not.toHaveProperty("llmExecutionGrantId");
-    expect(sent).not.toHaveProperty("permittedConsequences");
-    expect(sent).not.toHaveProperty("authorizationPassword");
-    expect(sent).not.toHaveProperty("authorizationPin");
-    expect(sent).not.toHaveProperty("runId");
-    expect(runtimeCommands.start).not.toHaveBeenCalled();
-
-    await act(async () => button(renderer, "No LLM intervention")!.props.onClick());
     await act(async () => button(renderer, "Run")!.props.onClick());
-    expect(runtimeCommands.execute).toHaveBeenNthCalledWith(2, expect.not.objectContaining({
-      runIntent: expect.anything(),
-      llmExecutionGrantId: expect.anything()
-    }));
-    expect(runtimeCommands.execute).toHaveBeenNthCalledWith(2, expect.objectContaining({ runId: "run.one" }));
-    expect(runtimeCommands.start).toHaveBeenCalledTimes(1);
-
-    expect(JSON.stringify(renderer.toJSON())).not.toContain("Account password");
+    expect(runtimeCommands.startRun).toHaveBeenCalledTimes(1);
+    expect(runtimeCommands.startRun).toHaveBeenCalledWith({ projectId: "project.one", flowId: flow.flowId, inputs: {}, mode: "auto" });
+    const sent = runtimeCommands.startRun.mock.calls[0]?.[0];
+    for (const key of ["llmExecutionGrantId", "permittedConsequences", "authorizationPassword", "authorizationPin", "runId", "maxSteps", "adaptiveMode", "runIntent"]) expect(sent).not.toHaveProperty(key);
     expect(JSON.stringify(renderer.toJSON())).not.toMatch(/Security PIN|>PIN</u);
-    expect(JSON.stringify(renderer.toJSON())).not.toContain("Use prior sanitized evidence");
     await act(async () => renderer.unmount());
   });
 
-  it("starts a fresh manual-review adaptation run with its intent and no grant", async () => {
-    const runtimeCommands = commands({
-      execute: vi.fn(async () => ({
-        ok: true,
-        payload: {
-          runtimeSession: { runId: "run.adapt", flowId: flow.flowId, status: "failed" },
-          runSummary: { flowId: flow.flowId },
-          createdAdaptationIds: ["adaptation.target-fix"],
-          durableBehaviorChanged: false
-        }
-      }))
-    });
-    const onOpenAdaptation = vi.fn();
-    const renderer = await mount(runtimeCommands, onOpenAdaptation);
-    await runAdaptation(renderer);
-
-    expect(runtimeCommands.execute).toHaveBeenCalledWith(expect.objectContaining({
-      runIntent: "diagnose_and_adapt",
-      adaptiveMode: "manual_approval"
-    }));
-    expect(runtimeCommands.execute.mock.calls[0]?.[0]).not.toHaveProperty("llmExecutionGrantId");
-    expect(runtimeCommands.execute.mock.calls[0]?.[0]).not.toHaveProperty("maxCalls");
-    expect(runtimeCommands.execute).toHaveBeenCalledWith(expect.not.objectContaining({
-      runId: expect.anything(),
-      authorizedExternalSideEffects: expect.anything()
-    }));
-    expect(runtimeCommands.start).not.toHaveBeenCalled();
-    const rendered = JSON.stringify(renderer.toJSON());
-    expect(rendered).not.toContain("more than 100,000 tokens");
-    expect(rendered).toContain("Changes were recorded, but this run did not keep a change for future runs.");
-    expect(rendered).toContain("Review adaptation.target-fix");
-    expect(rendered).toContain('"Durable"');
-    expect(rendered).toContain('"no"');
-    const reviewAdaptation = renderer.root.findAllByType("button").find((candidate) => candidate.props["aria-label"] === "Review adaptation.target-fix");
-    await act(async () => reviewAdaptation!.props.onClick());
-    expect(onOpenAdaptation).toHaveBeenCalledWith(flow.flowId, "adaptation.target-fix");
+  it("explores fresh for Explore and adapt, and replays only what was saved for No LLM intervention", async () => {
+    const runtimeCommands = commands();
+    const renderer = await mount(runtimeCommands);
+    await runIn(renderer, "Explore and adapt");
+    expect(runtimeCommands.startRun).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "explore" }));
+    await runIn(renderer, "No LLM intervention");
+    expect(runtimeCommands.startRun).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "auto", budgetUsd: 0 }));
+    for (const mode of ["Manual approval", "LLM diagnosis", "Diagnose and propose adaptation"]) {
+      await runIn(renderer, mode);
+      expect(runtimeCommands.startRun).toHaveBeenLastCalledWith({ projectId: "project.one", flowId: flow.flowId, inputs: {}, mode: "auto" });
+    }
     await act(async () => renderer.unmount());
   });
 
-  it("shows the shared proposal phase while an authorized adaptation request is active", async () => {
+  it("shows the run phase while a run is active, then how it ended", async () => {
     let finish!: (value: unknown) => void;
-    const runtimeCommands = commands({ execute: vi.fn(() => new Promise((resolve) => { finish = resolve; })) });
+    const runtimeCommands = commands({ followRun: vi.fn(() => new Promise((resolve) => { finish = resolve; })) });
     const renderer = await mount(runtimeCommands);
     await act(async () => button(renderer, "Diagnose and propose adaptation")!.props.onClick());
     await act(async () => {
       button(renderer, "Run")!.props.onClick();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(button(renderer, "Generating proposal...")).toBeDefined();
-    const rendered = JSON.stringify(renderer.toJSON());
-    expect(rendered).not.toContain("Checking prior evidence");
-    expect(rendered).not.toContain("Use prior sanitized evidence");
+    expect(JSON.stringify(renderer.toJSON())).toContain("Run in progress");
     await act(async () => {
-      finish({ ok: true, payload: { runtimeSession: { runId: "run.adapt", status: "failed" } } });
+      finish(ended({ status: "budget_out", resumeHandle: "r".repeat(20) }));
       await Promise.resolve();
     });
+    expect(JSON.stringify(renderer.toJSON())).toContain("budget_out");
     await act(async () => renderer.unmount());
   });
 
-  it("renders only a fixed error when a model-assisted run fails", async () => {
-    const runtimeCommands = commands({ execute: vi.fn(async () => ({ ok: false, error: "private-provider-error" })) });
+  it("says why a run could not be started, in the words it was refused with", async () => {
+    const runtimeCommands = commands({ startRun: vi.fn(async () => ({ ok: false, error: "Say where this should start: the website address it begins on." })) });
     const renderer = await mount(runtimeCommands);
-    await runDiagnosis(renderer);
-
-    const rendered = JSON.stringify(renderer.toJSON());
-    expect(rendered).toContain("The LLM-assisted run could not be completed.");
-    expect(rendered).not.toContain("private-provider-error");
-    expect(runtimeCommands.start).not.toHaveBeenCalled();
+    await runIn(renderer, "LLM diagnosis");
+    expect(JSON.stringify(renderer.toJSON())).toContain("Say where this should start: the website address it begins on.");
+    expect(runtimeCommands.followRun).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
 
-  it("never asks to confirm a high-token run", async () => {
-    const runtimeCommands = commands();
-    const renderer = await mount(runtimeCommands);
-    await runDiagnosis(renderer);
-    expect(JSON.stringify(renderer.toJSON())).not.toContain("more than 100,000 tokens");
-    expect(button(renderer, "Continue high-token execution")).toBeUndefined();
-    expect(runtimeCommands.execute).toHaveBeenCalledTimes(1);
+  it("asks the person in a window when the run needs them, and answers the run with what they chose", async () => {
+    let answerFromPerson!: Promise<string>;
+    const followRun = vi.fn(async (_runId: string, options: { askPerson(event: unknown): Promise<string> }) => {
+      answerFromPerson = options.askPerson({ type: "person_needed", eventId: "e1", need: "confirm", reason: "The run needs approval to delete something." });
+      await answerFromPerson;
+      return ended();
+    });
+    const renderer = await mount(commands({ followRun }));
+    await act(async () => {
+      button(renderer, "Run")!.props.onClick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(renderer.root.findAllByProps({ "aria-label": "Confirm Flow action consequences" })).toHaveLength(1);
+    expect(JSON.stringify(renderer.toJSON())).toContain("The run needs approval to delete something.");
+    await act(async () => {
+      button(renderer, "Cancel")!.props.onClick();
+      await answerFromPerson;
+    });
+    await expect(answerFromPerson).resolves.toBe("declined");
     await act(async () => renderer.unmount());
   });
 });

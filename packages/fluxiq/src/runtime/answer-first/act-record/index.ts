@@ -4,7 +4,6 @@ export * from "./contracts.ts";
 export * from "./control-name.ts";
 export * from "./gate/index.ts";
 export * from "./identity/index.ts";
-export * from "./mergers/index.ts";
 export * from "./cut-words.ts";
 export * from "./done-in-achieved.ts";
 export * from "./item-names.ts";

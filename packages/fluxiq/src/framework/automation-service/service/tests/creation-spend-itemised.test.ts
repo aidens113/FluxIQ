@@ -7,7 +7,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmBuildPurseHoldCall } from "../../../../runtime/llm/build-purse/index.ts";
 import { automationStudioLlmStepLogScope } from "../../../../runtime/llm/step-log/index.ts";
-import { automationStudioLabFlowPurse } from "../runtime-adaptation/index.ts";
 import { AutomationStudioFlowBootstrapCreationSpendStore, AutomationStudioFlowPaths, AutomationStudioProjectPaths, type AutomationStudioProjectStore } from "../index.ts";
 
 const PROJECT_ID = "project.itemised";
@@ -73,18 +72,6 @@ describe("a Lab-scoped Flow's itemised spend", () => {
     expect(phases.reduce((sum, item) => sum + item.usd, 0)).toBeCloseTo(recorded!.spentUsd, 9);
     expect(phases.reduce((sum, item) => sum + item.calls, 0)).toBe(recorded!.calls);
     expect(await storeAt(tempRoot).get(PROJECT_ID, FLOW_ID)).toMatchObject({ spentUsd: 0.078, ...expected });
-  });
-
-  it("records a run's chat reading as chat calls, and a counted build as no call", async () => {
-    const store = storeAt(undefined);
-    await automationStudioLabFlowPurse({ store, projectId: PROJECT_ID, flowId: FLOW_ID, interpretationCostUsd: 0.0015, interpretationCalls: 1, labScoped: true }, async () => call(0.01));
-    await store.add(PROJECT_ID, FLOW_ID, 0, { build: true });
-    expect(await store.get(PROJECT_ID, FLOW_ID)).toMatchObject({
-      spentUsd: 0.0115,
-      builds: 2,
-      calls: 2,
-      byPhase: { chat: { calls: 1, usd: 0.0015 }, runtime: { calls: 1, usd: 0.01 }, build: { calls: 0, usd: 0 } }
-    });
   });
 
   it("tallies a project build's calls by the agent role that made them, and keeps the largest input", async () => {

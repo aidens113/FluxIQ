@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ClientGatewayTraceOperation, ClientGatewayTraceRecordedPayload, ClientGatewayTraceStateDomain, ClientGatewayTraceStateEngineGap } from "../../../../../../client-gateway/index.ts";
 import { isAutomationStudioTrialEvidenceLiveSuccess, validateAutomationStudioTrialEvidenceResult } from "../../../../../../flows/authoring/model/index.ts";
-import { candidateOf, offlineHarness, requestFor, runOffline, type OfflineHarness } from "../../tests/offline-harness.ts";
+import { candidateOf, offlineHarness, requestFor, type OfflineHarness } from "../../tests/offline-harness.ts";
 import { automationStudioStateTrialEvidenceResult, runAutomationStudioOfflineStateTrial, type AutomationStudioOfflineTrialPhase, type AutomationStudioStateTrialReference } from "../../index.ts";
 import type { AutomationStudioFlowCandidate } from "../../../../../../runtime/flow-authoring/bootstrap/candidate/index.ts";
 
@@ -106,16 +106,14 @@ describe("a candidate trial on the state engine", () => {
     expect(isAutomationStudioTrialEvidenceLiveSuccess(offline.evidence)).toBe(false);
   });
 
-  it("is refused in exploration and on a derived trace, before anything runs", async () => {
+  // The derived-trace refusal was proven on a trace the candidate's offline trial recorded; that runner went with the
+  // candidate build (t1114 B8b), and no kept path records a derived trace for this harness to read.
+  it("is refused in exploration, before anything runs", async () => {
     harness = await offlineHarness();
     const candidate = candidateOf({ query: "lamps", threshold: 10 });
     const recorded = await harness.recordLive(candidate);
 
     expect(await runState(harness, candidate, recorded.traceId, "exploration")).toMatchObject({ status: "refused", reasonCode: "offline_not_allowed_in_phase" });
-
-    const ranOffline = await runOffline(harness, candidate, recorded.traceId);
-    if (ranOffline.status !== "ran") throw new Error("refused");
-    expect(await runState(harness, candidate, ranOffline.trial.record.traceId!)).toMatchObject({ status: "refused", reasonCode: "source_not_live" });
   });
 });
 

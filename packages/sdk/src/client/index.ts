@@ -1,6 +1,6 @@
-export type { ConnectOptions } from "./connect-options.ts";
+// Barrel for the client: the browser-safe `FluxIQ` and what runs take and return. The
+// Node entry's `FluxIQ` (credential chain, signing keys) is in `../node/`.
 export { FluxIQ } from "./fluxiq.ts";
-export { DEFAULT_ENGINE_URL } from "./resolve-endpoint.ts";
 export type { ResumeOptions } from "./resume-options.ts";
-export type { AchievedRun, PersonAnswer, PersonNeeded, RunOptions, RunOutcome, TransformFunction, UnfinishedRun } from "./run-types.ts";
+export type { AchievedRun, FollowOptions, PersonAnswer, PersonNeeded, RunOptions, RunOutcome, TransformFunction, UnfinishedRun } from "./run-types.ts";
 export type { AchievedPipelineRun, PipelineOutcome } from "./pipeline-run-types.ts";

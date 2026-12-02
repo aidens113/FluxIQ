@@ -14,11 +14,7 @@ export type ProgramDrainRefusal = {
  * is running.
  */
 const STARTS_WORK: ReadonlySet<string> = new Set([
-  "start-runtime-session",
-  "run-runtime-session",
-  "resume-runtime-session",
   "append-turn",
-  "generate-flow-bootstrap-adaptation",
   "start-client-recording",
   "execute-client-action",
 ]);

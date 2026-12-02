@@ -124,18 +124,6 @@ describe("a loop with no loop signal", () => {
     }
   });
 
-  it("runs the caller's own move at the top of the ladder, then goes on", async () => {
-    decisionsAsked.reset();
-    const decide = decisions(FAR, () => ({ kind: "tool_call", callId: "press.same", toolId: "press", input: { target: "Save" } }));
-    const recoverStall = vi.fn(() => ({ call: { toolId: "find", input: { query: "what moved" } } }));
-
-    const result = await unsignalled(decide, { recoverStall });
-
-    expect(result).toMatchObject({ ok: true });
-    expect(recoverStall).toHaveBeenCalled();
-    expect(entries(decide, "core.stall_recovery")[0]).toMatchObject({ code: "llm_evidence_loop.stall_recovered", ran: { toolId: "find" } });
-  });
-
   it("is refused by the page for one reason far past the old three in a row, steered, until its result", async () => {
     decisionsAsked.reset();
     // A different control each time, so no guard refuses it unrun: the page refuses every one for the same reason.

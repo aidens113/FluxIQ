@@ -29,7 +29,6 @@ import { registerAutomationStudioActivityEndpoints } from "./activity.ts";
 import { registerRouterEndpoints } from "./router.ts";
 import { registerLlmGenerationEndpoints } from "./llm-generation.ts";
 import { registerRuntimeExecutionEndpoints } from "./runtime-execution.ts";
-import { registerRunControlEndpoints } from "./run-control.ts";
 import { registerProjectTaskEndpoints, registerTaskAttemptEndpoints, registerTaskKnownFlowEndpoint } from "./task/index.ts";
 import { registerClientGatewayEndpoints } from "./client-gateway.ts";
 import { registerRuntimeIdentityEndpoint } from "./diagnostics/index.ts";
@@ -70,7 +69,6 @@ export function registerAutomationStudioApi(registry: GlobalProgramApiRegistry, 
   registerRouterEndpoints(dependencies);
   registerLlmGenerationEndpoints(dependencies);
   registerRuntimeExecutionEndpoints(dependencies);
-  registerRunControlEndpoints(dependencies);
   registerClientGatewayEndpoints(dependencies);
   registerRuntimeIdentityEndpoint(dependencies);
   registerPanelAssistantEndpoints(dependencies);

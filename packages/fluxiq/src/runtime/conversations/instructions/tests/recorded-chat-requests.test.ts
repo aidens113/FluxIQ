@@ -92,20 +92,26 @@ describe.each(RECORDED)("the recorded chat request %s", (runId) => {
     const text = automationStudioConversationInstructions(context(recorded), { transcriptWithheld: false, domainInstructions: recorded.domainText });
     // The answer opens with a declaration, and a reply is for conversation alone.
     expect(text).toContain('It first says what their message is, in "intent":');
-    expect(text).toContain('A question whose answer has to be looked up on a site is a task, and so is a job that deletes, pays, sends or posts.');
+    expect(text).toContain('it asks for something to be done or found: where they are, with a Flow, or in the panel. A question whose answer has to be looked up is a task, and so is a job that deletes, pays, sends or posts.');
+    expect(text).toContain("start it even when you are unsure how the place is laid out or whether it will work, because the attempt reads it itself and reports what it found.");
     expect(text).toContain('{"intent": "conversation", "reply": "<your answer>"}   only for conversation.');
     expect(text).toContain("A task is never answered with a reply. Start it with the capability that does it, and give it a full effort");
     // The permission a dangerous act needs is FluxIQ's one question, never the model's, and there is no PIN to wait for.
     expect(text).toContain("FluxIQ itself asks the person once, in plain words, as the attempt starts; that question is never yours to ask.");
     expect(text).not.toContain("something ordinary");
     expect(text).not.toContain("asks the person for it when it is needed");
-    // The attempt goes wherever on the site the job needs, and brings back what it found as well as what it changed.
-    expect(text).toContain("flow.createHere -- Does what the person asks on the web in one live pass: it starts on the page they have open, goes wherever on the site the job needs");
+    // The attempt starts where the person is and goes wherever the job needs, in any environment (t1114), and brings back what it found as well as what it changed.
+    expect(text).toContain("flow.createHere -- Does what the person asks in one live pass: it starts where they are, goes wherever the job needs from there");
+    const createHereLine = text.split("\n").find((line) => line.includes("flow.createHere -- "));
+    expect(createHereLine).not.toMatch(/on the web|on the site|the page they have open/u);
+    expect(text).not.toMatch(/on a website|looked up on a site|how the site is laid out/u);
     expect(text).toContain("whether that is something found, a list or table, an answer, or a change made");
-    expect(text).toContain(`In their browser they are on the page ${recorded.pageUrl}.`);
-    expect(text).toContain("They need not open any particular page first: it starts here and goes wherever on the site the job needs.");
-    // The domain's text is the attempt's, not the chat's: the chat sees no page and need not read one.
-    expect(text).toContain(`You see no page here and need not read one: the attempt does that.\n${recorded.domainText}`);
+    // Where the person is, as their client named it (t1114), never read as a web page; the recorded address is shown as it was sent.
+    expect(text).toContain(`Where they are, as their client names it: ${recorded.pageUrl}.`);
+    expect(text).not.toContain("In their browser");
+    expect(text).toContain("They need not go anywhere first: it starts where they are and goes wherever the job needs.");
+    // The domain's text is the attempt's, not the chat's: the chat sees nothing of the environment and need not look.
+    expect(text).toContain(`You do not see that environment here and need not look at it: the attempt does that.\n${recorded.domainText}`);
     // Nothing in the guidance names the site, the task or its answer.
     for (const word of recorded.message.split(/\W+/u).filter((token) => token.length > 8)) expect(text.toLowerCase()).not.toContain(` ${word.toLowerCase()} `);
   });

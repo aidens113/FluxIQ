@@ -6,8 +6,8 @@ import { pipeline } from "../../pipeline/index.ts";
 import { pipelineScenario } from "../../tests/fake-engine/pipeline-scenario.ts";
 import type { Scenario } from "../../tests/fake-engine/start-fake-engine.ts";
 import { startKeyedEngine, type KeyedEngine } from "../../tests/fake-engine/start-keyed-engine.ts";
-import { DEFAULT_ENGINE_URL } from "../index.ts";
-import { FluxIQ } from "../fluxiq.ts";
+import { DEFAULT_ENGINE_URL } from "../../connection/index.ts";
+import { FluxIQ } from "../../node/index.ts";
 
 let started: KeyedEngine | undefined;
 

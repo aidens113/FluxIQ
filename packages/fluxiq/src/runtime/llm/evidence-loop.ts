@@ -55,9 +55,10 @@ import {
 } from "./evidence-loop/index.ts";
 import { automationStudioLlmFailedDecisionFeedback, automationStudioLlmFailedDecisionUsage } from "./failed-decision/index.ts";
 import { automationStudioLlmEvidenceLoopInAttempt } from "./attempt-loop/index.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID, automationStudioFlowDraftDryRunGate, automationStudioLlmEvidenceLoopToolSet, automationStudioLlmEvidenceRerunCheckedRows, automationStudioNodeRerunAnswer, automationStudioNodeRerunFromItsPlace, automationStudioNodeRerunPlaceOfStep } from "./node-tools/index.ts";
+import { AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_OFFLINE_TOOL_ID, AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID, automationStudioFlowDraftDryRunGate, automationStudioLlmEvidenceLoopToolSet, automationStudioLlmEvidenceRerunCheckedRows, automationStudioNodeRerunAnswer, automationStudioNodeRerunFromItsPlace, automationStudioNodeRerunPlaceOfStep } from "./node-tools/index.ts";
 import type { AutomationStudioLlmBuildPurseRefusal } from "./build-purse/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "./context-window.ts";
+import type { AutomationStudioLlmKeptRowsSource } from "./kept-rows/index.ts";
 import {
   automationStudioLlmEvidenceCanonicalJson,
   automationStudioLlmEvidenceParseDecision,
@@ -104,7 +105,7 @@ export type { AutomationStudioLlmEvidenceToolFailureCode } from "./tool-failure.
 /** The entry every earlier decision, and what the loop answered it, is shown under. */
 export { AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID } from "./decision-context/index.ts";
 /** The bounds a loop may be given (`budget`), and the entry it shows the model what is left under. */
-export { AUTOMATION_STUDIO_LLM_EVIDENCE_BUDGET_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CANDIDATE_WRAP_UP_DECISIONS, type AutomationStudioLlmEvidenceLoopBudget } from "./loop-budget.ts";
+export { AUTOMATION_STUDIO_LLM_EVIDENCE_BUDGET_TOOL_ID, type AutomationStudioLlmEvidenceLoopBudget } from "./loop-budget.ts";
 
 export { AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION } from "./evidence-loop-decision.ts";
 
@@ -131,7 +132,6 @@ export { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID, type Automa
 /** Coordinates an allowlisted, bounded evidence-gathering loop, as one part of its attempt: on its model ladder, offered the model's own decision about a caught repeat (`./attempt-loop/`, t962). Provider grants, request budgets, and final artifact validation remain authoritative in the callbacks that already own those responsibilities. */
 export async function runAutomationStudioLlmEvidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Promise<AutomationStudioLlmEvidenceLoopResult> { return await automationStudioLlmEvidenceLoopInAttempt(untraced, evidenceLoop); }
 async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Promise<AutomationStudioLlmEvidenceLoopResult> {
-  if (untraced.discoveryOnly && untraced.draft !== false) throw new Error("Discovery-only loops require draft:false.");
   const traced = automationStudioLlmEvidenceLoopProgressTrace(untraced), loop = {};
   const currentScope = (): AutomationStudioLlmRerunScope | undefined => {
     const scope = traced.rerunAuthority?.currentScope();
@@ -172,7 +172,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   // then a step a loop before it already does taken out, as an edit's settling does (`../flow-authoring/draft/loop-covered/`). `readTests` is below.
   const composeDraft = (): void => { automationStudioFlowDraftComposeInPlace(draftSteps, { ...readTests, ...(resultRead ? { isResult: resultRead } : {}), isRuled: (step) => carried.has(step.id ?? "") }); automationStudioFlowDraftSettleLoopCovered(draftSteps); };
   const draftRecord = (step: Omit<AutomationStudioFlowDraftStep, "position" | "disposition" | "id">, authored?: { add?: true | undefined; act?: string | undefined; place?: string | undefined }): boolean => {
-    if (input.discoveryOnly) return false; draftAppended += 1;
+    draftAppended += 1;
     // The step's own name, which a position stops being the moment the draft is
     // reordered. Routing statements are kept under it (`../flow-draft/routing.ts`).
     // A step that ran is appended `taken`, and the framework then drafts the Flow over every step: one that worked is in, in run order, and one that
@@ -220,7 +220,8 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   // a tool's result never does.
   const evidence: AutomationStudioLlmEvidenceEntry[] = [];
   // Which steps read a list, and which read the table the instruction names, for the framework's choice of the result's read (`./evidence-loop/read-tests.ts`).
-  const readTests = automationStudioLlmEvidenceReadTests({ namedColumns: input.namedColumns, readRowsKey: input.readRowsKey, evidence });
+  const executions = new Map<string, AutomationStudioLlmKeptRowsSource>(); // Each call's whole result by call id: the evidence entry holds only what the model sees, and a read's rows are private.
+  const readTests = automationStudioLlmEvidenceReadTests({ namedColumns: input.namedColumns, readRowsKey: input.readRowsKey, evidence, executionOf: (callId) => executions.get(callId) });
   // Every decision and what the loop answered it, one row per place the loop
   // answers the model, shown beside the window (`decision-context/`).
   const history = new AutomationStudioLlmDecisionContextRecorder();
@@ -248,7 +249,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   const noProgress = automationStudioLlmEvidenceNoProgress({
     redirectAt: AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS,
     facts: () => automationStudioLlmEvidenceRedirectFacts({
-      config: input, steps: draftSteps, evidence, completionAttempts: counters.completionAttempts,
+      config: input, steps: draftSteps, completionAttempts: counters.completionAttempts,
       canComplete: offeredCompletion, answerability: rows.answerability
     }),
     show: (iteration: number, note: JsonObject) => {
@@ -377,8 +378,8 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   const eligibleNow = () => tools.filter((tool) => runFlow.offered(tool) && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
   const admission = (decision: { toolId: string; input: JsonObject }, context: { eligibleToolIds: ReadonlySet<string>; offered: readonly AutomationStudioLlmEvidenceTool[]; withholds(toolId: string, value: JsonObject): boolean }, options: { rerunning?: boolean; priorSuccessful?: boolean } = {}) => automationStudioLlmEvidenceToolAdmission({
     toolId: decision.toolId, value: decision.input, toolsById, ...context, repeats: handling.repeats, answeredRequests, latestObservations,
-    attemptEpoch: counters.attemptEpoch, mutationEpoch: counters.mutationEpoch, draftKey: draftOf(decision.toolId), discoveryOnly: input.discoveryOnly === true,
-    finalDecision, remaining: lastRemaining, deadlineExpired: input.budget?.maxDurationMs !== undefined && clock() - startedAtMs >= input.budget.maxDurationMs, ...options
+    attemptEpoch: counters.attemptEpoch, mutationEpoch: counters.mutationEpoch, draftKey: draftOf(decision.toolId),
+    finalDecision, remaining: lastRemaining, ...options
   });
   const priorNodes = automationStudioLlmPriorNodesLoop({ context: handling, toolIds, toolsById, provenance, currentScope, eligible: eligibleNow, admission, remaining: () => lastRemaining, purse, clock, startedAtMs, callIds, runCall: (...args) => runCall(...args) });
   type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>;
@@ -441,7 +442,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       return next.kind === "end" ? next.result : undefined;
     }
     ({ before: stateBefore, after: stateAfter } = statesOf(execution, stateBefore, stateAfter));
-    const { effectApplied, resultCode } = execution; const value = automationStudioLlmEvidenceRerunCheckedRows(execution.evidence, { replaces: rerunReplaces, judgement: input.draft === false ? undefined : input.draft?.resume?.judgement, deniedEvidenceKeys: input.deniedEvidenceKeys, readRowsKey: input.readRowsKey }); // A rerun of the read a judged test blamed says which rows Core's check named it keeps now (R3-3, `./node-tools/rerun-checked-rows.ts`).
+    const { effectApplied, resultCode } = execution; const value = automationStudioLlmEvidenceRerunCheckedRows(execution, { replaces: rerunReplaces, judgement: input.draft === false ? undefined : input.draft?.resume?.judgement, deniedEvidenceKeys: input.deniedEvidenceKeys, readRowsKey: input.readRowsKey }); // A rerun of the read a judged test blamed says which rows Core's check named it keeps now (R3-3, `./node-tools/rerun-checked-rows.ts`).
     const evidenceBytes = Buffer.byteLength(JSON.stringify(value), "utf8");
     accounting.toolCalls += 1;
     accounting.evidenceBytes += evidenceBytes;
@@ -464,6 +465,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // is about a moment the build has left; its trace is the history row.
     automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_REQUEST_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_FEEDBACK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID);
     evidence.push({ callId, toolId: decision.toolId, value });
+    executions.set(callId, execution); // The read tests take the rows from the whole result, which holds the private capture (`./kept-rows/kept-rows.ts`).
     const refusedCall = typeof value === "object" && value !== null && !Array.isArray(value) && value.ok === false;
     history.record(iteration, {
       // The request as the repeat policy keys it -- what was asked, in the state it was asked
@@ -473,7 +475,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       resultCode: resultCode ?? "ok", changed: record.effect === "mutate" && effectApplied ? "yes" : "no", ...(refusedCall ? { refused: true } : {})
     });
     if (record.effect === "mutate") handling.lastAction = { callId, iteration };
-    const draftChanged = !member && decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID && draftRecord({ iteration, callId, ...record, ...(words ? { words } : {}), effectApplied, ...(resultCode ? { resultCode } : {}), ...(stateBefore !== undefined && stateAfter !== undefined ? { stateBefore, stateAfter } : {}), ...(rerunPlace ? { rerunPlace } : {}) }, { add: decision.add, act: decision.act, place: decision.place });
+    const draftChanged = !member && decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_OFFLINE_TOOL_ID && draftRecord({ iteration, callId, ...record, ...(words ? { words } : {}), effectApplied, ...(resultCode ? { resultCode } : {}), ...(stateBefore !== undefined && stateAfter !== undefined ? { stateBefore, stateAfter } : {}), ...(rerunPlace ? { rerunPlace } : {}) }, { add: decision.add, act: decision.act, place: decision.place });
     if (!member) {
       automationStudioLlmEvidenceRerunReplaced(draftSteps, rerunReplaces);
       composeDraft(); // The rerun stands where its step stood and the attempt it replaced is out (`./evidence-loop/rerun/replacement.ts`); the draft is composed over both.
@@ -515,19 +517,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // Looks in a row with nothing done between: told at five, the round stalled at eight (`decision-handlers/searching.ts`).
     const searching = automationStudioLlmEvidenceSearchingWithoutActing(member ? batchHandling : handling, iteration) ?? automationStudioLlmEvidenceLoopRan(member ? batchHandling : handling, iteration, { decision, answer: value, execution, returned: ran, effect: record.effect, refused: refusedCall, stateBefore, stateAfter, notCounted: member !== undefined || rerunReplaces !== undefined || rerunChecked, ranWith: record.ranWith, targetWords: words?.target }); // Looks in a row first; then what the loop detector makes of this call (`./decision-handlers/loop-check.ts`). A call's landing moves the draft by itself, so the call's news is its act, page and rows; only an edit moves the draft (t1037).
     if (searching?.kind === "end") return searching.result;
-    if (searching?.kind === "recover") {
-      if (member || rerun.actionBatch) {
-        member?.stop();
-        rerun.actionBatch?.stop();
-        return undefined;
-      }
-      return recover(iteration, searching.call);
-    }
     if (searching) { if (input.propagateDecisionErrors) throw searching.error; return failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting); }
     return undefined;
   };
-  // The move a stall is recovered with, run as the loop's own call (`decision-handlers/stall-recovery.ts`, t477).
-  const recover = (iteration: number, call: ToolCall): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> => runCall(iteration, call.callId, call, toolsById.get(call.toolId)!, automationStudioLlmEvidenceRequestSignature({ tool: toolsById.get(call.toolId)!, mutationEpoch: counters.mutationEpoch, attemptEpoch: counters.attemptEpoch, input: call.input }));
   const initialTool = input.tools.find((tool) => tool.initialObservation);
   // A draft already holding the Flow (a repair's, a re-author's) opens with the look where the test left the page, never the arrival (run 38 C3), and
   // the look carries the Flow's calls as written under `held`, so the domain keeps where the build arrived and the addresses it held (C8).
@@ -580,6 +572,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       }
       const initialRecord = callRecord(initialTool, initialInput, execution);
       evidence.push({ callId, toolId: initialTool.toolId, value: execution.evidence });
+      executions.set(callId, execution);
       const lookRefusedItself = typeof execution.evidence === "object" && execution.evidence !== null && !Array.isArray(execution.evidence) && execution.evidence.ok === false;
       history.record(0, { kind: "look", callId, toolId: initialTool.toolId, resultCode: execution.resultCode ?? "ok", ...(lookRefusedItself ? { refused: true } : {}) });
       // The free look is this tool's last answer as much as any other call is,
@@ -638,11 +631,11 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     if (remaining && remaining.decisionsLeft === 0) { accounting.iterations = iteration - 1; return { kind: "complete", result: exhausted("budget") }; } // This decision was never asked for, so it is not counted.
     finalDecision = remaining !== undefined && remaining.decisionsLeft === 1 && canComplete;
     // The wrap-up (`./loop-budget.ts`): the last few decisions offer finishing
-    // and amending, so a refused completion still has turns to be answered in; a candidate's keeps submitting and testing, without which it cannot complete (t383).
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, candidate: input.discoveryOnly === true, tools: eligibleTools, finishing: input.finishingTools }); const { wrappingUp } = wrapUp;
+    // and amending, so a refused completion still has turns to be answered in.
+    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, tools: eligibleTools }); const { wrappingUp } = wrapUp;
     const batchOffer = priorNodes.offer(wrapUp.offered, wrapUp.withholds);
     const offered = batchOffer.tools;
-    const offers = (): AutomationStudioLlmUnusableDecisionOffers => ({ tools: offered.length > 0 && (!wrappingUp || input.discoveryOnly === true), complete: canComplete, amend: canAmend }); // A wrap-up's list stays for the head of the request, not to be chosen from.
+    const offers = (): AutomationStudioLlmUnusableDecisionOffers => ({ tools: offered.length > 0 && !wrappingUp, complete: canComplete, amend: canAmend }); // A wrap-up's list stays for the head of the request, not to be chosen from.
     // A reply read and still not a decision this iteration offered (`./evidence-loop/decision-refusal.ts`).
     let refusal: ReturnType<typeof automationStudioLlmEvidenceDecisionRefusal> = undefined;
     try {
@@ -650,7 +643,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       // Amending stays in the schema when it is not on offer, as a wrap-up's tools stay listed: the schema sits in the head, so its changing re-sends everything behind it (`loop-budget.ts`, t869). That holds for a loop that declares a draft to build (`input.draft`), where amending is the work; a loop that declares none (a recovery's exploration) offers the vocabulary only when a step can be amended, as before, so its roughly 6,600 characters are not sent on every call. An amendment asked when it is not on offer is refused as it always was.
       const decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(offered, input.completionSchema, canComplete, input.draft ? true : canAmend, drafting, tools);
       // From the second decision, when there is spending to measure it by; the first only when it is the last.
-      const budgetEntry = remaining && (iteration > 1 || wrappingUp) ? automationStudioLlmEvidenceBudgetEntry(iteration, remaining, wrappingUp, input.discoveryOnly === true, input.finishingTools) : undefined;
+      const budgetEntry = remaining && (iteration > 1 || wrappingUp) ? automationStudioLlmEvidenceBudgetEntry(iteration, remaining, wrappingUp) : undefined;
       // Every evidence entry, and beside them the history, the draft and the
       // budget, each whole; the draft measured as it goes out
       // (`decision-context/shown.ts` says why each is where it is).
@@ -689,10 +682,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
           if (asked === "ask_again") return { kind: "continue" };
           const rung = asked.overdue; // Loop detection's last rung on a repeated unreadable reply (t1014), ended as every rung ends a round.
           if (rung.kind === "end") return { kind: "complete", result: rung.result };
-          if (rung.kind === "recover") {
-            const recovered = await recover(iteration, rung.call);
-            return recovered ? { kind: "complete", result: recovered } : { kind: "continue" };
-          }
           if (!input.propagateDecisionErrors) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting) };
           throw rung.error;
         }
@@ -724,7 +713,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       const ended = await automationStudioLlmActionBatchRun({ context: handling, iteration, decision, callIds,
         controls: { check: automationStudioLlmEvidenceLoopCheck, refused: automationStudioLlmEvidenceHandleRefusedRepeat, answered: automationStudioLlmEvidenceHandleAnsweredRequest, caught: automationStudioLlmEvidenceLoopCaught, failure, viewGroups: automationStudioLlmEvidenceViewGroups },
         admit: (call) => ({ ...admission(call, { eligibleToolIds: new Set(eligibleNow().map((tool) => tool.toolId)), offered, withholds: wrapUp.withholds }), deadline: input.budget?.maxDurationMs !== undefined && clock() - startedAtMs >= input.budget.maxDurationMs }),
-        recover: (call) => recover(iteration, call),
         runCall: (callId, call, tool, signature, settled, stop) => runCall(iteration, callId, call, tool, signature, { actionBatch: { settled, stop } })
       });
       return ended ? { kind: "complete", result: ended } : { kind: "continue" };
@@ -754,13 +742,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     }
     const admitted = admission(decision, { eligibleToolIds, offered, withholds: wrapUp.withholds }, { rerunning });
     counters.unusableInARow = 0;
-    // A candidate's offered finishing tool may use the final slot; ordinary
-    // tool/cash gates still apply. An expired deadline cannot start a new tool.
-    if (admitted.deadline) {
-      lastRemaining = { ...lastRemaining, decisionsLeft: 0, limitedBy: "duration", secondsLeft: 0 };
-      recordRow(automationStudioLlmEvidenceFinalDecisionRow(iteration, decision, toolIds, "llm_evidence_loop.duration_limit"));
-      return { kind: "complete", result: exhausted("budget") };
-    }
     if (admitted.final) { recordRow(automationStudioLlmEvidenceFinalDecisionRow(iteration, decision, toolIds)); return { kind: "complete", result: exhausted("budget") }; }
     if (!admitted.tool) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.unknown_tool", trace, accounting) };
     // A repeat is answered from what the loop already holds. Checked before the
@@ -781,8 +762,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       const next = !triedHere && handled.kind === "continue" && !steer ? handling.loopOverdue(iteration) ?? handled : handled;
       if (next.kind === "stalled") { if (input.propagateDecisionErrors) throw next.error; return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting) }; }
       if (next.kind === "end") return { kind: "complete", result: next.result };
-      const recovered = next.kind === "recover" ? await recover(iteration, next.call) : undefined;
-      if (recovered) return { kind: "complete", result: recovered };
       return { kind: "continue" };
     }
     if (check) verifying = check;

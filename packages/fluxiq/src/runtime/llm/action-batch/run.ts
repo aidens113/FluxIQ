@@ -20,9 +20,9 @@ export async function automationStudioLlmActionBatchRun(input: {
   iteration: number;
   decision: Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "action_batch" }>;
   callIds: Set<string>;
-  admit(call: Call): ReturnType<typeof automationStudioLlmEvidenceToolAdmission>;
+  /** The call's admission, and whether the loop's time ran out before it: a batch member never starts past the deadline. */
+  admit(call: Call): ReturnType<typeof automationStudioLlmEvidenceToolAdmission> & { deadline: boolean };
   runCall(callId: string, call: Call, tool: AutomationStudioLlmEvidenceTool, signature: string, settled: (receipt: Receipt, observationFailed?: boolean) => void, stop: () => void): Promise<AutomationStudioLlmEvidenceLoopResult | undefined>;
-  recover(call: Call): Promise<AutomationStudioLlmEvidenceLoopResult | undefined>;
   controls: AutomationStudioLlmActionBatchControls;
 }): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> {
   const { context: ctx, decision, iteration } = input;
@@ -93,7 +93,6 @@ export async function automationStudioLlmActionBatchRun(input: {
     if (ctx.input.propagateDecisionErrors) throw denied.next.error;
     return input.controls.failure(ctx.draftSteps, "llm_evidence_loop.repeat_without_progress", ctx.trace, ctx.accounting);
   }
-  if (denied?.next?.kind === "recover") return input.recover(denied.next.call);
   return terminal;
 }
 

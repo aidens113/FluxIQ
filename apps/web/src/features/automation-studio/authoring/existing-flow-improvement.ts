@@ -28,13 +28,13 @@ export const IMPROVEMENT_INSTRUCTION_MAX_LENGTH = 4_000;
 
 /**
  * What a person said should change, as the instruction Core stores: required,
- * tagged for generation, and titled by its opening words so the Instructions
+ * tagged for running (a generation instruction would name another task), and titled by its opening words so the Instructions
  * view reads as the list of things this Flow was asked to do.
  */
-export function improvementInstruction(text: string): { title: string; body: string; requirement: "required"; tags: ["generation"] } {
+export function improvementInstruction(text: string): { title: string; body: string; requirement: "required"; tags: ["runtime"] } {
   const body = text.trim();
   const firstLine = body.split(/\r?\n/u)[0] ?? "";
   const sentence = firstLine.split(/(?<=[.!?])\s/u)[0] ?? firstLine;
   const opening = sentence.length > 70 ? `${sentence.slice(0, 67).trimEnd()}...` : sentence;
-  return { title: `Improvement: ${opening}`, body, requirement: "required", tags: ["generation"] };
+  return { title: `Improvement: ${opening}`, body, requirement: "required", tags: ["runtime"] };
 }

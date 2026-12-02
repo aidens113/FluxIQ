@@ -587,6 +587,8 @@ promotion. Target-level restrictions, such as a downstream test lane permitting
 only local fixtures, remain the responsibility of the importing domain policy
 rather than generic Core.
 
+> **Removed in t1114.** FluxNodes are the only way to use FluxIQ Core (user, 2026-11-30). The program endpoints named below that built, ran, stopped or held work -- `generate-flow-bootstrap-adaptation` -- are gone; a FluxNode run (the FluxNode API, its `runs/{id}/stop` and `runs/{id}/control`) does that work for every client. The passage below is kept as history.
+
 The typed `generate-flow-bootstrap-adaptation` endpoint builds a blank Flow
 from its instructions. Its caller is the request's authenticated actor; it
 takes the project, the blank Flow, and optional `permittedConsequences`, and
@@ -1006,69 +1008,22 @@ this matters for a host that turns it on.
 
 ### The standing authorization, for runs nobody is watching
 
-An interactive model call is paid for by an authenticated person's authorized key, and
-a request with no caller resolves no provider. A Flow replaying on a schedule
-at three in the morning has no caller, so without a second instrument it could
-neither have its result judged nor repair itself when it failed. That
-instrument is the Flow-scoped standing authorization in
-`runtime/result-verification/check-authorization/`, stored in the Flow's own settings and
-given once by a person rather than prompted for per occurrence. It is not a
-caller, it never reaches `input.llmExecution`, and so it never implies
-`manual_approval`. It is unchanged by the removal of interactive execution
-grants.
+There is none any more. A Flow-scoped standing authorization once let a run
+with no caller have its result judged, or repair itself, on a person's key: it
+was granted through `update-flow-settings`' `resultCheckAuthorization`, stored
+under `trainingModeSettings.resultCheck.authorization`, and redeemed through
+Secret Keys' `standing` principal. Only `runRuntimeSession`'s adaptive run
+redeemed it, and that run went (t1114 B8b), so the grant, its redemption, the
+host's provider resolver and the stored-record reader went too (t1114 B16).
 
-**Who gives it, and what each use is checked against.** A person turns it on
-through `update-flow-settings`, with a top-level `resultCheckAuthorization`
-(`{ keyId, maxTotalCostUsd?, maxCostUsdPerCall?, ttlMs?, repair? }`, or `null`
-to withdraw it). Core grants it as the request's own actor, never as anyone the
-body names. That actor is either the person on a panel session or a client
-paired for them, which may authorize a check for its person as it may make any
-other model call for them. The record keeps `authorizedByUserId`,
-`grantedThrough` (`person`, or `client` with its `trustedClientId`) and an
-`authorizationId`. It names no session and no unlock.
-
-Each use mints a one-use key authorization through Secret Keys' per-use
-authority. It uses the `standing` principal (person, `authorizationId`, project,
-Flow and purpose). The runtime binds that principal to the grant stored on the
-Flow (`automationStudioStandingResultCheckGrant`): same id, same person,
-unexpired, and covering the purpose. A repair is covered only when the repair
-clause is on. The authority then checks that the person is still enabled, that a
-client they granted through is still vouched for by the gateway, that the key
-is theirs and enabled, and that IAM still allows `secrets:UseKey`. A host
-restart with nobody signed in changes none of this, because the key is opened
-from host custody. A revoked client, a disabled key or person, a withdrawn or
-replaced grant, or an IAM denial refuses the use, and the run records
-`unverified`.
-
-A record stored before 2026-11-16 carries `unlockSessionId` instead of a
-grantor. It reads back as `legacy_unlock` and both redemptions refuse it with
-`core.check.authorization_renew` or `core.repair.authorization_renew`, saying
-to turn result checking on again. It is not mapped to the person, because until
-2026-11-04 anyone who could edit the Flow could write it, and an unlock handle
-is not an identity a later use can be authorized as.
-
-One record, with one key, one purse (`maxTotalCostUsd`), one expiry, and two
-clauses the person switches on separately:
-
-- **Checking.** Redeemed by `redeem.ts` for `loop_verification` and nothing
-  else, at its own per-call ceiling, when the Flow's schedule says this run is
-  judged — or always, when the run repaired itself (`core.check.after_repair`).
-- **Repairing.** Redeemed by `repair.ts` for `runtime_diagnosis`,
-  `evidence_tool_decision` and `runtime_patch` and nothing else, at its own
-  per-repair ceiling, and only where the run's caller resolved no provider. The model it
-  buys is wrapped so a call outside those kinds throws rather than spends.
-
-Neither redemption takes its task kinds as an argument, so no settings field and
-no caller can widen either. Both draw on the one purse, both stop at the one
-expiry, and both fail closed with their own code — `core.check.*` and
-`core.repair.*` — recorded on the run (`metadata.resultCheck` and
-`llmGate.repairAuthority`) so an unjudged or unrepaired run says which refusal
-it was rather than looking like a deployment with no model configured.
-
-Paying for the model is not permission to act. Neither redemption supplies
-`permittedConsequences`, so a repair that would press something with a lasting
-consequence meets the recovery's permission gate with nothing permitted and
-raises a request for the person.
+Today every model call is paid for by an authenticated caller's authorized key,
+and a request with no caller resolves no provider. `update-flow-settings`
+ignores a `resultCheckAuthorization` it is sent, never refusing the request; a
+Flow that stored a record keeps it as metadata nothing reads; and Secret Keys'
+per-use authority refuses a `standing` principal outright
+(`programs/_shared/key-access/authority.ts`). The schedule's settings and
+defaults (`runtime/result-verification/check-schedule/`) stay for the panel's
+settings view, which shows and edits them.
 
 Whichever way a run's calls are paid for, they are made one at a time, and
 each releases the key afresh through its own one-use Secret Keys authorization.
@@ -1107,8 +1062,12 @@ existence, numeric comparison, text containment, regex matching, boolean
 checks, and normalized text comparison. Operators that require transition
 history fail closed until divergence detection provides that history.
 
+*History (t1114 B8b): `runRuntimeSession`, the adaptive run this and the later run passages describe, is
+gone with its run repair, result check and in-run repair; a run is a FluxNode run. The passages that name it
+are kept as the record of what it did.*
+
 `state.*` is what the host observes where the run starts, not what a caller
-passed. Before routing, `runRuntimeSession` asks the bound host runtime's
+passed. Before routing, `runRuntimeSession` asked the bound host runtime's
 optional `observeRouteState` for the state (`framework/automation-service/route-state/`), but only
 when an active rule reads a `state.*` path; keys the host returns replace the
 same keys in a caller's `inputs.state`. A host declares the paths it fills in
@@ -1990,7 +1949,7 @@ list; the executed trace, which live-patch and a Call Flow parent read, keeps
 whole `inputs`. Traces saved before this hold whole `inputs` and no `inputsSince`,
 and read back unchanged. The shared form never leaves Core: every endpoint that answers
 with a saved trace -- `get-runtime-session`,
-`start-`, `run-` and `cancel-runtime-session`, `get-flow-run-detail` (a repair's
+`get-flow-run-detail` (a repair's
 `completedTrace`) and `export-flow-run-audit` -- hands its answer through
 `automationStudioWithWholeAttemptInputs` (`engine/automation/node-execution/whole-inputs.ts`), so a
 client reads each attempt's whole `inputs` and no `inputsSince`.
@@ -2480,7 +2439,7 @@ a provider. The shipped app's framework host builds its programs with
 `createGlobalProgramRuntime`, which binds the session-key resolver: it returns a
 provider only for a request that names a caller, and pays with that caller's own
 authorized key. A build's caller is the signed-in actor who asked for it; a run's
-is the actor of a `run-runtime-session` request that names a `runIntent`. The
+is the actor of a `run-runtime-session` request that names a `runIntent` (that endpoint was removed in t1114: a run is a FluxNode run, whose caller is its FluxNode caller). The
 intent selects the lane and is audit metadata; it does not authorize or filter
 task kinds. Each path reaches a model as follows:
 
@@ -2510,8 +2469,8 @@ task kinds. Each path reaches a model as follows:
   it (see [What a recovery may do that outlasts it](#what-a-recovery-may-do-that-outlasts-it)).
   The `diagnose_and_adapt` lane never executes its patch, a `diagnosis_only` run
   sends no patch request, and a run without an intent has no provider.
-- **Result verification:** a run's own caller, or, for a run nobody is
-  watching, the Flow's [standing authorization](#the-standing-authorization-for-runs-nobody-is-watching).
+- **Result verification:** a run's own caller. A run nobody is watching has no
+  model to judge it with ([the standing authorization](#the-standing-authorization-for-runs-nobody-is-watching) went, t1114 B16).
 - **Automatic promotion:** no intent. Core decides it for each adaptation a
   runtime patch saves, which in the shipped app comes only from an adapting
   run, and applies an allowed one only after the run's judged end (see
@@ -3299,6 +3258,8 @@ Project deletion blocks deadline writes, waits for in-flight session writes, and
 
 The owning Core build generator embeds executing fluxiq/contracts JavaScript hashes and writes an ignored disk stamp with source freshness. Its `reader-payload-v1` digest normalizes only the reader's embedded payload literal; every surrounding reader byte remains hashed. This is a normalized artifact digest, not a raw full-dist checksum. Missing/malformed identity refuses admission. It certifies Core service/contracts artifacts, not the separately built client-gateway-websocket adapter or downstream host module.
 ### Build cancellation and extension Stop
+
+> **Removed in t1114.** FluxNodes are the only way to use FluxIQ Core (user, 2026-11-30). The program endpoints named below that built, ran, stopped or held work -- `cancel-flow-bootstrap`, `cancel-runtime-session`, `pause-runtime-session`, `resume-runtime-session` and `get-runtime-run-control` -- are gone; a FluxNode run (the FluxNode API, its `runs/{id}/stop` and `runs/{id}/control`) does that work for every client. The passage below is kept as history.
 
 `cancel-flow-bootstrap` is an authoring endpoint under `runtime.control`, scoped
 by project and Flow. It requests cancellation of every already-active or queued

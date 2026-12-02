@@ -7,7 +7,7 @@ export { automationStudioAnswerFirstFlowRunActClaims } from "./act-claims.ts";
 export { automationStudioAnswerFirstFlowRunBatchSteps } from "./batch-steps.ts";
 export { automationStudioAnswerFirstFlowRunAssemble, type AutomationStudioAnswerFirstFlowRunAssembly } from "./assemble.ts";
 export { automationStudioAnswerFirstFlowRunEngineOf } from "./engine-of.ts";
-export { automationStudioAnswerFirstFlowRun } from "./flow-run.ts";
+export { automationStudioAnswerFirstFlowRun, automationStudioAnswerFirstFlowRunSession, automationStudioAnswerFirstFlowRunSessionId } from "./flow-run.ts";
 export { automationStudioAnswerFirstSourceAuthority, type AutomationStudioAnswerFirstSourceAuthority, type AutomationStudioAnswerFirstSourceOwner } from "./source-authority.ts";
 export { automationStudioAnswerFirstExecutionIdentity, type AutomationStudioAnswerFirstExecutableSource } from "./execution-identity.ts";
 export { automationStudioAnswerFirstInputBoundSteps } from "./input-bound-steps.ts";
@@ -15,3 +15,5 @@ export { automationStudioAnswerFirstInputValuedSteps } from "./input-valued-step
 export { automationStudioAnswerFirstFlowRunPersonCheckPort } from "./person-check-port.ts";
 export type { AutomationStudioAnswerFirstFlowRunOutcome, AutomationStudioAnswerFirstFlowRunStep } from "./outcome.ts";
 export type { AutomationStudioAnswerFirstFlowRunEngine, AutomationStudioAnswerFirstFlowRunPorts } from "./ports.ts";
+// What a run did, by draft step: also how the offline engine reads its simulated runs (`../attempt/offline-engine/`).
+export { automationStudioAnswerFirstFlowRunStepsRan, type AutomationStudioAnswerFirstFlowRunEnded } from "./steps-ran.ts";

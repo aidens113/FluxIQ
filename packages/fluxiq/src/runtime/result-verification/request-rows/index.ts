@@ -36,10 +36,8 @@
 // flags.
 export * from "./applied-exclusions.ts";
 export * from "./checked-rows.ts";
-export * from "./checked-rows-named.ts";
 export * from "./kept-not-naming-the-item.ts";
 export * from "./kept-without-asked-column.ts";
-export * from "./left-out-naming-the-item.ts";
 export * from "./left-out-stating-a-kept-number.ts";
 export * from "./named-of.ts";
 export * from "./request-phrases.ts";
@@ -51,5 +49,4 @@ export * from "./summary/index.ts";
 export * from "./types.ts";
 export * from "./unaccounted-rows.ts";
 export * from "./unquoted-rows.ts";
-export * from "./unstated-exclusions.ts";
 export * from "./words.ts";

@@ -20,21 +20,17 @@ const runtimeLogSource = readFileSync(new URL("../RunActionLogView.tsx", import.
 const runtimeLogScopeSource = runtimeLogSource.slice(runtimeLogSource.indexOf("function RuntimeLogScope("));
 
 describe("Automation Studio runtime modules", () => {
-  it("builds typed launch payloads without changing adaptive modes", () => {
+  it("builds typed launch payloads with the Flow and its inputs only", () => {
     expect(buildAutomationRuntimeRunPayload({
       projectId: "project.1",
       flowId: "flow.1",
-      mode: "manual_approval",
-      inputText: '{"count":2}',
-      maxSteps: "75"
+      inputText: '{"count":2}'
     })).toEqual({
       ok: true,
       payload: {
         projectId: "project.1",
         flowId: "flow.1",
-        inputs: { count: 2 },
-        adaptiveMode: "manual_approval",
-        maxSteps: 75
+        inputs: { count: 2 }
       }
     });
     expect(runtimeTypedInputErrors({

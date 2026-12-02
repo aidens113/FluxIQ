@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { createAutomationStudioAnthropicProvider, runAutomationStudioRecordedTraceSession } from "../index.ts";
+import * as automation from "../index.ts";
+import { createAutomationStudioAnthropicProvider } from "../index.ts";
 
 it("a host can bind Core's provider through the public automation entry without making a request", () => {
   const provider = createAutomationStudioAnthropicProvider({ secretReference: { kind: "secret_reference", id: "secret:host-binding" }, resolveSecret: async () => { throw new Error("No key should be requested by construction"); } });
@@ -7,6 +8,6 @@ it("a host can bind Core's provider through the public automation entry without 
   expect(typeof provider.runTask).toBe("function");
 });
 
-it("a host can compose a strict recorded trace session through the public entry", () => {
-  expect(typeof runAutomationStudioRecordedTraceSession).toBe("function");
+it("offers no recorded trace session of its own: a recording runs through a FluxNode run (t1114 B8b)", () => {
+  expect(automation).not.toHaveProperty("runAutomationStudioRecordedTraceSession");
 });

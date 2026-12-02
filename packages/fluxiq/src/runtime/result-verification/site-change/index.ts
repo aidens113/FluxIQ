@@ -42,9 +42,4 @@
 // Its own directory, beside `../agreement/` and `../refuted-no/`, because both
 // are at the directory budget; neither is imported from here.
 
-export { automationStudioResultChangeCountClaim } from "./count-claim.ts";
-export { automationStudioResultChangeCountDiffers } from "./count-differs.ts";
-export { automationStudioResultSiteChangeHeld } from "./held.ts";
-export { automationStudioResultLineMoves, type AutomationStudioResultLineMove } from "./line-moves.ts";
 export { automationStudioResultSiteChangeScreened } from "./screened.ts";
-export { automationStudioResultWitnessMove, type AutomationStudioResultWitnessMove } from "./witness-move.ts";

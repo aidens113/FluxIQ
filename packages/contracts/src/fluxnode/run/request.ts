@@ -12,6 +12,8 @@ import { fluxNodeOverridesSchema } from "../overrides/index.ts";
 import { FLUXNODE_PIPELINE_OVERRIDES_MESSAGE as PIPELINE_OVERRIDES } from "./pipeline-overrides-message.ts";
 import { fluxNodeOptionsSchema, fluxNodeSpecSchema } from "../spec/index.ts";
 import { checkFluxNodeRunInputs } from "./inputs-check.ts";
+import { fluxNodeRunContextSchema } from "./context.ts";
+import { fluxNodeRunFlowSchema } from "./flow-target.ts";
 import { fluxNodeResumeHandleSchema } from "./result.ts";
 
 /**
@@ -21,7 +23,9 @@ import { fluxNodeResumeHandleSchema } from "./result.ts";
  * - `name`: a registered FluxNode, at its latest spec or at `specHash`;
  * - `resumeHandle`: continue a waiting or budget-out run, keeping its inputs;
  * - `pipeline`: a data pipeline (plan, D3), compiled into a Flow and registered on
- *   the way if it is new; a registered one runs by `name`, as a FluxNode does.
+ *   the way if it is new; a registered one runs by `name`, as a FluxNode does;
+ * - `flow`: an existing Flow of `context.home`, run as its FluxNode (`fluxNodeRunFlowSchema`); needs `context.home`
+ *   and takes no `context.flowId`.
  *
  * - `inputs`: the inputs, checked against an inline spec here and against a
  *   registered one by Core; not allowed with `resumeHandle`;
@@ -29,6 +33,8 @@ import { fluxNodeResumeHandleSchema } from "./result.ts";
  *   `retries` still stays at least 3; not allowed with `resumeHandle`, which keeps its first options;
  * - `overrides`: prompts, judge criteria, tool descriptions, models, deadlines, waits and
  *   pace for this run, each entry replacing the declared one; not allowed with `resumeHandle`;
+ * - `context`: where and for whom the run happens (see `fluxNodeRunContextSchema`); not allowed with `pipeline`;
+ * - `addBudgetUsd`: dollars added to the budget on resume; only with `resumeHandle`;
  * - `correlationId`: ties separate runs together, as plain code calling one FluxNode
  *   after another does (plan, D3);
  * - `idempotencyKey`: the same key with the same request returns the same run.
@@ -40,9 +46,12 @@ export const fluxNodeRunRequestSchema = z
     specHash: fluxNodeFieldSchemas.sha256Hex.optional(),
     resumeHandle: fluxNodeResumeHandleSchema.optional(),
     pipeline: dataPipelineSchema.optional(),
+    flow: fluxNodeRunFlowSchema.optional(),
     inputs: jsonObjectSchema.optional(),
     options: fluxNodeOptionsSchema.optional(),
     overrides: fluxNodeOverridesSchema.optional(),
+    context: fluxNodeRunContextSchema.optional(),
+    addBudgetUsd: fluxNodeFieldSchemas.usd.optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     idempotencyKey: fluxNodeFieldSchemas.callerKey.optional()
   })
@@ -51,13 +60,20 @@ export const fluxNodeRunRequestSchema = z
     const issue = (path: string, code: string, message: string): void => {
       context.addIssue({ code: z.ZodIssueCode.custom, path: path === "" ? [] : [path], message, params: { code: `run_request.${code}` } });
     };
-    const given = [request.spec, request.name, request.resumeHandle, request.pipeline].filter((part) => part !== undefined).length;
-    if (given !== 1) issue("", "target", "Give exactly one of spec, name, resumeHandle and pipeline.");
+    const given = [request.spec, request.name, request.resumeHandle, request.pipeline, request.flow].filter((part) => part !== undefined).length;
+    if (given !== 1) issue("", "target", "Give exactly one of spec, name, resumeHandle, pipeline and flow.");
+    if (request.flow !== undefined && request.context?.home === undefined) issue("flow", "flow_without_home", "A Flow is run in its project: give context.home with flow.");
+    if (request.flow !== undefined && request.context?.flowId !== undefined) issue("context", "flow_named_twice", "flow names the Flow already; leave context.flowId out.");
     if (request.specHash !== undefined && request.name === undefined) issue("specHash", "spec_hash_without_name", "specHash picks a version of a registered name; give name with it.");
     if (request.resumeHandle !== undefined && request.inputs !== undefined) issue("inputs", "inputs_on_resume", "A resumed run keeps its inputs; leave inputs out.");
     if (request.resumeHandle !== undefined && request.overrides !== undefined) issue("overrides", "overrides_on_resume", "A resumed run keeps its first overrides; leave overrides out.");
     if (request.pipeline !== undefined && request.overrides !== undefined) issue("overrides", "overrides_on_pipeline", PIPELINE_OVERRIDES);
     if (request.resumeHandle !== undefined && request.options !== undefined) issue("options", "options_on_resume", "A resumed run keeps its first options; leave options out.");
+    if (request.context !== undefined && request.pipeline !== undefined) issue("context", "context_on_pipeline", "A pipeline run has no context; leave context out.");
+    if (request.context?.flowId !== undefined && request.context.home === undefined) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["context", "flowId"], message: "A Flow is bound in its project: give context.home with context.flowId.", params: { code: "run_request.flow_without_home" } });
+    }
+    if (request.addBudgetUsd !== undefined && request.resumeHandle === undefined) issue("addBudgetUsd", "add_budget_without_resume", "addBudgetUsd raises the budget of a resumed run; give resumeHandle with it.");
     if (request.spec !== undefined) {
       for (const problem of checkFluxNodeRunInputs(request.spec, request.inputs ?? {})) {
         const steps = problem.path.split("/").slice(1).map((step) => step.replaceAll("~1", "/").replaceAll("~0", "~"));

@@ -27,7 +27,10 @@ const sources = readdirSync(ROOT, { recursive: true, encoding: "utf8" })
 
 /** Every script code the source names: each is raised by a statement or the assembly as a refusal or a warning. */
 const scriptCodes = new Set(sources.flatMap((text) => [...text.matchAll(/"(flow_script\.[a-z_]+)"/gu)].map((match) => match[1]!)));
-/** Every subflow code the source raises as an issue (`{ code: "subflow.…", …, message }`), as a builder's scoped submission does. */
+/**
+ * Every subflow code the source raises as an issue (`{ code: "subflow.…", …, message }`). None is raised now: the
+ * scoped part submission that raised them went with the project build (t1114 B8b). One raised again is held here.
+ */
 const subflowCodes = new Set(sources.flatMap((text) => [...text.matchAll(/\bcode: "(subflow\.[a-z_]+)"/gu)].map((match) => match[1]!)));
 
 const SENTENCE = "Core's sentence: what was wrong, and what to write instead.";
@@ -35,11 +38,8 @@ const SENTENCE = "Core's sentence: what was wrong, and what to write instead.";
 describe("the refusal codes a builder can meet", () => {
   it("are read from the source, so a code added there is held here too", () => {
     expect(scriptCodes).toContain("flow_script.part_interface_invalid");
-    expect(scriptCodes).toContain("flow_script.way_out_accepts");
+    expect(scriptCodes).toContain("flow_script.handler_then_invalid");
     expect(scriptCodes.size).toBeGreaterThan(40);
-    expect(subflowCodes).toContain("subflow.input_unread");
-    expect(subflowCodes).toContain("subflow.output_not_a_value");
-    expect(subflowCodes.size).toBeGreaterThan(15);
   });
 
   it("each keep Core's sentence through the issue feedback", () => {

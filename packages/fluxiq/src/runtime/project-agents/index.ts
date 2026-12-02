@@ -4,9 +4,5 @@
 // did a piece of work. Not yet
 // re-exported from the runtime barrel; the unit that wires the supervisor in
 // publishes it.
-export * from "./attribution/index.ts";
-export * from "./contracts/index.ts";
-export * from "./record/index.ts";
 export * from "./host-resources/index.ts";
 export * from "./dispatch/index.ts";
-export * from "./supervisor/index.ts";

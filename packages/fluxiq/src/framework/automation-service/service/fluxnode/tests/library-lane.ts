@@ -20,11 +20,13 @@ import { caller as modelCaller, mockProvider } from "../../../tests/service-boot
 import { automationStudioAnswerFirstAttemptPorts } from "../../answer-first/index.ts";
 import { fakeLibrary, fakeLibraryBinding, judgedYes, LOOK_TOOL, RENEW_CARD, runNode, toolCall, type FakeLibrary } from "../../answer-first/tests/fake-library.ts";
 import { LOANS_OUTPUT } from "../../answer-first/tests/fake-library-engine.ts";
-import { createFluxNodeService, type FluxNodeCaller, type FluxNodeService } from "../index.ts";
+import { createFluxNodeService, createMemoryFluxNodeRunStore, type FluxNodeCaller, type FluxNodeService } from "../index.ts";
 import { fluxNodePricedModels } from "./priced-models.ts";
 
 export const FIND_LOANS = "domain.library.find_loans";
 export const OWNER: FluxNodeCaller = { principal: "owner", policy: "FluxNodeRunner", via: "open_mode" };
+/** A person signed in to the panel (t1114 I-2), whose runs are theirs alone and paid by their key. */
+export const person = (actorUserId: string, actorSessionId = `session.${actorUserId}`): FluxNodeCaller => ({ principal: "person", policy: "FluxNodeRunner", via: "panel_session", actorUserId, actorSessionId });
 const USAGE = { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.001 };
 const LOCATION = { from: { location: "library://account" } };
 const RUN_GUARD_MS = 90_000;
@@ -104,8 +106,22 @@ function declaredScript(given: Script): readonly Decision[] {
 export type FluxNodeLane = Awaited<ReturnType<typeof fluxNodeLane>>;
 
 /** One service on one library, with the FluxNode service over it. */
-export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: { personWaitMs?: number; hosts?: Parameters<typeof createFluxNodeService>[0]["hosts"]; /** Models the host resolves, each at its price per token (`./priced-models.ts`); absent, one model for everything. */ models?: Readonly<Record<string, number>> } = {}) {
+export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
+  personWaitMs?: number; hosts?: Parameters<typeof createFluxNodeService>[0]["hosts"]; /** Models the host resolves, each at its price per token (`./priced-models.ts`); absent, one model for everything. */ models?: Readonly<Record<string, number>>;
+  /** The process's runtime registry the FluxNode service selects from (t1114 I-2); absent, the bound environment. */
+  runtimes?: Parameters<typeof createFluxNodeService>[0]["runtimes"];
+  /** The environment's scope checks the FluxNode service admits by (t1113's, bound by a host); absent, none. */
+  environmentScope?: Parameters<typeof createFluxNodeService>[0]["environmentScope"];
+  /** Whether a person may use a project they name as a home, as a host that serves people binds it; absent, a named home need only exist. */
+  projectAccess?: Parameters<typeof createFluxNodeService>[0]["projectAccess"];
+  /** While `on`, the host resolves no model, as a Core with no model key configured. */
+  noModel?: { on: boolean };
+  /** Each FluxNode service keeps its run records in memory only, so a restart forgets them, as a Core whose records were lost: a retried key is then guarded by its durable claim alone. */
+  forgetRuns?: boolean;
+} = {}) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-fluxnode-"));
+  /** Who each model resolution was made for: whose key paid. */
+  const payers: unknown[] = [];
   const library = fakeLibrary(["Atlas of Rivers", "Birds of the Coast", "Clockmaking"]);
   const current: { script: readonly Decision[]; judge: unknown[]; decided: number; runId?: string; declarationUsd?: number | undefined } = { script: [], judge: [], decided: 0 };
   const requests: AutomationStudioLlmTaskRequest[] = [];
@@ -141,7 +157,14 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   const priced = options.models ? fluxNodePricedModels(options.models, answer) : undefined;
   const byHand = fakeLibraryBinding(library, ({ value }) => (value.node === FIND_LOANS ? foundByHand(library, value) : undefined));
   const makeService = () => {
-    const service = new AutomationStudioService({ dataDir, llmProviderResolver: priced?.resolver ?? (() => ({ provider })), llmEvidenceRuntime: byHand });
+    const service = new AutomationStudioService({
+      dataDir, llmEvidenceRuntime: byHand,
+      llmProviderResolver: (input) => {
+        payers.push(input.caller);
+        if (options.noModel?.on) return undefined;
+        return priced ? priced.resolver(input) : { provider };
+      }
+    });
     service.bindNativeNodeRuntime(new AutomationStudioNativeNodeRuntime({ permissions: [], runtimeCapabilities: ["library.actions"] }).register(
     { schemaVersion: "0.1", sdkVersion: AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, packageId: "library.find", packageVersion: "1.0.0", domainId: "library", nodes: [FIND_NODE] },
     { packageId: "library.find", packageVersion: "1.0.0", implementations: { [FIND_LOANS]: async ({ parameters }) => {
@@ -164,7 +187,7 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     return service;
   };
   let service = makeService();
-  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
+  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, runtimes: options.runtimes, environmentScope: options.environmentScope, projectAccess: options.projectAccess, ...(options.forgetRuns ? { runStore: createMemoryFluxNodeRunStore() } : {}), modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
   fluxNodes = made();
   cleanups.push(async () => {
     await service.close();
@@ -173,19 +196,20 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   let nodes = fluxNodes;
 
   /** Starts a run with this script and these judge replies, answers what it asks with `answers`, and reads it to its end. */
-  const run = async (body: unknown, given: Script & { judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined; onStarted?: (state: FluxNodeRunStateBody) => void | Promise<void> } = {}) => {
+  const run = async (body: unknown, given: Script & { judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined; onStarted?: (state: FluxNodeRunStateBody) => void | Promise<void>; /** Who starts and reads the run; absent, the owner. */ caller?: FluxNodeCaller } = {}) => {
+    const caller = given.caller ?? OWNER;
     const parsed = parseFluxNodeRunRequest(body);
     if (!parsed.ok) throw new Error(`a bad request in the test: ${JSON.stringify(parsed.issues)}`);
     Object.assign(current, { script: declaredScript(given), judge: [...(given.judge ?? [])], decided: 0, declarationUsd: given.declarationUsd });
     const firstRequest = requests.length;
-    const started = await nodes.start(OWNER, parsed.value as FluxNodeRunRequest);
+    const started = await nodes.start(caller, parsed.value as FluxNodeRunRequest);
     if (!started.ok) throw new Error(`start refused: ${JSON.stringify(started.refusal)}`);
     current.runId = started.value.runId;
     const guard = setTimeout(() => void nodes.stop(OWNER, started.value.runId, {}), RUN_GUARD_MS);
     await given.onStarted?.(started.value);
-    const events = await readToEnd(nodes, started.value.runId, given.answers);
+    const events = await readToEnd(nodes, started.value.runId, given.answers, caller);
     clearTimeout(guard);
-    const state = await nodes.get(OWNER, started.value.runId);
+    const state = await nodes.get(caller, started.value.runId);
     if (!state.ok || !state.value.result) throw new Error("the run has no result after its ended event");
     const asked = requests.slice(firstRequest);
     return {
@@ -224,7 +248,7 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     return restart();
   };
 
-  return { get service() { return service; }, dataDir, get fluxNodes() { return nodes; }, library, requests, engineFinds, engineLabels, engineCards, engine, run, arm, restart, restartCore, served: priced?.served ?? [], priced: priced?.priced ?? [] };
+  return { get service() { return service; }, dataDir, get fluxNodes() { return nodes; }, library, requests, engineFinds, engineLabels, engineCards, engine, run, arm, restart, restartCore, served: priced?.served ?? [], priced: priced?.priced ?? [], payers };
 }
 
 /** Stops the run `runId` names, or every run still going where none is named: the program stopping what has no more to try. */
@@ -239,15 +263,15 @@ async function stopRunning(nodes: FluxNodeService, runId: string | undefined): P
 }
 
 /** Every event of a run up to `ended`, answering each that waits as `answers` says. */
-async function readToEnd(nodes: FluxNodeService, runId: string, answers: ((event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined) | undefined): Promise<FluxNodeRunEvent[]> {
-  const stream = await nodes.events(OWNER, runId, 0, new AbortController().signal);
+async function readToEnd(nodes: FluxNodeService, runId: string, answers: ((event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined) | undefined, caller: FluxNodeCaller = OWNER): Promise<FluxNodeRunEvent[]> {
+  const stream = await nodes.events(caller, runId, 0, new AbortController().signal);
   if (!stream.ok) throw new Error(`events refused: ${JSON.stringify(stream.refusal)}`);
   const events: FluxNodeRunEvent[] = [];
   for await (const event of stream.value) {
     events.push(event);
     const answer = answers?.(event);
     if (answer) {
-      const taken = await nodes.answer(OWNER, runId, answer);
+      const taken = await nodes.answer(caller, runId, answer);
       if (!taken.ok) throw new Error(`answer refused: ${JSON.stringify(taken.refusal)}`);
     }
   }

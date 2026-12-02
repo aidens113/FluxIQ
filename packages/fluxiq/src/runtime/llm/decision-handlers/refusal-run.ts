@@ -4,8 +4,7 @@
 // EVERYTHING").** At the second the model is told plainly that it keeps sending decisions refused for one reason, what
 // the reason is, and what to do instead; from the third the run is put on loop detection's ladder, steered with the
 // model's own loop decision, and each further one refused for the same reason is caught again and climbs it. The
-// ladder's top rung runs the caller's own move where it names one, and ends the round only where a caller that takes the
-// signal says so (`./ladder-top.ts`). The 2026-10-06 rule that three in a row end the round, and the Flow is tested, is
+// ladder's top rung ends the round only where a caller that takes the signal says so (`./ladder-top.ts`). The 2026-10-06 rule that three in a row end the round, and the Flow is tested, is
 // gone: it ended builds that still had money.
 //
 // What counts, and as which kind:
@@ -72,7 +71,7 @@ function onTheLadder(context: AutomationStudioLlmEvidenceDecisionHandlerContext,
   automationStudioLlmEvidenceLoopCaught(context, iteration, { pattern: "no_progress", repeats: inARow, toolIds: [AUTOMATION_STUDIO_LLM_LOOP_REFUSED_RUN_TOOL_ID], unchanged: ["page", "rows", "acts", "draft"] });
   const signal = context.loops.due();
   const next = signal ? automationStudioLlmEvidenceLadderTop(context, iteration, signal, issueCode) : undefined;
-  if (!next || next.kind === "recover") return undefined;
+  if (!next) return undefined;
   if (next.kind === "end") return next.result;
   if (context.input.propagateDecisionErrors) throw next.error;
   return failure(context.draftSteps, "llm_evidence_loop.repeat_without_progress", context.trace, context.accounting);
@@ -80,12 +79,10 @@ function onTheLadder(context: AutomationStudioLlmEvidenceDecisionHandlerContext,
 
 /**
  * The warning at the second refusal of one kind in a row: what the model keeps doing, why it is not working, and what to
- * do instead. A loop that authors a candidate is told what a refused submission needs; one that drafts nothing is
- * never sent to a Flow it does not have.
+ * do instead. A loop that drafts nothing is never sent to a Flow it does not have.
  */
 function warning(context: AutomationStudioLlmEvidenceDecisionHandlerContext, inARow: number, reason: string): string {
   const said = `Your last ${inARow} decisions were refused, or changed nothing, for the same reason (${reason}), so another decision of that kind will not get further. One more refused for it is caught as a repeat, and you decide how to go on. `;
-  if (context.input.discoveryOnly === true) return `${said}Do not send another decision of that kind: do what next beside the refusal says instead -- correct the lines a refused submission names and submit the whole candidate again -- or read the page below for what the Flow still needs.`;
   if (context.input.draft === false) return `${said}Do not send another decision of that kind: do what next beside the refusal says instead, send the move the refusal names as missing first, or complete with what you can honestly say is done and what is not.`;
   return `${said}Do not send another decision of that kind: do what next beside the refusal says instead, run what the Flow still lacks, or complete if the Flow already does what the person asked.`;
 }

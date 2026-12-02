@@ -45,6 +45,48 @@ extension API. `styles/tokens.css` sets the brand theme on `:root`; a host with
 its own design tokens may define the same names on an ancestor of the widget
 instead (see Theme below). `@fluxiq/ui-components/testing` is the small DOM the tests build on.
 
+## The chat as a wrapper over FluxNode runs
+
+Work the chat starts is a FluxNode run, the same run any FluxNode caller makes. The chat follows it, draws it
+and controls it; it never starts or runs work itself.
+
+**What a client supplies.** `transport.fluxNodes`, a `FluxNodeRunPort`, beside the conversation and host ports.
+The package has no fetch and no SDK dependency: a client passes its connected SDK client (`@fluxiq/sdk/client`'s
+`FluxIQ`) to `fluxNodeRunPortOverSdk(client)`, which is the one way the package reaches the FluxNode API.
+
+```ts
+import { createChatWidget, fluxNodeRunPortOverSdk } from "@fluxiq/ui-components";
+
+const fluxNodes = fluxNodeRunPortOverSdk(fluxiq); // fluxiq: a connected SDK client
+const chat = createChatWidget({ ...transport, fluxNodes }, options);
+```
+
+**What the chat does.**
+- A turn whose answer carries `run: { runId, name }` (the value `conversation.send` returns) is followed through
+  `fluxNodes.events(runId)`. Its events become the activity rows the chat already draws (`fluxNodeActivities`), so
+  step messages, cards and the work header render as for any other work.
+- A `person_needed` event shows a question in the dock above the status line (Continue and Not now, or Allow and Don't
+  allow to confirm something); the answer goes to `fluxNodes.answer`.
+- Stop goes to `fluxNodes.stop(runId)`; Take over and Hand back to `fluxNodes.control`. A run the chat does not follow
+  is pressed through the client's own `runs` port, as before (`routeRunPort`).
+- The ending is an answer turn (`fluxNodeOutcome`): rows, the verdict, what it cost, and the offline check. A run that
+  achieved with no confirmed verdict is shown as found and not confirmed. A wait on setup (a missing model key) shows its
+  own words. Run again starts the FluxNode by name (`start({ name })`); Carry on starts from the run's resume handle,
+  with the budget to add (`start({ resumeHandle, addBudgetUsd })`). Saving rows as a file is the host's and is not
+  offered for a followed run.
+- Without `fluxNodes` the chat works as it did: nothing is followed and every press goes to the client's own ports.
+
+**Following a run a screen started.** Screens beside the chat (an automations list, a tasks screen) start FluxNode
+runs of their own. `chat.followRun(runId, { name })` hands such a run to the chat: its steps, question, Stop, Take over
+and answer turn show in the thread on screen, as for a turn's `run.runId`, and Run again uses `name`. It needs the
+client's `fluxNodes` port and does nothing without one. (`followRun(activity)` with a gateway activity is the older
+form for runs the client's own activity feed reports.)
+
+**Live and offline.** While the offline engine runs the Flow against its saved recordings (an `offline` event started
+and not yet ended), `follower.mode()` and `fluxNodeMode(events)` answer `"offline"`; otherwise `"live"`. It acts on
+nothing and calls no model. The package styles neither: a client decides how the mode looks. The offline rows (started,
+then the verdict with passed, failed and not covered) are notes in the stream.
+
 ## Conversation list
 
 With `threads` set and `conversation.listAllThreads` present, the chat shows every

@@ -1,5 +1,5 @@
-// The one way a saved part runs: for a person through `run-project-part`, for a build
-// through `core.run_part`.
+// The one way a saved part runs: through `core.run_part` inside an attempt. (The person's
+// `run-project-part` endpoint was removed in t1114: a client runs work only through FluxNodes.)
 //
 // A run reads the version it names and its snapshot; reads the page with one zero-wait
 // batch of facts; asks the guard; and only then touches anything. What it executes is a

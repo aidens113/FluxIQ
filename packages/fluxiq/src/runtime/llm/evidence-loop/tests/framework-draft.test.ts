@@ -4,6 +4,8 @@
 // and the edits the model is offered.
 import { describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
+import { automationStudioDatasetCaptureData } from "../../../../engine/automation/records/source/index.ts";
+import { captureFixture } from "../../../../engine/automation/records/source/tests/fixtures.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_EDIT_CHANGES } from "../../../flow-authoring/draft/index.ts";
 import { runAutomationStudioLlmEvidenceLoop } from "../../index.ts";
 import { automationStudioLlmEvidenceReadTests } from "../framework-draft/index.ts";
@@ -128,6 +130,17 @@ describe("which steps read a list, and which read the asked table", () => {
     expect(isAskedTable!(step("r1"))).toBe(true);
     expect(isAskedTable!(step("r2"))).toBe(false);
     expect(isAskedTable!(step("r1", { effect: "mutate" }))).toBe(false);
+  });
+
+  it("reads a read's captured rows from the call's whole result, and an answer with none from its evidence", () => {
+    const shown = [{ callId: "c1", toolId: "read", value: { said: "1 record" } }];
+    const captured = automationStudioDatasetCaptureData.attach({ evidence: { said: "1 record" } }, { records: [{ Item: "Kettle", "unit price": "$20", quantity: 1 }], recordsCapture: captureFixture(["{}"]).ref, datasetCaptures: [], sourceState: "complete" }, {}, "read");
+    const tests = automationStudioLlmEvidenceReadTests({ namedColumns: ["item", "unit_price", "quantity"], readRowsKey: "read.extracted", evidence: shown, executionOf: (callId) => (callId === "c1" ? captured : undefined) });
+    expect(tests.isRead(step("c1"))).toBe(true);
+    expect(tests.isAskedTable!(step("c1"))).toBe(true);
+    // No capture on the call: its evidence is the answer, as a recording made before the capture holds it.
+    expect(tests.isRead(step("r1"))).toBe(false);
+    expect(automationStudioLlmEvidenceReadTests({ readRowsKey: "read.extracted", evidence: [...shown, ...evidence], executionOf: () => undefined }).isRead(step("r1"))).toBe(true);
   });
 
   it("makes no asked-table test without named columns or a declared place for a read's rows", () => {

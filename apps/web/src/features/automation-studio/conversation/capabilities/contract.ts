@@ -139,13 +139,20 @@ export type PanelCapability = {
   phrases: readonly string[];
   control: PanelCapabilityControl;
   /**
-   * Every Core endpoint this capability can reach. Usually one; several when a
+   * Every Core program endpoint this capability can reach. Usually one; several when a
    * capability picks between a family of them, as turning part of a Flow on,
    * off or into the archive does. `tests/coverage.test.ts` matches the panel's
    * own endpoint use against this, so a family with one member declared would
    * leave the others looking uncovered, which they would be.
    */
   endpoints: readonly string[];
+  /**
+   * True when this capability reaches Core through a FluxNode run (`@fluxiq/sdk` with the panel session, `../../fluxnode-runs`)
+   * rather than through a program endpoint: building, exploring, improving, running and holding a run. The FluxNode API
+   * is not a program endpoint, so `endpoints` lists only the program endpoints it also uses (an instruction it saves),
+   * and the capability is exercised by its own tests with a fake client, not by Core's endpoint contract.
+   */
+  fluxNode?: true;
   arguments: readonly PanelCapabilityArgument[];
   /** Everything lasting this would cause, in Core's own classes. Empty for a read. */
   consequences: readonly AutomationStudioActionConsequence[];

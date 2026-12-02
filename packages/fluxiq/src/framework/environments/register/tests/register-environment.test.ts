@@ -1,22 +1,44 @@
 // @fluxiq-test-group real-sql
 // A real FluxIQ instance with a kiosk client over Core's own gateway: the
 // registration's six parts, and the step a model's core.run_node call drafted
-// replayed through Core's runtime engine after its target moved, with no model.
+// replayed by a FluxNode run through Core's runtime engine after its target
+// moved, with no model.
 
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { FLUXNODE_FLOW_EXPORT_FORMAT, fluxNodeSpecHash, fluxNodeSpecSchema, parseFluxNodeRunRequest, type FluxNodeRunEvent, type FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
-import type { AutomationStudioFlowDocument } from "../../../../flows/authoring/model/index.ts";
-import { automationStudioFlowBootstrapDraftNodeStep, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
+import { automationStudioFlowBootstrapDraftNodeStep, type AutomationStudioLlmEvidenceToolExecutionResult, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
+import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../runtime/flow-authoring/draft/index.ts";
+import { AutomationStudioOfflineEngineActsRegistry } from "../../../../runtime/automation-runtimes/index.ts";
+import { automationStudioAnswerFirstStepsDigest } from "../../../automation-service/service/answer-first/index.ts";
+import type { FluxNodeCaller, FluxNodeService } from "../../../automation-service/service/fluxnode/index.ts";
 import { FluxIQ } from "../../../index.ts";
 import { kioskEnvironment, paymentScreen } from "../../tests/made-up-environment.ts";
 import { EnvironmentRegistrationError, registerEnvironment } from "../index.ts";
 
 type Lane = { fluxiq: FluxIQ; sends: JsonObject[]; sendView(view: EnvironmentView): Promise<void> };
+
+const OWNER: FluxNodeCaller = { principal: "owner", policy: "FluxNodeRunner", via: "open_mode" };
+
+/** Starts a FluxNode run and reads its events to `ended`, then its result. */
+async function runToEnd(fluxNodes: FluxNodeService, body: unknown): Promise<{ events: FluxNodeRunEvent[]; result: FluxNodeRunResult }> {
+  const request = parseFluxNodeRunRequest(body);
+  if (!request.ok) throw new Error(JSON.stringify(request.issues));
+  const started = await fluxNodes.start(OWNER, request.value);
+  if (!started.ok) throw new Error(JSON.stringify(started.refusal));
+  const stream = await fluxNodes.events(OWNER, started.value.runId, 0, new AbortController().signal);
+  if (!stream.ok) throw new Error(JSON.stringify(stream.refusal));
+  const events: FluxNodeRunEvent[] = [];
+  for await (const event of stream.value) events.push(event);
+  const state = await fluxNodes.get(OWNER, started.value.runId);
+  if (!state.ok || !state.value.result) throw new Error(`the run ended with no result: ${JSON.stringify(events)}`);
+  return { events, result: state.value.result as FluxNodeRunResult };
+}
 
 async function lane(run: (lane: Lane) => Promise<void>, domainId: string | null = "kiosk"): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "environment-register-"));
@@ -78,6 +100,12 @@ describe("registerEnvironment", () => {
     expect(bundle?.evidence?.runsNodes?.runnable).toEqual(["kiosk.tap", "kiosk.type", "kiosk.pay", "kiosk.read"]);
     expect(fluxiq.runtimeBundles.forRuntime(kioskEnvironment.runtime)).toBe(bundle);
     expect(bundle?.nodes?.listDefinitions()).toHaveLength(4);
+    // The offline engine is never left out: the node runtime holds the environment's half of the state engine, and that
+    // half its acts in the engine (`../../offline/`).
+    const traceState = bundle?.nodes?.getTargetHooks("kiosk")?.traceStateDomain;
+    expect(traceState?.labelCall({ actionType: "kiosk.read", compared: { actionType: "kiosk.read", target: null, parameters: {} }, key: "" })).toBe("read");
+    expect(traceState?.labelCall({ actionType: "kiosk.pay", compared: { actionType: "kiosk.pay", target: null, parameters: {} }, key: "" })).toBe("act");
+    expect(AutomationStudioOfflineEngineActsRegistry.of(traceState!)).toBeTypeOf("function");
     expect(fluxiq.programs.automationStudio.getFlowBootstrapGenerationRuntimeReadiness()).toBeDefined();
   }));
 
@@ -93,7 +121,7 @@ describe("registerEnvironment", () => {
     }, "elsewhere");
   });
 
-  it("replays the step the model's core.run_node call drafted through Core's runtime engine after its target moved, by identity, with no model", async () => lane(async ({ fluxiq, sends, sendView }) => {
+  it("replays the step the model's core.run_node call drafted in a FluxNode run after its target moved, by identity, with no model", async () => lane(async ({ fluxiq, sends, sendView }) => {
     registerEnvironment(fluxiq, kioskEnvironment);
     await sendView(paymentScreen());
     const evidence = fluxiq.runtimeBundles.forRuntime(kioskEnvironment.runtime)!.evidence!;
@@ -112,13 +140,35 @@ describe("registerEnvironment", () => {
     const actions = moved.nodes[3]!.children!;
     actions[0] = { ...actions[0]!, ref: "r-send-moved", attributes: { ...actions[0]!.attributes, area: { x: 140, y: 460, width: 80, height: 30 } } };
     await sendView(moved);
-    const program = fluxiq.programs.automationStudio;
-    const project = await program.createProject({ name: "Kiosk replay", domainId: "kiosk" });
-    const flow: AutomationStudioFlowDocument = { schemaVersion: "0.1", flowId: "flow.kiosk", ownerKind: "routine", ownerId: "routine.kiosk", name: "Tap Send", createdAt: 1, updatedAt: 1, nodes: [{ id: "send", definitionId: step!.node!, parameterValues: { target: saved } }], edges: [] };
-    await program.createFlow({ projectId: project.id, flowId: flow.flowId, name: flow.name });
-    await program.saveFlowGenerationInstruction({ projectId: project.id, flowId: flow.flowId, instruction: "Tap Send once." });
-    const result = await program.runRuntimeSession({ projectId: project.id, flow, adaptiveMode: "no_llm_intervention" });
-    expect(result.status, result.trace?.message).toBe("succeeded");
+
+    // The drafted step, filed as a FluxNode's learned Flow through the FluxNode service's import, so the FluxNode's next
+    // run replays it: the one way into Core's engine (`automation-service/service/fluxnode/`).
+    // A model is configured, as a connected client has one (a FluxNode run with none waits for setup before routing),
+    // and the replay must never ask it to decide anything.
+    const asked: AutomationStudioLlmTaskRequest[] = [];
+    const provider: AutomationStudioLlmProvider = {
+      metadata: { provider: "scripted", model: "never-asked" },
+      estimateCostUsd: () => 0,
+      runTask: async (request) => {
+        asked.push(request);
+        if (request.metadata?.source === "instructionAuthority") return { response: { kind: "evidence_tool_decision", summary: "Read.", decision: { kind: "complete", result: { instructed: [] } } }, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, estimatedCostUsd: 0 } };
+        throw new Error(`a replay asks no model, and it was asked for ${request.taskKind}`);
+      }
+    };
+    fluxiq.programs.automationStudio.bindLlmExecutionProvider(() => ({ provider }));
+    const fluxNodes = fluxiq.programs.fluxNodes;
+    const spec = fluxNodeSpecSchema.parse({ name: "kiosk.tap-send", runtime: kioskEnvironment.runtime, goal: "Tap Send once.", start: "kiosk://checkout", scope: { acts: ["send"] }, options: { judge: "off" } });
+    const savedSteps: AutomationStudioFlowDraftStep[] = [{ position: 1, iteration: 1, callId: "call.1", toolId: "core.run_node", disposition: "kept", ...ran.draft!, actionId: ran.draft!.actionId!, input: ran.draft!.input!, effect: ran.draft!.effect ?? "mutate" }];
+    const stepsDigest = automationStudioAnswerFirstStepsDigest(savedSteps.filter(automationStudioFlowDraftStepIsProposed));
+    const imported = await fluxNodes.importFlow(OWNER, { replace: false, flow: {
+      format: FLUXNODE_FLOW_EXPORT_FORMAT, formatVersion: 1, name: spec.name, specHash: await fluxNodeSpecHash(spec), flowId: "flow.kiosk", flowPath: "nodes/kiosk/tap-send",
+      flowVersion: 1, pinned: false, exportedAt: 1, stepsDigest,
+      flow: { artifact: { metadata: { fluxNode: { spec } } } as unknown as JsonObject, saved: { steps: savedSteps, stepsDigest } as unknown as JsonObject }
+    } });
+    if (!imported.ok) throw new Error(JSON.stringify(imported.refusal));
+    const ended = await runToEnd(fluxNodes, { name: spec.name, inputs: {} });
+    expect(ended.result, JSON.stringify(ended.events)).toMatchObject({ status: "achieved", path: "replayed", cost: { calls: 0 }, flowId: imported.value.flowId });
+    expect(asked.filter((request) => request.metadata?.source !== "instructionAuthority").map((request) => request.taskKind)).toEqual([]);
     expect(sends.map((payload) => ({ actionType: payload.actionType, target: payload.target, parameters: payload.parameters }))).toEqual([{ actionType: "kiosk.tap", target: { ref: "r-send-moved" }, parameters: { target: "r-send-moved" } }]);
   }));
 });

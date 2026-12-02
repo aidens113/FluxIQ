@@ -8,8 +8,7 @@
 // are left out, and the id need not be spelt perfectly.
 
 import { automationStudioPanelCapabilityVocabulary } from "../../../framework/automation-service/panel-capabilities/index.ts";
-import { AUTOMATION_STUDIO_CONVERSATION_ANSWER_ASK, AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE, AUTOMATION_STUDIO_CONVERSATION_EXPLORE, AUTOMATION_STUDIO_CONVERSATION_IMPROVE, automationStudioConversationPageShown } from "../commands/index.ts";
-import { automationStudioConversationAnswersFirst } from "../commands/answer-first/index.ts";
+import { AUTOMATION_STUDIO_CONVERSATION_ANSWER_ASK, AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE, AUTOMATION_STUDIO_CONVERSATION_EXPLORE, AUTOMATION_STUDIO_CONVERSATION_IMPROVE } from "../commands/index.ts";
 import type { AutomationStudioConversationDecisionContext } from "./invocation.ts";
 import type { AutomationStudioConversationWaitingAsk } from "./waiting-ask.ts";
 
@@ -35,7 +34,7 @@ import type { AutomationStudioConversationWaitingAsk } from "./waiting-ask.ts";
  */
 const ANSWER_SHAPE = [
   'Answer with one JSON object and nothing else. It first says what their message is, in "intent":',
-  '  "task" -- it asks for something to be done or found: on a website, with a Flow, or in the panel. A question whose answer has to be looked up on a site is a task, and so is a job that deletes, pays, sends or posts.',
+  '  "task" -- it asks for something to be done or found: where they are, with a Flow, or in the panel. A question whose answer has to be looked up is a task, and so is a job that deletes, pays, sends or posts.',
   '  "conversation" -- it asks for nothing to be done or found: a greeting, thanks, a remark, or a question about FluxIQ itself or about what you can do.',
   "Then, in the same object, one of:",
   '  {"intent": "task", "do": "<capability id>", "with": {"<argument>": "<value>"}, "acts": ["<class>"]}   to do it. Leave out any argument you do not know.',
@@ -45,18 +44,19 @@ const ANSWER_SHAPE = [
   'With "do", also give "process": null only for a job with no data answer; otherwise one object declaring the requested data conditions, order, limit and displayed columns. {} is a valid data declaration with no additional criteria. Do not omit it or invent conditions the person did not ask for.',
   'Use the existing row-processing keys: where [{field, is: "present"|"absent", atLeast, atMost, lessThan, greaterThan, within, equals, contains, startsWith, endsWith, matches, not}], anyOf [[conditions], ...] (a row passes when every condition of any one group holds), compare [{field, lessThan: otherField}], derive [{id, from, pattern, as: "number"|"date"|"text"}], dedupe {by: [fields]}, sort [{field, order: "asc"|"desc", as: "number"|"date"|"text"}], limit, minRows, columns. Bounds compare numbers or written dates (as: "date"); within names a duration such as "7 days". Only include the keys that express the request.',
   'Field references initially use the exact concepts or column names in the request; the attempt binds them to real captured fields. Keep hidden filter and sort fields in the data even when columns shows fewer fields. Declare all requested conditions once; the data layer applies them automatically on every run. Never supply declaration, source, revision or bindings metadata.',
-  "A task is never answered with a reply. Start it with the capability that does it, and give it a full effort: start it even when you are unsure how the site is laid out or whether it will work, because the attempt reads the site itself and reports what it found. Ask instead only when it is truly impossible to tell what they want.",
+  "A task is never answered with a reply. Start it with the capability that does it, and give it a full effort: start it even when you are unsure how the place is laid out or whether it will work, because the attempt reads it itself and reports what it found. Ask instead only when it is truly impossible to tell what they want.",
   "Choose the capability that does all of what was asked: when they ask for something to be run, choose the one that runs it, not one that only gets it ready.",
   "Leave projectId out: it is always this project. A Flow goes in flowId, and can be given by its name; FluxIQ finds its id.",
   "Never ask whether you may start, and never ask for or supply a PIN or a password: asking for the job is the person's permission. When a job deletes something, moves money, sends or posts, FluxIQ itself asks the person once, in plain words, as the attempt starts; that question is never yours to ask."
 ].join("\n");
 
 /**
- * What the bound domain's text is, to the chat's model. It is written for the attempt that works on the
- * site and says "you operate a real website"; read as the chat's own, it told a model with no page in
- * front of it that it had not read the person's page yet (run-mwos5phg-115e3a15, t973).
+ * What the bound domain's text is, to the chat's model. It is written for the attempt that works in the
+ * environment; read as the chat's own, it told a model with nothing of the environment in front of it
+ * that it had not looked at the person's yet (run-mwos5phg-115e3a15, t973). Core says it in no
+ * environment's words: the domain's own text that follows names its environment.
  */
-const DOMAIN_LEAD = "What follows is what the attempt you start is told about working on the site. You see no page here and need not read one: the attempt does that.";
+const DOMAIN_LEAD = "What follows is what the attempt you start is told about the environment it works in. You do not see that environment here and need not look at it: the attempt does that.";
 
 /**
  * The system message for one person's message.
@@ -153,18 +153,19 @@ function onScreenSection(context: AutomationStudioConversationDecisionContext): 
     open.runId ? `the run ${open.runId}` : "",
     open.recordingId ? `the recording ${open.recordingId}` : ""
   ].filter(Boolean);
-  // Origin and path only: a query or fragment is where a page keeps a search,
-  // a session or a token, and none of that says which page this is.
-  const page = automationStudioConversationPageShown(open.pageUrl);
-  const pageLine = page ? `\nIn their browser they are on the page ${page}. Something they ask to be made "here" or "for this page" starts there.${describedJobLine(context)}` : "";
+  // Where the person is, as their client named it (t1114: Core automates any environment and knows nothing of the
+  // web): a web page, an app's screen or a device's place, shown as the client sent it and never read as any of them.
+  // What a client sends here it chose to send; keeping its own secrets out of it is the client's, as for all it sends.
+  const where = open.pageUrl?.trim();
+  const placeLine = where ? `\nWhere they are, as their client names it: ${where}. Something they ask to be made "here" starts there.${describedJobLine(context)}` : "";
   return (parts.length
     ? `The person has ${parts.join(", ")} open, so "it" or "this" most likely means that.`
-    : "The person has nothing in particular open, so if they say \"it\" or \"this\" without naming a Flow, and the conversation has not named one, ask which Flow they mean rather than choosing one.") + pageLine;
+    : "The person has nothing in particular open, so if they say \"it\" or \"this\" without naming a Flow, and the conversation has not named one, ask which Flow they mean rather than choosing one.") + placeLine;
 }
 
 /**
- * What a job described for the open site is: a request to build one from the
- * page. A person on a shopping site who types "Find every pair of wireless
+ * What a job described for where the person is is: a request to do it from
+ * there. A person on a shopping site who types "Find every pair of wireless
  * earbuds under $50 ..." has asked for an automation and said what it should
  * do, in one message, without saying "automate" -- and the model, told only
  * that something asked to be made "here" starts here, was left to guess
@@ -175,18 +176,17 @@ function onScreenSection(context: AutomationStudioConversationDecisionContext): 
 function describedJobLine(context: AutomationStudioConversationDecisionContext): string {
   const createHere = AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE.capability.id;
   if (!context.capabilities.some((capability) => capability.id === createHere)) return "";
-  if (automationStudioConversationAnswersFirst()) return ` ${answerFirstJobLine(createHere)}`;
-  return ` A job they describe for this site -- something to find, list, collect, fill in or buy on it -- that no Flow above already does is a request to make a new automation from this page: choose ${createHere} and pass their whole message, in their own words, as its instruction.`;
+  return ` ${answerFirstJobLine(createHere)}`;
 }
 
 /**
- * The same, in answer-first mode, where a described job is a task and the same words again start it
- * through create-here (t869), which finds the Flow the task already has. "That no Flow above already
+ * A described job is a task, done as a FluxNode run (t1114 I-5), and the same words again start it
+ * through create-here (t869), which finds the FluxNode and Flow the task already has. "That no Flow above already
  * does" read, to a smaller model, as "a Flow above does it, so run it": Haiku answered the same words
  * typed again with `run.execute` on the task's own Flow (run-mw9xfwvd-ccc692b2, t885), where Sonnet
  * chose create-here on the same text. So this says outright that a Flow made from the same words
  * changes nothing, and that describing a job is never a request to run a Flow.
  */
 function answerFirstJobLine(createHere: string): string {
-  return `A job they describe for this site -- something to find, check, list, collect, fill in, change, remove or buy on it -- is a task to do from this page: choose ${createHere} and pass their whole message, in their own words, as its instruction. They need not open any particular page first: it starts here and goes wherever on the site the job needs. That holds just the same when a Flow above was made from the same words before: ${createHere} finds that Flow, does the task with what it kept, and returns the result. A job described again is never a request to run a Flow; run one only when they ask for a Flow to be run without describing a job.`;
+  return `A job they describe for where they are -- something to find, check, list, collect, fill in, change, remove or buy there -- is a task to do from there: choose ${createHere} and pass their whole message, in their own words, as its instruction. They need not go anywhere first: it starts where they are and goes wherever the job needs. That holds just the same when a Flow above was made from the same words before: ${createHere} finds that Flow, does the task with what it kept, and returns the result. A job described again is never a request to run a Flow; run one only when they ask for a Flow to be run without describing a job.`;
 }

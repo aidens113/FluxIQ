@@ -224,40 +224,16 @@
 // input (no `write`), so it was never keyed with the write. A write the host
 // refused is a refused call, recorded as any is.
 //
-// **A refused candidate submission sent again is answered with its issues.**
-// Lane C (`run-mv0fuotv-805294d7`, C2) resent one refused script three times
-// and was told each time to amend a draft that candidate mode does not have.
-// A refusal's issues, as it listed them, are kept with its outcome (`issues`),
-// and the note for an identical submission repeats them
-// (`./candidate-feedback.ts`).
-//
-// **A submission is keyed on its Flow, not its summary.** Lane B
-// (`run-mv0fu9pb-57454dc4`, 0058-0060) sent a refused script again without its
-// `summary`: the whole input differed, so it ran and was refused once more
-// instead of being refused unrun. A `core.submit_candidate` call is keyed on its
-// `flow` (or `plan`) alone (`keyedInput`).
-//
-// **A submission is keyed on the revision standing when it was answered
-// (t503).** Lane C round 17 (`run-mv6lgqi6-4bfab2e1`): revision 4 stood when
-// its script was sent again word for word (0043), and Core refused it as
-// unchanged. Revision 5 was accepted next. At 0051, on the same page, the
-// model sent revision 4's script once more; revision 4 had never been refuted,
-// so Core would have taken it back as a new revision, a restore. Keyed on the
-// Flow and the page alone, it was refused unrun as a repeat of 0043's refusal,
-// three times, and the build ended. Whether a submission is refused as
-// unchanged is relative to the revision standing, so its key holds that
-// revision's digest, read from the latest accepted submission's own answer
-// (`standing`). The same script sent again while the same revision stands is
-// refused unrun as before -- answered with the earlier refusal, or, for the
-// standing revision's own script, as already accepted -- and the same script
-// sent once another revision stands is a new call that Core checks.
+// (Candidate submissions, `core.submit_candidate`, were once keyed on their Flow
+// and the revision standing, and their refusal's issues and standing revision
+// kept for the note that answered them again. No loop offers that tool since
+// the candidate build went, t1114 B16, so none of that is kept.)
 //
 // **A refusal that invites its own resend admits it once (t650).** A8 frozen
-// pair 4, candidate towels `run-mva446jf-926a3c72` (0044-0050): t641's
-// `candidate.kept_condition_dropped` refusal tells the model the same change
-// sent again is accepted, and leaves the standing revision -- this key's -- as
-// it was, so the resend was refused unrun here three times and the build
-// ended. A refusal whose own JSON marks it (`diagnostics.resend`,
+// pair 4 (`run-mva446jf-926a3c72`, 0044-0050): t641's
+// `candidate.kept_condition_dropped` refusal told the model the same change
+// sent again is accepted, so the resend was refused unrun here three times and
+// the build ended. A refusal whose own JSON marks it (`diagnostics.resend`,
 // `./resend-admission.ts`) records no failure under its key the first time,
 // so the identical call runs once more; a second refusal there is recorded as
 // any refusal is. Nothing else about a refusal is read as an invitation.
@@ -306,7 +282,6 @@ import { automationStudioLlmEvidenceResendAdmission } from "./resend-admission.t
 import { automationStudioLlmEvidenceRetriesLater } from "./retry-later.ts";
 import { automationStudioLlmEvidenceSearchStreak, type AutomationStudioLlmEvidenceSearchStreak } from "./searching.ts";
 import { automationStudioLlmEvidenceTimingFree, type AutomationStudioLlmEvidenceTimingOf } from "./timing-free.ts";
-import { automationStudioLlmEvidenceUnchangedStanding } from "./unchanged-standing.ts";
 import { automationStudioLlmEvidenceCallWritten } from "./written-call.ts";
 
 
@@ -380,14 +355,6 @@ export type AutomationStudioLlmEvidenceRepeatedOutcome = {
   handleUnshown?: true;
   /** `same_amendment` only: the decision's rerun ran and did not work, rather than putting back an identical step. */
   rerunFailed?: true;
-  /**
-   * `failed` only: the issues the refusal listed, as it gave them (its
-   * `diagnostics.issues`, or its own `issues`), so a refused candidate
-   * submission sent again is answered with them (`./candidate-feedback.ts`).
-   */
-  issues?: JsonValue[];
-  /** `failed` only: the revision an unchanged submission's refusal named as standing, and whether it was tried (`./unchanged-standing.ts`, t738). */
-  standing?: { revision: number; digest: string; tried?: true };
   /** The call timed out: the timing it ran with, in canonical form (empty for none), so the same call with another wait runs (header, R6). */
   timedOutWith?: string;
   /** `blocks` only: the call refused carried timing its node declares, left out of its key (header, R6), so the model is told a changed wait is no new call. */
@@ -438,9 +405,9 @@ export type AutomationStudioLlmEvidenceRepeatGuard = AutomationStudioLlmEvidence
   /** Decision `iteration` was refused as a repeat; returns how many decisions in a row have been, this one included. */
   refusedAgain(iteration: number): number;
   /**
-   * A stall was answered by running a recoverable move instead of ending
-   * (`../decision-handlers/stall-recovery.ts`, t477): the runs of refused
-   * repeats and of looks it ended start again from nothing.
+   * A loop at the top of loop detection's ladder goes on instead of ending
+   * (`../decision-handlers/refused-repeat.ts`): the runs of refused repeats
+   * and of looks start again from nothing.
    */
   stallRecovered(): void;
   /**
@@ -502,11 +469,9 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   let latest: string | undefined;
   let refusedInARow = 0;
   let lastRefused = Number.NEGATIVE_INFINITY;
-  // The digest of the revision standing: the latest submission Core accepted (header, t503).
-  let standing: string | undefined;
-  // What a call is answered against besides its page: the draft a part run runs, or the revision a submission is compared with.
-  const against = (toolId: string): string => options.draftOf?.(toolId) ?? (toolId === SUBMIT_CANDIDATE ? standing : undefined) ?? "";
-  const key = (toolId: string, input: JsonObject, state: string): string => `${toolId}\u0000${state}\u0000${against(toolId)}\u0000${automationStudioLlmEvidenceCanonicalJson(keyedInput(toolId, automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).asks))}`;
+  // What a call is answered against besides its page: the draft a part run runs.
+  const against = (toolId: string): string => options.draftOf?.(toolId) ?? "";
+  const key = (toolId: string, input: JsonObject, state: string): string => `${toolId}\u0000${state}\u0000${against(toolId)}\u0000${automationStudioLlmEvidenceCanonicalJson(automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).asks)}`;
   // The timing a call ran with, in canonical form, empty for none (header, R6).
   const timingOf = (toolId: string, input: JsonObject): string => automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).timing ?? "";
   // A decision is keyed on the draft it was sent on, which a call key never starts with (a call's starts with its tool id, never empty).
@@ -525,9 +490,6 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     recorded(call) {
       const state = call.stateBefore ?? latest;
       if (call.stateAfter !== undefined) latest = call.stateAfter;
-      // An accepted submission is the revision standing from now on, and its own outcome is keyed on it (header, t503).
-      const digest = call.toolId === SUBMIT_CANDIDATE && !call.refused ? acceptedDigest(call.answer) : undefined;
-      if (digest !== undefined) standing = digest;
       const look = call.effect === "observe" && !call.proposes;
       // A look seen to leave the page as it found it is one more look in a row; anything else -- a look whose page was not seen
       // included, since nothing says it did not move -- ends the run (`./searching.ts`). A refused look looked at nothing and
@@ -583,8 +545,6 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       const preconditions = namedPreconditions(call);
       if (preconditions.length) awaiting.set(at, preconditions);
       else awaiting.delete(at);
-      const issues = call.refused ? refusalIssues(call.answer) : undefined;
-      const standingNamed = call.refused ? automationStudioLlmEvidenceUnchangedStanding(call.resultCode, call.answer) : undefined;
       const timedOut = failed && timedOutCall(call);
       outcomes.set(at, {
         callId: call.callId,
@@ -592,8 +552,6 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
         ...(call.resultCode ? { resultCode: call.resultCode } : {}),
         ...(call.resultReason ? { resultReason: call.resultReason } : {}),
         ...(handleUnshown ? { handleUnshown: true as const } : {}),
-        ...(issues ? { issues } : {}),
-        ...(standingNamed ? { standing: standingNamed } : {}),
         ...(timedOut ? { timedOutWith: timingOf(call.toolId, call.input) } : {})
       });
     },
@@ -638,24 +596,6 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   };
 }
 
-/** The tool whose input is a whole candidate Flow, keyed on that Flow alone (header). */
-const SUBMIT_CANDIDATE = "core.submit_candidate";
-/** The members of a submission that are its Flow: the script, or the plan. */
-const SUBMISSION_FLOW_KEYS = ["flow", "plan"] as const;
-
-/**
- * What a call is keyed on: its whole input, but for a candidate submission its
- * Flow alone (`flow`, `plan`), so one sent again with another `summary`, or
- * none, is the same submission (header). A submission naming neither is keyed
- * on all of it.
- */
-function keyedInput(toolId: string, input: JsonObject): JsonObject {
-  if (toolId !== SUBMIT_CANDIDATE) return input;
-  const flow: JsonObject = {};
-  for (const name of SUBMISSION_FLOW_KEYS) if (input[name] !== undefined) flow[name] = input[name];
-  return Object.keys(flow).length ? flow : input;
-}
-
 /** A timeout's closed words (`AutomationStudioFailureRecord.category`, or a code's or reason's last segment). */
 const TIMED_OUT = /^(?:timeout|timed[_-]?out)$/iu;
 
@@ -663,12 +603,6 @@ const TIMED_OUT = /^(?:timeout|timed[_-]?out)$/iu;
 function timedOutCall(call: AutomationStudioLlmEvidenceCallOutcome): boolean {
   if (call.failure?.category === "timeout") return true;
   return [call.resultCode?.split(".").at(-1), call.resultReason].some((word) => word !== undefined && TIMED_OUT.test(word));
-}
-
-/** The digest an accepted submission's answer returned, read from its own JSON; nothing for an answer that is not one. */
-function acceptedDigest(answer: string | undefined): string | undefined {
-  const value = parsed(answer);
-  return isObject(value) && value.ok === true && typeof value.digest === "string" && value.digest.length > 0 ? value.digest : undefined;
 }
 
 /** The issues a refusal listed, as it gave them: its `diagnostics.issues`, or else its own `issues`; nothing when it listed none. */

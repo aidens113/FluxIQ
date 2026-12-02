@@ -119,44 +119,6 @@ describe("how a failure reaches the chat", () => {
   });
 });
 
-describe("the run port", () => {
-  it("stops a build through its Flow and a run through its id", async () => {
-    const { api, transport } = transportOver({ "cancel-flow-bootstrap": { ok: true, payload: { cancellationRequested: false } }, "cancel-runtime-session": { ok: true, payload: { runtimeSession: {} } } });
-    expect(await transport.runs.stop({ projectId: "p1", flowId: "flow-7" })).toEqual({ ok: true, value: { cancellationRequested: false } });
-    expect(await transport.runs.stop({ projectId: "p1", runId: "run-3" })).toEqual({ ok: true, value: {} });
-    expect(api.sentTo("cancel-flow-bootstrap")).toEqual([{ projectId: "p1", flowId: "flow-7" }]);
-    expect(api.sentTo("cancel-runtime-session")).toEqual([{ projectId: "p1", runId: "run-3", reason: "Stopped from the chat." }]);
-  });
-
-  it("stops every run not over when none is named", async () => {
-    const sessions = [{ runId: "r1", status: "running" }, { runId: "r2", status: "succeeded" }, { runId: "r3", status: "waiting" }];
-    const { api, transport } = transportOver({ "list-runtime-sessions": { ok: true, payload: { runtimeSessions: sessions } }, "cancel-runtime-session": { ok: true, payload: {} } });
-    expect(await transport.runs.stop({ projectId: "p1" })).toEqual({ ok: true, value: {} });
-    expect(api.sentTo("list-runtime-sessions")).toEqual([{ projectId: "p1", summaries: true, statuses: ["queued", "running", "waiting", "interrupted"], limit: 25 }]);
-    expect(api.sentTo("cancel-runtime-session").map((payload) => payload?.runId)).toEqual(["r1", "r3"]);
-  });
-
-  it("refuses a stop that names both, and stops at the first run Core will not cancel", async () => {
-    const both = transportOver();
-    expect(await both.transport.runs.stop({ projectId: "p1", flowId: "f", runId: "r" })).toMatchObject({ ok: false, code: "invalid_request" });
-    expect(both.api.calls).toEqual([]);
-    const refusing = transportOver({
-      "list-runtime-sessions": { ok: true, payload: { runtimeSessions: [{ runId: "r1", status: "running" }, { runId: "r2", status: "running" }] } },
-      "cancel-runtime-session": { ok: false, status: 403, code: "permission_denied", error: "No." }
-    });
-    expect(await refusing.transport.runs.stop({ projectId: "p1" })).toMatchObject({ ok: false, code: "permission_denied" });
-    expect(refusing.api.sentTo("cancel-runtime-session")).toHaveLength(1);
-  });
-
-  it("takes over and hands back through the run's control", async () => {
-    const { api, transport } = transportOver({ "pause-runtime-session": { ok: true, payload: { runId: "run-3", live: true } }, "resume-runtime-session": { ok: false, status: 409, code: "automation.instructions_required", error: "Needs instructions." } });
-    expect(await transport.runs.takeOver({ projectId: "p1", runId: "run-3" })).toEqual({ ok: true, value: { runId: "run-3", live: true } });
-    expect(await transport.runs.handBack({ projectId: "p1", runId: "run-3" })).toMatchObject({ ok: false, code: "automation.instructions_required" });
-    expect(api.sentTo("pause-runtime-session")).toEqual([{ projectId: "p1", runId: "run-3", takeControl: true }]);
-    expect(api.sentTo("resume-runtime-session")).toEqual([{ projectId: "p1", runId: "run-3", afterManualAction: true }]);
-  });
-});
-
 describe("recordings and model keys", () => {
   it("lists recordings by offset and keeps what the chat shows", async () => {
     const recordings = [{ recordingId: "rec-1", description: "Checks a price", status: "ended", startedAt: 1, endedAt: 2, events: ["large"] }, { description: "no id" }];

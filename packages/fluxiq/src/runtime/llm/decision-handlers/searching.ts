@@ -14,11 +14,7 @@
 // steered: the ladder's top rung runs the caller's own move where it names one
 // (`./ladder-top.ts`), and the purse ends a loop that will not stop looking.
 //
-// A loop that plans rather than acts (`planning`,
-// `../evidence-progress/planning-tools.ts`, t569) is never told to press, type
-// or go to another page, which it cannot do: the note says its own way forward
-// in that sentence's place, with its tool under `next`. A loop that offers
-// `core.run_node` is also told how a press is made (t1008).
+// A loop that offers `core.run_node` is also told how a press is made (t1008).
 
 import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/index.ts";
@@ -43,7 +39,6 @@ const ACT = LOOKED
   + "If what you need is not on this page, go where it is.";
 /** Nothing is stopped at maxLooksInARow: from there the run of looks is caught as a repeat (t1008, t1056). */
 const INSTRUCTION = `${ACT} At maxLooksInARow looks in a row the run of looks is caught as a repeat, and you decide how to go on.`;
-const PLANNING_CAUGHT = " At maxLooksInARow looks in a row the run of looks is caught as a repeat, and you decide how to go on.";
 /**
  * How a loop that runs library nodes acts (t1008). "Press" alone named no tool: the only tools that take a
  * handle directly are looks, and a live run (`run-mwufisf0-5535f5f5`) answered this note by describing the
@@ -68,14 +63,13 @@ function looksFinding(looks: readonly { callId: string; toolId: string }[]): Aut
  * Ends nothing: the ladder's top rung is the loop's to act on after the call (`./loop-check.ts`, `./ladder-top.ts`).
  */
 export function automationStudioLlmEvidenceSearchingWithoutActing(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number): undefined {
-  const { input, evidence } = context;
+  const { evidence } = context;
   const looks = context.repeats.looks();
   if (looks.length >= AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW) {
     automationStudioLlmEvidenceLoopCaught(context, iteration, looksFinding(looks));
     return undefined;
   }
   if (looks.length !== AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT) return undefined;
-  const forward = input.planning?.next();
   const note: JsonObject = {
     code: AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCHING_CODE,
     looksInARow: looks.length,
@@ -85,8 +79,7 @@ export function automationStudioLlmEvidenceSearchingWithoutActing(context: Autom
       toolId: look.toolId,
       ...(automationStudioLlmEvidenceCanonicalJson(look.input).length <= MAX_LISTED_INPUT ? { input: look.input } : {})
     })),
-    ...(forward?.toolId ? { next: forward.toolId } : {}),
-    instruction: forward ? `${LOOKED}${forward.instruction}${PLANNING_CAUGHT}` : `${INSTRUCTION}${context.toolIds.has(RUN_NODE_TOOL_ID) ? HOW_TO_ACT : ""}`
+    instruction: `${INSTRUCTION}${context.toolIds.has(RUN_NODE_TOOL_ID) ? HOW_TO_ACT : ""}`
   };
   context.accountEvidence(note);
   automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_CHECK_TOOL_ID);

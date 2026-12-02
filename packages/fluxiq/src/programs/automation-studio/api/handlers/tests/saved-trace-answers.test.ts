@@ -73,18 +73,6 @@ describe("an answer carrying a saved trace", () => {
     expect(listRuntimeSessions).not.toHaveBeenCalled();
   });
 
-  it("hands them to a client that ran or stopped the run", async () => {
-    const { executed, stored } = await threeStepRun();
-    const service = {
-      runRuntimeSession: vi.fn(async () => session(stored)),
-      cancelRuntimeSession: vi.fn(async () => session(stored)),
-      getFlowRunDetail: vi.fn(async () => ({ adaptationIds: [], summary: { runId: "run.one", interventionCount: 0 } })),
-      conversations: { callerFor: () => ({ paired: false }) }
-    };
-    expectWhole((await call(service, AUTOMATION_STUDIO_ENDPOINTS.runRuntimeSession, { projectId: "project.one", flowId: "flow.answers" })).runtimeSession.trace.attempts, executed);
-    expectWhole((await call(service, AUTOMATION_STUDIO_ENDPOINTS.cancelRuntimeSession, { projectId: "project.one", runId: "run.one" })).runtimeSession.trace.attempts, executed);
-  });
-
   it("hands them to a client reading a run detail that keeps a repair's completed trace", async () => {
     const { executed, stored } = await threeStepRun();
     const runDetail = { summary: { runId: "run.one" }, interventions: [{ metadata: { attempts: [{ attemptId: "patch.one", completedTrace: stored }] } }] };

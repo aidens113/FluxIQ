@@ -7,6 +7,7 @@ import { automationStudioReferenceNow } from "../reference-time/index.ts";
 import { projectRuntimeTargetActionability } from "../result-control/index.ts";
 import { automationStudioResolveTargetRefresh } from "../../engine/automation/parameter-refresh/index.ts";
 import type { AutomationStudioTargetRefreshResolution } from "../../engine/automation/parameter-refresh/index.ts";
+import type { ClientGatewayTraceStateDomain } from "../../client-gateway/index.ts";
 
 export type AutomationStudioNativeRuntimeGrants = {
   permissions?: Iterable<string>;
@@ -26,8 +27,12 @@ export type AutomationStudioNativeRuntimeGrants = {
  */
 export type AutomationStudioNativeExecution = { result: AutomationNodeExecutionResult; logs: AutomationStudioNativeLogEntry[]; declaredOutputs?: readonly AutomationNodePort[] };
 
-/** The domain's readings a registered bundle supplies, scoped to its domain and never inferred from target fields. */
-export type AutomationStudioDomainTargetHooks = Pick<AutomationStudioImporterImplementationBundle, "outputTargetPreparer" | "recordingEntryTargetPreparer" | "recordingTargetPolicy" | "recordingCandidateParameterNormalizer" | "recordedStepReader" | "stateElementKindReader" | "activityControlReader" | "controlWordsReader" | "controlParameterKeys">;
+/**
+ * The domain's readings a registered bundle supplies, scoped to its domain and never inferred from target fields.
+ * `traceStateDomain` is the domain's half of the trace state rule (`client-gateway/trace-state/`), bound with
+ * `bindTraceStateDomain`; a domain with none has no simulation against a recording (Answer First, the Simulation).
+ */
+export type AutomationStudioDomainTargetHooks = Pick<AutomationStudioImporterImplementationBundle, "outputTargetPreparer" | "recordingEntryTargetPreparer" | "recordingTargetPolicy" | "recordingCandidateParameterNormalizer" | "recordedStepReader" | "stateElementKindReader" | "activityControlReader" | "controlWordsReader" | "controlParameterKeys"> & { traceStateDomain?: ClientGatewayTraceStateDomain };
 const TARGET_HOOKS = ["outputTargetPreparer", "recordingEntryTargetPreparer", "recordingTargetPolicy", "recordingCandidateParameterNormalizer", "recordedStepReader", "stateElementKindReader", "activityControlReader", "controlWordsReader", "controlParameterKeys"] as const;
 
 /**
@@ -98,6 +103,13 @@ export class AutomationStudioNativeNodeRuntime {
   /** A matcher is scoped to one registered domain, never inferred from target fields. */
   getElementMatcher(domainId: string | null | undefined): ElementMatcher | undefined { return domainId ? this.elementMatchers.get(domainId) : undefined; }
   domainElementMatcher(domainId: string): ElementMatcher { return this.getElementMatcher(domainId) ?? unavailableElementMatcher(domainId); }
+  /** Binds `domainId`'s half of the trace state rule beside its target readings. A different one already bound for the domain is refused, as for any target reading. */
+  bindTraceStateDomain(domainId: string, domain: ClientGatewayTraceStateDomain): this {
+    const registered = this.targetHooks.get(domainId);
+    if (registered?.traceStateDomain !== undefined && registered.traceStateDomain !== domain) throw new Error(`A different traceStateDomain is already registered for domain ${domainId}.`);
+    this.targetHooks.set(domainId, { ...registered, traceStateDomain: domain });
+    return this;
+  }
   /** A domain's target readings, none when no bundle for that domain supplied one. */
   getTargetHooks(domainId: string | null | undefined): Readonly<AutomationStudioDomainTargetHooks> | undefined { return domainId ? this.targetHooks.get(domainId) : undefined; }
 

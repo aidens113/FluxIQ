@@ -449,7 +449,8 @@ export function stepMessages(events: readonly ClientGatewayActivity[], limit: nu
       continue;
     }
     if (detail.kind === "note" && words.text === undefined) continue;
-    add(event, detail, detail.kind, at, null);
+    // The offline engine's row is a note: its verdict, in words.
+    add(event, detail, detail.kind === "offline" ? "note" : detail.kind, at, null);
   }
 
   // Repeated refusals and failures are one card each that counts them (U-8, R2-U-7, `card-repeats.ts`),

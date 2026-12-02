@@ -50,7 +50,6 @@ export * from "./choice-order.ts";
 export * from "./contracts.ts";
 export * from "./instruction-acts.ts";
 export * from "./optional-only.ts";
-export * from "./optional-act-steps.ts";
 export * from "./permission.ts";
 export * from "./span.ts";
 export * from "./chosen-precondition.ts";

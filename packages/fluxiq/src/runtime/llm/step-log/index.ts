@@ -58,7 +58,6 @@ export * from "./event-step.ts";
 export * from "./flow-step.ts";
 export * from "./model-step.ts";
 export * from "./note-step.ts";
-export * from "./offline-trial-step.ts";
 export * from "./page-reader.ts";
 export * from "./reset-step.ts";
 export * from "./scope.ts";

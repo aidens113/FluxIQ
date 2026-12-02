@@ -1,12 +1,4 @@
-// Barrel for what a project build's ending says: the supervisor's reason checked against Core's record, and that
-// record in Core's words (t738); the one account of the ending its row says, and the codes it hands back (t753).
-export { AUTOMATION_STUDIO_PROJECT_BUILD_ENDING_CODES } from "./codes.ts";
-export { automationStudioProjectBuildEndingTold } from "./ending-told.ts";
-export { automationStudioProjectBuildReasonChecked } from "./reason/index.ts";
+// Barrel for what is left of a project build's ending: whether a supervisor's reason repeats what it already said
+// (t738). The checked, contradicted and nothing-changed readings, the ending's account and its codes went with the
+// project build (t1114 B8b).
 export { automationStudioProjectBuildReasonUnrepeated } from "./reason/index.ts";
-export { automationStudioProjectBuildRecordTold } from "./record-told.ts";
-export type { AutomationStudioProjectBuildReading } from "./reading.ts";
-export { automationStudioProjectBuildReadingsTold } from "./readings-told.ts";
-export { automationStudioProjectBuildReasonContradicted } from "./reason/index.ts";
-export { automationStudioProjectBuildTestsRefused, type AutomationStudioProjectBuildTestEvent, type AutomationStudioProjectBuildTestsRefused } from "./tests-refused.ts";
-export { automationStudioProjectBuildReasonNothingChanged } from "./reason/index.ts";

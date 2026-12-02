@@ -52,13 +52,8 @@
 // instruction. What the model already has is secondary; what it lacks is the
 // point.
 //
-// **A loop that plans is told its own way forward (t569).** The project
-// supervisor writes no draft and runs no step, so "your draft holds no step
-// ... run a step that produces what the instruction asks for" sends it to do
-// a builder's work with tools it does not have. Where the loop names its way
-// forward (`forward`, from its `planning` input, `./planning-tools.ts`), that
-// is what the redirection says in place of the draft's sentences, with its
-// tool under `next`; every other loop's words are byte for byte as they were.
+// (A planning loop's way forward, t569, and a candidate loop's receipt were
+// said here too; both loops went with the old build modes, t1114 B16.)
 //
 // Codes, identifiers and counts only -- no page text, no model words -- which
 // is the same rule every evidence entry Core writes is held to. One exception,
@@ -66,9 +61,7 @@
 // is Core's, and quotes only the control words the draft entry already shows.
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import { automationStudioLlmEvidenceUntestableReceiptWords, type AutomationStudioLlmEvidenceCandidateReceipt } from "../candidate-receipt/index.ts";
 import type { AutomationStudioLlmEvidenceLoopAnswerability } from "../evidence-loop/index.ts";
-import type { AutomationStudioLlmEvidencePlanningStep } from "./planning-tools.ts";
 
 /** The evidence entry the loop's no-progress redirection arrives under. */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID = "core.no_progress";
@@ -79,12 +72,6 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID = "core.no_progr
 const ISSUE_CODE = /^[a-z0-9_.:-]{1,100}$/i;
 
 export type AutomationStudioLlmEvidenceStallRedirectInput = {
-  /** Candidate discovery owns a submitted receipt, never the legacy accumulated draft. */
-  discoveryOnly?: boolean;
-  /** The latest accepted receipt, with what stops it being tested as it stands (`../candidate-receipt/receipt.ts`, t741). */
-  candidate?: AutomationStudioLlmEvidenceCandidateReceipt | undefined;
-  /** A discovery-only loop's own submit and test tools, which its words name; the candidate's when absent (t537). */
-  finishing?: { submit: string; test: string } | undefined;
   stepsWithoutProgress: number;
   /** The tools whose latest answers gave the loop nothing it did not hold. */
   repeatingToolIds: readonly string[];
@@ -112,8 +99,6 @@ export type AutomationStudioLlmEvidenceStallRedirectInput = {
    * step did instead and where to name the act.
    */
   acts?: JsonValue | undefined;
-  /** A loop that plans: its way forward, said in place of the draft's sentences (`./planning-tools.ts`). */
-  forward?: AutomationStudioLlmEvidencePlanningStep | undefined;
 };
 
 /**
@@ -145,7 +130,7 @@ export function automationStudioLlmEvidenceStallRedirect(input: AutomationStudio
     code: "llm_evidence_loop.no_progress",
     stepsWithoutProgress: input.stepsWithoutProgress,
     repeatingToolIds: [...new Set(input.repeatingToolIds.filter((toolId) => ISSUE_CODE.test(toolId)))],
-    ...(input.discoveryOnly ? { authoringMode: "candidate", ...(input.candidate ? { candidate: { ...input.candidate } } : {}) } : input.forward ? (input.forward.toolId ? { next: input.forward.toolId } : {}) : { draftStepsSoFar: input.proposableSteps }),
+    draftStepsSoFar: input.proposableSteps,
     completionAttempts: input.completionAttempts,
     ...(issueCodes.length ? { lastCompletionIssueCodes: issueCodes } : {}),
     ...(stillMissing ? { stillMissing } : {}),
@@ -195,61 +180,7 @@ function nextOwed(owed: readonly string[]): string {
   return owed.find((id) => id.startsWith(`${act}.`)) ?? first;
 }
 
-/**
- * Whether Core's own record says the evidence covers every act the
- * instruction asks for: the acts checklist was read (`actsMissing` given, from
- * `../../flow-bootstrap/instructed-acts/`) and owes nothing, and the latest
- * completion check names no gap. Only then does a candidate stall say "submit".
- * No record is not coverage: live run `run-mv6bg7ac-d24d91ce` was told to
- * submit with no candidate and no record, while one act's object was still the
- * wrong item, and it submitted that item.
- */
-function candidateCovered(input: AutomationStudioLlmEvidenceStallRedirectInput, stillMissing: "record_producer" | undefined): boolean {
-  return input.actsMissing !== undefined && actsMissing(input).length === 0 && !stillMissing;
-}
-
-/**
- * The no-candidate stall that Core cannot show is covered: routes not yet
- * tried, never "submit now". Abstract on purpose; its one example is a kind of
- * site no realistic scenario uses.
- */
-function untriedRoutes(owed: readonly string[], stillMissing: "record_producer" | undefined): string {
-  const gap = owed.length
-    ? `No candidate has been accepted, and the acts checklist still has ${owed.join(", ")} not shown done (actsMissing).`
-    : stillMissing
-      ? "No candidate has been accepted, and the instruction asks for a set of records no step gathered yet (stillMissing: record_producer)."
-      : "No candidate has been accepted, and nothing yet shows every act the instruction asks for done on the right item.";
-  return `${gap} Going back to pages already seen, or running the same search again, will not change that, and submitting now would submit what is still missing.`
-    + " Take a route not yet tried: a control on the current page you have not used (an option or variant choice, an \"Options\", \"More\" or \"See all\" link, a related or similar items section), or going back to a listing and opening a result you have not opened."
-    + " For example, on a library catalogue where the title shown is the wrong edition, its \"Other editions\" link or a search for the title without the edition words reaches the right one."
-    + " Submit the whole candidate only once the evidence shows every act the instruction asks for done, using steps that were seen working, then test its returned revision and digest. Do not complete an untested candidate.";
-}
-
-/** A planning loop's redirection: what repeating got it and its own way forward. */
-function planningInstruction(input: AutomationStudioLlmEvidenceStallRedirectInput, forward: AutomationStudioLlmEvidencePlanningStep): string {
-  return [
-    `The last ${input.stepsWithoutProgress} steps told you nothing you did not already have.`,
-    input.repeatingToolIds.length
-      ? "The tools named in repeatingToolIds are answering with what they already answered; asking them again will return the same thing again."
-      : "Repeating a request returns the result you already hold.",
-    forward.instruction
-  ].join(" ");
-}
-
 function instruction(input: AutomationStudioLlmEvidenceStallRedirectInput, refused: boolean, stillMissing: "record_producer" | undefined): string {
-  if (input.discoveryOnly) {
-    // A receipt whose trial failed on record, or that a refusal cleared, is never recommended for a test (t741, social 0166).
-    const untestable = input.candidate
-      ? automationStudioLlmEvidenceUntestableReceiptWords(input.candidate, { submit: input.finishing?.submit ?? "core.submit_candidate", test: input.finishing?.test ?? "core.test_candidate" })
-      : undefined;
-    const next = untestable ?? (input.candidate
-      ? `The latest accepted candidate has receipt ${JSON.stringify({ revision: input.candidate.revision, digest: input.candidate.digest })}. Use ${input.finishing?.test ?? "core.test_candidate"} with that exact revision and digest if its trial has not answered yes. Complete only after yes for that exact receipt; change and resubmit only when its feedback names a cause in the Flow.`
-      : candidateCovered(input, stillMissing)
-        ? "No candidate has been accepted. Use the evidence already gathered, correct any named submission issues and submit the whole candidate, then test its returned revision and digest. Do not complete an untested candidate."
-        : untriedRoutes(actsMissing(input), stillMissing));
-    return `The last ${input.stepsWithoutProgress} steps added no new evidence. Repeating the same request returns the answer already held. ${next}`;
-  }
-  if (input.forward) return planningInstruction(input, input.forward);
   // What is missing leads, because it is the only sentence here that says what
   // to do next rather than what not to do again.
   const said = stillMissing ? [RECORDS_MISSING] : [];

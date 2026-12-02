@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_TOKENS_PER_RUN_DEFAULT_CLEARED_KEY, defaultAutomationStudioFlowSettingsMetadata } from "../../../../../flows/authoring/model/index.ts";
-import { mergedFlowSettingsMetadata, trainingModeSettingsFromMetadata, withoutAutomationStudioTokensPerRunDefault } from "../index.ts";
+import { mergedFlowSettingsMetadata, withoutAutomationStudioTokensPerRunDefault } from "../index.ts";
+
+/** The resolved settings' stored budgets, as written (their training-mode reader went with t1114 B16). */
+const budgetsOf = (metadata: JsonObject): Record<string, unknown> => ((metadata.trainingModeSettings as JsonObject | undefined)?.budgets ?? {}) as Record<string, unknown>;
 
 /** Training settings as a Flow created before 2026-09-30 stored them. */
 function stored(maxTokensPerRun: number | undefined, extra: JsonObject = {}): JsonObject {
@@ -41,22 +44,22 @@ describe("the retired 12,000-token default", () => {
   });
 
   it("reads as unset once settings are resolved, so nothing caps the run's tokens", () => {
-    expect(trainingModeSettingsFromMetadata(mergedFlowSettingsMetadata(stored(12000))).budgets).not.toHaveProperty("maxTokensPerRun");
-    expect(trainingModeSettingsFromMetadata(mergedFlowSettingsMetadata(undefined)).budgets).not.toHaveProperty("maxTokensPerRun");
+    expect(budgetsOf(mergedFlowSettingsMetadata(stored(12000)))).not.toHaveProperty("maxTokensPerRun");
+    expect(budgetsOf(mergedFlowSettingsMetadata(undefined))).not.toHaveProperty("maxTokensPerRun");
   });
 
   it("leaves any other value a person set exactly as it is", () => {
     for (const value of [128, 11999, 12001, 22000, 1_000_000]) {
       const metadata = stored(value);
       expect(withoutAutomationStudioTokensPerRunDefault(metadata), String(value)).toBe(metadata);
-      expect(trainingModeSettingsFromMetadata(mergedFlowSettingsMetadata(metadata)).budgets?.maxTokensPerRun, String(value)).toBe(value);
+      expect(budgetsOf(mergedFlowSettingsMetadata(metadata)).maxTokensPerRun, String(value)).toBe(value);
     }
   });
 
   it("leaves a 12,000 a person set after the clearing, on a Flow that already carries the key", () => {
     const metadata = stored(12000, { [AUTOMATION_STUDIO_TOKENS_PER_RUN_DEFAULT_CLEARED_KEY]: true });
     expect(withoutAutomationStudioTokensPerRunDefault(metadata)).toBe(metadata);
-    expect(trainingModeSettingsFromMetadata(mergedFlowSettingsMetadata(metadata)).budgets?.maxTokensPerRun).toBe(12000);
+    expect(budgetsOf(mergedFlowSettingsMetadata(metadata)).maxTokensPerRun).toBe(12000);
   });
 
   it("is idempotent, and answers for metadata with no settings at all", () => {

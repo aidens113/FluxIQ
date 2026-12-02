@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FluxIQ } from "../../client/index.ts";
+import { FluxIQ } from "../../node/index.ts";
 import { loadPrivateKeyFile } from "../../keys/index.ts";
 import { checkedListingsScenario } from "../../tests/fake-engine/checked-listings-scenario.ts";
 import { listingsNode } from "../../tests/fake-engine/listings-node.ts";

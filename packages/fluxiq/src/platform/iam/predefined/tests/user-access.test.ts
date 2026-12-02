@@ -36,6 +36,32 @@ describe("FluxIQUserAccess own client credentials", () => {
   });
 });
 
+describe("FluxIQUserAccess FluxNode runs (t1114 B12)", () => {
+  // The FluxNode API's run actions, each decided on the workspace FRN for the panel, a paired client and an API key.
+  const RUN_ACTIONS = ["studio:ListFluxNodeRuns", "studio:GetFluxNodeRun", "studio:FollowFluxNodeRun", "studio:GetFluxNodeRunEvidence", "studio:AnswerFluxNodeRun", "studio:StopFluxNodeRun", "studio:ControlFluxNodeRun", "studio:ExportFluxNodeFlow", "studio:ExportFluxNodeFlowById"];
+  const browser = compileIamPolicySet({ identity: [IAM_USER_ACCESS], guardrails: [], sessions: [IAM_CONNECTED_SESSION], boundary: null }, ALICE, WS);
+
+  it("lets a member reach their runs on the workspace FRN from every origin a FluxNode call carries, a paired browser's credential included", () => {
+    for (const action of RUN_ACTIONS) {
+      for (const origin of ["panel", "extension-chat", "api", "cli"] as const) expect(decideFrom(origin, action, iamWorkspaceFrn(WS)), `${origin} ${action}`).toBe("allow");
+      expect(evaluateIamRequest(browser, ALICE, action, [{ frn: iamWorkspaceFrn(WS) }], { workspaceId: WS, origin: "extension-chat", currentTimeMs: 0 }).decision, `browser ${action}`).toBe("allow");
+    }
+    // Starting a run and registering a FluxNode were already a member's, as creates on the workspace.
+    for (const action of ["studio:CreateFluxNodeRun", "studio:CreateFluxNodeSpec"]) expect(decide(action, iamWorkspaceFrn(WS)), action).toBe("allow");
+  });
+
+  it("grants them in no other workspace, on no person's user and on no one else's content", () => {
+    for (const action of RUN_ACTIONS) {
+      for (const frn of [iamWorkspaceFrn("ws-2"), BOB_USER]) expect(decide(action, frn, "bob"), `${action} ${frn}`).toBe("deny");
+      expect(decide(action, `frn:fluxiq:studio:${WS}:project/p2`, "bob"), action).toBe("deny");
+    }
+  });
+
+  it("widens nothing else on the workspace FRN", () => {
+    for (const action of ["studio:GetFlow", "studio:Snapshot", "studio:ListFlows", "studio:DeleteFluxNodeRun", "studio:UpdateFlowSettings"]) expect(decide(action, iamWorkspaceFrn(WS)), action).toBe("deny");
+  });
+});
+
 describe("FluxIQUserAccess filtered workspace lists", () => {
   it("allows the filtered project list on the workspace FRN, whose items then need OwnData", () => {
     expect(decide("studio:Projects", iamWorkspaceFrn(WS))).toBe("allow");

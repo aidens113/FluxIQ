@@ -3,9 +3,10 @@
 import { useMemo } from "react";
 import type { ProgramCommandTransport } from "../data/program-transport";
 import { useProgramTransport } from "../data/use-program-transport";
-import { cancelRuntimeSession, executeRuntimeSession, exportRuntimeRunAudit, getRuntimeRunControl, pauseRuntimeSession, resumeRuntimeSession, startRuntimeSession } from "./run-commands";
+import { exportRuntimeRunAudit, followRuntimeRun, handBackRuntimeRun, startRuntimeRun, stopRuntimeRun, takeOverRuntimeRun } from "./run-commands";
 import { getRuntimeFlowReadiness, getRuntimeRunActionDetail, getRuntimeRunDetail, getRuntimeRunEventDetail, listRuntimeRunActions, listRuntimeRunEvents, listRuntimeRuns } from "./run-queries";
-import { generateFlowBootstrapAdaptation, generateFlowFromWebsiteExplorationAdaptation, saveFlowGenerationInstruction } from "../authoring/authoring-commands";
+import { authorFlowByRun, type FlowAuthoringAnswer, type FlowAuthoringRequest } from "../fluxnode-runs";
+import type { ApiResponse } from "../../programs/program-api";
 import { currentProgramDomainId, deleteRunDatasets, exportRunDataset, getRunDatasetPage, listRunDatasets, runDatasetDownloadHref, type RunDatasetCommands } from "../datasets";
 export type RuntimeViewHostModel = {
   projectId: string | null;
@@ -51,20 +52,20 @@ export type RuntimeDetailCommands = {
 export type RuntimeExecutionCommands = {
   taskInstructions?: Pick<ProgramCommandTransport, "post">;
   loadReadiness(payload: { projectId: string; flowId: string }): ReturnType<typeof getRuntimeFlowReadiness>;
-  start(payload: Record<string, any>): ReturnType<typeof startRuntimeSession>;
-  execute(payload: Record<string, any>): ReturnType<typeof executeRuntimeSession>;
-  generateBootstrap(payload: { projectId: string; flowId: string; permittedConsequences?: string[] }): ReturnType<typeof generateFlowBootstrapAdaptation>;
-  saveGenerationInstruction(payload: { projectId: string; flowId: string; instruction: string; instructionId?: string; linkedRecordingIds?: string[] }): ReturnType<typeof saveFlowGenerationInstruction>;
-  generateFromWebsite(payload: { projectId: string; flowId: string; permittedConsequences?: string[] }): ReturnType<typeof generateFlowFromWebsiteExplorationAdaptation>;
-  cancel(payload: { projectId: string; runId: string }): ReturnType<typeof cancelRuntimeSession>;
+  /** Starts the Flow's FluxNode and answers at once with the run. */
+  startRun(payload: Parameters<typeof startRuntimeRun>[0]): ReturnType<typeof startRuntimeRun>;
+  /** Follows a started run to its end, passing on its events and asking the person where it needs them. */
+  followRun(runId: string, options?: Parameters<typeof followRuntimeRun>[1]): ReturnType<typeof followRuntimeRun>;
+  buildByRun(payload: FlowAuthoringRequest): Promise<FlowAuthoringAnswer>;
+  saveGenerationInstruction(payload: { projectId: string; flowId: string; instruction: string; instructionId?: string; linkedRecordingIds?: string[] }): Promise<ApiResponse<{ instruction?: { instructionId?: string; status?: string } }>>;
+  exploreByRun(payload: FlowAuthoringRequest): Promise<FlowAuthoringAnswer>;
+  stop(runId: string): ReturnType<typeof stopRuntimeRun>;
   /**
-   * Pause, take control, resume, and the live read behind them. Optional for
-   * the same reason `datasets` is: suites build this set as a literal, and the
-   * run controls are shown only when the host binds them.
+   * Take control and hand it back. Optional for the same reason `datasets` is: suites build this set as a
+   * literal, and the run controls are shown only when the host binds them.
    */
-  pause?(payload: Parameters<typeof pauseRuntimeSession>[1]): ReturnType<typeof pauseRuntimeSession>;
-  resume?(payload: Parameters<typeof resumeRuntimeSession>[1]): ReturnType<typeof resumeRuntimeSession>;
-  readControl?(payload: Parameters<typeof getRuntimeRunControl>[1]): ReturnType<typeof getRuntimeRunControl>;
+  takeOver?(runId: string): ReturnType<typeof takeOverRuntimeRun>;
+  handBack?(runId: string): ReturnType<typeof handBackRuntimeRun>;
 };
 
 export function useRuntimeHistoryCommands(): RuntimeHistoryCommands {
@@ -102,14 +103,13 @@ export function useRuntimeExecutionCommands(): RuntimeExecutionCommands {
   return useMemo(() => ({
     taskInstructions: transport,
     loadReadiness: (payload) => getRuntimeFlowReadiness(transport, payload),
-    start: (payload) => startRuntimeSession(transport, payload),
-    execute: (payload) => executeRuntimeSession(transport, payload),
-    generateBootstrap: (payload) => generateFlowBootstrapAdaptation(transport, payload),
-    saveGenerationInstruction: (payload) => saveFlowGenerationInstruction(transport, payload),
-    generateFromWebsite: (payload) => generateFlowFromWebsiteExplorationAdaptation(transport, payload),
-    cancel: (payload) => cancelRuntimeSession(transport, payload),
-    pause: (payload) => pauseRuntimeSession(transport, payload),
-    resume: (payload) => resumeRuntimeSession(transport, payload),
-    readControl: (payload) => getRuntimeRunControl(transport, payload)
+    startRun: (payload) => startRuntimeRun(payload),
+    followRun: (runId, options) => followRuntimeRun(runId, options),
+    buildByRun: (payload) => authorFlowByRun("build", payload),
+    saveGenerationInstruction: (payload) => transport.post("save-flow-generation-instruction", payload),
+    exploreByRun: (payload) => authorFlowByRun("explore", payload),
+    stop: (runId) => stopRuntimeRun(runId),
+    takeOver: (runId) => takeOverRuntimeRun(runId),
+    handBack: (runId) => handBackRuntimeRun(runId)
   }), [transport]);
 }

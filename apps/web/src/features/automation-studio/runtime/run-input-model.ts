@@ -40,16 +40,12 @@ export function parseRuntimeRunInputDocument(inputText: string): RuntimeRunInput
 export function buildAutomationRuntimeRunPayload(input: {
   projectId: string | null;
   flowId?: string;
-  mode: AutomationRuntimeRunMode;
   inputText: string;
-  maxSteps: string;
-}): { ok: true; payload: any } | { ok: false; error: string } {
+}): { ok: true; payload: { projectId: string; flowId: string; inputs: Record<string, any> } } | { ok: false; error: string } {
   if (!input.projectId || !input.flowId) return { ok: false, error: "Select a Flow before running." };
   const inputDocument = parseRuntimeRunInputDocument(input.inputText);
   if (!inputDocument.ok) return { ok: false, error: inputDocument.error };
-  const maxSteps = input.maxSteps.trim() ? Number(input.maxSteps) : undefined;
-  if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps <= 0)) return { ok: false, error: "Max steps must be a positive whole number." };
-  return { ok: true, payload: { projectId: input.projectId, flowId: input.flowId, inputs: inputDocument.value, adaptiveMode: input.mode, ...(maxSteps !== undefined ? { maxSteps } : {}) } };
+  return { ok: true, payload: { projectId: input.projectId, flowId: input.flowId, inputs: inputDocument.value } };
 }
 
 export function runtimeFlowInputPorts(flow: any): any[] {

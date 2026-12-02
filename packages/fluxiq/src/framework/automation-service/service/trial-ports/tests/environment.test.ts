@@ -9,9 +9,7 @@ import type { AutomationStudioServiceTrialCollaborators } from "../collaborators
 import { FLOW, PARENT, PROJECT, fakeCollaborators } from "./fakes.ts";
 
 const RESOLUTION = { scope: PARENT.scope, runtimeCapabilities: [], permissions: [] };
-const hook = async () => ({ fixture: "reset" });
-
-function environmentOf(options: { observedStateKeys?: readonly string[]; prepareStart?: typeof hook } = {}) {
+function environmentOf(options: { observedStateKeys?: readonly string[] } = {}) {
   const fake = fakeCollaborators();
   const registry = new AutomationStudioNodeRegistry();
   const environment = automationStudioServiceTrialEnvironment(fake.collaborators, { projectId: PROJECT, flowId: FLOW, sourceInstructionIds: ["instruction.1"], startLocation: "https://start.test/", registry, resolution: RESOLUTION, ...options });
@@ -40,7 +38,7 @@ describe("a build's trial environment from the service's collaborators", () => {
     expect(await environment.openSession({ runId: "run.1", metadata: { trial: true } })).toBe(session);
     await environment.writeSession(session);
     expect(calls).toEqual([
-      { name: "startRuntimeSession", args: [{ projectId: PROJECT, flowId: FLOW, runId: "run.1", metadata: { trial: true } }] },
+      { name: "openRunSession", args: [{ projectId: PROJECT, flowId: FLOW, runId: "run.1", metadata: { trial: true } }] },
       { name: "writeRuntimeSession", args: [PROJECT, session] }
     ]);
   });
@@ -69,8 +67,10 @@ describe("a build's trial environment from the service's collaborators", () => {
     expect(typeof environment.actionAttempts).toBe("function");
   });
 
-  it("carries the view keys and the start hook it is given, and neither when given none", () => {
-    expect(environmentOf({ observedStateKeys: ["read.view"], prepareStart: hook }).environment).toMatchObject({ observedStateKeys: ["read.view"], prepareStart: hook });
+  it("carries the view keys it is given, and never a start hook (t1114)", () => {
+    const given = environmentOf({ observedStateKeys: ["read.view"] }).environment;
+    expect(given).toMatchObject({ observedStateKeys: ["read.view"] });
+    expect(given.prepareStart).toBeUndefined();
     const bare = environmentOf().environment;
     expect(bare.observedStateKeys).toBeUndefined();
     expect(bare.prepareStart).toBeUndefined();

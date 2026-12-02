@@ -1,5 +1,5 @@
-// The project's library of saved parts: search it, read a part, keep a Subflow of a
-// Flow as one, and run one. Thin on purpose: each handler names the fields it forwards and
+// The project's library of saved parts: search it, read a part, and keep a Subflow of a
+// Flow as one. Running a part has no endpoint: a run is a FluxNode run (t1114). Thin on purpose: each handler names the fields it forwards and
 // the service's `projectParts` does the work, so a body carries nothing else into it.
 //
 // **These assert the project's domain access**, as the dataset and task routes do, before anything
@@ -8,7 +8,7 @@
 // `service.projectParts` asserts nothing itself: a build and an attempt call it from inside the
 // project they are already working in, and only these routes take a domain from a request.
 
-import { AUTOMATION_STUDIO_ENDPOINTS, type GetProjectPartRequest, type ListProjectPartsRequest, type RunProjectPartRequest, type SaveProjectPartRequest } from "../../../../api-contracts/automation.ts";
+import { AUTOMATION_STUDIO_ENDPOINTS, type GetProjectPartRequest, type ListProjectPartsRequest, type SaveProjectPartRequest } from "../../../../api-contracts/automation.ts";
 import { boundedIdentifier } from "../../../../framework/automation-service/service/flow-bootstrap-requests/index.ts";
 import type { ProgramApiRequest } from "../../../_shared/api.ts";
 import type { AutomationStudioApiDependencies } from "./dependencies.ts";
@@ -60,19 +60,6 @@ export function registerProjectPartEndpoints(dependencies: AutomationStudioApiDe
     handler: async (request) => {
       const projectId = await assertedProject(request);
       return answer(await service.projectParts.save({ ...saveRequest(request.payload), projectId }));
-    }
-  });
-  registry.register({
-    programId: "automation-studio",
-    endpoint: AUTOMATION_STUDIO_ENDPOINTS.runProjectPart, assistant: { hidden: "Project parts are saved Subflows, which are being retired; people work with whole Flows instead." },
-    permission: "runtime.control",
-    classification: "authoring",
-    action: "studio:RunProjectPart",
-    accessLevel: "Write",
-    resource: endpointResource.project(),
-    handler: async (request) => {
-      const projectId = await assertedProject(request);
-      return answer(await service.projectParts.run({ ...runRequest(request.payload), projectId }));
     }
   });
 }
@@ -129,20 +116,5 @@ function saveRequest(payload: unknown): SaveProjectPartRequest {
     subflowId: String(b.subflowId ?? ""),
     ...(text(b.name) !== undefined ? { name: text(b.name)! } : {}),
     ...(text(b.purpose) !== undefined ? { purpose: text(b.purpose)! } : {})
-  };
-}
-
-function runRequest(payload: unknown): RunProjectPartRequest {
-  const b = body(payload);
-  const inputs = b.inputs && typeof b.inputs === "object" && !Array.isArray(b.inputs) ? b.inputs as NonNullable<RunProjectPartRequest["inputs"]> : undefined;
-  const permitted = words(b.permittedConsequences);
-  return {
-    projectId: String(b.projectId ?? ""),
-    partId: String(b.partId ?? ""),
-    ...(typeof b.version === "number" ? { version: b.version } : {}),
-    ...(inputs ? { inputs } : {}),
-    ...(permitted !== undefined ? { permittedConsequences: Array.isArray(permitted) ? permitted : [permitted] } : {}),
-    ...(b.acknowledgedRepeat === true ? { acknowledgedRepeat: true } : {}),
-    ...(text(b.newRunId) !== undefined ? { newRunId: text(b.newRunId)! } : {})
   };
 }

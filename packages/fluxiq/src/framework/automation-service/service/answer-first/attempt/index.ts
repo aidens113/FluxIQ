@@ -9,3 +9,6 @@ export { runAutomationStudioAnswerFirstAttempt } from "./run-attempt.ts";
 export { automationStudioAnswerFirstAnswerOnStop } from "./stop-answer.ts";
 export { automationStudioAnswerFirstTaskWords } from "./task-words.ts";
 export { automationStudioAnswerFirstCallChain } from "./call-chain.ts";
+// What the offline engine reads of an attempt as it runs, and how the rounds ended (`../offline-engine/`).
+export type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
+export type { AutomationStudioAnswerFirstRoundsEnding } from "./rounds.ts";

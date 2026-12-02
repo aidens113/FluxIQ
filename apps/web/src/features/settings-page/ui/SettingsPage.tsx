@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { usePanelModelKeys } from "../../model-keys";
-import { PublishPanelPage } from "../../panel-shell";
+import { PublishPanelPage, usePanelContext } from "../../panel-shell";
 import { useSettingsData, useSettingsPort, useWorkspaceHasOthers } from "../data";
 import { AiKeysSection } from "./AiKeysSection";
 import { AppearanceSection } from "../appearance";
 import { StartingHumannessSection } from "../humanness";
+import { OfflineSettingsSection } from "../offline";
 import { AllowanceSection } from "./AllowanceSection";
 import type { EngineTool } from "../model";
 import { AssistantModelSection } from "./AssistantModelSection";
@@ -19,6 +20,7 @@ export function SettingsPage(props: { engineTools?: readonly EngineTool[]; mayCh
   const modelKeys = usePanelModelKeys();
   const sharing = useWorkspaceHasOthers();
   const data = useSettingsData(port, { mayChooseForWorkspace: props.mayChooseForWorkspace });
+  const { context } = usePanelContext();
   const [selectedId, setSelectedId] = useState("");
   const selected = data.keys.some((key) => key.id === selectedId) ? selectedId : "";
   return (
@@ -41,6 +43,7 @@ export function SettingsPage(props: { engineTools?: readonly EngineTool[]; mayCh
         <p>Connecting and approving browsers and apps is under <a href="/security/devices">Security, Devices and apps</a>.</p>
       </section>
       <StartingHumannessSection port={port} />
+      <OfflineSettingsSection projectId={context.projectId} />
       <AppearanceSection />
       <EngineToolsSection {...(props.engineTools ? { tools: props.engineTools } : {})} />
     </div>

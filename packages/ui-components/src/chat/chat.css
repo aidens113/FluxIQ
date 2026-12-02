@@ -761,3 +761,10 @@
 
 /* A question that offers its own Stop puts the header's away (`conversation/ask-offers-stop.ts`). */
 .chat-work-controls[data-ask-has-stop="true"] .chat-stop { display: none; }
+
+/* The question a followed FluxNode run waits on the person for, above the status line. */
+.chat-run-ask { display: flex; flex-direction: column; gap: 6px; max-width: var(--chat-column); margin: 0 auto 6px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 10px; }
+.chat-run-ask[hidden] { display: none; }
+.chat-run-ask-reason { margin: 0; }
+.chat-run-ask-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-run-ask-status { color: var(--muted); font-size: 12px; }

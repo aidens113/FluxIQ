@@ -124,8 +124,8 @@ describe("the feedback on a completed plan that was refused", () => {
     expect(unresolved.feedback.previous).toBe(script);
     // Labelled refused, and never "just sent": the refusal stays in evidence after a later revision is accepted (t498).
     expect(unresolved.feedback.instruction).toContain("Where previous is given, it is the script this call sent, and it was refused: it is no revision");
-    expect(unresolved.feedback.instruction).toContain("Once a later submission is accepted, edit the script of the revision core.current_flow names, never this refused one.");
-    // No standing claim of a current Flow: core.current_flow alone names it (t503).
+    expect(unresolved.feedback.instruction).toContain("Send it again with only the listed issues corrected");
+    expect(unresolved.feedback.instruction).not.toContain("core.current_flow");
     expect(unresolved.feedback.instruction).not.toContain("current Flow");
     expect(unresolved.feedback.instruction).not.toContain("just sent");
 

@@ -36,7 +36,8 @@ export class FluxNodeIdempotencyKeys {
 
   async claim(projectId: string, caller: FluxNodeCaller, key: string, identity: FluxNodeRequestIdentity): Promise<{ scope: string } | "conflict" | "busy"> {
     // The caller is trusted by the service surface; requests cannot nominate a principal or project.
-    const slot = createHash("sha256").update(canonicalJson({ principal: caller.principal, key })).digest("hex");
+    // A person's keys are theirs alone (t1114 I-2); the owner's slot is as it always was, so its stored keys still match.
+    const slot = createHash("sha256").update(canonicalJson(caller.principal === "person" ? { principal: caller.principal, actorUserId: caller.actorUserId, key } : { principal: caller.principal, key })).digest("hex");
     const request = createHash("sha256").update(canonicalJson(identity.projection)).digest("hex");
     const found: { value?: Stored } = {};
     const change = (stored: Stored): Stored => {

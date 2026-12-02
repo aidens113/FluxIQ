@@ -13,7 +13,8 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 it("refuses unreadable scoped execution state before admitting a keyed retry across restart", async () => {
-  const lane = await fluxNodeLane(cleanups);
+  // A Core whose run records were lost (t1114 keeps them): only the durable key claim guards this retry.
+  const lane = await fluxNodeLane(cleanups, { forgetRuns: true });
   const spec = { name: "library.corrupt-scope", runtime: "library", start: "library://account", goal: "Renew the card.", scope: { acts: ["change"] }, options: { judge: "off" } };
   const script = [runNode("save", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Saved.")];
   const body = { spec, inputs: {}, idempotencyKey: "before-corruption" };
@@ -43,7 +44,8 @@ it("refuses unreadable scoped execution state before admitting a keyed retry acr
 });
 
 it("refuses a corrupt execution/task binding before admission and releases its owner", async () => {
-  const lane = await fluxNodeLane(cleanups);
+  // A Core whose run records were lost (t1114 keeps them): only the durable key claim guards this retry.
+  const lane = await fluxNodeLane(cleanups, { forgetRuns: true });
   const spec = { name: "library.corrupt-binding", runtime: "library", start: "library://account", goal: "Renew the card.", scope: { acts: ["change"] }, options: { judge: "off" } };
   const body = { spec, inputs: {}, idempotencyKey: "binding-corruption" };
   await lane.run(body, { script: [runNode("save", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Saved.")] });

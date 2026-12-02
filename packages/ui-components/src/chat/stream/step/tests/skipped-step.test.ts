@@ -49,7 +49,7 @@ test("a skip row for another step, or for an act already done, does not settle t
   // An act found already done once its step was announced (Core's answer-first run gate) is that
   // step's one card, already done: it read "Done" (`run-mwbadi79-d928f922`, attempt 2).
   const already = outcomes([started(1, "n2.close", 2, "Close the panel"), skippedRow(2, "n2.close", "already_done", "Already done: Close the panel")]);
-  assert.deepEqual(already, ["Already done — not pressed again"]);
+  assert.deepEqual(already, ["Already done: not pressed again"]);
 });
 
 test("a step whose control already showed the asked state says it was not pressed, on its one card, and not as a failure", () => {

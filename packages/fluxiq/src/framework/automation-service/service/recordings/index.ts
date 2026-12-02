@@ -1,4 +1,3 @@
-export * from "./candidate-definitions.ts";
 export * from "./deletion.ts";
 export * from "./directory-removal.ts";
 export * from "./entry-removal.ts";

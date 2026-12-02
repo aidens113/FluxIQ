@@ -2,14 +2,13 @@
 // `programs/_shared/runtime.ts`): with tracing on, one episodes object over the
 // service's own per-project pool (D10), declaring the gateway tap's streams and
 // the contract versions a reader checks, installed for the service's build,
-// run and trial ports to find; the capture source the client gateway is
-// handed; the candidate start hook, recording its answers; and, once the
-// client gateway exists, offline-first trials in builds over it and these
-// traces (trace plan P6). Off: nothing is built, installed or passed, and the
-// start hook is the one given.
+// run and trial ports to find; and the capture source the client gateway is
+// handed. Off: nothing is built, installed or passed. (The candidate start
+// hook and offline-first trials in builds went with the candidate and project
+// modes, t1114.)
 //
 // The pool is asked for when an episode opens, not now: the service that owns
-// it is constructed after the start hook it is handed. A service without
+// it is constructed after this host. A service without
 // project storage (in-process hosts and tests) keeps its traces in memory.
 // Persisted traces are sealed with the protection of the service that adopted
 // the pool, read from where that service keeps it (`./service-pools.ts`), so
@@ -24,21 +23,17 @@ import {
   type ClientGatewayTraceStore
 } from "../../../../client-gateway/index.ts";
 import type { AutomationStudioProjectDatabasePool } from "../../../../framework/persistence/automation/index.ts";
-// From its owner, not the barrel: `../../service/offline-first/index.ts` leads back here through the trial runners.
-import { AutomationStudioOfflineTrialInstallation } from "../../../../framework/automation-service/service/offline-first/installation.ts";
 import { AutomationStudioGatewayTraceEpisodes } from "../episodes.ts";
 import { AutomationStudioGatewayTraceInstallation } from "../installation.ts";
 import { AutomationStudioGatewayTraceProjectStore } from "./project-store.ts";
-import { automationStudioOfflineTrialSessionView } from "./offline-trial-session-view.ts";
 import { AutomationStudioGatewayTraceServicePools } from "./service-pools.ts";
-import { automationStudioGatewayTraceStartHook } from "./start-hook.ts";
 import type { AutomationStudioGatewayTraceEpisodesOptions } from "../types.ts";
 import type { AutomationStudioGatewayTraceHost } from "./types.ts";
 
 /** Buffered events are written every 256 events, and every second while any wait. */
 const HOST_FLUSH = Object.freeze({ everyEvents: 256, intervalMs: 1_000 });
 
-const OFF: AutomationStudioGatewayTraceHost = Object.freeze({ episodes: undefined, source: undefined, startHook: (hook) => hook, storeFor: undefined, installOfflineTrials: () => undefined, uninstall: () => undefined });
+const OFF: AutomationStudioGatewayTraceHost = Object.freeze({ episodes: undefined, source: undefined, storeFor: undefined, uninstall: () => undefined });
 
 /**
  * Builds and installs the host's trace episodes when `enabled`, in place of
@@ -75,19 +70,11 @@ export function createAutomationStudioGatewayTraceHost(input: {
     ...(input.options?.reportFailure ? { reportFailure: input.options.reportFailure } : {})
   });
   const uninstallEpisodes = AutomationStudioGatewayTraceInstallation.install(episodes);
-  // Offline-first trials (trace plan P6, D44) read the traces these episodes write; no reevaluator yet (tier 1).
-  let uninstallOfflineTrials = (): void => undefined;
   return {
     episodes,
     source: episodes.gatewaySource,
-    startHook: (hook) => (hook === undefined ? undefined : automationStudioGatewayTraceStartHook(hook, episodes)),
     storeFor,
-    installOfflineTrials: (gateway) => {
-      uninstallOfflineTrials();
-      uninstallOfflineTrials = AutomationStudioOfflineTrialInstallation.install({ gateway, storeFor, sessionViewFor: (projectId) => automationStudioOfflineTrialSessionView(gateway, projectId) });
-    },
     uninstall: () => {
-      uninstallOfflineTrials();
       uninstallEpisodes();
     }
   };

@@ -6,7 +6,7 @@
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_PART_NEWER_TRIAL_KEY, automationStudioPartPinOf } from "../../../../../engine/automation/frames/index.ts";
 import type { AutomationStudioFlowAdaptation } from "../../../../../flows/authoring/model/index.ts";
-import { automationStudioRecordedVerdictIsNo } from "../../../../../runtime/result-verification/run-record.ts";
+import { automationStudioRecordedVerdictIsNo } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioProjectDatabasePool } from "../../../../persistence/automation/index.ts";
 import { withProjectPartStores } from "../stores.ts";
 

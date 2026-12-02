@@ -1,5 +1,3 @@
-import type { AutomationStudioCandidateAuthoringResult } from "../../flow-authoring/bootstrap/authoring-result/index.ts";
-import type { AutomationStudioFlowTaskProcessing } from "../../flow-authoring/draft/index.ts";
 // What a conversation command is, what it runs against, and what it answers.
 //
 // Types only. A command is a capability the chat can choose that Core runs
@@ -7,13 +5,17 @@ import type { AutomationStudioFlowTaskProcessing } from "../../flow-authoring/dr
 // script. It reaches the rest of Core only through a port that calls the
 // program registry with the caller's own actor and scope, so every endpoint's
 // permission and handler checks apply to it exactly as they apply to a button.
+// Work the chat asks for -- doing a task, running or improving a Flow -- is a
+// FluxNode run (t1114 I-5), started through `fluxNodes`, bound to the person.
+
+import type { AutomationStudioFlowTaskProcessing } from "../../flow-authoring/draft/index.ts";
 
 import type { AutomationStudioActionConsequence } from "../../action-permission-requests/index.ts";
 import type { AutomationStudioPanelCapability } from "../../../framework/automation-service/panel-capabilities/index.ts";
 import type { AutomationStudioConversationAsk } from "../ask.ts";
 import type { AutomationStudioConversationTurn } from "../turn.ts";
 import type { AutomationStudioConversationAutomationTurnRequest } from "../writer.ts";
-import type { AutomationStudioConversationAnswered } from "./build.ts";
+import type { AutomationStudioConversationCommandFluxNodes, AutomationStudioConversationFluxNodeRun } from "../fluxnodes/index.ts";
 
 /** What one registry call came back with, in the registry's own shape. */
 export type AutomationStudioConversationCommandCallResult = {
@@ -60,6 +62,16 @@ export type AutomationStudioConversationCommandHost = {
 /** Everything one run of a command works with. */
 export type AutomationStudioConversationCommandContext = {
   port: AutomationStudioConversationCommandPort;
+  /**
+   * The FluxNode service, bound to the person whose turn asked (I-5): the one way a command starts work. Built
+   * from the turn's actor (`../fluxnodes/caller.ts`); a host with no service bound refuses every call in words.
+   */
+  fluxNodes: AutomationStudioConversationCommandFluxNodes;
+  /**
+   * Told the moment a command's FluxNode run is under way, so the turn's answer can carry it (`./execute.ts`)
+   * while the command goes on to wait for the ending. Absent outside a turn.
+   */
+  runStarted?(run: AutomationStudioConversationFluxNodeRun): void;
   host: AutomationStudioConversationCommandHost;
   projectId: string;
   conversationId: string;
@@ -131,12 +143,8 @@ export type AutomationStudioConversationCommandOutcome = {
   flowId?: string;
   runId?: string;
   adaptationId?: string;
-  /** Successful authoring only; never a verified or executable result. */
-  candidate?: AutomationStudioCandidateAuthoringResult;
-  /** With `candidate`: the build's ending row already said how it ended, so the draft's card line says no verdict (`./build.ts`, t753). */
-  candidateTold?: boolean;
-  /** What an answer-first attempt answered, read through the contract (`./build.ts`). The thread is told one line, and reads the rest back by route. */
-  answered?: Pick<AutomationStudioConversationAnswered, "attempt" | "result" | "candidateId">;
+  /** The FluxNode run the command started: a client follows its events by it. */
+  run?: AutomationStudioConversationFluxNodeRun;
   /** Asked after the result is written, when the command's work needs a yes before it takes effect. */
   confirm?: AutomationStudioConversationCommandConfirmation;
   /**
@@ -163,6 +171,11 @@ export type AutomationStudioConversationCommand = {
   /** True for work that takes minutes: it runs after the request has answered, and its result arrives as a turn. */
   background: boolean;
   /**
+   * True for work that is a FluxNode run (I-5): a background command that starts one is answered once the run is
+   * under way, so the answer carries it; any other background command is answered at once.
+   */
+  startsRun?: true;
+  /**
    * The thread's first reply when the chat chooses this command: what will be
    * done, for the person, in plain words and without the command's title
    * (UI D9: the chat read `Doing "Create an automation here".`). Absent, the
@@ -185,6 +198,6 @@ export type AutomationStudioConversationCommandExecution = {
   flowId?: string;
   runId?: string;
   adaptationId?: string;
-  /** Successful authoring only; never a verified or executable result. */
-  candidate?: AutomationStudioCandidateAuthoringResult;
+  /** The FluxNode run the work is, once it is under way: a client follows its events by it (I-5). */
+  run?: AutomationStudioConversationFluxNodeRun;
 };

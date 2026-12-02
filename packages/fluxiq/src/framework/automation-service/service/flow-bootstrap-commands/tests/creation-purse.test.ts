@@ -57,4 +57,21 @@ describe("a Flow creation that ended", () => {
     expect(creation.purse.spentUsd()).toBe(0.02);
     expect(await held.get(PROJECT, FLOW)).toMatchObject({ spentUsd: 0.03, builds: 1 });
   });
+
+  it("carries the request's reading into an answer-first attempt's purse, and still never touches the record", async () => {
+    const held = await store(0.03);
+    const first = await automationStudioFlowBootstrapCreationPurse({ store: held, projectId: PROJECT, flowId: FLOW, repair: true, carryInterpretation: true, flowPurse: false, interpretationCostUsd: 0.004, interpretationCalls: 1, ceilingUsd: 1 });
+    expect(first.purse.spentUsd()).toBe(0.004);
+    await first.run(async () => {
+      call(0.02);
+    });
+    expect(first.purse.spentUsd()).toBeCloseTo(0.024, 10);
+    // The next attempt starts from its own reading alone: nothing of the first carries.
+    const next = await automationStudioFlowBootstrapCreationPurse({ store: held, projectId: PROJECT, flowId: FLOW, repair: true, carryInterpretation: true, flowPurse: false, ceilingUsd: 1 });
+    expect(next.purse.spentUsd()).toBe(0);
+    expect(await held.get(PROJECT, FLOW)).toMatchObject({ spentUsd: 0.03, builds: 1 });
+    // A repair that is not an attempt still carries nothing.
+    const repair = await automationStudioFlowBootstrapCreationPurse({ store: held, projectId: PROJECT, flowId: FLOW, repair: true, flowPurse: false, interpretationCostUsd: 0.004, ceilingUsd: 1 });
+    expect(repair.purse.spentUsd()).toBe(0);
+  });
 });

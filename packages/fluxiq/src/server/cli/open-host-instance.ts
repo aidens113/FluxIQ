@@ -1,4 +1,4 @@
-import { FluxIQ } from "../../framework/index.ts";
+import { FluxIQ, type FluxIQOptions } from "../../framework/index.ts";
 import { applyHostInstanceRegistrations } from "../../platform/panel/index.ts";
 import { explicitFluxIQDomainId, soleHostDomainId, type FluxIQHostModuleRegistration } from "../host-module/index.ts";
 
@@ -10,12 +10,13 @@ export type LoadedHostModule = { path: string; register: FluxIQHostModuleRegistr
  * with a host module and no domain named, an instance is first opened to read
  * the host's domains and closed, and when the host registers exactly one, the
  * instance is opened again with it active. An instance the host refused is
- * closed rather than left open.
+ * closed rather than left open. `served` goes only to the instance served, never to the probe, so
+ * a managed-host pool is made once, for the domain the instance serves.
  */
-export async function openHostInstance(rootDir: string, host: LoadedHostModule | null): Promise<FluxIQ> {
-  if (!host) return FluxIQ.create({ rootDir });
+export async function openHostInstance(rootDir: string, host: LoadedHostModule | null, served: Pick<FluxIQOptions, "fluxNodeHosts"> = {}): Promise<FluxIQ> {
+  if (!host) return FluxIQ.create({ rootDir, ...served });
   const domainId = explicitFluxIQDomainId() ? null : await probeHostDomain(rootDir, host);
-  return withHost(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}) }), host);
+  return withHost(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}), ...served }), host);
 }
 
 async function probeHostDomain(rootDir: string, host: LoadedHostModule): Promise<string | null> {

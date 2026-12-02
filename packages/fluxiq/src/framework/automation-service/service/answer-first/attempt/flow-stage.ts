@@ -108,6 +108,8 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
   const semantic = { ...journal.capability(run.trail, input.binding), projectJudgeEvidence: input.binding?.projectJudgeEvidence, deniedEvidenceKeys: input.binding?.deniedEvidenceKeys };
   const outcome = await automationStudioAnswerFirstFlowRun({
     input, runId: run.runId, record: run.record, sink: run.sink, result, permissions: run.permissions,
+    // A person's take over holds the saved Flow's run at its next step, as it holds the rounds (`../run-control/`).
+    ...(run.control ? { runControl: run.control } : {}),
     starting: async (classes) => {
       await start?.(classes);
       if (saved.steps.some(declaresLasting)) await run.witnesses.beforeFirstLastingAct();
@@ -173,8 +175,7 @@ function endedBy(run: AutomationStudioAnswerFirstAttemptRun): AutomationStudioAn
 /**
  * The run's graph-entry input authority (t905 unit B, `../../input-basis/execution/`), under a scope from the attempt's
  * authenticated owners only: its project, its task, and the principal the generation was made for (`caller.actorUserId`:
- * the signed-in person's own id, which the server sets from the authenticated session in
- * `../../flow-bootstrap-requests/generate.ts`, or a FluxNode's owner). It is read with the reader the service read the
+ * the person or owner the FluxNode service resolved from the authenticated caller, `../../fluxnode/callers/`). It is read with the reader the service read the
  * request with before the attempt opened (`readAutomationStudioFlowBootstrapGenerationRequest`), so it cannot fail here;
  * if it ever did, the stage's best effort would leave the rounds to go on. No request body names any part of the scope.
  */

@@ -37,5 +37,6 @@ export function buildResumeRequest(resumeHandle: string, options: ResumeOptions)
     if (split.options !== undefined) throw new SdkError("run_request.options_on_resume", "A resumed run keeps its first options; do not pass options (retries, judge, budgetUsd, model, mode, timeoutMs) to resume.");
     throw new SdkError("run_request.overrides_on_resume", "A resumed run keeps its first overrides; do not pass overrides to resume.");
   }
-  return withRunOptions({ resumeHandle }, options);
+  if ((options as RunOptions).context !== undefined) throw new SdkError("run_request.context_on_resume", "A resumed run keeps its first context; do not pass context to resume.");
+  return withRunOptions(options.addBudgetUsd === undefined ? { resumeHandle } : { resumeHandle, addBudgetUsd: options.addBudgetUsd }, options);
 }

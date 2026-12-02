@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { parseRuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import { readRuntimeTargetActionability } from "./result-control/index.ts";
 import { AutomationStudioActivityCommandProgress } from "./automation-activity/progress/index.ts";
@@ -28,7 +29,22 @@ export type ClientGatewayRuntimeTransportOptions = {
   label?: string;
 };
 
+/**
+ * Which connected clients the work in progress may act in (t1114, tenant isolation): a person's FluxNode run
+ * acts only in sessions that person paired (`operatorUserId`), and in exactly the one it names (`sessionId`)
+ * when it names one. Set around the work by its caller (`ClientGatewayRuntimeTransport.actingFor`) and read
+ * at every dispatch, so nothing the work reaches can pick another person's browser. Absent, any session.
+ */
+export type ClientGatewayActingClient = { sessionId?: string | undefined; operatorUserId?: string | undefined };
+
+const ACTING = new AsyncLocalStorage<ClientGatewayActingClient>();
+
 export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
+  /** Runs `work` acting only in the sessions `acting` allows; an inner frame replaces an outer one for its own work. */
+  static actingFor<T>(acting: ClientGatewayActingClient, work: () => Promise<T>): Promise<T> {
+    return ACTING.run(acting, work);
+  }
+
   readonly transportId: string;
   readonly label: string;
   readonly kind = "websocket" as const;
@@ -130,8 +146,11 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
    */
   private selectSession(command: FluxIQRuntimeCommand, context: FluxIQRuntimeDispatchContext): ClientGatewaySession | undefined {
     // Reversed first so that, the sort being stable, a tie goes to the later session.
+    const acting = ACTING.getStore();
     const ready = this.gateway.snapshot().sessions
       .filter((session) => session.status === "ready" && session.disconnectedAt === undefined)
+      // Fails closed: with no session the work may act in, the command is refused, never sent elsewhere.
+      .filter((session) => acting === undefined || ((acting.sessionId === undefined || session.sessionId === acting.sessionId) && (acting.operatorUserId === undefined || session.operatorUserId === acting.operatorUserId)))
       .reverse()
       .sort((left, right) => right.connectedAt - left.connectedAt);
     const preferred = context.preferredSessionId

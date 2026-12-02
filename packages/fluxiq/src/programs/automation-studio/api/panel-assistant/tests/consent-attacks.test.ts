@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { carryOnTaskAttemptInput, deleteFlowInput, deleteProjectInput, getFlowInput, listProjectsInput, startRuntimeSessionInput, updateFlowSettingsInput, type CarryOnTaskAttemptInput } from "@fluxiq/contracts/program-api-inputs";
+import { carryOnTaskAttemptInput, deleteFlowInput, deleteProjectInput, getFlowInput, listProjectsInput, updateFlowSettingsInput, type CarryOnTaskAttemptInput } from "@fluxiq/contracts/program-api-inputs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryIamAuditSink } from "../../../../../platform/iam/index.ts";
 import type { PanelAssistant, PanelAssistantModel } from "../../../../../runtime/conversations/assistant/index.ts";
@@ -64,7 +64,7 @@ async function setup(decisions: ReadonlyArray<unknown | (() => unknown)>) {
   registry.register({ ...studio, endpoint: "delete-project", permission: "flows.write", classification: "destructive", resource: endpointResource.project(), assistant: { input: deleteProjectInput, summary: "Deletes a project and everything in it.", contextArgs: { projectId: "projectId" } }, handler: handlers.deleteProject });
   registry.register({ ...studio, endpoint: "carry-on-task-attempt", permission: "flows.write", classification: "authoring", resource: endpointResource.project(), assistant: { input: carryOnTaskAttemptInput, summary: "Adds budget to an attempt that ran out and carries on.", contextArgs: { projectId: "projectId" }, spends: (input: CarryOnTaskAttemptInput) => input.addUsd }, handler: handlers.carryOn });
   registry.register({ ...studio, endpoint: "update-flow-settings", permission: "flows.write", classification: "authoring", resource: endpointResource.projectChild("flow", "flowId"), assistant: { input: updateFlowSettingsInput, summary: "Changes a Flow's settings.", contextArgs: { projectId: "projectId", flowId: "flowId" } }, handler: handlers.settings });
-  registry.register({ ...studio, endpoint: "start-runtime-session", permission: "flows.write", classification: "authoring", resource: endpointResource.project(), assistant: { input: startRuntimeSessionInput, summary: "Starts a run of a Flow.", contextArgs: { projectId: "projectId", flowId: "flowId" } }, handler: handlers.start });
+  registry.register({ ...studio, endpoint: "start-runtime-session", permission: "flows.write", classification: "authoring", resource: endpointResource.project(), assistant: { input: getFlowInput, consequence: "per-call", summary: "Starts a run of a Flow.", contextArgs: { projectId: "projectId", flowId: "flowId" } }, handler: handlers.start });
   const assistant = registerPanelAssistantEndpoints({ registry, service: { projectPaths: { root: path.join(rootDir, "programs", "automation-studio", "projects") }, ...NO_PROJECT_READS } });
   current = assistant;
   let asked = 0;

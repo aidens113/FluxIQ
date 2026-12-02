@@ -13,8 +13,6 @@ export * from "./not-run.ts";
 export * from "./feedback.ts";
 export * from "./learned-paces.ts";
 export * from "./run.ts";
-export * from "./port.ts";
-export * from "./promotion.ts";
 export * from "./reads.ts";
 export * from "./row-mark.ts";
 export * from "./step-control.ts";

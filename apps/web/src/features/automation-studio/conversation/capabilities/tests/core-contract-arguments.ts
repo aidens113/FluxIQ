@@ -66,12 +66,6 @@ const OVERRIDES: Readonly<Record<string, Readonly<Record<string, Override>>>> = 
   "flow.describe": {
     "on a blank Flow": (ids) => ({ flowId: ids.blankFlowId })
   },
-  "flow.build": {
-    "on a blank Flow": (ids) => ({ flowId: ids.blankFlowId })
-  },
-  "flow.explore": {
-    "on a blank Flow": (ids) => ({ flowId: ids.blankFlowId })
-  },
   "flow.settings": {
     "a setting and a Flow field": () => ({ settings: { trainingMode: "normal", description: "Checks the kettle price." } })
   },

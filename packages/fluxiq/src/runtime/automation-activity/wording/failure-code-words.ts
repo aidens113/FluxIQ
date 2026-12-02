@@ -23,6 +23,9 @@ const CODE_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/evidence_limit$/u, "it reached the limit on how much it may read from the page"],
   [/evidence_tool_failed$/u, "a step it tried failed in a way it could not go on from"],
   [/evidence_cancelled$/u, "it was stopped"],
+  // The Flow has recordings and the offline engine could not run it on them (t1114, I-7): said for what it is, not as
+  // its stage's "what the model wrote could not be used". Why it could not is the engine's own offline row.
+  [/offline_engine_failed$/u, "the offline engine could not run the Flow on its recordings"],
   [/blank_target_required$/u, "FluxIQ could not tell which part of this Flow to build on, as it builds on a Flow with one main part"],
   [/pending_adaptation_exists$/u, "a suggested change to this Flow is already waiting for you to accept or set aside"],
   [/generation_lock_failed$/u, "another build of this Flow was already under way"],

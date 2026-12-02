@@ -85,7 +85,8 @@ import { sameTarget } from "./same-target.ts";
 import { sameThread } from "./same-thread.ts";
 import { createHoldControl, createStopControl } from "./controls/index.ts";
 import { createChatOwnerContext, type ChatOwner } from "./owner-context.ts";
-import type { ChatHostStatus, ChatOpenControl, ChatRunPort, ChatTransport } from "./ports/index.ts";
+import { createFluxNodeFollower, createFluxNodeResultsPort, createRunAskCard, routeRunPort, withFollowedRuns, type FluxNodeFollower } from "./fluxnode/index.ts";
+import type { ChatActivityState, ChatHostStatus, ChatOpenControl, ChatResultsPort, ChatRunPort, ChatTransport } from "./ports/index.ts";
 import { readBeatMs } from "./read-beat.ts";
 import { createChatThreads, firstPersonMessage, type ChatThreads } from "./threads/index.ts";
 import { createComposerKeyBar, readModelReadiness, type ModelReadiness } from "./onboarding/index.ts";
@@ -126,6 +127,8 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
   const draftOwners = createProjectDraftOwner();
   let controller: ConversationController = makeController(owner);
   let feed = makeFeed(owner);
+  // FluxNode runs the chat follows: present only where the client supplies `fluxNodes`.
+  let runFollower: FluxNodeFollower | undefined = makeFollower(owner);
   let clock = createTurnClock();
   let actionScope = {};
   let backScope = {};
@@ -165,7 +168,7 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
   let reader: AnswerReader = makeReader(owner);
   // What the answer turns do through the host: exports and Run again go through the results port; the rest are the chat's own.
   const answerHost = (): AnswerHost => ({
-    ...(owner.transport.results === undefined ? {} : { results: owner.transport.results }),
+    ...(resultsOf(owner, runFollower) === undefined ? {} : { results: resultsOf(owner, runFollower)! }),
     ...(owner.transport.taskSettings === undefined ? {} : { taskSettings: owner.transport.taskSettings }),
     onWhatIDid: () => {
       const first = thread.element.querySelector(".chat-step-line")?.closest("li") ?? undefined;
@@ -176,7 +179,7 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     onStop: (attemptId) => {
       const attempt = reader.outcomes().find((outcome) => outcome.attempt.attemptId === attemptId)?.attempt;
       if (attempt === undefined || !actionsAllowed()) return;
-      void owner.transport.runs.stop({ projectId: attempt.projectId, ...(attempt.runId === undefined ? {} : { runId: attempt.runId }) });
+      void runs.stop({ projectId: attempt.projectId, ...(attempt.runId === undefined ? {} : { runId: attempt.runId }) });
     },
     onChanged: () => void reader.read()
   });
@@ -222,13 +225,15 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
   // Show me moves the transcript's own scroll, not the page's (`view/show-turn.ts`).
   const banner = options.pendingBanner === true ? createPendingBanner((turnId) => showTurn(scroller, thread.turnElement(turnId))) : undefined;
   // Each press goes through the owner of the moment, so a press for an older owner is refused (`lease-transport.ts`).
-  const runs: ChatRunPort = {
+  const ownerRuns: ChatRunPort = {
     stop: (target) => owner.transport.runs.stop(target),
     takeOver: (target) => owner.transport.runs.takeOver(target),
     handBack: (target) => owner.transport.runs.handBack(target),
     // The lease keeps what the transport has, so this is there exactly when the client's is.
     ...(transport.runs.openInstructions === undefined ? {} : { openInstructions: (runId: string) => owner.transport.runs.openInstructions!(runId) })
   };
+  // A run the chat follows through FluxNode is pressed through FluxNode, by its id; every other press goes where it always went.
+  const runs: ChatRunPort = routeRunPort(ownerRuns, { owns: (runId) => runFollower?.owns(runId) === true, stop: (runId) => runFollower!.stop(runId), control: (runId, action) => runFollower!.control(runId, action) });
   const stop = createStopControl(runs, () => connected && actionsAllowed());
   // Take over and Hand back sit beside Stop, for runs only (`hold-control.ts`).
   const hold = createHoldControl(runs, () => connected && actionsAllowed());
@@ -243,7 +248,9 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     if (options.onModelKeyAction) options.onModelKeyAction(action);
     else keyOpener?.element.click();
   });
-  const dock = createElement("div", { className: "chat-dock" }, keyBar === undefined ? [header.element, composer.element] : [header.element, keyBar.element, composer.element]);
+  // What a followed FluxNode run waits on the person for; hidden when nothing does.
+  const runAsk = createRunAskCard((question, answer) => (actionsAllowed() && runFollower !== undefined ? runFollower.answer(question, answer) : Promise.resolve({ ok: false, sentence: "Couldn't send your answer. Try again." })));
+  const dock = createElement("div", { className: "chat-dock" }, keyBar === undefined ? [runAsk.element, header.element, composer.element] : [runAsk.element, header.element, keyBar.element, composer.element]);
   const fallbackWords = options.fallback ?? { title: "Talk to FluxIQ in the FluxIQ window.", line: "This browser can't hold the conversation here. Open FluxIQ from the top of this panel." };
   const fallback = createElement("div", { className: "chat-fallback", hidden: true }, [
     createElement("p", { className: "chat-empty-title", text: fallbackWords.title }),
@@ -300,7 +307,8 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     return createConversationController(captured.transport.conversation, changed, undefined, {
       ...(options.history === undefined ? {} : { window: options.history.window }),
       withoutProject: () => threads?.withoutProject(),
-      quiet: () => background
+      quiet: () => background,
+      onRun: (run) => { if (captured === owner) runFollower?.follow(run); }
     });
   }
   /** The thread whose outcomes are read: the project and conversation now on screen, or none until the thread is known. */
@@ -310,8 +318,26 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     return projectId === undefined || conversationId === undefined ? undefined : { projectId, conversationId };
   }
   function makeReader(captured: ChatOwner): AnswerReader {
-    return createAnswerReader(captured.transport.results, answerQuery, () => {
+    return createAnswerReader(resultsOf(captured, runFollower), answerQuery, () => {
       if (captured === owner && captured.current()) renderAll();
+    });
+  }
+  /** The results the chat reads and acts on: the client's own, beside the followed FluxNode runs' when there are any. */
+  function resultsOf(captured: ChatOwner, followed: FluxNodeFollower | undefined): ChatResultsPort | undefined {
+    const port = captured.transport.fluxNodes;
+    return port === undefined || followed === undefined ? captured.transport.results : createFluxNodeResultsPort(followed, port, captured.transport.results);
+  }
+  function makeFollower(captured: ChatOwner): FluxNodeFollower | undefined {
+    const port = captured.transport.fluxNodes;
+    if (port === undefined) return undefined;
+    return createFluxNodeFollower({
+      port,
+      where: () => ({ projectId: shownTarget.projectId ?? latestStatus?.projectId ?? "", ...(controller.state().conversationId === undefined ? {} : { conversationId: controller.state().conversationId! }) }),
+      onChange: (change) => {
+        if (captured !== owner || !captured.current()) return;
+        if (change === "outcome") void reader.read();
+        renderAll();
+      }
     });
   }
   function makeFeed(captured: ChatOwner): ChatFeedView {
@@ -422,6 +448,9 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     owner = next;
     replaced ||= !initial;
     controller = makeController(owner);
+    // The followed runs belong to their owner, and the reader reads through them.
+    runFollower?.dispose();
+    runFollower = makeFollower(owner);
     reader = makeReader(owner);
     answersKey = "";
     feed = makeFeed(owner);
@@ -498,9 +527,15 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
   }
 
   let wasSending = false;
+  /** The feed's state, with the followed FluxNode runs' rows and status in it. */
+  function viewState(): ChatActivityState {
+    const state = feed.snapshot().state;
+    return runFollower === undefined ? state : withFollowedRuns(state, runFollower);
+  }
   function renderAll(): void {
-    const raw = feed.snapshot().state.current;
-    const paced = feed.snapshot().state.display;
+    const viewed = viewState();
+    const raw = viewed.current;
+    const paced = viewed.display;
     const ended = paced?.activityId === raw?.activityId && (paced?.outcome === "done" || paced?.outcome === "failed");
     const projectId = shownTarget.projectId ?? latestStatus?.projectId;
     // Stop is offered from the send's "Starting…" on, before Core names the work (`stop-control.ts`, D9).
@@ -514,8 +549,11 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
     wasSending = state.sending;
     if (state.fallbackReason === "unsupported") unsupported = true;
     if (unsupported) state = { ...state, mode: connected ? "fallback" : "offline", fallbackReason: "unsupported" };
-    const activity = activityForTarget(feed.snapshot().state, shownTarget, state.conversationId);
-    answerIn = activity.answerIn;
+    const activity = activityForTarget(viewed, shownTarget, state.conversationId);
+    // A followed run's question is answered in the dock, never in another thread.
+    const question = runFollower?.question() ?? null;
+    runAsk.update(actionsAllowed() ? question : null);
+    answerIn = question === null ? activity.answerIn : null;
     const nextQuestion = answerIn === null ? "" : JSON.stringify([answerIn.subjectKind, answerIn.subjectId, answerIn.activityId]);
     if (nextQuestion !== questionKey) {
       questionKey = nextQuestion;
@@ -722,7 +760,12 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
       targetListeners.add(listener);
       return () => targetListeners.delete(listener);
     },
-    followRun(run) {
+    followRun(run: ClientGatewayActivity | string, options?: { name?: string }) {
+      if (typeof run === "string") {
+        // A FluxNode run: followed through the client's port, wherever it was started.
+        if (run !== "") runFollower?.follow({ runId: run, ...(options?.name === undefined ? {} : { name: options.name }) });
+        return;
+      }
       if (run.subject.kind !== "run") return;
       followed = run;
       renderAll();

@@ -1,5 +1,5 @@
 // One round: one evidence loop, with dry run off, no trial port, no reset and no supervisor, and
-// the draft on with the model authoring (D1). It runs until the loop ends, however it ends, and
+// the draft on: the framework drafts the Flow from the calls that worked and the model edits it (D1, t1037). It runs until the loop ends, however it ends, and
 // hands the keep-going table what happened (`./rounds.ts`). Limits here bound a round, never
 // the task.
 //
@@ -32,6 +32,7 @@ import { automationStudioAnswerFirstEarlierRounds } from "../earlier-rounds/inde
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
 import { automationStudioAnswerFirstResultProcessingExecutor, automationStudioAnswerFirstResultProcessingTools } from "../result-processing/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
+import { automationStudioAnswerFirstOfflineExecutor, automationStudioAnswerFirstOfflineTools } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstSay } from "./say.ts";
 import { automationStudioAnswerFirstResultIntermediate } from "../result-feed/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
@@ -83,7 +84,8 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     budget: automationStudioAnswerFirstRoundBudget(input.limits.loop.budget, input.creation.purse.ceilingUsd),
     purse: input.creation.purse,
     // The domain's tools, and the result's own processing, which touches no page (`./result-processing.ts`, t970).
-    tools: automationStudioAnswerFirstResultProcessingTools(options.tools),
+    // And the offline engine, which acts on nothing (`../offline-engine/`, t1114).
+    tools: automationStudioAnswerFirstOfflineTools(automationStudioAnswerFirstResultProcessingTools(options.tools), input.offline),
     observedStateKeys: options.observedStateKeys,
     pageChannel: options.pageChannel,
     validateActionContinuation: options.validateActionContinuation,
@@ -145,7 +147,7 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
       provider: automationStudioLlmProviderWithDomainInstructions(input.provider.provider, automationStudioAnswerFirstSystemInstructions(binding.systemInstructions)),
       startLocation
     }),
-    executeTool: automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool))
+    executeTool: automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool)))
   };
   const signalled = automationStudioAnswerFirstLoopSignal({
     askPerson: (signal) => {

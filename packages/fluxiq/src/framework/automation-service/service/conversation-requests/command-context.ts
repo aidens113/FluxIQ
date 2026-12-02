@@ -5,8 +5,8 @@ import type { AutomationStudioFlowTaskProcessing } from "../../../../runtime/flo
 /**
  * What a conversation command runs with, for this request: the registry,
  * called as this request's actor in its scope, under the request's own session
- * (`commands/caller.ts`), and the page on screen
- * as a build's start. Null without an actor, which the registry never lets
+ * (`commands/caller.ts`), the FluxNode service bound to that same person
+ * (t1114 I-5, `fluxnodes/caller.ts`), and the page on screen as a run's start. Null without an actor, which the registry never lets
  * through, so there is always someone the work is done as.
  */
 export function commandContext(
@@ -19,6 +19,8 @@ export function commandContext(
   const caller = conversations.callerFor(request.actor);
   return {
     port: automationStudioConversationCommandPort({ registry: dependencies.registry, actor: { ...request.actor, sessionId: caller.sessionId }, scope: request.scope }),
+    // The work the command starts is a FluxNode run for this person, under the same session (I-10).
+    fluxNodes: conversations.fluxNodesFor({ userId: caller.userId, sessionId: caller.sessionId }),
     host: conversations,
     projectId: target.projectId,
     conversationId: target.conversationId,
@@ -28,13 +30,13 @@ export function commandContext(
     startLocation: target.startLocation,
     // The recording attached to the message that asked, from its `onScreen` alone (`commands/create-here.ts`).
     ...(target.attachedRecordingId ? { attachedRecordingId: target.attachedRecordingId } : {}),
-    // What reading the turn cost, carried into the purse of a Flow the command builds (`commands/build.ts`).
+    // What reading the turn cost, carried into the purse of the run the command starts (`fluxnodes/run-request.ts`).
     ...(target.interpretationCostUsd === undefined ? {} : { interpretationCostUsd: target.interpretationCostUsd }),
     ...(target.interpretationCalls === undefined ? {} : { interpretationCalls: target.interpretationCalls }),
-    // What the reading declared the task will cause, for its one question when it starts (`commands/build.ts`, t976).
+    // What the reading declared the task will cause, for its one question when it starts (`fluxnodes/run-request.ts`, t976).
     ...(target.taskActs === undefined ? {} : { taskActs: target.taskActs }),
     ...(target.taskProcessing === undefined ? {} : { taskProcessing: target.taskProcessing }),
-    // The person's humanness for the build or run the command starts (`commands/build.ts`, `commands/run-flow.ts`).
+    // The person's humanness for the run the command starts (`fluxnodes/run-request.ts`).
     ...(target.humanness === undefined ? {} : { humanness: target.humanness })
   };
 }

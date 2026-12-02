@@ -18,11 +18,11 @@ Each issue has a JSON Pointer `path`, a `code` and a `message`. The message says
 | Code | Status | Cause | Fix |
 | --- | --- | --- | --- |
 | `invalid_request` | 400 | The body or query was refused, the body was not JSON, it was larger than 1 MB, a `POST` was not `application/json`, or the path or method is wrong (404 and 405 use this code too). `issues` says where. | Read `issues`, fix the body, and send `Content-Type: application/json`. |
-| `invalid_spec` | 400 | The body's `spec` was refused (`POST /specs`, or an inline `spec` on `POST /runs`): every issue is under `/spec`. | Read `issues`. See the `spec.*` codes below. |
+| `invalid_spec` | 400 | The body's `spec` was refused (`POST /specs`, or an inline `spec` on `POST /runs`): every issue is under `/spec`. A spec handed to the service in process is checked the same way. | Read `issues`. See the `spec.*` codes below. |
 | `invalid_inputs` | 400 | The inputs do not fit the FluxNode's input type, or a goal placeholder has no input. | Send every input the goal names, in the declared types. See the `inputs.*` codes. |
 | `unknown_fluxnode` | 404 | No FluxNode has that name. | Register it first (`POST /specs`) or run it with an inline `spec`. |
 | `unknown_spec_hash` | 404 | The FluxNode has no spec with that hash. | Drop `specHash` to use the latest, or register that spec. |
-| `unknown_run` | 404 | No run has that id, or no run this engine can continue has that resume handle. Runs live in memory, so a restart forgets them. | Use the `runId` the start call returned, in the same engine process. |
+| `unknown_run` | 404 | No run has that id, or no run this engine can continue has that resume handle, or the run is another person's. An engine with a data directory keeps runs across a restart; one without keeps them in memory, so its restart forgets them. | Use the `runId` the start call returned, as the person who started it. |
 | `unknown_event` | 404 | The run has no event with that id. | Answer an `eventId` from the event stream. |
 | `event_already_answered` | 409 | The event was already answered, or it stopped waiting. | Do not answer twice. Read `waitingEventIds` on the run for what still waits. |
 | `answer_mismatch` | 409 | The answer is for another kind of event. | Send `check_answer` to `check_needed`, `person_answer` to `person_needed`, and `transform_answer` to `transform_needed`. |
@@ -30,7 +30,7 @@ Each issue has a JSON Pointer `path`, a `code` and a `message`. The message says
 | `idempotency_conflict` | 409 | The `idempotencyKey` was used with a different request. | Use a new key for a different request. |
 | `unauthenticated` | 401 | No valid key or session. A local engine in open mode (the default of `fluxiq dev`) never answers this; one that requires a key does. The SDK proves its key again once and repeats the call before it throws. | Run `fluxiq init`, or set `FLUXIQ_KEY`. |
 | `forbidden` | 403 | A key without the grant, or an open-mode guard refused the call. | See [calling a local engine](http-api.md#calling-a-local-engine). Send `FluxIQ-Client`, use a loopback host, and send no `Origin`. |
-| `internal` | 500 | Core failed. The message says no more than is safe. | Try again. If it repeats, report it with the run id. |
+| `internal` | 500 | Core failed. The message says no more than is safe. Among the causes: a stored run record, or a home project's task memory, that does not read. | Try again. If it repeats, report it with the run id. |
 
 The engine has no call-rate limit and no "not now" refusal: a call is answered, or the connection fails
 (`connection` below).

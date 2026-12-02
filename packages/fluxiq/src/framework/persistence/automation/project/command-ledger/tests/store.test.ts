@@ -7,7 +7,6 @@ import { ClientGatewayCommandLedgerController as Controller, type ClientGatewayC
 import { AutomationStudioProjectCommandLedgerStore as Store } from "../index.ts";
 import { AutomationStudioProjectDatabasePool } from "../../database.ts";
 import { AutomationStudioProjectAcceptedStateStore } from "../../accepted-state/index.ts";
-import { AutomationStudioCandidateVerificationStore } from "../../candidate-verification/index.ts";
 import { AutomationStudioProjectFlowResourceRepository } from "../../flow-resource-repository.ts";
 
 function claim(invocationId = "invoke.1"): ClientGatewayCommandClaim {
@@ -116,7 +115,6 @@ describe("real project SQL command receipt infrastructure", () => {
     try {
       const resource = await AutomationStudioProjectFlowResourceRepository.open({ pool, projectId: "project.1" });
       await resource.upsertFlow({ flowId: "legacy.flow", parentFlowId: null, owningSubflowId: null, name: "Synthetic existing", description: "Unchanged", scopeKind: "domain", scopeId: "domain.test", visibility: "private", origin: "user", sourceMode: "visual", status: "draft", compiledRevision: null }); await resource.close();
-      const candidate = await AutomationStudioCandidateVerificationStore.open({ pool, projectId: "project.1" }); await candidate.close();
       const staged = await AutomationStudioProjectAcceptedStateStore.open({ pool, projectId: "project.1" }); await staged.close();
       const legacy = path.join(root, "legacy.json"); await writeFile(legacy, '{"synthetic":"unchanged"}', "utf8"); const bytes = await readFile(legacy), lease = await pool.acquire("project.1");
       try {

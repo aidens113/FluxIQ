@@ -10,10 +10,13 @@ import { jsonObjectSchema } from "../json/index.ts";
 import { fluxNodeFlowProposalSchema } from "../run/index.ts";
 
 /**
- * The request body: which spec's Flow (the latest when absent), whether to pin it, and which
- * waiting proposal to adopt with the pin (`proposal`; the newest when absent and one waits).
+ * The request body: which spec's Flow (the latest when absent), whether to pin it, which waiting proposal to adopt with
+ * the pin (`proposal`; the newest when absent and one waits), and the project the FluxNode lives in (`home`; absent, the
+ * owner project "FluxNodes"), as a run's `context.home` names it.
  */
-export const fluxNodeExportFlowRequestSchema = z.object({ specHash: fluxNodeFieldSchemas.sha256Hex.optional(), pin: z.boolean().default(false), proposal: fluxNodeFieldSchemas.id.optional() }).strict();
+export const fluxNodeExportFlowRequestSchema = z
+  .object({ specHash: fluxNodeFieldSchemas.sha256Hex.optional(), pin: z.boolean().default(false), proposal: fluxNodeFieldSchemas.id.optional(), home: z.object({ projectId: fluxNodeFieldSchemas.id }).strict().optional() })
+  .strict();
 
 export type FluxNodeExportFlowRequest = z.infer<typeof fluxNodeExportFlowRequestSchema>;
 

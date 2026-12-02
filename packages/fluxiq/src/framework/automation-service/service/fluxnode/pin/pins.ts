@@ -23,7 +23,7 @@
 
 import { FLUXNODE_PINNED_CHANGE_HELD, type FluxNodeFlowProposal, type FluxNodeRunPathKind, type FluxNodeRunPinned } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioService } from "../../../service.ts";
-import type { AutomationStudioAnswerFirstSavedFlow, AutomationStudioAnswerFirstTaskMemoryStore } from "../../answer-first/task-memory/index.ts";
+import type { AutomationStudioAnswerFirstSavedFlow, AutomationStudioAnswerFirstTaskMemory, AutomationStudioAnswerFirstTaskMemoryStore } from "../../answer-first/task-memory/index.ts";
 import { fluxNodeCallerKey } from "../caller-key.ts";
 import type { FluxNodeOwnerFlows, FluxNodeRegisteredSpec } from "../owner-flows.ts";
 import type { FluxNodeRegistered } from "../pipeline/index.ts";
@@ -43,8 +43,11 @@ export type FluxNodePinnedAttempt = {
   settle(path: FluxNodeRunPathKind): Promise<FluxNodeRunPinned>;
 };
 
-/** What an export shows: the pin, the versions, the learned Flow, and the proposal a pin adopted. */
-export type FluxNodePinView = { record?: FluxNodePinRecord | undefined; versions: string[]; learned?: AutomationStudioAnswerFirstSavedFlow | undefined; adopted?: FluxNodePinProposal | undefined };
+/**
+ * What an export shows: the pin, the versions, the learned Flow, the proposal a pin adopted, and the learned task's data
+ * declaration (`processing`), which the learned Flow's steps were written for.
+ */
+export type FluxNodePinView = { record?: FluxNodePinRecord | undefined; versions: string[]; learned?: AutomationStudioAnswerFirstSavedFlow | undefined; adopted?: FluxNodePinProposal | undefined; processing?: AutomationStudioAnswerFirstTaskMemory["processing"] | undefined };
 
 export class FluxNodePins {
   constructor(private readonly service: AutomationStudioService, private readonly flows: Pick<FluxNodeOwnerFlows, "said" | "resay">, private readonly now: () => number) {}
@@ -58,7 +61,20 @@ export class FluxNodePins {
   async view(registered: FluxNodeRegistered): Promise<FluxNodePinView> {
     const said = await this.flows.said(registered);
     const record = fluxNodePinRecordOf(said);
-    return { ...(record ? { record } : {}), versions: fluxNodePinVersionsOf(said), ...withLearned(await this.learnedOf(registered)) };
+    const kept = await (await this.memory()).get(registered.projectId, await taskIdOf(registered, false));
+    const learned = kept?.best && kept.best.steps.length > 0 ? kept.best : undefined;
+    return { ...(record ? { record } : {}), versions: fluxNodePinVersionsOf(said), ...withLearned(learned), ...(kept?.processing === undefined ? {} : { processing: kept.processing }) };
+  }
+
+  /**
+   * Makes `saved` the learned Flow an unpinned run replays, with the data declaration its steps were written for: what an
+   * import brings (`../flow-import/`). The task's notes, attempts and acts stay as they are.
+   */
+  async learn(registered: FluxNodeRegistered, saved: AutomationStudioAnswerFirstSavedFlow, processing: AutomationStudioAnswerFirstTaskMemory["processing"] | undefined): Promise<void> {
+    await (await this.memory()).update(registered.projectId, await taskIdOf(registered, false), (current) => {
+      const { best: _replaced, ...rest } = current;
+      return { ...rest, flowId: current.flowId || registered.flowId, best: structuredClone(saved), ...(processing === undefined ? {} : { processing: structuredClone(processing) }) };
+    });
   }
 
   /** Sets a pinned FluxNode's run up, or nothing where it is not pinned. */
