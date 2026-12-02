@@ -85,12 +85,14 @@ test("cost is a bare status, the SDK callbacks draw nothing, and Take over and H
 });
 
 test("ended is the run's last row: done, stopped, out of budget, or a wait that is not final", () => {
-  const ended = (status: "achieved" | "budget_out" | "stopped" | "waiting_for_person", more: object = {}) => fluxNodeActivities([event.ended(9, { ...RESULT, status, ...more })])[0]!;
+  const ended = (status: "achieved" | "budget_out" | "stopped" | "waiting_for_person" | "failed", more: object = {}) => fluxNodeActivities([event.ended(9, { ...RESULT, status, ...more })])[0]!;
   const done = ended("achieved");
   assert.deepEqual([done.phase, done.final, done.label], ["done", true, "Done"]);
   const stopped = ended("stopped");
   assert.deepEqual([stopped.phase, stopped.final, stopped.stopped], ["failed", true, true]);
   assert.equal(ended("budget_out", { resumeHandle: "h".repeat(20) }).final, true);
+  const failed = ended("failed", { endingCode: "offline_engine_failed", endingCause: "The offline engine could not run the Flow on its recordings." });
+  assert.deepEqual([failed.phase, failed.final, failed.stopped, failed.label], ["failed", true, undefined, "Failed: The offline engine could not run the Flow on its recordings."]);
   const waiting = ended("waiting_for_person", { waitingFor: "Sign in first.", resumeHandle: "h".repeat(20) });
   assert.deepEqual([waiting.phase, waiting.final, waiting.label], ["waiting_permission", undefined, "Sign in first."]);
 });

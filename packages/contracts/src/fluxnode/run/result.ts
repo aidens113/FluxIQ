@@ -1,6 +1,6 @@
-// What a FluxNode run returns (plan, N3-N7). A run ends one of four ways and none of
-// them is "failed": its outputs pass, its budget is gone, the program stopped it, or a
-// person must act and the run is waiting with a resume handle (plan, N5-N6).
+// What a FluxNode run returns (plan, N3-N7). A run ends one of five ways: its outputs pass,
+// its budget is gone, the program stopped it, a person must act and the run is waiting with
+// a resume handle (plan, N5-N6), or it failed, and then says its code and its cause.
 
 import { z } from "zod";
 import { datasetRefSchema, dataLineageSchema } from "../data/index.ts";
@@ -10,6 +10,7 @@ import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
 import { jsonValueSchema } from "../json/index.ts";
 import { jsonTypeSchemaSchema } from "../type-schema/index.ts";
 import { fluxNodeCostSchema } from "./cost.ts";
+import { FLUXNODE_RUN_ENDING_CODES } from "./ending-codes.ts";
 import { FLUXNODE_RUN_PATH_KINDS } from "./path-kinds.ts";
 import { fluxNodeRunOfflineSchema } from "./offline/index.ts";
 import { fluxNodeRunPinnedSchema } from "./pinned.ts";
@@ -20,12 +21,14 @@ import { fluxNodeVerdictSchema } from "./verdict.ts";
  * - `budget_out`: the budget is gone; the best partial result and a resume handle come back;
  * - `stopped`: the program stopped it (an `AbortSignal`) or a person pressed Stop;
  * - `waiting_for_person`: only a person can go on; `waitingFor` says why and the
- *   resume handle continues it.
+ *   resume handle continues it;
+ * - `failed`: the run could not do what it set out to, for the reason `endingCode` names
+ *   and `endingCause` says; there is nothing to resume. A stop by a person stays `stopped`,
+ *   and a spent budget stays `budget_out`.
  */
-export const FLUXNODE_RUN_STATUSES = Object.freeze(["achieved", "budget_out", "stopped", "waiting_for_person"] as const);
+export const FLUXNODE_RUN_STATUSES = Object.freeze(["achieved", "budget_out", "stopped", "waiting_for_person", "failed"] as const);
 
 export type FluxNodeRunStatus = (typeof FLUXNODE_RUN_STATUSES)[number];
-
 
 
 /** An opaque handle that continues a waiting or budget-out run: 16 to 512 of `A-Z a-z 0-9 . _ ~ -`. */
@@ -46,6 +49,7 @@ export const fluxNodeRunTimingsSchema = z
  * - `resumeHandle`: present for `budget_out` and `waiting_for_person`, optional for `stopped` (a Stop can be carried on), never otherwise;
  * - `waitingFor`: what a person must do, only for `waiting_for_person`;
  * - `waitingReason`: `person` or `setup` (a missing model key or similar), only for `waiting_for_person`;
+ * - `endingCode`, `endingCause`: why the run failed, in a code and in plain words; present exactly when the run is `failed`;
  * - `projectId`, `attemptId`: the project and attempt the run happened in;
  * - `lineage`: where output values came from, at most 1000 entries; `datasets`: the
  *   datasets the run stored;
@@ -73,6 +77,8 @@ export const fluxNodeRunResultSchema = z
     resumeHandle: fluxNodeResumeHandleSchema.optional(),
     waitingFor: fluxNodeFieldSchemas.personText.optional(),
     waitingReason: z.enum(["person", "setup"]).optional(),
+    endingCode: z.enum(FLUXNODE_RUN_ENDING_CODES).optional(),
+    endingCause: fluxNodeFieldSchemas.personText.optional(),
     projectId: fluxNodeFieldSchemas.id.optional(),
     attemptId: fluxNodeFieldSchemas.id.optional(),
     lineage: z.array(dataLineageSchema).max(1000).optional(),
@@ -93,6 +99,9 @@ export const fluxNodeRunResultSchema = z
     if (!resumable && result.status !== "stopped" && result.resumeHandle !== undefined) issue("resumeHandle", "resume_unexpected", `A ${result.status} run has nothing to resume.`);
     if ((result.status === "waiting_for_person") !== (result.waitingFor !== undefined)) issue("waitingFor", "waiting_for", "waitingFor is present exactly when the run waits for a person.");
     if (result.waitingReason !== undefined && result.status !== "waiting_for_person") issue("waitingReason", "waiting_reason", "waitingReason is only for a run that waits for a person.");
+    const failed = result.status === "failed";
+    if (failed !== (result.endingCode !== undefined)) issue("endingCode", "ending", "endingCode is present exactly when the run failed.");
+    if (failed !== (result.endingCause !== undefined)) issue("endingCause", "ending", "endingCause is present exactly when the run failed.");
   });
 
 export type FluxNodeRunResult = z.infer<typeof fluxNodeRunResultSchema>;

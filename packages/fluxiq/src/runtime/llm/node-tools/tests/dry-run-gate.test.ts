@@ -218,6 +218,39 @@ describe("a step the test proves is only sometimes there", () => {
     expect(await run.complete()).toEqual({ answer: undefined, ran: [] });
   });
 
+  // An interruption is answered through its way out, never its offer (t1125 item 6): a press the host says took what
+  // was offered is never made optional when the test does not find it, and the refusal says why in plain words.
+  it("refuses, and marks nothing, when the missing step took what was offered rather than closing it", async () => {
+    const steps = [step(2), step(3, { tookOffer: true }), step(4), step(8, { acts: ["a1"] })];
+    const run = harness(steps, { 3: UNREPRODUCIBLE });
+    const first = await run.complete();
+    expect(first.answer).toEqual(refusedFor(UNREPRODUCIBLE));
+    expect(steps[1]!.routing).toBeUndefined();
+    expect(steps[1]!.replayed).toMatchObject({ status: "unreproducible" });
+    expect(steps[1]!.replayed).not.toHaveProperty("madeOptional");
+    expect(run.reports).toEqual([]);
+    expect(verdictStep(run.lastVerdict(), 3)).toMatchObject({ replayed: "unreproducible" });
+    const said = "Step 3 took what was offered rather than closing it, and what it pressed was not there when the Flow ran from the start. "
+      + "A step that takes an offer is never skipped, so it was not made optional: the Flow would take the offer on some runs and not on others. "
+      + "If the task asks for the offer, make the steps before it reach the offer again; if it does not, drop the step.";
+    expect(run.lastVerdict().offers).toBe(said);
+    // Completed again unchanged, it is refused again and still says why.
+    await run.complete();
+    const again = await run.complete();
+    expect(again.ran).toEqual([]);
+    expect(again.answer).toEqual(refusedFor(UNREPRODUCIBLE));
+    expect(run.lastVerdict().offers).toBe(said);
+    expect(steps[1]!.routing).toBeUndefined();
+  });
+
+  it("still makes an ordinary missing step optional beside a step that took an offer and replayed", async () => {
+    const steps = [step(2, { tookOffer: true }), step(3), step(4), step(8, { acts: ["a1"] })];
+    const run = harness(steps, { 3: UNREPRODUCIBLE });
+    expect((await run.complete()).answer).toBeUndefined();
+    expect(steps[1]!.routing).toEqual({ kind: "optional" });
+    expect(steps[0]!.routing).toBeUndefined();
+  });
+
   it("refuses, and marks nothing, when the missing step does one of the person's acts", async () => {
     const steps = [step(2), step(3, { acts: ["a1"] }), step(4)];
     const run = harness(steps, { 3: UNREPRODUCIBLE });

@@ -84,6 +84,59 @@ describe("the session view a trace records when it first claims a session", () =
     expect(ofKind(await second.events(), "lifecycle", "session.claimed").map((event) => event.session)).toEqual(["session-1"]);
   });
 
+  it("holds what Core already holds for the session, once, with no message to the client", async () => {
+    const scope = traceScope();
+    const trace = openTrace("trace.claim.held");
+    const held = { state: { view: { screen: "list" } }, metadata: { domainId: "example.domain", inputId: "example.view" } };
+    const asked: string[] = [];
+    const holdsOf = (sessionId: string) => {
+      asked.push(sessionId);
+      return [held];
+    };
+    const tap = new ClientGatewayTraceTap({ source: scope.source, clientIdOf: () => RECORD.clientId, sessionViewOf: () => RECORD, holdsOf });
+
+    scope.within(trace.recorder, () => tap.outboundMessage(SESSION_ID, ping("m-1")));
+    scope.within(trace.recorder, () => tap.outboundMessage(SESSION_ID, ping("m-2")));
+
+    const events = await trace.events();
+    expect(events.map((event) => `${event.kind}:${event.messageType ?? ""}`)).toEqual(["lifecycle:session.claimed", "outbound:server.ping", "outbound:server.ping"]);
+    expect(ofKind(events, "lifecycle", "session.claimed")[0]?.payload).toMatchObject({ encoding: "json", value: { held: [held] } });
+    // Read at the claim only, and nothing but the two pings was sent.
+    expect(asked).toEqual([SESSION_ID]);
+  });
+
+  it("holds nothing for a session nothing is held for", async () => {
+    const scope = traceScope();
+    const trace = openTrace("trace.claim.empty");
+    const tap = new ClientGatewayTraceTap({ source: scope.source, clientIdOf: () => RECORD.clientId, sessionViewOf: () => RECORD, holdsOf: () => [] });
+
+    scope.within(trace.recorder, () => tap.outboundMessage(SESSION_ID, ping("m-1")));
+
+    const events = await trace.events();
+    expect(events.map((event) => event.kind)).toEqual(["lifecycle", "outbound"]);
+    const value = (ofKind(events, "lifecycle", "session.claimed")[0]?.payload as { value: Record<string, unknown> }).value;
+    expect(value).not.toHaveProperty("held");
+    expect(value).not.toHaveProperty("heldUnreadable");
+  });
+
+  it("says plainly when what is held could not be read, by the kind of the failure only, and still claims the session", async () => {
+    const scope = traceScope();
+    const trace = openTrace("trace.claim.failing");
+    const holdsOf = (): never => {
+      throw new TypeError("held view unreadable: secret-looking detail");
+    };
+    const tap = new ClientGatewayTraceTap({ source: scope.source, clientIdOf: () => RECORD.clientId, sessionViewOf: () => RECORD, holdsOf });
+
+    scope.within(trace.recorder, () => tap.outboundMessage(SESSION_ID, ping("m-1")));
+
+    const events = await trace.events();
+    expect(events.map((event) => event.kind)).toEqual(["lifecycle", "outbound"]);
+    const value = (ofKind(events, "lifecycle", "session.claimed")[0]?.payload as { value: Record<string, unknown> }).value;
+    expect(value).toMatchObject({ heldUnreadable: "TypeError" });
+    expect(value).not.toHaveProperty("held");
+    expect(JSON.stringify(events)).not.toContain("secret-looking detail");
+  });
+
   it("is not recorded when the tap cannot read session records, or the record is gone", async () => {
     const scope = traceScope();
     const without = openTrace("trace.claim.without");

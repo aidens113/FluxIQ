@@ -46,6 +46,11 @@ export type AutomationStudioAnswerFirstAttemptInput = {
     writeSession(session: AutomationStudioRuntimeSession): Promise<void>;
   };
   cancellation: Pick<AutomationStudioBuildCancellation, "signal" | "tool" | "checkpoint">;
+  /**
+   * The service's closing signal (`../attempt-in-flight/`), set by `./run-attempt.ts` as it starts, and already in
+   * `cancellation`. Aborted, the attempt stops where it stands and writes no ending, so the next Core carries it on.
+   */
+  closing?: AbortSignal | undefined;
   projectId: string;
   flowId: string;
   binding: AutomationStudioLlmEvidenceRuntimeBinding | undefined;

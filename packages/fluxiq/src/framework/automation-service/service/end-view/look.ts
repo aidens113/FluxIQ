@@ -23,6 +23,7 @@
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
+import { runAsAutomationStudioCoreMove } from "../../../../runtime/llm/harness-options/index.ts";
 import type { AutomationStudioResultEndView } from "../../../../runtime/result-verification/index.ts";
 
 /** How long one look may take before it is cancelled. */
@@ -60,7 +61,8 @@ export function automationStudioEndViewLook(input: {
       if (signal.aborted) reject(signal.reason);
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-    const ran = await Promise.race([request.executeTool({ callId: request.callId, toolId, value: structuredClone(value), signal }), stopped]);
+    // Core's own look, so the domain answers it as one, for every caller (`../../../../runtime/llm/harness-options/core-move.ts`).
+    const ran = await Promise.race([runAsAutomationStudioCoreMove(() => request.executeTool({ callId: request.callId, toolId, value: structuredClone(value), signal })), stopped]);
     const evidence: unknown = isObject(ran) && ran.kind === "llm_evidence_tool_execution" ? (ran as AutomationStudioLlmEvidenceToolExecutionResult).evidence : ran;
     if (!isObject(evidence)) return undefined;
     const view = Object.fromEntries(keys.filter((key) => Object.hasOwn(evidence, key)).map((key) => [key, evidence[key]!]));

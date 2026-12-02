@@ -22,7 +22,9 @@ const registry = new AutomationStudioNodeRegistry([...canonicalBuiltinAutomation
 const extractList = { item: "li.product", fields: { name: ".name" } };
 const NEWLINE = String.fromCharCode(10);
 
-it("carries only a freshly resolved host control-intent sidecar beside a completion's unchanged executable plan", async () => {
+// The host's control-intent companion is held to its contract and kept nowhere: nothing read the sidecar a completion
+// used to return once the candidate controller was gone (t1125 item 6), and a model's own `controlIntents` is no input.
+it("returns the same completion whether or not the host's resolution named a control intent, and no intent beside it", async () => {
   const result = { summary: "Read rows", plan: planWith({ extractList }), controlIntents: { 'primary.scrape': { intent: "accept", responseOnly: true } } };
   const check = (withIntent: boolean) => checkAutomationStudioFlowBootstrapCompletion({ result, projectId: "project.1", flowId: "flow.1", registry, resolution,
     binding: { resolvePlanNodeParameters: ({ parameters }) => ({ status: "resolved", parameters, ...(withIntent ? { controlIntent: { intent: "accept" as const } } : {}) }) } });
@@ -31,8 +33,8 @@ it("carries only a freshly resolved host control-intent sidecar beside a complet
   expect(plain.ok, JSON.stringify(plain)).toBe(true);
   expect(annotated.ok, JSON.stringify(annotated)).toBe(true);
   if (!plain.ok || !annotated.ok) return;
-  expect(plain.controlIntents).toBeUndefined();
-  expect([...annotated.controlIntents!]).toEqual([[JSON.stringify(["primary", "scrape"]), { intent: "accept" }]]);
+  expect(annotated).not.toHaveProperty("controlIntents");
+  expect(Object.keys(annotated)).toEqual(Object.keys(plain));
   expect(JSON.stringify(annotated.buildPlan)).toBe(JSON.stringify(plain.buildPlan));
   expect(JSON.stringify(annotated.buildPlan)).not.toContain("controlIntent");
   expect(Object.hasOwn(annotated.check, "controlIntents")).toBe(false);

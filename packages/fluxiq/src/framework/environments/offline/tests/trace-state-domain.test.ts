@@ -17,9 +17,9 @@ describe("an environment's half of the state engine", () => {
     expect(domain.labelCall(command("elsewhere.tap", {}))).toBe("act");
   });
 
-  it("takes two commands as one call when their action, refs and values are equal, whatever view rides with them", () => {
-    const first = command("kiosk.tap", { target: "r-pay" }, { target: { ref: "r-pay" }, metadata: { environmentView: paymentScreen() } });
-    const again = command("kiosk.tap", { target: "r-pay" }, { target: { ref: "r-pay" }, metadata: { environmentView: paymentScreen({ payAt: { x: 1, y: 2 } }) } });
+  it("takes two commands as one call when their action, refs and values are equal", () => {
+    const first = command("kiosk.tap", { target: "r-pay" }, { target: { ref: "r-pay" } });
+    const again = command("kiosk.tap", { target: "r-pay" }, { target: { ref: "r-pay" } });
     const other = command("kiosk.tap", { target: "r-send" }, { target: { ref: "r-send" } });
     expect(domain.canonicalKey(first)).toBe(domain.canonicalKey(again));
     expect(domain.canonicalKey(first)).not.toBe(domain.canonicalKey(other));

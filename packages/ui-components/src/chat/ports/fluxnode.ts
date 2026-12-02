@@ -19,12 +19,15 @@ export type FluxNodeVerdictView = { label: "confirmed" | "refuted" | "unverified
 /** `FluxNodeRunOffline`: what the offline engine did in a run, and why when it did not run. */
 export type FluxNodeOfflineView = { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
 
-/** `FluxNodeRunResult`: how a run ended. `waitingReason: "setup"` is a missing model key or similar, and `waitingFor` holds the words. */
+/**
+ * `FluxNodeRunResult`: how a run ended. `waitingReason: "setup"` is a missing model key or similar, and `waitingFor` holds the words.
+ * A `failed` run says why in `endingCode` (`offline_engine_failed`, `pipeline_failed` or `run_failed`) and `endingCause` (plain words).
+ */
 export type FluxNodeRunResultView = {
   runId: string;
   name: string;
   flowId?: string;
-  status: "achieved" | "budget_out" | "stopped" | "waiting_for_person";
+  status: "achieved" | "budget_out" | "stopped" | "waiting_for_person" | "failed";
   outputs?: unknown;
   verdict: FluxNodeVerdictView;
   path: "replayed" | "repaired" | "explored";
@@ -33,6 +36,8 @@ export type FluxNodeRunResultView = {
   resumeHandle?: string;
   waitingFor?: string;
   waitingReason?: "person" | "setup";
+  endingCode?: string;
+  endingCause?: string;
   datasets?: ReadonlyArray<{ datasetId: string; runId?: string; name?: string; rowCount?: number }>;
   projectId?: string;
   attemptId?: string;
@@ -69,7 +74,7 @@ export type FluxNodeRunEventView =
 export type FluxNodeRunView = {
   runId: string;
   name: string;
-  state: "running" | "achieved" | "budget_out" | "stopped" | "waiting_for_person";
+  state: "running" | "achieved" | "budget_out" | "stopped" | "waiting_for_person" | "failed";
   startedAt: number;
   cost: FluxNodeCostView;
   waitingEventIds?: readonly string[];

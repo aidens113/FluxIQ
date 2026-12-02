@@ -22,7 +22,7 @@ function fixture() {
       now: () => NOW, passwordKdf: { testOnlyWeakParameters: WEAK_SCRYPT_PARAMETERS },
       ...(options.protection === null ? {} : { hostProtection: options.protection ?? protector, protectionStoreId: options.storeId ?? "tenant.one" }),
       vouchForHolder: ({ userId }) => active.has(userId),
-      useAuthority: async ({ principal: actor, key }) => active.has(actor.userId) && key.createdBy === actor.userId && actor.kind !== "standing" ? { ownerUserId: actor.userId, expiresAtMs: NOW + 60_000 } : null
+      useAuthority: async ({ principal: actor, key }) => active.has(actor.userId) && key.createdBy === actor.userId ? { ownerUserId: actor.userId, expiresAtMs: NOW + 60_000 } : null
     });
     services.push(service);
     return service;
@@ -80,7 +80,7 @@ describe("authenticated model-key access", () => {
     await expect(service.credentialUnlocks.enrollCredential({ ...holder, holderId: "paired-client:other" }, "other-token", { delegateFrom: { userId: "bob", sessionId: "panel.one" } })).rejects.toThrow("approving user's");
   });
 
-  it("rechecks revocation at reveal consumption and denies foreign users and unbound standing grants", async () => {
+  it("rechecks revocation at reveal consumption and denies foreign users", async () => {
     const f = fixture();
     const service = f.create();
     const key = await f.add(service);
@@ -90,7 +90,6 @@ describe("authenticated model-key access", () => {
     expect(service.activeRevealAuthorizationCount()).toBe(0);
     f.active.add("bob");
     await expect(use(service, key.id, { ...principal, userId: "bob" })).rejects.toThrow("not authorized");
-    await expect(use(service, key.id, { kind: "standing", userId: "alice", authorizationId: "unbound", projectId: "project.one", flowId: "flow.one", purpose: "loop_verification" })).rejects.toThrow("not authorized");
     await expect(service.access.createUseAuthorization({ id: key.id, principal: null as unknown as SecretKeyUsePrincipal })).rejects.toThrow("principal");
   });
 

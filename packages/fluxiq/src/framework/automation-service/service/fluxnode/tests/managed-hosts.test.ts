@@ -339,7 +339,7 @@ describe("leased FluxNode leaf execution", () => {
     const lane = await fluxNodeLane(cleanups, { hosts: f.pool });
     vi.spyOn(lane.service, "generateFlowBootstrapAdaptation").mockRejectedValueOnce(new TypeError("attempt failed"));
     const run = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } });
-    expect(run.result.status).toBe("stopped");
+    expect(run.result).toMatchObject({ status: "failed", endingCode: "run_failed", endingCause: expect.stringContaining("TypeError") });
     expect(run.events).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: "step", stepId: "execution.ownership", label: expect.stringContaining("RangeError") }),
       expect.objectContaining({ type: "step", stepId: "fluxnode.run", label: expect.stringContaining("TypeError") })

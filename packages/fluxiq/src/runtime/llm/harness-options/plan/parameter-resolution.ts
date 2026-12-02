@@ -45,10 +45,7 @@
 // repair writes -- a handler's body, a unit's replacement, steps inserted
 // before a node -- name controls by handle as a build's do, and are saved to
 // the Flow after the judged run, so they are put to the domain the same way
-// (`../../recovery/annotation/step-evidence-resolution.ts`). Their handles were
-// issued in the packets the repair's model was shown, not in a build's views,
-// so the caller names that one packet (`handleEvidence`) and the domain
-// resolves from it alone.
+// (`../../recovery/annotation/step-evidence-resolution.ts`).
 //
 // **A page fact's target is resolved here too (t392).** A handler's `when`, an
 // entry's, a checkpoint's and a success check name a control by handle, as a
@@ -147,10 +144,13 @@
 // page fact's: a fact names an element to read, not a control the step
 // presses (`../../flow-bootstrap/script-statements/toggle-idempotent.ts`).
 //
-// A resolved executable node may carry host control intent. It is strictly
-// validated and copied into a Core-owned tuple-keyed sidecar, never parameters
-// or persisted metadata. Facts, skipped inheritance and unchanged/refused
-// answers supply none. The annotation does not alter permission or effects.
+// A resolved executable node may carry host control intent
+// (`docs/architecture/automation-studio/resolved-control-intent.md`). It is
+// strictly validated, and a malformed one refuses the node, but nothing of it
+// is kept: it never reaches parameters, persisted metadata or anything beside
+// the plan. The candidate controller that read it is gone, and the sidecar
+// this returned for it had no reader (t1125 item 6). A press that took an
+// offer is told to Core on the press itself (`tookOffer` on the drafted step).
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { automationStudioToggleStateSignature } from "../../../../framework/automation-service/toggle-state/index.ts";
@@ -162,7 +162,7 @@ import { automationStudioFlowBootstrapIssueDetailSentence } from "../../../flow-
 // From the module that owns them: `../harness.ts` and the harness barrel both lead back into this module's import cycle, and through them the two read as undefined when this module loads inside it.
 import { AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_MAX_LENGTH, AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN } from "../../harness/structured-response.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioPlanControlState, AutomationStudioPlanHandleReach, AutomationStudioPlanHandleView } from "../binding.ts";
-import { automationStudioReadResolvedControlIntent, automationStudioResolvedControlIntentNodeKey, automationStudioResolvedControlIntents, type AutomationStudioResolvedControlIntent } from "../../resolved-control-intent/index.ts";
+import { automationStudioReadResolvedControlIntent } from "../../resolved-control-intent/index.ts";
 import { AUTOMATION_STUDIO_PLAN_FACT_TARGET_DEFINITION_ID, automationStudioPlanFactTargetSites, automationStudioPlanFactTargetsNotNamingHandles, automationStudioPlanMetadataFactHandlePaths } from "./fact-targets.ts";
 import { automationStudioPlanNodeHandleSites, automationStudioPlanNodeParametersNameHandle } from "./node-handles.ts";
 import { automationStudioPlanStepConsequences } from "./step-consequences.ts";
@@ -213,7 +213,7 @@ export type AutomationStudioFlowBootstrapPlanHandleView = AutomationStudioPlanHa
 
 export type AutomationStudioFlowBootstrapPlanParameterResolution =
   /** `handleViews` only when the caller asked for the view history, in plan order. */
-  | { ok: true; plan: AutomationStudioFlowBootstrapPlan; resolvedNodeKeys: string[]; handleViews?: AutomationStudioFlowBootstrapPlanHandleView[]; controlIntents?: ReadonlyMap<string, AutomationStudioResolvedControlIntent> }
+  | { ok: true; plan: AutomationStudioFlowBootstrapPlan; resolvedNodeKeys: string[]; handleViews?: AutomationStudioFlowBootstrapPlanHandleView[] }
   | { ok: false; issues: AutomationStudioFlowBootstrapIssue[] };
 
 /**
@@ -245,12 +245,6 @@ export async function resolveAutomationStudioFlowBootstrapPlanParameters(input: 
   inheritedNodeRefs?: ReadonlySet<string> | undefined;
   /** `view_history` for a candidate submission alone (header); absent, the domain resolves against the page as exploration last saw it. */
   handleReach?: AutomationStudioPlanHandleReach | undefined;
-  /**
-   * The one packet every handle of this plan was issued in, for the steps a
-   * repair wrote (header, t429). Handed to the domain with every node and
-   * every fact; absent for a build, whose handles resolve as they always have.
-   */
-  handleEvidence?: JsonObject | undefined;
   /** The plan is the model's own writing, so every element in it is named by handle or refused (header, t432). */
   writtenByModel?: boolean | undefined;
   /**
@@ -270,7 +264,6 @@ export async function resolveAutomationStudioFlowBootstrapPlanParameters(input: 
   }
   const resolvedNodeKeys: string[] = [];
   const handleViews: AutomationStudioFlowBootstrapPlanHandleView[] = [];
-  const controlIntents = new Map<string, AutomationStudioResolvedControlIntent>();
   // Every step in plan order as the plan holds it now, before a fact or a node is resolved into it (header, t748 U1b).
   const runOrder = input.handleReach === undefined ? undefined : plan.subflows.flatMap((subflow) => subflow.nodes.map((node) => ({ definitionId: node.definitionId, parameters: structuredClone(automationStudioPlanStepConsequences(node).parameters) })));
   let position = -1;
@@ -326,16 +319,11 @@ export async function resolveAutomationStudioFlowBootstrapPlanParameters(input: 
       // What the act on its control made true, where the build signed no effect of its own (header, t447).
       if (outcome.effect && !node.routeSignatures?.effect) node.routeSignatures = { ...node.routeSignatures, effect: outcome.effect };
       resolvedNodeKeys.push(node.key);
-      if (outcome.controlIntent) {
-        const key = automationStudioResolvedControlIntentNodeKey(subflow.key, node.key);
-        if (controlIntents.has(key)) issues.push(parameterIssue(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid, path));
-        else controlIntents.set(key, outcome.controlIntent);
-      }
       for (const view of outcome.handleViews ?? []) handleViews.push({ node: ref, handle: view.handle, view: view.view, location: view.location, ...(view.control ? { control: view.control } : {}) });
     }
   }
   if (issues.length) return { ok: false, issues };
-  return { ok: true, plan, resolvedNodeKeys, ...(input.handleReach === undefined ? {} : { handleViews }), ...(controlIntents.size ? { controlIntents: automationStudioResolvedControlIntents(controlIntents) } : {}) };
+  return { ok: true, plan, resolvedNodeKeys, ...(input.handleReach === undefined ? {} : { handleViews }) };
 }
 
 /**
@@ -354,7 +342,7 @@ export function assertAutomationStudioFlowBootstrapPlanHandlesResolved(plan: Aut
 
 type NodeOutcome =
   | { status: "unchanged" }
-  | { status: "resolved"; parameters: JsonObject; handleViews?: AutomationStudioPlanHandleView[]; effect?: JsonObject; controlIntent?: AutomationStudioResolvedControlIntent }
+  | { status: "resolved"; parameters: JsonObject; handleViews?: AutomationStudioPlanHandleView[]; effect?: JsonObject }
   /** `unresolved`, for a node left naming a handle: the parameter holding it and Core's sentence about it (header, t514). */
   | { status: "refused"; issueCodes: string[]; details?: RefusalDetail[]; unresolved?: { parameter: string; message: string } }
   | { status: "needs_permission"; missing: string[]; requestId: string | null };
@@ -364,7 +352,7 @@ type RefusalDetail = AutomationStudioFlowBootstrapIssueDetail & { code: string }
 
 async function resolveNode(
   node: AutomationStudioFlowBootstrapNode,
-  input: { projectId: string; flowId: string; binding?: ParameterResolver | undefined; handlesIssued: boolean; handleReach?: AutomationStudioPlanHandleReach | undefined; handleEvidence?: JsonObject | undefined; writtenByModel?: boolean | undefined } & AutomationStudioPlanActionEffectSource,
+  input: { projectId: string; flowId: string; binding?: ParameterResolver | undefined; handlesIssued: boolean; handleReach?: AutomationStudioPlanHandleReach | undefined; writtenByModel?: boolean | undefined } & AutomationStudioPlanActionEffectSource,
   permission: AutomationStudioActionPermissionCheck,
   inherited: boolean,
   modelKeys?: readonly string[] | undefined,
@@ -416,8 +404,6 @@ async function resolveNode(
       ...(step.declared ? { declaredConsequences: [...step.declared] } : {}),
       ...(input.handleReach ? { handleReach: input.handleReach } : {}),
       ...(input.handleReach && precedingSteps ? { precedingSteps } : {}),
-      // The packet as the caller holds it; the domain reads it and keeps nothing of this copy.
-      ...(input.handleEvidence ? { handleEvidence: structuredClone(input.handleEvidence) } : {}),
       ...(input.writtenByModel ? { writtenByModel: true as const } : {}),
       ...(!input.writtenByModel && modelKeys?.length ? { modelWrittenParameters: [...modelKeys] } : {})
     });
@@ -425,8 +411,8 @@ async function resolveNode(
     return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.failed);
   }
   if (!isRecord(answer)) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);
-  const controlIntent = automationStudioReadResolvedControlIntent(answer);
-  if (controlIntent === false) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);
+  // The host's control intent is held to its contract and kept nowhere (header).
+  if (automationStudioReadResolvedControlIntent(answer) === false) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);
   if (answer.status === "refused" && keysWithin(answer, ["status", "issueCodes"], ["issues"]) && Array.isArray(answer.issueCodes) && (answer.issues === undefined || Array.isArray(answer.issues))) {
     const codes = [...new Set(answer.issueCodes.filter((code): code is string => typeof code === "string" && ISSUE_CODE.test(code)))].slice(0, MAX_REFUSAL_CODES);
     const details = Array.isArray(answer.issues) ? refusalDetails(answer.issues) : [];
@@ -450,7 +436,6 @@ async function resolveNode(
     outcome = {
       status: "resolved",
       parameters: structuredClone(answer.parameters),
-      ...(controlIntent ? { controlIntent } : {}),
       ...(isHandleViews(answer.handleViews) ? { handleViews: answer.handleViews.map(ownView) } : {}),
       ...(effect?.ok ? { effect: effect.signature } : {})
     };

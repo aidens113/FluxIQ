@@ -60,6 +60,7 @@
 
 import type { JsonObject, JsonValue } from "../../core/index.ts";
 import type { AutomationStudioLlmEvidenceLoopInput, AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../llm/index.ts";
+import { runAsAutomationStudioCoreMove } from "../llm/harness-options/core-move.ts";
 import type { AutomationStudioAsk, AutomationStudioAskStage } from "../interaction/index.ts";
 import { automationStudioAskedPersonNeeded, automationStudioPersonNeededAsk, automationStudioPersonNeededAskDraft, type AutomationStudioPersonNeededOutcome } from "../parking/index.ts";
 import type { AutomationStudioParkingPort } from "../parking/index.ts";
@@ -189,7 +190,8 @@ export function automationStudioPersonNeededToolCalls(input: {
     for (;;) {
       let ran: JsonValue | AutomationStudioLlmEvidenceToolExecutionResult;
       try {
-        ran = await input.executeTool({ callId: automationStudioPersonNeededLookCallId(call.callId), toolId: look.toolId, value: structuredClone(look.initialObservation!.input), ...(call.signal ? { signal: call.signal } : {}) });
+        // Core's own look, so the domain answers it as one (`../llm/harness-options/core-move.ts`).
+        ran = await runAsAutomationStudioCoreMove(() => input.executeTool({ callId: automationStudioPersonNeededLookCallId(call.callId), toolId: look.toolId, value: structuredClone(look.initialObservation!.input), ...(call.signal ? { signal: call.signal } : {}) }));
       } catch (error) {
         // The work stopping is not a look that failed.
         if (stopped.signal.aborted) throw error;

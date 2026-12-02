@@ -1310,6 +1310,22 @@ Core died reads `waiting_for_person` for `interrupted` and never `working`; the 
 only by the attempt that writes it. `outcome-of-attempt.ts` and `outcomes-of-conversation.ts` take
 their rows as a port for that.
 
+**A closing Core stops its attempts and waits for them** (t1125, `service/answer-first/attempt-in-flight/`).
+Every build is counted from the generate entry (`trackAutomationStudioTaskAttempt`), and the service's
+`close()` first aborts its closing signal and waits for each build to end, before command runs, the task
+memory, caches and the project database pool close. An attempt hears the signal through its cancellation
+(`closing-cancellation.ts`), so it stops where a Stop would: model calls and waits are let go, and a call to
+the target is no longer waited for (`until-closing.ts`), so a client that never answers cannot hang the close.
+The act gate settles that call as `may_have_landed`, and the act was on the record as that before it was sent.
+A restart is not a Stop and not an ending: the attempt waits for its act record's writes, keeps its row unended
+(`working`), and answers its caller with that row as the interrupted view reads it (`waiting_for_person`,
+`interrupted`), so the next Core carries it on and never presses that act again blind. The build's own writes
+after the attempt (its recording, its domain build's end) land before the stores close. Once closed, the
+service's act writes are refused (`run-acts/act-writes.ts`), so none lands over what the next Core reads. Not
+covered: a saved Flow's run reaches the target through the engine's node executor, which is told the closing
+signal but whose call is not let go here, and phases of the build before the attempt opens hear only the
+build's own cancellation.
+
 **Provenance.** An outcome carries `provenance` (`route`, `startedFrom`, `steps`: `position`, `label`,
 `from` of `saved` or `worked_out`, `ran`) where the task's memory holds the attempt
 (`taskMemory.provenance`), in a person's words, and none where it does not. A memory that cannot be
@@ -4210,16 +4226,31 @@ its run keeps the record of the call. A domain's tool result may carry it on
 the call's `diagnostic`, which the evidence loop writes onto the call's trace
 row (`runtime/llm/evidence-loop/call-record.ts`).
 
-*Lifecycle.* A build's state lives as long as the build. The engine calls
-`startBuild({ projectId, flowId, buildId })` when each build starts and
-`endBuild(...)` when it ends, finished or failed for good. A recovery
-exploration's scope, keyed by its run, ends with the exploration. `endBuild`
-removes the build's values for every domain and keeps the Flow's own.
+*Lifecycle.* A build's state lives as long as the build. The engine runs every
+Flow build through `runAutomationStudioDomainBuild` (`build-lifetime.ts`,
+called from the service's `generateFlowBootstrapAdaptationInternal`, t1125),
+which calls `startBuild({ projectId, flowId, buildId })` before the build and
+`endBuild(...)` after it, however it ended: finished, failed or thrown.
+`endBuild` removes the build's values for every domain and keeps the Flow's own.
 `startBuild` retires every build of the Flow that this host is not running:
 one it neither started nor wrote under since, which a stopped host left behind,
 and which Core never resumes. One storage root therefore serves one Core
 process: a second process on the same root would retire builds the first is
 still running.
+
+*The build-ended hook (t1125).* After `endBuild`, even when it failed, the same
+function calls `buildEnded(build)` on the domain's bound evidence binding when
+the binding declares it (`AutomationStudioDomainBuildEndedPort`,
+`build-ended.ts`, exported from `fluxiq/automation`). It is read off the
+binding when the build starts, called once per build with the domain's own
+frozen copy of `{ projectId, flowId, buildId }`, and awaited. A domain lets go
+of whatever it holds in its own process for that build and reads the store
+again the next time it needs anything, so no domain bounds its memory by a
+count of builds. A binding without the hook, or no binding, is simply not told.
+A failure of `endBuild` or of the hook is thrown to the build's caller,
+in place of the build's own answer or error, as a failing `endBuild` already
+was before t1125, so a domain keeps the hook to forgetting. Bindings that mint a build id outside every build have no end and
+are not told.
 
 ## Candidate verification and detached execution
 

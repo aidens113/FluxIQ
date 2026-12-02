@@ -28,6 +28,7 @@ export type {
   ChatRowsExportQuery,
   ChatRunAgainQuery,
   ChatSavedState,
+  ChatFailedRunAttempt,
   ChatFinishedRunAttempt,
   ChatTaskAttempt,
   ChatTaskAttemptFields,

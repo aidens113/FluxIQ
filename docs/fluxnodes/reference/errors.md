@@ -1,7 +1,8 @@
 # Errors
 
 A refused request is not a run ending. A run, once started, ends only as `achieved`,
-`budget_out`, `stopped` or `waiting_for_person`.
+`budget_out`, `stopped`, `waiting_for_person` or `failed`. A `failed` run names why in its result's
+`endingCode` and says it in plain words in `endingCause` (see [the result](http-api.md#the-result)).
 
 There are three kinds of named code.
 
@@ -35,8 +36,8 @@ Each issue has a JSON Pointer `path`, a `code` and a `message`. The message says
 The engine has no call-rate limit and no "not now" refusal: a call is answered, or the connection fails
 (`connection` below).
 
-A run that throws inside Core is not an error response. It ends `stopped` with what it had,
-after a `failed` step event.
+A run that throws inside Core is not an error response. It ends `failed` with `endingCode: "run_failed"`
+and what it had, after a `failed` step event.
 
 ## Overrides codes
 

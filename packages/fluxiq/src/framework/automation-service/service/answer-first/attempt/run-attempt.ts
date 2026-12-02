@@ -17,6 +17,14 @@
 // **Live from before it opens until it has ended, however it ends** (`../interrupted/`): a row
 // nobody is working on any more reads as interrupted, and a throw must not leave one reading live.
 //
+// **One of its service's attempts, which a closing service stops** (`../attempt-in-flight/`, t1125). Its cancellation
+// carries the service's closing signal, so it stops where it stands as a Stop would, and a call in flight at the
+// target is no longer waited for: its act gate holds it as one that may have landed. But a restart is not a Stop and
+// not a way for a task to end: it writes no ending. It waits for its act record's writes, keeps its row as it stands
+// (`./keep.ts`) and answers its caller with the attempt waiting to be carried on, as the next Core reads its row, so
+// nothing it pressed is pressed again blind. Once the service is closed, its act writes are refused, so none can land
+// over what the next Core reads (`../run-acts/act-writes.ts`).
+//
 // **Its own gate.** The common path's permission gate wraps the domain directly, and this one must
 // wrap the act gate and the row sink too (permission gate -> act gate -> row sink), with no clock
 // on its question. It is made here from the same input, as a project build's briefs make theirs.
@@ -68,7 +76,9 @@ import { automationStudioAnswerFirstFlowRunEngineOf } from "../flow-run/index.ts
 import { automationStudioFlowHumanness } from "../../flow-settings/index.ts";
 import { automationStudioEndViewLook } from "../../end-view/index.ts";
 import { automationStudioAnswerFirstKnownParts } from "../../project-parts/index.ts";
-import { automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
+import { automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
+import { automationStudioAnswerFirstTriedAsContract } from "../loop-signal/index.ts";
+import { automationStudioTaskAttemptClosingCancellation, automationStudioTaskAttemptsHeldOf, automationStudioTaskAttemptUntilClosing } from "../attempt-in-flight/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioAnswerFirstCopyRows, automationStudioAnswerFirstRowSink, automationStudioAnswerFirstSession } from "../rows/index.ts";
 import { automationStudioAnswerFirstActWrites, automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
@@ -82,13 +92,14 @@ import { automationStudioAnswerFirstCallChain } from "./call-chain.ts";
 import type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
 import { automationStudioAnswerFirstFinish } from "./ending.ts";
 import { automationStudioAnswerFirstFlowStage } from "./flow-stage.ts";
-import { automationStudioAnswerFirstKeep } from "./keep.ts";
+import { automationStudioAnswerFirstAttemptAs, automationStudioAnswerFirstKeep, automationStudioAnswerFirstResultAs } from "./keep.ts";
 import { automationStudioAnswerFirstRecordOpening } from "./opening-row.ts";
 import { automationStudioAnswerFirstOpening } from "./opening.ts";
 import { automationStudioAnswerFirstOpenRunControl, automationStudioAnswerFirstRunControlGate } from "../run-control/index.ts";
 import { AutomationStudioAnswerFirstOfflineEngineFailed, automationStudioAnswerFirstOfflineAfterDraft, automationStudioAnswerFirstOfflineCheck, type AutomationStudioAnswerFirstOfflineStageResult } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
 import { automationStudioAnswerFirstAttemptPorts } from "./ports.ts";
+import { automationStudioAnswerFirstEndsWithoutModel } from "../setup/index.ts";
 import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
 import { automationStudioAnswerFirstRounds, type AutomationStudioAnswerFirstRoundsEnding } from "./rounds.ts";
 import { automationStudioAnswerFirstSay } from "./say.ts";
@@ -96,22 +107,15 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 import { automationStudioAnswerFirstHoldAnswer } from "./stop-answer.ts";
 
 export async function runAutomationStudioAnswerFirstAttempt(given: AutomationStudioAnswerFirstAttemptInput): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
+  // Told when its service closes (header). The service counts and waits for the whole build this runs in (`../../../service.ts`).
+  const closing = automationStudioTaskAttemptsHeldOf(given.owner).closing.signal;
+  if (closing.aborted) throw closing.reason;
+  const closable: AutomationStudioAnswerFirstAttemptInput = { ...given, cancellation: automationStudioTaskAttemptClosingCancellation(given.cancellation, closing), closing };
   // A person's press on a FluxNode's attempt comes from the panel, outside `runFluxNode`, so the overrides frame is not set: the attempt's
   // kept options carry it (`../caller/kept.ts`) and it is set here. A frame already set (a FluxNode run's own) is never wrapped or replaced.
-  const frame = given.caller?.runOverrides;
-  if (frame === undefined || automationStudioRunOverrides() !== undefined) return await attemptRun(given);
-  return await runWithAutomationStudioRunOverrides(frame, () => attemptRun(given));
-}
-
-/**
- * Whether this attempt's completion check can ever ask the judge (`../completion/check.ts`): a chat attempt has the judge
- * alone; a caller's judge `off` takes the result as it stands; a caller's own check stands in for the judge unless the
- * judge is `always`. Nothing else asks one (t1056).
- */
-function judgeMayBeAsked(caller: AutomationStudioAnswerFirstAttemptInput["caller"]): boolean {
-  if (!caller) return true;
-  const judge = caller.judge ?? "auto";
-  return caller.check === undefined ? judge !== "off" : judge === "always";
+  const frame = closable.caller?.runOverrides;
+  if (frame === undefined || automationStudioRunOverrides() !== undefined) return await attemptRun(closable);
+  return await runWithAutomationStudioRunOverrides(frame, () => attemptRun(closable));
 }
 
 async function attemptRun(given: AutomationStudioAnswerFirstAttemptInput): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
@@ -141,15 +145,56 @@ async function attemptRun(given: AutomationStudioAnswerFirstAttemptInput): Promi
   }
 }
 
-/** The attempt once opened: its rounds, the offline engine after the draft, its ending, and the run failing after it where the engine could not run. */
+/** The attempt once opened, stopped for a closing service however far it got (header). */
 async function worked(run: AutomationStudioAnswerFirstAttemptRun, hold: AutomationStudioAnswerFirstCarryOnHold | undefined): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
+  try {
+    return await workedOn(run, hold);
+  } catch (error) {
+    if (run.input.closing?.aborted !== true) throw error;
+    return await stoppedForClose(run);
+  }
+}
+
+/** Said to the person when a closing Core stops their task (header). */
+const CLOSING_SAID = "FluxIQ is shutting down, so this task stopped where it was. Everything it did is kept, and it can carry on from there once FluxIQ is back.";
+
+/**
+ * Where a closing service stops it (header): every act record write asked so far is waited for, and its row is kept as
+ * it stands, unended, so the next Core reads it as cut off. A write that fails costs that record, as a crash would; the
+ * act was on the record as may have landed before it was sent. Its caller is answered with the attempt as every reader
+ * will see it from now on, waiting to be carried on (`../interrupted/interrupted-view.ts`): a FluxNode run then waits
+ * for a person with its resume handle, as one Core restarted under does, and never reads as failed.
+ */
+async function stoppedForClose(run: AutomationStudioAnswerFirstAttemptRun): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
+  const { input } = run;
+  await automationStudioAnswerFirstBestEffort(() => run.record.flushed());
+  await automationStudioAnswerFirstBestEffort(() => automationStudioAnswerFirstKeep(run));
+  const kept = { attempt: automationStudioAnswerFirstAttemptAs(run, { status: "working" }), result: automationStudioAnswerFirstResultAs(run, run.result.rows()), tried: automationStudioAnswerFirstTriedAsContract(run.tried.data()) };
+  const { attempt, result } = automationStudioAnswerFirstInterruptedView(kept) ?? kept;
+  automationStudioAnswerFirstSay("Stopped while FluxIQ shuts down", CLOSING_SAID);
+  const answer: AutomationStudioGenerateFlowBootstrapAdaptationAnswered = {
+    projectId: input.projectId, flowId: input.flowId, status: "answered", sourceInstructionIds: [...input.instructionIds], baseDependencyDigest: input.baseDependencyDigest,
+    baseSettingsRevision: input.baseSettingsRevision, accounting: automationStudioAnswerFirstAccounting(run), attempt, ...(result ? { result } : {})
+  };
+  automationStudioAnswerFirstHoldAnswer(input.request, answer);
+  return answer;
+}
+
+/** Throws where the service is closing, before anything that would write an ending (header). */
+function stopIfClosing(run: AutomationStudioAnswerFirstAttemptRun): void {
+  if (run.input.closing?.aborted === true) throw run.input.closing.reason;
+}
+
+/** The attempt once opened: its rounds, the offline engine after the draft, its ending, and the run failing after it where the engine could not run. */
+async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: AutomationStudioAnswerFirstCarryOnHold | undefined): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
   const { input } = run;
   // The judge's call is kept back only where a judge can be asked: money kept back for one that never runs refuses decisions the purse could pay for.
-  if (judgeMayBeAsked(input.caller)) automationStudioAnswerFirstKeepBackJudge(input.creation.purse);
+  if (!automationStudioAnswerFirstEndsWithoutModel(input.caller)) automationStudioAnswerFirstKeepBackJudge(input.creation.purse);
   // On the row before anything is sent, so the first round shows as working and a Core that dies in it leaves something to read as cut off. A carry-on's press has already written its own.
   if (!hold) await automationStudioAnswerFirstKeep(run);
   // The common path's purse is opened as a repair's, whose part it would write: this is an attempt's creation.
   const { ending, explored } = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedThenRounds(run));
+  stopIfClosing(run);
   if (ending === "setup_needed") {
     // It tried nothing, so it keeps no recording.
     input.recording?.identify(undefined);
@@ -158,6 +203,7 @@ async function worked(run: AutomationStudioAnswerFirstAttemptRun, hold: Automati
   }
   const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
   run.simulation = offline.simulation;
+  stopIfClosing(run);
   const answer = await automationStudioAnswerFirstFinish(run, ending);
   automationStudioAnswerFirstHoldAnswer(input.request, answer);
   // Its answer is stored: the run fails with the cause now (header), as a check after the model's work that failed, with what it spent.
@@ -227,7 +273,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const asked = automationStudioAnswerFirstAskedRepeats(input.instructionText);
   // The same answer as the loop's `askedRepeats` (`./round.ts`), so the record and the detector agree on how many of one act the person asked for.
   // Each write to the Flow's store, then the task's memory; after an achieved ending, each carries the done mark (`../run-acts/act-writes.ts`, t1124).
-  const actWrites = automationStudioAnswerFirstActWrites({ acts, memory: opening.memory, projectId, flowId, taskId: opening.taskId, attemptId, scope: input.caller?.actScope, setAside: opening.setAside });
+  // None lands once the service is closed (header).
+  const actWrites = automationStudioAnswerFirstActWrites({ acts, memory: opening.memory, projectId, flowId, taskId: opening.taskId, attemptId, scope: input.caller?.actScope, setAside: opening.setAside, closed: () => automationStudioTaskAttemptsHeldOf(input.owner).closed });
   const { persist } = actWrites;
   const record = new AutomationStudioAttemptActRecord({ ...(opening.seed ? { seed: opening.seed } : {}), persist, asked: () => asked(run.claim) });
   input.partActs?.use(record);
@@ -266,8 +313,10 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const result = automationStudioAnswerFirstResultFeed({ instructionText: input.instructionText, readRowsKey: input.binding?.readRowsKey, processing: opening.processing, processingReferenceTimeMs: session.processingReferenceTimeMs, requiresDataOutput: input.caller?.requiresDataOutput, inputs: input.caller?.inputs, publicationTrackingComplete: sink.publicationState().complete, sourceRecorded: (refs, call) => journal.sourceRecorded(trail, refs, call) });
   const look = automationStudioEndViewLook({ tools: input.harnessOptions.tools, viewKeys: input.harnessOptions.observedStateKeys });
   let looks = 0;
+  // Every call to the target, waited for only until the service closes (header; `../attempt-in-flight/until-closing.ts`).
+  const toTarget = automationStudioTaskAttemptUntilClosing(input.closing, (call: Parameters<AutomationStudioAnswerFirstAttemptRun["options"]["executeTool"]>[0]) => run.options.executeTool(call));
   // Through the domain alone: a look is no call of the task's, and it reaches none of its records.
-  const lookNow = async (): Promise<AutomationStudioResultEndView | undefined> => look?.({ callId: `core.attempt_look.${(looks += 1)}`, executeTool: (call) => run.options.executeTool(call) });
+  const lookNow = async (): Promise<AutomationStudioResultEndView | undefined> => look?.({ callId: `core.attempt_look.${(looks += 1)}`, executeTool: toTarget });
   // Carried acts come with the before reading taken ahead of them, held in memory and never beside the Flow (`../witnesses/before-readings.ts`).
   const befores = automationStudioAnswerFirstBeforeReadingsOf(input.owner);
   const earlier = automationStudioAnswerFirstEarlierBefore(befores, { acts: opening.seed !== undefined, from: opening.seedFrom, sameAttempt: hold !== undefined });
@@ -342,7 +391,7 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const describe = input.binding?.describeCall?.bind(input.binding);
   // A caller's scope, held before anything in the chain (`../caller/scope-gate.ts`); with none, the chain as it was.
   const chain = automationStudioAnswerFirstScopeGate(input.caller?.scope, automationStudioAnswerFirstCallChain({
-    domain: (call) => run.options.executeTool(call),
+    domain: toTarget,
     record, sink, witnesses, result,
     readRowsKey: input.binding?.readRowsKey,
     judgeEvidence,
@@ -365,6 +414,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
     ...ground,
     ask: ground.ask ? {
       ...ground.ask,
+      // A closing service ends the wait as a Stop does (header).
+      ...(cancellation.signal() ? { signal: cancellation.signal() } : {}),
       // Any wait at all makes the gate wait; the port takes the clock off it (`../person-waits/person-wait.ts`).
       timeoutMs: AUTOMATION_STUDIO_PERMISSION_ASK_TIMEOUT_MS,
       port: automationStudioAnswerFirstUnboundedPort(ground.ask.port, (state, waited) => {

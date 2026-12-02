@@ -8,11 +8,13 @@
 // reads it back. What must change outside to carry it to the chat is in
 // `docs/working/answer-first-plan/reports/exploration-path/endings.md`.
 
+import { emitAutomationStudioActivity } from "../../../../../runtime/activity/index.ts";
 import { automationStudioAnswerFirstPreModelStep } from "../../../../../runtime/answer-first/pre-model/index.ts";
 import { parseAutomationStudioFlowBootstrapGenerationError } from "../../../../../runtime/flow-authoring/bootstrap/generation-failure/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationResult } from "../../flow-bootstrap-commands/index.ts";
-import { automationStudioAnswerFirstSay } from "../attempt/index.ts";
 
+// Said straight to the activity stream, as the attempt's own line is (`../attempt/say.ts`): the attempt imports this
+// directory for `./no-model.ts`, so this directory cannot import the attempt back.
 const TITLE = "Before I can start";
 
 /** What the person is told to do, and the code it came from, for a reader of the record. */
@@ -29,7 +31,7 @@ export function automationStudioAnswerFirstSetupOnRefusal(request: { projectId: 
   const code = (error as { name?: unknown } | null)?.name === "AbortError" ? undefined : parseAutomationStudioFlowBootstrapGenerationError(error)?.code;
   const step = code === undefined ? undefined : automationStudioAnswerFirstPreModelStep(code);
   if (code === undefined || !step) throw error;
-  automationStudioAnswerFirstSay(TITLE, step.say);
+  emitAutomationStudioActivity({ phase: "building", label: TITLE, detail: { kind: "note", title: TITLE, text: step.say } });
   const needed: AutomationStudioAnswerFirstSetupNeeded = { projectId: request.projectId, flowId: request.flowId, status: "setup_needed", code, say: step.say };
   return needed as unknown as AutomationStudioGenerateFlowBootstrapAdaptationResult;
 }

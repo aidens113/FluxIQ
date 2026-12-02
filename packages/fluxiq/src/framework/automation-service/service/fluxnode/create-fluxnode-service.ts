@@ -431,7 +431,7 @@ function inputIssues(spec: FluxNodeSpec, inputs: JsonObject): FluxNodeIssue[] {
   return goal.ok ? [] : goal.issues;
 }
 
-/** Runs the attempt and ends the run with its result. Never rejects: a throw ends the run `stopped`. */
+/** Runs the attempt and ends the run with its result. Never rejects: a throw ends the run `failed` (`run_failed`), unless a Stop was asked for, which stays a stop. */
 async function finish(context: FluxNodeRunContext, pipelines: FluxNodePipelineContext, runs: FluxNodeRunRegistry, run: FluxNodeRun, registered: FluxNodeRegistered, settled: () => Promise<void>): Promise<FluxNodeRunResult> {
   const resumeHandle = runs.resumeHandleOf(run.runId);
   try {
@@ -442,9 +442,10 @@ async function finish(context: FluxNodeRunContext, pipelines: FluxNodePipelineCo
   } catch (error) {
     run.tell({ type: "step", flowId: registered.flowId, stepId: "fluxnode.run", label: `Core could not run this FluxNode (${error instanceof Error ? error.name : "unknown error"}).`, state: "failed" });
     const endedAt = context.now();
+    const failed = run.stopRequested ? undefined : { code: "run_failed" as const, cause: `Core could not run this FluxNode (${error instanceof Error ? error.name : "unknown error"}).` };
     return isRegisteredPipeline(registered)
-      ? fluxNodePipelineResult({ run, registered, status: "stopped", path: "replayed", cost: { calls: 0, tokens: 0, usd: 0 }, resumeHandle, endedAt })
-      : await fluxNodeResultOf({ run, spec: registered.spec, inputs: run.carried.inputs, answered: undefined, bridge: undefined, owner: context.service, resumeHandle, endedAt });
+      ? fluxNodePipelineResult({ run, registered, status: "stopped", failed, path: "replayed", cost: { calls: 0, tokens: 0, usd: 0 }, resumeHandle, endedAt })
+      : await fluxNodeResultOf({ run, spec: registered.spec, inputs: run.carried.inputs, answered: undefined, bridge: undefined, owner: context.service, resumeHandle, endedAt, failed });
   }
 }
 

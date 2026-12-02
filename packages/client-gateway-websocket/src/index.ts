@@ -1,4 +1,3 @@
-export * from "./automation-studio.ts";
 export * from "./connection/index.ts";
 export type { ClientGatewayCredentialWriteMetadata } from "./credential-write-metadata.ts";
 export * from "./environment-client/index.ts";

@@ -13,10 +13,7 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioLlmActionContinuation } from "../action-continuation/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
-import type {
-  AutomationStudioRuntimeTargetOverrideEvidenceValidation,
-  AutomationStudioRuntimeTargetOverrideFailedAction
-} from "../../adaptation/live-patch/index.ts";
+import type { AutomationStudioDomainBuildEndedPort } from "../../flow-authoring/domain-build-state/index.ts";
 import type { AutomationStudioExplorationRefusalClassifier, AutomationStudioExplorationStateDigestPhase } from "../../adaptation/recovery/index.ts";
 import type { AutomationStudioLlmDomainSystemInstructions } from "../domain-instructions/index.ts";
 import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bootstrap/script-examples/index.ts";
@@ -25,7 +22,6 @@ import type { AutomationStudioLlmModelProjection } from "../model-projection/ind
 import type { AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import type { AutomationStudioResolvedControlIntent } from "../resolved-control-intent/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
-import type { AutomationStudioLlmFailureEvidenceCaptureInput, AutomationStudioRuntimeTargetOverrideTarget } from "../harness/index.ts";
 import {
   AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
   automationStudioLlmDescribeNodesBundle,
@@ -421,28 +417,8 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
   stateDigestsOnCalls?: true;
   /** Host-owned authority to continue ordered actions against the newly observed target. */
   validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
-  captureSanitizedFailureEvidence?(input: AutomationStudioLlmFailureEvidenceCaptureInput): Promise<JsonObject | undefined>;
-  /**
-   * Judge a repair target against one packet this domain issued, and resolve it.
-   *
-   * `evidence` is exactly one packet the patch request showed the model: the
-   * failure packet, or a packet one of this domain's exploration options
-   * returned during the same recovery. Core asks about the one packet the
-   * target's handles came from and passes the handles as this domain issued
-   * them; Core's own `<evidenceId>:` qualifier, which says which explored
-   * packet a handle came from, is removed first. A target whose handles come
-   * from more than one packet, or name an explored packet the request did not
-   * carry, is refused by Core without asking. So a domain that numbers its
-   * handles per packet needs nothing new: each call is one packet, as before.
-   *
-   * `matched` means the target stands as it was passed here, without the
-   * qualifier. Every call is guarded: a throw is read as `absent`.
-   */
-  validateTargetOverrideEvidence?(
-    evidence: JsonObject,
-    target: AutomationStudioRuntimeTargetOverrideTarget,
-    failedAction: AutomationStudioRuntimeTargetOverrideFailedAction
-  ): AutomationStudioRuntimeTargetOverrideEvidenceValidation;
+  /** Hears that a build ended, once per build, to let go of what it held for it (`../../flow-authoring/domain-build-state/build-ended.ts`). */
+  buildEnded?: AutomationStudioDomainBuildEndedPort["buildEnded"];
   /**
    * Turn a generated plan node's parameters into the ones it really runs with,
    * or refuse the node.
@@ -526,19 +502,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
      */
     precedingSteps?: readonly { definitionId: string; parameters: JsonObject }[] | undefined;
     /**
-     * The packet every handle of this node was issued in, exactly as the model
-     * read it, for a step a repair wrote (t429). A domain numbers its handles
-     * per packet, and a repair's model was shown the failure packet and the
-     * packets its exploration returned -- none of them a view of the build --
-     * so the domain resolves the node's handles from this packet alone, as it
-     * judges a target override against the one packet it names
-     * (`validateTargetOverrideEvidence`, with Core's qualifier removed the same
-     * way). A packet the domain did not issue, or no longer keeps, resolves
-     * nothing, and the node is refused. Absent for a build's node, which
-     * resolves as it always has.
-     */
-    handleEvidence?: JsonObject | undefined;
-    /**
      * That the node's parameters are the model's own writing (t432): a
      * candidate script, a reply's plan, the steps a repair wrote. The model
      * names an element only by a handle the evidence printed (user,
@@ -596,8 +559,9 @@ export type AutomationStudioPlanNodeResolution =
    * `routeSignatures.effect` where the build signed none, so a run that cannot find the control passes the step over
    * when the page already shows it (`./plan-parameter-resolution.ts`, t447). It only ever skips a step.
    * `controlIntent` is contextual host evidence for this node only, outside its parameters. Only omission is absent;
-   * supplied metadata is validated as closed own data, copied and frozen. An accept-only `responseOnly:true` answers
-   * the interruption itself; it grants no permission, effect class, repeat safety or automatic-clearing authority.
+   * supplied metadata is validated as closed own data, and a malformed one refuses the node, but Core keeps nothing
+   * of it (`./plan/parameter-resolution.ts`, t1125). It grants no permission, effect class, repeat safety or
+   * automatic-clearing authority. A press that took an offer says so on the press itself (`tookOffer`).
    */
   | { status: "resolved"; parameters: JsonObject; handleViews?: readonly AutomationStudioPlanHandleView[]; effect?: JsonObject; controlIntent?: AutomationStudioResolvedControlIntent }
   | { status: "refused"; issueCodes: readonly string[]; issues?: readonly { code: string; field?: string; valid?: readonly string[] }[] }

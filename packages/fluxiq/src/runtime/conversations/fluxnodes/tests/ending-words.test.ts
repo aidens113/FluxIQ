@@ -1,4 +1,4 @@
-// The one line the thread is told when a chat's run has ended: none of the four endings is a failure, and a
+// The one line the thread is told when a chat's run has ended: a failure says it failed and why, and a
 // setup step is said in Core's own words.
 
 import type { FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
@@ -18,6 +18,13 @@ describe("how a chat's run ended, in one line", () => {
     expect(automationStudioConversationRunEndingWords(result({ status: "budget_out" }))).toMatch(/budget for this ran out/u);
     expect(automationStudioConversationRunEndingWords(result({ status: "stopped", resumeHandle: "handle-0123456789abcdef" }))).toBe("Stopped, as you asked. What I found so far is kept.");
     expect(automationStudioConversationRunEndingWords(result({ status: "stopped" }))).toMatch(/stopped before it finished/u);
+  });
+
+  it("says a failed run failed and why, in plain words with no dash", () => {
+    const said = automationStudioConversationRunEndingWords(result({ status: "failed", endingCode: "offline_engine_failed", endingCause: "The Flow's recordings could not be read, so the offline engine cannot run the Flow on them (Error)." }));
+    expect(said).toBe("This failed, so I could not finish it. The Flow's recordings could not be read, so the offline engine cannot run the Flow on them (Error). What I found so far is kept.");
+    expect(said).not.toMatch(/[–—]/u);
+    expect(said).not.toMatch(/stopped/u);
   });
 
   it("says a setup step in Core's words, and what a person must do otherwise", () => {

@@ -6,7 +6,7 @@ import { fluxNodeFieldSchemas } from "../fields/index.ts";
 import { fluxNodeNameSchema } from "../flow/index.ts";
 import { FLUXNODE_RUN_STATUSES, fluxNodeCostSchema, fluxNodeRunResultSchema } from "../run/index.ts";
 
-/** `running`, or one of the four endings (`FLUXNODE_RUN_STATUSES`). */
+/** `running`, or one of the five endings (`FLUXNODE_RUN_STATUSES`). */
 export const FLUXNODE_RUN_STATES = Object.freeze(["running", ...FLUXNODE_RUN_STATUSES] as const);
 
 export type FluxNodeRunState = (typeof FLUXNODE_RUN_STATES)[number];

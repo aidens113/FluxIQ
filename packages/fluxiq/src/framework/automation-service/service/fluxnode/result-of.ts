@@ -6,9 +6,9 @@
 // **Endings.** `achieved`, `budget_out` and `waiting_for_person` are the attempt's own. A result the
 // caller took unchecked (judge `off` and no check: `confirmedBy: "none"`) is `achieved`, labelled
 // `unverified`, whether the attempt stores it as today's `stopped_by_person` or as `achieved`, as a
-// later lane will. Every other ending is the program's Stop: `stopped`. A run that failed after its attempt's answer
-// was stored (its offline engine could not run, `./offline/engine-failed.ts`) is `stopped` too, with nothing to carry
-// on, and carries what the attempt spent and its id.
+// later lane will. Every other ending is the program's Stop: `stopped`. A run that failed (its offline engine could
+// not run on its recordings, `./offline/engine-failed.ts`, or Core could not carry it out) is `failed`, with its
+// `endingCode` and `endingCause` and nothing to carry on, and carries what the attempt spent and its id.
 //
 // **What confirmed it** (`verdict.by`): the judge, where the attempt says so; where the attempt says
 // its caller's check, whichever part of the bridge passed it, the developer's check or, with no check
@@ -16,7 +16,7 @@
 // check, is `refuted` with that reason; otherwise it is `unverified`.
 
 import type { AutomationStudioTaskAttemptWaitReason } from "@fluxiq/contracts/automation";
-import { validateJsonValue, type DataLineage, type FluxNodeRunResult, type FluxNodeRunStatus, type FluxNodeSpec, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
+import { validateJsonValue, type DataLineage, type FluxNodeRunEndingCode, type FluxNodeRunResult, type FluxNodeRunStatus, type FluxNodeSpec, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../flow-bootstrap-commands/index.ts";
 import { fluxNodePathOfAttempt } from "./attempt-path.ts";
@@ -44,8 +44,8 @@ export type FluxNodeResultInput = {
   inputs: JsonObject;
   /** The attempt's answer; absent where none came back (stopped before it started, or it threw). A run that failed after its answer was stored reads the attempt it kept. */
   answered: FluxNodeAnswered | undefined;
-  /** The run failed after its attempt's answer was stored (`./offline/engine-failed.ts`): it ends `stopped`, with nothing to carry on, whatever the attempt ended with. */
-  failed?: true | undefined;
+  /** The run failed (`./offline/engine-failed.ts`, or Core could not carry it out): it ends `failed` under this code and cause, with nothing to carry on, whatever the attempt ended with. */
+  failed?: { code: FluxNodeRunEndingCode; cause: string } | undefined;
   bridge: FluxNodeCheckBridge | undefined;
   /** The service, whose run datasets hold the rows. */
   owner: object;
@@ -59,7 +59,7 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
   const { run, answered } = input;
   const attempt = answered?.attempt;
   const setup = answered ? undefined : setupWords(input.setup);
-  const status = input.failed ? "stopped" : setup ? "waiting_for_person" : statusOf(answered);
+  const status = input.failed ? "failed" : setup ? "waiting_for_person" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
@@ -70,7 +70,8 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     cost: attempt ? { calls: attempt.spend.calls, tokens: attempt.spend.inputTokens + attempt.spend.outputTokens, usd: attempt.spend.usd } : { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
     // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot.
-    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson && !input.failed) ? { resumeHandle: input.resumeHandle } : {}),
+    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson) ? { resumeHandle: input.resumeHandle } : {}),
+    ...(input.failed ? { endingCode: input.failed.code, endingCause: failureWords(input.failed.cause) } : {}),
     ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
@@ -87,6 +88,11 @@ function setupWords(setup: { say: string } | undefined): string | undefined {
   if (!setup) return undefined;
   const words = [...setup.say.replace(NO_CONTROL, " ").trim()].slice(0, MOST_WORDS).join("");
   return words || "Something needs setting up before this run can start. Check the model configuration.";
+}
+
+/** A failure's cause as a person reads it: no control characters, at most the contract's length. */
+function failureWords(cause: string): string {
+  return [...cause.replace(NO_CONTROL, " ").trim()].slice(0, MOST_WORDS).join("") || "The run failed.";
 }
 
 function statusOf(answered: FluxNodeAnswered | undefined): FluxNodeRunStatus {

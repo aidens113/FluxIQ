@@ -95,6 +95,20 @@ describe("a missing step that is still refused", () => {
   it("was in a replay whose reset failed", () => {
     expect(ids(RUN_9, [outcome(2, "replayed"), outcome(3, "unreproducible"), outcome(4, "replayed"), outcome(8, "replayed")], "failed")).toEqual([]);
   });
+
+  // An interruption is answered through its way out, never its offer (t1125 item 6). A press the host says took what
+  // was offered (a subscription, say) is a step of the Flow like any other: a site that remembers the offer taken
+  // does not show it again, and a Flow that skipped it then would take the offer on some visits and not on others.
+  it("took what was offered rather than closing it, by the host's word", () => {
+    const steps = [step(2), step(3, { tookOffer: true }), step(4), step(8, { acts: ["a1"] })];
+    expect(ids(steps, [outcome(2, "replayed"), outcome(3, "unreproducible"), outcome(4, "replayed"), outcome(8, "replayed")])).toEqual([]);
+  });
+
+  it("took an offer, while an ordinary missing step after it in the same replay is still only sometimes there", () => {
+    const steps = [step(2), step(3, { tookOffer: true }), step(4), step(5), step(8, { acts: ["a1"] })];
+    const outcomes = [outcome(2, "replayed"), outcome(3, "unreproducible"), outcome(4, "replayed"), outcome(5, "unreproducible"), outcome(8, "replayed")];
+    expect(ids(steps, outcomes)).toEqual(["d5"]);
+  });
 });
 
 // The check a span repeats while, whose first ask did not hold (read-list

@@ -152,7 +152,6 @@ import {
 import type { AutomationStudioLlmEvidenceCompletionCheck, AutomationStudioLlmEvidenceLoopAnswerability } from "../evidence-loop.ts";
 import type { AutomationStudioLlmEvidenceRestoredStep } from "../evidence-loop/index.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioPlanHandleReach } from "./binding.ts";
-import type { AutomationStudioResolvedControlIntent } from "../resolved-control-intent/index.ts";
 import { AUTOMATION_STUDIO_PLAN_NODE_HANDLE_KEY, AUTOMATION_STUDIO_PLAN_NODE_HANDLE_LOCATION_KEY } from "./plan/index.ts";
 import { automationStudioAmendedPlanParameters } from "./amended-plan-parameters.ts";
 import { automationStudioInheritedPlanNodeRefs } from "./inherited-plan-nodes.ts";
@@ -201,8 +200,6 @@ export type AutomationStudioFlowBootstrapCompletionVerdict =
      * beside `check` for the same reason as `warnings`.
      */
     handleViews?: AutomationStudioFlowBootstrapPlanHandleView[];
-    /** Core-owned contextual annotations of actual executable resolutions; never part of the plan. */
-    controlIntents?: ReadonlyMap<string, AutomationStudioResolvedControlIntent>;
     /** Where each node of the accepted plan was written, for a check after this one to name the step it refuses (`automationStudioFlowBootstrapIssuePlace`). */
     locator?: AutomationStudioFlowBootstrapIssueLocator;
   }
@@ -409,7 +406,6 @@ async function checkPlan(
   let capabilityPlan: AutomationStudioFlowBootstrapPlan | undefined;
   let buildPlan: AutomationStudioFlowBuildPlan | undefined;
   let handleViews: AutomationStudioFlowBootstrapPlanHandleView[] | undefined;
-  let controlIntents: ReadonlyMap<string, AutomationStudioResolvedControlIntent> | undefined;
   // A refused Flow script carries the plan its steps got as far as, and the
   // issues' paths are that plan's. Read from the reply instead, as it was
   // before, and `bootstrap.unknown_parameter` came back naming a path into a
@@ -448,10 +444,7 @@ async function checkPlan(
         modelWrittenParameters: drafted?.amendedParameters,
         ...(input.handleReach ? { handleReach: input.handleReach } : {})
       });
-      if (resolved.ok) {
-        handleViews = resolved.handleViews;
-        controlIntents = resolved.controlIntents;
-      }
+      if (resolved.ok) handleViews = resolved.handleViews;
       if (!resolved.ok) {
         failures.push({ code: "flow_bootstrap.evidence_completion_parameters_unresolved", issues: resolved.issues, about: about(parsed.plan) });
       } else {
@@ -537,7 +530,6 @@ async function checkPlan(
     ...(warnings.length ? { warnings } : {}),
     ...(notes.length ? { notes } : {}),
     ...(handleViews ? { handleViews } : {}),
-    ...(controlIntents ? { controlIntents } : {}),
     ...(accepted.locator ? { locator: accepted.locator } : {})
   };
 }

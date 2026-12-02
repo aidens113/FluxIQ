@@ -28,6 +28,7 @@ function endedWords(result: FluxNodeRunResultView): string {
     case "achieved": return "Done";
     case "budget_out": return "Reached the budget";
     case "stopped": return "Stopped";
+    case "failed": return result.endingCause === undefined ? "Failed" : `Failed: ${result.endingCause}`;
     case "waiting_for_person": return result.waitingFor ?? "Waiting for you";
   }
 }

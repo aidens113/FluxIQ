@@ -1,4 +1,4 @@
-// Run results: four endings, none of them failed, each consistent with its parts.
+// Run results: five endings, one of them failed with its code and cause, each consistent with its parts.
 import { describe, expect, it } from "vitest";
 import { FLUXNODE_PINNED_CHANGE_HELD, parseFluxNodeRunResult } from "../index.ts";
 
@@ -44,8 +44,18 @@ describe("parseFluxNodeRunResult", () => {
     expect(FLUXNODE_PINNED_CHANGE_HELD).toBe("fluxnode.pinned_change_held");
   });
 
-  it("has no failed status", () => {
-    expect(codesOf({ ...ACHIEVED, status: "failed" })).toEqual(["/status invalid_enum_value"]);
+  it("has a failed ending that names its code and its cause, and nothing to carry on", () => {
+    const failed = { ...ACHIEVED, status: "failed", verdict: { label: "unverified" }, endingCode: "offline_engine_failed", endingCause: "The offline engine could not run the Flow on its recordings." };
+    expect(codesOf(failed)).toEqual([]);
+    expect(codesOf({ ...failed, endingCode: undefined })).toEqual(["/endingCode run_result.ending"]);
+    expect(codesOf({ ...failed, endingCause: undefined })).toEqual(["/endingCause run_result.ending"]);
+    expect(codesOf({ ...failed, endingCode: "made_up" })).toHaveLength(1);
+    expect(codesOf({ ...failed, resumeHandle: "resume_0123456789abcdef" })).toEqual(["/resumeHandle run_result.resume_unexpected"]);
+  });
+
+  it("gives an ending code and cause only to a failed run", () => {
+    expect(codesOf({ ...ACHIEVED, endingCode: "run_failed" })).toEqual(["/endingCode run_result.ending"]);
+    expect(codesOf({ ...ACHIEVED, status: "stopped", verdict: { label: "unverified" }, endingCause: "Stopped." })).toEqual(["/endingCause run_result.ending"]);
   });
 
   it("refuses an achieved run with a refuted verdict", () => {

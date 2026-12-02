@@ -1,8 +1,10 @@
+// A host's `controlIntent` companion on a resolved node (`docs/architecture/automation-studio/resolved-control-intent.md`).
+// Core still holds the host to the contract, a closed own-data record or nothing, and keeps nothing of it: the
+// candidate controller that read it is gone, so resolution returns no sidecar beside the plan (t1125 item 6).
 import { describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../../../core/index.ts";
 import type { AutomationStudioFlowBootstrapPlan } from "../../../../../flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding } from "../../../binding.ts";
-import { AUTOMATION_STUDIO_PLAN_FACT_TARGET_DEFINITION_ID } from "../../../plan/index.ts";
 import { resolveAutomationStudioFlowBootstrapPlanParameters } from "../../../plan/index.ts";
 
 type Resolver = NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["resolvePlanNodeParameters"]>;
@@ -20,25 +22,15 @@ function resolve(answer: unknown, written = plan(), extra: Partial<Parameters<ty
 const resolved = (controlIntent: unknown) => ({ status: "resolved", parameters: {}, controlIntent });
 
 describe("the host's resolved control intent", () => {
-  it("keeps omission compatible, and snapshots every accepted closed value without changing executable parameters", async () => {
+  it("is accepted when closed, and changes nothing resolution returns", async () => {
     const parameters = { selector: "#resolved", element: { accessibleName: "a control" } };
     const plain = await resolve({ status: "resolved", parameters });
-    expect(plain.ok && plain.controlIntents).toBeUndefined();
+    expect(plain.ok).toBe(true);
     for (const sent of [{ intent: "accept" }, { intent: "accept", responseOnly: true }, { intent: "dismiss" }, { intent: "neutral" }, { intent: "navigate" }, Object.assign(Object.create(null) as object, { intent: "dismiss" })]) {
       const result = await resolve({ status: "resolved", parameters, controlIntent: sent });
-      expect(result.ok).toBe(true);
-      if (!result.ok || !plain.ok) continue;
-      expect(result.plan).toEqual(plain.plan);
-      expect(result.resolvedNodeKeys).toEqual(["press"]);
-      const kept = [...result.controlIntents!.values()][0]!;
-      expect(kept).toEqual(sent);
-      expect(kept).not.toBe(sent);
-      expect(Object.isFrozen(kept)).toBe(true);
-      expect(Object.isFrozen(result.controlIntents)).toBe(true);
-      expect("set" in result.controlIntents!).toBe(false);
-      const snapshot = { ...kept };
-      Object.assign(sent, { intent: "neutral" });
-      expect(kept).toEqual(snapshot);
+      expect(result).toEqual(plain);
+      expect(result).not.toHaveProperty("controlIntents");
+      expect(JSON.stringify(result)).not.toContain("controlIntent");
     }
   });
 
@@ -67,61 +59,15 @@ describe("the host's resolved control intent", () => {
     }
   });
 
-  it("associates each reply with its requested node, using noncolliding tuples even when both names contain dots", async () => {
-    const written = plan();
-    written.subflows[0]!.key = "a.b";
-    written.subflows[0]!.nodes[0]!.key = "c";
-    written.subflows[0]!.nodes[0]!.parameters = { own: "first" };
-    written.subflows.push({ key: "a", name: "Second", role: "primary", nodes: [{ key: "b.c", definitionId: "library.press", definitionVersion: VERSION, parameters: { own: "second" } }], edges: [] });
+  it("asks about each node once, and keeps the resolved parameters whatever intent each reply carried", async () => {
+    const written = plan({ own: "first" });
+    written.subflows[0]!.nodes.push({ key: "second", definitionId: "library.press", definitionVersion: VERSION, parameters: { own: "second" } });
     const asked: JsonObject[] = [];
     const result = await resolve(undefined, written, { binding: { resolvePlanNodeParameters: ({ parameters }) => {
       asked.push(parameters);
       return { status: "resolved", parameters, controlIntent: parameters.own === "first" ? { intent: "accept", responseOnly: true } : { intent: "accept" } };
     } } });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect([...result.controlIntents!]).toEqual([[JSON.stringify(["a.b", "c"]), { intent: "accept", responseOnly: true }], [JSON.stringify(["a", "b.c"]), { intent: "accept" }]]);
     expect(asked).toEqual([{ own: "first" }, { own: "second" }]);
-    expect(result.plan).toEqual(written);
-    const duplicate = structuredClone(written);
-    duplicate.subflows[1]!.key = "a.b";
-    duplicate.subflows[1]!.nodes[0]!.key = "c";
-    expect(await resolve(resolved({ intent: "accept" }), duplicate)).toMatchObject({ ok: false, issues: [{ code: "bootstrap.parameter_resolution_invalid" }] });
-  });
-
-  it("does not take authority from model parameter or plan metadata, unchanged or skipped inherited nodes, or fact replies", async () => {
-    const parameters = { controlIntent: { intent: "accept", responseOnly: true }, element: { intent: "accept" } };
-    const written = plan(parameters);
-    written.subflows[0]!.nodes[0]!.metadata = {};
-    Object.assign(written.subflows[0]!.nodes[0]!.metadata!, { controlIntent: { intent: "accept", responseOnly: true } });
-    const untouched = await resolve({ status: "unchanged" }, written);
-    expect(untouched.ok && untouched.controlIntents).toBeUndefined();
-    const inherited = vi.fn(() => resolved({ intent: "accept" }));
-    const skipped = await resolve(undefined, written, { inheritedNodeRefs: new Set(["main.press"]), binding: { resolvePlanNodeParameters: inherited as Resolver } });
-    expect(skipped.ok && skipped.controlIntents).toBeUndefined();
-    expect(inherited).not.toHaveBeenCalled();
-    const factPlan = plan({ expectedState: { facts: [{ fact: "exists", target: { handle: "t9" } }] } });
-    const facts = await resolve(undefined, factPlan, { binding: { resolvePlanNodeParameters: ({ nodeDefinitionId }) => nodeDefinitionId === AUTOMATION_STUDIO_PLAN_FACT_TARGET_DEFINITION_ID
-      ? { status: "resolved", parameters: { selector: "#fact" }, controlIntent: { intent: "accept", responseOnly: true } }
-      : { status: "unchanged" } } });
-    expect(facts.ok).toBe(true);
-    expect(facts.ok && facts.controlIntents).toBeUndefined();
-    const refused = await resolve({ status: "refused", issueCodes: ["library.refused"] });
-    expect(refused).toEqual({ ok: false, issues: [expect.objectContaining({ code: "library.refused" })] });
-  });
-
-  it("keeps accepted values isolated from later replies and from the next resolution", async () => {
-    const shared = { intent: "accept", responseOnly: true };
-    const written = plan();
-    written.subflows[0]!.nodes.push({ key: "second", definitionId: "library.press", definitionVersion: VERSION });
-    let call = 0;
-    const result = await resolve(undefined, written, { binding: { resolvePlanNodeParameters: (() => {
-      if (call++ === 0) return resolved(shared);
-      shared.responseOnly = false;
-      return { status: "resolved", parameters: {}, controlIntent: { intent: "dismiss" } };
-    }) as Resolver } });
-    expect(result.ok && [...result.controlIntents!.values()]).toEqual([{ intent: "accept", responseOnly: true }, { intent: "dismiss" }]);
-    const next = await resolve({ status: "resolved", parameters: {} });
-    expect(next.ok && next.controlIntents).toBeUndefined();
+    expect(result).toEqual({ ok: true, plan: written, resolvedNodeKeys: ["press", "second"] });
   });
 });

@@ -42,7 +42,8 @@ describe("the offline engine inside a FluxNode run", () => {
     expect(offlineAt).toBeGreaterThan(0);
     expect(failedAt).toBeGreaterThan(offlineAt);
     expect(run.events.some((event) => event.type === "step" && event.stepId === "fluxnode.run")).toBe(false);
-    expect(run.result).toMatchObject({ status: "stopped", path: "explored", verdict: { label: "unverified" } });
+    // It ends `failed`, never as a stop, and says its code and its cause (the engine's own note) in the result.
+    expect(run.result).toMatchObject({ status: "failed", endingCode: "offline_engine_failed", endingCause: said, path: "explored", verdict: { label: "unverified" } });
     expect(run.result.resumeHandle).toBeUndefined();
     // Its result carries the attempt it ran, what that attempt spent, and the offline block whose note is the cause.
     expect(run.result.attemptId).toEqual(expect.any(String));

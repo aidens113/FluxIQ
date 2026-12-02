@@ -122,6 +122,13 @@ export type ChatSavedState =
 export type ChatFinishedRunAttempt = ChatTaskAttemptFields & { status: "finished_unchecked" };
 
 /**
+ * A FluxNode run that failed (`FluxNodeRunResult` status `failed`): not a contract status either, and never a stop. A
+ * task attempt ends only with its result or its budget gone, but a FluxNode run can fail for a cause it names, and the
+ * answer turn says so and why (`ChatTaskOutcome.failure`).
+ */
+export type ChatFailedRunAttempt = ChatTaskAttemptFields & { status: "failed" };
+
+/**
  * Where an attempt's steps came from: the task's memory of it (`taskMemory.provenance`).
  * `from` is `saved` for a step the attempt started with and `worked_out` for one new or
  * changed in it; `ran` says it was reached. Absent on an outcome: nothing is marked.
@@ -134,7 +141,7 @@ export type ChatAttemptProvenance = {
 
 /** An attempt and what goes with it. */
 export type ChatTaskOutcome = {
-  attempt: ChatTaskAttempt | ChatFinishedRunAttempt;
+  attempt: ChatTaskAttempt | ChatFinishedRunAttempt | ChatFailedRunAttempt;
   /** Absent until there is one. A budget-out attempt with something to show has one. */
   result?: ChatTaskResult;
   saved?: ChatSavedState;
@@ -156,6 +163,8 @@ export type ChatTaskOutcome = {
   offline?: { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
   /** A FluxNode run waiting on setup (a missing model key, say): its own words, shown in place of the standard line. Not part of the contract's records. */
   waitingWords?: string;
+  /** Why a failed FluxNode run failed: its ending code and its cause in plain words. Present exactly when the attempt is `failed`. Not part of the contract's records. */
+  failure?: { code: string; cause: string };
 };
 
 /** Which outcomes a thread holds. */

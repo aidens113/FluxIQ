@@ -99,8 +99,8 @@ export class SecretKeyAccess {
   }
 
   private exactHeld(record: SecretKeyRecord, principal: SecretKeyUsePrincipal): Buffer | undefined {
-    // Neither a standing grant nor a key session holds an unlock of its own: their key is opened for its owner.
-    if (principal.kind === "standing" || principal.kind === "key-session") return undefined;
+    // A key session holds no unlock of its own: its key is opened for its owner.
+    if (principal.kind === "key-session") return undefined;
     const sessionId = principal.kind === "session" ? principal.sessionId : this.ports.heldKeys.pairedHandle(`${PAIRED_CLIENT_HOLDER_PREFIX}${principal.trustedClientId}`);
     const held = this.ports.heldKeys.session(sessionId);
     const key = held?.decryptionKeys.get(record.id);
@@ -116,10 +116,9 @@ export class SecretKeyAccess {
 
 function validatePrincipal(principal: SecretKeyUsePrincipal): void {
   if (!principal || typeof principal.userId !== "string" || !principal.userId) throw new TypeError("An authenticated secret-use principal is required.");
-  if (principal.kind !== "standing" && principal.purpose !== undefined && principal.purpose !== "workspace-assistant") throw new TypeError("Invalid secret-use purpose.");
+  if (principal.purpose !== undefined && principal.purpose !== "workspace-assistant") throw new TypeError("Invalid secret-use purpose.");
   const fields = principal.kind === "session" ? [principal.sessionId]
     : principal.kind === "client" ? [principal.trustedClientId]
-      : principal.kind === "key-session" ? [principal.keyId, principal.sessionRef]
-        : principal.kind === "standing" ? [principal.authorizationId, principal.projectId, principal.flowId, principal.purpose === "loop_verification" || principal.purpose === "repair" ? principal.purpose : ""] : [];
+      : principal.kind === "key-session" ? [principal.keyId, principal.sessionRef] : [];
   if (!fields.length || fields.some((value) => typeof value !== "string" || !value)) throw new TypeError("Invalid secret-use principal.");
 }

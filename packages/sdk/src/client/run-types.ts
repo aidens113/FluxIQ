@@ -58,10 +58,12 @@ export type AchievedRun<O> = Omit<FluxNodeRunResult, "status" | "outputs"> & { s
 
 /**
  * A run that ended without passing: its budget is gone (`budget_out`), the program
- * stopped it (`stopped`), or a person must act (`waiting_for_person`). `outputs` is
- * the best partial result, if any; `resumeHandle` continues the first and last.
+ * stopped it (`stopped`), a person must act (`waiting_for_person`), or it failed
+ * (`failed`: `endingCode` names why and `endingCause` says it in plain words, and there
+ * is nothing to resume). `outputs` is the best partial result, if any; `resumeHandle`
+ * continues a budget-out or waiting run, and a stop a person pressed.
  */
-export type UnfinishedRun = Omit<FluxNodeRunResult, "status"> & { status: "budget_out" | "stopped" | "waiting_for_person" };
+export type UnfinishedRun = Omit<FluxNodeRunResult, "status"> & { status: "budget_out" | "stopped" | "waiting_for_person" | "failed" };
 
 /** Every way a run ends. Narrow on `status` to get typed `outputs`. */
 export type RunOutcome<O> = AchievedRun<O> | UnfinishedRun;

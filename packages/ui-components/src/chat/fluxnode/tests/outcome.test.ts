@@ -63,6 +63,24 @@ test("a budget-out run is the one failing shape, holding the resume handle Carry
   assert.equal(model(stopped)?.kind, "stopped");
 });
 
+test("a failed run is its own ending, never a stop, and its closing words give the cause in plain words", () => {
+  const cause = "The Flow's recordings could not be read, so the offline engine cannot run the Flow on them (Error).";
+  const failed = fluxNodeOutcome({ ...RESULT, status: "failed", outputs: undefined, verdict: { label: "unverified" }, endingCode: "offline_engine_failed", endingCause: cause });
+  assert.equal(failed.attempt.status, "failed");
+  assert.deepEqual(failed.failure, { code: "offline_engine_failed", cause });
+  assert.equal(failed.resumeHandle, undefined);
+  assert.equal(hasAnswerTurn(failed), true);
+  const said = model(failed);
+  assert.equal(said?.kind, "failed");
+  assert.equal(said?.headline, "I could not finish this");
+  assert.equal(said?.lead, cause);
+  assert.equal(said?.addBudget, undefined);
+  assert.equal(said?.carryOn, undefined);
+  assert.doesNotMatch(JSON.stringify(said), /Stopped|[–—]/u);
+  // A stop by the person stays a stop.
+  assert.equal(model(fluxNodeOutcome({ ...RESULT, status: "stopped", resumeHandle: HANDLE }))?.kind, "stopped");
+});
+
 test("a wait for a person waits on them; a wait on setup shows the setup words in place of the standard line", () => {
   const person = fluxNodeOutcome({ ...RESULT, status: "waiting_for_person", waitingFor: "Sign in.", waitingReason: "person", resumeHandle: HANDLE });
   assert.deepEqual([person.attempt.status, person.attempt.status === "waiting_for_person" ? person.attempt.waitingFor : undefined], ["waiting_for_person", "person_only_check"]);

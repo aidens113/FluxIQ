@@ -8,9 +8,13 @@ import type { FluxIQClientSettings, FluxIQServerConnection } from "@fluxiq/contr
  *   local engine; no `credential` is open mode, which only a local engine accepts;
  * - `settings`: `recordings` and `offlineEngine`, sent with every run this connection starts as
  *   `context.clientSettings`; a run's own `context.clientSettings` wins field by field;
- * - `fetch`: for tests and proxies, the fetch to use.
+ * - `fetch`: for tests and proxies, the fetch to use;
+ * - `allowUnencryptedConnection`: accept a plain `http://` address on another machine, for a trusted local
+ *   network only; the credential then crosses the network in clear. Never with an API key (refused), and
+ *   never the default. `https://` and `http://` on this computer need no opt-in.
  */
 export type FluxIQConnectOptions = FluxIQServerConnection & {
+  allowUnencryptedConnection?: boolean;
   settings?: FluxIQClientSettings;
   fetch?: typeof fetch;
 };

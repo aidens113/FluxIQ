@@ -24,6 +24,8 @@ await fluxiq.run(node, inputs, { overrides: { budgetUsd: 0.25, humanness: 40 } }
 | `mode` | `"auto"` \| `"explore"` | `"auto"` | | How the run starts. |
 | `timeoutMs` | integer | none | 1 to 604800000 (7 days) | The longest the run may take. |
 | `humanness` | integer | `0` | 0 to 100 | How human the run's input looks. |
+| `recordings` | boolean | `true` | | Whether the run keeps a recording of each exploring or repairing attempt, with its Flow. |
+| `offlineEngine` | boolean | `true` | | Whether the offline engine runs the Flow against its recordings after it is drafted. |
 
 ### retries
 
@@ -74,6 +76,40 @@ randomise timing, click points, typing pace, scroll dwell and inert misclicks fr
 generator, so a site sees input that looks more like a person's. A value outside 0 to 100,
 or a fraction, is refused by the contract.
 
+### recordings and offlineEngine
+
+Both are on by default, and you may turn either off.
+
+- `recordings`: every run that explores or repairs keeps a recording of what the page and the
+  Flow's steps did, and links it to the Flow. A Flow keeps every one, so later runs can improve
+  it.
+- `offlineEngine`: after a Flow is drafted, the engine runs it against all of its recordings,
+  and the model repairs what fails and runs them again until every recording passes. A run
+  that only replays an already learned Flow successfully, with nothing to repair, has nothing
+  for it to check.
+
+```ts
+options: { recordings: true, offlineEngine: false }
+```
+
+Each run's result carries an `offline` block: whether the engine ran, its verdict, how many
+recordings passed, failed or were not covered, and the two settings with the level that set
+each one (`default`, `server`, `workspace`, `project`, `client`, `fluxnode` or `run`).
+
+What a run says when something is off or cannot run:
+
+- With the engine off, the `offline` block says "The offline engine is turned off (set by
+  `<level>`)." and the run carries on.
+- With nothing to check, it says "The offline engine had nothing to check in this run." and the
+  run carries on.
+- With recordings on, and the engine on, a run that has recordings but cannot run them fails.
+  It ends with the code `offline_engine_failed`, its stream shows a failed step reading "This
+  run failed because the offline engine could not run the Flow on its recordings.", and the
+  `offline` block's note gives the cause.
+
+A connected client may also send these two settings for every run it starts (the SDK's
+`settings`).
+
 ## Layering
 
 Each setting is resolved in this order, and the later one wins.
@@ -84,6 +120,10 @@ Each setting is resolved in this order, and the later one wins.
 
 `retries` is then raised to at least 3. `model`, `timeoutMs` and `humanness` stay unset
 when nothing sets them.
+
+`recordings` and `offlineEngine` have more levels, lowest first: Core's default (on), the
+server, the workspace, the project, the connected client, the FluxNode's `options`, then the
+run's own. The highest level that says anything decides, and the run's result names it.
 
 A resumed run keeps its first options. Passing `options` with a `resumeHandle` is refused
 (`run_request.options_on_resume`).

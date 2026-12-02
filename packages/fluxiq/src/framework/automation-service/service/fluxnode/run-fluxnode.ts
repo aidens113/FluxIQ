@@ -14,7 +14,8 @@
 // **A Flow whose recordings the offline engine cannot run fails the run with that cause** (Core `AGENTS.md`, "the
 // offline engine is never left out"; `./offline/engine-failed.ts`). The attempt raises it once its answer is stored, so
 // the run reads that answer back where the attempt kept it and ends with what the attempt spent, its id, the `offline`
-// block whose note says why, and a failed step under the build's code, `flow_bootstrap.offline_engine_failed`.
+// block whose note says why, a failed step under the build's code, `flow_bootstrap.offline_engine_failed`, and the
+// result's own `failed` status with `endingCode: "offline_engine_failed"` and that note as its `endingCause`.
 //
 // **The goal, filled with the inputs, is the Flow's instruction** (`./owner-flows.ts`): the words the
 // attempt explores on. The inputs themselves go with the attempt, so a saved Flow replays on them.
@@ -211,8 +212,11 @@ async function offlineEngineFailed(given: {
   const kept = await fluxNodeKeptAttempt(context.service, on, run.startedAt);
   if (kept?.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
   run.tell({ type: "step", flowId: on.flowId, stepId: FLUXNODE_OFFLINE_ENGINE_FAILED, label: "This run failed because the offline engine could not run the Flow on its recordings.", state: "failed" });
-  const ended = await fluxNodeResultOf({ run, spec: given.spec, inputs: given.inputs, answered: kept, bridge: given.bridge, owner: context.service, resumeHandle: given.resumeHandle, endedAt: context.now(), failed: true });
-  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: kept?.attempt.simulation, rows: given.offline, settings: given.settings, started: true }) };
+  const offline = fluxNodeOfflineResult({ simulation: kept?.attempt.simulation, rows: given.offline, settings: given.settings, started: true });
+  // The cause is the engine's own note of why it could not run the Flow, else the build's plain words for the code.
+  const cause = offline.note ?? "The offline engine could not run the Flow on its recordings.";
+  const ended = await fluxNodeResultOf({ run, spec: given.spec, inputs: given.inputs, answered: kept, bridge: given.bridge, owner: context.service, resumeHandle: given.resumeHandle, endedAt: context.now(), failed: { code: "offline_engine_failed", cause } });
+  const result = { ...ended, offline };
   const pin = await fluxNodeRunPin({ run, registered: given.registered, pins: context.pins, pinned: given.pinned, path: result.path, mode: given.mode });
   return { result: pin ? { ...result, pinned: pin } : result, judgeDigest: given.judgeDigest };
 }

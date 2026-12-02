@@ -188,6 +188,14 @@ export type AutomationStudioLlmEvidenceToolExecutionResult = {
      */
     interruption?: true;
     /**
+     * The caller's word that its press took what was offered rather than
+     * declining or closing it. Only `true` is carried; anything else is read as
+     * nothing, and beside it `interruption` is dropped: an interruption is
+     * answered through its way out, never its offer. Such a step is never made
+     * optional by the test from the start (`../../flow-authoring/draft/step.ts`, `tookOffer`).
+     */
+    tookOffer?: true;
+    /**
      * The caller's word that the step was written, not run (t252,
      * `core.run_node` with `write: true`): checked and frozen, nothing done.
      * Only `true` is carried, and only beside the result code

@@ -5,6 +5,7 @@ import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import { environmentGatewayPort } from "../client/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
+import { environmentNoStartScreenOutcome } from "./no-start-screen.ts";
 import { EnvironmentSeededViewStore } from "./seeded-view-store.ts";
 import { environmentRecordingStartView } from "./start-view.ts";
 
@@ -27,10 +28,17 @@ export function environmentOfflineEngineActs(environment: Environment, rules: En
     const store = new EnvironmentSeededViewStore(environment, names, port, () => start);
     const stop = store.listen();
     const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port });
+    let notCovered: string | undefined;
     const adapter = environmentRuntimeAdapter(environment, names, async (request) => {
       start = await (loading ??= environmentRecordingStartView(source, names));
+      // A recording with no screen to begin in (made before the trace kept it, or by a client that never sent one) is said so, never guessed at.
+      if (start === undefined && store.sessions().length === 0) {
+        const outcome = await environmentNoStartScreenOutcome(request.commandContext);
+        notCovered = outcome.message;
+        return outcome;
+      }
       return await dispatch(request);
     });
-    return { adapter, close: stop };
+    return { adapter, close: stop, notCoveredWhy: () => notCovered };
   };
 }

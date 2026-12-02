@@ -4,7 +4,7 @@
 // value it was never shown.
 
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE, environmentViewWithoutSecrets, type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_NODE_WRITTEN_CODE, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
@@ -65,7 +65,7 @@ describe("core.run_node on an environment's node", () => {
     expect(String((refused.evidence as JsonObject).view)).toContain('value="99.00"');
     expect(context.client.commands).toEqual([]);
     await run("kiosk.tap", { target: amount });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-amount" }, target: { ref: "r-amount" }, metadata: { environmentView: environmentViewWithoutSecrets(changed) } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);
   });
 
   it("acts after a permission wait on the target's ref as it stands then, when the target is unchanged", async () => {
@@ -78,8 +78,8 @@ describe("core.run_node on an environment's node", () => {
       return { permitted: true };
     };
     await run("kiosk.pay", { target: pay, amount: 12.5 }, meanwhile);
-    // The command carries the view the targets were found in after the wait, not the one before it.
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" }, metadata: { environmentView: environmentViewWithoutSecrets(after) } }]);
+    // The command goes to the ref found in the view after the wait, not the one before it, and carries nothing else.
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" } }]);
   });
 
   it("refuses rather than acts when the target went, or changed, during the permission wait", async () => {
