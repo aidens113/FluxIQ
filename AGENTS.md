@@ -193,6 +193,16 @@ in the logical core parts obviously not the control panel", so Core's own panel 
 API stay. An environment plugs in through one `defineEnvironment` (user: "100% implement
 the define environment shape").
 
+**Clients handle inputs and outputs; Core automates what they present (user,
+2026-12-02):** "the point is that devs/official client handle tthe inputs and outputs (via
+client) and we handle that automation in core with what is presented" "via a standardized
+data structure (environment nodes for instance)". Said when removing a planned screenshot
+phase: "i never asked for screenshot based detection". So a client, a developer's or our
+own, turns what its environment shows into environment nodes and carries out the actions
+Core chooses; Core automates only over that structure and perceives nothing itself.
+Lead's reading, not the user's words: no screenshot, pixel or coordinate handling is
+planned in Core unless the user asks for it.
+
 **Environment nodes are identified by Core, from attributes the client sends (user,
 2026-11-30):** "a GENERALIZED point scoring system for environmental nodes (elements, data
 pieces, etc), where the client inputs the attributes (such as text, xpath, or whatever
