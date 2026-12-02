@@ -194,6 +194,7 @@ import {
   AutomationStudioRecordingEntryRemoval
 } from "./service/index.ts";
 import { AutomationStudioConversations } from "../../runtime/conversations/index.ts";
+import { closeAutomationStudioTaskAttempts, trackAutomationStudioTaskAttempt } from "./service/answer-first/attempt-in-flight/index.ts"; // Static, not a dynamic import: the build must register for cancellation in the same tick it is asked for, or a Stop pressed at once is lost.
 import { AutomationStudioDomainBuildStateStore, runAutomationStudioDomainBuild } from "../../runtime/flow-authoring/domain-build-state/index.ts";
 import { AutomationStudioRunControlRegistry } from "./run-control/index.ts";
 import { readAutomationStudioFlowRunDetail } from "./service/run-detail-read/index.ts";
@@ -464,7 +465,7 @@ export class AutomationStudioService {
 
   async close(): Promise<void> {
     const errors: unknown[] = [];
-    for (const close of [async () => (await import("./service/answer-first/attempt-in-flight/index.ts")).closeAutomationStudioTaskAttempts(this), () => this.commandExecution.close(), () => this.commandContexts.close(), () => this.parkedRunExpiry.close(), async () => (await import("./service/answer-first/task-memory/index.ts")).automationStudioAnswerFirstTaskMemoryOf(this, { paths: this.projectPaths, projects: this.projects }).drained(), () => this.uiCache.close(), () => this.domainBuildState.close(), () => this.runtimeProjectDatabasePool?.closeAll()]) try { await close(); } catch (error) { errors.push(error); }
+    for (const close of [() => closeAutomationStudioTaskAttempts(this), () => this.commandExecution.close(), () => this.commandContexts.close(), () => this.parkedRunExpiry.close(), async () => (await import("./service/answer-first/task-memory/index.ts")).automationStudioAnswerFirstTaskMemoryOf(this, { paths: this.projectPaths, projects: this.projects }).drained(), () => this.uiCache.close(), () => this.domainBuildState.close(), () => this.runtimeProjectDatabasePool?.closeAll()]) try { await close(); } catch (error) { errors.push(error); }
     if (errors.length) throw new AggregateError(errors, "automation_studio.close_failed");
   }
 
@@ -1377,7 +1378,7 @@ export class AutomationStudioService {
   // answer-first attempt. The FluxNode service is its one production caller (`./service/fluxnode/run-fluxnode.ts`).
   async generateFlowBootstrapAdaptation<Input extends AutomationStudioGenerateFlowBootstrapAdaptationInput>(given: Input, answerFirst?: AutomationStudioAnswerFirstCallerOptions): Promise<AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>> {
     const input = { ...given, evidenceGuided: true, authoringMode: "answer-first" } as Input;
-    return await (await import("./service/answer-first/attempt-in-flight/index.ts")).trackAutomationStudioTaskAttempt(this, () => this.slots.within(answerFirst, (answerFirst) => withAutomationStudioGatewayTraceBuildActivity({ ...input, domainReadings: this.slots.nodes?.getTargetHooks(this.slots.domainId) ?? {} }, { instructions: () => this.getFlowInstructionSet({ projectId: input.projectId, flowId: input.flowId }), conversations: this.conversations }, () => this.buildCancellation.run(input.projectId, input.flowId, () => withAutomationStudioProjectDatabaseHeld({ pool: this.runtimeProjectDatabasePool, projects: this.projects }, input.projectId, () => automationStudioLlmBuildTrace.timed("build", () => this.generateFlowBootstrapAdaptationInternal(input, answerFirst).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstSetupOnRefusal(input, error)), (built) => `status=${built.status}`)))).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstAnswerOnStop(input, error)))) as AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>;
+    return await trackAutomationStudioTaskAttempt(this, () => this.slots.within(answerFirst, (answerFirst) => withAutomationStudioGatewayTraceBuildActivity({ ...input, domainReadings: this.slots.nodes?.getTargetHooks(this.slots.domainId) ?? {} }, { instructions: () => this.getFlowInstructionSet({ projectId: input.projectId, flowId: input.flowId }), conversations: this.conversations }, () => this.buildCancellation.run(input.projectId, input.flowId, () => withAutomationStudioProjectDatabaseHeld({ pool: this.runtimeProjectDatabasePool, projects: this.projects }, input.projectId, () => automationStudioLlmBuildTrace.timed("build", () => this.generateFlowBootstrapAdaptationInternal(input, answerFirst).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstSetupOnRefusal(input, error)), (built) => `status=${built.status}`)))).catch(async (error: unknown) => (await import("./service/answer-first/index.ts")).automationStudioAnswerFirstAnswerOnStop(input, error)))) as AutomationStudioGenerateFlowBootstrapAdaptationResultFor<Input>;
   }
   // The one build there is: an answer-first attempt. The older evidence-guided loop and its single-call path went with
   // `runRuntimeSession`, whose run repair was their last caller (t1114 B8b).
