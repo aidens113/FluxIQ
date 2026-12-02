@@ -110,7 +110,7 @@ export type AutomationStudioLlmEvidenceDecisionHandlerContext = {
   /** Whether the loop's calls are getting anywhere, and the ladder over the answer (`../repeat-guard/loop-detection/`). */
   loops: AutomationStudioLlmLoopWatch;
   /** The ladder's next step once refusing has not worked: nothing, or how the round stops (`./refused-repeat.ts`). */
-  loopOverdue(iteration: number): Extract<import("./refused-repeat.ts").AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> | undefined;
+  loopOverdue(iteration: number): Extract<import("./refused-repeat.ts").AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined;
   /** What a tool's call is answered against besides its page: the backend target key, or the draft a part run runs. */
   contextOf(toolId: string): string | undefined;
   toolIds: ReadonlySet<string>;

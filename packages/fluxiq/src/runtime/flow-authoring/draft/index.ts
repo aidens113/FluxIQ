@@ -27,7 +27,6 @@ export * from "./dry-run.ts";
 // A carried Flow whose first step has no captured start is tested from where the target stands (t688).
 export * from "./starts-where-it-stands.ts";
 // An untested change to an optional saved step goes back to its saved version before the Flow is saved (t439).
-export { automationStudioFlowDraftKeepSavedUntestedEdits, type AutomationStudioFlowDraftKeptSaved } from "./carried-step/index.ts";
 // A draft handed over at a stall or to a repair is copied keeping each scheduled candidate (t690).
 export { automationStudioFlowDraftStepCopy } from "./scheduled-candidate/index.ts";
 export * from "./draft.ts";

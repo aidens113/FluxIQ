@@ -1,23 +1,10 @@
 import { flowModelBinding, isEmptyOrchestrationParent, type FlowModelBinding } from "./flow-model-binding";
 
-/**
- * The longest the browser waits for a website exploration's answer. An
- * exploration iterates until it has a proposal, stops making progress, or
- * reaches the Flow's spending limit, all decided by Core; this only keeps the
- * request from being abandoned before Core answers.
- */
-export const WEBSITE_EXPLORATION_OVERALL_TIMEOUT_MS = 675_000;
-
 export const AUTOMATION_LLM_PROGRESS_LABELS = Object.freeze({
   checkingPriorEvidence: "Checking prior evidence",
   inspectingLiveTarget: "Inspecting live target",
   generatingProposal: "Generating proposal",
   readyForReview: "Ready for review"
-});
-
-/** A build is one command: pressing it calls the endpoint. */
-export const blankFlowAuthoringRequestPolicy = Object.freeze({
-  generation: Object.freeze({ endpoint: "generate-flow-bootstrap-adaptation", intent: "mutation" })
 });
 
 export type BlankFlowAuthoringReadiness = {

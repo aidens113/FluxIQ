@@ -1,6 +1,6 @@
+import type { FluxIQServerConnection } from "@fluxiq/contracts/connection";
 import { EnvironmentClientError } from "./error.ts";
 import { ENVIRONMENT_CLIENT_LOCAL_ENGINE_URL } from "./local-engine-url.ts";
-import type { FluxIQServerConnection } from "./server-connection.ts";
 
 /** The encrypted schemes, allowed to any machine, and the socket scheme each is opened as. */
 const ENCRYPTED: Readonly<Record<string, string>> = { "wss:": "wss:", "https:": "wss:" };

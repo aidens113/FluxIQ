@@ -1,0 +1,10 @@
+// Whether a caller may see and control a run (t1114 I-2): the local owner, every run; a person, only the
+// runs they started. Every refusal reads as a run that does not exist (`unknown_run`).
+
+import type { FluxNodeCaller } from "../fluxnode-service.ts";
+import type { FluxNodeRunOwner } from "./run-owner.ts";
+
+export function fluxNodeCallerOwnsRun(caller: FluxNodeCaller, owner: FluxNodeRunOwner): boolean {
+  if (caller.principal === "owner") return true;
+  return owner.principal === "person" && owner.actorUserId === caller.actorUserId;
+}

@@ -58,14 +58,12 @@ describe("the note for a refused repeat", () => {
     expect(said).toContain("caught as a repeat, and you decide how to go on");
   });
 
-  it("words a drafting loop's note as before, and a candidate's byte for byte whatever the flag (t591)", () => {
+  it("words a drafting loop's note as before (t591)", () => {
     for (const earlier of EARLIER) {
       const drafting = String(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier }).instruction);
       expect(drafting).toContain("caught as a repeat, and you decide how to go on");
       expect(drafting).not.toContain("tested and judged");
       expect(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier, undrafted: false })).toEqual(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier }));
-      const candidate = automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier, candidate: true });
-      expect(automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier, candidate: true, undrafted: true })).toEqual(candidate);
     }
   });
 

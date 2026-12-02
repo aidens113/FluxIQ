@@ -24,7 +24,8 @@ it("retains a keyed execution's act ownership when pin state changes before full
 });
 
 it("refuses to bind an old key to a newly registered resolved spec after restart", async () => {
-  const lane = await fluxNodeLane(cleanups);
+  // A Core whose run records were lost (t1114 keeps them): only the durable key claim guards this retry.
+  const lane = await fluxNodeLane(cleanups, { forgetRuns: true });
   const spec = { name: "library.changed-target", runtime: "library", start: "library://account", goal: "Renew the card.", scope: { acts: ["change"] }, options: { judge: "off" } };
   const script = [runNode("save", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Saved.")];
   await lane.run({ spec, inputs: {} }, { taskProcessing: null, script });
@@ -47,7 +48,8 @@ it("refuses to bind an old key to a newly registered resolved spec after restart
 });
 
 it("refuses a changed named child target when the same parent execution restarts", async () => {
-  const lane = await fluxNodeLane(cleanups);
+  // A Core whose run records were lost (t1114 keeps them): only the durable key claim guards this retry.
+  const lane = await fluxNodeLane(cleanups, { forgetRuns: true });
   const spec = { name: "library.changed-child", runtime: "library", start: "library://account", goal: "Renew the card.", scope: { acts: ["change"] }, options: { judge: "off" } };
   const script = [runNode("save", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Saved.")];
   await lane.run({ spec, inputs: {} }, { taskProcessing: null, script });

@@ -10,7 +10,7 @@ import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../../activity/index.ts";
 import { runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput } from "../../../index.ts";
-import { automationStudioLlmLoopAttemptRecord, automationStudioLlmLoopsCaught, type AutomationStudioLlmLoopSignal } from "../index.ts";
+import { automationStudioLlmLoopAttemptRecord, automationStudioLlmLoopDetector, automationStudioLlmLoopsCaught, type AutomationStudioLlmLoopCall, type AutomationStudioLlmLoopSignal } from "../index.ts";
 
 const tools = [
   { toolId: "read", description: "Read the list in view.", inputSchema: { type: "object" }, effect: "observe" as const },
@@ -440,33 +440,24 @@ describe("the same fix again", () => {
     expect(automationStudioLlmLoopsCaught(result.trace).same_fix.steered).toBeGreaterThanOrEqual(1);
   });
 
-  it("a submission a trial refused, sent again in a fresh loop with the same record, is known; one never judged is not", async () => {
-    const finishing = { submit: "submit", test: "test" };
-    const submitTools = [
-      { toolId: "submit", description: "Submit a Flow.", inputSchema: { type: "object" }, effect: "mutate" as const, perCallEffect: true },
-      { toolId: "test", description: "Test a Flow.", inputSchema: { type: "object" }, effect: "mutate" as const, perCallEffect: true }
-    ];
-    const executeTool = vi.fn(async ({ toolId }: { toolId: string }) => toolId === "submit"
-      ? answer("s1", "s1", { evidence: { ok: true, digest: "d1" }, effectApplied: false, resultCode: "candidate.accepted" })
-      : answer("s1", "s1", { evidence: { ok: false, code: "candidate.trial_no" }, effectApplied: true, resultCode: "candidate.trial_no" }));
+  // No live loop marks a submission or a trial since candidate builds went (t1114 B16); the Lab's replay of saved step
+  // logs does (`fix`, `judges`), and the detector still knows a submission a trial refused.
+  it("a submission a trial refused, sent again to a fresh detector with the same record, is known; one never judged is not", () => {
     const record = automationStudioLlmLoopAttemptRecord();
-    const run = (decide: ReturnType<typeof vi.fn>) => runAutomationStudioLlmEvidenceLoop({ tools: submitTools, decide, executeTool: executeTool as unknown as AutomationStudioLlmEvidenceLoopInput["executeTool"], dryRun: false, draft: false, discoveryOnly: true, finishingTools: finishing, attemptRecord: record });
-    const script = (flow: string) => vi.fn().mockResolvedValueOnce(call(1, "submit", { flow, summary: "first words" })).mockResolvedValueOnce(call(2, "test", { revision: 1 })).mockResolvedValue({ kind: "complete", result: { done: true } });
-
-    await run(script("step one"));
+    const submission = (flow: string, summary: string, index: number): AutomationStudioLlmLoopCall => ({
+      callId: `submit.${index}`, toolId: "submit", input: { flow, summary }, effect: "mutate", effectApplied: false, refused: false, stateBefore: "s1", stateAfter: "s1", fix: true, accepted: true
+    });
+    const first = automationStudioLlmLoopDetector({ record });
+    first.ran(submission("step one", "first words", 1));
+    first.ran({ callId: "test.2", toolId: "test", input: { revision: 1 }, effect: "mutate", effectApplied: true, refused: true, stateBefore: "s1", stateAfter: "s1", judges: true });
     // What was tried survives as data: digests and closed words, nothing the model wrote.
     const carried = automationStudioLlmLoopAttemptRecord(JSON.parse(JSON.stringify(record.data())));
     expect(JSON.stringify(record.data())).not.toContain("step one");
     expect(JSON.stringify(record.data())).not.toContain("first words");
     expect(carried.data().tried.some((entry) => entry.kind === "fix" && entry.outcome === "failed")).toBe(true);
 
-    const fresh = vi.fn().mockResolvedValueOnce(call(1, "submit", { flow: "step one", summary: "other words" })).mockResolvedValue({ kind: "complete", result: { done: true } });
-    await run(fresh);
-    expect(noteAt(fresh, 1, "core.loop_check")).toMatchObject({ pattern: "same_fix", repeats: 2, toolIds: ["submit"] });
-
-    const another = vi.fn().mockResolvedValueOnce(call(1, "submit", { flow: "step two" })).mockResolvedValue({ kind: "complete", result: { done: true } });
-    await run(another);
-    expect(noteAt(another, 1, "core.loop_check")).toBeUndefined();
+    expect(automationStudioLlmLoopDetector({ record }).ran(submission("step one", "other words", 3)).finding).toMatchObject({ pattern: "same_fix", repeats: 2, toolIds: ["submit"] });
+    expect(automationStudioLlmLoopDetector({ record }).ran(submission("step two", "other words", 4)).finding).toBeUndefined();
   });
 });
 

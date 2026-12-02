@@ -19,8 +19,8 @@ const REAUTHOR_METADATA_KEY: typeof AUTOMATION_STUDIO_RESULT_REAUTHOR_METADATA_K
  * only waits for review changes nothing yet, and neither does an auto-applied
  * patch the run never recorded as its adaptation, nor a re-author not kept.
  *
- * The run endpoint's answer and every stored run summary read it from here, so
- * `run-runtime-session` and `list-flow-runs` cannot disagree about the same run.
+ * Every stored run summary reads it from here, so `list-flow-runs` and a run's
+ * detail cannot disagree about the same run.
  */
 export function automationStudioRunChangedDurableBehavior(detail: { adaptationIds?: readonly string[] | undefined; metadata?: JsonObject | undefined }): boolean {
   return runtimePatchApplied(detail) || reauthorKept(detail.metadata);
@@ -36,7 +36,7 @@ function runtimePatchApplied(detail: { adaptationIds?: readonly string[] | undef
   }));
 }
 
-/** The run's re-author marker names its adaptation and says it was kept; read as `run-runtime-session` reads it. */
+/** The run's re-author marker names its adaptation and says it was kept; read as every run summary reads it. */
 function reauthorKept(metadata: JsonObject | undefined): boolean {
   const marker = metadata?.[REAUTHOR_METADATA_KEY];
   if (!marker || typeof marker !== "object" || Array.isArray(marker)) return false;

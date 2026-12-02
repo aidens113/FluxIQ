@@ -104,7 +104,6 @@ describe("every panel capability has a conversational path", () => {
     // ratchet is off without anyone noticing.
     const writes = mutatingEndpointsThePanelWrites();
     expect(writes.size).toBeGreaterThan(40);
-    expect([...writes.keys()]).toContain("run-runtime-session");
     expect([...writes.keys()]).toContain("update-flow-settings");
   });
 

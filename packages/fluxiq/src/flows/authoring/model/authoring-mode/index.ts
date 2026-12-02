@@ -1,3 +1,2 @@
-// The one runtime setting that decides how creation and improvement builds are authored.
+// The one runtime setting that names how creation and improvement builds are authored: answer-first, the only mode.
 export * from "./authoring-mode.ts";
-export * from "./build-authoring-mode.ts";

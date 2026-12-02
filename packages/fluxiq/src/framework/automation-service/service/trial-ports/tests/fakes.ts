@@ -40,8 +40,8 @@ export function fakeCollaborators(options: { binding?: AutomationStudioLlmEviden
       listPublishedFlowSnapshots: async () => [],
       listFlowPublicationRecords: async () => [{ status: "deprecated", flowId: "flow.old", version: 2 }, { status: "published", flowId: "flow.new", version: 1 }]
     }),
-    startRuntimeSession: async (input: { projectId: string; flowId: string; runId: string; metadata: JsonObject }) => {
-      seen("startRuntimeSession", input);
+    openRunSession: async (input: { projectId: string; flowId: string; runId: string; metadata: JsonObject }) => {
+      seen("openRunSession", input);
       return session;
     },
     writeRuntimeSession: async (projectId: string, written: AutomationStudioRuntimeSession) => {

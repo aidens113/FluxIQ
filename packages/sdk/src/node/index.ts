@@ -1,0 +1,6 @@
+// Barrel for the Node-only connection: the Node `FluxIQ`, its options, and where it
+// finds the server. Reads the environment, files and `~/.fluxiq`; never browser-safe.
+export type { ConnectOptions } from "./connect-options.ts";
+export { FluxIQ } from "./fluxiq.ts";
+export { nodeLink } from "./node-link.ts";
+export { resolveEndpoint } from "./resolve-endpoint.ts";

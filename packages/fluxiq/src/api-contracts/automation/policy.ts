@@ -32,8 +32,3 @@ export type ApprovePolicyProposalRequest = RecordingProjectRequest & {
   policyOverride?: unknown;
   requireExistingTask?: boolean;
 };
-
-export type ReplayPolicyAgainstRecordingRequest = RecordingProjectRequest & {
-  recordingId: string;
-  policyId?: string;
-};

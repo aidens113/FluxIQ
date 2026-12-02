@@ -9,7 +9,6 @@ import {
   publishAutomationFlow,
   resolveAutomationSubflowEditor,
   restoreAutomationFlowDraft,
-  runCurrentAutomationFlow,
   saveAutomationFlowDraft,
   updateAutomationFlowDraft,
   type AutomationFlowCommandScope,
@@ -240,60 +239,6 @@ describe("subflow editor resolution", () => {
     await expect(resolveAutomationSubflowEditor({ scope, parentFlowId: "flow.parent", subflowId: "two" }, capabilities)).resolves.toMatchObject({
       status: "failure"
     });
-  });
-});
-
-describe("run-current-Flow command", () => {
-  it("runs the saved Flow with explicitly granted bound domains", async () => {
-    const post = vi.fn().mockResolvedValue({ ok: true, payload: { runtimeSession: { runId: "run.one" } } });
-    const capabilities = createCapabilities(post);
-    await expect(runCurrentAutomationFlow({
-      scope,
-      flow: {
-        flowId: "flow.one",
-        scope: { kind: "global" },
-        executionDefaults: { authorizedDomainIds: ["domain.one"] }
-      },
-      hasUnsavedChanges: true,
-      allowSavedVersionWhenDirty: true,
-      allowRequestedDomains: true
-    }, capabilities)).resolves.toEqual({
-      status: "success",
-      value: { session: { runId: "run.one" }, requestedDomainIds: ["domain.one"] }
-    });
-    expect(post).toHaveBeenCalledWith(AUTOMATION_FLOW_ENDPOINTS.run, {
-      projectId: "project.one",
-      flowId: "flow.one",
-      authorizedDomainIds: ["domain.one"]
-    }, {});
-  });
-
-  it("cancels before I/O when dirty or domain permission is not granted", async () => {
-    const capabilities = createCapabilities();
-    const flow = { flowId: "flow.one", scope: { kind: "global" }, executionDefaults: { authorizedDomainIds: ["domain.one"] } };
-    await expect(runCurrentAutomationFlow({
-      scope, flow, hasUnsavedChanges: true, allowSavedVersionWhenDirty: false, allowRequestedDomains: true
-    }, capabilities)).resolves.toMatchObject({ status: "cancelled" });
-    await expect(runCurrentAutomationFlow({
-      scope, flow, hasUnsavedChanges: false, allowSavedVersionWhenDirty: true, allowRequestedDomains: false
-    }, capabilities)).resolves.toMatchObject({ status: "cancelled" });
-    expect(capabilities.api.post).not.toHaveBeenCalled();
-  });
-
-  it("turns aborted requests into cancellation and stale responses into stale outcomes", async () => {
-    const aborted = createCapabilities(vi.fn().mockResolvedValue({ ok: false, aborted: true, error: "cancelled" }));
-    await expect(runCurrentAutomationFlow({
-      scope, flow: { flowId: "flow.one" }, hasUnsavedChanges: false, allowSavedVersionWhenDirty: true, allowRequestedDomains: true
-    }, aborted)).resolves.toEqual({ status: "cancelled", reason: "cancelled" });
-
-    const request = deferred<any>();
-    const stale = createCapabilities(vi.fn().mockReturnValue(request.promise));
-    const result = runCurrentAutomationFlow({
-      scope, flow: { flowId: "flow.one" }, hasUnsavedChanges: false, allowSavedVersionWhenDirty: true, allowRequestedDomains: true
-    }, stale);
-    stale.setCurrent({ projectId: "project.two", generation: 2 });
-    request.resolve({ ok: true, payload: { runtimeSession: { runId: "stale" } } });
-    await expect(result).resolves.toMatchObject({ status: "stale" });
   });
 });
 

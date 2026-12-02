@@ -23,7 +23,7 @@ import {
   runtimeTypedInputErrors,
   sortRuntimeRunsForDebugView
 } from "../index";
-import { cancelRuntimeSession, executeRuntimeSession, startRuntimeSession } from "../run-commands";
+import { followRuntimeRun, handBackRuntimeRun, startRuntimeRun, stopRuntimeRun, takeOverRuntimeRun } from "../run-commands";
 import { getRuntimeFlowReadiness, getRuntimeRunDetail, listRuntimeRunActions, listRuntimeRunEvents, listRuntimeRuns } from "../run-queries";
 import { subscribeToAutomationStudioMutations } from "../../stores/mutation-transaction-store";
 import { RunActionLogViewContent } from "../RunActionLogView";
@@ -398,7 +398,7 @@ describe("Automation Runtime workspace", () => {
     expect(source).not.toContain("setInterval");
   });
 
-  it("runs a model-assisted mode straight away, with no preflight, grant or token confirmation", () => {
+  it("runs a mode straight away, with no preflight, grant or token confirmation, as a run of the Flow's FluxNode", () => {
     const source = FlowRunViewContent.toString();
     expect(source).not.toContain("preflightLlm");
     expect(source).not.toContain("issueLlmGrant");
@@ -406,47 +406,42 @@ describe("Automation Runtime workspace", () => {
     expect(source).not.toContain("highTokenConfirmation");
     expect(source).not.toContain("authorizationPassword");
     expect(source).not.toContain("authorizationPin");
-    expect(source).toContain("runIntent: mode");
-    expect(source).toContain("permittedConsequences");
-    expect(source).toContain("isAutomationRuntimeExplicitLlmRunMode");
+    expect(source).toContain("commands.startRun");
+    expect(source).toContain("runChoiceOf(mode)");
     expect(source).not.toContain("authorizedExternalSideEffects");
   });
-  it("queues runs before execution so active runs can be stopped", () => {
+  it("starts the run first so an active run can be stopped, taken over and followed to its end", () => {
     const source = FlowRunViewContent.toString();
-    expect(source).toContain("commands.start");
-    expect(source).toContain("commands.execute");
-    expect(source).toContain("commands.cancel");
-    expect(source.indexOf("commands.start")).toBeLessThan(source.indexOf("commands.execute({ ...payload.payload, runId })"));
-    expect(startRuntimeSession.toString()).toContain("start-runtime-session");
-    expect(executeRuntimeSession.toString()).toContain("run-runtime-session");
-    expect(cancelRuntimeSession.toString()).toContain("cancel-runtime-session");
+    expect(source).toContain("commands.startRun");
+    expect(source).toContain("commands.followRun");
+    expect(source).toContain("commands.stop");
+    expect(source.indexOf("commands.startRun")).toBeLessThan(source.indexOf("commands.followRun"));
+    expect(startRuntimeRun.toString()).toContain("startFlowRun");
+    expect(followRuntimeRun.toString()).toContain("followFlowRun");
+    expect(stopRuntimeRun.toString()).toContain(".stop(runId)");
+    expect(takeOverRuntimeRun.toString()).toContain("take_over");
+    expect(handBackRuntimeRun.toString()).toContain("hand_back");
     expect(source).toContain("activeRunId");
     expect(source).toContain("liveRunId");
   });
 
-  it("builds runtime payloads with mode, input, and step limits", () => {
+  it("builds runtime payloads with the Flow and its inputs, and no step limit", () => {
     expect(buildAutomationRuntimeRunPayload({
       projectId: "project.debug",
       flowId: "flow.checkout",
-      mode: "manual_approval",
-      inputText: '{"state":{"ready":true}}',
-      maxSteps: "25"
+      inputText: '{"state":{"ready":true}}'
     })).toEqual({
       ok: true,
       payload: {
         projectId: "project.debug",
         flowId: "flow.checkout",
-        inputs: { state: { ready: true } },
-        adaptiveMode: "manual_approval",
-        maxSteps: 25
+        inputs: { state: { ready: true } }
       }
     });
     expect(buildAutomationRuntimeRunPayload({
       projectId: "project.debug",
       flowId: "flow.checkout",
-      mode: "fully_adaptive",
-      inputText: "[1]",
-      maxSteps: "10"
+      inputText: "[1]"
     })).toEqual({ ok: false, error: "Advanced inputs must be a JSON object." });
   });
 });

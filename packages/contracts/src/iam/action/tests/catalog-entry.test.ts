@@ -52,6 +52,14 @@ describe("IAM action catalog entries", () => {
     expect(iamActionCatalogEntrySchema.safeParse({ ...routeEntry, sources: [{ kind: "route", method: "GET", path: "api/x" }] }).success).toBe(false);
   });
 
+  it("accepts a route's variant, the one action of several on one method and path, and refuses one that is not a name", () => {
+    const variant = { ...routeEntry, action: "studio:GetFluxNodeRun", resourceTypes: ["*"], sources: [{ kind: "route" as const, method: "GET" as const, path: "/api/fluxnode/v1/[...path]", variant: "runEvidence" }] };
+    expect(iamActionCatalogEntrySchema.parse(variant)).toEqual(variant);
+    for (const bad of ["", "run evidence", "1run", "run/evidence", "r".repeat(65)]) {
+      expect(iamActionCatalogEntrySchema.safeParse({ ...variant, sources: [{ ...variant.sources[0], variant: bad }] }).success, bad).toBe(false);
+    }
+  });
+
   it("accepts several sources and refuses none or more than 16", () => {
     const [first] = createProject.sources;
     const withSources = (count: number) => ({ ...createProject, sources: Array.from({ length: count }, () => first) });

@@ -15,7 +15,6 @@ export * from "./answerability.ts";
 export * from "./call-id.ts";
 export * from "./call-record.ts";
 export * from "./framework-draft/index.ts";
-export * from "../candidate-receipt/index.ts";
 export * from "./completion-attempt.ts";
 export * from "./completion-check.ts";
 // Why a configuration was refused lives beside this directory (`../configuration-issue/`), published here with the result that carries it.

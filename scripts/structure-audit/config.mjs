@@ -162,6 +162,10 @@ export const CONFIG = {
       "packages/contracts/src/records.ts",
       "packages/contracts/src/dataset-capture-digest.ts",
       "packages/client-gateway-websocket/src/index.ts",
+      // The FluxNode SDK's client and the connection contract it reads: every client reaches Core only through
+      // them, a browser client included (the extension, t1114), so nothing they reach may need Node.
+      "packages/sdk/src/client.ts",
+      "packages/contracts/src/connection.ts",
       "packages/fluxiq/src/ui/index.ts",
       "packages/ui-components/src/index.ts",
       "packages/ui-components/src/dom/index.ts",
@@ -233,10 +237,7 @@ export const CONFIG = {
     "packages/fluxiq/src/runtime", "packages/fluxiq/src/engine/automation",
     "packages/fluxiq/src/framework/automation-service", "packages/fluxiq/src/ui"
   ],
-  automationAddressExceptions: [{
-    path: "packages/fluxiq/src/runtime/flow-authoring/candidate-start-hook/from-environment.ts",
-    reason: "Deployment adapter validates its configured HTTP hook endpoint, never an automated target address."
-  }],
+  automationAddressExceptions: [],
   // Known person-facing wording owners; do not police arbitrary internal literals.
   humanWordingPaths: [
     "packages/fluxiq/src/ui/activity-status", "packages/fluxiq/src/ui/activity-action",
@@ -259,8 +260,6 @@ export const CONFIG = {
     // domain is bound. Moving a token out could only let less be screened.
     { path: "packages/fluxiq/src/runtime/llm/screening/locator-text.ts", terms: ["testid"],
       reason: "Screens address notation out of text on its way to a provider. A neutral pattern would change what the model is sent; a shorter one would screen less. Lead's decision, t851." },
-    { path: "packages/fluxiq/src/runtime/adaptation/recovery/context.ts", terms: ["selector"],
-      reason: "A deny-list of keys a domain's state may not carry into a repair's context. Denies only; reads no field." },
     { path: "packages/fluxiq/src/runtime/native-nodes/native-node-runtime.ts", terms: ["password"],
       reason: "Redacts secret-named keys from a native node's log. Denies only." },
     { path: "packages/fluxiq/src/runtime/llm/model-facing/control-text.ts", terms: ["selector"],
@@ -297,7 +296,6 @@ export const CONFIG = {
     { path: "packages/fluxiq/src/programs/database-manager/api/", terms: ["password"], reason: "A database connection's credentials." },
     { path: "packages/fluxiq/src/programs/identity-access/", terms: ["password"], reason: "Account credentials." },
     { path: "packages/fluxiq/src/programs/secret-keys/", terms: ["password"], reason: "Account credentials." },
-    { path: "packages/fluxiq/src/runtime/flow-authoring/candidate-start-hook/from-environment.ts", terms: ["password"], reason: "A deployment's start-hook credential, from its environment." },
     { path: "packages/fluxiq/src/runtime/loop-limits/secret-named-key.ts", terms: ["password"], reason: "Recognises secret-named keys so a value under one is withheld. Denies only." }
   ],
 
@@ -325,13 +323,41 @@ export const CONFIG = {
 
   // References -- module specifiers, string text, property names -- that may
   // appear only in the files an entry allows, for the restricted-references
-  // rule. Each entry is { name, imports, strings, names, allow, reason, remedy }.
+  // rule. Each entry is { name, imports, strings, names, allow, tests, reason, remedy }.
   //
-  // Empty here, which makes the rule inert: Core owns every model provider
-  // call, so a provider host, SDK or key name is ordinary in this repository.
-  // The downstream web-extension repository lists them, so that a provider
-  // call written there fails the build instead of only a Lab network policy.
-  restrictedReferences: [],
+  // No model provider is listed: Core owns every model provider call, so a
+  // provider host, SDK or key name is ordinary in this repository. The
+  // downstream web-extension repository lists them, so that a provider call
+  // written there fails the build instead of only a Lab network policy.
+  restrictedReferences: [
+    {
+      // "FLUXNODES ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD. Clients simply wrap that, there is NO alternative
+      // pathway" (user, 2026-11-30). The build and run engine has one entry, the FluxNode service; nothing else may
+      // call the build, and no program endpoint that once started or steered engine work may come back. The names
+      // are read wherever a property is read (`service.generateFlowBootstrapAdaptation`, `x["..."]`, a
+      // destructuring), the endpoint names wherever a string says them. Tests may drive the engine to test it.
+      name: "engine entry",
+      names: [/^generateFlowBootstrapAdaptation$/, /^runRuntimeSession$/, /^startRuntimeSession$/],
+      // An endpoint name alone, or as the last segment of a route path. Written as pattern literals, which the
+      // rule never reads, so this file names no endpoint in a string.
+      strings: [
+        /(?:^|\/)generate-flow-bootstrap-adaptation(?:$|[/?#])/, /(?:^|\/)cancel-flow-bootstrap(?:$|[/?#])/,
+        /(?:^|\/)get-flow-bootstrap-generation-readiness(?:$|[/?#])/, /(?:^|\/)get-flow-bootstrap-failure(?:$|[/?#])/,
+        /(?:^|\/)start-runtime-session(?:$|[/?#])/, /(?:^|\/)run-runtime-session(?:$|[/?#])/,
+        /(?:^|\/)cancel-runtime-session(?:$|[/?#])/, /(?:^|\/)pause-runtime-session(?:$|[/?#])/,
+        /(?:^|\/)resume-runtime-session(?:$|[/?#])/, /(?:^|\/)get-runtime-run-control(?:$|[/?#])/,
+        /(?:^|\/)run-project-part(?:$|[/?#])/, /(?:^|\/)replay-policy-against-recording(?:$|[/?#])/,
+        /(?:^|\/)run-task-again(?:$|[/?#])/, /(?:^|\/)carry-on-task-attempt(?:$|[/?#])/
+      ],
+      allow: [
+        "packages/fluxiq/src/framework/automation-service/service/fluxnode",
+        "packages/fluxiq/src/framework/automation-service/service.ts"
+      ],
+      tests: false,
+      reason: "FluxNodes are the only way into FluxIQ Core's build and run engine (user, 2026-11-30): the FluxNode service is the one caller of the build, and the endpoints that once started, stopped or steered engine work outside it are gone.",
+      remedy: "Start, resume or stop a FluxNode run instead: in process through the FluxNode service, from a client through @fluxiq/sdk or the FluxNode API."
+    }
+  ],
 
   // Next.js apps, for the server-client-boundary rule: each { name, src },
   // `src` being the app's source root (ending in `/`), which `@/` names. A
@@ -346,10 +372,11 @@ export const CONFIG = {
   // Trace content never reaches model guidance (trace plan D36). `from` is the
   // text a model reads: the model-facing words, the system prompt and domain
   // instructions, stage and diagnosis instructions, the node descriptions
-  // `core.describe_nodes` returns, the Flow catalogue and script format, the
-  // supervisor's instructions and guidance, the conversation prompt, and the
-  // trial gates' offline-first words and contract (P6, t769). `to`
-  // is everything that holds or replays a recorded gateway trace.
+  // `core.describe_nodes` returns, the Flow catalogue, and the conversation
+  // prompt. (The script format, the project supervisor's instructions and
+  // guidance, and the trial gates' offline-first words went with the candidate
+  // and project builds, t1114 B8b.) `to` is everything that holds or replays a
+  // recorded gateway trace.
   reachBoundaries: [
     {
       name: "program-independent execution capabilities",
@@ -381,10 +408,6 @@ export const CONFIG = {
         "packages/fluxiq/src/runtime/llm/node-tools/node-descriptions.ts",
         "packages/fluxiq/src/runtime/flow-authoring/bootstrap/plan/catalog.ts",
         "packages/fluxiq/src/runtime/flow-authoring/bootstrap/plan/catalog-names.ts",
-        "packages/fluxiq/src/runtime/flow-authoring/bootstrap/plan/flow-script-format.ts",
-        "packages/fluxiq/src/runtime/flow-authoring/bootstrap/offline-first/",
-        "packages/fluxiq/src/runtime/project-agents/supervisor/system-instructions.ts",
-        "packages/fluxiq/src/runtime/project-agents/supervisor/guidance.ts",
         "packages/fluxiq/src/runtime/conversations/instructions/prompt.ts"
       ],
       to: [

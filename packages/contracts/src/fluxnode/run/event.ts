@@ -7,11 +7,13 @@ import { sdkCallbackNameSchema } from "../data/index.ts";
 import { fluxNodeFieldSchemas } from "../fields/index.ts";
 import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
 import { jsonObjectSchema, jsonValueSchema } from "../json/index.ts";
+import { FLUXNODE_ACTIVITY_KINDS } from "./activity-kinds.ts";
 import { fluxNodeCostSchema } from "./cost.ts";
+import { FLUXNODE_OFFLINE_PHASES, FLUXNODE_OFFLINE_SCOPES, fluxNodeOfflineOutcomeSchema } from "./offline/index.ts";
 import { fluxNodeRunResultSchema } from "./result.ts";
 
 /** Every kind of run event. */
-export const FLUXNODE_RUN_EVENT_TYPES = Object.freeze(["step", "person_needed", "check_needed", "transform_needed", "cost", "ended"] as const);
+export const FLUXNODE_RUN_EVENT_TYPES = Object.freeze(["step", "activity", "offline", "person_needed", "check_needed", "transform_needed", "cost", "ended"] as const);
 
 export type FluxNodeRunEventType = (typeof FLUXNODE_RUN_EVENT_TYPES)[number];
 
@@ -28,6 +30,9 @@ const common = { runId: fluxNodeFieldSchemas.id, seq: z.number().int().min(1), a
  * happened. The ones that wait for an answer carry an `eventId` to answer.
  *
  * - `step`: a step changed state; `label` says what it does in a person's words;
+ * - `activity`: a neutral projection of an activity row, the progress words a person reads
+ *   (`kind`, `title`, optional `status`, `ref`, `detail`, `flowId`);
+ * - `offline`: an offline-engine pass started or ended (`phase`, `scope`, on an end its `outcome`, and a `note` for the person);
  * - `person_needed`: only a person can go on (`need`, `reason`); unanswered by
  *   `waitUntil`, the run ends `waiting_for_person`;
  * - `check_needed`: run the developer's check on `outputs` and `inputs`;
@@ -45,6 +50,28 @@ export const fluxNodeRunEventSchema = z.discriminatedUnion("type", [
       label: fluxNodeFieldSchemas.shortText,
       state: z.enum(FLUXNODE_STEP_STATES),
       attempt: z.number().int().min(1).optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...common,
+      type: z.literal("activity"),
+      kind: z.enum(FLUXNODE_ACTIVITY_KINDS),
+      title: fluxNodeFieldSchemas.shortText,
+      status: z.enum(["started", "succeeded", "failed"]).optional(),
+      ref: fluxNodeFieldSchemas.id.optional(),
+      detail: fluxNodeFieldSchemas.personText.optional(),
+      flowId: fluxNodeFieldSchemas.id.optional()
+    })
+    .strict(),
+  z
+    .object({
+      ...common,
+      type: z.literal("offline"),
+      phase: z.enum(FLUXNODE_OFFLINE_PHASES),
+      scope: z.enum(FLUXNODE_OFFLINE_SCOPES),
+      outcome: fluxNodeOfflineOutcomeSchema.optional(),
+      note: fluxNodeFieldSchemas.personText.optional()
     })
     .strict(),
   z

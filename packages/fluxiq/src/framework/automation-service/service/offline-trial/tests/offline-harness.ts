@@ -31,7 +31,7 @@ import type { AutomationStudioBuildTestVerdict } from "../../../../../runtime/re
 import type { AutomationStudioCandidateTrialPorts } from "../../candidate-trial/index.ts";
 import { runAutomationStudioCandidateTrial } from "../../candidate-trial/index.ts";
 import { automationStudioRunGraphOptions } from "../../runtime-session/index.ts";
-import { AUTOMATION_STUDIO_OFFLINE_TRIAL_READER_CONTRACTS, runAutomationStudioOfflineCandidateTrial, type AutomationStudioOfflineTrialPhase } from "../index.ts";
+import { AUTOMATION_STUDIO_OFFLINE_TRIAL_READER_CONTRACTS, type AutomationStudioOfflineTrialPhase } from "../index.ts";
 
 const DOMAIN = "example";
 export const READ = "example.read";
@@ -222,18 +222,6 @@ async function pairScriptedClient(gateway: ClientGatewayService, script: ReadScr
   if (!pairing) throw new Error("the scripted client asked for no pairing");
   await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "synthetic.user" });
   return { received, errors, commands: () => received.filter((message) => message.type === "server.execute_action") };
-}
-
-/** What an offline trial may be given besides its candidate and trace: another store the trace is read from, a session view the caller supplies, and a reevaluator for the matcher. */
-export type OfflineRunOptions = { store?: ClientGatewayTraceStore; sessionView?: ClientGatewayClientHello; reevaluator?: ClientGatewayTraceReevaluator };
-
-/** An offline trial of `candidate` on the trace `traceId`, through the harness's own ports and gateway. */
-export function runOffline(harness: OfflineHarness, candidate: AutomationStudioFlowCandidate, traceId: string, phase: AutomationStudioOfflineTrialPhase = "test", options: OfflineRunOptions = {}) {
-  return runAutomationStudioOfflineCandidateTrial({
-    request: requestFor(candidate), ports: harness.ports, source: { store: options.store ?? harness.store, traceId }, gateway: harness.gateway, phase,
-    ...(options.sessionView === undefined ? {} : { sessionView: options.sessionView }),
-    ...(options.reevaluator === undefined ? {} : { reevaluator: options.reevaluator })
-  });
 }
 
 /** The saved trace's row ordinals one node of the trial's run kept, by the node's plan key; undefined when it did not run. */

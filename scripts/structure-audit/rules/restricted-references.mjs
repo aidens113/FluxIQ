@@ -18,19 +18,30 @@
 //     strings: [/api\.openai\.com/i],        // string and template text
 //     names:   [/^OPENAI_API_KEY$/],         // property names read
 //     allow:   ["scripts/strip-keys.mjs"],   // exact files or directory prefixes
+//     tests:   false,                        // optional: leave test code out
 //     reason:  "...",                        // why the reference is restricted
 //     remedy:  "..."                         // what to do instead
 //   }
 //
-// An empty or missing list makes the rule inert; Core lists none, because Core
-// is where provider calls belong. Every list inside an entry may be omitted.
+// An empty or missing list makes the rule inert. Core lists no model provider,
+// because Core is where provider calls belong; it lists its build and run
+// engine's entry, which only the FluxNode service may call. Every list inside
+// an entry may be omitted.
 // An `allow` item is a repository-relative file or directory with no trailing
 // slash, matching that path and everything under it; a file there is skipped
 // for that entry only. Patterns are ordinary RegExps (a `g` or `y` flag is
 // tolerated: lastIndex is reset before every test).
 //
-// What is read, over every script file -- tests included, since a test that
-// reaches a provider spends money as surely as source does:
+// `tests: false` leaves test code out of that entry only: a `.test`/`.spec`
+// script, and any file under a test root (`CONFIG.testRootDirNames`, "tests"
+// when unset), since a test's fakes and harnesses live beside it there. Use it
+// for a reference that is a door rather than a cost: a test may drive the
+// engine directly to test it, but no product code may. An entry without it
+// reads tests too.
+//
+// What is read, over every script file -- tests included unless the entry says
+// `tests: false`, since a test that reaches a provider spends money as surely
+// as source does:
 //
 //   imports  the specifier of `import ... from "s"`, `import "s"`,
 //            `export ... from "s"`, `import("s")`, `require("s")`,
@@ -71,6 +82,18 @@ function matches(patterns, text) {
 
 function isAllowed(entry, file) {
   return (entry.allow ?? []).some((allowed) => file === allowed || file.startsWith(`${allowed}/`));
+}
+
+// Test code, for an entry that says `tests: false`: a test script by name, or
+// any file under a test root.
+function isTestCode(ctx, file) {
+  if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(file)) return true;
+  const roots = ctx.CONFIG.testRootDirNames ?? ["tests"];
+  return file.split("/").slice(0, -1).some((segment) => roots.includes(segment));
+}
+
+function applies(ctx, entry, file) {
+  return !isAllowed(entry, file) && !(entry.tests === false && isTestCode(ctx, file));
 }
 
 function shown(text) {
@@ -178,7 +201,7 @@ export function run(ctx) {
 
   const findings = [];
   const audit = (file, references) => {
-    const applicable = entries.filter((entry) => !isAllowed(entry, file));
+    const applicable = entries.filter((entry) => applies(ctx, entry, file));
     if (applicable.length === 0) return;
     const seen = new Set();
     for (const reference of references(ctx, file)) {

@@ -22,7 +22,7 @@ describe("automationStudioConversationCommandVocabulary", () => {
     const sent = parseAutomationStudioPanelCapabilities([{ id: "flow.createHere" }, { id: "run.list", title: "List recent runs" }, { id: "run.execute", title: "Old title", arguments: [{ name: "projectId", required: true }] }]);
     const shown = automationStudioConversationCommandVocabulary(sent);
     expect(shown.map((capability) => capability.id)).toEqual(["flow.createHere", "run.list", "run.execute"]);
-    expect(shown[0]?.arguments.map((argument) => argument.name)).toEqual(["instruction", "name"]);
+    expect(shown[0]?.arguments.map((argument) => argument.name)).toEqual(["instruction"]);
     expect(shown[1]).toBe(sent[1]);
     expect(shown[2]?.title).toBe("Run a Flow");
   });

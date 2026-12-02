@@ -57,8 +57,3 @@ export async function changesOn(lane: Lane, flowId = FLOW): Promise<AutomationSt
 export async function baseOf(lane: Lane, instruction?: string, flowId = FLOW) {
   return (await lane.kept(instruction))?.flowBases?.find((base) => base.flowId === flowId);
 }
-
-/** A person's "run it", through the real run path. */
-export async function personRuns(lane: Lane, flowId = FLOW) {
-  return await lane.service.runRuntimeSession({ projectId: lane.projectId, flowId, adaptiveMode: "no_llm_intervention", authorizedDomainIds: ["library"] });
-}

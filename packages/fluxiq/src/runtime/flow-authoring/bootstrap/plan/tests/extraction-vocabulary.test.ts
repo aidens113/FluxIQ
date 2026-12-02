@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AutomationStudioNodeRegistry, type AutomationNodeParameter, type AutomationStudioNodeDefinition } from "../../../../../framework/automation-service/nodes/index.ts";
-import {
-  AUTOMATION_STUDIO_EVIDENCE_FLOW_BOOTSTRAP_DRAFT_COMPLETION_SCHEMA,
-  buildAutomationStudioFlowBootstrapContext
-} from "../index.ts";
+import { buildAutomationStudioFlowBootstrapContext } from "../index.ts";
 import { webDomainNodeDefinitionsFixture } from "./web-domain-definitions-fixture.ts";
 
 // What the model is shown when it has to write a filter, and whether it was
@@ -160,20 +157,5 @@ describe("the vocabulary a model writes an extraction filter from", () => {
     const context = catalogAt(grammar);
     expect(extractListText(context)).toBe(grammar);
     expect(context.catalogSelection.withheldParameterText).toBeUndefined();
-  });
-});
-
-describe("what the last call before a build finishes tells the model", () => {
-  const description = String(AUTOMATION_STUDIO_EVIDENCE_FLOW_BOOTSTRAP_DRAFT_COMPLETION_SCHEMA.description);
-
-  it("says a step that ran is still open to correction, and how", () => {
-    expect(description).toContain("not settled");
-    expect(description).toContain("amend_draft");
-    expect(description).toContain("Read the instruction");
-  });
-
-  it("asks for a wider answer rather than an empty one, so narrowing is never a demand", () => {
-    expect(description).toContain("Too wide an answer still finishes");
-    expect(description).toContain("an empty one does not");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_CANDIDATE_FINISHING_TOOLS, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CANDIDATE_WRAP_UP_DECISIONS, automationStudioLlmEvidenceBudgetEntry, automationStudioLlmEvidenceLoopRemaining, automationStudioLlmEvidenceLoopWrapUp } from "../loop-budget.ts";
+import { automationStudioLlmEvidenceBudgetEntry, automationStudioLlmEvidenceLoopRemaining, automationStudioLlmEvidenceLoopWrapUp } from "../loop-budget.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_BUDGET_TOOL_ID, runAutomationStudioLlmEvidenceLoop } from "../evidence-loop.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmProvider } from "../harness/index.ts";
 import { AutomationStudioVirtualClock, createAutomationStudioScopedRunEnvironment } from "../../../framework/automation-service/environment/index.ts";
@@ -295,207 +295,34 @@ describe("the cost count beside a judging reserve (t254)", () => {
   });
 });
 
-// t383, lane C (`run-mv0pa79q-ef91811b`): at three decisions left the wrap-up offered no tools, so a candidate that
-// had not submitted lost `core.submit_candidate` and spent its last four decisions on completions refused
-// `candidate.latest_submission_required`. A candidate's wrap-up starts earlier and keeps submitting and testing.
-describe("a candidate's wrap-up words (t772; t791)", () => {
-  it("no longer say what to do when a trial is refused for a step with no witness: such a trial runs (t791 fix 4)", () => {
-    const said = String(automationStudioLlmEvidenceBudgetEntry(2, { decisionsLeft: 3, limitedBy: "cost" }, undefined, true).value.instruction);
-    expect(said).not.toContain("candidate.trial_step_unwitnessed");
-    expect(said).not.toContain("end blocked");
-    expect(said).not.toContain("to undo it before a trial");
-    expect(said).not.toContain("give that step a witness");
-    expect(said).toContain("test that exact revision");
-  });
-});
-
-describe("a candidate's wrap-up (t383)", () => {
-  const candidateTools = [
+// t869 (`run-mw37vz9n-a77a02c2` 0118): a shrinking tool list re-sent the whole window, so the wrap-up keeps the list as
+// it was, and runs nothing from three decisions left. (A candidate loop's wrap-up, which kept its submission and trial
+// running, went with candidate builds: t1114 B16.)
+describe("the wrap-up (t869)", () => {
+  const listed = [
     { toolId: "inspect", description: "Collect bounded evidence.", inputSchema: { type: "object" } },
-    { toolId: "core.submit_candidate", description: "Submit the whole Flow.", inputSchema: { type: "object" } },
-    { toolId: "core.test_candidate", description: "Test a submitted revision.", inputSchema: { type: "object" } }
+    { toolId: "core.run_node", description: "Run a node.", inputSchema: { type: "object" } }
   ];
   const left = (decisionsLeft: number) => ({ decisionsLeft, limitedBy: "cost" as const });
-  const offeredIds = (decisionsLeft: number, candidate: boolean) =>
-    automationStudioLlmEvidenceLoopWrapUp({ remaining: left(decisionsLeft), canComplete: true, candidate, tools: candidateTools }).offered.map((tool) => tool.toolId);
+  const offeredIds = (decisionsLeft: number) =>
+    automationStudioLlmEvidenceLoopWrapUp({ remaining: left(decisionsLeft), canComplete: true, tools: listed }).offered.map((tool) => tool.toolId);
 
-  // t503 (W6, `run-mv6lgqi6-4bfab2e1` 0051): the wrap-up keeps every tool listed, so the request's head is unchanged,
-  // and withholds the exploring ones where a call is dispatched.
-  it("starts at five decisions left, keeps every tool listed, and runs only submission and trial through the last counted decision", () => {
-    expect(AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CANDIDATE_WRAP_UP_DECISIONS).toBe(5);
-    expect(offeredIds(6, true)).toEqual(["inspect", "core.submit_candidate", "core.test_candidate"]);
-    for (const decisionsLeft of [5, 4, 3, 2, 1]) expect(offeredIds(decisionsLeft, true)).toEqual(["inspect", "core.submit_candidate", "core.test_candidate"]);
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: true, candidate: true, tools: candidateTools });
-    expect(wrapUp).toMatchObject({ wrappingUp: true });
-    expect([wrapUp.withholds("inspect"), wrapUp.withholds("core.submit_candidate"), wrapUp.withholds("core.test_candidate")]).toEqual([true, false, false]);
+  it("keeps the list as it was, and from three decisions left withholds every call, an undo included", () => {
+    for (const decisionsLeft of [5, 4, 3, 2, 1]) expect(offeredIds(decisionsLeft)).toEqual(["inspect", "core.run_node"]);
+    const wrapUp = (decisionsLeft: number) => automationStudioLlmEvidenceLoopWrapUp({ remaining: left(decisionsLeft), canComplete: true, tools: listed });
+    expect(wrapUp(4).withholds("inspect")).toBe(false);
+    for (const decisionsLeft of [3, 2, 1]) expect(wrapUp(decisionsLeft).withholds("inspect")).toBe(true);
+    expect(wrapUp(3).withholds("core.run_node", { node: "a", undoes: "act-1" })).toBe(true);
+    expect(automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: false, tools: listed }).wrappingUp).toBe(false);
+    expect(automationStudioLlmEvidenceLoopWrapUp({ remaining: undefined, canComplete: true, tools: listed })).toMatchObject({ wrappingUp: false });
   });
 
-  // t869 (`run-mw37vz9n-a77a02c2` 0118): the shrinking list re-sent the whole window, so a draft loop keeps it too, and runs nothing from three decisions left.
-  it("keeps a draft loop's list as it was, and from three decisions left withholds every call", () => {
-    for (const decisionsLeft of [5, 4, 3, 2, 1]) expect(offeredIds(decisionsLeft, false)).toEqual(["inspect", "core.submit_candidate", "core.test_candidate"]);
-    const withheld = (decisionsLeft: number) => automationStudioLlmEvidenceLoopWrapUp({ remaining: left(decisionsLeft), canComplete: true, candidate: false, tools: candidateTools }).withholds("inspect");
-    expect(withheld(4)).toBe(false);
-    for (const decisionsLeft of [3, 2, 1]) expect(withheld(decisionsLeft)).toBe(true);
-    expect(automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: false, candidate: false, tools: candidateTools }).wrappingUp).toBe(false);
-    expect(automationStudioLlmEvidenceLoopWrapUp({ remaining: undefined, canComplete: true, candidate: true, tools: candidateTools })).toMatchObject({ wrappingUp: false });
-  });
-
-  it("tells a candidate to submit, test and complete, and a draft loop to complete from its draft", () => {
-    const instruction = (decisionsLeft: number, candidate: boolean) => String(automationStudioLlmEvidenceBudgetEntry(2, left(decisionsLeft), undefined, candidate).value.instruction);
-    expect(instruction(8, true)).toMatch(/submit the whole candidate, test that revision, and complete once its trial answers yes\. From 5 decisions left/u);
-    expect(instruction(4, true)).toMatch(/submit the whole candidate now with core\.submit_candidate; test that exact revision with core\.test_candidate/u);
-    expect(instruction(4, true)).toMatch(/every other tool is still listed, but a call to one is answered without running/u);
-    expect(instruction(1, true)).toMatch(/submitting, testing and completing are still offered/u);
-    expect(instruction(1, true)).toMatch(/only after that exact revision's trial answers yes/u);
-    expect(instruction(4, false)).toMatch(/^What this exploration has left/u);
-    expect(instruction(3, false)).toMatch(/^Only a few decisions are left, so no tool runs now: every tool is still listed, but a call to one is answered without running and spends a decision\. Complete now from the draft you have/u);
-    expect(instruction(1, false)).toMatch(/^This is your last decision, so only complete can be taken, whatever else is listed: write the result now/u);
-  });
-
-  it("runs a submission asked for in the wrap-up, and answers an exploring call without running it", async () => {
-    const executeTool = vi.fn(async ({ toolId }: { toolId: string }) => ({ ran: toolId }));
-    const decide = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.1", toolId: "inspect", input: { page: 1 } })
-      // Five decisions left: the wrap-up. The submission is offered and runs.
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.2", toolId: "core.submit_candidate", input: { flow: "a whole Flow" } })
-      // An exploring tool is withheld: answered, never run.
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.3", toolId: "inspect", input: { page: 2 } })
-      .mockResolvedValueOnce({ kind: "complete", result: { revision: 1, digest: "d" } });
-    const result = await runAutomationStudioLlmEvidenceLoop({
-      tools: candidateTools, decide, executeTool, draft: false, discoveryOnly: true,
-      // Decisions left are counted from the tokens, seven decisions' worth: no count of turns stands behind them (t1056).
-      completionSchema: { type: "object" }, budget: { maxTotalTokens: 7_000, maxTokensPerDecision: 1_000 }
-    });
-
-    expect(result).toMatchObject({ ok: true, result: { revision: 1, digest: "d" } });
-    const offered = (call: number) => (decide.mock.calls[call]![0].tools as Array<{ toolId: string }>).map((tool) => tool.toolId).filter((id) => id !== "core.loop_decision");
-    expect(offered(0)).toEqual(["inspect", "core.submit_candidate", "core.test_candidate"]);
-    // The same tools and the same decision schema on either side of the wrap-up (t503, W6).
-    expect(offered(1)).toEqual(offered(0));
-    expect(JSON.stringify(decide.mock.calls[1]![0].tools)).toBe(JSON.stringify(decide.mock.calls[0]![0].tools));
-    expect(JSON.stringify(decide.mock.calls[2]![0].decisionSchema)).toBe(JSON.stringify(decide.mock.calls[1]![0].decisionSchema));
-    expect(budgetOf(decide.mock.calls[1]![0].evidence as Shown[])).toMatchObject({ decisionsLeft: 5, instruction: expect.stringContaining("core.submit_candidate") });
-    expect(executeTool.mock.calls.map(([call]) => call.toolId)).toEqual(["inspect", "core.submit_candidate"]);
-    expect(result.trace.find((row) => row.iteration === 3)).toMatchObject({ decision: "tool_call", resultCode: "llm_evidence_loop.not_offered" });
-  });
-});
-
-// A subflow builder is a discovery-only loop whose finishing tools are its own
-// (t537): its wrap-up must keep them running and name them, or a builder near
-// its budget could neither submit nor test. A loop that names none keeps the
-// candidate's, byte for byte.
-describe("a discovery-only loop's own finishing tools (t537)", () => {
-  const builder = { submit: "core.submit_subflow", test: "core.test_subflow" };
-  const builderTools = [
-    { toolId: "inspect", description: "Collect bounded evidence.", inputSchema: { type: "object" } },
-    { toolId: "core.submit_subflow", description: "Submit the subflow.", inputSchema: { type: "object" } },
-    { toolId: "core.test_subflow", description: "Test a submitted revision.", inputSchema: { type: "object" } }
-  ];
-  const left = (decisionsLeft: number) => ({ decisionsLeft, limitedBy: "cost" as const });
-
-  it("keeps the loop's own submit and test running in the wrap-up, and withholds the candidate's", () => {
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: true, candidate: true, tools: builderTools, finishing: builder });
-    expect(wrapUp.wrappingUp).toBe(true);
-    expect(["inspect", "core.submit_subflow", "core.test_subflow", "core.submit_candidate"].map(wrapUp.withholds)).toEqual([true, false, false, true]);
-  });
-
-  it("leaves the default wrap-up and its words exactly as they were", () => {
-    const byDefault = automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: true, candidate: true, tools: builderTools });
-    expect(["core.submit_candidate", "core.test_candidate", "core.submit_subflow"].map(byDefault.withholds)).toEqual([false, false, true]);
-    for (const decisionsLeft of [8, 4, 1]) {
-      const said = automationStudioLlmEvidenceBudgetEntry(2, left(decisionsLeft), undefined, true);
-      expect(automationStudioLlmEvidenceBudgetEntry(2, left(decisionsLeft), undefined, true, AUTOMATION_STUDIO_LLM_EVIDENCE_CANDIDATE_FINISHING_TOOLS)).toEqual(said);
-    }
-    expect(String(automationStudioLlmEvidenceBudgetEntry(2, left(4), undefined, true).value.instruction)).toBe("Only a few decisions are left, so only core.submit_candidate, core.test_candidate and completing run now: every other tool is still listed, but a call to one is answered without running and spends a decision. A call that names one of this build's own lasting acts under undoes still runs. If your latest Flow is not submitted, submit the whole candidate now with core.submit_candidate; test that exact revision with core.test_candidate; complete with its revision and digest once the trial answers yes. If a submission or a trial is refused, correct what it names, submit again and test the new revision.");
-  });
-
-  it("names the loop's own tools in its budget words", () => {
-    const said = (decisionsLeft: number) => String(automationStudioLlmEvidenceBudgetEntry(2, left(decisionsLeft), undefined, true, builder).value.instruction);
-    expect(said(4)).toContain("only core.submit_subflow, core.test_subflow and completing run now");
-    expect(said(1)).toContain("now with core.test_subflow");
-    expect(said(4)).not.toContain("core.submit_candidate");
-  });
-
-  it("runs the builder's own submission in the wrap-up and answers an exploring call without running it", async () => {
-    const executeTool = vi.fn(async ({ toolId }: { toolId: string }) => ({ ran: toolId }));
-    const decide = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.1", toolId: "inspect", input: { page: 1 } })
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.2", toolId: "core.submit_subflow", input: { flow: "a subflow" } })
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.3", toolId: "inspect", input: { page: 2 } })
-      .mockResolvedValueOnce({ kind: "complete", result: { revision: 1, digest: "d" } });
-    const result = await runAutomationStudioLlmEvidenceLoop({
-      tools: builderTools, decide, executeTool, draft: false, discoveryOnly: true, finishingTools: builder,
-      // Decisions left are counted from the tokens, seven decisions' worth: no count of turns stands behind them (t1056).
-      completionSchema: { type: "object" }, budget: { maxTotalTokens: 7_000, maxTokensPerDecision: 1_000 }
-    });
-
-    expect(result).toMatchObject({ ok: true });
-    expect(executeTool.mock.calls.map(([call]) => call.toolId)).toEqual(["inspect", "core.submit_subflow"]);
-    expect(result.trace.find((row) => row.iteration === 3)).toMatchObject({ decision: "tool_call", resultCode: "llm_evidence_loop.not_offered" });
-    expect(budgetOf(decide.mock.calls[1]![0].evidence as Shown[])).toMatchObject({ instruction: expect.stringContaining("core.submit_subflow") });
-  });
-});
-
-// A trial refused `trial_reset_required` names the build's own acts to undo,
-// and the undo is a core.run_node call naming the act under `undoes`. The
-// wrap-up withheld every core.run_node, so the undo was answered `not_offered`
-// and the trial refused again until the build ran out (photo
-// `run-mvgobp8h-b99ede98`, 0150-0158). The wrap-up judges the call, not only
-// its tool: an undo runs; an exploring call is still withheld (t741 A5).
-describe("an undo in a candidate's wrap-up (t741)", () => {
-  const builder = { submit: "core.submit_subflow", test: "core.test_subflow" };
-  const builderTools = [
-    { toolId: "core.run_node", description: "Run a node.", inputSchema: { type: "object" } },
-    { toolId: "core.submit_subflow", description: "Submit the subflow.", inputSchema: { type: "object" } },
-    { toolId: "core.test_subflow", description: "Test a submitted revision.", inputSchema: { type: "object" } }
-  ];
-  const left = (decisionsLeft: number) => ({ decisionsLeft, limitedBy: "cost" as const });
-
-  it("runs a core.run_node naming an act under undoes, and withholds one that explores", () => {
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: true, candidate: true, tools: builderTools, finishing: builder });
-    expect(wrapUp.withholds("core.run_node", { node: "a", undoes: "act-18" })).toBe(false);
-    expect(wrapUp.withholds("core.run_node", { node: "a" })).toBe(true);
-    expect(wrapUp.withholds("core.run_node")).toBe(true);
-    // Only an act id names an act; anything else under undoes explores.
-    for (const undoes of ["", "act-0", "act-x", "destination-1", 18, ["act-1"], null]) expect(wrapUp.withholds("core.run_node", { node: "a", undoes })).toBe(true);
-    // Another tool is not let through by an undoes of its own.
-    expect(wrapUp.withholds("inspect", { undoes: "act-1" })).toBe(true);
-    // Outside the wrap-up nothing is withheld.
-    expect(automationStudioLlmEvidenceLoopWrapUp({ remaining: left(6), canComplete: true, candidate: true, tools: builderTools, finishing: builder }).withholds("core.run_node", { node: "a" })).toBe(false);
-  });
-
-  it("leaves a draft loop's wrap-up withholding every call, an undo included", () => {
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining: left(3), canComplete: true, candidate: false, tools: builderTools });
-    expect(wrapUp.withholds("core.run_node", { node: "a", undoes: "act-1" })).toBe(true);
-    expect(wrapUp.withholds("core.run_node", { node: "a" })).toBe(true);
-  });
-
-  it("tells the candidate that an undo naming its act still runs", () => {
-    const said = String(automationStudioLlmEvidenceBudgetEntry(2, left(4), undefined, true, builder).value.instruction);
-    expect(said).toContain("only core.submit_subflow, core.test_subflow and completing run now");
-    expect(said).toContain("A call that names one of this build's own lasting acts under undoes still runs.");
-    expect(String(automationStudioLlmEvidenceBudgetEntry(2, left(3), undefined, false).value.instruction)).not.toContain("undoes");
-  });
-
-  it("runs the undo a trial asked for in the wrap-up, and still answers an exploring call unrun", async () => {
-    const executeTool = vi.fn(async ({ toolId }: { toolId: string }) => ({ ran: toolId }));
-    const decide = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.1", toolId: "core.run_node", input: { node: "open-list" } })
-      // Five decisions left: the wrap-up. The undo runs.
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.2", toolId: "core.run_node", input: { node: "remove-entry", undoes: "act-3" } })
-      // An exploring run is withheld: answered, never run.
-      .mockResolvedValueOnce({ kind: "tool_call", callId: "call.3", toolId: "core.run_node", input: { node: "open-next-page" } })
-      .mockResolvedValueOnce({ kind: "complete", result: { revision: 1, digest: "d" } });
-    const result = await runAutomationStudioLlmEvidenceLoop({
-      tools: builderTools, decide, executeTool, draft: false, discoveryOnly: true, finishingTools: builder,
-      // Decisions left are counted from the tokens, seven decisions' worth: no count of turns stands behind them (t1056).
-      completionSchema: { type: "object" }, budget: { maxTotalTokens: 7_000, maxTokensPerDecision: 1_000 }
-    });
-
-    expect(result).toMatchObject({ ok: true });
-    expect(executeTool.mock.calls.map(([call]) => (call as unknown as { value: Record<string, unknown> }).value.node)).toEqual(["open-list", "remove-entry"]);
-    expect(result.trace.find((row) => row.iteration === 2)?.resultCode).not.toBe("llm_evidence_loop.not_offered");
-    expect(result.trace.find((row) => row.iteration === 3)).toMatchObject({ decision: "tool_call", resultCode: "llm_evidence_loop.not_offered" });
+  it("tells the loop to complete from its draft, and never names an undo", () => {
+    const instruction = (decisionsLeft: number) => String(automationStudioLlmEvidenceBudgetEntry(2, left(decisionsLeft)).value.instruction);
+    expect(instruction(4)).toMatch(/^What this exploration has left/u);
+    expect(instruction(3)).toMatch(/^Only a few decisions are left, so no tool runs now: every tool is still listed, but a call to one is answered without running and spends a decision\. Complete now from the draft you have/u);
+    expect(instruction(1)).toMatch(/^This is your last decision, so only complete can be taken, whatever else is listed: write the result now/u);
+    expect(instruction(3)).not.toContain("undoes");
   });
 });
 
@@ -505,7 +332,7 @@ describe("a budget that counts calls (t570)", () => {
   it("counts the purse's calls less those kept for the finishing trials' judges, and shows them", () => {
     const remaining = automationStudioLlmEvidenceLoopRemaining({ countCalls: { keptForFinishing: 4 } }, spent);
     expect(remaining).toMatchObject({ decisionsLeft: 5, limitedBy: "calls", callsLeft: 9 });
-    expect(automationStudioLlmEvidenceBudgetEntry(3, remaining, undefined, true).value).toMatchObject({ decisionsLeft: 5, callsLeft: 9 });
+    expect(automationStudioLlmEvidenceBudgetEntry(3, remaining).value).toMatchObject({ decisionsLeft: 5, callsLeft: 9 });
     // Never none: the purse decides.
     expect(automationStudioLlmEvidenceLoopRemaining({ countCalls: { keptForFinishing: 4 } }, { ...spent, purse: { ...spent.purse, callsLeft: 2 } })).toMatchObject({ decisionsLeft: 1, callsLeft: 2 });
   });

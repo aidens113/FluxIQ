@@ -20,7 +20,7 @@ import {
 
 const DOMAIN_TEXT = "Pages are web pages.\nA control is named by its visible label.";
 /** What the chat is told the domain's text is: the attempt's, not its own (t973). */
-const DOMAIN_LEAD = "What follows is what the attempt you start is told about working on the site. You see no page here and need not read one: the attempt does that.";
+const DOMAIN_LEAD = "What follows is what the attempt you start is told about the environment it works in. You do not see that environment here and need not look at it: the attempt does that.";
 const CAPABILITIES = parseAutomationStudioPanelCapabilities([{ id: "run.execute", title: "Run a Flow", summary: "Run the Flow now.", group: "Running", phrases: ["run it"], consequences: [], arguments: [] }]);
 const CONTEXT: AutomationStudioConversationDecisionContext = { projectId: "project.home", capabilities: CAPABILITIES, flows: [{ flowId: "flow.kettle-1", name: "Kettle price checker" }], onScreen: {} };
 const QUICK = { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };

@@ -48,6 +48,8 @@ export type AnswerModel = {
   /** "Left out 2 that looked already done": a plain line, drawn only when rows were skipped. */
   skipped?: string;
   from?: string;
+  /** What the offline engine did, when the run reports it: its verdict and counts, or why it did not run. */
+  offline?: string;
   /** How it went by its path: whether it used what was saved. Absent on an attempt that explored. */
   how?: string;
   compared?: string;

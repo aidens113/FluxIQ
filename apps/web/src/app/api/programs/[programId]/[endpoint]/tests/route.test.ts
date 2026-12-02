@@ -45,11 +45,6 @@ const ALLOWLISTED = [
   "append-turn",
   "answer-ask",
   "list-runtime-sessions",
-  "cancel-runtime-session",
-  "cancel-flow-bootstrap",
-  "pause-runtime-session",
-  "resume-runtime-session",
-  "get-runtime-run-control",
   "list-flow-summaries",
   "list-flow-runs",
   "get-flow-run-detail",
@@ -64,9 +59,6 @@ const ALLOWLISTED = [
   "remove-task",
   "get-flow-metadata-detail",
   "update-flow-settings",
-  "carry-on-task-attempt",
-  "run-task-again",
-  "run-runtime-session",
   "generate-recording-proposal",
   "review-recording-flow-proposal",
   "remove-recording-entry",
@@ -74,7 +66,6 @@ const ALLOWLISTED = [
   "list-project-parts",
   "get-project-part",
   "save-project-part",
-  "run-project-part",
   "projects",
 ];
 
@@ -95,11 +86,6 @@ const CLASSIFICATIONS: Record<string, string> = {
   "rename-conversation": "authoring",
   "delete-conversation": "authoring",
   "list-runtime-sessions": "read",
-  "cancel-runtime-session": "authoring",
-  "cancel-flow-bootstrap": "authoring",
-  "pause-runtime-session": "authoring",
-  "resume-runtime-session": "authoring",
-  "get-runtime-run-control": "read",
   "list-flow-summaries": "read",
   "list-flow-runs": "read",
   "get-flow-run-detail": "read",
@@ -114,9 +100,6 @@ const CLASSIFICATIONS: Record<string, string> = {
   "remove-task": "authoring",
   "get-flow-metadata-detail": "read",
   "update-flow-settings": "authoring",
-  "carry-on-task-attempt": "authoring",
-  "run-task-again": "authoring",
-  "run-runtime-session": "authoring",
   "generate-recording-proposal": "authoring",
   "review-recording-flow-proposal": "authoring",
   "remove-recording-entry": "authoring",
@@ -124,17 +107,14 @@ const CLASSIFICATIONS: Record<string, string> = {
   "list-project-parts": "read",
   "get-project-part": "read",
   "save-project-part": "authoring",
-  "run-project-part": "authoring",
   // As handlers/projects.ts registers them: listing reads, creating authors (creating is the panel's, PANEL_ONLY).
   "projects": "read",
   "create-project": "authoring",
 };
 
-/** A run by token with no mode is pinned to no LLM intervention; every other body passes as sent. */
+/** Every body passes as sent; a paired client lists projects with no input. No run starts here: runs are FluxNode runs (t1114). */
 function forwardedPayload(endpoint: string, body: Record<string, unknown>) {
-  // A paired client lists projects with no input.
-  if (endpoint === "projects") return {};
-  return endpoint === "run-runtime-session" ? { ...body, adaptiveMode: "no_llm_intervention" } : body;
+  return endpoint === "projects" ? {} : body;
 }
 
 function params(endpoint: string, programId = "automation-studio") {
@@ -171,20 +151,20 @@ describe("program endpoint route", () => {
     });
   });
 
-  it("dispatches the provider-free bootstrap readiness endpoint through authenticated GET without an injected payload", async () => {
+  it("dispatches a provider-free read through authenticated GET without an injected payload", async () => {
     call.mockResolvedValue({ ok: true, payload: { readiness: { supported: true } } });
 
     const response = await GET(
       new Request(
-        "http://127.0.0.1/api/programs/automation-studio/get-flow-bootstrap-generation-readiness?domainId=web-automation",
+        "http://127.0.0.1/api/programs/automation-studio/get-runtime-build-identity?domainId=web-automation",
       ),
-      params("get-flow-bootstrap-generation-readiness"),
+      params("get-runtime-build-identity"),
     );
 
     expect(response.status).toBe(200);
     expect(call).toHaveBeenCalledWith({
       programId: "automation-studio",
-      endpoint: "get-flow-bootstrap-generation-readiness",
+      endpoint: "get-runtime-build-identity",
       scope: { domainId: "web-automation" },
       actor: {
         sessionId: "authenticated-session",
@@ -239,8 +219,7 @@ describe("a paired client's bearer token", () => {
   });
 
   it.each(ALLOWLISTED)("reaches %s as the person who approved the pairing, in the session's own domain", async (endpoint) => {
-    // A carry-on names an attempt and an amount, and never a Flow (its narrowing refuses one).
-    const body: Record<string, unknown> = endpoint === "projects" ? {} : endpoint === "run-project-part" ? { projectId: "project-1", partId: "part-1" } : endpoint === "carry-on-task-attempt" ? { projectId: "project-1", attemptId: "attempt-1", addUsd: 0 } : endpoint === "rename-task" ? { projectId: "project-1", taskId: "task-1", title: "Loans" } : endpoint === "update-task-settings" ? { projectId: "project-1", taskId: "task-1", humanness: 40 } : endpoint === "update-flow-settings" ? { projectId: "project-1", flowId: "flow-1", flow: { metadata: { humanness: 40 } } } : endpoint === "remove-task" || endpoint === "run-task-again" ? { projectId: "project-1", taskId: "task-1" } : { projectId: "project-1", flowId: "flow-1" };
+    const body: Record<string, unknown> = endpoint === "projects" ? {} : endpoint === "rename-task" ? { projectId: "project-1", taskId: "task-1", title: "Loans" } : endpoint === "update-task-settings" ? { projectId: "project-1", taskId: "task-1", humanness: 40 } : endpoint === "update-flow-settings" ? { projectId: "project-1", flowId: "flow-1", flow: { metadata: { humanness: 40 } } } : endpoint === "remove-task" ? { projectId: "project-1", taskId: "task-1" } : { projectId: "project-1", flowId: "flow-1" };
     const flowDetail = endpoint === "get-flow-metadata-detail" || endpoint === "update-flow-settings";
     if (flowDetail) {
       // Real detail is richer than a paired client may read. The positive
@@ -374,11 +353,11 @@ describe("a paired client's bearer token", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("refuses a carry-on that names a Flow, a mode or a grant, and Core is never called", async () => {
-    for (const extra of [{ flowId: "flow-1" }, { authoringMode: "candidate" }, { permittedConsequences: ["delete"] }]) {
-      const response = await POST(tokenRequest("carry-on-task-attempt", { body: { projectId: "project-1", attemptId: "attempt-1", addUsd: 1, ...extra } }), params("carry-on-task-attempt"));
-      expect(response.status).toBe(403);
-    }
+  // t1114: a run, a carry-on and a run again are FluxNode runs; no program endpoint starts or steers one by token.
+  it.each(["run-runtime-session", "carry-on-task-attempt", "run-task-again", "run-project-part"])("refuses %s, which is no paired endpoint, and Core is never called", async (endpoint) => {
+    expect(PAIRED_CLIENT_ENDPOINTS["automation-studio"]).not.toContain(endpoint);
+    const response = await POST(tokenRequest(endpoint, { body: { projectId: "project-1", flowId: "flow-1" } }), params(endpoint));
+    expect(response.status).toBe(403);
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -530,7 +509,7 @@ describe("a paired client's bearer token", () => {
       });
     });
 
-    it.each(["get-conversation", "append-turn", "answer-ask", "cancel-runtime-session", "pause-runtime-session", "resume-runtime-session", "list-flow-runs", "export-run-dataset"])(
+    it.each(["get-conversation", "append-turn", "answer-ask", "list-flow-runs", "export-run-dataset"])(
       "%s naming another person's project and identity still speaks only for the approver",
       async (endpoint) => {
         const body = {
@@ -614,23 +593,6 @@ describe("a paired client's bearer token", () => {
     expect(JSON.stringify(call.mock.calls)).not.toContain(TOKEN);
   });
 
-  it("refuses a run body that would reach an LLM, naming the field and never its value, before any handler runs", async () => {
-    const response = await POST(tokenRequest("run-runtime-session", { body: { projectId: "p", flowId: "f", runIntent: "run-intent:do-not-echo" } }), params("run-runtime-session"));
-
-    expect(response.status).toBe(403);
-    const answer = await response.text();
-    expect(JSON.parse(answer)).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may carry only the explore_and_adapt intent." });
-    expect(answer).not.toContain("do-not-echo");
-    expect(call).not.toHaveBeenCalled();
-  });
-
-  it("refuses a run by GET, which names no saved Flow", async () => {
-    const response = await GET(new Request("http://127.0.0.1/api/programs/automation-studio/run-runtime-session", { headers: { authorization: `Bearer ${TOKEN}` } }), params("run-runtime-session"));
-
-    expect(response.status).toBe(403);
-    expect(call).not.toHaveBeenCalled();
-  });
-
   it("refuses an LLM-assisted proposal and a rejecting review", async () => {
     const proposal = await POST(tokenRequest("generate-recording-proposal", { body: { projectId: "p", recordingId: "r", mode: "llm_assisted" } }), params("generate-recording-proposal"));
     const review = await POST(tokenRequest("review-recording-flow-proposal", { body: { projectId: "p", proposalId: "x", decision: "rejected" } }), params("review-recording-flow-proposal"));
@@ -639,13 +601,13 @@ describe("a paired client's bearer token", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("does not narrow a signed-in person's run", async () => {
+  it("does not narrow a signed-in person's call", async () => {
     cookieValue = "authenticated-session";
     validateSession.mockResolvedValue({ user: { id: "user:test" }, role: { id: "role:test", permissions: ["runtime.control"] } });
-    const response = await POST(tokenRequest("run-runtime-session", { body: { projectId: "p", flowId: "f", adaptiveMode: "fully_adaptive" } }), params("run-runtime-session"));
+    const response = await POST(tokenRequest("list-flow-runs", { body: { projectId: "p", flowId: "f", status: "failed" } }), params("list-flow-runs"));
 
     expect(response.status).toBe(200);
-    expect(call).toHaveBeenCalledWith(expect.objectContaining({ payload: { projectId: "p", flowId: "f", adaptiveMode: "fully_adaptive", authSessionId: "authenticated-session" } }));
+    expect(call).toHaveBeenCalledWith(expect.objectContaining({ payload: { projectId: "p", flowId: "f", status: "failed", authSessionId: "authenticated-session" } }));
   });
 
   it("answers the secret-keys snapshot with kind, provider and enabled only", async () => {

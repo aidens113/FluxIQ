@@ -22,9 +22,7 @@ import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import { automationStudioResultAskedTableLacks } from "../../../result-verification/asked-words/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "../../context-window.ts";
-
-/** Core's own key for the rows a read kept, ahead of the domain's declared `holder.member` (`../../node-tools/rerun-checked-rows.ts`). */
-const READ_ROWS_KEY = "readRows";
+import { automationStudioLlmKeptRows, type AutomationStudioLlmKeptRowsSource } from "../../kept-rows/index.ts";
 
 type Step = AutomationStudioFlowDraftStep;
 
@@ -33,10 +31,13 @@ export function automationStudioLlmEvidenceReadTests(input: {
   namedColumns?: readonly string[] | undefined;
   readRowsKey?: string | undefined;
   evidence: readonly AutomationStudioLlmEvidenceEntry[];
+  /** A call's whole result, which holds a read's private captured rows; absent or without the call, its evidence entry is read as an answer recorded before the capture. */
+  executionOf?: ((callId: string) => AutomationStudioLlmKeptRowsSource | undefined) | undefined;
 }): { isRead: (step: Step) => boolean; isAskedTable?: (step: Step) => boolean } {
   const rowsOf = (step: Step): readonly JsonValue[] | undefined => {
     if (step.callId === undefined) return undefined;
-    return keptRows(input.evidence.find((entry) => entry.callId === step.callId)?.value, input.readRowsKey);
+    const execution = input.executionOf?.(step.callId) ?? entryOf(input.evidence, step.callId);
+    return execution ? automationStudioLlmKeptRows(execution, input.readRowsKey) : undefined;
   };
   const isRead = (step: Step): boolean => step.effect === "observe" && (step.reads !== undefined || rowsOf(step) !== undefined);
   const named = input.namedColumns;
@@ -53,16 +54,10 @@ export function automationStudioLlmEvidenceReadTests(input: {
   };
 }
 
-/** The rows an answer kept: Core's `readRows.rows`, else the list under the domain's declared `holder.member`. */
-function keptRows(answer: JsonValue | undefined, readRowsKey: string | undefined): readonly JsonValue[] | undefined {
-  if (!isObject(answer)) return undefined;
-  const named = answer[READ_ROWS_KEY];
-  if (isObject(named) && Array.isArray(named.rows)) return named.rows;
-  const [holder, member, ...more] = readRowsKey?.split(".") ?? [];
-  if (!holder || !member || more.length) return undefined;
-  const held = answer[holder];
-  const rows = isObject(held) ? held[member] : undefined;
-  return Array.isArray(rows) ? rows : undefined;
+/** The call's evidence entry as a result with no capture: the evidence path, for an answer recorded before the capture. */
+function entryOf(evidence: readonly AutomationStudioLlmEvidenceEntry[], callId: string): AutomationStudioLlmKeptRowsSource | undefined {
+  const entry = evidence.find((candidate) => candidate.callId === callId);
+  return entry ? { evidence: entry.value } : undefined;
 }
 
 function isObject(value: unknown): value is JsonObject {

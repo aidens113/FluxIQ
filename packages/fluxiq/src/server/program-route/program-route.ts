@@ -121,14 +121,8 @@ export const PAIRED_CLIENT_ENDPOINTS: Readonly<Record<string, readonly string[]>
     "append-turn",
     "answer-ask",
     "list-runtime-sessions",
-    "cancel-runtime-session",
-    "cancel-flow-bootstrap",
-    // Take over and Hand back on a live run, `authoring` under `runtime.control`, like Stop: holding a run removes
-    // nothing and acts nowhere. Not narrowed: the bodies carry only the run's ids, a flag and the person's own note.
-    "pause-runtime-session",
-    "resume-runtime-session",
-    // Reading a live run's hold, `read`. Not projected: it is the run's control and progress, nothing secret.
-    "get-runtime-run-control",
+    // Stopping, taking over and handing back a run are the FluxNode API's (`runs/{id}/stop`, `runs/{id}/control`),
+    // reached through the authenticated FluxNode mount, not program endpoints (t1114).
     // Simple Mode's Flow picker, `read`.
     "list-flow-summaries",
     // Simple Mode's run history for a Flow, `read`.
@@ -155,14 +149,7 @@ export const PAIRED_CLIENT_ENDPOINTS: Readonly<Record<string, readonly string[]>
     // `authoring` (flows.write), narrowed to exactly `flow.metadata.humanness` and answered with the same projection as the read.
     "get-flow-metadata-detail",
     "update-flow-settings",
-    // Carrying a budget-out or cut-off attempt on (t869), `authoring` under `flows.write`. It spends the person's own key, as the chat's build does,
-    // and goes on through the same generation. Narrowed: an attempt id, a project and an amount, never a Flow, a mode, a grant or a session.
-    "carry-on-task-attempt",
-    // A person's Run again on a task's answer (t869), `authoring` under `flows.write`: a new attempt with an empty act record, on the person's
-    // own key, through the same generation. Narrowed: a project and a task, never a Flow, a mode, a grant, a page or a session.
-    "run-task-again",
-    // Running a saved Flow, `authoring`. Narrowed: a stored Flow by id, with no LLM, no inputs and no side-effect authorization.
-    "run-runtime-session",
+    // Running a saved Flow, running a task again and carrying an attempt on are FluxNode runs, through the FluxNode mount (t1114).
     // Turning a finished recording into a Flow proposal, `authoring`. Narrowed: the direct mapper only, never the LLM-assisted one.
     "generate-recording-proposal",
     // Accepting that proposal as a Flow, `authoring`. Narrowed: approve only, as the paired person, with no policy override or destination.
@@ -179,8 +166,6 @@ export const PAIRED_CLIENT_ENDPOINTS: Readonly<Record<string, readonly string[]>
     "get-project-part",
     // Keeping one Subflow of a Flow as a saved part, `authoring` (flows.write). Narrowed: those five fields and nothing else.
     "save-project-part",
-    // Running one saved part now, with no model, `authoring` (runtime.control), as a Flow's Run is. Narrowed: those seven fields and nothing else. Core's guard then refuses a wrong page, an unasked lasting class and an unconfirmed repeat.
-    "run-project-part",
   ]),
   "secret-keys": Object.freeze([
     // Whether an LLM key is configured and opens here, `read`. Projected: kind, provider, enabled, ownership and safe availability only, nothing that names or identifies a key.
@@ -298,41 +283,11 @@ export type PairedClientRequestNarrowing =
   | { ok: false; errorCode: "authorization.forbidden"; error: string };
 
 /**
- * The run modes a token may ask for. Absent, `default`, `fully_adaptive` and
- * `manual_approval` all let the run invoke an LLM for diagnosis
- * (`normalizeAutomationStudioRuntimeInterventionMode` reads absent and
- * `default` as `fully_adaptive`, and `runtimeAdaptationContextWithRunOverride`
- * turns `invokeLlm` off only for `no_llm_intervention`), so a token's run with
- * no mode and no intent is pinned to `no_llm_intervention` and any other mode
- * is refused. A run that names the repair intent is the one exception
- * (`PAIRED_CLIENT_RUN_INTENT`).
- */
-const PAIRED_CLIENT_RUN_MODES: readonly string[] = ["no_llm_intervention", "deterministic"];
-
-/**
- * The one model intent a paired client's run may carry: the extension's
- * Automations Run (t267), so a saved Flow the person runs is repaired when its
- * page has changed since it was built. It is a deliberate exception to the
- * rule below that no token call reaches an LLM, made for the same reason as
- * the chat's (`runtime/conversations/commands/caller.ts` in `fluxiq`): the
- * person asked for the extension to do it. The token still grants nothing.
- * The run handler maps the paired actor to the person's unlocked session, so
- * the key that pays is theirs, and with no unlocked session the Flow runs with
- * no model at all. The run executes under the Flow's own mode, so no
- * `adaptiveMode` may be named beside it. A lasting consequence -- money, a
- * delete, a send -- is still asked of the person act by act, since
- * `permittedConsequences` stays refused.
- */
-const PAIRED_CLIENT_RUN_INTENT = "explore_and_adapt";
-
-/**
  * What a paired client may put in the request body of an endpoint whose
  * handler would otherwise let it reach further than the allowlist means. The
- * rule is least privilege: no token call carries an LLM grant or reaches an
- * LLM -- except a run that names `PAIRED_CLIENT_RUN_INTENT`, under the
- * person's own key --, runs an inline Flow document, authorizes an external
- * side effect, or speaks for a reviewer other than the person the actor
- * already is. A refused field is named, never its value. Endpoints not listed
+ * rule is least privilege: no token call carries an LLM grant, runs an inline
+ * Flow document, authorizes an external side effect, or speaks for a reviewer
+ * other than the person the actor already is. A refused field is named, never its value. Endpoints not listed
  * here pass unchanged.
  */
 export function narrowPairedClientRequest(programId: string, endpoint: string, payload: unknown): PairedClientRequestNarrowing {
@@ -341,9 +296,6 @@ export function narrowPairedClientRequest(programId: string, endpoint: string, p
   if (program === "identity-access" && name === "get-my-preferences") return narrowOwnPreferencesRead(payload);
   if (program !== "automation-studio") return { ok: true, payload };
   if (name === "projects") return { ok: true, payload: {} };
-  if (name === "run-runtime-session") return narrowRunRuntimeSession(payload);
-  if (name === "carry-on-task-attempt") return narrowCarryOnTaskAttempt(payload);
-  if (name === "run-task-again") return narrowRunTaskAgain(payload);
   if (name === "rename-task") return narrowTaskMemory(payload, ["projectId", "taskId", "title"]);
   if (name === "update-task-settings") return narrowTaskMemory(payload, ["projectId", "taskId", "humanness"]);
   if (name === "remove-task") return narrowTaskMemory(payload, ["projectId", "taskId"]);
@@ -352,7 +304,6 @@ export function narrowPairedClientRequest(programId: string, endpoint: string, p
   if (name === "generate-recording-proposal") return narrowGenerateRecordingProposal(payload);
   if (name === "review-recording-flow-proposal") return narrowReviewRecordingFlowProposal(payload);
   if (name === "save-project-part") return narrowSaveProjectPart(payload);
-  if (name === "run-project-part") return narrowRunProjectPart(payload);
   return { ok: true, payload };
 }
 
@@ -370,51 +321,6 @@ function narrowOwnPreferencesRead(payload: unknown): PairedClientRequestNarrowin
   const [field] = Object.keys(body);
   if (field !== undefined) return forbidden(`A paired client's read of its person's preferences may not carry ${field}.`);
   return { ok: true, payload: {} };
-}
-
-function narrowRunRuntimeSession(payload: unknown): PairedClientRequestNarrowing {
-  const body = payloadRecord(payload);
-  if (!body || typeof body.flowId !== "string" || !body.flowId.trim()) return forbidden("A paired client's run must name a saved Flow by a string flowId.");
-  // `authorizedDomainIds` would let the run act in domains beyond the one the
-  // pairing bound (`runtime/composite-execution/owner.ts`), so a token never names any.
-  // Whose key pays and acts (`llmExecution`) and whose preferences the run reads
-  // (`personUserId`) come from the authenticated caller alone; a token naming either is refused.
-  for (const field of ["flow", "permittedConsequences", "dryRunLlm", "useReusableContext", "inputs", "authorizedDomainIds", "llmExecution", "personUserId"] as const) {
-    if (field in body) return forbidden(`A paired client's run may not carry ${field}.`);
-  }
-  if ("authorizedExternalSideEffects" in body && body.authorizedExternalSideEffects !== false) {
-    return forbidden("A paired client's run may not carry authorizedExternalSideEffects.");
-  }
-  if ("runIntent" in body) {
-    if (body.runIntent !== PAIRED_CLIENT_RUN_INTENT) return forbidden("A paired client's run may carry only the explore_and_adapt intent.");
-    if ("adaptiveMode" in body) return forbidden("A paired client's run that names an intent may not also carry adaptiveMode.");
-    return { ok: true, payload: body };
-  }
-  if (body.adaptiveMode === undefined) return { ok: true, payload: { ...body, adaptiveMode: "no_llm_intervention" } };
-  if (typeof body.adaptiveMode !== "string" || !PAIRED_CLIENT_RUN_MODES.includes(body.adaptiveMode)) {
-    return forbidden("A paired client's run may not carry an adaptiveMode that lets it invoke an LLM.");
-  }
-  return { ok: true, payload: body };
-}
-
-/** A carry-on names the attempt, the project and the dollars to add, and nothing the generation behind it could be steered by. */
-function narrowCarryOnTaskAttempt(payload: unknown): PairedClientRequestNarrowing {
-  const body = payloadRecord(payload);
-  if (!body) return forbidden("A paired client's carry-on must name an attempt.");
-  for (const field of Object.keys(body)) {
-    if (field !== "projectId" && field !== "attemptId" && field !== "addUsd") return forbidden(`A paired client's carry-on may not carry ${field}.`);
-  }
-  return { ok: true, payload: body };
-}
-
-/** A Run again names the project and the task, and nothing the generation behind it could be steered by: that it was pressed is the route itself. */
-function narrowRunTaskAgain(payload: unknown): PairedClientRequestNarrowing {
-  const body = payloadRecord(payload);
-  if (!body) return forbidden("A paired client's Run again must name a task.");
-  for (const field of Object.keys(body)) {
-    if (field !== "projectId" && field !== "taskId") return forbidden(`A paired client's Run again may not carry ${field}.`);
-  }
-  return { ok: true, payload: body };
 }
 
 /** A rename or a forget names the project and the task (and the new name), and nothing else. */
@@ -518,17 +424,6 @@ function narrowSaveProjectPart(payload: unknown): PairedClientRequestNarrowing {
   const body = payloadRecord(payload) ?? {};
   for (const field of Object.keys(body)) {
     if (!SAVE_PROJECT_PART_FIELDS.includes(field)) return forbidden(`A paired client's save may not carry ${field}.`);
-  }
-  return { ok: true, payload: body };
-}
-
-/** The seven fields a person's run of a saved part carries. Anything else a token names is refused, by name. */
-const RUN_PROJECT_PART_FIELDS: readonly string[] = ["projectId", "partId", "version", "inputs", "permittedConsequences", "acknowledgedRepeat", "newRunId"];
-
-function narrowRunProjectPart(payload: unknown): PairedClientRequestNarrowing {
-  const body = payloadRecord(payload) ?? {};
-  for (const field of Object.keys(body)) {
-    if (!RUN_PROJECT_PART_FIELDS.includes(field)) return forbidden(`A paired client's part run may not carry ${field}.`);
   }
   return { ok: true, payload: body };
 }

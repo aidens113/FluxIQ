@@ -43,6 +43,28 @@ describe("generateIamActionCatalog", () => {
     expect(() => generateIamActionCatalog([reg("identity-access", "start-checkout")], [route])).toThrow(/already declared/u);
   });
 
+  it("names a route's variant in its source, so actions sharing one method and path stay told apart", () => {
+    const shared = { method: "GET" as const, path: "/api/fluxnode/v1/[...path]", accessLevel: "Read" as const, destructive: false, permission: "programs.read" as const };
+    const { catalog } = generateIamActionCatalog([], [
+      { ...shared, action: "studio:GetFluxNodeRun", variant: "run", description: "Reads a run." },
+      { ...shared, action: "studio:FollowFluxNodeRun", variant: "runEvents", description: "Follows a run." }
+    ]);
+    expect(catalog.map((entry) => [entry.action, entry.sources])).toEqual([
+      ["studio:FollowFluxNodeRun", [{ kind: "route", method: "GET", path: "/api/fluxnode/v1/[...path]", variant: "runEvents" }]],
+      ["studio:GetFluxNodeRun", [{ kind: "route", method: "GET", path: "/api/fluxnode/v1/[...path]", variant: "run" }]]
+    ]);
+  });
+
+  it("lists a registered app route by the permission it names, and a route that names none under no permission", () => {
+    const routes = [
+      { action: "studio:GetFluxNodeRun", method: "GET" as const, path: "/api/fluxnode/v1/[...path]", variant: "run", permission: "programs.read" as const, accessLevel: "Read" as const, destructive: false, description: "Reads a run." },
+      { action: "studio:StopFluxNodeRun", method: "POST" as const, path: "/api/fluxnode/v1/[...path]", variant: "runStop", permission: "runtime.control" as const, accessLevel: "Write" as const, destructive: false, description: "Stops a run." },
+      { action: "iam:GetBillingStatus", method: "GET" as const, path: "/api/platform/v1/commerce/checkout", accessLevel: "Read" as const, destructive: false, description: "Reads billing." }
+    ];
+    expect(iamActionsWithPermission([reg("runtime", "b")], "programs.read", routes)).toEqual(["ops:B", "studio:GetFluxNodeRun"]);
+    expect(iamActionsWithPermission([], "runtime.control", routes)).toEqual(["studio:StopFluxNodeRun"]);
+  });
+
   it("throws when a shared action disagrees", () => {
     expect(() => generateIamActionCatalog([reg("runtime", "snapshot"), reg("docs", "snapshot", "destructive")])).toThrow(/disagree/u);
   });

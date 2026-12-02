@@ -31,8 +31,8 @@ export type AutomationStudioFlowBootstrapGenerationRequest = {
   permittedConsequences: AutomationStudioActionConsequence[];
   /** Whether this build writes the Flow or adds to the one already there. */
   mode: AutomationStudioBootstrapAdaptationMode;
-  /** `candidate`, `project` or `answer-first` (`../../../model/authoring-mode/`); absent is legacy. */
-  authoringMode?: "candidate" | "project" | "answer-first";
+  /** `answer-first`, the only mode (`flows/authoring/model/authoring-mode/`); absent only on the service's own re-author build. */
+  authoringMode?: "answer-first";
   startLocation?: string;
   /** How human the build's input looks, 0 to 100. Absent when none was sent. */
   humanness?: number;
@@ -58,9 +58,9 @@ export function readAutomationStudioFlowBootstrapGenerationRequest(unsafeInput: 
   if (unsafeInput.useReusableContext !== undefined && unsafeInput.useReusableContext !== true) throw new Error("Reusable-context generation flag is invalid.");
   if (unsafeInput.useReusableContext === true && unsafeInput.evidenceGuided !== true) throw new Error("Reusable context requires evidence-guided generation with a fresh inspection.");
   if (unsafeInput.mode !== undefined && unsafeInput.mode !== "create" && unsafeInput.mode !== "extend") throw new Error("Flow Bootstrap generation mode is invalid.");
-  if (unsafeInput.authoringMode !== undefined && ((unsafeInput.authoringMode !== "candidate" && unsafeInput.authoringMode !== "project" && unsafeInput.authoringMode !== "answer-first") || unsafeInput.evidenceGuided !== true)) throw new Error("Candidate authoring requires evidence-guided generation.");
-  // A project build writes a Flow from nothing; extending one is not yet a project build's (automation-project-agents-plan, A7).
-  if (unsafeInput.authoringMode === "project" && unsafeInput.mode === "extend") throw new Error("Project authoring cannot extend a Flow yet.");
+  if (unsafeInput.authoringMode !== undefined && (unsafeInput.authoringMode !== "answer-first" || unsafeInput.evidenceGuided !== true)) throw new Error("Answer-first authoring requires evidence-guided generation.");
+  // An attempt answers a task; it never extends a Flow in place. A Flow is improved by a FluxNode run of its FluxNode (t1114, D7).
+  if (unsafeInput.authoringMode === "answer-first" && unsafeInput.mode === "extend") throw new Error("Answer-first authoring does not extend a Flow; improve it with a run of its FluxNode.");
   const mode: AutomationStudioBootstrapAdaptationMode = unsafeInput.mode === "extend" ? "extend" : "create";
   const unsafeCaller = unsafeInput.caller;
   if (!unsafeCaller || typeof unsafeCaller !== "object" || Array.isArray(unsafeCaller)) throw new Error("Flow Bootstrap generation requires the caller it is made for.");
@@ -86,8 +86,7 @@ export function readAutomationStudioFlowBootstrapGenerationRequest(unsafeInput: 
     projectId: requiredBootstrapCommandId(unsafeInput.projectId, "project"),
     flowId: requiredBootstrapCommandId(unsafeInput.flowId, "Flow"),
     mode,
-    // An extend in answer-first mode builds as a candidate until a saved Flow's later attempt lands (`../../../model/authoring-mode/build-authoring-mode.ts`).
-    ...(unsafeInput.authoringMode === "answer-first" ? { authoringMode: mode === "extend" ? "candidate" as const : "answer-first" as const } : unsafeInput.authoringMode === "candidate" || unsafeInput.authoringMode === "project" ? { authoringMode: unsafeInput.authoringMode } : {}),
+    ...(unsafeInput.authoringMode === "answer-first" ? { authoringMode: "answer-first" as const } : {}),
     ...(startLocation === undefined ? {} : { startLocation }),
     ...(interpretationCostUsd === undefined ? {} : { interpretationCostUsd }),
     ...(interpretationCalls === undefined ? {} : { interpretationCalls: interpretationCalls as number }),

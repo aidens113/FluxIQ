@@ -3,7 +3,7 @@
 // each open-mode guard.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { fluxNodeErrorBodySchema, parseFluxNodeEventFrame, type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_FLOW_EXPORT_FORMAT, fluxNodeErrorBodySchema, parseFluxNodeEventFrame, parseFluxNodeRunEvidence, type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkOpenModeGuards } from "../check-open-mode-guards.ts";
 import { fluxNodeApiHandler } from "../api-handler.ts";
@@ -108,9 +108,58 @@ describe("endpoints", () => {
     expectError(await post("/runs/ended/stop", { reason: "enough" }), 409, "run_ended");
   });
 
+  it("POST runs/{runId}/control takes over or hands back as the open-mode owner, and refuses a bad action and an ended run", async () => {
+    const taken = await post("/runs/run_1/control", { action: "take_over" });
+    expect(taken.status).toBe(200);
+    expect(service.calls.at(-1)).toMatchObject({ method: "control", caller: OWNER, args: ["run_1", { action: "take_over" }] });
+    expectError(await post("/runs/run_1/control", { action: "steer" }), 400, "invalid_request");
+    expectError(await post("/runs/ended/control", { action: "hand_back" }), 409, "run_ended");
+    expectError(await callApi({ port, method: "GET", path: `${BASE}/runs/run_1/control` }), 405, "invalid_request");
+  });
+
   it("POST fluxnodes/{name}/export passes the request with its defaults, and shows a refusal", async () => {
     expectError(await post("/fluxnodes/notes.today/export", {}), 404, "unknown_fluxnode");
     expect(service.calls.at(-1)).toMatchObject({ method: "exportFlow", args: ["notes.today", { pin: false }] });
+    await post("/fluxnodes/notes.today/export", { home: { projectId: "p_1" } });
+    expect(service.calls.at(-1)).toMatchObject({ method: "exportFlow", args: ["notes.today", { pin: false, home: { projectId: "p_1" } }] });
+    expectError(await post("/fluxnodes/notes.today/export", { home: { projectId: "bad id" } }), 400, "invalid_request");
+  });
+
+  it("GET runs/{runId}/evidence reads what the run did as the open-mode owner, and an unknown one is 404", async () => {
+    const reply = await callApi({ port, path: `${BASE}/runs/run_1/evidence` });
+    expect(reply.status).toBe(200);
+    expect(parseFluxNodeRunEvidence(reply.json()).ok).toBe(true);
+    expect(service.calls.at(-1)).toMatchObject({ method: "evidence", caller: OWNER, args: ["run_1"] });
+    expectError(await callApi({ port, path: `${BASE}/runs/missing/evidence` }), 404, "unknown_run");
+    expectError(await post("/runs/run_1/evidence", {}), 405, "invalid_request");
+  });
+
+  it("POST runs with flow runs an existing Flow in its home project, and refuses one with no home", async () => {
+    const reply = await post("/runs", { flow: { flowId: "flow_9", start: "app://inbox" }, context: { home: { projectId: "p_1" } } });
+    expect(reply.status).toBe(200);
+    expect(service.calls.at(-1)).toMatchObject({ method: "start", caller: OWNER, args: [{ flow: { flowId: "flow_9", start: "app://inbox" }, context: { home: { projectId: "p_1" } } }] });
+    expectError(await post("/runs", { flow: { flowId: "flow_9" } }), 400, "invalid_request");
+  });
+
+  it("POST flows/export exports a Flow of a home project by its id as the open-mode owner, and refuses one with no home", async () => {
+    const reply = await post("/flows/export", { flowId: "flow_9", home: { projectId: "p_1" }, start: "app://inbox" });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toMatchObject({ format: "fluxiq.fluxnode-flow", flowId: "flow_9" });
+    expect(service.calls.at(-1)).toMatchObject({ method: "exportFlowById", caller: OWNER, args: [{ flowId: "flow_9", home: { projectId: "p_1" }, start: "app://inbox" }] });
+    expectError(await post("/flows/export", { flowId: "flow_elsewhere", home: { projectId: "p_1" } }), 400, "invalid_request");
+    expectError(await post("/flows/export", { flowId: "flow_9" }), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/flows/export` }), 405, "invalid_request");
+  });
+
+  it("POST flows/import passes the export with its defaults, and shows a refusal", async () => {
+    const flow = { format: FLUXNODE_FLOW_EXPORT_FORMAT, formatVersion: 1, name: "notes.today", specHash: "a".repeat(64), flowId: "flow_9", flowPath: "nodes/notes/today", flowVersion: 1, pinned: false, exportedAt: 5, flow: {} };
+    const reply = await post("/flows/import", { flow, home: { projectId: "p_1" } });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toMatchObject({ name: "notes.today", projectId: "p_1", created: true });
+    expect(service.calls.at(-1)).toMatchObject({ method: "importFlow", caller: OWNER, args: [{ flow, home: { projectId: "p_1" }, replace: false }] });
+    expectError(await post("/flows/import", { flow, name: "taken.name" }), 400, "invalid_request");
+    expectError(await post("/flows/import", { flow: { ...flow, format: "other" } }), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/flows/import` }), 405, "invalid_request");
   });
 
   it("refuses a body over the limit and a body that is not JSON", async () => {

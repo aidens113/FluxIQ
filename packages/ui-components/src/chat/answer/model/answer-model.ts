@@ -8,7 +8,7 @@
 
 import type { ChatTaskOutcome, ChatTaskResult } from "../../ports/index.ts";
 import type { AnswerKind, AnswerModel } from "./answer-types.ts";
-import { comparedWords, fromWords, hasRepeatableAct, pathWords, RUN_AGAIN_DOES_IT_AGAIN, savedWords, usdWords, waitingWords } from "../words/index.ts";
+import { comparedWords, fromWords, offlineWords, hasRepeatableAct, pathWords, RUN_AGAIN_DOES_IT_AGAIN, savedWords, usdWords, waitingWords } from "../words/index.ts";
 import { gotSummary, hasContent, resultHeadline } from "./result-headline.ts";
 import { emptyParts, resultParts } from "./result-parts.ts";
 
@@ -32,6 +32,7 @@ function opening(outcome: ChatTaskOutcome, options: AnswerModelOptions): Opening
     case "working":
       return undefined;
     case "waiting_for_person": {
+      if (outcome.waitingWords !== undefined) return { kind: "waiting", headline: "It needs setting up first", lead: outcome.waitingWords };
       const words = waitingWords(attempt.waitingFor, content);
       return { kind: "waiting", ...words };
     }
@@ -88,6 +89,8 @@ export function answerModel(outcome: ChatTaskOutcome, given: AnswerModelOptions)
   };
   const from = ended ? fromWords(attempt, result, options.reportsSpend) : undefined;
   if (from !== undefined) model.from = from;
+  const offline = outcome.offline === undefined ? undefined : offlineWords(outcome.offline);
+  if (offline !== undefined) model.offline = offline;
   const compared = ended ? comparedWords(attempt, outcome.comparedTo, options.reportsSpend) : undefined;
   if (compared !== undefined) model.compared = compared;
   const how = ended ? pathWords(attempt.path, attempt.status) : undefined;

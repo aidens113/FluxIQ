@@ -9,6 +9,7 @@ export * from "./domain/index.ts";
 export * from "./evidence/index.ts";
 export * from "./names/index.ts";
 export * from "./nodes/index.ts";
+export * from "./offline/index.ts";
 export * from "./permission/index.ts";
 export * from "./recording/index.ts";
 export * from "./register/index.ts";

@@ -45,7 +45,8 @@ describe("a FluxNode run's fixed starting model", () => {
 
     expect(unknownModel.asked).toHaveLength(0);
     expect(unknownModel.result.cost).toEqual({ calls: 0, tokens: 0, usd: 0 });
-    expect(unknownModel.result.status).toBe("stopped");
+    // A model Core cannot send to is a setup step, now said to the person rather than swallowed (t1114 I-2).
+    expect(unknownModel.result).toMatchObject({ status: "waiting_for_person", waitingReason: "setup", waitingFor: expect.stringMatching(/model/iu) });
     expect(unknownJudge.result.status).toBe("achieved");
     expect(unknownJudge.judgeCalls.length).toBeGreaterThan(0);
     expect(new Set(lane.served.map((call) => call.model))).toEqual(new Set([LANE_DEFAULT_MODEL]));

@@ -1,6 +1,6 @@
 // Run events and the program's answers to them.
 import { describe, expect, it } from "vitest";
-import { fluxNodeAnswerFitsEvent, parseFluxNodeEventAnswer, parseFluxNodeRunEvent, type FluxNodeEventAnswer, type FluxNodeRunEvent } from "../index.ts";
+import { FLUXNODE_ACTIVITY_KINDS, FLUXNODE_RUN_EVENT_TYPES, fluxNodeAnswerFitsEvent, parseFluxNodeEventAnswer, parseFluxNodeRunEvent, type FluxNodeEventAnswer, type FluxNodeRunEvent } from "../index.ts";
 
 const COMMON = { runId: "run_1", at: 1_000 };
 
@@ -11,6 +11,8 @@ describe("parseFluxNodeRunEvent", () => {
       { ...COMMON, seq: 2, type: "person_needed", eventId: "e1", need: "sign_in", reason: "Sign in to market.example.", waitUntil: 9_000 },
       { ...COMMON, seq: 3, type: "check_needed", eventId: "e2", outputs: { listings: [] }, inputs: { count: 3 } },
       { ...COMMON, seq: 4, type: "transform_needed", eventId: "e3", stepId: "enrich", callback: "enrichListing", records: [{ a: 1 }] },
+      { ...COMMON, seq: 6, type: "activity", kind: "thought", title: "Looking at the results page", status: "started", ref: "row_1", detail: "Checking the price column.", flowId: "flow_9" },
+      { ...COMMON, seq: 7, type: "activity", kind: "note", title: "Saved the Flow" },
       { ...COMMON, seq: 5, type: "cost", cost: { calls: 2, tokens: 900, usd: 0.01 }, budgetUsd: 5 }
     ];
     for (const event of events) expect(parseFluxNodeRunEvent(event).ok, event.type).toBe(true);
@@ -20,6 +22,18 @@ describe("parseFluxNodeRunEvent", () => {
     expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "failed" }).ok).toBe(false);
     expect(parseFluxNodeRunEvent({ ...COMMON, seq: 0, type: "cost", cost: { calls: 0, tokens: 0, usd: 0 }, budgetUsd: 1 }).ok).toBe(false);
     expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "check_needed", eventId: "e", outputs: { a: Number.NaN }, inputs: {} })).toMatchObject({ ok: false, issues: [{ path: "/outputs/a", code: "json.not_json" }] });
+  });
+});
+
+describe("activity events", () => {
+  it("names every kind, and refuses an unknown kind, status, key or an empty title", () => {
+    for (const kind of FLUXNODE_ACTIVITY_KINDS) expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "activity", kind, title: "t" }).ok, kind).toBe(true);
+    expect(FLUXNODE_ACTIVITY_KINDS).toHaveLength(9);
+    expect(FLUXNODE_RUN_EVENT_TYPES).toContain("activity");
+    expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "activity", kind: "gossip", title: "t" }).ok).toBe(false);
+    expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "activity", kind: "note", title: "t", status: "retrying" }).ok).toBe(false);
+    expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "activity", kind: "note", title: "" }).ok).toBe(false);
+    expect(parseFluxNodeRunEvent({ ...COMMON, seq: 1, type: "activity", kind: "note", title: "t", extra: 1 }).ok).toBe(false);
   });
 });
 

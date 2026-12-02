@@ -40,7 +40,8 @@ test("fifty step messages later the first is the same element, and only a messag
     assert.deepEqual([first, ...first.descendants()], firstNodes);
     assert.equal(first.byClass("chat-card-outcome")[0]!.hidden, true, "its action never said it ended, and the work moved on");
     assert.equal(first.byClass("chat-card")[0]!.getAttribute("data-state"), "settled");
-    assert.equal(messages[49]!.byClass("chat-step-title")[0]!.textContent, "Clicking button 99");
+    assert.equal(messages[49]!.byClass("chat-step-title")[0]!.textContent, "", "the decision's own message is the spoken line, so its title is hidden");
+    assert.equal(messages[49]!.byClass("chat-step-text")[0]!.textContent, "Reason 99.");
     assert.equal(messages[49]!.byClass("chat-card-outcome")[0]!.textContent, "Done");
   });
 });

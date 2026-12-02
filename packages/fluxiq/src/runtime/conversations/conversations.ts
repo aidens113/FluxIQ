@@ -49,6 +49,7 @@ import { automationStudioConversationWholeThread } from "./whole-thread.ts";
 import { automationStudioConversationPersonWords } from "./person-words.ts";
 import { AutomationStudioConversationRefusal } from "./refusal.ts";
 import { AutomationStudioConversationSignalHub } from "./signals/index.ts";
+import { automationStudioConversationBoundFluxNodes, automationStudioConversationFluxNodeCaller, type AutomationStudioConversationCommandFluxNodes, type AutomationStudioConversationEnvironments, type AutomationStudioConversationFluxNodes } from "./fluxnodes/index.ts";
 
 const STORAGE_UNAVAILABLE = "Conversations require project storage.";
 /** How far back a thread is searched for asks still waiting. */
@@ -178,6 +179,15 @@ export class AutomationStudioConversations {
    * is the one the model is told about.
    */
   private domainInstructions: () => string | undefined = () => undefined;
+
+  /**
+   * The FluxNode service work the chat asks for runs through (t1114 I-10), or null before the host binds it.
+   * Null is not a quiet fallback: every command that starts work then says plainly that nothing was started.
+   */
+  private fluxNodePort: AutomationStudioConversationFluxNodes | null = null;
+
+  /** The environments that name the runtime a project's work runs in (`fluxnodes/environments.ts`), or null before the host binds them. */
+  private environments: AutomationStudioConversationEnvironments | null = null;
 
   constructor(
     private readonly pool: AutomationStudioProjectDatabasePool | undefined,
@@ -380,6 +390,29 @@ export class AutomationStudioConversations {
   }
 
   /**
+   * Connects the FluxNode service the chat's work runs through (t1114 I-10): the process's one service, bound by
+   * the host (`programs/_shared/runtime.ts`). Null disconnects it.
+   */
+  bindFluxNodes(port: AutomationStudioConversationFluxNodes | null): this {
+    this.fluxNodePort = port;
+    return this;
+  }
+
+  /**
+   * Connects the environments that say which runtime a project's work runs in (t1113's runtime-bundle registry, read
+   * for the project's domain: `automationStudioConversationEnvironmentsOf`). Null disconnects them, and no runtime is named.
+   */
+  bindEnvironments(environments: AutomationStudioConversationEnvironments | null): this {
+    this.environments = environments;
+    return this;
+  }
+
+  /** The FluxNode service bound to the person a request runs as (I-5), with the environments: what a command's context holds. */
+  fluxNodesFor(actor: { userId: string; sessionId: string }): AutomationStudioConversationCommandFluxNodes {
+    return automationStudioConversationBoundFluxNodes(this.fluxNodePort, automationStudioConversationFluxNodeCaller(actor, automationStudioConversationEffectiveCaller(actor).paired), this.environments);
+  }
+
+  /**
    * Connects the bound domain's system instructions, already checked where the
    * runtime was bound. The service passes the reader of its own binding
    * (`../service.ts`), so the chat is told what every Flow model call is told.
@@ -419,7 +452,7 @@ export class AutomationStudioConversations {
       caller: input.caller ?? null,
       ...(input.limits ? { limits: input.limits } : {})
     });
-    // What reading it cost stays off the answer the client sees; it travels to the command the turn runs (`commands/build.ts`).
+    // What reading it cost stays off the answer the client sees; it travels to the run the turn starts (`fluxnodes/run-request.ts`).
     const { costUsd, pricedCalls, taskActs, taskProcessing, ...reading } = interpretation;
     const cost = { ...(costUsd === undefined ? {} : { interpretationCostUsd: costUsd, ...(pricedCalls === undefined ? {} : { interpretationCalls: pricedCalls }) }), ...(taskActs === undefined ? {} : { taskActs }), ...(taskProcessing === undefined ? {} : { taskProcessing }) };
     try {

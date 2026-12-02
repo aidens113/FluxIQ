@@ -3,9 +3,11 @@
 // A built Flow's suggested change is `proposed`; approving makes it
 // `validated`, and only applying puts it into the Flow. "Keep it" has to reach
 // the Flow, so `adaptation.apply` sends both reviews. `flow.improve` saves the
-// person's words before it builds, because the build reads nothing else.
+// person's words before it runs the Flow's FluxNode, because the run reads nothing else.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { replacePanelFluxNodeClient } from "../../../../fluxnode-runs";
+import { fakeFluxNodeClient } from "../../../../fluxnode-runs/tests/fake-fluxnode-client";
 import type { ProgramCommandTransport } from "../../../../data/program-transport";
 import { dispatchPanelCapability } from "../../index";
 import { suggestedChangeSentence } from "../adaptations";
@@ -24,7 +26,8 @@ function transport(adaptations: Array<{ adaptationId: string; status: string }>,
 const scope = (api: ProgramCommandTransport) => ({ transport: api, projectId: "p1", flowId: "f1" });
 
 describe("improving a Flow from the conversation", () => {
-  const detail = { flowId: "f1", settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.one" } } };
+  const detail = { flowId: "f1", settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.one" } }, metadata: { fluxNode: { spec: { name: "chat.abc", goal: "Check the week ahead", start: "https://calendar.example/" } } } };
+  afterEach(() => replacePanelFluxNodeClient(null));
   function improving(overrides: Record<string, unknown> = {}) {
     const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = [];
     const post = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
@@ -37,14 +40,16 @@ describe("improving a Flow from the conversation", () => {
     return { api: { get: vi.fn(), post } as unknown as ProgramCommandTransport, calls };
   }
 
-  it("saves what should change, then asks Core for an evidence-guided extend, with no grant step", async () => {
+  it("saves what should change, then runs the Flow itself, with no grant step and no build endpoint", async () => {
+    const client = fakeFluxNodeClient();
+    replacePanelFluxNodeClient(client);
     const { api, calls } = improving();
     const dispatch = await dispatchPanelCapability(scope(api), { capabilityId: "flow.improve", arguments: { change: "Close the What's new announcement when it is showing." } });
     expect(dispatch.outcome.status).toBe("done");
-    expect(calls.map((call) => call.endpoint)).toEqual(["get-flow-metadata-detail", "save-flow-instruction", "generate-flow-bootstrap-adaptation"]);
-    expect(calls[1]!.payload).toMatchObject({ projectId: "p1", flowId: "f1", body: "Close the What's new announcement when it is showing.", requirement: "required", tags: ["generation"] });
-    // Core's own authoring mode decides what comes back (`authoring/flow-authoring-response.ts`).
-    expect(calls[2]!.payload).toEqual({ projectId: "p1", flowId: "f1", evidenceGuided: true, authoringMode: "configured", mode: "extend" });
+    expect(calls.map((call) => call.endpoint)).toEqual(["get-flow-metadata-detail", "save-flow-instruction"]);
+    expect(calls[1]!.payload).toMatchObject({ projectId: "p1", flowId: "f1", body: "Close the What's new announcement when it is showing.", requirement: "required", tags: ["runtime"] });
+    expect(client.started).toHaveLength(1);
+    expect(client.started).toEqual([{ flowId: "f1", home: "p1", options: { mode: "auto" }, context: { confirmActs: "at_start" } }]);
   });
 
   it("changes nothing when the Flow has no model key", async () => {

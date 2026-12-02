@@ -1,8 +1,9 @@
 // "Add budget and carry on" (design, "Carry on"): a person's press, answered at once, on an attempt
-// that ran out of budget, was cut off by a restart, or was stopped by the person. It decides here whether it may start, and
-// `run` (the generation path, as the client calls it) then goes on inside a scope the attempt's
-// ceiling and opening read, so the same attempt goes on: its id, its act record, what it tried, its
-// steps and its rows. The Flow is never run again from its start.
+// that ran out of budget, was stopped by the person, or is waiting for a person (a restart cut it off, or it
+// waited on something only a person can do). It decides here whether it may start, and `run` (the run this attempt
+// belongs to, resumed through the FluxNode service: `../../fluxnode/carry-on/`, t1114 B14) then goes on inside a
+// scope the attempt's ceiling and opening read, so the same attempt goes on: its id, its act record, what it
+// tried, its steps and its rows. The Flow is never run again from its start. `run` holds until the run ends.
 //
 // **The attempt is claimed before anything is read**, so two presses at once cannot both start it.
 // **Refusing changes nothing.** **The row says `working` from the press on**, so a client reading it
@@ -15,6 +16,7 @@ import { automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirst
 import { automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
 import { automationStudioAnswerFirstTaskMemoryOf, type AutomationStudioAnswerFirstTaskMemory } from "../task-memory/index.ts";
 import { automationStudioAnswerFirstAttemptActs } from "./attempt-acts.ts";
+import type { AutomationStudioAnswerFirstKeptCallerOptions } from "../../flow-bootstrap-commands/index.ts";
 import type { AutomationStudioAnswerFirstCarryOnAnswer, AutomationStudioAnswerFirstCarryOnRefusedCode } from "./answer.ts";
 import { automationStudioAnswerFirstCarryOnScope, type AutomationStudioAnswerFirstCarryOnHold } from "./hold.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS } from "./refused-words.ts";
@@ -22,7 +24,10 @@ import { AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS } from "./refused
 type Ports = Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1] & Parameters<typeof automationStudioAnswerFirstTaskMemoryOf>[1];
 type Request = { projectId: string; attemptId: string; addUsd: number };
 
-export async function automationStudioAnswerFirstCarryOn<T>(owner: object, ports: Ports, request: Request, run: (at: { flowId: string; taskId: string }) => Promise<T>): Promise<AutomationStudioAnswerFirstCarryOnAnswer<T>> {
+/** What `run` goes on with: the attempt's Flow and task, where its task started, and the options its caller kept (a FluxNode's own key among them). */
+type Going = { flowId: string; taskId: string; startLocation?: string | undefined; caller?: AutomationStudioAnswerFirstKeptCallerOptions | undefined };
+
+export async function automationStudioAnswerFirstCarryOn<T>(owner: object, ports: Ports, request: Request, run: (at: Going) => Promise<T>): Promise<AutomationStudioAnswerFirstCarryOnAnswer<T>> {
   const live = automationStudioAnswerFirstLiveAttemptsOf(owner);
   if (!live.claim(request.attemptId)) return refused("live");
   const store = automationStudioAnswerFirstAttemptStoreOf(owner, ports);
@@ -31,7 +36,9 @@ export async function automationStudioAnswerFirstCarryOn<T>(owner: object, ports
     const decided = await decide(owner, ports, store, request);
     if (typeof decided === "string") return refused(decided);
     await written(store, decided.projectId, decided.flowId, goingOn(decided));
-    const finished = automationStudioAnswerFirstCarryOnScope.run(decided, async () => await run({ flowId: decided.flowId, taskId: decided.taskId })).finally(async () => {
+    const caller = decided.kept?.attempts.find((attempt) => attempt.attemptId === decided.attemptId)?.caller;
+    const going: Going = { flowId: decided.flowId, taskId: decided.taskId, ...(decided.kept?.startLocation === undefined ? {} : { startLocation: decided.kept.startLocation }), ...(caller ? { caller } : {}) };
+    const finished = automationStudioAnswerFirstCarryOnScope.run(decided, async () => await run(going)).finally(async () => {
       if (decided.opened) return;
       await written(store, decided.projectId, decided.flowId, decided.before);
       live.release(decided.attemptId);
@@ -84,10 +91,14 @@ function whyNot({ attempt }: AutomationStudioAnswerFirstAttemptRecord, addUsd: n
   // A person's Stop is finished by carrying the same attempt on, with its own record: anything that starts a new one with an empty record (a Run again) would press again what it already pressed.
   if (attempt.status === "stopped_by_person") return addUsd > 0 || attempt.budget.usd > attempt.spend.usd ? undefined : "no_budget_added";
   if (attempt.status === "budget_out") return addUsd > 0 ? undefined : "no_budget_added";
-  if (attempt.status === "waiting_for_person" && attempt.waitingFor === "interrupted") return undefined;
-  // One that kept getting stuck with nobody to ask: a person who says keep going is the answer it waited for, and its budget is untouched.
-  if (attempt.status === "waiting_for_person" && attempt.waitingFor === "stuck_in_a_loop") return undefined;
-  return "waiting_for_person";
+  // One waiting for a person (cut off by a restart, stuck with nobody to ask, held at a person-only check, a permission or
+  // model access): the person who carries it on is the answer it waited for, and its budget is untouched. A FluxNode run
+  // that ended waiting leaves a resume handle (`../../fluxnode/result-of.ts`), and resuming it carries this attempt on:
+  // refusing here would leave that handle nothing to do but start a fresh attempt, which a carry-on must never do. What
+  // it waited for and still finds is met again and asked again.
+  if (attempt.status === "waiting_for_person") return undefined;
+  // A row still `working` that is not live reads as interrupted above, so this is a row at work right now.
+  return "live";
 }
 
 async function actsOrRefused(owner: object, ports: Ports, kept: AutomationStudioAnswerFirstTaskMemory | undefined, where: Parameters<typeof automationStudioAnswerFirstAttemptActs>[2]): Promise<AutomationStudioAnswerFirstCarryOnHold["acts"] | "acts_unreadable"> {

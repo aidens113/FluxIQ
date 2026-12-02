@@ -263,7 +263,7 @@ export async function flowRunFixture(options: FlowRunFixtureOptions, cleanups: (
   });
   const collaborators = AutomationStudioServiceTrialCollaboratorRegistry.of(service)!;
   const runId = `explore.${project.id}`;
-  await collaborators.startRuntimeSession({ projectId: project.id, flowId: flow.flowId, runId, metadata: {} });
+  await collaborators.openRunSession({ projectId: project.id, flowId: flow.flowId, runId, metadata: {} });
   const datasets = collaborators.runDatasets();
   const sink = automationStudioAnswerFirstRowSink({
     runId, readRowsKey: "read.extracted", onRecordBatch: datasets.recordBatchHandler(project.id, runId),

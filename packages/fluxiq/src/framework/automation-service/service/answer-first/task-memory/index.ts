@@ -12,7 +12,6 @@ export type { AutomationStudioAnswerFirstStatedToggle } from "./stated-toggle.ts
 export { automationStudioAnswerFirstKeptState } from "./kept-state.ts";
 export { automationStudioAnswerFirstLeftOutSteps } from "./left-out-steps.ts";
 export { automationStudioAnswerFirstStepStillDone } from "./step-still-done.ts";
-export { automationStudioAnswerFirstSavedStateOf } from "./saved-state.ts";
 export { automationStudioAnswerFirstScreenedNote } from "./screened-note.ts";
 export type { AutomationStudioAnswerFirstStepOrigin } from "./step-origin.ts";
 export { automationStudioAnswerFirstStepsDigest } from "./steps-digest.ts";

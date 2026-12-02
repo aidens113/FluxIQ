@@ -1,7 +1,7 @@
 // @fluxiq-test-group real-sql
 // What t869 wired onto the attempt road, through a real service and registry: the Flow a task already
-// has, a person's read of a row whose Core died, the carry-on press, and an attempt's provenance.
-// The attempt itself is stubbed where `service.generateFlowBootstrapAdaptation` runs it.
+// has, a person's read of a row whose Core died, an attempt's provenance, and that the presses on an
+// ended attempt are no program endpoint (they are FluxNode runs, t1114).
 
 import { afterEach, describe, expect, it } from "vitest";
 import { automationStudioTaskAttemptNoLoopsCaught, type AutomationStudioTaskAttempt } from "@fluxiq/contracts/automation";
@@ -9,7 +9,6 @@ import { GlobalProgramApiRegistry, type ProgramApiActor } from "../../../_shared
 import { AUTOMATION_STUDIO_ENDPOINTS } from "../../../../api-contracts/automation.ts";
 import { automationStudioAnswerFirstAttemptStoreOf } from "../../../../framework/automation-service/service/answer-first/attempt-store/index.ts";
 import { automationStudioAnswerFirstTaskKey, automationStudioAnswerFirstTaskMemoryOf, type AutomationStudioAnswerFirstTaskMemory } from "../../../../framework/automation-service/service/answer-first/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS } from "../../../../framework/automation-service/service/answer-first/carry-on/index.ts";
 import { registerAutomationStudioApi } from "../handlers/index.ts";
 import { createCacheApiTestService } from "../handlers/tests/test-service.ts";
 
@@ -87,85 +86,15 @@ describe("provenance", () => {
   });
 });
 
-describe("carry-on-task-attempt", () => {
-  /** The attempt stubbed where it runs; `fail` makes the run reject. */
-  function stubbed(service: Awaited<ReturnType<typeof world>>["service"], fail = false) {
-    const asked: Array<Record<string, unknown>> = [];
-    service.getFlowBootstrapGenerationRuntimeReadiness = (() => ({ providerResolverConfigured: true, nativeNodeRegistryConfigured: true, llmEvidenceRuntime: { bound: true, toolCount: 1, readRowsBound: true } })) as unknown as typeof service.getFlowBootstrapGenerationRuntimeReadiness;
-    service.generateFlowBootstrapAdaptation = (async (input: Record<string, unknown>) => {
-      asked.push(input);
-      if (fail) throw new Error("The model went away.");
-      return { projectId: input.projectId, flowId: input.flowId, status: "answered", sourceInstructionIds: [], baseDependencyDigest: "digest", baseSettingsRevision: 1, accounting: {} };
-    }) as unknown as typeof service.generateFlowBootstrapAdaptation;
-    return asked;
-  }
-
-  async function budgetedOut() {
+describe("an ended attempt's presses", () => {
+  // Run again is a FluxNode run started by name, and Carry on resumes the attempt's run with budget added; neither
+  // is a program endpoint any more (t1114 B8b), so no route reaches the build but the FluxNode service.
+  it("are not program endpoints, and nothing is started by calling one", async () => {
     const lane = await world();
     await lane.store.save(lane.project.id, lane.flow.flowId, { attempt: lane.attempt("budget_out"), tried: TRIED });
-    await lane.remember([{ attemptId: "attempt.1", flowId: lane.flow.flowId, ordinal: 1, route: "build", steps: [] }]);
-    return lane;
-  }
-
-  it("answers at once, and goes on through the generation path with no new request fields", async () => {
-    const lane = await budgetedOut();
-    const asked = stubbed(lane.service);
-    const answer = await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0.5 });
-    expect(answer).toEqual({ ok: true, payload: { attemptId: "attempt.1", budgetUsd: 1 } });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ projectId: lane.project.id, flowId: lane.flow.flowId, authoringMode: "answer-first", evidenceGuided: true, caller: { actorUserId: "user.person", actorSessionId: "client-gateway:session.1" } });
-  });
-
-  it("a paired press runs under the paired client's own session, as the chat's commands do", async () => {
-    const lane = await budgetedOut();
-    const asked = stubbed(lane.service);
-    expect((await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0.5 })).ok).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(asked[0]).toMatchObject({ caller: { actorUserId: "user.person", actorSessionId: "client-gateway:session.1" } });
-  });
-
-  it("carries on an interrupted attempt with no budget added", async () => {
-    const lane = await world();
-    await lane.store.save(lane.project.id, lane.flow.flowId, { attempt: lane.attempt("working"), tried: TRIED });
-    await lane.remember([{ attemptId: "attempt.1", flowId: lane.flow.flowId, ordinal: 1, route: "build", steps: [] }]);
-    stubbed(lane.service);
-    const answer = await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0 });
-    expect(answer).toEqual({ ok: true, payload: { attemptId: "attempt.1", budgetUsd: 0.5 } });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  });
-
-  it("refuses in Core's own sentence, and starts nothing", async () => {
-    const lane = await budgetedOut();
-    const asked = stubbed(lane.service);
-    const answer = await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0 });
-    expect(answer).toMatchObject({ ok: false, error: AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS.no_budget_added });
-    expect(await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.none", addUsd: 1 })).toMatchObject({ ok: false, error: AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS.unknown_attempt });
-    expect(asked).toEqual([]);
-  });
-
-  it("refuses fields it does not carry and an amount that is not a number of dollars", async () => {
-    const lane = await budgetedOut();
-    stubbed(lane.service);
-    const base = { projectId: lane.project.id, attemptId: "attempt.1" };
-    expect((await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { ...base, addUsd: 1, flowId: "flow.x" })).ok).toBe(false);
-    expect((await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { ...base, addUsd: "1" })).ok).toBe(false);
-    expect((await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { ...base, addUsd: -1 })).ok).toBe(false);
-  });
-
-  it("does not turn a run that fails into an unhandled rejection", async () => {
-    const lane = await budgetedOut();
-    stubbed(lane.service, true);
-    const unhandled: unknown[] = [];
-    const watch = (reason: unknown) => { unhandled.push(reason); };
-    process.on("unhandledRejection", watch);
-    try {
-      const answer = await lane.call(AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt, { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0.5 });
-      expect(answer.ok).toBe(true);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    } finally {
-      process.off("unhandledRejection", watch);
+    for (const [endpoint, payload] of [["carry-on-task-attempt", { projectId: lane.project.id, attemptId: "attempt.1", addUsd: 0.5 }], ["run-task-again", { projectId: lane.project.id, taskId: lane.taskId }]] as const) {
+      expect(await lane.call(endpoint, payload)).toMatchObject({ ok: false, error: `Global program API handler not found: automation-studio/${endpoint}` });
     }
-    expect(unhandled).toEqual([]);
+    expect((await lane.store.list(lane.project.id, lane.flow.flowId)).map((stored) => stored.attempt.attemptId)).toEqual(["attempt.1"]);
   });
 });

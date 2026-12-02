@@ -2,7 +2,7 @@
 // proposals, normalization, and the evidence and policy work mined from it.
 
 import { deleteRecordingInput, deleteRecordingsInput, generateRecordingProposalInput, getProposalInput, getRecordingCapturePolicyInput, getRecordingInput, reviewRecordingFlowProposalInput, updateRecordingInput } from "@fluxiq/contracts/program-api-inputs";
-import { AUTOMATION_STUDIO_ENDPOINTS, type AppendRecordingEntryRequest, type AppendRecordingMarkerRequest, type AppendRecordingNoteRequest, type ApprovePolicyProposalRequest, type CreateRecordingRequest, type DeleteRecordingRequest, type DeleteRecordingsRequest, type FinalizeRecordingRequest, type GetProposalRequest, type GetRecordingCapturePolicyRequest, type GetRecordingCapturePolicyResponse, type GetRecordingEntryStateRequest, type GetStateSnapshotRequest, type LearnTaskModelRequest, type MineRecordingEvidenceRequest, type NormalizeRecordingRequest, type NormalizedTimelineProjectRequest, type ProcessFinalizedRecordingRequest, type ProposePolicyFromModelRequest, type RecordingIdProjectRequest, type RecordingProjectRequest, type RemoveRecordingEntryRequest, type RemoveRecordingEntryResponse, type RepairRecordingStateIndexRequest, type ReplayPolicyAgainstRecordingRequest, type UpdateRecordingRequest } from "../../../../api-contracts/automation.ts";
+import { AUTOMATION_STUDIO_ENDPOINTS, type AppendRecordingEntryRequest, type AppendRecordingMarkerRequest, type AppendRecordingNoteRequest, type ApprovePolicyProposalRequest, type CreateRecordingRequest, type DeleteRecordingRequest, type DeleteRecordingsRequest, type FinalizeRecordingRequest, type GetProposalRequest, type GetRecordingCapturePolicyRequest, type GetRecordingCapturePolicyResponse, type GetRecordingEntryStateRequest, type GetStateSnapshotRequest, type LearnTaskModelRequest, type MineRecordingEvidenceRequest, type NormalizeRecordingRequest, type NormalizedTimelineProjectRequest, type ProcessFinalizedRecordingRequest, type ProposePolicyFromModelRequest, type RecordingIdProjectRequest, type RecordingProjectRequest, type RemoveRecordingEntryRequest, type RemoveRecordingEntryResponse, type RepairRecordingStateIndexRequest, type UpdateRecordingRequest } from "../../../../api-contracts/automation.ts";
 import { AUTOMATION_STUDIO_DEFAULT_RECORDING_CAPTURE_POLICY } from "@fluxiq/contracts/automation";
 import type { AutomationStudioService } from "../../../../framework/automation-service/index.ts";
 import type { AutomationStudioApiDependencies } from "./dependencies.ts";
@@ -529,22 +529,6 @@ export function registerRecordingEndpoints(dependencies: AutomationStudioApiDepe
       const policyOverride = payload.policyOverride && typeof payload.policyOverride === "object" && !Array.isArray(payload.policyOverride) ? payload.policyOverride as any : undefined;
       // Who reviewed is the signed-in caller, never a name the body carries.
       return { ok: true, payload: await service.reviewRecordingFlowProposal({ projectId: String(payload.projectId ?? ""), proposalId: String(payload.proposalId ?? ""), decision, ...(typeof payload.notes === "string" ? { notes: payload.notes } : {}), ...(request.actor?.userId ? { reviewerId: request.actor.userId } : {}), ...(destination ? { destination } : {}), ...(policyOverride ? { policyOverride } : {}) }) };
-    }
-  });
-  registry.register({
-    programId: "automation-studio",
-    endpoint: AUTOMATION_STUDIO_ENDPOINTS.replayPolicyAgainstRecording,
-    assistant: { hidden: "Replaying a policy against a recording is an internal check of the older recording pipeline." },
-    permission: "runtime.control",
-    classification: "authoring",
-    action: "studio:ReplayPolicyAgainstRecording",
-    accessLevel: "Write",
-    resource: endpointResource.projectChild("recording", "recordingId"),
-    handler: async (request) => {
-      const payload = (request.payload && typeof request.payload === "object" ? request.payload : {}) as ReplayPolicyAgainstRecordingRequest & { authSessionId?: unknown; authorizationPin?: unknown };
-      const input: Parameters<AutomationStudioService["replayPolicyAgainstRecording"]>[0] = { projectId: String(payload.projectId ?? ""), recordingId: String(payload.recordingId ?? "") };
-      if (payload.policyId !== undefined) input.policyId = payload.policyId;
-      return { ok: true, payload: { replayResult: await service.replayPolicyAgainstRecording(input) } };
     }
   });
 }

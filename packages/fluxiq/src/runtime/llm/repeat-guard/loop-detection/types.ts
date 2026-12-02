@@ -72,11 +72,19 @@ export type AutomationStudioLlmLoopCall = {
   answer?: string | undefined;
   /** The draft's key after the call (`../draft-key.ts`), where the loop drafts. */
   draftKey?: string | undefined;
-  /** The call moved the work forward by what was accepted rather than by what it did on a page: a plan written, a Flow's revision accepted. Only its first time from a page is progress. */
+  /**
+   * The call moved the work forward by what was accepted rather than by what it did on a page: a plan written, a Flow's
+   * revision accepted. Only its first time from a page is progress. Set only by the Lab's replay of saved step logs since
+   * the planning and candidate loops went (t1114 B16), as `judges` and `fix` are.
+   */
   accepted?: boolean | undefined;
-  /** A trial of what was last submitted (`finishingTools.test`): one that ran and was refused says that submission did not work. */
+  /**
+   * A trial of what was last submitted: one that ran and was refused says that submission did not work. No live loop
+   * sets it since candidate builds went (t1114 B16); the Lab's replay of saved step logs does, for the candidate trials
+   * those logs hold (`loop-replay/read-steps.ts` downstream).
+   */
   judges?: boolean | undefined;
-  /** A submission of a whole Flow or part (`finishingTools.submit`): a repair, recorded so it is known when it comes back. */
+  /** A submission of a whole Flow or part: a repair, recorded so it is known when it comes back. Set only by that replay, as `judges` is. */
   fix?: boolean | undefined;
   /**
    * The call is not the model's to be counted: a validated temporary failure,

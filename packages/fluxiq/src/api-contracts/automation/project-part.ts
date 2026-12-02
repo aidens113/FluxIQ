@@ -93,7 +93,7 @@ export type SaveProjectPartResponse =
 /** The tiers `trust` filters by. */
 export const PROJECT_PART_TRUST_TIERS: readonly AutomationStudioTrustTier[] = Object.freeze(["unproven", "provisional", "established"] as const);
 
-/** `run-project-part`: run one saved part now, with these values, and no model. */
+/** What the library's runner takes to run one saved part now, with these values, and no model (`core.run_part`; its endpoint was removed in t1114). */
 export type RunProjectPartRequest = {
   projectId: string;
   partId: string;

@@ -6,7 +6,6 @@ export * from "./run/part.ts";
 // Safe prior-call list primitive; offering/accounting is owned by the loop, never installed here.
 export * from "../node-reruns/index.ts";
 export * from "./draft-step.ts";
-export * from "./draft-from-flow.ts";
 export * from "./replay/replay.ts";
 export * from "./replay/draft.ts";
 export * from "./dry-run-gate.ts";
@@ -20,9 +19,10 @@ export * from "./run/run-flow-tool-id.ts";
 export * from "./run/flow.ts";
 // The Flow's result processing, set apart from its steps (t970).
 export * from "./result/index.ts";
+// The Flow run in the offline engine against its recordings, never a step (t1114).
+export * from "./offline/index.ts";
 // The tools one evidence loop offers, read once for the whole loop.
 export * from "./loop-tools.ts";
-export * from "./run/start-pages.ts";
 // The nodes one build has been shown whole, and the option that asks for them.
 export * from "./node-descriptions.ts";
 export * from "./describe-nodes.ts";

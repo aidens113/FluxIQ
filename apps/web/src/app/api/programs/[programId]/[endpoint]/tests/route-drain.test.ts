@@ -46,23 +46,23 @@ afterEach(() => drainState.reset());
 describe("program route while draining", () => {
   it("refuses a start endpoint with 503, a code and Retry-After, without calling the handler", async () => {
     drainState.markDraining();
-    const response = await post("start-runtime-session");
+    const response = await post("append-turn");
     expect(response.status).toBe(503);
     expect(response.headers.get("Retry-After")).toBe("30");
     expect(await response.json()).toMatchObject({ ok: false, errorCode: "server.draining" });
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("lets a read and a stop through", async () => {
+  it("lets a read and an answer through", async () => {
     drainState.markDraining();
     const read = await GET(new Request("http://localhost/api/programs/automation-studio/get-runtime-session"), context("get-runtime-session"));
     expect(read.status).toBe(200);
-    expect((await post("cancel-runtime-session")).status).toBe(200);
+    expect((await post("answer-ask")).status).toBe(200);
     expect(call).toHaveBeenCalledTimes(2);
   });
 
   it("refuses nothing when not draining", async () => {
-    expect((await post("start-runtime-session")).status).toBe(200);
+    expect((await post("append-turn")).status).toBe(200);
     expect(call).toHaveBeenCalledTimes(1);
   });
 });

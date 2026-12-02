@@ -6,6 +6,5 @@ export { automationStudioLlmModelRoleOf } from "./request-role.ts";
 export { runWithAutomationStudioLlmModelRole, automationStudioLlmModelRoleFrame } from "./frame.ts";
 export { automationStudioLlmProviderRoutedByRole } from "./provider.ts";
 export { automationStudioLlmRoleRoutedResolution } from "./resolution.ts";
-export { automationStudioLlmRunJudgeModelId } from "./judge-model.ts";
 export { automationStudioLlmStartingModelId } from "./starting-model.ts";
 export * from "./ladder/index.ts";

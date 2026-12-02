@@ -16,6 +16,11 @@ export type AutomationStudioConversationEffectiveCaller = {
   paired: boolean;
 };
 
+/** The paired client a session is, by its own id after the prefix; undefined for a person's own session. */
+export function automationStudioConversationPairedClientId(sessionId: string): string | undefined {
+  return sessionId.startsWith(AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX) ? sessionId.slice(AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX.length) || undefined : undefined;
+}
+
 export function automationStudioConversationEffectiveCaller(actor: { userId: string; sessionId: string }): AutomationStudioConversationEffectiveCaller {
   return { userId: actor.userId, sessionId: actor.sessionId, preferredSessionId: actor.sessionId, paired: actor.sessionId.startsWith(AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX) };
 }

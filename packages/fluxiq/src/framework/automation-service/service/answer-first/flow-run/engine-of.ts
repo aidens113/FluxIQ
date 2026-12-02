@@ -25,6 +25,8 @@ export function automationStudioAnswerFirstFlowRunEngineOf(input: Pick<Automatio
       return startTimer ? { ...environment.graphOptions(run), startTimer } : environment.graphOptions(run);
     },
     domainReadings: environment.domainReadings,
+    // The sessions a build's trial records its run in, so this run is recorded the same way (`./flow-run.ts`, `automationStudioAnswerFirstFlowRunSession`).
+    sessions: { openSession: environment.openSession, writeSession: async (session) => { await environment.writeSession(session); } },
     ...(native ? { definitions: () => native.listDefinitions() } : {})
   };
 }

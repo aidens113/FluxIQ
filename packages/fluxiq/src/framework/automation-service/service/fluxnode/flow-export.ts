@@ -1,6 +1,7 @@
 // A FluxNode's learned Flow as a reviewable document (fluxnode-plan N8; `fluxNodeFlowExportSchema`):
 // the Flow as Core stores it, the steps a replay runs (`flow.saved`) with their digest, which is the
-// version's identity, and the learned draft it was last left (its candidate id, revision and digest).
+// version's identity, the learned draft it was last left (its candidate id, revision and digest), and the data
+// declaration the steps were written for (`processing`), so an import (`./flow-import/`) replays them as they were.
 //
 // **Pinned** (`./pin/`), the export is the pinned version, whatever was learned since, with the proposals
 // its runs held (`proposals`, and each one's steps under `flow.proposals`) for the developer to review.
@@ -41,7 +42,7 @@ export async function fluxNodeFlowExport(service: AutomationStudioService, runs:
       format: FLUXNODE_FLOW_EXPORT_FORMAT, formatVersion: 1, name: registered.name, specHash: registered.specHash, flowId: registered.flowId, flowPath: registered.flowPath,
       flowVersion: known >= 0 ? known + 1 : view.versions.length + 1, pinned: view.record?.stepsDigest === stepsDigest, exportedAt: at, stepsDigest,
       ...(proposals.length ? { proposals: proposals.map(({ saved: _steps, ...identity }) => identity) } : {}),
-      flow: { artifact, ...(learnedDraft ? { learnedDraft } : {}), ...(saved ? { saved: fluxNodeWithoutSecretDefaults(json(saved), secrets) } : {}), ...proposalsOf(view, secrets) }
+      flow: { artifact, ...(learnedDraft ? { learnedDraft } : {}), ...(saved ? { saved: fluxNodeWithoutSecretDefaults(json(saved), secrets) } : {}), ...(view.processing === undefined ? {} : { processing: json(view.processing) }), ...proposalsOf(view, secrets) }
     }
   };
 }

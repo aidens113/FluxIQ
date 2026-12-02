@@ -58,6 +58,20 @@ describe("a caller's options applied to an attempt", () => {
     expect(applied.permissionGround.permittedConsequences).toEqual(["modify_existing"]);
   });
 
+  it("a scope with a question at start limits but grants nothing: the request's grant stands and the start question goes to the sink", async () => {
+    const raised: string[] = [];
+    const given = input({ scope: { permittedConsequences: ["send_or_publish"], sites: ["library.example"] }, personAsk: { raised: (each) => { raised.push(each.askId); } } });
+    const deriveInstructed = vi.fn();
+    given.permissionGround.deriveInstructed = deriveInstructed;
+    const applied = automationStudioAnswerFirstCallerApplied({ ...given, taskActs: ["send_or_publish"] });
+    expect(applied.permissionGround.permittedConsequences).toEqual(["modify_existing"]);
+    expect(applied.permissionGround.deriveInstructed).toBe(deriveInstructed);
+    expect(applied.permissionGround.ask).toMatchObject({ timeoutMs: 1_000, port: { wrapped: true } });
+    await applied.permissionGround.ask?.port.open(ask);
+    expect(raised).toEqual(["ask.1"]);
+    expect(applied.caller?.scope).toEqual({ permittedConsequences: ["send_or_publish"], sites: ["library.example"] });
+  });
+
   it("a sink with no answer only hears: the attempt has no wait in place, and waits for a person", () => {
     const applied = automationStudioAnswerFirstCallerApplied(input({ personAsk: { raised: () => undefined } }));
     expect(applied.personAsk?.port.awaitAnswer).toBeUndefined();

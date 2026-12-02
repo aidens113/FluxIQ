@@ -5,26 +5,21 @@
 import { automationStudioFlowDraftStepCopy } from "../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceLoopFailure as failure } from "../evidence-loop/result.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE } from "../repeat-guard/index.ts";
-import { automationStudioLlmEvidenceStallRecovery } from "./stall-recovery.ts";
 import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "./types.ts";
 import type { AutomationStudioLlmEvidenceRefusedRepeatNext } from "./refused-repeat.ts";
 
 /**
- * How the round stops: the error its caller built for a stall, the call its
- * caller recovers the stall with (`./stall-recovery.ts`), or the loop's own
- * ending where it built neither.
+ * How the round stops: the error its caller built for a stall, or the loop's
+ * own ending where it built none.
  */
 export function automationStudioLlmEvidenceRepeatStall(
   context: AutomationStudioLlmEvidenceDecisionHandlerContext,
-  issueCode: string = AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE,
-  recoverAt?: number
-): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" | "recover" }> {
+  issueCode: string = AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE
+): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> {
   const { input, trace, accounting, draftSteps } = context;
   if (input.unusableDecisions) {
-    const stall = recoverAt === undefined ? { kind: "stall" as const, issueCodes: [issueCode] } : automationStudioLlmEvidenceStallRecovery(context, recoverAt, [issueCode]);
-    if (stall.kind === "recover") return stall;
-    // The caller is asked to recover with the guard's codes alone; the stall it ends under also names the refusal the repeats followed (t748).
-    return { kind: "stalled", error: input.unusableDecisions.stalled({ issueCodes: [...stall.issueCodes, ...lastRefusal(context)], trace: [...trace], accounting: { ...accounting }, steps: draftSteps.map((step) => automationStudioFlowDraftStepCopy(step)) }) };
+    // The stall it ends under also names the refusal the repeats followed (t748).
+    return { kind: "stalled", error: input.unusableDecisions.stalled({ issueCodes: [issueCode, ...lastRefusal(context)], trace: [...trace], accounting: { ...accounting }, steps: draftSteps.map((step) => automationStudioFlowDraftStepCopy(step)) }) };
   }
   return { kind: "end", result: failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting) };
 }

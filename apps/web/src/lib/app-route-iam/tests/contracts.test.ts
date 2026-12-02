@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { IAM_APP_ROUTE_ACTIONS } from "fluxiq/platform";
+import { FLUXNODE_API_METHODS } from "fluxiq/server";
 import { describe, expect, it } from "vitest";
 import { APP_ROUTE_IAM_CONTRACTS, APP_ROUTE_PAIRED_CLIENT_PERMISSIONS, APP_ROUTES_DECIDED_BY_REGISTRY, appRouteIamContract } from "..";
 
@@ -63,7 +64,7 @@ describe("the app route IAM table", () => {
       const callers = Object.entries(contract.callers);
       expect(callers.length).toBeGreaterThan(0);
       for (const [caller, permission] of callers) {
-        expect(["panel", "paired-client"]).toContain(caller);
+        expect(["panel", "paired-client", "api-key"]).toContain(caller);
         expect(PERMISSIONS.has(permission)).toBe(true);
       }
     }
@@ -149,10 +150,42 @@ describe("the app route IAM table", () => {
     }
   });
 
-  it("decides each app route the IAM catalog registers by the action the catalog names for it", () => {
+  it("decides every FluxNode endpoint and method, the same for each of the three credentials, on the workspace", () => {
+    const fluxNode = APP_ROUTE_IAM_CONTRACTS.filter((contract) => contract.path === "/api/fluxnode/v1/[...path]");
+    const expected = Object.entries(FLUXNODE_API_METHODS).flatMap(([endpoint, methods]) => methods.map((method) => `${method} ${endpoint}`)).sort();
+    expect(fluxNode.map((contract) => `${contract.method} ${contract.variant}`).sort()).toEqual(expected);
+    for (const contract of fluxNode) {
+      const permission = contract.callers.panel;
+      expect([contract.variant, contract.callers]).toEqual([contract.variant, { panel: permission, "paired-client": permission, "api-key": permission }]);
+      expect([contract.variant, contract.method === "GET" ? permission === "programs.read" : permission !== "programs.read"]).toEqual([contract.variant, true]);
+      expect(contract.resource.of({ runId: "forged", projectId: "forged" })).toEqual({ kind: "workspace" });
+    }
+    expect(APP_ROUTE_IAM_CONTRACTS.filter((contract) => "api-key" in contract.callers).every((contract) => contract.path === "/api/fluxnode/v1/[...path]")).toBe(true);
+  });
+
+  it("decides the panel's offline settings for a panel caller only, a project's on that project", () => {
+    expect(appRouteIamContract("GET", "/api/panel/offline-settings").resource.of({ projectId: "p" })).toEqual({ kind: "project", projectId: "p" });
+    expect(appRouteIamContract("GET", "/api/panel/offline-settings").resource.of({})).toEqual({ kind: "workspace" });
+    expect(appRouteIamContract("POST", "/api/panel/offline-settings", "workspace")).toMatchObject({ callers: { panel: "programs.write" }, action: "studio:SetWorkspaceOfflineSettings" });
+    const project = appRouteIamContract("POST", "/api/panel/offline-settings", "project");
+    expect([project.callers, project.resource.of({ projectId: "p" })]).toEqual([{ panel: "flows.write" }, { kind: "project", projectId: "p" }]);
+  });
+
+  it("decides each app route the IAM catalog registers by the action the catalog names for it, variant and all", () => {
     expect(IAM_APP_ROUTE_ACTIONS.length).toBeGreaterThan(0);
     for (const registered of IAM_APP_ROUTE_ACTIONS) {
-      expect([registered.method, registered.path, appRouteIamContract(registered.method as "GET" | "POST" | "DELETE", registered.path).action]).toEqual([registered.method, registered.path, registered.action]);
+      const contract = appRouteIamContract(registered.method as "GET" | "POST" | "DELETE", registered.path, registered.variant);
+      expect([registered.method, registered.path, registered.variant, contract.action]).toEqual([registered.method, registered.path, registered.variant, registered.action]);
+      // A catalog route the read-only policy grants is one every caller of the route reads with `programs.read`.
+      if (registered.permission !== undefined) expect([registered.action, Object.values(contract.callers)]).toEqual([registered.action, Object.values(contract.callers).map(() => registered.permission)]);
     }
+  });
+
+  it("registers every FluxNode endpoint in the IAM catalog, so the policy editor, the simulator and the read-only policy know them", () => {
+    const fluxNode = APP_ROUTE_IAM_CONTRACTS.filter((contract) => contract.path === "/api/fluxnode/v1/[...path]");
+    const registered = IAM_APP_ROUTE_ACTIONS.filter((route) => route.path === "/api/fluxnode/v1/[...path]");
+    expect(registered.map((route) => `${route.method} ${route.variant} ${route.action}`).sort()).toEqual(fluxNode.map((contract) => `${contract.method} ${contract.variant} ${contract.action}`).sort());
+    // Exactly the reads are named for the read-only policy.
+    expect(registered.filter((route) => route.permission === "programs.read").map((route) => route.action).sort()).toEqual(fluxNode.filter((contract) => contract.callers.panel === "programs.read").map((contract) => contract.action).sort());
   });
 });

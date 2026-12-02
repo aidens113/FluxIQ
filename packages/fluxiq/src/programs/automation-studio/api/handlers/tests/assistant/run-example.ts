@@ -5,6 +5,7 @@ import { vi } from "vitest";
 
 import { GlobalProgramApiRegistry } from "../../../../../_shared/api.ts";
 import { AUTOMATION_STUDIO_ENDPOINTS } from "../../../../../../api-contracts/automation.ts";
+import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../../../../../framework/automation-service/service/trial-ports/index.ts";
 import { registerAutomationStudioApi } from "../../index.ts";
 import { createCacheApiTestService } from "../test-service.ts";
 import { assistantTestActor, expectExampleAccepted } from "./assistant-example.ts";
@@ -20,7 +21,8 @@ export async function createRunExample() {
   const ids = { projectId: project.id, flowId: flow.flowId };
   // A Flow runs only once it has an active instruction.
   await expectExampleAccepted(registry, AUTOMATION_STUDIO_ENDPOINTS.saveFlowInstruction, { ...ids, title: "Be brief", body: "Keep every message short." });
-  const session = await service.startRuntimeSession(ids);
+  // A queued run record, as an attempt's Flow run opens one through the trial ports: no endpoint starts a run (t1114).
+  const session = await AutomationStudioServiceTrialCollaboratorRegistry.of(service)!.openRunSession({ ...ids, runId: `run.example.${project.id}`, metadata: {} });
   return { service, cleanup, registry, ...ids, runId: session.runId };
 }
 

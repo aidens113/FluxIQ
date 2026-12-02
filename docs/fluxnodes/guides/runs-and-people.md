@@ -1,0 +1,145 @@
+# Runs, people and home projects
+
+A FluxNode run is the one way to have FluxIQ do a task. A program declares a FluxNode and runs
+it; a person's request from a chat becomes a FluxNode run too, started as that person. This page
+covers what Core's FluxNode service does for those runs: who a run belongs to, where its Flow
+lives, what a run's `context` carries, how runs survive a restart, and how a person stops, carries
+on and takes over a run.
+
+## Who is calling
+
+Every call to the FluxNode service names its caller.
+
+| Caller | Sees and controls | Model calls paid by |
+| --- | --- | --- |
+| The local owner (open mode) | Every run | The engine's own caller |
+| A person, through a panel session, a paired client or an API key | Only the runs they started | That person's own key, through their signed-in session |
+
+A person who asks about a run someone else started gets `unknown_run`, the same answer as for a run
+that does not exist. That holds for reading a run, its events, answering it, stopping it, taking it
+over, resuming it and listing runs. Each person's `idempotencyKey` values are their own: two people
+who pick the same key never meet each other's run.
+
+## Where the Flow lives
+
+Without a home, a FluxNode's Flow lives in the owner project "FluxNodes", one Flow per name and spec
+hash, as before.
+
+A run that names a home project (`context.home.projectId`) keeps its Flow in that project, beside
+the Flows the person's chat made there:
+
+- The project must exist. A run naming one that does not is refused before anything is made.
+- There is one Flow per name. A new spec under a known name is the same Flow, saying the new spec.
+- The goal is saved as the Flow's generation goal, the same instruction the chat writes, so the
+  task's words are the same whichever way it was asked.
+- A name met there for the first time, on a run keyed by its words, takes the Flow the task already
+  lives under in that project (the Flow the chat saved for the same words and site), when that Flow
+  is no other FluxNode's. What that task learned is then used, and a replay makes no model call.
+
+## A run's `context`
+
+`context` is part of `POST /runs` ([HTTP API](../reference/http-api.md#post-runs)). None of it is in
+the spec hash. It is not allowed with a pipeline. A resumed run keeps the first run's context.
+
+| Field | What Core does with it |
+| --- | --- |
+| `home` | The project the Flow lives in (above). |
+| `taskIdentity` | `words` names the task by its words and the start's origin, as the chat does, instead of by name and spec hash. A saved chat Flow then replays with no model call. `spec` (or absent) is the usual FluxNode key. |
+| `confirmActs` | `at_start` asks the one permission question when the run starts, as the chat does. The spec's act classes are the classes asked about, nothing lasting is allowed until the person answers, and the question arrives as a `person_needed` event with `need: "confirm"`. Answering `done` allows them. The spec's `scope` still limits the run: its `sites`, and which classes may be allowed at all. Without `confirmActs`, the spec's `scope` is the standing grant and nothing is asked. |
+| `conversationId` | Notes the chat thread as holding the run's Flow, so the thread lists the attempt. A note that could not be written is told as a failed `step` event; the run goes on. |
+| `evidence.recordingIds` | Recordings linked to the goal as supporting evidence. They need a home project, and each must be in it, finished and described, or the run is refused before anything is made. |
+| `processing` | The client's data-processing description, passed to the attempt as the chat passes it. One Core cannot read is refused. |
+| `interpretationSpend` | What reading the request already cost (`usd`, `calls`), passed to the attempt as the chat passes it. |
+| `humanness` | The run's starting humanness, a whole number from 0 to 100. Absent, a person's run starts from that person's stored level. |
+| `clientSessionId` | The connected client the run acts in: its steps go to that session only. It is the client gateway's session id, the part after `client-gateway:` in a paired client's signed-in session. A chat in a paired client sends its own; the SDK sends one only when its caller puts it in `context`. |
+| `clientSettings` | The client's own values for `recordings` and `offlineEngine` (see [The offline engine](#the-offline-engine)). |
+
+## Which client a run acts in
+
+Every call to the service says which way the person came in (`via`): `panel_session`, `paired_client` or `api_key`. A key acts with the person's own role, as their sign-in does.
+
+A run's steps go only to connected clients it may use:
+
+- with `clientSessionId`, to that session and no other;
+- for a person's run, only to sessions that person paired, never another person's, even when the other is
+  newer, and never to a named session that is someone else's;
+- with neither, as before: the newest ready client that can do the step.
+
+A step with no session it may use is refused, never sent elsewhere.
+
+## The offline engine
+
+Every FluxNode result has an `offline` block: whether the offline engine ran, how its last pass went
+(`verdict`, `passed`, `failed`, `notCovered`), a `note` saying plainly why it did not run when it did not,
+and the two settings, `recordings` and `offlineEngine`, each with its `value` and the level that set it
+(`setBy`: `default`, `server`, `workspace`, `project`, `client`, `fluxnode` or `run`). The run brings three of
+those levels: the client's `context.clientSettings`, the spec's `options`, and the run's own `options`.
+
+## How runs end, and carrying on
+
+The four endings are unchanged ([README](../README.md#how-a-run-ends)). What is new:
+
+- **Something needs setting up first.** When the attempt cannot start (for example no model key is
+  configured), the run ends `waiting_for_person` with `waitingReason: "setup"` and `waitingFor`
+  saying what to do, in the same words the chat shows. Once it is set up, resume it with its
+  `resumeHandle`. Every other wait has `waitingReason: "person"`.
+- **A person's Stop can be carried on.** A run a person stopped ends `stopped` with a
+  `resumeHandle`. A program's Stop, a timeout and an engine shutting down leave none.
+- **More budget on resume.** `POST /runs` with `resumeHandle` and `addBudgetUsd` continues the run
+  with its budget raised by that much. The budget cannot go above $100,000.
+- **A resume carries the same attempt on.** Where the run ended with an attempt (its result names
+  `attemptId`), resuming it goes on with that attempt: the same id, act record, steps and rows,
+  with a purse of what it had left plus `addBudgetUsd`, never a fresh run's whole budget. A run
+  whose budget ran out needs some budget added. A resume that cannot carry the attempt on is
+  refused `invalid_request` in plain words, with an issue at `/resumeHandle` saying why, and
+  nothing starts. [Chat runs](chat-runs.md#run-again-and-carry-on) lists the reasons.
+- **Where it happened.** A result names `projectId`, the project the run's Flow lives in, and
+  `attemptId`, the attempt it ran as, when it ran one.
+
+## Runs survive a restart
+
+Every run's record is written to the project its Flow lives in as it starts, as it tells events
+and as it ends. An engine with a data directory reads them back when it starts, so after a restart:
+
+- `GET /runs/{runId}`, its events and `GET /runs` answer as before;
+- a repeated `idempotencyKey` answers the run it started;
+- a resume handle still continues its run.
+
+A run the engine stopped under (it was working when the process ended) reads back as
+`waiting_for_person`, saying Core restarted, with a resume handle: carrying it on continues its act
+record, so an act that may have landed is never pressed again.
+
+A secret input's value is never written to the record. A run with secret inputs reads back and
+lists as it was, but cannot be resumed after a restart; start it again with its inputs. A record
+that cannot be read makes the service answer `internal` until it is repaired, rather than leaving a
+run out. An engine with no data directory keeps run records in memory only.
+
+## Taking over a run
+
+Core's FluxNode service has `control(caller, runId, { action })`. `take_over` holds the run at its
+next step so the person can use the page; `hand_back` lets it go on after their own steps. It works
+on the run's live session, as the panel's Take over and Hand back do. When the run is not at a step
+that can be held (it is exploring, or waiting on a question), nothing is held and the answer says
+so with `invalid_request`. A run that has ended answers `run_ended`.
+
+## Checks at admission
+
+- A spec handed to the service in process is checked as the contract checks one. One the contract refuses
+  (a required field gone, such as `runtime`) is refused `invalid_spec` before it is registered or hashed.
+- A fresh engine's first reads (`GET /runs`, `GET /runs/{runId}`) make nothing: the owner project "FluxNodes"
+  is made when the first run or registration needs it.
+
+## The runtime a run uses
+
+A spec's `runtime` selects the environment the run works in from the engine's registry of
+runtimes, on every call the run makes, a resume's included. A runtime nothing serves is refused
+with `invalid_request` before anything is made. An engine with nothing registered for a runtime
+runs it in its own bound environment, as before.
+
+Where the host binds the environment's scope checks, the selected environment must also accept the FluxNode's
+`start` (its `scope.start`) and allow its `scope` (`environmentScopeAllows`). Each check fails closed: an
+environment that is not known, a start it refuses, a scope it does not allow, or a check that throws refuses the
+run with `invalid_request` and a plain cause before anything is made.
+
+The table from act class to the lasting acts it allows (`change`, `send`, `money`, `delete`) is exported from the
+FluxNode runner as `FLUXNODE_ACT_CONSEQUENCES`.

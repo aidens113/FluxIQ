@@ -86,15 +86,13 @@ const DOMAIN_SCOPED = [
   AUTOMATION_STUDIO_ENDPOINTS.getTaskAttempt,
   AUTOMATION_STUDIO_ENDPOINTS.listConversationTaskAttempts,
   AUTOMATION_STUDIO_ENDPOINTS.getTaskKnownFlow,
-  AUTOMATION_STUDIO_ENDPOINTS.carryOnTaskAttempt,
   AUTOMATION_STUDIO_ENDPOINTS.listProjectTasks,
   AUTOMATION_STUDIO_ENDPOINTS.renameTask,
   AUTOMATION_STUDIO_ENDPOINTS.updateTaskSettings,
   AUTOMATION_STUDIO_ENDPOINTS.removeTask,
   AUTOMATION_STUDIO_ENDPOINTS.listProjectParts,
   AUTOMATION_STUDIO_ENDPOINTS.getProjectPart,
-  AUTOMATION_STUDIO_ENDPOINTS.saveProjectPart,
-  AUTOMATION_STUDIO_ENDPOINTS.runProjectPart
+  AUTOMATION_STUDIO_ENDPOINTS.saveProjectPart
 ].sort();
 
 const DOMAIN_REFUSED = "Automation Studio project is unavailable in this domain scope.";

@@ -111,7 +111,6 @@ export * from "./role-routing/index.ts";
 export * from "./node-tools/index.ts";
 export * from "./stages/index.ts";
 export * from "./run-budget.ts";
-export * from "./purse/index.ts";
 export type { AutomationStudioLlmBuildPurseCharged } from "./build-purse/index.ts";
 export { automationStudioLlmBuildCallRecord } from "./run-call-record.ts";
 export type {
@@ -123,7 +122,6 @@ export type {
   AutomationStudioLlmRunCallRecord
 } from "./run-call-record.ts";
 export * from "./model-caller.ts";
-export * from "./runtime-session-llm.ts";
 // The host's provider for calls made on a person's behalf: their own key,
 // released per call to their authenticated principal (`session-key-provider.ts`).
 export * from "./session-key-provider.ts";

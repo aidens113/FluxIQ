@@ -4,9 +4,16 @@
 //   createFluxNodeService({ service: fluxiq.programs.automationStudio, domainId: fluxiq.activeDomainId })
 //
 // Each endpoint checks what only Core can (a registered name, inputs against the registered spec, an
-// event that waits, a run that has not ended) and answers a refusal in the contracts' codes. A run is
-// started and returned at once as `running`; it goes on after the call (`./run-fluxnode.ts`), and its
-// events and `get` tell how it went. Runs are held in memory (`./run-registry.ts`).
+// event that waits, a run that has not ended, whose run it is) and answers a refusal in the contracts'
+// codes. A run is started and returned at once as `running`; it goes on after the call
+// (`./run-fluxnode.ts`), and its events and `get` tell how it went. Live runs are held in memory and
+// every run's record is written to the run store (`./run-registry.ts`, `./run-store/`), so a restarted
+// Core reads its runs back.
+//
+// **The one door** (t1114, "FluxNodes are the only way to use FluxIQ Core"): a person's run comes through
+// here as a FluxNode run too, as that person (`./callers/`), with what the chat would have passed for it in
+// the run's `context` (`./run-context/`), in a home project they may use when it names one (`./homes/`), in the
+// environment its runtime selects (`./runtime-view/`), and with take over and hand back (`./run-control/`).
 //
 // **A pipeline is run here too** (`./pipeline/`): registered by name under its `dataPipelineHash` beside the
 // FluxNodes, started by `pipeline` or by name, with the same events, stop and result. Its map steps run
@@ -19,24 +26,39 @@
 //
 // **Each run's lasting acts are its own** (`./act-scope/`): scoped as it is launched by its idempotency key
 // and request, or its own id; a resume keeps the first run's scope, and a pipeline's child runs are runs.
+//
+// **A resume carries the same attempt on** (`./carry-on/`): the run is launched inside the carry-on decision, so
+// its attempt goes on with its id, its record and a purse of what was left plus what was added, never a new one.
 
 import { createHash, randomUUID } from "node:crypto";
-import { checkFluxNodeRunInputs, fillFluxNodeGoal, FLUXNODE_PIPELINE_OVERRIDES_MESSAGE, fluxNodeApiPath, fluxNodeSecretInputs, resolveFluxNodeOptions, type FluxNodeIssue, type FluxNodeRunRequest, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import { checkFluxNodeRunInputs, fillFluxNodeGoal, fluxNodeApiPath, fluxNodeSecretInputs, resolveFluxNodeOptions, type FluxNodeIssue, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import { FluxNodeIdempotencyKeys, fluxNodeActScope, fluxNodeChildActScope, fluxNodeExecutionOwner, fluxNodeRequestIdentity, fluxNodeSecretBindings, fluxNodeScopedMemoryProblem, fluxNodeExecutionTask, fluxNodeExecutionTargets } from "./act-scope/index.ts";
+import { fluxNodeKeySlot, fluxNodeModelCaller, fluxNodeRunOwner, type FluxNodeRunOwner } from "./callers/index.ts";
+import { FluxNodeCarryOns } from "./carry-on/index.ts";
 import { fluxNodeCallerKey } from "./caller-key.ts";
+import { fluxNodeExportOfFlow, fluxNodeProjectRuntime, type FluxNodeOfFlowSource } from "./by-flow/index.ts";
 import { fluxNodeEventStream } from "./events/index.ts";
+import { fluxNodeRunEvidence } from "./evidence/index.ts";
 import { fluxNodeFlowExport } from "./flow-export.ts";
+import { fluxNodeImportFlow } from "./flow-import/index.ts";
 import { FluxNodeRun, type FluxNodeRunCarried } from "./fluxnode-run.ts";
 import type { FluxNodeService, FluxNodeServiceOutcome, FluxNodeServiceRefusal } from "./fluxnode-service.ts";
+import { FluxNodeHomes, fluxNodeHomeRefusal, type FluxNodeProjectAccess } from "./homes/index.ts";
 import { FluxNodeOwnerFlows } from "./owner-flows.ts";
 import { FluxNodePins } from "./pin/index.ts";
 import { createPipelineDatasets, fluxNodePipelineResult, isRegisteredPipeline, pipelineInputIssues, runFluxNodePipeline, type FluxNodePipelineContext, type FluxNodeRegistered } from "./pipeline/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
+import { fluxNodeContextRefusal } from "./run-context/index.ts";
+import { fluxNodeRunControl } from "./run-control/index.ts";
 import { runFluxNode, type FluxNodeRunContext } from "./run-fluxnode.ts";
 import { FluxNodeRunRegistry } from "./run-registry.ts";
+import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, type FluxNodeRunStore } from "./run-store/index.ts";
+import { fluxNodeEnvironmentScopeProblem, fluxNodeRuntimeView, type FluxNodeEnvironmentScope, type FluxNodeRuntimes } from "./runtime-view/index.ts";
+import { fluxNodeSpecRefusal } from "./spec-refusal.ts";
+import { fluxNodeTargetOf } from "./target-of.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
 import { createMemoryPipelineState, type PipelineFetch, type PipelineFileWriter, type PipelineState } from "../pipelines/index.ts";
 
@@ -47,7 +69,24 @@ export type FluxNodeServiceSource = {
   domainId?: string | null | undefined;
   /** The active domain's leased execution resources. Pipeline controllers acquire only through their leaf calls. */
   hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> | undefined;
-  /** Whose key pays for the attempts' model calls. Defaults to the local owner. */
+  /**
+   * The process's runtime-bundle registry (t1114 I-2, I-4; `fluxiq.runtimeBundles`), never one made for this service.
+   * A run's spec `runtime` selects its environment there; absent, every run is in the service's bound one.
+   */
+  runtimes?: FluxNodeRuntimes | undefined;
+  /** Whether the selected environment lets a FluxNode's scope and start run there (t1113's checks, bound by the host). Absent, nothing is checked. */
+  environmentScope?: FluxNodeEnvironmentScope | undefined;
+  /**
+   * Whether a person may use a project they name as a home (`./homes/project-access.ts`): the panel's own project access
+   * decision, which the host that serves people binds. Absent, a host serves only its owner, and a named home need only exist.
+   */
+  projectAccess?: FluxNodeProjectAccess | undefined;
+  /**
+   * Where run records are kept (`./run-store/`). Defaults to the projects themselves when the service has storage,
+   * so runs, their keys and resume handles outlive a restart; to memory when it has none.
+   */
+  runStore?: FluxNodeRunStore | undefined;
+  /** Whose key pays for the owner's attempts' model calls. Defaults to the local owner. A person's run is paid by that person. */
   modelCaller?: AutomationStudioLlmModelCaller | undefined;
   /** Where an attempt starts. Defaults to the spec's `start`. */
   startLocationOf?: ((spec: FluxNodeSpec) => string | undefined) | undefined;
@@ -64,9 +103,14 @@ export type FluxNodeServiceSource = {
   pipelineWriteFile?: PipelineFileWriter | undefined;
 };
 
+/** Who a run is for, beside what it runs: whose it is, whose key pays, and its home project. */
+type Made = { owner: FluxNodeRunOwner; payer?: AutomationStudioLlmModelCaller | undefined; home?: string | undefined };
+
 const OWNER: AutomationStudioLlmModelCaller = { actorUserId: "fluxnode.owner", actorSessionId: "fluxnode.open-mode" };
 const PERSON_WAIT_MS = 10 * 60 * 1000;
 const STOP_WAIT_MS = 30_000;
+const NO_RUN: FluxNodeServiceRefusal = { code: "unknown_run", message: "No run has that id." };
+const CLOSING: FluxNodeServiceRefusal = { code: "invalid_request", message: "The FluxNode service is closing." };
 
 const ok = <T>(value: T): FluxNodeServiceOutcome<T> => ({ ok: true, value });
 const refuse = <T>(refusal: FluxNodeServiceRefusal): FluxNodeServiceOutcome<T> => ({ ok: false, refusal });
@@ -75,14 +119,41 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   if (source.hosts && source.domainId !== source.hosts.domainId) throw new Error("managed_host.domain_mismatch: The pool must serve the instance's explicitly bound domain.");
   const now = source.now ?? Date.now;
   const flows = new FluxNodeOwnerFlows(source.service, source.domainId, now);
-  const runs = new FluxNodeRunRegistry();
+  const homes = new FluxNodeHomes(flows, source.service, source.domainId, now);
+  // What a named home project is checked against: a person's must be one they may use (`./homes/home-refusal.ts`).
+  const homeAccess = { service: source.service, projectAccess: source.projectAccess };
+  const store = source.runStore ?? (source.service.projectPaths.root ? createProjectFluxNodeRunStore(source.service, { find: () => flows.existingProjectId(), make: () => flows.ownerProjectId() }) : createMemoryFluxNodeRunStore());
+  const runs = new FluxNodeRunRegistry(store, now);
   const keys = new FluxNodeIdempotencyKeys(source.service);
   const activeScopes = new Map<string, FluxNodeRun>();
+  const carryOns = new FluxNodeCarryOns();
   const pins = new FluxNodePins(source.service, flows, now);
+  const startLocationOf = source.startLocationOf ?? ((spec: FluxNodeSpec) => spec.start);
+  // A run that names a Flow (`flow`) runs that Flow's FluxNode, resolved one way for every client (`./by-flow/`).
+  const ofFlow: FluxNodeOfFlowSource = { service: source.service, homes, pins, runtimeOf: fluxNodeProjectRuntime(source) };
+  const runtimeOf = (spec: FluxNodeSpec) => {
+    const selected = fluxNodeRuntimeView(source.runtimes, spec.runtime);
+    if ("unserved" in selected) throw new Error(`fluxnode.runtime_unserved: ${selected.unserved}`);
+    return selected.view;
+  };
   const context: FluxNodeRunContext = {
-    service: source.service, flows, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now,
-    startLocationOf: source.startLocationOf ?? ((spec) => spec.start), personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS,
-    judgedWith: (flowId) => runs.judgedWith(flowId)
+    service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf,
+    personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf
+  };
+  /** The stored runs read back before anything is asked of them; a store that cannot be read refuses the call. */
+  const ready = async (): Promise<FluxNodeServiceRefusal | undefined> => {
+    try {
+      await runs.ready();
+    } catch {
+      return { code: "internal", message: "Core could not read the runs it keeps." };
+    }
+    return undefined;
+  };
+  /** Why the FluxNode's runtime cannot run here, or nothing (`./runtime-view/`). A pipeline names none. */
+  const unserved = (registered: FluxNodeRegistered): string | undefined => {
+    if (isRegisteredPipeline(registered)) return undefined;
+    const selected = fluxNodeRuntimeView(source.runtimes, registered.spec.runtime);
+    return "unserved" in selected ? selected.unserved : fluxNodeEnvironmentScopeProblem(source.environmentScope, selected.selected, registered.spec);
   };
 
   const pipelines: FluxNodePipelineContext = {
@@ -94,14 +165,17 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       const carried: FluxNodeRunCarried = { inputs, ...(actScope === undefined ? {} : { actScope }), ...(parent.carried.options === undefined ? {} : { options: parent.carried.options }), correlationId: parent.carried.correlationId ?? parent.runId };
       const issues = inputIssuesOf(registered, inputs);
       if (issues.length) return { refusal: `The inputs of a call to "${registered.name}" do not fit it: ${issues[0]?.path ?? ""} ${issues[0]?.message ?? ""}`.trim() };
-      const run = await launch(registered, carried, undefined, parent.carried.targets);
+      const unservedHere = unserved(registered);
+      if (unservedHere) return { refusal: unservedHere };
+      // A child run is its parent's caller's: theirs to see, and paid by whoever pays for the parent.
+      const run = await launch(registered, carried, undefined, parent.carried.targets, { owner: parent.owner, payer: parent.payer });
       if (!run) return { refusal: runs.accepting ? "Another live or unverified engine owns this child execution." : "The FluxNode service is closing." };
       if ("unreadable" in run) return { refusal: run.unreadable.message };
       return { run, ended: runs.get(run.runId)!.finished };
     }
   };
 
-  const launch = async (registered: FluxNodeRegistered, carried: FluxNodeRunCarried, key: { key: string; request: unknown; scope: string } | undefined, admittedTargets?: Readonly<Record<string, string>>): Promise<FluxNodeRun | { unreadable: Error } | undefined> => {
+  const launch = async (registered: FluxNodeRegistered, carried: FluxNodeRunCarried, key: { key: string; request: unknown; scope: string } | undefined, admittedTargets: Readonly<Record<string, string>> | undefined, made: Made): Promise<FluxNodeRun | { unreadable: Error } | undefined> => {
     if (!runs.accepting) return undefined;
     return await runs.track(async () => {
     const runId = `fnr-${randomUUID()}`;
@@ -135,6 +209,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
           choose: async () => {
             if (scoped.taskKey !== undefined) return scoped.taskKey;
             if (isRegisteredPipeline(registered)) return fluxNodeCallerKey(registered);
+            // A words-keyed run's binding keeps a marker; its attempt names the task by its words (`./caller-key.ts`).
+            if (scoped.context?.taskIdentity === "words") return fluxNodeCallerKey({ ...registered, words: true });
             const options = resolveFluxNodeOptions(registered.spec.options, scoped.options);
             return fluxNodeCallerKey({ ...registered, ...(options.mode === "explore" ? { explore: scoped.actScope } : { pinned: Boolean((await pins.view(registered)).record) }) });
           }
@@ -145,24 +221,25 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
         }
         scoped.taskKey = binding.taskKey;
         scoped.targets = binding.targets;
-        const made = new FluxNodeRun(runId, { name: registered.name, specHash: registered.specHash, projectId: registered.projectId, flowId: registered.flowId, flowPath: registered.flowPath }, scoped, fluxNodeApiPath("runEvents", { runId }), now, secrets);
-        run = made;
-        activeScopes.set(scope, made);
-        runs.add(made, registered, async () => {
+        const created = new FluxNodeRun(runId, { name: registered.name, specHash: registered.specHash, projectId: registered.projectId, flowId: registered.flowId, flowPath: registered.flowPath }, scoped, fluxNodeApiPath("runEvents", { runId }), now, secrets, { owner: made.owner });
+        created.payer = made.payer;
+        run = created;
+        activeScopes.set(scope, created);
+        runs.add(created, registered, async () => {
           let released: Promise<void> | undefined;
           const release = (): Promise<void> => released ??= (async () => {
             try { await cleanup(); }
             catch (error) {
               runs.finalizationFailed(error);
-              made.tell({ type: "step", flowId: registered.flowId, stepId: "execution.ownership", label: `Core could not release execution ownership (${error instanceof Error ? error.name : "unknown error"}).`, state: "failed" });
+              created.tell({ type: "step", flowId: registered.flowId, stepId: "execution.ownership", label: `Core could not release execution ownership (${error instanceof Error ? error.name : "unknown error"}).`, state: "failed" });
             }
           })();
           let result: FluxNodeRunResult;
-          try { result = await finish(context, pipelines, runs, made, registered, release); }
+          try { result = await finish(context, pipelines, runs, created, registered, release); }
           finally { await release(); }
-          made.end(result);
-        }, key);
-        return made;
+          created.end(result);
+        }, key, made.home);
+        return created;
       } catch (error) {
         try { await cleanup(); }
         catch (cleanupError) {
@@ -179,9 +256,11 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   return {
     close: () => runs.close(),
     async register(_caller, request) {
-      if (!runs.accepting) return refuse({ code: "invalid_request", message: "The FluxNode service is closing." });
+      if (!runs.accepting) return refuse(CLOSING);
       return await runs.track(async () => {
       const { spec, pipeline } = request;
+      const badSpec = spec === undefined ? undefined : fluxNodeSpecRefusal(spec);
+      if (badSpec) return refuse(badSpec);
       if (pipeline !== undefined && spec === undefined) {
         const bindings = await fluxNodeSecretBindings({ pipeline }, {}, flows);
         if (bindings.problem) return refuse({ code: "invalid_request", message: bindings.problem });
@@ -193,18 +272,30 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     },
 
     async start(caller, request) {
-      if (!runs.accepting) return refuse({ code: "invalid_request", message: "The FluxNode service is closing." });
+      if (!runs.accepting) return refuse(CLOSING);
+      const unread = await ready();
+      if (unread) return refuse(unread);
       request = structuredClone(request);
+      const owner = fluxNodeRunOwner(caller);
       return await runs.track(async () => {
-      return await keys.start(request.idempotencyKey, async () => {
+      return await keys.start(request.idempotencyKey === undefined ? undefined : fluxNodeKeySlot(owner, request.idempotencyKey), async () => {
+      const badSpec = request.spec === undefined ? undefined : fluxNodeSpecRefusal(request.spec);
+      if (badSpec) return refuse(badSpec);
       if (source.hosts && request.spec !== undefined && request.spec.runtime !== source.hosts.domainId) return refuse({ code: "invalid_request", message: "This FluxNode must explicitly name the runtime served by this instance's managed host pool." });
       if (request.pipeline !== undefined) {
         const bindings = await fluxNodeSecretBindings({ pipeline: request.pipeline }, request.inputs ?? {}, flows);
         if (bindings.problem) return refuse({ code: "invalid_request", message: bindings.problem });
       }
-      const target = await targetOf(flows, runs, request);
+      const problem = request.resumeHandle === undefined ? await fluxNodeContextRefusal(homeAccess, caller, request.context) : undefined;
+      if (problem) return refuse(problem);
+      const target = await fluxNodeTargetOf({ service: source.service, homes, runs, startLocationOf, ofFlow }, caller, request);
       if ("refusal" in target) return refuse(target.refusal);
+      // A resume works on in the first run's home: still only while the person may use it.
+      const homeLost = request.resumeHandle !== undefined && target.home !== undefined ? await fluxNodeHomeRefusal(homeAccess, caller, target.home, "context.home") : undefined;
+      if (homeLost) return refuse(homeLost.code === "invalid_request" ? { code: "invalid_request", message: "This run's home project is not one you may use now, so it cannot be continued." } : homeLost);
       if (source.hosts && !isRegisteredPipeline(target.registered) && target.registered.spec.runtime !== source.hosts.domainId) return refuse({ code: "invalid_request", message: "This FluxNode must explicitly name the runtime served by this instance's managed host pool." });
+      const unservedHere = unserved(target.registered);
+      if (unservedHere) return refuse({ code: "invalid_request", message: unservedHere });
       const issues = inputIssuesOf(target.registered, target.carried.inputs);
       if (issues.length) return refuse({ code: "invalid_inputs", message: "The inputs do not fit this FluxNode.", issues });
       if (isRegisteredPipeline(target.registered) && !source.service.runDatasets.available) return refuse({ code: "invalid_request", message: "A pipeline requires immutable source snapshot storage before it can start." });
@@ -222,18 +313,24 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       });
       if (bindings.problem) return refuse({ code: "invalid_request", message: bindings.problem });
       const identity = fluxNodeRequestIdentity(request, bindings.pointers);
-      const previous = runs.keyed(request.idempotencyKey, identity.projection);
-      if (previous === "conflict") return refuse({ code: "idempotency_conflict", message: "That idempotency key was used with a different request." });
+      const conflict: FluxNodeServiceRefusal = { code: "idempotency_conflict", message: "That idempotency key was used with a different request." };
+      const previous = runs.keyed(owner, request.idempotencyKey, identity.projection);
+      if (previous === "conflict") return refuse(conflict);
       if (previous) return ok(runs.get(previous.runId)!.run.state());
       const claim = request.idempotencyKey === undefined ? undefined : await keys.claim(target.registered.projectId, caller, request.idempotencyKey, identity);
-      if (claim === "conflict") return refuse({ code: "idempotency_conflict", message: "That idempotency key was used with a different request." });
+      if (claim === "conflict") return refuse(conflict);
       // Recheck after the serialized durable claim: concurrent starts must not both launch an execution.
-      const keyed = runs.keyed(request.idempotencyKey, identity.projection);
-      if (keyed) {
-        return keyed === "conflict" ? refuse({ code: "idempotency_conflict", message: "That idempotency key was used with a different request." }) : ok(runs.get(keyed.runId)!.run.state());
-      }
+      const keyed = runs.keyed(owner, request.idempotencyKey, identity.projection);
+      if (keyed) return keyed === "conflict" ? refuse(conflict) : ok(runs.get(keyed.runId)!.run.state());
       if (claim === "busy") return refuse({ code: "invalid_request", message: "Another live or unverified engine owns this keyed execution. Continue through its owning engine before starting it here." });
-      const run = await launch(target.registered, target.carried, request.idempotencyKey === undefined || !claim ? undefined : { key: request.idempotencyKey, request: identity.projection, scope: claim.scope }, targets.targets);
+      const made: Made = { owner, payer: caller.principal === "person" ? fluxNodeModelCaller(caller, OWNER) : undefined, home: target.home };
+      const launching = () => launch(target.registered, target.carried, request.idempotencyKey === undefined || !claim ? undefined : { key: request.idempotencyKey, request: identity.projection, scope: claim.scope }, targets.targets, made);
+      // A resume of a run whose attempt is known carries that attempt on, held until the run ends (`./carry-on/`).
+      const carried = target.carriesOn === undefined ? { launched: await launching() } : await carryOns.launch(source.service,{ ...target.carriesOn, addUsd: request.addBudgetUsd ?? 0 }, launching, async (going) => {
+        if (going && !("unreadable" in going)) await runs.get(going.runId)?.finished;
+      });
+      if ("refused" in carried) return refuse({ code: "invalid_request", message: carried.refused.say, issues: [{ path: "/resumeHandle", code: `resume.${carried.refused.code}`, message: carried.refused.say }] });
+      const run = carried.launched;
       if (!run) return refuse({ code: "invalid_request", message: runs.accepting ? "Another live or unverified engine owns this execution. Continue through its owning engine before starting it here." : "The FluxNode service is closing." });
       if ("unreadable" in run) return refuse({ code: "invalid_request", message: run.unreadable.message });
       return ok(run.state());
@@ -241,65 +338,86 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       });
     },
 
-    async get(_caller, runId) {
-      const held = runs.get(runId);
-      return held ? ok(held.run.state()) : refuse({ code: "unknown_run", message: "No run has that id." });
+    async get(caller, runId) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      return held ? ok(held.run.state()) : refuse(NO_RUN);
     },
 
-    async events(_caller, runId, afterSeq, signal) {
-      const held = runs.get(runId);
-      return held ? ok(fluxNodeEventStream(held.run, afterSeq, signal)) : refuse({ code: "unknown_run", message: "No run has that id." });
+    async events(caller, runId, afterSeq, signal) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      return held ? ok(fluxNodeEventStream(held.run, afterSeq, signal)) : refuse(NO_RUN);
     },
 
-    async answer(_caller, runId, answer) {
-      const held = runs.get(runId);
-      if (!held) return refuse({ code: "unknown_run", message: "No run has that id." });
+    async answer(caller, runId, answer) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      if (!held) return refuse(NO_RUN);
       const refused = held.run.answer(answer);
       return refused ? refuse(refused) : ok({ accepted: true as const });
     },
 
-    async stop(_caller, runId, request) {
-      const held = runs.get(runId);
-      if (!held) return refuse({ code: "unknown_run", message: "No run has that id." });
+    async stop(caller, runId, request) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      if (!held) return refuse(NO_RUN);
       if (held.run.result) return refuse({ code: "run_ended", message: "This run has already ended." });
-      held.run.stop(request.reason);
+      // A person's own Stop can be carried on from (`./result-of.ts`); the program's is final.
+      held.run.stop(request.reason, caller.principal === "person");
       await settledWithin(held.finished, source.stopWaitMs ?? STOP_WAIT_MS);
       return ok(held.run.state());
     },
 
-    async list(_caller, query) {
-      return ok(runs.list(query));
+    async control(caller, runId, request) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      if (!held) return refuse(NO_RUN);
+      const refused = await fluxNodeRunControl(source.service, held.run, request);
+      return refused ? refuse(refused) : ok(held.run.state());
     },
 
-    async exportFlow(_caller, name, request) {
-      if (!runs.accepting) return refuse({ code: "invalid_request", message: "The FluxNode service is closing." });
+    async list(caller, query) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      return ok(runs.list(caller, query));
+    },
+
+    async evidence(caller, runId) {
+      const unread = await ready();
+      if (unread) return refuse(unread);
+      const held = runs.visible(caller, runId);
+      return held ? ok(await fluxNodeRunEvidence(source.service, held.run, (attemptId) => runs.segmentsOf(attemptId))) : refuse(NO_RUN);
+    },
+
+    async exportFlow(caller, name, request) {
+      if (!runs.accepting) return refuse(CLOSING);
       return await runs.track(async () => {
-      const found = await flows.find(name, request.specHash);
+      // A FluxNode living in a home project exports from there, a home checked as a run's is (`./homes/home-refusal.ts`).
+      const home = request.home?.projectId;
+      const unhomed = home === undefined ? undefined : await fluxNodeHomeRefusal(homeAccess, caller, home, "home");
+      if (unhomed) return refuse(unhomed);
+      const found = await homes.of(home).find(name, request.specHash);
       if ("missing" in found) return refuse(found.missing === "name" ? { code: "unknown_fluxnode", message: "No FluxNode has that name." } : { code: "unknown_spec_hash", message: "That FluxNode has no spec with that hash." });
       return await fluxNodeFlowExport(source.service, runs, pins, found.found, request, now());
       });
+    },
+
+    async exportFlowById(caller, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeExportOfFlow({ ...ofFlow, ...homeAccess, service: source.service, pins, runs, now }, caller, request));
+    },
+
+    async importFlow(caller, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeImportFlow({ ...homeAccess, service: source.service, homes, pins, now }, caller, request));
     }
   };
-}
-
-type Target = { registered: FluxNodeRegistered; carried: FluxNodeRunCarried } | { refusal: FluxNodeServiceRefusal };
-
-/** What a request runs: an inline spec, registered on the way; a registered name; or the run a resume handle continues. */
-async function targetOf(flows: FluxNodeOwnerFlows, runs: FluxNodeRunRegistry, request: FluxNodeRunRequest): Promise<Target> {
-  const carried = (inputs: JsonObject): FluxNodeRunCarried => ({ inputs, ...(request.options === undefined ? {} : { options: request.options }), ...(request.overrides === undefined ? {} : { overrides: request.overrides }), ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }) });
-  if (request.spec !== undefined) return { registered: (await flows.register(request.spec)).registered, carried: carried(request.inputs ?? {}) };
-  if (request.pipeline !== undefined) return { registered: (await flows.registerPipeline(request.pipeline)).registered, carried: carried(request.inputs ?? {}) };
-  if (request.name !== undefined) {
-    const found = await flows.find(request.name, request.specHash);
-    if ("missing" in found) return { refusal: found.missing === "name" ? { code: "unknown_fluxnode", message: "No FluxNode has that name." } : { code: "unknown_spec_hash", message: "That FluxNode has no spec with that hash." } };
-    // A name may hold a pipeline, which the contract cannot see from the request: refused here as it refuses an inline one.
-    if (isRegisteredPipeline(found.found) && request.overrides !== undefined) return { refusal: { code: "invalid_request", message: FLUXNODE_PIPELINE_OVERRIDES_MESSAGE, issues: [{ path: "/overrides", code: "run_request.overrides_on_pipeline", message: FLUXNODE_PIPELINE_OVERRIDES_MESSAGE }] } };
-    return { registered: found.found, carried: carried(request.inputs ?? {}) };
-  }
-  const held = request.resumeHandle === undefined ? undefined : runs.resumable(request.resumeHandle);
-  if (!held) return { refusal: { code: "unknown_run", message: "That resume handle names no run this engine can continue." } };
-  // The same inputs, key, options and overrides; a correlation id given now ties this run in, else the first one's.
-  return { registered: held.registered, carried: { ...held.run.carried, ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }) } };
 }
 
 function inputIssuesOf(registered: FluxNodeRegistered, inputs: JsonObject): FluxNodeIssue[] {

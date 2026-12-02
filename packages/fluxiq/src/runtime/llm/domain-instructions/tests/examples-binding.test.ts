@@ -24,7 +24,7 @@ describe("examples at the runtime binding boundary", () => {
     receiverState.set(caller, "original host");
     const checked = automationStudioLlmEvidenceRuntimeBindingChecked(caller);
     const service = new AutomationStudioService().bindLlmEvidenceRuntime(caller);
-    const stored = (service as unknown as { llmEvidenceRuntime: AutomationStudioLlmEvidenceRuntimeBinding }).llmEvidenceRuntime;
+    const stored = (service as unknown as { slots: { evidence: AutomationStudioLlmEvidenceRuntimeBinding } }).slots.evidence;
     const snapshots: AutomationStudioLlmEvidenceRuntimeBinding[] = [checked, stored];
     for (const snapshot of snapshots) {
       expect(snapshot.describeCall?.({ projectId: "p", flowId: "f", toolId: "tool", value: {} })).toEqual({ target: "original host" });
@@ -49,7 +49,7 @@ describe("examples at the runtime binding boundary", () => {
     const caller = new HostBinding();
     const checked = automationStudioLlmEvidenceRuntimeBindingChecked(caller);
     const service = new AutomationStudioService({ llmEvidenceRuntime: caller });
-    const stored = (service as unknown as { llmEvidenceRuntime: AutomationStudioLlmEvidenceRuntimeBinding }).llmEvidenceRuntime;
+    const stored = (service as unknown as { slots: { evidence: AutomationStudioLlmEvidenceRuntimeBinding } }).slots.evidence;
     const snapshots: AutomationStudioLlmEvidenceRuntimeBinding[] = [checked, stored];
     for (const snapshot of snapshots) {
       expect(snapshot.describeCall?.({ projectId: "p", flowId: "f", toolId: "tool", value: {} })).toEqual({ target: "private host state" });
@@ -102,7 +102,7 @@ describe("examples at the runtime binding boundary", () => {
     const first = new AutomationStudioService({ llmEvidenceRuntime: caller });
     const second = new AutomationStudioService().bindLlmEvidenceRuntime(caller);
     // Observe the actual private store without adding a product inspection API.
-    const stored = (service: AutomationStudioService) => (service as unknown as { llmEvidenceRuntime: AutomationStudioLlmEvidenceRuntimeBinding }).llmEvidenceRuntime.flowScriptExamples;
+    const stored = (service: AutomationStudioService) => (service as unknown as { slots: { evidence: AutomationStudioLlmEvidenceRuntimeBinding } }).slots.evidence.flowScriptExamples;
     expect(stored(first)).not.toBe(stored(second));
     authored.act[0] = "changed";
     caller.flowScriptExamples = { version: "v2" };

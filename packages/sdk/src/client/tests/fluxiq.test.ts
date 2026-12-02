@@ -5,7 +5,7 @@ import { checkedListingsScenario } from "../../tests/fake-engine/checked-listing
 import { listingsNode } from "../../tests/fake-engine/listings-node.ts";
 import { startKeyedEngine, type KeyedEngine } from "../../tests/fake-engine/start-keyed-engine.ts";
 import type { Scenario } from "../../tests/fake-engine/start-fake-engine.ts";
-import { FluxIQ } from "../fluxiq.ts";
+import { FluxIQ } from "../../node/index.ts";
 
 let started: KeyedEngine | undefined;
 

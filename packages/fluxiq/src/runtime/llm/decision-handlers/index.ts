@@ -19,5 +19,4 @@ export * from "./refused-repeat.ts";
 export * from "./repeat-stall.ts";
 export * from "./rerun-result.ts";
 export * from "./searching.ts";
-export * from "./stall-recovery.ts";
 export * from "./types.ts";

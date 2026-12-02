@@ -44,6 +44,24 @@ import type { AppRouteIamContract, AppRouteResource, AppRouteResourceInput } fro
 //   Which environment a request may touch is decided again by the
 //   controller's IAM resolver: only one recorded under the caller's account
 //   and workspace.
+// - the FluxNode API (`/api/fluxnode/v1/...`, t1114 B5), one catch-all route
+//   whose variant is the contracts' endpoint name: every client reaches
+//   FluxNodes as its person, by the panel's sign-in, a paired client's token
+//   or an API key. Registering a spec and starting a run act on the workspace
+//   (a top-level create); reading, following, answering, stopping and taking
+//   over a run, and reading what it did (its evidence), act on the workspace
+//   too, because the run is the person's own by construction: the FluxNode
+//   service refuses every other person's run as one that does not exist, so
+//   no FRN names a run here. Starting, answering, stopping and taking over
+//   need `runtime.control`, reads `programs.read`, a spec, an export and an
+//   import of a Flow `flows.write`, the same for every caller. Each is also
+//   in Core's IAM action catalog (`IAM_APP_ROUTE_ACTIONS`), with the
+//   endpoint as its variant, and its reads are in `ReadOnlyAccess`;
+// - the panel's two offline settings (`/api/panel/offline-settings`, t1114 I-7):
+//   configuration is the panel's (user, 2026-11-27), so a panel caller only.
+//   Reading acts on the project named, else the workspace; the workspace's
+//   pair is set by `programs.write` on the workspace (on `service` only an
+//   administrator), a project's by `flows.write` on that project.
 
 const FRAMEWORK_PROGRAM_ID = "framework";
 
@@ -91,6 +109,20 @@ const ACCOUNT_MEMBER_PATH = "/api/accounts/member";
 function memberChange(variant: string, action: string): AppRouteIamContract {
   return { path: ACCOUNT_MEMBER_PATH, method: "POST", variant, action, callers: { panel: "identity.manage" }, resource: person };
 }
+
+const FLUXNODE_PATH = "/api/fluxnode/v1/[...path]";
+
+function fluxNode(method: "GET" | "POST", endpoint: string, action: string, permission: "programs.read" | "runtime.control" | "flows.write"): AppRouteIamContract {
+  return { path: FLUXNODE_PATH, method, variant: endpoint, action, callers: { panel: permission, "paired-client": permission, "api-key": permission }, resource: workspace };
+}
+
+const projectOrWorkspace: AppRouteResource = {
+  from: "the project of query projectId; the workspace when it names none",
+  of: (input) => {
+    const projectId = text(input, "projectId");
+    return projectId === null ? { kind: "workspace" } : { kind: "project", projectId };
+  }
+};
 
 function framework(method: "GET" | "POST", path: string, action: string, permission: "programs.read" | "programs.write", variant?: string): AppRouteIamContract {
   return { path, method, ...(variant === undefined ? {} : { variant }), action, callers: { panel: permission }, programId: FRAMEWORK_PROGRAM_ID, resource: frameworkProgram };
@@ -141,5 +173,20 @@ export const APP_ROUTE_IAM_CONTRACTS: readonly AppRouteIamContract[] = Object.fr
   { path: "/api/platform/v1/environments", method: "POST", action: "iam:CreateEnvironment", callers: { panel: "none" }, resource: workspace },
   { path: "/api/platform/v1/environments/[environmentId]/start", method: "POST", action: "iam:StartEnvironment", callers: { panel: "none" }, resource: workspace },
   { path: "/api/platform/v1/environments/[environmentId]/stop", method: "POST", action: "iam:StopEnvironment", callers: { panel: "none" }, resource: workspace },
-  { path: "/api/platform/v1/environments/[environmentId]", method: "DELETE", action: "iam:DeleteEnvironment", callers: { panel: "none" }, resource: workspace }
+  { path: "/api/platform/v1/environments/[environmentId]", method: "DELETE", action: "iam:DeleteEnvironment", callers: { panel: "none" }, resource: workspace },
+  fluxNode("POST", "specs", "studio:CreateFluxNodeSpec", "flows.write"),
+  fluxNode("POST", "runs", "studio:CreateFluxNodeRun", "runtime.control"),
+  fluxNode("GET", "runs", "studio:ListFluxNodeRuns", "programs.read"),
+  fluxNode("GET", "run", "studio:GetFluxNodeRun", "programs.read"),
+  fluxNode("GET", "runEvents", "studio:FollowFluxNodeRun", "programs.read"),
+  fluxNode("POST", "runAnswers", "studio:AnswerFluxNodeRun", "runtime.control"),
+  fluxNode("POST", "runStop", "studio:StopFluxNodeRun", "runtime.control"),
+  fluxNode("POST", "runControl", "studio:ControlFluxNodeRun", "runtime.control"),
+  fluxNode("POST", "fluxNodeExport", "studio:ExportFluxNodeFlow", "flows.write"),
+  fluxNode("GET", "runEvidence", "studio:GetFluxNodeRunEvidence", "programs.read"),
+  fluxNode("POST", "flowImport", "studio:ImportFluxNodeFlow", "flows.write"),
+  fluxNode("POST", "flowExport", "studio:ExportFluxNodeFlowById", "flows.write"),
+  { path: "/api/panel/offline-settings", method: "GET", action: "studio:GetOfflineSettings", callers: { panel: "programs.read" }, resource: projectOrWorkspace },
+  { path: "/api/panel/offline-settings", method: "POST", variant: "workspace", action: "studio:SetWorkspaceOfflineSettings", callers: { panel: "programs.write" }, resource: workspace },
+  { path: "/api/panel/offline-settings", method: "POST", variant: "project", action: "studio:SetProjectOfflineSettings", callers: { panel: "flows.write" }, resource: project }
 ] satisfies AppRouteIamContract[]);

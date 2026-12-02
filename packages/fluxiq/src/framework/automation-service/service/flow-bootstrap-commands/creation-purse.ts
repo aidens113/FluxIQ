@@ -8,7 +8,10 @@
 // call that decided to build the Flow is saved into that record with the rest.
 // A repair's build carries nothing here and never reads or writes that record:
 // it is handed only what its repair's purse has left
-// (`../../recovery/refuted-result/purse.ts`).
+// (`../../recovery/refuted-result/purse.ts`). An answer-first attempt keeps no
+// record either, so no attempt's spend carries into the next, but it was asked
+// for by a request whose reading cost money: with `carryInterpretation` its purse
+// carries that reading's spend (t1114 B10c).
 //
 // **In a Lab-scoped run the record is the Flow's whole purse (t438).** The
 // user's words (2026-10-01): "bring the ceiling down to $0.1 per flow max".
@@ -68,8 +71,14 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
   repair: boolean;
   /** Whether the record is the Flow's whole purse and outlives the creation: by default, whether the run cost ceiling is Lab-scoped. */
   flowPurse?: boolean | undefined;
-  /** What the chat's reading of the message that asked for the build cost: carried on top of the record's spend. A repair ignores it. */
+  /** What the chat's reading of the message that asked for the build cost: carried on top of the record's spend. A repair ignores it, unless `carryInterpretation`. */
   interpretationCostUsd?: number | undefined;
+  /**
+   * A build that keeps no creation record yet was asked for by a request whose reading cost money: an answer-first
+   * attempt (t1114 B10c). Its purse carries the reading's spend, as a creation's does, and still reads and writes no
+   * creation record, so one attempt's spend never carries into the next. Only with `repair`; a creation carries it anyway.
+   */
+  carryInterpretation?: boolean | undefined;
   /** How many priced calls that reading was: the record's `chat` calls in a Lab-scoped run. */
   interpretationCalls?: number | undefined;
   /** The build's purse, in dollars. It counts no calls (t1056: "A purse is dollars, never a count of calls"). */
@@ -78,7 +87,7 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
   const { store, projectId, flowId, repair } = input;
   const flowPurse = input.flowPurse ?? resolveAutomationStudioLlmTestRunCostCeilingUsd() !== undefined;
   const creation = repair ? undefined : await store.get(projectId, flowId);
-  const interpretationUsd = repair ? 0 : input.interpretationCostUsd ?? 0;
+  const interpretationUsd = repair && input.carryInterpretation !== true ? 0 : input.interpretationCostUsd ?? 0;
   // In a Lab-scoped run the chat's reading is the Flow's spend: added to its record, which is then what the build carries.
   const labCreation = flowPurse && !repair;
   if (labCreation && interpretationUsd > 0) await store.add(projectId, flowId, interpretationUsd, { phase: "chat", calls: input.interpretationCalls ?? 0 });

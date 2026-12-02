@@ -21,10 +21,12 @@ export type AppRouteResourceRefs = NonNullable<AuthorizeInput["resources"]>;
 export type AppRouteMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 /**
- * How the call arrived: the web panel's login cookie, or a paired client's
- * bearer token. It becomes the actor's `channel`.
+ * How the call arrived: the web panel's login cookie, a paired client's
+ * bearer token, or a person's API key session (the SDK's key exchange; only
+ * the FluxNode API accepts it, t1114 B5). The first two become the actor's
+ * `channel`; a key acts with no channel, as its person's own sign-in does.
  */
-export type AppRouteCaller = "panel" | "paired-client";
+export type AppRouteCaller = "panel" | "paired-client" | "api-key";
 
 /**
  * The permission a caller needed before IAM, exactly: one permission, or

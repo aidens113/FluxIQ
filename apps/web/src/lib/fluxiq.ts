@@ -3,6 +3,7 @@ import { getBrowserTrustRepository } from "../server/browser-trust";
 import { createWorkspaceTrustAuthority, workspaceKeyPrincipalAuthority, createWorkspaceSessionMetadata } from "../server/connect";
 import { FluxIQ, fluxiqLayoutV3Paths, removeFluxIQWorkspaceRoot, type FluxIQOptions } from "fluxiq";
 import type { HeldKeys } from "fluxiq/secret-keys";
+import type { KeySessionService } from "fluxiq/platform";
 import type { IdentityAuthorityOwner } from "fluxiq/auth";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -351,6 +352,7 @@ function createWebRuntimeState(): WebRuntimeState {
   };
   const createPrimary = () => opened(primaryId, createFluxIQWebInstance({
     ...iamOf(primaryId),
+    secretKeySessions: webKeySessions,
     ...(tenancy === "multi" ? { clientGatewayTrustedClientStore: (paths: FluxIQ["paths"]) => getBrowserTrustRepository(paths.fluxiq).scopedStore(primaryId) } : {})
   }));
   // The platform's identity directory, where every tenant's people sign in.
@@ -362,6 +364,7 @@ function createWebRuntimeState(): WebRuntimeState {
     clientGatewaySessionMetadata: createWorkspaceSessionMetadata(workspaceId),
     secretKeyPrincipalAuthority: workspaceKeyPrincipalAuthority(workspaceId),
     secretKeyIdentityAuthority: platformIdentity,
+    secretKeySessions: webKeySessions,
     identityDirectory: platformIdentity,
     instantiate: createTenantFluxIQInstance
   });
@@ -395,11 +398,12 @@ function createWebRuntimeState(): WebRuntimeState {
   return state;
 }
 
-export function createFluxIQWebInstance(options: Pick<FluxIQOptions, "iam" | "clientGatewayTrustedClientStore"> = {}): FluxIQ {
+export function createFluxIQWebInstance(options: Pick<FluxIQOptions, "iam" | "clientGatewayTrustedClientStore" | "secretKeySessions"> = {}): FluxIQ {
   const modelProvidersEnabled = resolveFluxIQModelProvidersEnabled();
   const rootDir = resolveFluxIQWebHostRoot(process.cwd());
   const extra = {
     ...(options.iam ? { iam: options.iam } : {}),
+    ...(options.secretKeySessions ? { secretKeySessions: options.secretKeySessions } : {}),
     ...(options.clientGatewayTrustedClientStore ? { clientGatewayTrustedClientStore: options.clientGatewayTrustedClientStore } : {})
   };
   const host = (globalThis as FluxIQWebGlobal).__fluxiqWebHostModule;
@@ -409,6 +413,15 @@ export function createFluxIQWebInstance(options: Pick<FluxIQOptions, "iam" | "cl
   }
   const domainId = hostPath && !explicitFluxIQDomainId() ? host?.domain?.id : null;
   return applyFluxIQHostModule(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}), modelProvidersEnabled, ...extra }));
+}
+
+/**
+ * The server's key sessions, which prove again, at each release of a person's model key, the API key's session a
+ * FluxNode run was started with (`select-api-key.ts` names the run's payer by it). Loaded on first use, as the key
+ * session service itself reads this module.
+ */
+async function webKeySessions(): Promise<Pick<KeySessionService, "validateSession">> {
+  return (await import("../server/key-sessions")).getKeySessionService();
 }
 
 /** Resolve and fully close the host's probe before a synchronous primary can open storage on the same root. */

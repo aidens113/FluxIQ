@@ -1,5 +1,4 @@
 export * from "./agent.ts";
-export * from "./bind.ts";
 export * from "./bounded.ts";
 export * from "./contracts.ts";
 export * from "./default-hub.ts";

@@ -123,10 +123,10 @@ function FlowEditorStartPane(props: { projectId: string | null; flow: any; onCre
         : null}
       {props.projectId && flowId && commands.taskInstructions ? <TaskInstructionsPanel commands={commands.taskInstructions} flowId={flowId} onSaved={() => setRevision((value) => value + 1)} projectId={props.projectId} /> : null}
       {canDescribeTheJob
-        ? <BlankFlowAuthoringPanel commands={commands} flow={props.flow} {...(props.onOpenAdaptation ? { onOpenAdaptation: props.onOpenAdaptation } : {})} projectId={props.projectId} readiness={readiness} />
+        ? <BlankFlowAuthoringPanel commands={commands} flow={props.flow} projectId={props.projectId} readiness={readiness} />
         : null}
       {canImprove
-        ? <ImproveFlowPanel commands={improvementCommands} flow={props.flow} {...(props.onOpenAdaptation ? { onOpenAdaptation: props.onOpenAdaptation } : {})} projectId={props.projectId} readiness={readiness} />
+        ? <ImproveFlowPanel commands={improvementCommands} flow={props.flow} projectId={props.projectId} readiness={readiness} />
         : null}
     </section>
   );

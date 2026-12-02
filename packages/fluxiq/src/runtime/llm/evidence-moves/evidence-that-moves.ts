@@ -13,7 +13,7 @@
 // the names to their owners.
 
 /** Written afresh for every decision: the pages and views as they now stand, the record, the draft and what is left. */
-const REWRITTEN_TOOL_IDS: ReadonlySet<string> = new Set(["core.current_view", "core.current_flow", "core.evidence_history", "core.flow_draft", "core.budget", "core.newly_described_nodes"]);
+const REWRITTEN_TOOL_IDS: ReadonlySet<string> = new Set(["core.current_view", "core.evidence_history", "core.flow_draft", "core.budget", "core.newly_described_nodes"]);
 
 /**
  * Core's notes on one decision. Each leaves the window when a newer one of its
@@ -23,7 +23,7 @@ const REWRITTEN_TOOL_IDS: ReadonlySet<string> = new Set(["core.current_view", "c
  */
 export const AUTOMATION_STUDIO_LLM_PASSING_NOTE_TOOL_IDS: ReadonlySet<string> = new Set([
   "core.decision_check", "core.no_progress", "core.completion_check", "core.amendment_check", "core.request_check",
-  "core.repeat_check", "core.loop_check", "core.search_check", "core.refusal_run", "core.rerun_result", "core.stall_recovery", "core.rerun_check"
+  "core.repeat_check", "core.loop_check", "core.search_check", "core.refusal_run", "core.rerun_result", "core.rerun_check"
 ]);
 
 /** The list of a build's earlier calls it may run again, offered afresh on one decision under the tool's own id (`../prior-nodes/loop.ts`). */

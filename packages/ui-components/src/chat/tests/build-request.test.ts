@@ -67,8 +67,8 @@ test("a build started outside the chat shows what was asked as the person's mess
     assert.deepEqual(bubbles(root), [ASKED]);
     const steps = root.byClass("chat-step-msg");
     assert.equal(steps.length, 1, "one step: the decision, with its action as a card");
-    assert.equal(steps[0]!.byClass("chat-step-title")[0]!.textContent, "Opening the store");
-    assert.equal(steps[0]!.byClass("chat-step-text")[0]!.textContent, " — The build has to start on the store's home page.");
+    assert.equal(steps[0]!.byClass("chat-step-title")[0]!.textContent, "", "the decision's own message is the spoken line, so its title is hidden");
+    assert.equal(steps[0]!.byClass("chat-step-text")[0]!.textContent, "The build has to start on the store's home page.");
     assert.equal(steps[0]!.byClass("chat-card").length, 1);
     // Core's own look before the first decision is not a bare heading, once or twice.
     assert.equal(root.byClass("chat-step-title").filter((title) => title.textContent === "Looking at the page").length, 0);

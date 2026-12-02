@@ -61,6 +61,22 @@ describe("parseFluxNodeRunResult", () => {
     expect(codesOf({ ...ACHIEVED, status: "stopped", verdict: { label: "unverified" } })).toEqual([]);
   });
 
+  it("lets a stopped run carry a resume handle, and a setup wait say why", () => {
+    const stopped = { ...ACHIEVED, status: "stopped", verdict: { label: "unverified" } };
+    expect(codesOf({ ...stopped, resumeHandle: "resume_0123456789abcdef" })).toEqual([]);
+    const waiting = { ...ACHIEVED, status: "waiting_for_person", verdict: { label: "unverified" }, resumeHandle: "resume_0123456789abcdef", waitingFor: "Add a model key in the panel." };
+    expect(codesOf({ ...waiting, waitingReason: "setup" })).toEqual([]);
+    expect(codesOf({ ...waiting, waitingReason: "person" })).toEqual([]);
+    expect(codesOf({ ...waiting, waitingReason: "other" })).toHaveLength(1);
+    expect(codesOf({ ...ACHIEVED, waitingReason: "setup" })).toEqual(["/waitingReason run_result.waiting_reason"]);
+    expect(codesOf({ ...stopped, waitingReason: "person" })).toEqual(["/waitingReason run_result.waiting_reason"]);
+  });
+
+  it("takes the project and attempt a run happened in", () => {
+    expect(codesOf({ ...ACHIEVED, projectId: "proj_1", attemptId: "att_1" })).toEqual([]);
+    expect(codesOf({ ...ACHIEVED, projectId: "bad id" })).toHaveLength(1);
+  });
+
   it("holds a verdict's by and reason to its label", () => {
     expect(codesOf({ ...ACHIEVED, verdict: { label: "confirmed" } })).toEqual(["/verdict/by verdict.by"]);
     expect(codesOf({ ...ACHIEVED, status: "stopped", verdict: { label: "unverified", by: "judge" } })).toEqual(["/verdict/by verdict.by"]);

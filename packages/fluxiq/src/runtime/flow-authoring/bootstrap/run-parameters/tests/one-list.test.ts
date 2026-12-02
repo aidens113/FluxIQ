@@ -11,8 +11,6 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { automationStudioAttemptActTargetKeys } from "../../../../answer-first/act-record/index.ts";
 import { AutomationStudioExploredToggles } from "../../explored-toggles.ts";
-import { AutomationStudioLearnedPaces } from "../../learned-paces.ts";
-import type { AutomationStudioFlowBootstrapPlan } from "../../plan/index.ts";
 import { automationStudioExploredToggleTie } from "../../script-statements/index.ts";
 import { AUTOMATION_STUDIO_STEP_RUN_PARAMETERS, automationStudioIsStepRunParameter, automationStudioStepWithoutRunParameters } from "../index.ts";
 
@@ -31,13 +29,6 @@ describe("the one list of run parameters, as every identity reader reads it", ()
 
   it.each(NAMES)("the act record (target keys): %s leaves a step's keys as they are", (name) => {
     expect(automationStudioAttemptActTargetKeys(NODE, saved(name)).keys).toEqual(automationStudioAttemptActTargetKeys(NODE, RAN).keys);
-  });
-
-  it.each(NAMES)("a learned pace: a trial without %s paces the saved step that carries it", (name) => {
-    const paces = new AutomationStudioLearnedPaces();
-    paces.trial([{ attemptId: "a1", nodeId: "n1", definitionId: NODE, startedAt: 1, status: "failed", inputs: {}, outputs: {}, effects: [], pace: { inForceMs: 0, waitedMs: 0, raisedToMs: 1_200 } } as unknown as Parameters<AutomationStudioLearnedPaces["trial"]>[0][number]], { nodes: [{ id: "n1", parameterValues: RAN }] });
-    const plan = { schemaVersion: "0.1", router: { name: "R", rules: [], fallback: { kind: "subflow", targetSubflowKey: "primary" } }, subflows: [{ key: "primary", name: "Primary", role: "primary", edges: [], nodes: [{ key: "s1", definitionId: NODE, definitionVersion: "1.0.0", parameters: saved(name) }] }] } as unknown as AutomationStudioFlowBootstrapPlan;
-    expect(paces.lower(plan).subflows[0]!.nodes[0]!.paceMs).toBe(1_200);
   });
 
   it.each(NAMES)("an explored toggle: a trial node that carries %s is recorded by its parameters without it", (name) => {

@@ -56,11 +56,6 @@ describe("a paired client on the program route", () => {
         "append-turn",
         "answer-ask",
         "list-runtime-sessions",
-        "cancel-runtime-session",
-        "cancel-flow-bootstrap",
-        "pause-runtime-session",
-        "resume-runtime-session",
-        "get-runtime-run-control",
         "list-flow-summaries",
         "list-flow-runs",
         "get-flow-run-detail",
@@ -75,9 +70,6 @@ describe("a paired client on the program route", () => {
         "remove-task",
         "get-flow-metadata-detail",
         "update-flow-settings",
-        "carry-on-task-attempt",
-        "run-task-again",
-        "run-runtime-session",
         "generate-recording-proposal",
         "review-recording-flow-proposal",
         "remove-recording-entry",
@@ -85,7 +77,6 @@ describe("a paired client on the program route", () => {
         "list-project-parts",
         "get-project-part",
         "save-project-part",
-        "run-project-part",
       ],
       "secret-keys": ["snapshot"],
       "identity-access": ["get-my-preferences"],
@@ -95,12 +86,11 @@ describe("a paired client on the program route", () => {
     expect(Object.isFrozen(PAIRED_CLIENT_ENDPOINTS["secret-keys"])).toBe(true);
     expect(Object.isFrozen(PAIRED_CLIENT_ENDPOINTS["identity-access"])).toBe(true);
     expect(isPairedClientEndpoint("automation-studio", "append-turn")).toBe(true);
-    expect(isPairedClientEndpoint("automation-studio", "run-runtime-session")).toBe(true);
     expect(isPairedClientEndpoint("secret-keys", "snapshot")).toBe(true);
-    // Take over, Hand back and reading the hold (t376).
-    expect(isPairedClientEndpoint("automation-studio", "pause-runtime-session")).toBe(true);
-    expect(isPairedClientEndpoint("automation-studio", "resume-runtime-session")).toBe(true);
-    expect(isPairedClientEndpoint("automation-studio", "get-runtime-run-control")).toBe(true);
+    // Running, stopping and holding a run are FluxNode runs since t1114, never program endpoints.
+    for (const removed of ["run-runtime-session", "start-runtime-session", "cancel-runtime-session", "cancel-flow-bootstrap", "pause-runtime-session", "resume-runtime-session", "get-runtime-run-control", "run-project-part", "generate-flow-bootstrap-adaptation"]) {
+      expect(isPairedClientEndpoint("automation-studio", removed), removed).toBe(false);
+    }
     // What a recording may capture and whether direct requests are allowed: Core's policy, read before capture (t728).
     expect(isPairedClientEndpoint("automation-studio", "get-recording-capture-policy")).toBe(true);
     // The extension's project switcher lists projects; making, renaming and deleting one are the panel's (t1095).
@@ -199,24 +189,6 @@ describe("a paired client on the program route", () => {
       expect(projectPairedClientResponse("automation-studio", "projects", { ok: false, error: "No.", errorCode: "authorization.forbidden", payload: { projects: [{ id: "x", name: "y", ownerUserId: "user.alice" }] } }))
         .toEqual({ ok: false, error: "No.", errorCode: "authorization.forbidden" });
     });
-  });
-
-  it("carries an attempt on by its id and an amount only, never a Flow, a mode, a grant or a session", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "carry-on-task-attempt", payload);
-    expect(narrow({ projectId: "p", attemptId: "attempt.1", addUsd: 0 })).toEqual({ ok: true, payload: { projectId: "p", attemptId: "attempt.1", addUsd: 0 } });
-    for (const field of ["flowId", "authoringMode", "permittedConsequences", "authSessionId", "startLocation"]) {
-      expect(narrow({ projectId: "p", attemptId: "attempt.1", addUsd: 1, [field]: "x" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: `A paired client's carry-on may not carry ${field}.` });
-    }
-    expect(narrow(undefined)).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
-  });
-
-  it("runs a task again by its project and task only, never a Flow, a mode, a grant, a page or a session", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-task-again", payload);
-    expect(narrow({ projectId: "p", taskId: "task.1" })).toEqual({ ok: true, payload: { projectId: "p", taskId: "task.1" } });
-    for (const field of ["flowId", "authoringMode", "permittedConsequences", "authSessionId", "startLocation", "attemptId"]) {
-      expect(narrow({ projectId: "p", taskId: "task.1", [field]: "x" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: `A paired client's Run again may not carry ${field}.` });
-    }
-    expect(narrow(undefined)).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
   });
 
   it("renames or forgets a task by project, task and name only, so nothing else of Core can be reached through it", () => {
@@ -409,62 +381,9 @@ describe("a paired client on the program route", () => {
     expect(project({ ok: false, error: "No.", errorCode: "authorization.forbidden", payload: { startingHumanness: 9 } })).toEqual({ ok: false, error: "No.", errorCode: "authorization.forbidden" });
   });
 
-  it("runs only a saved Flow by id, never with inputs, an inline Flow or a side-effect authorization, and with no LLM unless it names the repair intent", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-runtime-session", payload);
-    expect(narrow({ projectId: "p", flowId: "flow.one" })).toEqual({ ok: true, payload: { projectId: "p", flowId: "flow.one", adaptiveMode: "no_llm_intervention" } });
-    expect(narrow({ projectId: "p", flowId: "flow.one", adaptiveMode: "deterministic" })).toEqual({ ok: true, payload: { projectId: "p", flowId: "flow.one", adaptiveMode: "deterministic" } });
-    expect(narrow({ projectId: "p", flowId: "flow.one", adaptiveMode: "no_llm_intervention", authorizedExternalSideEffects: false })).toMatchObject({ ok: true });
-    expect(narrow({ projectId: "p" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run must name a saved Flow by a string flowId." });
-    expect(narrow({ projectId: "p", flowId: 7 })).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
-    expect(narrow(undefined)).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
-    for (const field of ["flow", "permittedConsequences", "dryRunLlm", "useReusableContext", "inputs"]) {
-      expect(narrow({ flowId: "flow.one", [field]: "secret-value" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: `A paired client's run may not carry ${field}.` });
-    }
-    expect(narrow({ flowId: "flow.one", authorizedExternalSideEffects: true })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry authorizedExternalSideEffects." });
-    for (const adaptiveMode of ["fully_adaptive", "manual_approval", "default", "", 1]) {
-      expect(narrow({ flowId: "flow.one", adaptiveMode })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry an adaptiveMode that lets it invoke an LLM." });
-    }
-  });
-
   // The extension's Automations Run (t267): a saved Flow the person runs may be
   // repaired with their own key when its page changed. That one intent, under
   // the Flow's own mode: no mode is pinned, and none may be named beside it.
-  it("refuses a run naming authorizedDomainIds, whatever it names, because it widens the run beyond the bound domain", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-runtime-session", payload);
-    for (const authorizedDomainIds of [["desktop-automation"], ["web-automation"], [], null]) {
-      expect(narrow({ projectId: "p", flowId: "flow.one", authorizedDomainIds })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry authorizedDomainIds." });
-    }
-  });
-
-  it("refuses a run naming whose key pays and acts, or whose preferences it reads, with or without an intent: both come from the authenticated caller alone", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-runtime-session", payload);
-    const other = { actorUserId: "user.other", actorSessionId: "session.other", intent: "explore_and_adapt" };
-    for (const intent of [{}, { runIntent: "explore_and_adapt" }]) {
-      expect(narrow({ projectId: "p", flowId: "flow.one", ...intent, llmExecution: other })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry llmExecution." });
-      expect(narrow({ projectId: "p", flowId: "flow.one", ...intent, personUserId: "user.other" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may not carry personUserId." });
-    }
-  });
-
-  it("lets a paired client's run carry the explore_and_adapt intent, alone, under the Flow's own mode", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-runtime-session", payload);
-    expect(narrow({ projectId: "p", flowId: "flow.one", runIntent: "explore_and_adapt" })).toEqual({ ok: true, payload: { projectId: "p", flowId: "flow.one", runIntent: "explore_and_adapt" } });
-    expect(narrow({ projectId: "p", flowId: "flow.one", runIntent: "explore_and_adapt", authorizedExternalSideEffects: false })).toMatchObject({ ok: true });
-    for (const runIntent of ["diagnose_and_adapt", "diagnosis_only", "build_and_adapt", "verify_result", "", 1, null]) {
-      expect(narrow({ flowId: "flow.one", runIntent })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run may carry only the explore_and_adapt intent." });
-    }
-    for (const adaptiveMode of ["no_llm_intervention", "deterministic", "fully_adaptive", "manual_approval"]) {
-      expect(narrow({ flowId: "flow.one", runIntent: "explore_and_adapt", adaptiveMode })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's run that names an intent may not also carry adaptiveMode." });
-    }
-    for (const field of ["flow", "permittedConsequences", "dryRunLlm", "useReusableContext", "inputs"]) {
-      expect(narrow({ flowId: "flow.one", runIntent: "explore_and_adapt", [field]: "secret-value" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: `A paired client's run may not carry ${field}.` });
-    }
-    expect(narrow({ flowId: "flow.one", runIntent: "explore_and_adapt", authorizedExternalSideEffects: true })).toMatchObject({ ok: false, errorCode: "authorization.forbidden" });
-  });
-
-  it("never names a refused field's value", () => {
-    const refused = narrowPairedClientRequest("automation-studio", "run-runtime-session", { flowId: "flow.one", runIntent: "run-intent:do-not-echo" });
-    expect(JSON.stringify(refused)).not.toContain("do-not-echo");
-  });
 
   it("generates a recording proposal with the direct mapper only", () => {
     const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "generate-recording-proposal", payload);
@@ -493,17 +412,6 @@ describe("a paired client on the program route", () => {
     expect(narrow({ projectId: "p", flowId: "f", subflowId: "s", partId: "part.x" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: "A paired client's save may not carry partId." });
     expect(isPairedClientEndpoint("automation-studio", "list-project-parts")).toBe(true);
     expect(isPairedClientEndpoint("automation-studio", "get-project-part")).toBe(true);
-  });
-
-  it("runs a part with exactly its seven fields and names any other a token carries", () => {
-    const narrow = (payload: unknown) => narrowPairedClientRequest("automation-studio", "run-project-part", payload);
-    const whole = { projectId: "p", partId: "part.a", version: 2, inputs: { query: "shoes" }, permittedConsequences: ["create_new"], acknowledgedRepeat: true, newRunId: "id" };
-    expect(narrow(whole)).toEqual({ ok: true, payload: whole });
-    expect(narrow({ projectId: "p", partId: "part.a" })).toMatchObject({ ok: true });
-    for (const field of ["caller", "permission", "flowId", "runIntent", "authorizedDomainIds"]) {
-      expect(narrow({ projectId: "p", partId: "part.a", [field]: "x" })).toEqual({ ok: false, errorCode: "authorization.forbidden", error: `A paired client's part run may not carry ${field}.` });
-    }
-    expect(isPairedClientEndpoint("automation-studio", "run-project-part")).toBe(true);
   });
 
   it("passes every other endpoint's body unchanged", () => {

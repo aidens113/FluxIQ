@@ -70,8 +70,7 @@ source) plus SQLite full text over name, purpose and port names. There are no em
 model already in the loop covers paraphrase. `get-project-part` adds step labels in plain words,
 the calls tree, versions, and callers with their pin and whether a newer version passed.
 
-All four library routes (`list-project-parts`, `get-project-part`, `save-project-part`,
-`run-project-part`) assert the project's domain first and refuse a request naming another one.
+All three library routes (`list-project-parts`, `get-project-part`, `save-project-part`) assert the project's domain first and refuse a request naming another one.
 A paired client's token route already checks this, so the routes matter for any other caller.
 `service.projectParts` asserts nothing: a build and an attempt call it from inside their project.
 
@@ -83,7 +82,8 @@ project with nothing to offer gets no extra tool and not one more byte in a requ
 
 ## Running one
 
-`run-project-part` and `core.run_part` share one runner with no model. Before anything is sent:
+`core.run_part` uses the library's runner, with no model (the `run-project-part` endpoint was removed
+in t1114: a client runs work only through FluxNodes). Before anything is sent:
 same site; every start condition true (`unknown` fails); required inputs present; lasting classes
 within what was asked. A person running a part with lasting acts is told it will do them again,
 and the run needs `acknowledgedRepeat`. Refusals are closed codes in plain words, with nothing

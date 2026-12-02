@@ -35,10 +35,7 @@ function refusalCodes(feedback: unknown): string[] {
 
 /**
  * Each known reason the check's feedback names, once each, in plain words;
- * nothing for feedback that names none. The check that refuses a legacy
- * build's completion also refuses a candidate build's submitted steps
- * (`../../llm/harness-options/bootstrap-completion.ts`), so both read these
- * words (`../candidate/submission-words.ts`, t373).
+ * nothing for feedback that names none.
  */
 export function automationStudioActivityCheckRefusalReasons(feedback: unknown): string[] {
   return [...new Set(refusalCodes(feedback).map((code) => BECAUSE[code.split(".").at(-1)!.replace(/^evidence_completion_/u, "")]).filter((reason): reason is string => Boolean(reason)))];

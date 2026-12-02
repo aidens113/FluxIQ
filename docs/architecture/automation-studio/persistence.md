@@ -686,8 +686,9 @@ empty, and only a session with no stored detail at all is rebuilt; an index
 that is present but unreadable is an error, not a reason to rebuild.
 Runtime runs accept idempotency keys so duplicate callers receive the same run
 record, and adaptive execution allows only one active adaptive run per project.
-`cancel-runtime-session` aborts an in-process executor signal when available
-and marks queued/running sessions cancelled in durable storage.
+The service's `cancelRuntimeSession` aborts an in-process executor signal when available
+and marks queued/running sessions cancelled in durable storage (its `cancel-runtime-session`
+endpoint was removed in t1114: a person stops a run through the FluxNode API).
 
 A run left `running` by a process that is gone is ended the first time the
 service reads that project's runs (`framework/automation-service/service/runtime-session/orphaned-run-sweep.ts`).
@@ -829,7 +830,7 @@ The Automation Studio API exposes these as first-class framework endpoints:
 `list-flow-adaptations`, `get-flow-adaptation`,
 `get-flow-router-summary`, `list-flow-router-routes`,
 `list-flow-router-target-references`,
-`cancel-runtime-session`, and `export-flow-run-audit`.
+and `export-flow-run-audit`.
 The legacy `get-flow-router` read is retained for runtime/mutation
 compatibility and is not an ordinary browser data source.
 Flow Settings persists the DeepSeek provider, the chosen model from Core's configured set (`deepseek-flash` by default), opaque llmSecretKeyId, and bounded llmExecutionSettings containing input/output/total token limits, max calls (stored and read by nothing since t1056: no count of calls ends a build), timeout, max estimated cost, and retry count. The same execution object is projected into the SQL-backed Flow settings llm.execution detail and restored into the editable form. The settings endpoint validates the immutable 50,000-token hard ceiling, a call limit from one through the 64-call backstop, and the zero-retry policy before the canonical Flow save. llmSecretKeyId is an opaque reference to an encrypted record owned by the global Secret Keys program; Automation Studio never persists, requests, or renders the decrypted value. Settings discovery uses only metadata returned by secret-keys/snapshot and filters it by enabled state, provider, and global/Flow scope. Canonical settings saves also persist typed Flow interface ports, code-source publication pins, execution timeout/concurrency/domain grants, and nested training recovery budgets. Recovery-budget defaults are framework-owned (1 retry per action, 2 recovery attempts per subflow, and 2 reroutes per run); metadata overrides are merged per field and passed into graph execution. Flow Settings also persists `flowSizeSettings.maxNodesPerSubflow` in Flow metadata, the most nodes one Subflow may hold (default 100, whole number 1 through 1,000); `update-flow-settings` refuses a value outside that range naming the setting, and because the SQL settings row has no column for it the settings endpoints return it beside the row (see `llm-flow-bootstrap.md`, Flow Size). Visual Flow dependencies remain graph-derived from Call Flow nodes instead of duplicated settings state. Interactive Settings writes are sparse for framework-owned defaults: default-valued controlled keys are removed from Flow metadata and executionDefaults, while unrelated metadata and execution grants are retained. This makes reset-to-default durable and keeps effective-source labels truthful for both new and historically materialized defaults.

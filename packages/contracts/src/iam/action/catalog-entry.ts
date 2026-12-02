@@ -6,14 +6,17 @@ import { iamActionName, isIamActionName } from "./action-name.ts";
 
 const PROGRAM_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const ROUTE_PATH_PATTERN = /^\/[A-Za-z0-9._~\-/[\]]*$/u;
+const ROUTE_VARIANT_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/u;
 
 /**
  * What an action was generated from: a program endpoint in the program
- * registry, or one of the panel's app routes.
+ * registry, or one of the panel's app routes. A route that answers several
+ * actions on one method and path (a catch-all, or a body that names what it
+ * does) names which one by its `variant`, as the panel's route IAM table does.
  */
 export const iamActionSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("endpoint"), programId: z.string().regex(PROGRAM_ID_PATTERN), endpoint: z.string().regex(PROGRAM_ID_PATTERN) }).strict(),
-  z.object({ kind: z.literal("route"), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().max(512).regex(ROUTE_PATH_PATTERN) }).strict()
+  z.object({ kind: z.literal("route"), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().max(512).regex(ROUTE_PATH_PATTERN), variant: z.string().regex(ROUTE_VARIANT_PATTERN).optional() }).strict()
 ]);
 
 /**

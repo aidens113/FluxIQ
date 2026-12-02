@@ -1,9 +1,4 @@
-// Barrel for the answers site-reset refusals are built through (t743): the
-// closed failed conditions, where a call can meet them, their words, and the
-// one refusal constructor. Site-reset depends on this directory; it never
-// depends on site-reset.
-export * from "./agreeing.ts";
+// Barrel for where a call can meet a reset refusal's failed condition (t743), which a reset step gap still carries
+// (`../reset-admission/step/gaps.ts`). The closed failed conditions and their words went with the site-reset words
+// they fed (t1114 B16).
 export * from "./can-meet.ts";
-export * from "./condition-words.ts";
-export * from "./failed.ts";
-export * from "./refusal.ts";

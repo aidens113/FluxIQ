@@ -91,9 +91,16 @@ function rowsAt(evidence: JsonObject | undefined, key: string): JsonObject[] {
   return objects(at);
 }
 
-/** The rows carried under an output port (`AUTOMATION_STUDIO_NODE_OUTPUTS_KEY`): never shown, the same rows a pass carries. */
+/**
+ * The rows carried under an output port (`AUTOMATION_STUDIO_NODE_OUTPUTS_KEY`): never shown, the same rows a pass carries.
+ * A read's complete captured rows sit on `records`, kept off the enumerable fields so no model or trace view copies them
+ * (`engine/automation/records/capture.ts`); they are read here too, or a read that kept rows would look empty.
+ */
 function rowsIn(outputs: JsonObject | undefined): JsonObject[][] {
-  return Object.values(outputs ?? {}).map(objects);
+  if (!outputs) return [];
+  const lists = Object.values(outputs).map(objects);
+  const captured = Object.getOwnPropertyDescriptor(outputs, "records");
+  return captured && !captured.enumerable ? [...lists, objects(captured.value as JsonValue)] : lists;
 }
 
 function objects(value: JsonValue | undefined): JsonObject[] {

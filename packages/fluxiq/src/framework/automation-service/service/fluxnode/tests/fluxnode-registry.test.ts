@@ -48,8 +48,11 @@ describe("the FluxNode service's bookkeeping", () => {
     const first = await lane.run({ spec: unchecked(), inputs: { title: "Clock" }, options: { budgetUsd: 0 }, correlationId: "batch-1" });
     expect(first.result).toMatchObject({ status: "budget_out", resumeHandle: expect.any(String), cost: { calls: 0 } });
     expect(first.events.find((event) => event.type === "cost")).toMatchObject({ budgetUsd: 0 });
-    const resumed = await lane.run({ resumeHandle: first.result.resumeHandle });
-    expect(resumed.result).toMatchObject({ status: "budget_out", name: "library.find-loans", specHash: first.result.specHash, correlationId: "batch-1" });
+    // A resume carries the same attempt on (`../carry-on/`): with nothing added there is nothing to go on with.
+    expect(await lane.fluxNodes.start(OWNER, { resumeHandle: first.result.resumeHandle } as FluxNodeRunRequest)).toMatchObject({ ok: false, refusal: { code: "invalid_request", issues: [{ code: "resume.no_budget_added" }] } });
+    // Less added than a call costs: the same attempt, the same inputs, out of budget again.
+    const resumed = await lane.run({ resumeHandle: first.result.resumeHandle, addBudgetUsd: 0.0005 });
+    expect(resumed.result).toMatchObject({ status: "budget_out", name: "library.find-loans", specHash: first.result.specHash, correlationId: "batch-1", attemptId: first.result.attemptId });
     expect(resumed.result.runId).not.toBe(first.result.runId);
     expect(await lane.fluxNodes.start(OWNER, { resumeHandle: "resume.fnr-nothing-at-all" } as FluxNodeRunRequest)).toMatchObject({ ok: false, refusal: { code: "unknown_run" } });
 

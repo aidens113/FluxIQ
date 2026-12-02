@@ -21,7 +21,10 @@ const AUTHENTICATED_ONLY: AppRoutePermissionName = "programs.read";
 export async function authorizeAppRoute(api: AppRouteAuthorizer, contract: AppRouteIamContract, caller: AppRouteCaller, actor: AppRouteActor, input: AppRouteResourceInput = {}): Promise<AppRouteRefusal | null> {
   const required = contract.callers[caller];
   if (required === undefined) throw new Error(`${contract.method} ${contract.path} does not accept a ${caller} caller`);
-  const decided: AppRouteActor = required === "none" ? { ...actor, channel: caller, permissions: [...new Set([...actor.permissions, AUTHENTICATED_ONLY])] } : { ...actor, channel: caller };
+  // An API key's actor names no channel: a key acts with its person's own role, as their sign-in does.
+  const { channel: _claimed, ...unchanneled } = actor;
+  const channeled: AppRouteActor = caller === "api-key" ? unchanneled : { ...unchanneled, channel: caller };
+  const decided: AppRouteActor = required === "none" ? { ...channeled, permissions: [...new Set([...actor.permissions, AUTHENTICATED_ONLY])] } : channeled;
   const decision = await api.authorize({
     actor: decided,
     action: contract.action,

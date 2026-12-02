@@ -180,21 +180,4 @@ describe("the Flow size setting, end to end", () => {
     await expect(instance.reviewFlowBootstrapAdaptation({ ...review, action: "apply" })).rejects.toThrow(/FLOW_BOOTSTRAP_STALE/);
   }, 60_000);
 
-  it("shows the model an output schema sized by the Flow's setting", async () => {
-    const requests: AutomationStudioLlmTaskRequest[] = [];
-    const provider = mockProvider(async (request) => {
-      requests.push(request);
-      throw new Error("stop after the first request");
-    });
-    const { instance, project, flow, setMaxNodes } = await fixture({ provider, evidence: true });
-    await setMaxNodes(150);
-    await instance.generateFlowBootstrapAdaptation({ projectId: project.id, flowId: flow.flowId, caller: caller(), evidenceGuided: true }).catch(() => undefined);
-    // The draft completion asks only for a sentence; what grows with the Flow is
-    // the plan schema in the Bootstrap context the model reads beside it.
-    const context = requests.map((request) => (request.context as any).flowBootstrap).find(Boolean);
-    expect(context.maxNodesPerSubflow).toBe(150);
-    const subflow = context.outputSchema.$defs.subflow.properties;
-    expect(subflow.nodes.maxItems).toBe(150);
-    expect(subflow.edges.maxItems).toBe(automationStudioFlowBootstrapSizeLimits(150).maxEdgesPerSubflow);
-  }, 60_000);
 });

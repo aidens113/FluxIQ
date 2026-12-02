@@ -39,7 +39,7 @@ describe("every registered capability can be invoked from the conversation", () 
   it("says where the same thing is on screen", () => {
     for (const capability of PANEL_CAPABILITIES) {
       expect(capability.control.label.length, `${capability.id} does not say what its control is called.`).toBeGreaterThan(0);
-      expect(capability.endpoints.length, `${capability.id} reaches no endpoint.`).toBeGreaterThan(0);
+      expect(capability.endpoints.length > 0 || capability.fluxNode === true, `${capability.id} reaches no endpoint.`).toBe(true);
       expect(capability.phrases.length, `${capability.id} gives nothing for a person to say.`).toBeGreaterThan(1);
       expect(capability.summary.trim().endsWith("."), `${capability.id}'s summary should be a sentence.`).toBe(true);
     }

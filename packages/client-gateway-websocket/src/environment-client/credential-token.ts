@@ -1,5 +1,5 @@
+import type { FluxIQServerConnection } from "@fluxiq/contracts/connection";
 import { EnvironmentClientError } from "./error.ts";
-import type { FluxIQServerConnection } from "./server-connection.ts";
 
 /**
  * The token a hello carries for a connection's credential, or nothing when the

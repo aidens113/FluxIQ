@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { runInputs } from "../model";
 import type { OutlinePort } from "../wire";
+import { PersonNeededModal, type PersonAsk } from "../../automation-studio/fluxnode-runs";
 import type { RunState } from "./use-run";
 
 /**
  * The Run button, the Flow's inputs when it needs some, and where the run is. Running is never
  * gated by a PIN; what a run may do is the Flow's own declared scope.
  */
-export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]; ask(): void; cancel(): void; start(inputs: Record<string, unknown>): void }) {
+export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]; ask(): void; cancel(): void; start(inputs: Record<string, unknown>): void; stop(): void; takeControl(): void; returnControl(): void; person: PersonAsk }) {
   const { run, needs } = props;
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string>();
@@ -31,6 +32,10 @@ export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]
       <button type="button" className="flows-button flows-primary" disabled={run.state === "running"} onClick={press}>
         {run.state === "running" ? "Running…" : "▶ Run"}
       </button>
+      {run.state === "running" ? <>
+        <button type="button" className="flows-tool" onClick={props.stop}>Stop</button>
+        {run.holder === "fluxiq" ? <button type="button" className="flows-tool" onClick={props.takeControl}>Take control</button> : <button type="button" className="flows-tool" onClick={props.returnControl}>Return control</button>}
+      </> : null}
       {run.state === "asking" ? (
         <form className="flows-form" aria-label="What this run needs" onSubmit={submit}>
           {needs.map((port) => (
@@ -45,11 +50,12 @@ export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]
         </form>
       ) : null}
       <p className="flows-note" role="status">
-        {run.state === "running" ? <>Running the whole Flow. {runLink(run.runId, "Watch it in Runs")}</> : null}
+        {run.state === "running" ? <>{run.holder === "person" ? "You have the page. FluxIQ touches nothing until you return control." : `Running the whole Flow. ${run.live.label}: ${run.live.detail ?? (run.live.mode === "offline" ? "checking itself against earlier recordings." : "working on the website.")}`} {runLink(run.runId, "Watch it in Runs")}</> : null}
         {run.state === "ended" ? <>The run ended: {run.label}. {runLink(run.runId, "See what it did")}</> : null}
         {run.state === "lost" ? <>This page stopped waiting for the run; it may still be going. {runLink(run.runId, "Open it in Runs")}</> : null}
         {run.state === "refused" ? <>The Flow could not be run: {run.reason}{run.runId ? <> {runLink(run.runId, "See the run")}</> : null}</> : null}
       </p>
+      <PersonNeededModal ask={props.person} />
     </div>
   );
 }

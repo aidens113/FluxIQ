@@ -37,10 +37,10 @@ function standing(): AutomationStudioLlmEvidenceRepeatGuard {
 }
 
 describe("a refusal that invites its own resend", () => {
-  it("admits the identical submission once on the same page and revision, and refuses a second resend refused again", () => {
+  it("admits the identical submission once on the same page, and refuses a second resend refused again", () => {
     const guard = standing();
-    refused(guard, "core.submit_candidate", "submit-2", { summary: "Drop it", flow: SCRIPT_2 }, KEPT, "accepted_once");
-    // The resend the refusal invites runs, with another summary or none.
+    refused(guard, "core.submit_candidate", "submit-2", { flow: SCRIPT_2 }, KEPT, "accepted_once");
+    // The resend the refusal invites runs. Keyed on its whole input: no call is keyed on a Flow alone since t1114 B16.
     expect(guard.blocks("core.submit_candidate", { flow: SCRIPT_2 })).toBeUndefined();
     // Refused once more, marked or not, it is a failure like any: the invitation admitted one resend.
     refused(guard, "core.submit_candidate", "submit-3", { flow: SCRIPT_2 }, KEPT, "accepted_once");

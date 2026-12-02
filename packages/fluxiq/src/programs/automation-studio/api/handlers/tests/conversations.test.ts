@@ -28,6 +28,8 @@ import {
   AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT
 } from "../../../../../framework/automation-service/index.ts";
 import { AutomationStudioProjectDatabasePool } from "../../../../../framework/persistence/automation/index.ts";
+import { automationStudioConversationBoundFluxNodes, automationStudioConversationFluxNodeCaller } from "../../../../../runtime/conversations/index.ts";
+import { fakeEnvironments, fakeFluxNodes } from "../../../../../runtime/conversations/fluxnodes/tests/fake-fluxnodes.ts";
 import { cacheActor } from "./test-actor.ts";
 import { registerAutomationStudioConversationEndpoints } from "../conversations.ts";
 
@@ -47,6 +49,8 @@ function conversationApi(overrides: Record<string, unknown> = {}) {
     getAttachment: vi.fn().mockResolvedValue({ attachment: { kind: "run", ref: "run.17" }, payload: null }),
     respondToPersonTurn: vi.fn().mockResolvedValue({ turn: { turnId: "turn.1" }, response: { runNow: true }, problem: null }),
     callerFor: vi.fn((actor: { userId: string; sessionId: string }) => automationStudioConversationEffectiveCaller(actor)),
+    // No FluxNode service is bound in these: a command that would start work says so in words (t1114 I-5).
+    fluxNodesFor: vi.fn((actor: { userId: string; sessionId: string }) => automationStudioConversationBoundFluxNodes(null, automationStudioConversationFluxNodeCaller(actor, actor.sessionId.startsWith("client-gateway:")))),
     getAsk: vi.fn().mockResolvedValue(null),
     getTurn: vi.fn().mockResolvedValue(null),
     pendingAsks: vi.fn().mockResolvedValue([]),
@@ -300,8 +304,24 @@ describe("Automation Studio conversation API", () => {
     expect(conversations.appendAutomationTurn).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "conversation.one", attachment: { kind: AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT, ref: "flow.describe" } }));
   });
 
-  it("keeps an address that is not a web page, or is too long, out of what is on screen", async () => {
-    for (const pageUrl of ["javascript:alert(1)", "ftp://files.example/a", `https://shop.example/${"a".repeat(2_100)}`, "https://shop.example/a b", 42]) {
+  // Where the person is, is the client's own string in any environment (t1114): the run's environment judges it when the
+  // run is admitted, and Core only keeps it within what a start may be.
+  it("carries where the person is as their client wrote it, in any environment", async () => {
+    for (const pageUrl of ["screen://settings/wifi", "library://account", "ftp://files.example/a", "https://shop.example/kettles?q=blue"]) {
+      const { registry, conversations } = conversationApi();
+      await registry.call({
+        programId: "automation-studio",
+        endpoint: AUTOMATION_STUDIO_ENDPOINTS.appendConversationTurn,
+        scope: { domainId: null },
+        actor: writeActor,
+        payload: { projectId: "project.one", conversationId: "conversation.one", text: "make one here", capabilities: [], onScreen: { pageUrl: ` ${pageUrl} ` } }
+      });
+      expect(conversations.respondToPersonTurn.mock.calls[0]?.[0].onScreen, pageUrl).toEqual({ pageUrl });
+    }
+  });
+
+  it("keeps a start that is too long, holds a space or a control character, or is not text, out of what is on screen", async () => {
+    for (const pageUrl of [`screen://${"a".repeat(2_100)}`, "https://shop.example/a b", "screen://home\u0007", "", 42]) {
       const { registry, conversations } = conversationApi();
       await registry.call({
         programId: "automation-studio",
@@ -310,7 +330,7 @@ describe("Automation Studio conversation API", () => {
         actor: writeActor,
         payload: { projectId: "project.one", conversationId: "conversation.one", text: "make one here", capabilities: [], onScreen: { pageUrl } }
       });
-      expect(conversations.respondToPersonTurn.mock.calls[0]?.[0].onScreen, String(pageUrl).slice(0, 40)).toEqual({});
+      expect(conversations.respondToPersonTurn.mock.calls[0]?.[0].onScreen, JSON.stringify(pageUrl).slice(0, 40)).toEqual({});
     }
   });
 
@@ -364,13 +384,12 @@ describe("Automation Studio conversation API", () => {
           conversations
         }
       });
-      const runs: unknown[] = [];
-      registry.register({ programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.runRuntimeSession, permission: "runtime.control", classification: "authoring", handler: (request) => { runs.push(request.payload); return { ok: true, payload: { runtimeSession: { runId: "run.1", status: "succeeded" }, terminalReason: "Run completed.", durableBehaviorChanged: false } }; } });
-      // The answer names what ran, read from the Flow itself (MVP item 24).
-      registry.register({ programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.getFlow, permission: "programs.read", classification: "read", handler: () => ({ ok: true, payload: { flow: { flowId: "flow.kettle", name: "Kettle price checker" } } }) });
+      // The FluxNode service resolves which FluxNode the Flow is (`service/fluxnode/by-flow/`); the chat reads nothing of it.
+      const runs = fakeFluxNodes({ flows: { "flow.kettle": "kettle.prices" } });
+      conversations.bindFluxNodes(runs);
       const runner = { ...writeActor, permissions: ["programs.read" as const, "programs.write" as const, "runtime.control" as const] };
 
-      const response = await registry.call<unknown, { response: { decision: { kind: string }; execution: { status: string } } }>({
+      const response = await registry.call<unknown, { response: { decision: { kind: string }; execution: { status: string }; run?: unknown } }>({
         programId: "automation-studio",
         endpoint: AUTOMATION_STUDIO_ENDPOINTS.appendConversationTurn,
         scope: { domainId: null },
@@ -379,24 +398,61 @@ describe("Automation Studio conversation API", () => {
       });
       expect(response.payload?.response.decision.kind).toBe("invoke");
       expect(response.payload?.response.execution.status).toBe("started");
+      // The answer carries the run, so the client follows its events.
+      expect(response.payload?.response.run).toEqual({ runId: "fnr-1", name: "kettle.prices" });
       await automationStudioConversationCommandWork.idle();
 
-      // Whoever asks, the person's key pays only for the checks that judge a repair (MVP item 23).
-      expect(runs).toEqual([{ projectId: "project.one", flowId: "flow.kettle", runIntent: "explore_and_adapt", resultCheckCallerPays: "repair_checks" }]);
+      // The thread's Flow, run as its FluxNode, as the person who asked, homed in their project and noting this thread.
+      expect(runs.started).toEqual([{
+        caller: { principal: "person", policy: "FluxNodeRunner", via: "panel_session", actorUserId: runner.userId, actorSessionId: runner.sessionId },
+        request: { flow: { flowId: "flow.kettle" }, context: { home: { projectId: "project.one" }, conversationId: thread.conversationId, confirmActs: "at_start", taskIdentity: "words" }, idempotencyKey: expect.stringMatching(/^chat\.turn\./u) }
+      }]);
       const turns = (await conversations.getConversation({ projectId: "project.one", conversationId: thread.conversationId }))?.turns ?? [];
       expect(turns.map((turn) => turn.author)).toEqual(["person", "automation", "automation"]);
-      expect(turns[2]).toMatchObject({ text: "\"Kettle price checker\" ran all the way through. This run did not keep a change for future runs.", attachment: { kind: AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT, ref: "run.execute" } });
-      expect(turns[2]?.text).not.toContain("run.1");
+      expect(turns[2]).toMatchObject({ text: "I got what you asked for, and it was checked once against what you asked.", attachment: { kind: AUTOMATION_STUDIO_PANEL_CAPABILITY_RESULT_ATTACHMENT, ref: "run.execute" } });
+      expect(turns[2]?.text).not.toContain("fnr-1");
     } finally {
       await pool.closeAll();
       await rm(rootDir, { recursive: true, force: true });
     }
   });
 
-  // The command's calls run as the person's unlocked session, so the run
-  // endpoint cannot tell a paired client asked; the command context says so,
-  // and the run pays only for the checks that judge a repair (MVP item 23).
-  it("runs a paired client's Flow from its thread paying only for the result checks that judge a repair", async () => {
+  // A client of another environment (t1114): where its person is reaches the run as its start, unread, on the runtime
+  // its environment names. Core judges neither; the environment does when the run is admitted.
+  it("starts a task from a client of another environment, at the start its client sent, on its environment's runtime", async () => {
+    const rootDir = await mkdtemp(path.join(os.tmpdir(), "automation-studio-conversation-other-environment-test-"));
+    const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+    try {
+      const conversations = new AutomationStudioConversations(pool);
+      const thread = await conversations.openConversation({ projectId: "project.one", subject: { kind: "project", id: "project.one" }, title: null });
+      const registry = new GlobalProgramApiRegistry();
+      registerAutomationStudioConversationEndpoints({
+        registry,
+        service: { assertProjectDomainAccess: vi.fn().mockResolvedValue(undefined), listProjects: vi.fn().mockResolvedValue({ projects: [] }), listFlows: vi.fn().mockResolvedValue([]), getFlowBootstrapAdaptation: vi.fn(), getFlow: vi.fn(), conversations }
+      });
+      const runs = fakeFluxNodes();
+      conversations.bindModel({ name: "scripted-reading", decide: async () => ({ do: "flow.createHere", with: { instruction: "Turn the wifi off." } }) });
+      conversations.bindFluxNodes(runs).bindEnvironments(fakeEnvironments("kiosk"));
+
+      const response = await registry.call<unknown, { response: { run?: { runId: string; name: string } } }>({
+        programId: "automation-studio",
+        endpoint: AUTOMATION_STUDIO_ENDPOINTS.appendConversationTurn,
+        scope: { domainId: null },
+        actor: writeActor,
+        payload: { projectId: "project.one", conversationId: thread.conversationId, text: "Turn the wifi off", capabilities: [{ id: "flow.createHere" }], onScreen: { pageUrl: "screen://settings/wifi" } }
+      });
+      await automationStudioConversationCommandWork.idle();
+      expect(response.payload?.response.run).toMatchObject({ runId: "fnr-1" });
+      expect(runs.started.map((start) => start.request.spec)).toEqual([expect.objectContaining({ runtime: "kiosk", start: "screen://settings/wifi", goal: "Turn the wifi off" })]);
+    } finally {
+      await pool.closeAll();
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  // A paired client's run is its person's, under the client's own session: the client is named on the run's
+  // context, and the person's key pays (t1114 I-2, I-5).
+  it("runs a paired client's Flow from its thread as its person, naming the client it acts in", async () => {
     const rootDir = await mkdtemp(path.join(os.tmpdir(), "automation-studio-conversation-paired-run-test-"));
     const pool = new AutomationStudioProjectDatabasePool({ rootDir });
     try {
@@ -407,14 +463,16 @@ describe("Automation Studio conversation API", () => {
         registry,
         service: { assertProjectDomainAccess: vi.fn().mockResolvedValue(undefined), listProjects: vi.fn().mockResolvedValue({ projects: [] }), listFlows: vi.fn().mockResolvedValue([{ flow: { flowId: "flow.kettle", name: "Kettle price checker" } }]), getFlowBootstrapAdaptation: vi.fn(), getFlow: vi.fn(), conversations }
       });
-      const runs: Array<{ sessionId: string | undefined; payload: unknown }> = [];
-      registry.register({ programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.runRuntimeSession, permission: "runtime.control", classification: "authoring", handler: (request) => { runs.push({ sessionId: request.actor?.sessionId, payload: request.payload }); return { ok: true, payload: { runtimeSession: { runId: "run.1", status: "completed" }, terminalReason: "completed" } }; } });
+      const runs = fakeFluxNodes({ flows: { "flow.kettle": "kettle.prices" } });
+      conversations.bindFluxNodes(runs);
       const paired = { ...writeActor, sessionId: "client-gateway:gateway.7", permissions: ["programs.read" as const, "programs.write" as const, "runtime.control" as const] };
 
       await registry.call({ programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.appendConversationTurn, scope: { domainId: null }, actor: paired, payload: { projectId: "project.one", conversationId: thread.conversationId, text: "run it", capabilities: [{ id: "run.execute" }] } });
       await automationStudioConversationCommandWork.idle();
 
-      expect(runs).toEqual([{ sessionId: "client-gateway:gateway.7", payload: { projectId: "project.one", flowId: "flow.kettle", runIntent: "explore_and_adapt", resultCheckCallerPays: "repair_checks" } }]);
+      expect(runs.started).toHaveLength(1);
+      expect(runs.started[0]?.caller).toEqual({ principal: "person", policy: "FluxNodeRunner", via: "paired_client", actorUserId: paired.userId, actorSessionId: "client-gateway:gateway.7" });
+      expect(runs.started[0]?.request.context).toMatchObject({ clientSessionId: "gateway.7", home: { projectId: "project.one" } });
     } finally {
       await pool.closeAll();
       await rm(rootDir, { recursive: true, force: true });
