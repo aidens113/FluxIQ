@@ -1,0 +1,15 @@
+/* Settings > API keys: the AI keys box's look (settings-page.css), plus the one-time key and the key ids. */
+.settings-page .settings-keybox > :is(.settings-api-key-secret, .settings-api-keys-actions) { padding: var(--space-sm) var(--space-lg); }
+.settings-api-key-secret { display: grid; gap: var(--space-2); min-width: 0; background: var(--surface-muted); }
+.settings-page .settings-keybox > .settings-api-key-secret { padding-block: var(--space-md); }
+.settings-api-key-secret > p { margin: 0; }
+.settings-page .settings-api-key-warning { color: var(--warning-text); background: var(--warning-soft); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control, 8px); }
+.settings-api-key-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-width: 0; }
+.settings-api-key-value code { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; user-select: all; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--divider); border-radius: var(--radius-control, 8px); background: var(--surface); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--font-size-compact, 0.9rem); }
+.settings-api-key-id { font-family: var(--font-mono, ui-monospace, monospace); font-weight: var(--font-weight-semibold, 600); overflow-wrap: anywhere; }
+.settings-keys.settings-api-keys li { grid-template-areas: "main buttons"; }
+.settings-api-keys li[data-revoked="true"] .settings-key-main { opacity: 0.7; }
+.settings-api-key-paste { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--font-size-compact, 0.9rem); }
+@media (max-width: 520px) {
+  .settings-keys.settings-api-keys li { grid-template-areas: "main" "buttons"; }
+}

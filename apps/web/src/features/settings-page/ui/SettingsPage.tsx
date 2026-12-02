@@ -5,6 +5,7 @@ import { usePanelModelKeys } from "../../model-keys";
 import { PublishPanelPage, usePanelContext } from "../../panel-shell";
 import { useSettingsData, useSettingsPort, useWorkspaceHasOthers } from "../data";
 import { AiKeysSection } from "./AiKeysSection";
+import { ApiKeysSection } from "../api-keys";
 import { AppearanceSection } from "../appearance";
 import { StartingHumannessSection } from "../humanness";
 import { OfflineSettingsSection } from "../offline";
@@ -38,6 +39,7 @@ export function SettingsPage(props: { engineTools?: readonly EngineTool[]; mayCh
           <AllowanceSection data={data} />
         </>
       )}
+      <ApiKeysSection />
       <section aria-labelledby="settings-connect">
         <h2 id="settings-connect">Connect a browser or app</h2>
         <p>Connecting and approving browsers and apps is under <a href="/security/devices">Security, Devices and apps</a>.</p>
