@@ -101,7 +101,7 @@ exploring calls a model.
 - **Where the key lives.** The engine reads no model key from an environment variable or a file, and
   `fluxiq dev` has no flag for one. A model key is an entry of kind `llm` in the engine's Secret
   Keys, stored in its data directory, for the provider Anthropic (Claude) or DeepSeek. Add it in the
-  FluxIQ web panel's Secret Keys settings, with the panel serving that data directory
+  FluxIQ web panel under Settings > AI keys, with the panel serving that data directory
   (`FLUXIQ_ROOT=<data directory>`, by default `~/.fluxiq/data`) while `fluxiq dev` is stopped; then
   stop the panel and start `fluxiq dev` again. The key is sealed in the data directory under a
   per-key data key, which the host's own protection key wraps. A connected client uses the
@@ -159,7 +159,8 @@ if (run.status === "achieved") console.log(run.outputs.listings);
 ```
 
 To connect to a hosted panel, a self-hosted server or the cloud instead, give `FluxIQ.connect` a `url`
-and a `credential`. See [connecting to servers](examples/connecting-to-servers.md).
+and a `credential`. See [connecting to servers](examples/connecting-to-servers.md), and
+[keys and access](guides/keys-and-access.md) for how to get each credential.
 
 The first run prints `path: "explored"` and a cost above zero. Run it again. It prints
 `path: "replayed"` and `calls: 0`.
@@ -206,6 +207,7 @@ Guides
 - [Pinning a Flow](guides/pinning.md)
 - [Safety](guides/safety.md)
 - [Runs, people and home projects](guides/runs-and-people.md)
+- [Keys and access](guides/keys-and-access.md): how to get an API key, a paired-client token or a panel session, where model keys go, and what each may do.
 - [Authenticating](guides/authenticating.md): the two servers, the three credentials, and what a person may reach.
 - [How a chat message becomes a FluxNode run](guides/chat-runs.md)
 

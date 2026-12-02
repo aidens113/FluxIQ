@@ -44,8 +44,10 @@ to `FluxIQ.connect` (see [connecting to a server](#connecting-to-a-server)).
 ### 3. Add a model key in the panel
 
 The first run of a task explores, and exploring calls a model. Add a model key (Anthropic Claude or DeepSeek)
-in the panel's **Secret Keys** settings. Never put a key in your program. For the local engine, the
-[FluxNodes guide](docs/fluxnodes/README.md) explains which data directory the key goes into.
+in the panel under **Settings > AI keys**. Never put a key in your program. For the local engine, the
+[FluxNodes guide](docs/fluxnodes/README.md) explains which data directory the key goes into. For how to get a
+FluxIQ credential (an API key, a paired client or a panel session) for a local, self-hosted or hosted server, and
+what each may do, see [keys and access](docs/fluxnodes/guides/keys-and-access.md).
 
 With no key, a run that needs a model does not fail: it waits with `waitingReason: "setup"` and carries on once
 the key is added. A run that only replays needs no key.
