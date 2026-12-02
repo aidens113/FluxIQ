@@ -203,6 +203,13 @@ Core chooses; Core automates only over that structure and perceives nothing itse
 Lead's reading, not the user's words: no screenshot, pixel or coordinate handling is
 planned in Core unless the user asks for it.
 
+**No backward compatibility (user, 2026-12-02):** "no backwards compatability", approving
+the lead's list of plan items the MVP does not need. Build no converter for saved Flows or
+recordings, no alias for an old environment variable, route, record kind or name, and no
+reader kept only for old data. When a shape changes, change its callers and its data in the
+same unit; saved test Flows re-explore once. Lead's reading, not the user's words: this
+holds until the user says there are outside users to protect.
+
 **Environment nodes are identified by Core, from attributes the client sends (user,
 2026-11-30):** "a GENERALIZED point scoring system for environmental nodes (elements, data
 pieces, etc), where the client inputs the attributes (such as text, xpath, or whatever
