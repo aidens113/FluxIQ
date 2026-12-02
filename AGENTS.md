@@ -193,6 +193,23 @@ in the logical core parts obviously not the control panel", so Core's own panel 
 API stay. An environment plugs in through one `defineEnvironment` (user: "100% implement
 the define environment shape").
 
+**Clients handle inputs and outputs; Core automates what they present (user,
+2026-12-02):** "the point is that devs/official client handle tthe inputs and outputs (via
+client) and we handle that automation in core with what is presented" "via a standardized
+data structure (environment nodes for instance)". Said when removing a planned screenshot
+phase: "i never asked for screenshot based detection". So a client, a developer's or our
+own, turns what its environment shows into environment nodes and carries out the actions
+Core chooses; Core automates only over that structure and perceives nothing itself.
+Lead's reading, not the user's words: no screenshot, pixel or coordinate handling is
+planned in Core unless the user asks for it.
+
+**No backward compatibility (user, 2026-12-02):** "no backwards compatability", approving
+the lead's list of plan items the MVP does not need. Build no converter for saved Flows or
+recordings, no alias for an old environment variable, route, record kind or name, and no
+reader kept only for old data. When a shape changes, change its callers and its data in the
+same unit; saved test Flows re-explore once. Lead's reading, not the user's words: this
+holds until the user says there are outside users to protect.
+
 **Environment nodes are identified by Core, from attributes the client sends (user,
 2026-11-30):** "a GENERALIZED point scoring system for environmental nodes (elements, data
 pieces, etc), where the client inputs the attributes (such as text, xpath, or whatever
