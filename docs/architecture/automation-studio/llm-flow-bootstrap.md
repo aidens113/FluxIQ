@@ -4186,20 +4186,54 @@ port is frozen and bound to the domain: `get(scope, key)` (a copy, or
 one), with `scope = { projectId, flowId, buildId? }`. With `buildId` (use the
 evidence scope's) a value lasts one build; without it, it belongs to the Flow
 and outlives its builds and runs. The service owns the store
-(`AutomationStudioService.domainBuildState`): one program-state file per
-(domain, Flow), `<flow>/domain-build-state/<domain>.json`, written through
-`ProgramJsonStore.update` in either storage layout, or in memory when the
-service has no storage root. Bounds (`AUTOMATION_STUDIO_DOMAIN_BUILD_STATE_LIMITS`):
-plain JSON only (no NaN or Infinity, cycles, class instances, holes, `undefined`,
-or nesting past 32 levels), 64 KiB per value, 64 keys and 256 KiB per scope
-(replacing a key is allowed at the limit), 16 build scopes per domain and Flow
-with the least recently written one dropped on the 17th, keys
-`^[A-Za-z0-9._:-]{1,120}$` and ids `^[A-Za-z0-9._:-]{1,200}$`. A refusal is an
-`AutomationStudioDomainBuildStateRefusal` naming only a code and part
-(`value_invalid`, `value_too_large`, `scope_full`, `scope_invalid`,
-`key_invalid`, `document_invalid`, `domain_mismatch`); a malformed stored
-document is refused, never read as empty. Values are opaque: Core never reads,
-logs or interprets them.
+(`AutomationStudioService.domainBuildState`).
+
+*Storage (t1124).* Each value is a record of its own under the Flow's
+directory: `domain-build-state/flow/<domain>/<key>` for the Flow's own scope,
+`domain-build-state/builds/<build>/values/<domain>/<key>` for a build's, and
+`domain-build-state/builds/<build>/build` marking each build that wrote anything
+(`layout.ts`). Writing one key writes that record alone. In the file layout a
+record is a `ProgramJsonStore` document. In the SQLite layout (v2) it is the
+same row, reached through a connection pool the store owns and keeps open for
+`SQLITE_STORE_IDLE_CLOSE_MS` between operations (`storage/rows.ts`). Closing a
+WAL database's last connection after each write cost about 23 ms of a 30 ms
+write; on a kept connection a write takes about 7 ms. `close()` releases it.
+Without a storage root the records live in memory. Each name is written into
+its path segment injectively (`segment.ts`), so names that differ only by case
+or by `.`, `:` and `_` never share a record. A name past 48 written characters
+is named by a hash. Each record carries its own names, and one whose names are
+not the ones asked for is refused (`record.ts`). The schema-1 document a domain
+kept per Flow before t1124 (`<flow>/domain-build-state/<domain>.json`) is
+carried into records the first time the store meets it (`legacy.ts`): its
+Flow-scoped values move, its build scopes are dropped, and it is removed.
+
+*No bounds.* Nothing limits a value's size, a scope's keys or a Flow's builds:
+a build keeps whatever it may still need. A value must be plain JSON (no NaN or
+Infinity, cycles, class instances, holes or `undefined`), checked without a
+depth limit. Keys match `^[A-Za-z0-9._:-]{1,120}$` and ids
+`^[A-Za-z0-9._:-]{1,200}$` (`AUTOMATION_STUDIO_DOMAIN_BUILD_STATE_FORMATS`),
+which are format rules. A refusal is an `AutomationStudioDomainBuildStateRefusal`
+naming only a code and part (`value_invalid`, `scope_invalid`, `key_invalid`,
+`document_invalid`, `domain_mismatch`). A malformed stored record is refused,
+never read as empty. A storage failure reaches the caller as the error it is.
+Values are opaque: Core never reads, logs or interprets them.
+
+*Failures are recorded, not swallowed.* A domain keeps answering from its own
+memory when a write fails, and records the failure with its reason code where
+its run keeps the record of the call. A domain's tool result may carry it on
+the call's `diagnostic`, which the evidence loop writes onto the call's trace
+row (`runtime/llm/evidence-loop/call-record.ts`).
+
+*Lifecycle.* A build's state lives as long as the build. The engine calls
+`startBuild({ projectId, flowId, buildId })` when each build starts and
+`endBuild(...)` when it ends, finished or failed for good. A recovery
+exploration's scope, keyed by its run, ends with the exploration. `endBuild`
+removes the build's values for every domain and keeps the Flow's own.
+`startBuild` retires every build of the Flow that this host is not running:
+one it neither started nor wrote under since, which a stopped host left behind,
+and which Core never resumes. One storage root therefore serves one Core
+process: a second process on the same root would retire builds the first is
+still running.
 
 ## Candidate verification and detached execution
 

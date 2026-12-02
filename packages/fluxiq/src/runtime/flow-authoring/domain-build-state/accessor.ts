@@ -1,4 +1,4 @@
-import { AUTOMATION_STUDIO_DOMAIN_BUILD_STATE_LIMITS as LIMITS } from "./limits.ts";
+import { AUTOMATION_STUDIO_DOMAIN_BUILD_STATE_FORMATS as FORMATS } from "./formats.ts";
 import { AutomationStudioDomainBuildStateRefusal as Refusal } from "./refusal.ts";
 import type { AutomationStudioDomainBuildStateStore } from "./store.ts";
 import type { AutomationStudioDomainBuildState } from "./types.ts";
@@ -22,7 +22,7 @@ type AutomationStudioDomainBuildStateOwner = {
  * state under the host's projects.
  */
 export function automationStudioDomainBuildState(owner: AutomationStudioDomainBuildStateOwner, domainId: string): AutomationStudioDomainBuildState {
-  if (typeof domainId !== "string" || !LIMITS.id.test(domainId) || !owner.domains.maybeGet(domainId)) throw new Refusal("domain_build_state.domain_unregistered", "domainId");
+  if (typeof domainId !== "string" || !FORMATS.id.test(domainId) || !owner.domains.maybeGet(domainId)) throw new Refusal("domain_build_state.domain_unregistered", "domainId");
   const store = owner.programs.automationStudio.domainBuildState;
   return Object.freeze({
     domainId,
