@@ -10,10 +10,37 @@ npx fluxiq pin market.cheapest-listings
 ```
 
 `fluxiq pin` pins the learned Flow and writes it to `fluxiq/pinned/<name>.flow.json` in your
-project. Review the file and commit it. From then on:
+project. Review the file and commit it. The whole cycle, learn first and then pin, in code:
+
+```ts
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const openTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  outputs: z.object({ tasks: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
+
+const fluxiq = await FluxIQ.connect();
+
+const learned = await fluxiq.run(openTasks, {}); // the first run explores and saves a Flow
+console.log(learned.path);                       // "explored"
+
+const pinned = await fluxiq.exportFlow("tasks.read-open", { pin: true }); // pins what it learned
+console.log(pinned.stepsDigest);
+
+const replay = await fluxiq.run(openTasks, {});  // replays the pinned Flow
+console.log(replay.path, replay.pinned?.flowVersion);
+```
+
+From then on:
 
 - Every run replays exactly the pinned version, even when a newer one exists.
-- A run still works on to its result. If the pinned Flow breaks on the site, the run repairs it,
+- A run still works on to its result. If the pinned Flow breaks in the environment, the run repairs it,
   or explores, as it always does. Pinning never makes a run fail.
 - What the run changed is not saved over the pinned Flow. It waits as a **proposal** for you to
   review.
@@ -95,9 +122,9 @@ result carries `pinned` with no `held`.
   held as a proposal. Run the FluxNode first, then pin.
 - A run that was already going when you pinned is held too. What it changed becomes a proposal.
 - A proposal costs model calls each time it is found again. While the pinned Flow keeps breaking,
-  each run repairs it again. Review and adopt the proposal, or fix the site, to stop paying for
+  each run repairs it again. Review and adopt the proposal, or fix what changed, to stop paying for
   the same repair.
 - A proposal replaces the step that broke with its fix. Read its steps in the export before you
   adopt it.
 - The exported file holds the Flow's steps as the engine saved them. Read it before you commit it,
-  as you would any file that came from a run on a real site.
+  as you would any file that came from a run on a real environment.

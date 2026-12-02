@@ -1,9 +1,16 @@
 # Client Gateway WebSocket Integration
 
-FluxIQ exposes a global WebSocket client gateway for browser extensions,
-recorders, workers, and other clients that can speak JSON over WebSockets.
-Automation Studio can use connected clients for recordings, snapshots, and
-actions, but pairing is global to the signed-in web panel.
+The client gateway is the WebSocket transport between a FluxIQ server and the
+programs that host an environment: a browser extension, an Android driver, a
+desktop agent, a kiosk. It is the transport, not the way into FluxIQ. FluxNodes
+are the only way to use FluxIQ, and a client reaches them through `@fluxiq/sdk`.
+A program that hosts an environment uses `createEnvironmentClient` from
+`@fluxiq/client-gateway-websocket`, which speaks this protocol for it. No client
+writes these messages by hand. This page documents the wire format for people
+building or debugging the transport itself.
+
+Pairing is global to the signed-in panel. A person approves a new client there,
+and keys, settings and projects are managed in the panel, never in the client.
 
 The gateway is also projected into the runtime kernel as a websocket transport.
 Paired sessions appear as runtime clients with the capabilities they advertised
@@ -14,13 +21,13 @@ runtime traces.
 
 ## Development Endpoint
 
-Start the web panel:
+The local engine starts with the panel (from a checkout of the repository):
 
 ```bash
 pnpm --filter @fluxiq/web dev
 ```
 
-The default client WebSocket endpoint is:
+The default endpoint an environment client connects to is:
 
 ```text
 ws://127.0.0.1:4777/client
@@ -236,7 +243,7 @@ If the client is not already trusted, FluxIQ responds:
 Display `referenceCode` in the client UI and wait. Do not send the reference
 code back to FluxIQ.
 
-**The message may repeat on one socket (t1095).** Each code lives five minutes
+**The message may repeat on one socket.** Each code lives five minutes
 by default. When a code lapses while the client is still waiting on the same
 socket, FluxIQ mints a fresh code and sends `server.pairing_required` again,
 with a new `referenceCode` and no `credential`. Treat every such message as
@@ -519,38 +526,57 @@ it, so it is sent without a capability.
 
 ## Typed WebSocket Client Package
 
-Framework clients can use the workspace package. It exposes a low-level gateway
-transport and an Automation Studio facade. The facade imports Automation Studio
-request types from `fluxiq/automation`, so websocket clients compile
-against the same params as direct-import callers.
+A program that hosts an environment does not speak the protocol itself. It uses
+`createEnvironmentClient` from `@fluxiq/client-gateway-websocket`, which takes
+the defined environment, a `connection` (the same `url` and `credential` shape
+the SDK uses), and two functions: `capture`, which reports what the environment
+shows now, and `perform`, which does one declared action. Read
+[Defining an environment](../fluxnodes/guides/defining-an-environment.md) for a
+full client. A short one:
 
 ```ts
-import { FluxIQAutomationStudioWebSocketClient } from "@fluxiq/client-gateway-websocket";
+import { defineEnvironment, environmentNodeId } from "@fluxiq/contracts/environment-nodes";
+import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
+import { z } from "zod";
 
-const client = new FluxIQAutomationStudioWebSocketClient({
-  url: "ws://127.0.0.1:4777/client",
-  client: {
-    clientId: "extension-abc",
-    clientType: "extension",
-    name: "Domain Recorder",
-    capabilities: [{ id: "recording.events", kind: "recording" }]
+const environment = defineEnvironment({
+  id: "notes",
+  title: "Notes app",
+  runtime: "desktop",
+  attributes: {
+    label: { weight: 60, showToModel: true, modelFormat: "quoted" }
   },
-  tokenStorage: {
-    read: () => localStorage.getItem("fluxiq-client-token") ?? undefined,
-    write: (token) => localStorage.setItem("fluxiq-client-token", token)
-  }
+  identity: { idFrom: ["label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
+  actions: {
+    open: { description: "Open a note.", params: z.object({ target: environmentNodeId() }) }
+  },
+  guidance: { instructions: "You are working a notes app. Each line is one note. Open a note to read it." }
 });
 
-client.on("pairing_required", ({ message }) => {
-  console.log("Approve this client in FluxIQ:", message.payload.referenceCode);
+const client = createEnvironmentClient(environment, {
+  connection: { url: "ws://127.0.0.1:4777/client" },
+  capture: () => ({
+    settled: true,
+    nodes: [{ ref: "note-1", attributes: { label: "Groceries" }, actions: ["open"] }]
+  }),
+  perform: (action, refs) => {
+    console.log("asked to", action, refs["target"]);
+    return {};
+  },
+  onPairing: (code) => console.log(`Approve this client in the panel. Code: ${code ?? "(none)"}`)
 });
 
-client.on("session_ready", ({ message }) => {
-  console.log("Connected to FluxIQ session:", message.payload.sessionId);
-});
-
-await client.connect();
+await client.start();
 ```
+
+With no credential the client asks to be paired and a person approves it in the
+panel. `ws:` and `http:` addresses are accepted on this machine only. To name
+another machine over a plain address, pass `allowUnencryptedConnection: true`.
+It is off by default, it is never allowed with an API key, and it sends the
+token in clear, so use it on a trusted local network only. Prefer `wss://`.
+`createEnvironmentClient` refuses the `api-key` credential today.
+`createTestEnvironmentClient`, from the same package, runs an environment with no
+device and no socket, for tests.
 
 The package is split by responsibility:
 
@@ -562,16 +588,20 @@ The package is split by responsibility:
 - `types.ts`: websocket constructor/event types.
 - `index.ts`: public exports only.
 
-The package exports protocol types from `fluxiq/client-gateway` and recording
-request types from `fluxiq/automation`. It does not contain browser,
-scraping, or domain-specific automation behavior.
+The package exports protocol types from `@fluxiq/contracts/client-gateway` and
+recording request types from `@fluxiq/contracts/automation`. It holds no
+environment-specific behavior: what a given environment is, and how it acts,
+comes from the environment definition the client is given.
 
-## Domain Recording Events
+## Recording Events
 
-Domain-specific repositories must register their accepted recording event
-contract with Automation Studio before events are recorded. FluxIQ core stays
-domain-neutral; the importing domain repo owns event names, payload schemas,
-state reducers, and observation extractors.
+An environment client reports a person's own acts through the `record` option of
+`createEnvironmentClient`. The environment's recording mapper turns each act
+into a recorded event, and the environment definition produces the recording
+domain that accepts it. Core stays environment-neutral. A hand-built recording
+domain (`AutomationStudioService.registerRecordingDomain`) still exists as the
+lower layer a defined environment compiles into; see
+[Recording domains and importer internals](automation-studio-importing-repos.md).
 
 For a registered FluxIQ IO input, clients may additionally include
 `metadata.inputId` on `client.recording_event` or `client.state_update`.
@@ -581,70 +611,8 @@ binding becomes an output-native policy candidate; a state input remains a
 non-executable observation. The input ID must be registered for the active
 recording domain or FluxIQ preserves the normal raw gateway behavior.
 
-Direct import path:
-
-```ts
-import { AutomationStudioService } from "fluxiq/automation";
-
-const automationStudio = new AutomationStudioService();
-
-automationStudio.registerRecordingDomain({
-  domainId: "example.domain",
-  label: "Example Domain",
-  schemaVersion: "0.1",
-  events: [
-    {
-      eventType: "value.observed",
-      label: "Value observed",
-      payloadSchema: {
-        type: "object",
-        required: true,
-        properties: {
-          value: { type: "number", required: true, label: "Observed value" }
-        }
-      },
-      stateReducer: ({ event, previousState }) => ({
-        state: {
-          timestamp: event.timestamp ?? Date.now(),
-          namespaces: previousState.namespaces
-        }
-      })
-    }
-  ]
-});
-```
-
-WebSocket path:
-
-```ts
-await client.createRecording({
-  projectId: "project-id",
-  recordingId: "recording-id",
-  startedAt: Date.now(),
-  initialState: { timestamp: Date.now(), namespaces: {} },
-  environment: {
-    id: "environment.example",
-    label: "Example environment",
-    kind: "custom",
-    domainId: "example.domain"
-  }
-});
-
-await client.appendRecordingDomainEvent({
-  projectId: "project-id",
-  recordingId: "recording-id",
-  domainId: "example.domain",
-  eventType: "value.observed",
-  payload: { value: 42 }
-});
-
-await client.finalizeRecording({
-  projectId: "project-id",
-  recordingId: "recording-id",
-  endedAt: Date.now()
-});
-```
-
+On the wire a recording is three client messages: start (`client.start_recording`),
+domain events (`client.recording_event`) and stop (`client.stop_recording`).
 Automation Studio rejects events whose `domainId` is not registered, whose
 `eventType` is not allowed by that domain, or whose payload does not match the
 registered schema. Accepted events are appended as domain events and can derive
@@ -660,8 +628,8 @@ Recording over WebSocket is project-bound.
    panel writes it on every project or Flow switch and adopts it on load, and a
    paired client may set the same per-person value itself
    ([Current Project](#current-project)). It does not expire.
-3. A paired client calls `createRecording(...)` on
-   `FluxIQAutomationStudioWebSocketClient`, which sends `client.start_recording`.
+3. A paired client sends `client.start_recording` (the low-level
+   `FluxIQAutomationStudioWebSocketClient.createRecording(...)` builds it).
 4. FluxIQ resolves an optional operator+client project override first and then
    that operator's default project. It cannot use another operator's context.
    FluxIQ creates the recording there, marks the client session as recording,
@@ -678,14 +646,12 @@ Recording over WebSocket is project-bound.
    another project than the current one is refused with
    `recording.project_context_mismatch`.
 
-Until t1095 a published context carried a five-minute lease
-(`AUTOMATION_STUDIO_CONTEXT_LEASE_MS`), a staleness guard for a Studio page that
-vanished while it held a project open. The value is now the person's lasting
-current project, written on every switch rather than by an open page, so its
-age says nothing and the lease is gone; the guard lives where the value is set
-(IAM and the domain decide each write, a client bound to one project can set no
-other, and clearing it is an explicit write). A refusal's metadata names the
-current project in `activeProjectId`, or null when there is none.
+The current project is the person's lasting choice, written on every switch
+rather than by an open page, so it has no expiry. The guard lives where the
+value is set: IAM and the domain decide each write, a client bound to one
+project can set no other, and clearing it is an explicit write. A refusal's
+metadata names the current project in `activeProjectId`, or null when there is
+none.
 
 ## Web Panel APIs
 
@@ -693,13 +659,13 @@ The global web shell uses these authenticated endpoints:
 
 - `GET /api/client-gateway/snapshot`
 - `GET /api/panel/changes`, the panel's one change stream (Server-Sent
-  Events; t920, which replaced t916's `GET /api/client-gateway/changes`). Its
+  Events; it replaced the older `GET /api/client-gateway/changes`). Its
   `gateway` event, `{ "version": n }`, is sent each time this caller's own
   filtered view of pairings and clients changed, only to a caller the snapshot
   route would serve, and never carries a kind, a code, a token or which client
   it was. The same stream carries the panel's `conversation` and `activity`
   events ([client gateway architecture](../architecture/automation-studio/client-gateway.md#how-the-panel-hears-pairing-and-client-changes)),
-  and a `context` event (`{ "version": n }`, t1095) after each committed write
+  and a `context` event (`{ "version": n }`) after each committed write
   of the person's current project or Flow, to that person's own streams only,
   panel and paired client alike: read the snapshot again to follow the switch.
 - `POST /api/client-gateway/approve-pairing`
@@ -714,7 +680,7 @@ for a fixed allowlist (`PAIRED_CLIENT_ENDPOINTS` in
 `packages/fluxiq/src/server/program-route/program-route.ts`; the
 [client gateway architecture](../architecture/automation-studio/client-gateway.md)
 lists every endpoint). Keys, settings and making or managing projects stay in
-the panel for every client (t1095): a token is refused `create-project`,
+the panel for every client: a token is refused `create-project`,
 `rename-conversation`, `delete-conversation` and every Secret Keys write, the
 person's own model key included, with
 `403 { "ok": false, "error": "This endpoint is not available to a paired client." }`,
@@ -734,8 +700,8 @@ and a client opens the panel for them. It reads what it shows:
 
 ## Current Project
 
-The panel and a paired client share one current project and Flow per person
-(t1095). Both call, with a paired client's bearer credential or the panel's
+The panel and a paired client share one current project and Flow per person.
+Both call, with a paired client's bearer credential or the panel's
 session:
 
 - `POST /api/client-gateway/automation-studio-context` (add

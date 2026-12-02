@@ -1,7 +1,10 @@
 # A pipeline
 
 A pipeline calls a FluxNode once for each record in a list, then shapes the results. Here it
-looks up the price of every SKU in a list and builds a report, sorted cheapest first.
+looks up the price of every SKU in a list and builds a report, sorted cheapest first. The
+FluxNode it calls runs in the web environment (`runtime: "web"`, with `scope.sites`). A pipeline
+works the same with any environment: only the called FluxNode's `runtime`, `start` and `scope`
+change. See [defining an environment](../guides/defining-an-environment.md).
 
 ```ts
 import { FluxIQ, defineFluxNode, pipeline, z } from "@fluxiq/sdk";
@@ -62,14 +65,26 @@ if (run.status === "achieved") {
 `map`, `transform` and `sort`. A function transform runs in your process:
 
 ```ts
-.transform({ fn: async (records) => records.map((record) => ({ ...record, seen: Date.now() })), batchSize: 50 })
+import { pipeline, z } from "@fluxiq/sdk";
+
+const stamped = pipeline("shop.stamp", { inputs: z.object({ rows: z.array(z.object({ sku: z.string() })) }) })
+  .fromInput("rows")
+  .transform({ fn: async (records) => records.map((record) => ({ ...record, seen: Date.now() })), batchSize: 50 })
+  .outputs(z.object({ sku: z.string(), seen: z.number() }))
+  .build();
 ```
 
 The engine asks for it over a `transform_needed` event and `runPipeline` answers from the
 built callbacks. A sink can write to a dataset, a file, a webhook or a function:
 
 ```ts
-.sink({ kind: "file", format: "csv", path: "exports/prices.csv" })
+import { pipeline, z } from "@fluxiq/sdk";
+
+const exported = pipeline("shop.export", { inputs: z.object({ rows: z.array(z.object({ sku: z.string() })) }) })
+  .fromInput("rows")
+  .sink({ kind: "file", format: "csv", path: "exports/prices.csv" })
+  .outputs(z.object({ sku: z.string() }))
+  .build();
 ```
 
 A file sink writes under the engine's export folder, and never outside it. A webhook must be

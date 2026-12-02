@@ -16,15 +16,16 @@ To build and tear down the whole service deployment (Core, Caddy, and locally Ma
 ## What Runs Where
 
 One container runs Core: the panel and its API on port 3000 and the client
-gateway (the WebSocket the browser extension connects to) on port 4777, in one
-Node process. Caddy runs beside it, terminates TLS on 443, sends `/client` to
-the gateway and everything else to the panel. Only Caddy publishes ports. The
-server never runs a browser: the extension does every page action in the
-user's own browser.
+gateway (the WebSocket that environment clients connect to) on port 4777, in
+one Node process. Caddy runs beside it, terminates TLS on 443, sends `/client`
+to the gateway and everything else to the panel. Only Caddy publishes ports. The
+server never touches the environment itself. A client runs beside it (the
+browser extension in a person's own browser, an Android driver, a desktop agent)
+and does every action there. The extension is one client among several.
 
 ```text
-browser / extension --https, wss--> Caddy :443 --/client--> fluxiq:4777 (gateway, plain ws)
-                                               \--other---> fluxiq:3000 (panel, API, /connect)
+SDK program, chat, panel --https--> Caddy :443 --other---> fluxiq:3000 (panel, API, /connect)
+environment client ------https, wss--> Caddy :443 --/client--> fluxiq:4777 (gateway, plain ws)
 sign-up site backend --http, private network--> fluxiq:<private address>:4780 (service only)
 ```
 
@@ -122,12 +123,16 @@ Set at least:
 
 - `FLUXIQ_PUBLIC_ORIGIN`: `https://<your host>`, no path. Sign-in, the
   connect flow and the session cookie (`__Host-fluxiq_session`) are bound to
-  it, and the gateway URL the extension is given is derived from it
+  it, and the gateway URL a client is given is derived from it
   (`wss://<your host>/client`).
 - `FLUXIQ_SITE_ADDRESS`: the same host name, for Caddy.
 - `ACME_EMAIL`: where the certificate authority writes.
-- `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS`: the extension origins the gateway
-  admits, comma separated: `chrome-extension://<id>` for each Chrome and Edge
+- `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS`: the browser origins the gateway
+  admits, comma separated. Only a client that runs in a browser sends an
+  Origin, so this is where a browser extension is admitted; a native client
+  (an SDK program, an Android driver) sends none and is admitted by the
+  rules in [Client gateway transport](../integrations/client-gateway-websocket.md#origin-allowlist).
+  For a browser extension: `chrome-extension://<id>` for each Chrome and Edge
   build (their ids differ) and `moz-extension://*` for Firefox (ids are
   per-install). A gateway reachable from a network refuses to start without a
   valid entry, and refuses any entry outside that grammar (wildcards other than
@@ -160,14 +165,53 @@ characters) and set `FLUXIQ_SETUP_CODE_FILE` to its path in the container, as
 the service compose file does. Once the owner is claimed the code is no longer
 read, and a generated code file is removed.
 
-### Connect The Extension
+### Connect A Client
 
-The hosted connection protocol discovers the server at
+Keys, settings and projects live in the panel at `https://<your host>`. Every
+client points at that one address and shows what is happening. FluxNodes are the
+only way to use the server, and `@fluxiq/sdk` is how a program reaches them.
+
+An SDK program names the server with `url` and proves who it is with a
+credential. See [connecting to servers](../fluxnodes/examples/connecting-to-servers.md)
+for each kind and [SDK: connecting to a server](../fluxnodes/reference/sdk-connect.md)
+for every rule. A short complete example:
+
+```ts
+import { FluxIQ } from "@fluxiq/sdk";
+
+const fluxiq = await FluxIQ.connect({
+  url: "https://fluxiq.example.org",
+  credential: { kind: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
+});
+```
+
+- `url` must be `https://` for any host that is not this computer. The SDK has
+  no option to allow a plain `http://` address to another machine.
+- Node's `@fluxiq/sdk` can also find the server and key for you, in this order:
+  the `apiKey`, `keyFile` or `profile` option, then `FLUXIQ_KEY`,
+  `FLUXIQ_KEY_FILE` and `FLUXIQ_KEY_PROFILE`, then the `profile` in the
+  project's `fluxiq.config.json`, then the `[default]` profile of
+  `~/.fluxiq/credentials`. The address comes from `url`, then
+  `FLUXIQ_ENDPOINT`, then that profile.
+- In a browser, import `@fluxiq/sdk/client`, which adds none of the Node
+  conveniences. A page the panel serves can use
+  `{ kind: "panel-session" }` and the panel's own cookie.
+- A client that was paired (the browser extension, an environment client) uses
+  `{ kind: "paired-client", token }`. A person approves the pairing in the
+  panel.
+
+An environment client (a program that hosts an environment and acts on it)
+connects to the gateway over `wss://<your host>/client` through
+`createEnvironmentClient`. For a plain `ws:` address on a trusted local network
+only, it has an `allowUnencryptedConnection` option; see
+[Client gateway transport](../integrations/client-gateway-websocket.md).
+
+The browser extension discovers the server at
 `https://<your host>/.well-known/fluxiq`, obtains consent in a normal tab and
 connects to the gateway over `wss`. Its extension-side initiation and tab
 observer are still being integrated; endpoint discovery alone does not prove
 the installed extension supports this flow. Existing local/self-hosted
-pairing remains available. The extension origin must be admitted by
+pairing remains available, and the extension origin must be admitted by
 `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS`.
 
 New discovery documents explicitly publish `connect.flows`. Clients may
@@ -304,7 +348,7 @@ environment. The resolver is `packages/fluxiq/src/platform/profile/resolve/`.
 | --- | --- | --- |
 | `FLUXIQ_PROFILE` | `self-hosted` in the image | `local`, `self-hosted` or `service`; anything else refuses to start |
 | `FLUXIQ_PUBLIC_ORIGIN` | none (required off `local`) | The public origin; must be https on `service` |
-| `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS` | none (required when reachable) | The extension origins the gateway admits |
+| `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS` | none (required when reachable) | The browser origins the gateway admits (where a browser extension is admitted) |
 | `FLUXIQ_PUBLIC_CLIENT_WS_URL` | `wss://<origin host>/client` | Overrides the gateway URL clients are told |
 | `FLUXIQ_ROOT` | `/data` in the image | Where `.fluxiq` lives |
 | `FLUXIQ_TRUST_PROXY` | `false`; `true` in the compose files | Read the client address from `X-Forwarded-For` |
@@ -315,8 +359,8 @@ environment. The resolver is `packages/fluxiq/src/platform/profile/resolve/`.
 | `FLUXIQ_EMAIL_FROM` | unset | Required verified sender address for `resend` |
 | `FLUXIQ_EMAIL_API_KEY_FILE` | unset | Mounted Resend key file; mutually exclusive with `FLUXIQ_EMAIL_API_KEY` |
 | `FLUXIQ_EMAIL_API_KEY` | unset | Alternative operator environment credential; never commit or expose |
-| `FLUXIQ_INSTANCE_NAME` | `FluxIQ` | The name discovery gives the extension |
-| `FLUXIQ_SIGN_UP_URL` | none | Where the extension sends someone without an account |
+| `FLUXIQ_INSTANCE_NAME` | `FluxIQ` | The name discovery gives a client |
+| `FLUXIQ_SIGN_UP_URL` | none | Where a client sends someone without an account |
 | `FLUXIQ_SIGNUP` | `off` | `open` serves Core's own sign-up page at `/signup` (`service` only; see The Sign-Up Page) |
 | `FLUXIQ_PANEL_PRESET` | `full` | Which panel screens and Settings tools show: `full`, `data-collection` or `task-automation` (see Customise The Panel) |
 | `FLUXIQ_WORKSPACE_IDLE_MS`, `FLUXIQ_WORKSPACE_CACHE_MAX` | 15 minutes, 100 | How long and how many workspaces stay loaded (`service`) |
@@ -375,7 +419,7 @@ key.
 - `GET /api/ready`: 200 once the runtime is initialized, the gateway is
   listening and the server is not draining; 503 with a one-word reason
   otherwise.
-- `GET /.well-known/fluxiq`: the discovery document the extension reads.
+- `GET /.well-known/fluxiq`: the discovery document a client reads (the browser extension reads it today).
 
 Logs go to standard output as JSON (`docker compose logs fluxiq`). Caddy keeps
 no access log in the example, because request lines carry the connect flow's

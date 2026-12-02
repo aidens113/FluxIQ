@@ -3,8 +3,12 @@
 FluxIQ is a public, domain-neutral framework. Contributions must keep private
 host data, domain-specific automation, recordings, generated policies, and
 importer assets outside this repository. Framework programs belong under
-`packages/fluxiq/src/programs/`; importing repositories own their configured
-domain program roots.
+`packages/fluxiq/src/programs/`. FluxNodes are the only way into FluxIQ, so
+a new capability for clients reaches them through a FluxNode and `@fluxiq/sdk`,
+not through a separate entry. An environment (a web browser, a phone, a
+kiosk) belongs to the repository that owns it and plugs in through
+`defineEnvironment`; importing repositories own their configured domain
+program roots.
 
 ## Development Requirements
 

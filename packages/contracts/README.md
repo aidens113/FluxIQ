@@ -1,13 +1,28 @@
 # @fluxiq/contracts
 
-Browser-safe shared contracts for FluxIQ integrations.
+Browser-safe shared contracts for FluxIQ: the data shapes and runtime schemas that the engine, the SDK and every
+client agree on.
 
 ```ts
-import {
-  CLIENT_GATEWAY_PROTOCOL_VERSION,
-  type ClientGatewayClientMessage
-} from "@fluxiq/contracts/client-gateway";
+import { FLUXNODE_CORE_TOOL_POLICIES, type FluxNodeSpecInput } from "@fluxiq/contracts/fluxnode";
+import type { FluxIQServerConnection } from "@fluxiq/contracts/connection";
+import { defineEnvironment } from "@fluxiq/contracts/environment-nodes";
+
+export const connection: FluxIQServerConnection = { url: "https://fluxiq.example.org", credential: { kind: "panel-session" } };
+export const policies = FLUXNODE_CORE_TOOL_POLICIES;
+export const define = defineEnvironment;
+export type Spec = FluxNodeSpecInput;
 ```
+
+The three entries to start with:
+
+- `@fluxiq/contracts/fluxnode`: the FluxNode spec, run events, results and options. FluxNodes are the only way into FluxIQ.
+- `@fluxiq/contracts/connection`: `FluxIQServerConnection`, a `url` and a credential (`api-key`, `paired-client` or `panel-session`) that reach any server.
+- `@fluxiq/contracts/environment-nodes`: `defineEnvironment`, the one shape an environment plugs in with: nodes with attributes (each with a matching weight and an opt-in `showToModel`) and the actions each node offers.
+
+Most programs use these through [`@fluxiq/sdk`](https://github.com/aidens113/FluxIQ/blob/main/packages/sdk/README.md),
+which re-exports what a client needs. The other entries (such as `@fluxiq/contracts/client-gateway`) describe the
+wire the SDK's transport speaks; clients do not use them directly.
 
 This package contains data contracts and runtime schemas only. It does not
 include the FluxIQ Node runtime, SQLite, filesystem access, or UI components.

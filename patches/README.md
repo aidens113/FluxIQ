@@ -18,7 +18,6 @@ When a page's client module finished loading at the moment React attached its pi
 synchronously during the render. `pingSuspendedRoot` then neither restarted the render nor recorded the pinged lanes,
 so React marked the lanes suspended with no ping pending, and the navigation never committed until an unrelated update
 arrived. In the panel, clicking a link (for example Home's "All runs") left the old page on screen about half the time.
-Evidence: `docs/working/fluxnode-plan/reports/panel-redesign/nav-home-to-runs.md`.
 
 **The change.** The upstream fix, React PR [#36134](https://github.com/facebook/react/pull/36134) (issue
 [#35821](https://github.com/facebook/react/issues/35821)): in `pingSuspendedRoot`, while a render is in progress, record

@@ -1,12 +1,13 @@
 # Replay and offline building
 
 Replay and the offline build engine are the core of FluxIQ. Together they are why a task
-costs a model's time once and then costs nothing:
+costs model calls once and then costs nothing:
 
 - The first run **explores** live with a model and saves what worked as a Flow.
-- The build then **tests that Flow offline**, against every recording of how it was learned, without touching
-  the real site and without asking a model to act.
+- The build then **tests that Flow offline**, against every recording of how it was learned. It takes no live
+  action and asks no model to act.
 - Every later run **replays** the saved Flow with no model call at all.
+- A run that breaks **repairs** the Flow and saves the repair.
 
 This page walks through each stage, the settings that control them, how a client sees them, and
 the measured model-call counts that show the cost falling to zero.
@@ -37,7 +38,7 @@ This repeats until one of these ends it:
 A recording that the model marks as replaced by a newer one of the same place (a redesign, say) is deleted,
 and the reason is noted on the Flow. A recording is evidence for the engine. It never authorizes a live act.
 
-## 3. Later runs replay with zero model calls
+## 3. Later runs replay with zero model calls, and repair what breaks
 
 A saved Flow replays without a model. A replay that passes your check costs $0 and makes no call. If the
 environment changed and a step breaks, the run repairs the Flow, saves the repair, and goes on. The repair's own
@@ -67,30 +68,31 @@ FluxNode can set them in its own options:
 ```ts
 import { defineFluxNode, z } from "@fluxiq/sdk";
 
-const cheapestListings = defineFluxNode({
-  name: "market.cheapest-listings",
-  runtime: "web",
-  goal: "Find the {count} cheapest listings for {query}.",
-  start: "https://market.example/",
-  inputs: z.object({ query: z.string(), count: z.number().int().max(10) }),
-  outputs: z.object({ listings: z.array(z.object({ title: z.string(), price: z.number() })) }),
-  scope: { sites: ["market.example"], acts: ["read"] },
+export const readTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  outputs: z.object({ tasks: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] },
   // Both default to true. Set one to false to turn that part off for this FluxNode.
   options: { recordings: true, offlineEngine: true }
 });
 ```
 
-A single run can override them through `RunOptions`, and a client can send its own values as
-`clientSettings`. The panel keeps one pair for the workspace and one per project; see
-[authenticating](authenticating.md#the-panels-offline-settings). Each result's `offline` block names the value
-used and the level that set it. See [runs, people and home projects](runs-and-people.md#the-offline-engine).
+A single run can override them through `RunOptions`, and a client can send its own values with
+`FluxIQ.connect({ settings })`, which go with each run as `clientSettings`. The panel keeps one pair for the
+workspace and one per project; see [authenticating](authenticating.md#the-panels-offline-settings). Each
+result's `offline` block names the value used and the level that set it. See
+[runs, people and home projects](runs-and-people.md#the-offline-engine).
 
 What a run says depends on the state:
 
 - **Turned off, or nothing to run on.** The run says so plainly and carries on. Turning either setting off is
   never a failure.
-- **Recordings exist but the engine cannot run them.** The run fails, and the failure names the cause. A run
-  that should have been able to use the engine and could not is a defect, not a quiet skip.
+- **Recordings exist but the engine cannot run them.** The attempt fails, and the failure names the cause. A
+  run that should have been able to use the engine and could not is a defect, not a quiet skip.
 
 ## 5. How a client sees it
 
@@ -98,10 +100,20 @@ A run's events tell a client what is happening. Live work arrives as `activity` 
 own event type, `offline`, so a client can show it apart from live work:
 
 ```ts
-import { FluxIQ } from "@fluxiq/sdk";
+import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
+
+const readTasks = defineFluxNode({
+  name: "tasks.read-open",
+  runtime: "android",
+  goal: "List the tasks that are not done.",
+  start: "com.example.tasks",
+  inputs: z.object({}),
+  outputs: z.object({ tasks: z.array(z.string()) }),
+  scope: { apps: ["com.example.tasks"], acts: [] }
+});
 
 const fluxiq = await FluxIQ.connect();
-for await (const event of fluxiq.stream(cheapestListings, { query: "lens hood", count: 3 })) {
+for await (const event of fluxiq.stream(readTasks, {})) {
   if (event.type === "offline") {
     // phase is "started" or "ended"; scope is "after_draft" or "tool".
     // On an end, outcome has passed, failed, notCovered and a verdict in words.
@@ -149,6 +161,7 @@ saved Flow, tested against its recordings, does the work.
 ## See also
 
 - [The learned Flow](../README.md#the-learned-flow)
+- [Defining an environment](defining-an-environment.md)
 - [Options](../reference/options.md)
 - [Chat runs](chat-runs.md)
 - [Judging results](judging-results.md)

@@ -1,8 +1,11 @@
 # HTTP API
 
 The FluxNode API is plain JSON over HTTP, with server-sent events for a run's progress.
-`fluxiq dev` serves it on your machine, and a hosted engine serves the same API. The SDK is a
-thin client of it, so anything the SDK does you can do with any HTTP client.
+`fluxiq dev` serves it on your machine, and a hosted, self-hosted or cloud server serves the same
+API. The SDK is a thin client of it, so anything the SDK does you can do with any HTTP client.
+The spec examples here use an Android environment; the web is one environment among others.
+[Connecting to servers](../examples/connecting-to-servers.md) shows how the SDK reaches each kind
+of server and what each credential sends.
 
 Base path: `/api/fluxnode/v1`. The version is in the path. A breaking change would be a new
 version beside this one.
@@ -10,7 +13,7 @@ version beside this one.
 ## Calling a local engine
 
 An engine in open mode (no key) accepts a call only when all of these hold. Each one keeps a
-web page or another machine from driving your browser.
+web page or another machine from driving the engine on your computer.
 
 - The call comes from this computer.
 - The `Host` header is `localhost`, `127.0.0.1` or `[::1]`, with or without a port.
@@ -22,6 +25,19 @@ web page or another machine from driving your browser.
 No `Access-Control-*` header is ever sent, so a browser page cannot call it.
 
 A request body is at most 1 MB.
+
+## Calling any other server
+
+A hosted, self-hosted or cloud server is reached over `https://` and wants a credential on every
+call. The SDK sends it for you; with another HTTP client, send it yourself.
+
+- A key or a paired client's token: `Authorization: Bearer <value>`.
+- The panel's sign-in cookie, from a page the panel serves: the browser sends it, and the call is
+  made with credentials included.
+- Always `FluxIQ-Client: <program name>`, as the SDK sends `sdk`.
+
+Keep a token out of the address. See [authenticating](../guides/authenticating.md) for what each
+credential may reach, and [connecting to servers](../examples/connecting-to-servers.md) for the SDK.
 
 ## Endpoints
 
@@ -48,9 +64,9 @@ the [error body](#errors).
 Register a spec without running it. Give exactly one of `spec` and `pipeline`.
 
 ```json
-{ "spec": { "name": "shop.price", "runtime": "web", "goal": "Read the price of {sku}.",
-            "start": "https://shop.example/", "inputs": { "type": "object", "properties": { "sku": { "type": "string" } }, "required": ["sku"] },
-            "scope": { "sites": ["shop.example"], "acts": [] } } }
+{ "spec": { "name": "shop.price", "runtime": "android", "goal": "Read the price of {sku}.",
+            "start": "com.example.shop", "inputs": { "type": "object", "properties": { "sku": { "type": "string" } }, "required": ["sku"] },
+            "scope": { "apps": ["com.example.shop"], "acts": [] } } }
 ```
 
 Response:
