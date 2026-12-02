@@ -77,7 +77,7 @@ those levels: the client's `context.clientSettings`, the spec's `options`, and t
 
 ## How runs end, and carrying on
 
-The four endings are unchanged ([README](../README.md#how-a-run-ends)). What is new:
+The five endings are described in the [README](../README.md#how-a-run-ends). What is new:
 
 - **Something needs setting up first.** When the attempt cannot start (for example no model key is
   configured), the run ends `waiting_for_person` with `waitingReason: "setup"` and `waitingFor`

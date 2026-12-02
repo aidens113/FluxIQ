@@ -241,7 +241,7 @@ Every event has `runId`, `seq` and `at` (epoch milliseconds).
 | `cost` | `cost`, `budgetUsd` | No |
 | `ended` | `result` | No. The last event of every run. |
 
-A step that is `failed` is retried or worked around. The run itself never ends as failed.
+A step that is `failed` is retried or worked around. A failed step does not end the run. A run ends `failed` only for the three reasons its `endingCode` names (see [the result](#the-result)).
 
 If a `person_needed` event is not answered by `waitUntil`, the run ends `waiting_for_person`
 with a resume handle. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
