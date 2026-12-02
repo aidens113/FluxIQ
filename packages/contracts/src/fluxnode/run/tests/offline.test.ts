@@ -57,10 +57,12 @@ describe("result offline block", () => {
 });
 
 describe("context clientSettings", () => {
-  it("takes optional booleans and refuses other values and keys", () => {
+  it("takes the offline switches and any behaviour setting a client may set, and refuses bad values, unknown keys and access settings", () => {
     expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: {} } }).ok).toBe(true);
     expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { recordings: false, offlineEngine: true } } }).ok).toBe(true);
     expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { recordings: "off" } } }).ok).toBe(false);
-    expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { humanness: 1 } } }).ok).toBe(false);
+    expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { humanness: 1, budgetUsd: 2 } } }).ok).toBe(true);
+    expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { colour: 1 } } }).ok).toBe(false);
+    expect(parseFluxNodeRunRequest({ name: "a", context: { clientSettings: { permissions: { askAtStart: "always" } } } }).ok).toBe(false);
   });
 });

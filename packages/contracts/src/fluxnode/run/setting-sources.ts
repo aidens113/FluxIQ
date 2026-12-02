@@ -1,5 +1,8 @@
 // Where a setting value came from, lowest to highest: Core default, server, workspace, project, client, FluxNode, run.
+// These are the settings registry's layers (`SETTING_LAYERS`); the server layer is the self-host settings file.
 
-export const FLUXNODE_SETTING_SOURCES = Object.freeze(["default", "server", "workspace", "project", "client", "fluxnode", "run"] as const);
+import { SETTING_LAYERS, type SettingLayer } from "../../settings/index.ts";
 
-export type FluxNodeSettingSource = (typeof FLUXNODE_SETTING_SOURCES)[number];
+export const FLUXNODE_SETTING_SOURCES = SETTING_LAYERS;
+
+export type FluxNodeSettingSource = SettingLayer;

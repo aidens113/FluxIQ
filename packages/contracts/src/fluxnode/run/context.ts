@@ -17,8 +17,8 @@ import { fluxIQClientSettingsSchema } from "../../connection/index.ts";
  * - `interpretationSpend`: what the client already spent interpreting the request, folded into the purse;
  * - `taskIdentity`: `words` keys the task by its words and origin, `spec` by the spec;
  * - `clientSessionId`: the connected client the run acts in;
- * - `humanness`: 0 to 100, the pacing level; absent, the person's stored level;
- * - `clientSettings`: the client's own values for recordings and the offline engine; absent, lower levels decide.
+ * - `humanness`: 0 to 100, the client's starting level (the `startingHumanness` setting at the client layer); absent, the person's stored level;
+ * - `clientSettings`: the client's own values for any behaviour setting a client may set (`fluxIQClientSettingsSchema`); absent, lower levels decide.
  */
 export const fluxNodeRunContextSchema = z
   .object({
