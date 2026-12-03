@@ -17,10 +17,13 @@ import { automationStudioFixtureHostChatModel, panelAssistantFixtureHostModelSou
 import { createAutomationStudioCallerKeyChatModel } from "../../runtime/llm/caller-key-chat/index.ts";
 import { AutomationStudioModelAccessLedger, automationStudioModelAccessState, checkAutomationStudioModelKey, chooseAutomationStudioCallerModelKey } from "../../runtime/models/secrets/index.ts";
 import { AutomationStudioChannelScope } from "../../framework/automation-service/environment/index.ts";
-import { automationStudioClientGatewayTraceEnabled } from "../../runtime/recording/gateway-trace/index.ts";
 import { AutomationStudioGatewayTraceServicePools, createAutomationStudioGatewayTraceHost } from "../../runtime/recording/gateway-trace/wiring/index.ts";
 import { automationStudioGatewayTraceAttemptRecordings } from "../../runtime/recording/gateway-trace/attempt-recording/index.ts";
-import { AutomationStudioOfflineSettingsBinding, AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
+import type { SettingsSourceValues } from "@fluxiq/contracts/settings";
+import { SettingsBinding } from "../../framework/settings/index.ts";
+import { resolveServerSettings } from "../../platform/server-settings/index.ts";
+import { bindAutomationStudioServerSettings } from "../../runtime/run-settings/index.ts";
+import { AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
 import type { AutomationStudioOfflineSettingsResolved } from "../../framework/automation-service/service/flow-recordings/index.ts";
 import { createFluxNodeService, fluxNodeEnvironmentScopeOf, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
 import { environmentScopeAllows } from "../../framework/environments/scope/index.ts";
@@ -178,11 +181,11 @@ export type GlobalProgramRuntimeOptions = {
    */
   iam?: ProgramApiIamOptions | undefined;
   /**
-   * The server's own layer of the two offline settings (t1114, I-7): what this server was started
-   * with for saving every exploring or repairing attempt's recording with its Flow and for running
-   * Flows offline against them. Absent, both stay on unless a higher layer turns one off.
+   * The server's own layer of every setting: the self-host settings file's values (settings plan,
+   * E3). It is bound to this runtime's service and to the process, whose last runtime given one
+   * stands. Absent, this runtime's server layer is empty and the process's is left as it is.
    */
-  offlineSettings?: AutomationStudioOfflineSettingValues | undefined;
+  serverSettings?: SettingsSourceValues | undefined;
 };
 
 /** How long the gateway keeps an ended session under `service`; other profiles keep the default. */
@@ -201,8 +204,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     hostProtection: options.secretKeyHostProtection ?? createHostSecretKeyProtection({ profile: iamProfile, ...(paths ? { rootDir: paths.fluxiq } : {}), ...(process.env.FLUXIQ_SECRET_KEYS_KEYRING_FILE ? { keyringFile: process.env.FLUXIQ_SECRET_KEYS_KEYRING_FILE } : {}) }),
     protectionStoreId: options.secretKeyProtectionStoreId ?? options.iam?.workspaceId ?? "workspace-main",
     useAuthority: (input) => useAuthority(input), ...(secretKeysRepository ? { repository: secretKeysRepository } : {}), ...(credentialUnlockRepository ? { credentialUnlockRepository } : {}), ...(options.heldKeys ? { heldKeys: options.heldKeys } : {}) });
-  // Client gateway traces (traces and offline trials, P2, D11): unset in every
-  // product deployment, so no episodes are built for builds, trials and runs.
+  // Client gateway traces (traces and offline trials, P2, D11): `server.gatewayTrace`
+  // in the server's settings file, off in every product deployment, so no episodes are built for builds, trials and runs.
   // The gateway is still handed a source: every exploring or repairing
   // answer-first attempt is recorded for its Flow whatever this switch says
   // (t1114 B10a, `runtime/recording/gateway-trace/attempt-recording/`), and
@@ -212,7 +215,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   // write through the service's own per-project pool, asked for only when an
   // episode opens (the service is built below).
   const gatewayTrace = createAutomationStudioGatewayTraceHost({
-    enabled: automationStudioClientGatewayTraceEnabled(process.env),
+    enabled: resolveServerSettings(options.serverSettings)["server.gatewayTrace"]?.value === true,
     pool: () => AutomationStudioGatewayTraceServicePools.of(automationStudio)
   });
   const automationStudio: AutomationStudioService = new AutomationStudioService(paths && storageLayoutVersion === 2
@@ -398,9 +401,10 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   automationStudio.bindRuntimeService(runtime);
   // A run whose request carried no starting humanness starts from the person's own stored value (W2, t898).
   AutomationStudioPersonHumanness.bind(automationStudio, (userId) => identityAccess.preferences.startingHumanness(userId));
-  // The offline settings' server layer, and the panel's workspace and project layers, kept beside the workspace's other records (t1114 B10a).
+  // The server's own layer (its settings file), and the panel's workspace and project layers, kept beside the workspace's other records.
   const offlinePanel = new AutomationStudioOfflineSettingsPanelStore({ repository: paths ? new SQLiteRepository({ rootDir: paths.databases, kind: AutomationStudioOfflineSettingsPanelStore.kind, layoutVersion: storageLayoutVersion }) : undefined });
-  AutomationStudioOfflineSettingsBinding.bind(automationStudio, { server: options.offlineSettings, panel: offlinePanel });
+  SettingsBinding.bind(automationStudio, { server: options.serverSettings, panel: offlinePanel });
+  if (options.serverSettings) bindAutomationStudioServerSettings(options.serverSettings);
   const offlineSettings: GlobalProgramOfflineSettings = {
     workspace: () => offlinePanel.workspace(),
     project: (projectId) => offlinePanel.project(projectId),

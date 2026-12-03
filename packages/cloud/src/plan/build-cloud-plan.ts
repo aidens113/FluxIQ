@@ -1,6 +1,6 @@
 import type { CloudConfig } from "../config/index.ts";
 import { CLOUD_PROJECT_LABEL } from "./project-label.ts";
-import { COMMERCE_CONFIG_SECRET, renderCommerceConfig, renderComposeEnv, renderOverride, renderServiceEnv, renderSinks } from "./render/index.ts";
+import { COMMERCE_CONFIG_SECRET, renderCommerceConfig, renderComposeEnv, renderOverride, renderServiceEnv, renderSettingsFile, renderSinks, SETTINGS_FILE_NAME } from "./render/index.ts";
 import type { CloudPlan, PlannedEnvironments, PlannedFile, PlannedRenderedFile, PlannedSecret } from "./types.ts";
 
 /** The secrets volume's name for Caddy's local root certificate, which a rehearsal's runners trust. Public, not a secret. */
@@ -40,7 +40,11 @@ export function buildCloudPlan(config: CloudConfig, packageVersion: string, depl
     authoritySecret: config.tls.mode === "internal" ? RUNNER_AUTHORITY_SECRET : null
   };
   const commerce = renderCommerceConfig(config);
-  const renderedFiles: PlannedRenderedFile[] = commerce === null ? [] : [{ name: COMMERCE_CONFIG_SECRET, bundlePath: "env/commerce.json", content: commerce }];
+  const settings = renderSettingsFile(config);
+  const renderedFiles: PlannedRenderedFile[] = [
+    ...(commerce === null ? [] : [{ name: COMMERCE_CONFIG_SECRET, bundlePath: "env/commerce.json", content: commerce }]),
+    ...(settings === null ? [] : [{ name: SETTINGS_FILE_NAME, bundlePath: "env/fluxiq.settings.json", content: settings }])
+  ];
 
   const files: Record<string, PlannedFile> = {
     "caddy/Caddyfile": { copyFrom: `${deployFilesDir}/caddy/Caddyfile.example` },

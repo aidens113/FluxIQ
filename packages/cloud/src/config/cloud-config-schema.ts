@@ -120,6 +120,10 @@ export const CLOUD_CONFIG_SCHEMA = {
         }
       }
     },
+    settings: {
+      type: "object",
+      description: "Core's global settings for this deployment (budgetUsd, judge, deadlines and the rest), by setting name; rendered as its fluxiq.settings.json (FLUXIQ_SETTINGS_FILE). Core checks them when it starts and refuses a wrong one by name. Never holds a secret."
+    },
     sinks: {
       type: "object", additionalProperties: false,
       properties: {
