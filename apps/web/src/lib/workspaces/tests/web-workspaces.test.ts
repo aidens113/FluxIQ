@@ -172,8 +172,8 @@ describe("the web runtime's workspaces", () => {
     expect(getFluxIQ()).toBe(fluxiq);
     expect(manager.primary().heldKeys).toBeNull();
     // As before (the importer root and the provider admission), plus the decision audit: its workspace and
-    // its sink, and no profile or policy source, so decisions stay the runtime profile's, by permission.
-    expect(create.mock.calls.map(([options]) => Object.keys(options ?? {}).sort())).toEqual([["iam", "modelProvidersEnabled", "rootDir"]]);
+    // its sink, and no profile or policy source, so decisions stay the runtime profile's, by permission. The keys' session store came with t1114.
+    expect(create.mock.calls.map(([options]) => Object.keys(options ?? {}).sort())).toEqual([["iam", "modelProvidersEnabled", "rootDir", "secretKeySessions"]]);
     expect(Object.keys((create.mock.calls[0]![0] as FluxIQOptions).iam!).sort()).toEqual(["audit", "workspaceId"]);
 
     const person = await signIn(fluxiq, "single-owner");

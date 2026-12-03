@@ -4,6 +4,8 @@ export * from "./commerce-config-secret.ts";
 export * from "./commerce-config.ts";
 export * from "./compose-env.ts";
 export * from "./override.ts";
+export * from "./settings-file.ts";
+export * from "./settings-file-name.ts";
 export * from "./service-env.ts";
 export * from "./sinks.ts";
 export * from "./to-env-file.ts";

@@ -1,7 +1,7 @@
 import { gatewayServerRuntime } from "../server/gateway-runtime";
 import { getBrowserTrustRepository } from "../server/browser-trust";
 import { createWorkspaceTrustAuthority, workspaceKeyPrincipalAuthority, createWorkspaceSessionMetadata } from "../server/connect";
-import { FluxIQ, fluxiqLayoutV3Paths, removeFluxIQWorkspaceRoot, type FluxIQOptions } from "fluxiq";
+import { FluxIQ, fluxiqLayoutV3Paths, loadServerSettingsFile, removeFluxIQWorkspaceRoot, serverSettingsFileNamed, serverSettingsStartLine, type FluxIQOptions, type ServerSettingsFile } from "fluxiq";
 import type { HeldKeys } from "fluxiq/secret-keys";
 import type { KeySessionService } from "fluxiq/platform";
 import type { IdentityAuthorityOwner } from "fluxiq/auth";
@@ -27,6 +27,8 @@ type FluxIQWebGlobal = typeof globalThis & {
   // loads the host, separately from the routes that apply it.
   __fluxiqWebHostModule?: { path: string; register: FluxIQHostModuleRegistration; domain?: { rootDir: string; id: string | null }; preparingDomain?: Promise<void> };
   __fluxiqWebPreparation?: Promise<WebRuntimeState> | null;
+  /** The settings file FLUXIQ_SETTINGS_FILE named when this server started, read once: a change takes a restart. */
+  __fluxiqWebSettingsFile?: ServerSettingsFile;
   __fluxiqWebRuntime?: {
     /**
      * Every workspace's instance (t813). The primary is the instance this
@@ -91,6 +93,9 @@ export function getFluxIQWorkspaces(): FluxIQWorkspaceManager {
 export async function initializeFluxIQWebRuntime(): Promise<FluxIQ> {
   const settings = resolveFluxIQDeploymentSettings(process.env);
   const globalState = globalThis as FluxIQWebGlobal;
+  // Before anything else: a settings file that is missing or wrong starts nothing.
+  const settingsFile = webSettingsFile().settingsFile;
+  if (settingsFile) createLogger({ format: settings.logFormat }).info(serverSettingsStartLine(settingsFile));
   globalState.__fluxiqWebPreparation ??= (async () => {
     // Before anything opens storage, and inside the preparation a shutdown awaits, so the close
     // that ends this runtime always finds the hold it must give back.
@@ -412,7 +417,19 @@ export function createFluxIQWebInstance(options: Pick<FluxIQOptions, "iam" | "cl
     throw new Error("The host's domain has not been prepared; await initializeFluxIQWebRuntime() before creating its primary instance.");
   }
   const domainId = hostPath && !explicitFluxIQDomainId() ? host?.domain?.id : null;
-  return applyFluxIQHostModule(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}), modelProvidersEnabled, ...extra }));
+  return applyFluxIQHostModule(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}), modelProvidersEnabled, ...webSettingsFile(), ...extra }));
+}
+
+/**
+ * The settings file every instance of this server is given (FLUXIQ_SETTINGS_FILE), or none. Read
+ * once per process, so the primary, a reloaded primary and every tenant workspace hold the same values.
+ */
+function webSettingsFile(): Pick<FluxIQOptions, "settingsFile"> {
+  const globalState = globalThis as FluxIQWebGlobal;
+  const named = serverSettingsFileNamed({ env: process.env });
+  if (!named) return {};
+  if (globalState.__fluxiqWebSettingsFile?.path !== named.path) globalState.__fluxiqWebSettingsFile = loadServerSettingsFile(named);
+  return { settingsFile: globalState.__fluxiqWebSettingsFile };
 }
 
 /**
@@ -457,11 +474,11 @@ async function prepareFluxIQWebHostDomain(refresh = false): Promise<void> {
  */
 async function createTenantFluxIQInstance(options: FluxIQOptions): Promise<FluxIQ> {
   const modelProvidersEnabled = resolveFluxIQModelProvidersEnabled();
-  const first = await withHostModule(FluxIQ.create({ ...options, modelProvidersEnabled }));
+  const first = await withHostModule(FluxIQ.create({ ...options, ...webSettingsFile(), modelProvidersEnabled }));
   const domainId = soleHostDomainId(first);
   if (!domainId) return first;
   await first.close({ mode: "evict" });
-  return await withHostModule(FluxIQ.create({ ...options, domainId, modelProvidersEnabled }));
+  return await withHostModule(FluxIQ.create({ ...options, domainId, ...webSettingsFile(), modelProvidersEnabled }));
 }
 
 /** Applies the host module; an instance the host refused is closed rather than left attached to the process. */
