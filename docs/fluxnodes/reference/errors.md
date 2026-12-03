@@ -65,6 +65,11 @@ Other mistakes in overrides come back as the validator's own codes, with a path.
 | `run_request.inputs_on_resume` | `inputs` with `resumeHandle`. | Remove `inputs`. A resumed run keeps its own. |
 | `run_request.options_on_resume` | `options` with `resumeHandle`. | Remove `options`. A resumed run keeps its first options. |
 | `run_request.overrides_on_resume` | `overrides` with `resumeHandle`. | Remove `overrides`. A resumed run keeps its first overrides. |
+| `run_request.secret_inputs_without_resume` | `secretInputs` without `resumeHandle`. | Remove it. A new run takes its secret inputs in `inputs`. |
+| `resume.secret_inputs_needed` | The run was read back after a restart and its secret inputs are needed again. Answered as `invalid_request` at `/secretInputs`. | Give them as `secretInputs`. The run keeps waiting until then. |
+| `resume.secret_inputs_kept` | The engine still holds the run's secret inputs. Answered as `invalid_request` at `/secretInputs`. | Leave `secretInputs` out. |
+| `resume.secret_input_missing`, `resume.secret_input_unknown` | An input the run needs again is missing, or one it does not need was given. Answered as `invalid_inputs` at that input under `/secretInputs`. | Give exactly the inputs named. |
+| `resume.secret_input_changed` | More than the secret values of an input differ from what the run started with. Answered as `invalid_inputs` at that input. | Give the input as it was when the run started. |
 | `run_request.overrides_on_pipeline` | `overrides` on a pipeline run, inline or by a name that holds a pipeline (an inline one is refused by the contract; one by name answers `invalid_request` with this issue). | Declare `overrides` on the FluxNodes the pipeline calls. A pipeline run takes `options` only. |
 | `register_request.target` | Not exactly one of `spec` and `pipeline` in `POST /specs`. | Give one. |
 

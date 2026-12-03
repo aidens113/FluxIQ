@@ -13,8 +13,10 @@ import { parseFluxNodeRunRequest } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult, AutomationStudioLlmTaskRequest } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import { IoRegistry } from "../../../../../io/index.ts";
+import { automationStudioDomainReadings } from "../../../../../runtime/domain-readings/index.ts";
 import { AutomationStudioNativeNodeRuntime } from "../../../../../runtime/native-nodes/index.ts";
-import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationNodeExecutionResult, type AutomationStudioNodeDefinition } from "../../../nodes/index.ts";
+import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationNodeExecutionResult, type AutomationStudioActivityControlReader, type AutomationStudioNodeDefinition } from "../../../nodes/index.ts";
 import { AutomationStudioService } from "../../../service.ts";
 import { caller as modelCaller, mockProvider } from "../../../tests/service-bootstrap/tests/fixtures.ts";
 import { automationStudioAnswerFirstAttemptPorts } from "../../answer-first/index.ts";
@@ -49,10 +51,10 @@ const CARD_NODE: AutomationStudioNodeDefinition = {
   parameters: [{ id: "control", label: "Control", valueType: "string", required: false }]
 };
 
-/** The loans whose title has `words`, as a read shows them. */
+/** The loans whose title has `words`, as a read shows them: every field a loan carries, so a test can give a loan more than a title and a due date. */
 export function loansWith(library: FakeLibrary, words: unknown): JsonObject[] {
   const wanted = String(words ?? "").toLowerCase();
-  return library.loans.filter((loan) => loan.title.toLowerCase().includes(wanted)).map((loan) => ({ title: loan.title, due: loan.due }));
+  return library.loans.filter((loan) => loan.title.toLowerCase().includes(wanted)).map((loan) => ({ ...loan }));
 }
 
 /** A model's decision to find loans by hand, keeping its rows through a record output a Flow can run again. */
@@ -118,6 +120,10 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   noModel?: { on: boolean };
   /** Each FluxNode service keeps its run records in memory only, so a restart forgets them, as a Core whose records were lost: a retried key is then guarded by its durable claim alone. */
   forgetRuns?: boolean;
+  /** The domain bundle's wording hook for a step's control (`nodes/importer-sdk.ts`): absent, the bundle has none. `engineSeen` is what the engine's press of "Renew card" read of it. */
+  activityControlReader?: AutomationStudioActivityControlReader | undefined;
+  /** Awaited inside the engine's press of "Renew card" before it lands, so a test can hold two runs in flight together. */
+  cardHold?: (() => Promise<void>) | undefined;
 } = {}) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-fluxnode-"));
   /** Who each model resolution was made for: whose key paid. */
@@ -131,6 +137,8 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   const engineLabels: unknown[] = [];
   /** The engine's own presses of "Renew card": a saved Flow's replay landing its lasting act. */
   const engineCards: string[] = [];
+  /** What each engine press of "Renew card" read of the bundle's `activityControlReader` while it ran, `none` where the run's scope has none. */
+  const engineSeen: string[] = [];
   /** What an engine press of "Find loans" answers instead, or waits for: the site changed under a saved Flow. */
   const engine: { over?: ((parameters: Readonly<Record<string, unknown>>) => AutomationNodeExecutionResult | undefined | Promise<AutomationNodeExecutionResult | undefined>) | undefined } = {};
   let fluxNodes: FluxNodeService | undefined;
@@ -177,13 +185,18 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     } } }
   ).register(
     { schemaVersion: "0.1", sdkVersion: AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, packageId: "library.card", packageVersion: "1.0.0", domainId: "library", nodes: [CARD_NODE] },
-    { packageId: "library.card", packageVersion: "1.0.0", implementations: { [RENEW_CARD]: async () => {
+    { packageId: "library.card", packageVersion: "1.0.0", ...(options.activityControlReader ? { activityControlReader: options.activityControlReader } : {}), implementations: { [RENEW_CARD]: async () => {
+      engineSeen.push(String(automationStudioDomainReadings()?.activityControlReader?.({ control: { words: "seen in dispatch" } })?.names?.[0] ?? "none"));
+      await options.cardHold?.();
       engineCards.push(RENEW_CARD);
       library.renewals.card = (library.renewals.card ?? 0) + 1;
       return { status: "success", route: "success", outputs: { success: true } };
     } } }
   ));
     automationStudioAnswerFirstAttemptPorts(service).sleep = async () => undefined;
+    // A run reads its domain's bundle hooks only for the domain the service's IO is bound to (`trial-ports/environment.ts`), so a lane that
+    // tests a hook binds the domain, with no output of its own: the lane's nodes answer for themselves.
+    if (options.activityControlReader) service.bindIoRuntime(new IoRegistry(), "library");
     return service;
   };
   let service = makeService();
@@ -196,7 +209,13 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   let nodes = fluxNodes;
 
   /** Starts a run with this script and these judge replies, answers what it asks with `answers`, and reads it to its end. */
-  const run = async (body: unknown, given: Script & { judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined; onStarted?: (state: FluxNodeRunStateBody) => void | Promise<void>; /** Who starts and reads the run; absent, the owner. */ caller?: FluxNodeCaller } = {}) => {
+  type RunGiven = Script & { judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined; onStarted?: (state: FluxNodeRunStateBody) => void | Promise<void>; /** Who starts and reads the run; absent, the owner. */ caller?: FluxNodeCaller };
+  /**
+   * Starts a run with this script and these judge replies and returns at once, the run still going: `finish` reads it to its end
+   * (answering what it asks with `answers`), as `run` does. A test that must act on a live run (stop it, hold it, read what its
+   * stores hold mid-run) begins it; one that wants the ended run runs it.
+   */
+  const begin = async (body: unknown, given: RunGiven = {}) => {
     const caller = given.caller ?? OWNER;
     const parsed = parseFluxNodeRunRequest(body);
     if (!parsed.ok) throw new Error(`a bad request in the test: ${JSON.stringify(parsed.issues)}`);
@@ -207,17 +226,24 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     current.runId = started.value.runId;
     const guard = setTimeout(() => void nodes.stop(OWNER, started.value.runId, {}), RUN_GUARD_MS);
     await given.onStarted?.(started.value);
-    const events = await readToEnd(nodes, started.value.runId, given.answers, caller);
-    clearTimeout(guard);
-    const state = await nodes.get(caller, started.value.runId);
-    if (!state.ok || !state.value.result) throw new Error("the run has no result after its ended event");
-    const asked = requests.slice(firstRequest);
-    return {
-      started: started.value, events, state: state.value, result: state.value.result as FluxNodeRunResult, asked,
-      decisions: asked.filter((request) => request.taskKind === "evidence_tool_decision" && request.metadata?.source !== "instructionAuthority"),
-      judgeCalls: asked.filter((request) => request.taskKind === "loop_verification")
+    const finishRun = async () => {
+      const events = await readToEnd(nodes, started.value.runId, given.answers, caller);
+      clearTimeout(guard);
+      const state = await nodes.get(caller, started.value.runId);
+      if (!state.ok || !state.value.result) throw new Error("the run has no result after its ended event");
+      const asked = requests.slice(firstRequest);
+      return {
+        started: started.value, events, state: state.value, result: state.value.result as FluxNodeRunResult, asked,
+        decisions: asked.filter((request) => request.taskKind === "evidence_tool_decision" && request.metadata?.source !== "instructionAuthority"),
+        judgeCalls: asked.filter((request) => request.taskKind === "loop_verification")
+      };
     };
+    let finished: ReturnType<typeof finishRun> | undefined;
+    return { started: started.value, runId: started.value.runId, caller, finish: () => (finished ??= finishRun()) };
   };
+
+  /** Starts a run with this script and these judge replies, answers what it asks with `answers`, and reads it to its end. */
+  const run = async (body: unknown, given: RunGiven = {}) => await (await begin(body, given)).finish();
 
   /**
    * Sets the script and judge replies for the runs that follow, for a caller that starts runs itself (the SDK over HTTP) and
@@ -248,7 +274,7 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     return restart();
   };
 
-  return { get service() { return service; }, dataDir, get fluxNodes() { return nodes; }, library, requests, engineFinds, engineLabels, engineCards, engine, run, arm, restart, restartCore, served: priced?.served ?? [], priced: priced?.priced ?? [], payers };
+  return { get service() { return service; }, dataDir, get fluxNodes() { return nodes; }, library, requests, engineFinds, engineLabels, engineCards, engineSeen, engine, run, begin, arm, restart, restartCore, served: priced?.served ?? [], priced: priced?.priced ?? [], payers };
 }
 
 /** Stops the run `runId` names, or every run still going where none is named: the program stopping what has no more to try. */

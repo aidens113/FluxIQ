@@ -28,7 +28,8 @@ export function buildRunRequest(node: AnyFluxNode, inputs: unknown, options: Run
 
 /**
  * The request that continues a waiting or budget-out run. A resume keeps its first options and overrides, so a
- * JS caller that passes them anyway is refused here, by the contracts' codes, before any request.
+ * JS caller that passes them anyway is refused here, by the contracts' codes, before any request. Its secret inputs
+ * given again (`secretInputs`) go as they are: the engine checks them against the run.
  */
 export function buildResumeRequest(resumeHandle: string, options: ResumeOptions): FluxNodeRunRequestInput {
   const given = (options as RunOptions).overrides;
@@ -38,5 +39,5 @@ export function buildResumeRequest(resumeHandle: string, options: ResumeOptions)
     throw new SdkError("run_request.overrides_on_resume", "A resumed run keeps its first overrides; do not pass overrides to resume.");
   }
   if ((options as RunOptions).context !== undefined) throw new SdkError("run_request.context_on_resume", "A resumed run keeps its first context; do not pass context to resume.");
-  return withRunOptions(options.addBudgetUsd === undefined ? { resumeHandle } : { resumeHandle, addBudgetUsd: options.addBudgetUsd }, options);
+  return withRunOptions({ resumeHandle, ...(options.addBudgetUsd === undefined ? {} : { addBudgetUsd: options.addBudgetUsd }), ...(options.secretInputs === undefined ? {} : { secretInputs: options.secretInputs }) }, options);
 }

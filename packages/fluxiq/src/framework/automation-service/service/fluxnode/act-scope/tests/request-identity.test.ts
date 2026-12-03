@@ -18,4 +18,12 @@ describe("secret-free request identity", () => {
     expect(fluxNodeRequestIdentity(request({ password: "other", public: "same" }), ["/inputs/password"])).toEqual(projected);
     expect(fluxNodeRequestIdentity(request({ password: "same", public: "changed" }), ["/inputs/password"])).not.toEqual(projected);
   });
+
+  it("holds a resume's secret inputs by their names alone, never their values", () => {
+    const resume = (code: string) => ({ resumeHandle: "resume.fnr-1", secretInputs: { code }, idempotencyKey: "same" }) as FluxNodeRunRequest;
+    const projected = fluxNodeRequestIdentity(resume("card-code-5521"), []);
+    expect(projected.projection).toEqual({ resumeHandle: "resume.fnr-1", secretInputs: { code: { secretBinding: "/secretInputs/code" } }, idempotencyKey: "same" });
+    expect(JSON.stringify(projected)).not.toContain("card-code-5521");
+    expect(fluxNodeRequestIdentity(resume("rotated-code"), [])).toEqual(projected);
+  });
 });

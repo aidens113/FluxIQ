@@ -6,3 +6,4 @@ export { createMemoryFluxNodeRunStore } from "./memory-store.ts";
 export { createProjectFluxNodeRunStore } from "./project-store.ts";
 export { fluxNodeRunRecordOf } from "./snapshot.ts";
 export { fluxNodeRunRestored } from "./restore.ts";
+export { FLUXNODE_INTERRUPTED } from "./interrupted-words.ts";

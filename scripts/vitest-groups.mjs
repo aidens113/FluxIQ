@@ -8,7 +8,9 @@ import { pathToFileURL } from "node:url";
 // naming the group, and forwards any further arguments (a path, `-t`) to every
 // run. Every group runs even when an earlier one fails, so a sweep reports all of
 // them, and the exit code is non-zero when any failed. The package's vitest config
-// decides what a group contains (`packages/fluxiq/tests/test-groups.ts`).
+// decides what a group contains (`packages/fluxiq/tests/test-groups.ts`). Each run also gets
+// `FLUXIQ_TEST_GROUPS`, every group this command runs, so the config can refuse a run that
+// selects files of a group nobody is running (`refuse-uncovered-test-groups.ts`).
 //
 // Why groups run in turn rather than side by side: a real-SQLite test starved by a
 // full-concurrency run times out (docs/architecture/code-structure.md, Test groups).
@@ -19,7 +21,7 @@ export async function runVitestGroups({ groups, args = [], cwd = process.cwd(), 
   const failed = [];
   for (const group of groups) {
     log(`\n[vitest-groups] ${group}: vitest run ${args.join(" ")}`.trimEnd());
-    const code = await run({ args: ["run", "--passWithNoTests", ...args], cwd, env: { ...env, FLUXIQ_TEST_GROUP: group } });
+    const code = await run({ args: ["run", "--passWithNoTests", ...args], cwd, env: { ...env, FLUXIQ_TEST_GROUP: group, FLUXIQ_TEST_GROUPS: groups.join(",") } });
     if (code !== 0) failed.push(`${group} (exit ${code})`);
   }
   log(failed.length === 0 ? `[vitest-groups] all groups passed: ${groups.join(", ")}` : `[vitest-groups] failed: ${failed.join(", ")}`);

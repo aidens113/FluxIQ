@@ -11,7 +11,9 @@
 // (`../../recovery/refuted-result/purse.ts`). An answer-first attempt keeps no
 // record either, so no attempt's spend carries into the next, but it was asked
 // for by a request whose reading cost money: with `carryInterpretation` its purse
-// carries that reading's spend (t1114 B10c).
+// carries that reading's spend (t1114 B10c). In a Lab-scoped run it runs under the
+// Flow's purse as every build does, so its reading is in the Flow's record too,
+// once per attempt: a carry-on's reading was recorded by the run it goes on with (t1130).
 //
 // **In a Lab-scoped run the record is the Flow's whole purse (t438).** The
 // user's words (2026-10-01): "bring the ceiling down to $0.1 per flow max".
@@ -79,6 +81,8 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
    * creation record, so one attempt's spend never carries into the next. Only with `repair`; a creation carries it anyway.
    */
   carryInterpretation?: boolean | undefined;
+  /** The build carries an attempt on, whose reading the run it goes on with already put in the Flow's record. */
+  carriesOn?: boolean | undefined;
   /** How many priced calls that reading was: the record's `chat` calls in a Lab-scoped run. */
   interpretationCalls?: number | undefined;
   /** The build's purse, in dollars. It counts no calls (t1056: "A purse is dollars, never a count of calls"). */
@@ -90,7 +94,7 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
   const interpretationUsd = repair && input.carryInterpretation !== true ? 0 : input.interpretationCostUsd ?? 0;
   // In a Lab-scoped run the chat's reading is the Flow's spend: added to its record, which is then what the build carries.
   const labCreation = flowPurse && !repair;
-  if (labCreation && interpretationUsd > 0) await store.add(projectId, flowId, interpretationUsd, { phase: "chat", calls: input.interpretationCalls ?? 0 });
+  if (flowPurse && input.carriesOn !== true && interpretationUsd > 0) await store.add(projectId, flowId, interpretationUsd, { phase: "chat", calls: input.interpretationCalls ?? 0 });
   const carriedUsd = labCreation ? store.spentNowUsd(projectId, flowId) : (creation?.spentUsd ?? 0) + interpretationUsd;
   const purse = new AutomationStudioLlmBuildPurse({ ceilingUsd: input.ceilingUsd, carriedUsd });
   const part = repair ? "reauthor" : "creation";
