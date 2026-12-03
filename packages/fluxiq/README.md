@@ -37,7 +37,7 @@ to run work.
 
 ## Plugging in an environment
 
-An environment is a place the engine can work: a phone app, a desktop program, a kiosk, a website. You describe it once with
+An environment is a place the engine can work: a website, a phone app, a desktop program. You describe it once with
 `defineEnvironment` (nodes with attributes, each with a matching weight and an opt-in `showToModel`, and the actions
 each node offers). The engine scores attributes, mints the node ids, and shows the model only ids, the attributes you
 marked `showToModel`, and each node's actions.
@@ -45,24 +45,24 @@ marked `showToModel`, and each node's actions.
 Put the definition in a module that default-exports it, and point the engine at it:
 
 ```ts
-// kiosk-environment.ts
+// shop-environment.ts
 import type { FluxIQ } from "fluxiq";
 import { defineEnvironment, environmentNodeId, registerEnvironment } from "fluxiq/automation";
 import { z } from "@fluxiq/contracts/environment-nodes"; // the zod copy environments are built with
 
 const environment = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk", // the name a FluxNode uses to say "run me here". You choose it.
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop", // the name a FluxNode uses to say "run me here". You choose it.
   attributes: {
     role: { weight: 10, showToModel: true },
     label: { weight: 60, showToModel: true }
   },
   identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: {
-    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) }
+    click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },
-  guidance: { instructions: "You are working a ticket kiosk. Each line is one thing on the screen." }
+  guidance: { instructions: "You are working a small online shop. Each line is one thing on the page." }
 });
 
 export default environment;
@@ -74,7 +74,7 @@ export function register(fluxiq: FluxIQ): void {
 ```
 
 ```sh
-FLUXIQ_HOST_MODULE=./dist/kiosk-environment.js npx fluxiq dev
+FLUXIQ_HOST_MODULE=./dist/shop-environment.js npx fluxiq dev
 ```
 
 When the engine opens with that host module it calls `registerEnvironment` with the definition for you.

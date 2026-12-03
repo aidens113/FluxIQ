@@ -2,7 +2,7 @@
 
 `FluxIQ.connect` reaches every kind of FluxIQ server the same way: the local engine (`fluxiq dev`), a hosted
 panel, a self-hosted server and a cloud server. FluxNodes are the only way into FluxIQ, so every client
-(a script, the chat, a phone app, a kiosk) connects through this one call, or through the HTTP API
+(a script, the chat, a phone app, a desktop program) connects through this one call, or through the HTTP API
 it wraps. It takes one shape, `FluxIQServerConnection`, from `@fluxiq/contracts/connection`. A small
 complete example for each server and each credential is in
 [connecting to servers](../examples/connecting-to-servers.md).
