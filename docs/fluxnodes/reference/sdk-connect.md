@@ -143,7 +143,7 @@ Every route of the [FluxNode HTTP API](http-api.md) has a method.
 | `getRun(runId)` | `GET runs/{runId}` |
 | `getRunEvidence(runId)` | `GET runs/{runId}/evidence`, what the run did: its attempt's trail, steps, runtime session and datasets with their rows |
 | `listRuns(query)` | `GET runs` |
-| `resume(node, resumeHandle, { addBudgetUsd })`, or `startRun({ resumeHandle, addBudgetUsd })` | `POST runs`, carrying a run on; `addBudgetUsd` raises its budget |
+| `resume(node, resumeHandle, { addBudgetUsd, secretInputs })`, or `startRun({ resumeHandle, addBudgetUsd, secretInputs })` | `POST runs`, carrying a run on; `addBudgetUsd` raises its budget, and `secretInputs` gives its secret inputs again after a restart |
 | `register(node)`, `registerPipeline(built)` | `POST specs` |
 | `exportFlow(name, { specHash?, pin?, proposal?, home? })` | `POST fluxnodes/{name}/export`; `home` is the project id a FluxNode living in a home project exports from |
 | `exportFlow({ flowId, home, start? })` | `POST flows/export`: an existing Flow of project `home` by its id, whether or not it is any FluxNode's yet, as the same document `importFlow` takes |

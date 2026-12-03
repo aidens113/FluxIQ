@@ -18,7 +18,7 @@ import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { FluxNodeRunOwner } from "./callers/index.ts";
 import type { FluxNodeServiceRefusal } from "./fluxnode-service.ts";
-import { fluxNodeWithheldForProgram } from "./secrets/index.ts";
+import { fluxNodeInputsWithheld, fluxNodeWithheldCarried, fluxNodeWithheldForProgram } from "./secrets/index.ts";
 
 /** An event as a run tells it, before Core numbers and stamps it. */
 export type FluxNodeRunEventBody = FluxNodeRunEvent extends infer Event ? Event extends FluxNodeRunEvent ? Omit<Event, "runId" | "seq" | "at"> : never : never;
@@ -51,12 +51,19 @@ export type FluxNodeRunCarried = {
 
 type Wait = { event: FluxNodeRunEvent; settle: (answer: FluxNodeEventAnswer | undefined) => void; answered: boolean };
 
-/** What a run is made with beside its target and request: whose it is, and when it started where that is already known (a run read back). */
-export type FluxNodeRunMade = { owner?: FluxNodeRunOwner | undefined; startedAt?: number | undefined };
+/**
+ * What a run is made with beside its target and request: whose it is; when it started where that is already known (a run
+ * read back); the names of its inputs that its registration declares, kept by name in its record; and, for a run read
+ * back, whether its record withheld any of its inputs, which its resume must then give again.
+ */
+export type FluxNodeRunMade = { owner?: FluxNodeRunOwner | undefined; startedAt?: number | undefined; inputNames?: readonly string[] | undefined; inputsWithheld?: boolean | undefined };
 
 export class FluxNodeRun {
   readonly startedAt: number;
   readonly owner: FluxNodeRunOwner;
+  /** The record this run was read back from withheld some of its inputs, so its resume must give them again (`./target-of.ts`). */
+  readonly inputsWithheld: boolean;
+  private readonly inputNames: readonly string[];
   private told: FluxNodeRunEvent[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly waits = new Map<string, Wait>();
@@ -83,6 +90,8 @@ export class FluxNodeRun {
   constructor(readonly runId: string, readonly target: FluxNodeRunTarget, readonly carried: FluxNodeRunCarried, readonly eventsPath: string, private readonly now: () => number, private secrets: readonly string[] = [], made: FluxNodeRunMade = {}) {
     this.startedAt = made.startedAt ?? now();
     this.owner = made.owner ?? { principal: "owner" };
+    this.inputsWithheld = made.inputsWithheld === true;
+    this.inputNames = made.inputNames ?? [];
   }
 
   /** More secret values to withhold from every event told and the result from now on: a pipeline's mapped calls bring theirs as they are made. */
@@ -91,11 +100,13 @@ export class FluxNodeRun {
     if (fresh.length) this.secrets = [...this.secrets, ...fresh];
   }
 
-  /** What the run carries as its stored record keeps it (`./run-store/`): every secret value withheld, and whether it held any. */
+  /**
+   * What the run carries as its stored record keeps it (`./run-store/`): every secret value withheld, and whether an
+   * input was, now or in the record it was itself read back from.
+   */
   carriedForRecord(): { carried: FluxNodeRunCarried; withheld: boolean } {
-    const withheld = this.secrets.some((text) => text !== "");
-    const carried = structuredClone(this.carried);
-    return { carried: withheld ? fluxNodeWithheldForProgram(carried, this.secrets) : carried, withheld };
+    const carried = fluxNodeWithheldCarried(structuredClone(this.carried), this.secrets, this.inputNames);
+    return { carried, withheld: this.inputsWithheld || (this.secrets.some((text) => text !== "") && fluxNodeInputsWithheld(carried.inputs).length > 0) };
   }
 
   /** `value` as the program may read it: every secret input's value withheld, as in every event and the result. */

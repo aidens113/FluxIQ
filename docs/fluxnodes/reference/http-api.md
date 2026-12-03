@@ -89,6 +89,7 @@ Start a run. Give exactly one of `spec`, `name`, `resumeHandle`, `pipeline` and 
 | `specHash` | Picks a version of a registered `name`. Needs `name`. 64 lowercase hex characters. |
 | `resumeHandle` | Continues a `budget_out` or `waiting_for_person` run, or one a person stopped. 16 to 512 of `A-Z a-z 0-9 . _ ~ -`. |
 | `addBudgetUsd` | Dollars added to the budget of the run `resumeHandle` continues. Only with `resumeHandle`. The budget cannot go above $100,000. |
+| `secretInputs` | Secret inputs given again, as a JSON object, to carry on a run the engine read back after a restart. Only with `resumeHandle`. See [secret inputs after a restart](../guides/runs-and-people.md#secret-inputs-after-a-restart). |
 | `context` | Where and for whom the run happens: home project, an existing Flow there to run as (`flowId`), task identity, the one question at start, chat thread, recordings, processing, humanness, the client session it acts in, the client's offline settings. Not allowed with `pipeline`. See [runs, people and home projects](../guides/runs-and-people.md#a-runs-context) and [binding a run to an existing Flow](#binding-a-run-to-an-existing-flow). |
 | `pipeline` | A data pipeline. Registered on the way if it is new. |
 | `flow` | `{ "flowId": "...", "start": "..." }`: an existing Flow of `context.home`, run as its FluxNode. Needs `context.home`; takes no `context.flowId`. See [running an existing Flow](#running-an-existing-flow). |

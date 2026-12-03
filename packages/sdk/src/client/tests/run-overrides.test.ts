@@ -57,6 +57,10 @@ describe("resume", () => {
     expect(buildResumeRequest("handle-0000000001", {})).toEqual({ resumeHandle: "handle-0000000001" });
   });
 
+  it("passes a resume's secret inputs given again, beside the budget it adds", () => {
+    expect(buildResumeRequest("handle-0000000001", { secretInputs: { code: "card-code-5521" }, addBudgetUsd: 1 })).toEqual({ resumeHandle: "handle-0000000001", addBudgetUsd: 1, secretInputs: { code: "card-code-5521" } });
+  });
+
   it("refuses options a JS caller passed, by the contract's code, before building a request", () => {
     const attempt = () => buildResumeRequest("handle-0000000001", jsResume({ retries: 5 }));
     expect(attempt).toThrow(SdkError);

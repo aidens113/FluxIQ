@@ -33,6 +33,7 @@ import type { AutomationStudioFlowLessSummary } from "./types.ts";
 import { automationStudioJudgeEvidenceCapability, type AutomationStudioJudgeEvidenceProjector } from "../../llm/harness-options/index.ts";
 import { automationStudioResultJudgeSummary } from "../judge-evidence/index.ts";
 import { AutomationStudioJudgeEvidenceRetry } from "../judge-evidence/index.ts";
+import { AutomationStudioJudgeWitnessPages } from "../judge-evidence/index.ts";
 
 /** Stands in for a value that may not be sent, as a finished run's rows say it. */
 const WITHHELD_VALUE = "[withheld]";
@@ -114,6 +115,8 @@ function jsonForm(value: unknown, holding: Set<object> = new Set()): JsonValue |
       if (kept !== undefined) shown[key] = kept;
     }
     AutomationStudioJudgeEvidenceRetry.carry(value, shown);
+    // A witness's page kept in memory beside it goes with the copy, for the judge's page views (`../judge-evidence/witness-pages.ts`).
+    AutomationStudioJudgeWitnessPages.carry(value, shown);
     return shown;
   } finally {
     holding.delete(value);

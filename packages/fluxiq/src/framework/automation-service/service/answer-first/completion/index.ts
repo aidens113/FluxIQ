@@ -13,5 +13,7 @@ export { AUTOMATION_STUDIO_ANSWER_FIRST_REPLAY_DEVIATIONS, automationStudioAnswe
 export { automationStudioAnswerFirstReadShapeOf } from "./read-shape.ts";
 export { automationStudioAnswerFirstReplayOf } from "./replay-of.ts";
 export { AUTOMATION_STUDIO_ANSWER_FIRST_ON_RECORD_WORDS } from "./on-record.ts";
+// Whether a saved Flow's run proved it, which a run that found its act already done never does (t1130).
+export { automationStudioAnswerFirstWholeRunYes } from "./whole-run.ts";
 // What the replay came to, kept on the attempt's row and written to the step files (t897).
 export { automationStudioAnswerFirstReplayKept, automationStudioAnswerFirstReplayVerdictOf } from "./replay-verdict.ts";

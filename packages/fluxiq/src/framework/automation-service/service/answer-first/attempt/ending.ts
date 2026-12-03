@@ -20,7 +20,7 @@ import { automationStudioAnswerFirstEnding } from "../../../../../runtime/answer
 import { emitAutomationStudioAttemptEnded } from "../../../../../runtime/automation-activity/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioAnswerFirstApplyProven } from "../apply-proven/index.ts";
-import { automationStudioAnswerFirstReplayKept } from "../completion/index.ts";
+import { automationStudioAnswerFirstReplayKept, automationStudioAnswerFirstWholeRunYes } from "../completion/index.ts";
 import { automationStudioAnswerFirstStandIn } from "../flow-run/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING } from "../interrupted/index.ts";
 import { automationStudioAnswerFirstTriedAsContract } from "../loop-signal/index.ts";
@@ -68,7 +68,8 @@ export async function automationStudioAnswerFirstFinish(run: AutomationStudioAns
   const saved = await storedEnding(run, checked, draft.kind === "saved" ? draft.record.candidateId : undefined, draft.kind === "kept" ? draft.why : undefined);
   const candidateId = draft.kind === "saved" ? draft.record.candidateId : undefined;
   const remembered = await automationStudioAnswerFirstRemember(run, ending, { label: checked.result?.label ?? "unverified", candidateId, stated: draft.kind === "saved" ? draft.stated : automationStudioAnswerFirstHeldStated(run), spend: { calls: checked.attempt.spend.calls, usd: checked.attempt.spend.usd }, atMs: checked.attempt.endedAtMs ?? Date.now() });
-  const applied = await automationStudioAnswerFirstApplyProven(run, ending, draft.kind === "saved" ? { record: draft.record } : {});
+  // A run that proved nothing of the Flow (`../completion/whole-run.ts`) is no run to apply it by; what the Flow's base is, is kept all the same.
+  const applied = await automationStudioAnswerFirstApplyProven(automationStudioAnswerFirstWholeRunYes(run) ? run : { ...run, flowRun: undefined }, ending, draft.kind === "saved" ? { record: draft.record } : {});
   if (!flushed.ok || !sessionEnded.ok || !saved.ok || !remembered.ok || !applied.ok || !withheld) automationStudioAnswerFirstSay("Part of the record was not written", "Part of the attempt's record could not be written down.");
   const answer: AutomationStudioGenerateFlowBootstrapAdaptationAnswered = {
     projectId: input.projectId,

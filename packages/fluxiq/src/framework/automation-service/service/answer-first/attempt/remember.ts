@@ -20,7 +20,7 @@ import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraft
 import { automationStudioAnswerFirstBetterFlow, automationStudioAnswerFirstStepsDigest, type AutomationStudioAnswerFirstSavedFlow, type AutomationStudioAnswerFirstStatedToggle, type AutomationStudioAnswerFirstStepOrigin, type AutomationStudioAnswerFirstTaskNote } from "../task-memory/index.ts";
 import { automationStudioAnswerFirstKeptCallerOptions } from "../caller/index.ts";
 import { automationStudioRouteSignedSteps } from "../../../route-state/index.ts";
-import { automationStudioAnswerFirstReadShapeOf } from "../completion/index.ts";
+import { automationStudioAnswerFirstReadShapeOf, automationStudioAnswerFirstWholeRunYes } from "../completion/index.ts";
 import { automationStudioAnswerFirstBestEffort } from "./best-effort.ts";
 import { automationStudioAnswerFirstStepsWithResultProcessing } from "../result-processing/index.ts";
 import type { AutomationStudioAnswerFirstRoundsEnding } from "./rounds.ts";
@@ -53,7 +53,7 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
     const stepsDigest = automationStudioAnswerFirstStepsDigest(proposed);
     const next: AutomationStudioAnswerFirstSavedFlow = {
       attemptId: run.attemptId, flowId, ...(ended.candidateId === undefined ? {} : { candidateId: ended.candidateId }),
-      steps, stepsDigest, label: ended.label, provenWhole: wholeRunYes(run), savedAtMs: ended.atMs, spend: ended.spend,
+      steps, stepsDigest, label: ended.label, provenWhole: automationStudioAnswerFirstWholeRunYes(run), savedAtMs: ended.atMs, spend: ended.spend,
       ...(ended.stated.length > 0 ? { stated: [...ended.stated] } : {}),
       // What this attempt read when its result was last checked, for a later replay to be compared with (`../completion/read-shape.ts`).
       ...(run.completion.state.held ? { shape: automationStudioAnswerFirstReadShapeOf(run.completion.state.held.rows) } : {})
@@ -61,7 +61,7 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
     const note = noteOf(run, ending, ended.atMs);
     const row = { attemptId: run.attemptId, flowId, ordinal: run.ordinal, route: run.route.kind, ...(run.askedAgain ? { askedAgain: true as const } : {}), ...(ending === "stopped_by_person" ? { stoppedByPerson: true as const } : {}), ...(run.startedFrom ? { startedFrom: run.startedFrom } : {}), ...(run.input.caller ? { caller: automationStudioAnswerFirstKeptCallerOptions(run.input.caller) } : {}), steps: originsOf(run) };
     return await run.memory.update(projectId, run.taskId, (current) => {
-      const best = automationStudioAnswerFirstBetterFlow(current.best, next, { flowFailedLive: flowFailedLive(run), wholeRunYes: wholeRunYes(run), keptAssembles: keptAssembles(run, current.best) });
+      const best = automationStudioAnswerFirstBetterFlow(current.best, next, { flowFailedLive: flowFailedLive(run), wholeRunYes: automationStudioAnswerFirstWholeRunYes(run), keptAssembles: keptAssembles(run, current.best) });
       const known = current.attempts.some((each) => each.attemptId === run.attemptId);
       const scoped = scope !== undefined && current.actsByScope && Object.hasOwn(current.actsByScope, scope) ? current.actsByScope[scope] : undefined;
       return {
@@ -101,11 +101,6 @@ async function drainedRecord(run: AutomationStudioAnswerFirstAttemptRun): Promis
   } catch {
     return false;
   }
-}
-
-/** A run that sent nothing proves nothing: every step of it may have been refused as already done, and it is judged all the same. */
-function wholeRunYes(run: AutomationStudioAnswerFirstAttemptRun): boolean {
-  return run.flowRun?.judged === "yes" && run.flowRun.wentOut;
 }
 
 /**

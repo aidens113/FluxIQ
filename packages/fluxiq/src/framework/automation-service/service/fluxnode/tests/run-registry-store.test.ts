@@ -7,6 +7,7 @@ import { FluxNodeRun } from "../fluxnode-run.ts";
 import { FluxNodeRunRegistry } from "../run-registry.ts";
 import { createMemoryFluxNodeRunStore, fluxNodeRunRecordOf, type FluxNodeRunRecord, type FluxNodeRunStore } from "../run-store/index.ts";
 import type { FluxNodeRegistered } from "../pipeline/index.ts";
+import { FLUXNODE_SECRETS_NEEDED } from "../secrets/index.ts";
 
 const ANA: FluxNodeCaller = { principal: "person", policy: "FluxNodeRunner", via: "panel_session", actorUserId: "user.ana", actorSessionId: "s.ana" };
 const BO: FluxNodeCaller = { principal: "person", policy: "FluxNodeRunner", via: "panel_session", actorUserId: "user.bo", actorSessionId: "s.bo" };
@@ -42,6 +43,21 @@ describe("FluxNodeRunRegistry over a run store", () => {
     expect(runs.keyed({ principal: "person", actorUserId: "user.bo" }, "k", "d")).toBeUndefined();
     await runs.close();
     expect(store.saved.at(-1)).toMatchObject({ runId: "fnr-1", result: { status: "waiting_for_person" } });
+  });
+
+  it("a run whose record withheld its secret inputs still asks for them after a second restart", async () => {
+    const store = watched();
+    const unfinished = new FluxNodeRun("fnr-3", target, { inputs: { code: "card-code-5521" }, actScope: "fluxnode.run.fnr-3" }, "/events", () => 5, ["card-code-5521"], { owner: { principal: "person", actorUserId: "user.ana" } });
+    await store.save(fluxNodeRunRecordOf(unfinished, { pipeline: false }));
+    for (const restarted of ["once", "twice"]) {
+      const runs = new FluxNodeRunRegistry(store, () => 50);
+      await runs.ready();
+      const held = runs.resumable(ANA, "resume.fnr-3");
+      expect(held?.run.inputsWithheld, restarted).toBe(true);
+      expect(held?.run.result, restarted).toMatchObject({ status: "waiting_for_person", waitingFor: FLUXNODE_SECRETS_NEEDED });
+      await runs.close();
+      expect(store.saved.at(-1), restarted).toMatchObject({ secretsWithheld: true, carried: { inputs: { code: "[withheld]" }, actScope: "fluxnode.run.fnr-3" } });
+    }
   });
 
   it("a live run is written as it starts, as it tells, and as it ends", async () => {

@@ -16,6 +16,8 @@ test("runs every group in order, each with its own FLUXIQ_TEST_GROUP and the for
   const code = await runVitestGroups({ groups: ["parallel", "real-sql"], args: ["src/a", "-t", "x"], cwd: "/pkg", env: { KEEP: "1" }, run, log: () => {} });
   assert.equal(code, 0);
   assert.deepEqual(calls.map((call) => call.env.FLUXIQ_TEST_GROUP), ["parallel", "real-sql"]);
+  // Each run is told every group the command runs, so the config can tell a one-group run from a covered one.
+  assert.deepEqual(calls.map((call) => call.env.FLUXIQ_TEST_GROUPS), ["parallel,real-sql", "parallel,real-sql"]);
   for (const call of calls) {
     assert.deepEqual(call.args, ["run", "--passWithNoTests", "src/a", "-t", "x"]);
     assert.equal(call.cwd, "/pkg");
