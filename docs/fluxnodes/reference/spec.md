@@ -5,22 +5,21 @@ uses, so a mistake shows up where you wrote it. It throws an `SdkError` with cod
 `invalid_definition` and one line per issue.
 
 A FluxNode runs in an **environment**: the place its steps happen. An environment is anything a
-client can show to Core as environment nodes and act on, such as a web browser, an Android
-device or a desktop app. The client defines its environment once with `defineEnvironment`, and a
-FluxNode names it through `runtime`. Web is one environment among others. This is a FluxNode for
-a web environment:
+client can show to Core as environment nodes and act on, such as a phone app, a desktop program or a kiosk.
+Its definition (`defineEnvironment`) gives it a `runtime` name, and a FluxNode says where to run by that
+name. This one runs in a made-up shop app:
 
 ```ts
 import { defineFluxNode, z } from "@fluxiq/sdk";
 
 const node = defineFluxNode({
   name: "shop.price",
-  runtime: "web",
+  runtime: "android", // the environment to run in, by the name its definition gives
   goal: "Read the price of {sku}.",
-  start: "https://shop.example/",
+  start: "com.example.shop",
   inputs: z.object({ sku: z.string() }),
   outputs: z.object({ price: z.number(), currency: z.string() }),
-  scope: { sites: ["shop.example"], acts: [] },
+  scope: { apps: ["com.example.shop"], acts: [] },
   check: ({ outputs }) => outputs.price > 0 || "the price must be above zero",
   options: { budgetUsd: 1 },
   overrides: { judgeCriteria: ["The price includes the currency."] }
@@ -30,21 +29,9 @@ node.spec; // the validated spec
 await node.hash(); // the spec hash
 ```
 
-This one is for an Android environment. Only `runtime`, `start` and `scope` change.
-
-```ts
-import { defineFluxNode, z } from "@fluxiq/sdk";
-
-const openTasks = defineFluxNode({
-  name: "tasks.read-open",
-  runtime: "android",
-  goal: "List the tasks that are not done.",
-  start: "com.example.tasks",
-  inputs: z.object({}),
-  outputs: z.object({ tasks: z.array(z.string()) }),
-  scope: { apps: ["com.example.tasks"], acts: [] }
-});
-```
+In any other environment only `runtime`, `start` and `scope` change. Where the definition is in the same project, name
+it rather than write the string again: `runtime: kiosk.runtime`, as the [quick start](../../../README.md#6-declare-the-task)
+does.
 
 Unknown keys are refused everywhere in a spec.
 
@@ -53,9 +40,9 @@ Unknown keys are refused everywhere in a spec.
 | Field | Required | What it is |
 | --- | --- | --- |
 | `name` | yes | The FluxNode's name. 1 to 7 dotted parts of lowercase `a-z`, `0-9`, `_` and `-`, each starting and ending with a letter or digit, at most 64 characters a part and 128 in all. Example: `market.cheapest-listings`. The learned Flow is filed at `nodes/market/cheapest-listings`. |
-| `runtime` | yes | The environment the steps run in: the `runtime` its client gives to `defineEnvironment`. An id of 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter. `web`, `android`, `linux` and `windows` are named in Core's contracts; any other id is accepted for an environment that declares it, such as `kiosk`. |
+| `runtime` | yes | The environment the steps run in: the `runtime` its definition gives in `defineEnvironment`. You choose the name there: 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter, such as `kiosk`. A run on a name no environment serves is refused. |
 | `goal` | yes | What to achieve, as one sentence or more. 1 to 4000 characters, trimmed, no control characters. A `{placeholder}` names a declared input. `{{` and `}}` write a literal brace. |
-| `start` | yes | Where a run starts, in the environment's own terms: a web address, an app id, a screen. 1 to 2048 characters, no control characters. The environment defines what it means. Core checks one case today: for `web`, `start` must be an `http` or `https` address inside `scope.sites`. For any other runtime Core keeps it as written. Never put a token or password in it. |
+| `start` | yes | Where a run starts, in the environment's own terms: an app id, a screen, a path. 1 to 2048 characters, no control characters. The environment defines what it means and may refuse one (`scope.start` in its definition). Core keeps it as written, with the one exception [below](#a-runtime-named-web). Never put a token or password in it. |
 | `inputs` | no | The input type: a JSON Schema in the supported subset whose `type` is exactly `"object"`. With zod, `z.object({...})`. |
 | `outputs` | no | The output type, in the same subset. A zod schema types `run.outputs` for you. |
 | `scope` | yes | The standing grant. See below. |
@@ -76,18 +63,24 @@ placeholder names the input and never holds its value.
 ## Scope
 
 The scope is the standing grant. You give it before the run starts, so nothing asks mid-run.
-It names the places the run may use and the lasting acts it may take. `sites` is for a web
-environment and `apps` is for an environment made of apps. Core validates the three fields below
-and no others.
+It names the places the run may use and the lasting acts it may take. `apps` and `sites` are two kinds of place; an
+environment says which it understands, through `scope.allows` in its definition. An environment with no
+`scope.allows` refuses a FluxNode whose scope lists places. Core validates the three fields below and no others.
 
 | Field | Meaning |
 | --- | --- |
-| `sites` | Web environments: host names the run may use, such as `market.example` or `localhost:3000`. No scheme and no path. Each covers itself and its subdomains. A port, when given, must match. Lowercased. At most 64. Absent means no restriction by site. |
 | `apps` | App environments: app ids or names the run may use, such as `com.example.messages`. 1 to 128 characters of letters, digits, `.`, `_`, `+`, `-` and spaces. At most 64. Absent means no restriction by app. |
+| `sites` | Host names the run may use, such as `market.example` or `localhost:3000`, for an environment that has them. No scheme and no path. Each covers itself and its subdomains. A port, when given, must match. Lowercased. At most 64. Absent means no restriction by host. |
 | `acts` | The lasting acts granted: `change`, `send`, `money`, `delete`. At most 8. `[]` grants none, so the run may only read. `"read"` is accepted and dropped, because reading is always allowed. |
 
 An act outside the scope is refused. The run looks for another way within its budget. See
 [safety](../guides/safety.md).
+
+### A runtime named `web`
+
+One runtime name has a rule of its own in the contract today, for a website environment. It is an example of a check an
+environment would otherwise make itself: for a FluxNode whose `runtime` is `web`, `start` must be an `http` or `https`
+address, and inside `scope.sites` when that is given. No other runtime name is treated specially.
 
 ## The check
 

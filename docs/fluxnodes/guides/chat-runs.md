@@ -3,7 +3,7 @@
 A FluxNode run is the only way to have FluxIQ do work. The chat is a wrapper over FluxNode runs:
 when a person's message asks for work, Core turns it into a FluxNode run, started as that person,
 and the chat shows and controls the run. Every client mounts the same chat from
-`@fluxiq/ui-components`, whatever environment it works in (a browser, a phone, a desktop app).
+`@fluxiq/ui-components`, whatever environment it works in (a phone, a desktop app, a kiosk, a website).
 
 A client mounts it with `createChatWidget`. Beside its conversation transport the client supplies
 a `fluxNodes` port, which follows and controls runs the way any FluxNode caller does.

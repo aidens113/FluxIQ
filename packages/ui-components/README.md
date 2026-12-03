@@ -90,7 +90,7 @@ can do, all optional:
 when a question waits, and Escape to close. It collapses without unmounting, so the count keeps reading
 (`setBackground`).
 
-The package imports no Node built-in and no browser extension API. Chat rendering, stream models and styles change
+The package imports no Node built-in and no host's own API. Chat rendering, stream models and styles change
 here and nowhere else.
 
 ## Conversation list
@@ -100,17 +100,17 @@ waiting on them first, then the newest. It has a search box, one row per chat (i
 "Waiting on you" when a question waits), keyboard movement between rows, and "Show older chats" when more exist.
 
 Three optional `ChatConversationPort` methods add controls (`newThread`, `renameThread`, `deleteThread`). Each control
-shows only when its method is present. Delete asks in place, never through a browser dialog, and a refusal from Core
+shows only when its method is present. Delete asks in place, never through a system dialog, and a refusal from Core
 (such as a chat whose work still runs) shows Core's own sentence.
 
-`ChatThreadsOptions.layout` places the list. `"drawer"` (the default) suits a narrow host such as a side panel or
-popup. `"column"` suits a wide host. `ChatThreadsOptions.unavailableReason` disables the composer, with that sentence,
+`ChatThreadsOptions.layout` places the list. `"drawer"` (the default) suits a narrow
+host. `"column"` suits a wide host. `ChatThreadsOptions.unavailableReason` disables the composer, with that sentence,
 when the transport has nowhere to send a message that names no project.
 
 ## Humanness
 
-Humanness is a whole number from 0 (fastest) to 100. Higher adds human-like timing, click positions and the odd
-harmless misclick, for sites that limit robots. Robot checks always pause for the person, at any level. It is also
+Humanness is a whole number from 0 (fastest) to 100. Higher has the client add human-like timing and the odd harmless
+mistake, for places that limit robots. Robot checks always pause for the person, at any level. It is also
 the `humanness` option of a FluxNode.
 
 `createHumannessControl(options)` is one reusable slider for a task, Flow or FluxNode. It holds no port: the host
@@ -159,9 +159,9 @@ browser and esbuild does not lower it.
 
 ## Clients
 
-Every client mounts this chat. FluxIQ's own panel uses it as its only chat, in the assistant dock on every page,
+Every client mounts this chat. FluxIQ's own panel uses it as its only chat, in the assistant dock on every screen,
 through a thin React host that supplies the transport, the confirm dialog, the attachment renderers and in-panel
-navigation. A browser extension mounts it from its own adapter, which supplies its transport and host bindings.
+navigation. Any other client mounts it from its own adapter, which supplies its transport and host bindings.
 
 The package depends on `fluxiq` (for `fluxiq/ui`) and nothing in `fluxiq` depends on it.
 

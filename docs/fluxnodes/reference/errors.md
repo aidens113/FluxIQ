@@ -82,8 +82,8 @@ Other mistakes in overrides come back as the validator's own codes, with a path.
 | --- | --- | --- |
 | `spec.goal_bad_brace` | A `{` or `}` in the goal that is not a placeholder. | Write `{{` or `}}` for a literal brace. |
 | `spec.goal_undeclared_input` | The goal uses `{name}` but no input `name` is declared. | Declare it under `inputs.properties`. |
-| `spec.start_not_address` | A start for the `web` environment that is not an `http` or `https` address. Other environments' starts are not checked this way. | Use a full address such as `https://market.example/`. |
-| `spec.start_out_of_scope` | A `web` start whose site is outside `scope.sites`. | Add the site to `scope.sites`. |
+| `spec.start_not_address` | Only for a FluxNode whose `runtime` is named [`web`](spec.md#a-runtime-named-web): its start is not an `http` or `https` address. | Use a full address such as `https://market.example/`. |
+| `spec.start_out_of_scope` | As above: its start is outside `scope.sites`. | Add the host to `scope.sites`. |
 | `spec.uses_self` | `uses` lists the FluxNode itself. | Remove it. |
 | `flow_interface.inputs_not_object` | `inputs` is not `"type": "object"`. | Declare inputs as an object with each input under `properties`. |
 | `goal.bad_brace`, `goal.missing_input` | Filling the goal found a bad brace or a missing input. | As above, and give every input the goal names. |
@@ -148,7 +148,7 @@ before any request is sent. See [connecting the SDK](sdk-connect.md) and the
 | `connection.key_empty` | An `api-key` credential with an empty key. | Give the key itself. |
 | `connection.token_form` | A `paired-client` token that is not one word of visible characters. | Give the token exactly as pairing gave it. |
 
-The browser-safe `@fluxiq/sdk/client` also refuses, with `key_unreadable`, an `api-key` that is a
+`@fluxiq/sdk/client`, the entry for programs outside Node, also refuses, with `key_unreadable`, an `api-key` that is a
 signing key (PEM text or `fxkey1.`), and refuses `apiKey`, `keyFile`, `profile`, `env` and `cwd`
 with `connection`. Those belong to `@fluxiq/sdk` in Node.
 

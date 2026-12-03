@@ -22,7 +22,7 @@ import { z } from "zod";
 export default defineEnvironment({
   id: "tasks",
   title: "Task list app",
-  runtime: "android",
+  runtime: "android", // the name a FluxNode uses to say "run me here". You choose it.
 
   // What the device reports for each thing on the screen.
   attributes: {
@@ -59,6 +59,9 @@ export default defineEnvironment({
 
   // Per call: sending a task to the shared list is a send, even though it is only a tap.
   lastingAct: (call) => (call.action === "tap" && call.nodes.target?.label === "Share list" ? "send" : undefined),
+
+  // Where a FluxNode may run. This environment is one app, so a scope that lists apps has to list this one.
+  scope: { allows: (_view, scope) => scope.apps?.includes("com.example.tasks") ?? true },
 
   guidance: {
     instructions:
@@ -125,6 +128,7 @@ import { device } from "./my-android-driver.ts"; // yours: not part of FluxIQ
 
 const client = createEnvironmentClient(environment, {
   connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "phone-1", // this device's own id, the same every time, so it stays approved
 
   // The device's screen as a view. `ref` is your own pointer to each control.
   capture: async () => ({
@@ -183,7 +187,7 @@ command from an earlier run.
 
 ## 4. Write the FluxNode
 
-A FluxNode names the runtime. Its scope lists the apps it may use and the lasting acts it is
+A FluxNode names the runtime from step 1. Its scope lists the apps it may use and the lasting acts it is
 granted. Nothing is granted here, so it can only read.
 
 ```ts
@@ -192,7 +196,7 @@ import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 export const readTasks = defineFluxNode({
   name: "tasks.read-open",
-  runtime: "android",
+  runtime: "android", // the `runtime` the definition in step 1 gives
   goal: "List the tasks that are not done.",
   start: "com.example.tasks",
   inputs: z.object({}),
@@ -210,8 +214,13 @@ engine then tests that Flow against the run's recordings with no live actions an
 its own, because `registerEnvironment` gives every environment its half of that engine. Later runs
 replay the Flow with no model calls. See [replay and offline building](../guides/replay-and-offline-building.md).
 
-Today a FluxNode's `start` and scope are not yet checked against the environment's own `scope`
-functions. The definition accepts them now, so it does not change when the check arrives.
+Before a run starts, Core asks the environment's own `scope` functions: `scope.start` may refuse the FluxNode's
+`start`, and `scope.allows` decides a scope that restricts where the run may go. An environment with no
+`scope.allows` refuses every scope that names `apps`.
+
+> **Today** an environment made with `defineEnvironment` cannot hand the data its actions return back as the run's
+> `outputs`, so this FluxNode explores but cannot end `achieved` yet. See
+> [what a run can return today](../guides/defining-an-environment.md#what-a-run-can-return-today).
 
 ## 5. What the model sees
 
