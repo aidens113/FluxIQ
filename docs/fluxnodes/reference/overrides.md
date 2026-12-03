@@ -9,7 +9,7 @@ import { defineFluxNode } from "@fluxiq/sdk";
 
 const node = defineFluxNode({
   name: "shop.price",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "Read the price of {sku}.",
   start: "com.example.shop",
   scope: { apps: ["com.example.shop"], acts: [] },

@@ -8,7 +8,8 @@ import { parseFluxNodeRunResult, type FluxNodeRunResult } from "@fluxiq/contract
 import { afterEach, describe, expect, it } from "vitest";
 import { AutomationStudioProjectPaths } from "../../../paths/index.ts";
 import { FluxNodeRun } from "../../fluxnode-run.ts";
-import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, fluxNodeRunRecordOf, fluxNodeRunRestored, type FluxNodeRunRecord } from "../index.ts";
+import { FLUXNODE_SECRETS_NEEDED } from "../../secrets/index.ts";
+import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, FLUXNODE_INTERRUPTED, fluxNodeRunRecordOf, fluxNodeRunRestored, type FluxNodeRunRecord } from "../index.ts";
 
 const target = (projectId: string) => ({ name: "library.renew", specHash: "a".repeat(64), projectId, flowId: "flow.1", flowPath: "nodes/library/renew" });
 const ended = (runId: string, projectId: string): FluxNodeRunResult => ({ runId, name: "library.renew", specHash: "a".repeat(64), flowId: "flow.1", flowPath: "nodes/library/renew", status: "achieved", verdict: { label: "unverified" }, path: "explored", cost: { calls: 2, tokens: 30, usd: 0.002 }, timings: { startedAt: 10, endedAt: 20, durationMs: 10 }, projectId });
@@ -49,11 +50,58 @@ describe("a run's record", () => {
     expect(back.eventsAfter(0).map((event) => event.type)).toEqual(["step", "cost", "ended"]);
   });
 
-  it("one whose secret inputs were withheld cannot be continued from its record, so it ends failed, saying why", () => {
+  it("one whose secret inputs were withheld waits for its person too, with a handle, asking for them again, and never fails", () => {
     const back = fluxNodeRunRestored(recordOf("fnr-4", "p1", { secretsWithheld: true }), "resume.fnr-0000000004", () => 50);
-    expect(back.result).toMatchObject({ status: "failed", endingCode: "run_failed", endingCause: expect.stringMatching(/secret inputs/u) });
-    expect(back.result?.resumeHandle).toBeUndefined();
+    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000004", waitingFor: FLUXNODE_SECRETS_NEEDED });
+    expect(back.result?.endingCode).toBeUndefined();
     expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
+  });
+
+  it("one read back and recorded again still says its inputs were withheld, so a second restart asks for them too", () => {
+    const run = new FluxNodeRun("fnr-8", target("p1"), { inputs: { title: "Atlas", password: "hunter22" } }, "/events", () => 10, ["hunter22"]);
+    const back = fluxNodeRunRestored(fluxNodeRunRecordOf(run, { pipeline: false }), "resume.fnr-0000000008", () => 50);
+    const again = fluxNodeRunRecordOf(back, { pipeline: false });
+    expect(again).toMatchObject({ secretsWithheld: true, carried: { inputs: { title: "Atlas", password: "[withheld]" } } });
+    const twice = fluxNodeRunRestored(again, "resume.fnr-0000000008", () => 60);
+    expect(twice.result).toMatchObject({ status: "waiting_for_person", waitingFor: FLUXNODE_SECRETS_NEEDED });
+    expect(fluxNodeRunRecordOf(twice, { pipeline: false }).secretsWithheld).toBe(true);
+  });
+
+  it("one whose ending was kept asks for its secret inputs beside what it waits for, once, and only where it waits for a person", () => {
+    const kept = (over: Partial<FluxNodeRunResult>) => recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "waiting_for_person", resumeHandle: "resume.fnr-0000000009", waitingFor: "A person needs to allow a lasting act before the run can go on.", waitingReason: "person", ...over } });
+    const words = (record: FluxNodeRunRecord) => {
+      const back = fluxNodeRunRestored(record, "resume.fnr-0000000009", () => 50);
+      expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
+      return back.result?.waitingFor;
+    };
+    expect(words(kept({}))).toBe(`A person needs to allow a lasting act before the run can go on. ${FLUXNODE_SECRETS_NEEDED}`);
+    // A run Core restarted under says it once, whichever way its ending was kept, and however often it is read back.
+    expect(words(kept({ waitingFor: FLUXNODE_INTERRUPTED }))).toBe(FLUXNODE_SECRETS_NEEDED);
+    expect(words(kept({ waitingFor: `Allow it. ${FLUXNODE_SECRETS_NEEDED}` }))).toBe(`Allow it. ${FLUXNODE_SECRETS_NEEDED}`);
+    // The longest words a wait may carry still leave the request whole.
+    expect(words(kept({ waitingFor: "w".repeat(4000) }))).toMatch(/^w+ Core restarted, and it never keeps.* from where it was\.$/u);
+    const spent = recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "budget_out", resumeHandle: "resume.fnr-0000000009" } });
+    expect(words(spent)).toBeUndefined();
+    expect(words({ ...kept({}), secretsWithheld: false })).toBe("A person needs to allow a lasting act before the run can go on.");
+  });
+
+  it("withholds a secret from what the caller gave, and never from Core's own ids or a declared input's name", () => {
+    const carried = {
+      inputs: { renew: "renew-me-1", note: "my code is renew-me-1", nested: { list: ["renew-me-1"] } },
+      overrides: { judgeCriteria: ["Says renew-me-1 nowhere."] }, context: { taskIdentity: "words" as const, processing: "keep renew-me-1 out" },
+      actScope: "fluxnode.run.fnr-renew", taskKey: "fluxnode:library.renew:a", targets: { "library.renew": "a" }, correlationId: "trip-renew"
+    };
+    const run = new FluxNodeRun("fnr-10", target("p1"), carried, "/events", () => 10, ["renew-me-1", "renew", "words"], { inputNames: ["renew", "note", "nested"] });
+    expect(fluxNodeRunRecordOf(run, { pipeline: false })).toMatchObject({ secretsWithheld: true });
+    expect(fluxNodeRunRecordOf(run, { pipeline: false }).carried).toEqual({
+      ...carried, inputs: { renew: "[withheld]", note: "my code is [withheld]", nested: { list: ["[withheld]"] } },
+      overrides: { judgeCriteria: ["Says [withheld] nowhere."] }, context: { taskIdentity: "words", processing: "keep [withheld] out" }
+    });
+  });
+
+  it("says no input was withheld where a secret met elsewhere is in none of them", () => {
+    const run = new FluxNodeRun("fnr-11", target("p1"), { inputs: { rows: "from a dataset" } }, "/events", () => 10, ["hunter22"]);
+    expect(fluxNodeRunRecordOf(run, { pipeline: true })).toMatchObject({ secretsWithheld: false, carried: { inputs: { rows: "from a dataset" } } });
   });
 });
 

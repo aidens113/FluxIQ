@@ -17,7 +17,7 @@ import { defineFluxNode, z } from "@fluxiq/sdk";
 
 export const countOpen = defineFluxNode({
   name: "tasks.count-open",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "Count the tasks in the {list} list that are not done.",
   start: "com.example.tasks",
   inputs: z.object({ list: z.string() }),

@@ -4,3 +4,4 @@ export * from "./core.js";
 export * from "./iam.js";
 export * from "./platform.js";
 export * from "./program-api.js";
+export * from "./settings.js";

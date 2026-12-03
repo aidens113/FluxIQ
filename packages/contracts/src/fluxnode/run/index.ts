@@ -1,5 +1,5 @@
 // Barrel for FluxNode runs (plan, N4-N9): the run request, its inputs check, the run
-// result with its verdict and cost, the events a run streams, the program's answers,
+// result with its verdict, cost and settings, the events a run streams, the program's answers,
 // and the API's error codes.
 export * from "./activity-kinds.ts";
 export * from "./answer.ts";
@@ -17,4 +17,5 @@ export * from "./pipeline-overrides-message.ts";
 export * from "./request.ts";
 export * from "./result.ts";
 export * from "./setting-sources.ts";
+export * from "./settings.ts";
 export * from "./verdict.ts";

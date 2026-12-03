@@ -2,7 +2,7 @@
 
 The transport under [`@fluxiq/sdk`](https://github.com/aidens113/FluxIQ/blob/main/packages/sdk/README.md) and under
 every environment client. FluxNodes are the only way into FluxIQ; this package carries the socket for a client that
-holds a device (a browser, a phone, a desktop, a kiosk) and answers the engine when it asks for the screen or an act.
+holds a device (a phone, a desktop, a kiosk) and answers the engine when it asks for the screen or an act.
 
 Most programs never import it. You need it when you build a client for an environment:
 `createEnvironmentClient` reports what the device shows and does what the engine asks, and
@@ -11,7 +11,7 @@ connection, host-lease, outbox, reconcile, session-pick and storage helpers thos
 protocol and recording types from `@fluxiq/contracts`. It has no Automation Studio client class: the old
 `FluxIQAutomationStudioWebSocketClient` and its options type were removed, and `createEnvironmentClient` replaces them.
 
-It is browser-safe and depends only on `@fluxiq/contracts`. It does not install the FluxIQ Node runtime, SQLite, QR
+It runs on any JavaScript platform, browsers included, and depends only on `@fluxiq/contracts`. It does not install the FluxIQ Node runtime, SQLite, QR
 generation, TypeDoc, or React.
 
 ## Run an environment client
@@ -27,7 +27,7 @@ import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/envir
 const kiosk = defineEnvironment({
   id: "kiosk",
   title: "Ticket kiosk",
-  runtime: "kiosk",
+  runtime: "kiosk", // the name a FluxNode uses to say "run me here"
   attributes: {
     role: { weight: 10, showToModel: true },
     label: { weight: 60, showToModel: true }
@@ -41,6 +41,7 @@ const kiosk = defineEnvironment({
 
 const client = createEnvironmentClient(kiosk, {
   connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "kiosk-1", // this device's own id, the same every time, so it stays approved
   // What the device shows now. `ref` is your own pointer to each node.
   capture: () => ({
     settled: true,
@@ -123,7 +124,7 @@ console.log(client.screen()); // "done"
 - **Command reconciliation.** `ClientGatewayCommandReconciliation` makes sure a command is carried out at most once,
   across reconnects and restarts. A command that was in flight when the client stopped never reads as "did not
   happen", and a lasting act is never made twice. The host keeps its records in a `ClientGatewayStorageArea`
-  (session storage in a browser, `clientGatewayMemoryArea` for the life of a process).
+  (`clientGatewayMemoryArea` for the life of a process, or an area of its own that lasts longer).
 - **Host-lease fencing.** `ClientGatewayHostLeaseLedger` refuses a command stamped with a stale or mismatched lease,
   as a failed, non-retryable result that did nothing.
 - **Session pick.** `pickClientGatewaySession` and `clientGatewaySessionEligible` decide which ready client session a

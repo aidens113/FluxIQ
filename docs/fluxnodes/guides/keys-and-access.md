@@ -40,61 +40,60 @@ It acts as the local owner, who sees every run. Only a local engine accepts it.
 An API key is an Ed25519 key pair. The private half stays with you. The server keeps only the public half,
 registered against your person and workspace.
 
-1. **Make the pair.** Run `npx fluxiq init`. It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only)
-   and `~/.fluxiq/keys/owner.pub` (public), and a `[default]` profile in `~/.fluxiq/credentials`. Nothing is
-   written into your project and nothing secret is printed. Running it again changes nothing that exists.
-2. **Register the public half.** The panel's `POST /api/keys` takes one field, `publicKey`, as the base64url of
-   the key's SPKI DER. It must be sent signed in to the panel, from the panel's own origin. To turn
-   `owner.pub` into that text:
+You manage your keys in the panel: **Settings**, **API keys** (`/settings#api-keys`). The screen lists your keys
+in this workspace by their id (`fxk_...`), with when each was added, when a program last used it, and whether it
+still works. It never shows a key's private half, and the list never carries one: the server does not have it.
 
-   ```ts
-   import { createPublicKey } from "node:crypto";
-   import { readFileSync } from "node:fs";
-   import { homedir } from "node:os";
-   import { join } from "node:path";
+There are two ways to get a key. Either way, the key acts as you.
 
-   const pem = readFileSync(join(homedir(), ".fluxiq", "keys", "owner.pub"), "utf8");
-   const spki = createPublicKey(pem).export({ format: "der", type: "spki" });
-   console.log(spki.toString("base64url"));
-   ```
+**Make one in the panel.** Press **Make a key**. The panel makes the pair on your own computer, sends only the public half to the
+server, and shows the private half once, as one line that starts `fxkey1.`, with a **Copy** button. Copy it then.
+FluxIQ cannot show it again, because it never had it. If you lose it, revoke the key and make a new one. Press
+**I have saved it** and the screen forgets it. Keep it where your program reads secrets, such as `FLUXIQ_KEY`,
+never in code people download or in your repository. Where the panel cannot make Ed25519 keys, it says so and opens the
+second way.
 
-   Then, signed in to the panel, send it from the browser's developer console on the panel's own page:
+**Make one on your computer and add its public half.**
 
-   ```ts
-   const publicKey = "<the text printed above>";
-   const response = await fetch("/api/keys", {
-     method: "POST",
-     headers: { "content-type": "application/json" },
-     body: JSON.stringify({ publicKey })
-   });
-   console.log(response.status, await response.json()); // 201, with your key's id
-   ```
+1. Run `npx fluxiq init` ([if it answers `Unknown command`](../README.md#the-command-line)). It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only) and
+   `~/.fluxiq/keys/owner.pub` (public), and a `[default]` profile in `~/.fluxiq/credentials`. It prints the key's
+   id. Nothing is written into your project and nothing secret is printed. Running it again changes nothing that
+   exists.
+2. In the panel, press **Add a key you made**, paste the whole of `owner.pub`, and press **Add key**. The screen
+   refuses private key text before sending anything, so pasting the wrong file sends nothing.
 
-   `GET /api/keys` lists your keys and `DELETE /api/keys` with `{ "keyId": "..." }` revokes one. A key is
-   registered only by this call; presenting a new key in a proof never registers it. The panel has no screen for
-   this yet.
-3. **Use it.** `@fluxiq/sdk` proves the private key once at connect, through the key exchange
-   (`POST /api/keys/session`), and sends the short session it gets back. The private key itself is never sent.
+**Revoke a key** with its **Revoke** button. The screen asks once. A revoked key stops working at once, the
+sessions it opened end, and it stays in the list marked revoked. You cannot undo a revoke.
 
-   ```ts
-   import { FluxIQ } from "@fluxiq/sdk";
+You see and revoke only your own keys in this workspace. Whether you may list, add or revoke keys at all is
+decided by your role (`iam:ListApiKeys`, `iam:EnrollApiKey` and `iam:RevokeApiKey`); if your role does not allow
+it, the screen says so. Keys have no name and no narrower scope of their own: each acts as you, with your role.
 
-   // Self-hosted or hosted: name the server. The key is found in the key chain
-   // (FLUXIQ_KEY, FLUXIQ_KEY_FILE, FLUXIQ_KEY_PROFILE, or the [default] profile).
-   const fluxiq = await FluxIQ.connect({ url: "https://fluxiq.example.org" });
+The screen works through `GET`, `POST` and `DELETE` on `/api/keys`, signed in to the panel, from the panel's own
+origin. A key is registered only that way; presenting a new key in a proof never registers it.
 
-   // Or name the key outright.
-   const named = await FluxIQ.connect({
-     url: "https://fluxiq.example.org",
-     credential: { kind: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
-   });
-   ```
+**Use it.** `@fluxiq/sdk` proves the private key once at connect, through the key exchange
+(`POST /api/keys/session`), and sends the short session it gets back. The private key itself is never sent.
 
-Never put a private key in a web page. `@fluxiq/sdk/client` refuses one (`key_unreadable`).
+```ts
+import { FluxIQ } from "@fluxiq/sdk";
+
+// Self-hosted or hosted: name the server. The key is found in the key chain
+// (FLUXIQ_KEY, FLUXIQ_KEY_FILE, FLUXIQ_KEY_PROFILE, or the [default] profile).
+const fluxiq = await FluxIQ.connect({ url: "https://fluxiq.example.org" });
+
+// Or name the key outright: the fxkey1. line from the panel, or PEM text.
+const named = await FluxIQ.connect({
+  url: "https://fluxiq.example.org",
+  credential: { kind: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
+});
+```
+
+Never put a private key in code people download. `@fluxiq/sdk/client` refuses one (`key_unreadable`).
 
 ### A paired-client token
 
-A paired client is a program that holds a device or environment (the browser extension, a phone app, a kiosk) and
+A paired client is a program that holds a device or environment (a phone, a kiosk, a desktop program) and
 that a person approved in the panel.
 
 1. The client connects to the server's gateway with no credential. The server answers that pairing is needed and
@@ -121,7 +120,7 @@ person who approved it is disabled or removed.
 
 ### The panel session
 
-A page the panel serves is already signed in. It uses the panel's own cookie, so there is nothing to get:
+Code the panel serves is already signed in. It uses the panel's own cookie, so there is nothing to get:
 
 ```ts
 import { FluxIQ } from "@fluxiq/sdk/client";
@@ -141,9 +140,9 @@ DeepSeek, and paste the key. FluxIQ keeps it sealed and never shows it again.
 - With no enabled key, a run that needs a model does not fail. It ends `waiting_for_person` with
   `waitingReason: "setup"`, and carries on when you add the key. A run that only replays a saved Flow needs no key.
 - For the local engine, the key goes into the data directory the engine serves. See the
-  [quick start](../README.md#five-minute-quickstart).
+  [quick start](../README.md#quick-start).
 
-Logins and keys a Flow uses on other sites are separate. They are under **Settings**, **Advanced**, **Saved logins
+Logins and keys a Flow uses for other services are separate. They are under **Settings**, **Advanced**, **Saved logins
 and keys for Flows**.
 
 ## What each credential may do

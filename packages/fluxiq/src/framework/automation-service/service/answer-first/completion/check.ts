@@ -1,7 +1,8 @@
 // A `complete` decision, checked against what the attempt really got (plan D9): the Flow-less
 // judge in place of a Flow's test. Order, each stopping there:
 //
-//   nothing at all to judge            refused, no model call
+//   nothing at all to judge            refused, no model call: no row, no act, no answer, and no state a
+//                                      replay found already shown for something to check (`./states-held.ts`, t1130)
 //   rows asked for, no read run        refused, no model call: rows come only from a read
 //   the same evidence as the last no   refused, no model call: new evidence is what it needs
 //   the caller's check, where given    no model call (`./caller-check.ts`)
@@ -132,6 +133,7 @@ import { automationStudioAnswerFirstReadShapeOf } from "./read-shape.ts";
 import type { AutomationStudioAnswerFirstReplayRecord } from "./replay-record.ts";
 import { automationStudioAnswerFirstReplayStands, type AutomationStudioAnswerFirstReplayDeviation } from "./replay-stands.ts";
 import { automationStudioAnswerFirstReplayVerdictNote } from "./replay-verdict.ts";
+import { automationStudioAnswerFirstStatesHeld } from "./states-held.ts";
 import { automationStudioAnswerFirstResultColumnsWords } from "./result-columns.ts";
 import { automationStudioAnswerFirstNotAskedTable } from "./asked-table.ts";
 import type { AutomationStudioAnswerFirstResultReadiness } from "../result-feed/index.ts";
@@ -189,6 +191,8 @@ export type AutomationStudioAnswerFirstCompletionState = {
   /** What the result held at the latest check, for the model's refusal and the person's question. */
   held?: { rows: AutomationStudioAnswerFirstRowsSummary; acts: number } | undefined;
   purseRefused: boolean;
+  /** The latest completion held only states a replay found already shown (`./states-held.ts`): a yes over it says the task is done, and nothing of the Flow's press. */
+  statesAlone?: true | undefined;
   /** A replay accepted on its own record, with no judge call (`./replay-stands.ts`). */
   onRecord?: true | undefined;
   /** Why the latest replay offered was judged rather than taken on its record. */
@@ -256,14 +260,19 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       if (notes) state.notes = notes;
       const rows = await input.rows();
       const acts = input.acts();
+      // A state a whole replay found already shown is evidence for what checks below, and nothing where nothing does (`./states-held.ts`).
+      const unchecked = input.confirm?.judge === "off" && !input.confirm.check;
+      const statesHeld = unchecked ? 0 : automationStudioAnswerFirstStatesHeld(input.replay?.());
+      const nothingDone = acts.length === 0 && statesHeld === 0;
       state.held = { rows, acts: acts.length };
       const readiness = await input.processingReadiness?.();
       // A ready declared empty dataset has real source/schema evidence and explicitly permits zero rows. Its normal caller/judge check still decides task success.
       const readyData = readiness?.state === "ready" && rows.datasetId !== undefined;
+      state.statesAlone = statesHeld > 0 && acts.length === 0 && rows.totalRows === 0 && answerText === undefined && !readyData ? true : undefined;
       // Rows a look kept are not the result: the model is told which, and the one call that makes one a draft step (lane t905, D1).
       // A result whose own pages kept no row is refused for that first: no data declaration can be applied without a page,
       // so its processing refusal ("no retained schema") would name a consequence and hide the take (t993).
-      const empty = !readyData && rows.totalRows === 0 && (asks.records || (acts.length === 0 && answerText === undefined)) ? input.emptyResult?.() : undefined;
+      const empty = !readyData && rows.totalRows === 0 && (asks.records || (nothingDone && answerText === undefined)) ? input.emptyResult?.() : undefined;
       if (readiness?.state === "missing-evidence") {
         state.achieved = false;
         state.takenUnverified = undefined;
@@ -272,7 +281,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
         return empty !== undefined ? refused(EMPTY_RESULT, empty) : refused(readiness.code, readiness.reason);
       }
       if (empty !== undefined) return refused(EMPTY_RESULT, empty);
-      if (!readyData && rows.totalRows === 0 && acts.length === 0 && answerText === undefined) return refused(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
+      if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return refused(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
       if (asks.records && rows.totalRows === 0 && !input.readsRan()) return refused(ROWS_NOT_READ,WORDS.rowsNotRead(asks.quote));
       const summary = await summaryOf(input, rows, acts, answerText);
       const digest = automationStudioAnswerFirstDecidingDigest({ summary, shown: input.shown, draft: input.draft?.() });

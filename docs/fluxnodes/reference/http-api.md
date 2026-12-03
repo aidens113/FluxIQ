@@ -3,7 +3,8 @@
 The FluxNode API is plain JSON over HTTP, with server-sent events for a run's progress.
 `fluxiq dev` serves it on your machine, and a hosted, self-hosted or cloud server serves the same
 API. The SDK is a thin client of it, so anything the SDK does you can do with any HTTP client.
-The spec examples here use an Android environment; the web is one environment among others.
+The spec examples here use an Android environment; any other works the same way. `runtime` is the name the environment's
+definition gives in [`defineEnvironment`](../guides/defining-an-environment.md).
 [Connecting to servers](../examples/connecting-to-servers.md) shows how the SDK reaches each kind
 of server and what each credential sends.
 
@@ -13,7 +14,7 @@ version beside this one.
 ## Calling a local engine
 
 An engine in open mode (no key) accepts a call only when all of these hold. Each one keeps a
-web page or another machine from driving the engine on your computer.
+program in a browser or on another machine from driving the engine on your computer.
 
 - The call comes from this computer.
 - The `Host` header is `localhost`, `127.0.0.1` or `[::1]`, with or without a port.
@@ -22,7 +23,7 @@ web page or another machine from driving the engine on your computer.
   name, such as `curl`.
 - A `POST` sends `Content-Type: application/json`.
 
-No `Access-Control-*` header is ever sent, so a browser page cannot call it.
+No `Access-Control-*` header is ever sent, so code running in a browser cannot call it.
 
 A request body is at most 1 MB.
 
@@ -32,7 +33,7 @@ A hosted, self-hosted or cloud server is reached over `https://` and wants a cre
 call. The SDK sends it for you; with another HTTP client, send it yourself.
 
 - A key or a paired client's token: `Authorization: Bearer <value>`.
-- The panel's sign-in cookie, from a page the panel serves: the browser sends it, and the call is
+- The panel's sign-in cookie, from code the panel serves: it goes by itself, and the call is
   made with credentials included.
 - Always `FluxIQ-Client: <program name>`, as the SDK sends `sdk`.
 
@@ -89,6 +90,7 @@ Start a run. Give exactly one of `spec`, `name`, `resumeHandle`, `pipeline` and 
 | `specHash` | Picks a version of a registered `name`. Needs `name`. 64 lowercase hex characters. |
 | `resumeHandle` | Continues a `budget_out` or `waiting_for_person` run, or one a person stopped. 16 to 512 of `A-Z a-z 0-9 . _ ~ -`. |
 | `addBudgetUsd` | Dollars added to the budget of the run `resumeHandle` continues. Only with `resumeHandle`. The budget cannot go above $100,000. |
+| `secretInputs` | Secret inputs given again, as a JSON object, to carry on a run the engine read back after a restart. Only with `resumeHandle`. See [secret inputs after a restart](../guides/runs-and-people.md#secret-inputs-after-a-restart). |
 | `context` | Where and for whom the run happens: home project, an existing Flow there to run as (`flowId`), task identity, the one question at start, chat thread, recordings, processing, humanness, the client session it acts in, the client's offline settings. Not allowed with `pipeline`. See [runs, people and home projects](../guides/runs-and-people.md#a-runs-context) and [binding a run to an existing Flow](#binding-a-run-to-an-existing-flow). |
 | `pipeline` | A data pipeline. Registered on the way if it is new. |
 | `flow` | `{ "flowId": "...", "start": "..." }`: an existing Flow of `context.home`, run as its FluxNode. Needs `context.home`; takes no `context.flowId`. See [running an existing Flow](#running-an-existing-flow). |
@@ -125,7 +127,7 @@ A person sees only the runs they started; any other run answers `unknown_run`.
 #### Running an existing Flow
 
 `flow: { flowId }` with `context.home` runs that Flow as its FluxNode. The engine resolves which FluxNode it is, the
-same way for every client (the panel's Run, the extension's automations, the chat):
+same way for every client (the panel's Run, a client's own list of automations, the chat):
 
 - a Flow whose metadata says its FluxNode (`fluxNode.spec`) runs as that FluxNode, which must live in this Flow;
 - a Flow that says none is registered from its generation goal and the start its task kept, else `flow.start`, under
@@ -220,7 +222,7 @@ A stream of server-sent events. Each frame:
 ```
 id: 3
 event: step
-data: {"type":"step","runId":"fnr-5b0c...","seq":3,"at":1762800001000,"flowId":"...","stepId":"...","label":"Open the product page","state":"started"}
+data: {"type":"step","runId":"fnr-5b0c...","seq":3,"at":1762800001000,"flowId":"...","stepId":"...","label":"Open the product","state":"started"}
 
 ```
 

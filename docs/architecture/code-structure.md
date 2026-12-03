@@ -196,8 +196,18 @@ marking a file, and never on one test.
   arguments (`pnpm test -- <path>`), always runs both groups, and fails if either
   failed.
 - A plain `pnpm exec vitest run <path>` sets no group and runs whatever it
-  names, marked or not. Running the whole package that way puts both groups
-  side by side again and brings the starvation back; use `pnpm test`.
+  names, marked or not, as long as the filters name files of one group (one
+  file of either group just runs). Filters that match files of both groups, or
+  no filter at all (the whole package), are refused at startup with the exact
+  command to use, because they would put both groups side by side again and
+  bring the starvation back. A run limited to one group (`FLUXIQ_TEST_GROUP`)
+  whose filters match files of the other group is refused the same way, so a
+  marked file is never left out of a run that reports success. The runner names
+  every group it runs in `FLUXIQ_TEST_GROUPS`, so its one-group-at-a-time runs
+  pass. `packages/fluxiq/tests/refuse-uncovered-test-groups.ts` does this for
+  `packages/fluxiq` and `apps/web`; `related` and `list` choose files without
+  filters and are not judged. Use `pnpm test` or
+  `node ../../scripts/vitest-groups.mjs --groups=parallel,real-sql <paths>`.
 - `apps/web` runs the same groups with the same two files, imported from
   `packages/fluxiq/tests`, not copied (`apps/web/vitest.config.ts`, t1121): its
   marked files (the commerce and environment routes, provisioning and the

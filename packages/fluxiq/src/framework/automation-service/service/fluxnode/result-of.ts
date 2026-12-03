@@ -23,13 +23,14 @@ import { fluxNodePathOfAttempt } from "./attempt-path.ts";
 import { FLUXNODE_SUMMARY_ROWS, type FluxNodeCheckBridge } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
 import { fluxNodeInferredType, fluxNodeShapedOutputs, fluxNodeStoredRows, type FluxNodeShapedOutputs } from "./outputs/index.ts";
+import { FLUXNODE_INTERRUPTED } from "./run-store/index.ts";
 
 const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> = Object.freeze({
   permission: "A person needs to allow a lasting act before the run can go on.",
   person_only_check: "A person needs to clear a check on the page before the run can go on.",
   stuck_in_a_loop: "The run kept getting stuck, and a person needs to say whether it should keep going.",
   model_key_locked: "Model access was unavailable. A person needs to check the model configuration before the run can go on.",
-  interrupted: "Core restarted while the run was working, and a person needs to say whether it should go on."
+  interrupted: FLUXNODE_INTERRUPTED
 });
 /** What the result reads of an attempt's answer: the attempt, the result it stored, and what confirmed it. */
 type FluxNodeAnswered = Pick<AutomationStudioGenerateFlowBootstrapAdaptationAnswered, "attempt" | "result" | "confirmedBy">;

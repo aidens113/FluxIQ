@@ -18,7 +18,7 @@ import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 const node = defineFluxNode({
   name: "tasks.read-open",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "List the tasks that are not done.",
   start: "com.example.tasks",
   inputs: z.object({}),

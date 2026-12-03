@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
+import { refuseUncoveredTestGroups } from "./tests/refuse-uncovered-test-groups.ts";
 import { testGroupOptions } from "./tests/test-groups.ts";
 
 // `@fluxiq/contracts` resolves to its source here, as `tsconfig.base.json`'s
@@ -23,6 +24,9 @@ const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 // `vitest run <path>` sets no group and runs what it names. The guard setup file
 // fails a file that opens a real database without the marker. See
 // `tests/test-groups.ts` and docs/architecture/code-structure.md, Test groups.
+// A run that would leave out (or run beside the rest) a real-SQL file its filters matched is
+// refused here, naming the grouped command (`tests/refuse-uncovered-test-groups.ts`).
+refuseUncoveredTestGroups({ env: process.env, root: packageRoot, argv: process.argv });
 const group = testGroupOptions(process.env.FLUXIQ_TEST_GROUP, packageRoot, configDefaults.exclude);
 
 export default defineConfig({

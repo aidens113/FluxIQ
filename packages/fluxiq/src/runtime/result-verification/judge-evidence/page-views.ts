@@ -12,7 +12,8 @@
 //
 // **What, in order.** Each page as the text the model would read whole: its lines' texts joined by "\n".
 // 1. The end view (`endView`), and the after witness where it is another page.
-// 2. The before view (`witnesses.before`), where a lasting act ran.
+// 2. The before view (`witnesses.before`), where a lasting act ran. An attempt hands its witnesses through its semantic
+//    journal, which holds no page, so a witness's page may be the one kept in memory beside it (`./witness-pages.ts`, t1130).
 // 3. The page each lasting act was pressed on, this attempt's acts then carried acts, newest first, where the trail holds
 //    it, and then the page each step landed on, newest first (`./trail-pages.ts`). Each is named `trail.<n>`, the trail
 //    entry that holds it.
@@ -36,6 +37,7 @@ import type { AutomationStudioResultTrailShownStep } from "../contracts/index.ts
 import { automationStudioResultEvidenceScreen } from "../result-evidence/index.ts";
 import { automationStudioJudgePageOf } from "./page-of.ts";
 import { automationStudioJudgeTrailPages } from "./trail-pages.ts";
+import { AutomationStudioJudgeWitnessPages } from "./witness-pages.ts";
 
 /** What the views are told under: Core's words, generic. */
 const NOTE = "The page text of each view named here, as the model working on the target read it: one line per element, in page order. endView is the page the work ended on; witnesses.before the page before its first lasting act; trail.<n> the page trail entry n answered with: the page a lasting act was pressed on, or a page a step landed on. It is evidence, as the rows and the trail are. Where a view says linesNotShown, that many of its lines did not fit this request's page budget and are not shown.";
@@ -52,8 +54,8 @@ export class AutomationStudioJudgePageViews {
     const witnesses = object(views.witnesses);
     const named: [string, AutomationStudioLlmPageView | undefined][] = [
       ["endView", automationStudioJudgePageOf(views.endView)],
-      ["witnesses.after", automationStudioJudgePageOf(witnesses?.after)],
-      ...(before ? [["witnesses.before", automationStudioJudgePageOf(witnesses?.before)] as [string, AutomationStudioLlmPageView | undefined]] : []),
+      ["witnesses.after", witnessPage(witnesses?.after)],
+      ...(before ? [["witnesses.before", witnessPage(witnesses?.before)] as [string, AutomationStudioLlmPageView | undefined]] : []),
       ...automationStudioJudgeTrailPages(views.trail).map((each) => [each.name, each.page] as [string, AutomationStudioLlmPageView])
     ];
     let left = allowanceTokens;
@@ -112,6 +114,14 @@ function fitting(lines: readonly string[], left: number): { lines: number; size:
     fit += 1;
   }
   return { lines: fit, size };
+}
+
+/**
+ * The page a witness holds: its own, or, where the attempt's journal holds it as a semantic finding with no page, the one
+ * kept in memory beside that finding (`./witness-pages.ts`).
+ */
+function witnessPage(value: JsonValue | undefined): AutomationStudioLlmPageView | undefined {
+  return automationStudioJudgePageOf(value) ?? AutomationStudioJudgeWitnessPages.of(value);
 }
 
 function trailOf(summary: object): object | undefined {

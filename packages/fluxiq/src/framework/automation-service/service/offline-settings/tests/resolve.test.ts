@@ -39,8 +39,8 @@ describe("AutomationStudioOfflineSettingsPanelStore", () => {
 
   it("refuses anything but true, false or null", async () => {
     const panel = new AutomationStudioOfflineSettingsPanelStore();
-    await expect(panel.setWorkspace({ recordings: "off" as unknown as boolean })).rejects.toThrow(/on \(true\), off \(false\)/u);
-    await expect(panel.setProject(" ", { recordings: false })).rejects.toThrow(/project's offline settings need its id/u);
+    await expect(panel.setWorkspace({ recordings: "off" as unknown as boolean })).rejects.toThrow(/recordings: Expected boolean/u);
+    await expect(panel.setProject(" ", { recordings: false })).rejects.toThrow(/project's settings need its id/u);
   });
 
   it("reads and writes through a repository when it has one, keeping only the two settings", async () => {
@@ -56,8 +56,8 @@ describe("AutomationStudioOfflineSettingsPanelStore", () => {
     };
     const panel = new AutomationStudioOfflineSettingsPanelStore({ repository, now: () => 7 });
     await panel.setProject("project.a", { recordings: false });
-    expect(records.get("offline-settings:project:project.a")).toMatchObject({ kind: AutomationStudioOfflineSettingsPanelStore.kind, data: { recordings: false }, updatedAtMs: 7 });
-    records.set("offline-settings:workspace", { id: "offline-settings:workspace", kind: AutomationStudioOfflineSettingsPanelStore.kind, scope: {}, data: { offlineEngine: false, stray: 1 }, createdAtMs: 1, updatedAtMs: 1 });
+    expect(records.get("settings:project:project.a")).toMatchObject({ kind: AutomationStudioOfflineSettingsPanelStore.kind, data: { recordings: false }, updatedAtMs: 7 });
+    records.set("settings:workspace", { id: "settings:workspace", kind: AutomationStudioOfflineSettingsPanelStore.kind, scope: {}, data: { offlineEngine: false, stray: 1 }, createdAtMs: 1, updatedAtMs: 1 });
     expect(await new AutomationStudioOfflineSettingsPanelStore({ repository }).workspace()).toEqual({ offlineEngine: false });
   });
 });
