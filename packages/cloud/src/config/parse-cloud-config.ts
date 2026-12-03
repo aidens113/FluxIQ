@@ -1,5 +1,5 @@
 import path from "node:path";
-import { checkAgainstSchema, checkBillingRules, checkEnvironmentRules, checkModeRules, checkProfileRules, type SchemaNode } from "./check/index.ts";
+import { checkAgainstSchema, checkBillingRules, checkEnvironmentRules, checkModeRules, checkProfileRules, checkSettingsRules, type SchemaNode } from "./check/index.ts";
 import { CLOUD_CONFIG_SCHEMA } from "./cloud-config-schema.ts";
 import { CloudConfigError } from "./cloud-config-error.ts";
 import { resolveConfigPath } from "./resolve-config-path.ts";
@@ -21,7 +21,7 @@ export function parseCloudConfig(text: string, configFile: string): CloudConfig 
   const schemaIssues = checkAgainstSchema(raw, CLOUD_CONFIG_SCHEMA as unknown as SchemaNode);
   if (schemaIssues.length > 0) throw new CloudConfigError(file, schemaIssues);
   const value = raw as CloudConfigFile;
-  const ruleIssues = [...checkModeRules(value), ...checkProfileRules(value), ...checkBillingRules(value), ...checkEnvironmentRules(value)];
+  const ruleIssues = [...checkModeRules(value), ...checkProfileRules(value), ...checkBillingRules(value), ...checkEnvironmentRules(value), ...checkSettingsRules(value)];
   if (ruleIssues.length > 0) throw new CloudConfigError(file, ruleIssues);
 
   const configDir = path.dirname(path.resolve(configFile));
@@ -50,6 +50,7 @@ export function parseCloudConfig(text: string, configFile: string): CloudConfig 
       webhookSecretFile: value.payments.webhookSecretFile === undefined ? null : at(value.payments.webhookSecretFile)
     },
     billing: resolveBilling(value),
+    settings: value.settings ?? null,
     sinks: { mail: value.sinks?.mail ?? false, payments: value.sinks?.payments ?? false, mailUiPort: value.sinks?.mailUiPort ?? 8025 },
     secretsDir: value.secrets?.dir === undefined ? `${stateDir}/secrets` : at(value.secrets.dir),
     environments: resolveEnvironments(value, at),

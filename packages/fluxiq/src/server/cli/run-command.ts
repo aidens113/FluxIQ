@@ -1,4 +1,5 @@
 import { DEV_USAGE, parseDevArguments } from "./dev-arguments.ts";
+import { ServerSettingsFileError } from "../../framework/index.ts";
 import { FluxIQDataRootHeldError } from "../data-root-owner/index.ts";
 import { runDev, type DevServer } from "./run-dev.ts";
 import { runStorageCommand, STORAGE_USAGE } from "./storage/index.ts";
@@ -68,8 +69,8 @@ export async function runFluxIQCommand(argv: readonly string[]): Promise<void> {
     process.send?.({ type: "fluxiq.ready", apiUrl: dev.server.apiUrl, gatewayUrl: dev.server.gatewayUrl });
   } catch (error) {
     if (stopping) return;
-    // Another server holds the data directory: say so plainly, without a stack.
-    if (!(error instanceof FluxIQDataRootHeldError)) throw error;
+    // Another server holds the data directory, or the settings file is wrong: say so plainly, without a stack.
+    if (!(error instanceof FluxIQDataRootHeldError || error instanceof ServerSettingsFileError)) throw error;
     console.error(error.message);
     process.exitCode = 1;
     // An IPC channel from a parent (the SDK's `fluxiq dev`) would keep this process alive.

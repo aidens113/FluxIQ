@@ -222,6 +222,7 @@
   },
   "files": [
     "dist",
+    "schemas",
     "docs/reference/framework-reference.md",
     "README.md",
     "LICENSE.md"

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseDevArguments } from "../dev-arguments.ts";
+import { DEV_USAGE, parseDevArguments } from "../dev-arguments.ts";
 
 const HOME = path.resolve("/home/person");
 
@@ -21,6 +21,13 @@ describe("fluxiq dev arguments", () => {
     expect(parseDevArguments(["--data-dir"], HOME)).toEqual({ ok: false, error: "--data-dir needs a value." });
     expect(parseDevArguments(["--port", "70000"], HOME)).toEqual({ ok: false, error: "--port must be a whole number from 0 to 65535." });
     expect(parseDevArguments(["--gateway-port", "-1"], HOME)).toEqual({ ok: false, error: "--gateway-port must be a whole number from 0 to 65535." });
+  });
+
+  it("reads the settings file's flag, and needs a file after it", () => {
+    expect(parseDevArguments(["--settings", "./fluxiq.settings.json"], HOME)).toMatchObject({ ok: true, value: { settingsFile: "./fluxiq.settings.json" } });
+    expect(parseDevArguments(["--settings"], HOME)).toEqual({ ok: false, error: "--settings needs a value." });
+    expect(DEV_USAGE).toContain("--settings");
+    expect(DEV_USAGE).toContain("FLUXIQ_SETTINGS_FILE");
   });
 
   it("reads managed browser flags without requiring a panel", () => {

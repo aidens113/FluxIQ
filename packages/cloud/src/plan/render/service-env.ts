@@ -1,4 +1,5 @@
 import type { CloudConfig } from "../../config/index.ts";
+import { SETTINGS_FILE_NAME } from "./settings-file-name.ts";
 import { toEnvFile } from "./to-env-file.ts";
 
 /**
@@ -23,6 +24,7 @@ export function renderServiceEnv(config: CloudConfig, publicOrigin: string, smtp
   ];
   if (config.mode === "service") values.push(["FLUXIQ_SIGNUP", config.signup]);
   else values.push(["FLUXIQ_SETUP_CODE_FILE", "/run/secrets/setup_code"]);
+  if (config.settings !== null) values.push(["FLUXIQ_SETTINGS_FILE", `/run/secrets/${SETTINGS_FILE_NAME}`]);
   if (commerceConfigFile !== null) values.push(["FLUXIQ_COMMERCE_CONFIG_FILE", commerceConfigFile]);
   if (environments !== null && config.environments !== null) {
     values.push(
