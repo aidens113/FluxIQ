@@ -45,7 +45,7 @@ const UNANSWERED_CODES: ReadonlySet<string> = new Set([
 
 /** What each code means for the person, as a clause. */
 const CODE_SAID: Readonly<Record<string, string>> = Object.freeze({
-  "llm.provider_timeout": "it did not answer before the time allowed for each request ran out",
+  "llm.provider_timeout": "it went silent for longer than FluxIQ waits for a word from it",
   "llm.provider_network_error": "it could not be reached",
   "llm.provider_http_error": "it answered with a server error",
   "llm.provider_rate_limited": "it turned the requests away as too many",

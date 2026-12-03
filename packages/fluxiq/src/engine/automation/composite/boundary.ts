@@ -7,6 +7,7 @@ import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioCallFlowConfiguration } from "../../../flows/executable/composite/index.ts";
 import type { AutomationStudioFlowArtifact } from "../../../flows/executable/graph/index.ts";
 import type { AutomationNodeExecutionResult } from "../../../components/automation/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../../components/automation/timing/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioGraphExecutionTrace } from "../index.ts";
 import { automationStudioRuntimeRepeatStoppedTrace } from "../repeat/index.ts";
 import type { AutomationStudioInvocationOptions } from "../frames/index.ts";
@@ -26,7 +27,7 @@ export type AutomationStudioCallBoundaryRequest = {
   parentOptions: AutomationStudioGraphExecutionOptions;
   /** Options the child runs under beyond the parent's, such as the Subflow it is. */
   childOverrides?: Pick<AutomationStudioGraphExecutionOptions, "currentSubflowId">;
-  /** How many times the whole child may be run. A container is run once unless its call asks for more. */
+  /** How many times the whole child may be run, held to the bound every declaration is. A container is run once unless its call asks for more. */
   maxAttempts: number;
   /** The child's frame for one run of it, given its bound inputs; `undefined` lets the child frame itself. */
   frame: (childInputs: Record<string, JsonValue>) => AutomationStudioInvocationOptions | undefined;
@@ -81,7 +82,8 @@ export async function automationStudioCallAcrossBoundary(request: AutomationStud
   let childTrace: AutomationStudioGraphExecutionTrace = { status: "failed", startedAt: now, finishedAt: now, attempts: [], values: {}, effects: [], message: "Child Flow did not execute." };
   let childFrame: AutomationStudioInvocationOptions | undefined;
   let childUncertain = false;
-  for (let attempt = 0; attempt < Math.max(1, request.maxAttempts); attempt += 1) {
+  const childRuns = Math.min(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, Math.max(1, request.maxAttempts || 1));
+  for (let attempt = 0; attempt < childRuns; attempt += 1) {
     await parentOptions.commandRun?.checkpoint();
     const framed = childFrame = request.frame(childInputs);
     childTrace = await runAutomationStudioChildWithBounds((signal) => {

@@ -1,6 +1,6 @@
 import { runAgentIterations, type AgentIterationResult } from "../agents/iteration/index.ts";
 import type { JsonObject, JsonValue } from "../../core/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/index.ts";
+import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/evidence-loop.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID,
   automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftSettleLoopCovered,
@@ -600,7 +600,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     evidence.push(resumed);
   }
   return await runAgentIterations({
-    maxIterations: Number.POSITIVE_INFINITY,
     iterate: async (iteration): Promise<AgentIterationResult<AutomationStudioLlmEvidenceLoopResult>> => {
     if (input.signal?.aborted) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.cancelled", trace, accounting) };
     accounting.iterations = iteration;
@@ -685,6 +684,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
             await pacing.unusable();
             return { kind: "continue" };
           }
+          pacing.endedUnusable();
           const rung = asked.overdue; // Loop detection's last rung on a repeated unreadable reply (t1014), ended as every rung ends a round.
           if (rung.kind === "end") return { kind: "complete", result: rung.result };
           if (!input.propagateDecisionErrors) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting) };
@@ -693,9 +693,10 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
         unreadable.readable();
         const refused = refuseDecision(iteration, thrown.issueCodes, offers(), unusableUsage, thrown.reply?.case, thrown.fieldIssues);
         if (refused === "ask_again") {
-          await pacing.unusable();
+          if (!pacing.paid(unusableUsage, thrown.issueCodes)) await pacing.unusable();
           return { kind: "continue" };
         }
+        pacing.endedUnusable();
         error = refused.error;
       }
       if (input.propagateDecisionErrors) throw error;
@@ -706,14 +707,19 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       if (usage) reportedDecisions += 1;
       const refused = refuseDecision(iteration, refusal.issueCodes, offers(), usage, undefined, undefined, refusal.unknownTool);
       if (refused === "ask_again") {
-        await pacing.unusable();
+        if (!pacing.paid(usage, refusal.issueCodes)) await pacing.unusable();
         return { kind: "continue" };
       }
+      pacing.endedUnusable();
       if (input.propagateDecisionErrors) throw refused.error;
       return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.invalid_decision", trace, accounting) };
     }
+    if (!decision) pacing.endedUnusable();
     if (!decision) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.invalid_decision", trace, accounting) };
-    pacing.usable();
+    // A call the wrap-up answers unrun is a reply nothing could be done with. One that was paid for is ended by what it spends; a model that costs nothing is asked again at the pace of any other (t1131 finding 5).
+    if (!wrapUp.answersUnrun(decision) || pacing.paid(decision.usage)) pacing.usable();
+    else if (finalDecision && remaining && remaining.limitedBy !== "cost") pacing.endedUnusable();
+    else await pacing.unusable();
     automationStudioLlmEvidenceLoopAddUsage(accounting, decision.usage);
     if (decision.usage) reportedDecisions += 1;
     if (decision.kind === "complete") {
@@ -784,8 +790,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const ended = await runCall(iteration, callId, decision, tool, toolRequestSignature, { replaces: rerunReplaces, held: rerunHeld, verifying });
     if (ended) return { kind: "complete", result: ended };
       return { kind: "continue" };
-    },
-    exhausted: () => { throw new Error("The evidence loop has no count of turns to run out of (t1056)."); }
+    }
   });
   } finally { provenance.dispose(); }
 }

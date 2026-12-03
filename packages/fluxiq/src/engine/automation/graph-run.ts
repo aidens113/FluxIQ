@@ -7,7 +7,7 @@ import { automationStudioCouldNotRun, automationStudioNotShownAttempt, automatio
 import { nodeAttemptWithAdaptationIds } from "./trace/index.ts";
 import { chooseAutomationStudioEdge, hasUnvisitedAutomationStudioNodes, missingTargetTrace } from "./graph-navigation/index.ts";
 import { automationStudioFaultFromThrownError, automationStudioThrownErrorText } from "./defensive/index.ts";
-import { automationStudioTraceInFrame, runAutomationStudioGraphInFrame } from "./frames/index.ts";
+import { automationStudioCallerProgress, automationStudioTraceInFrame, runAutomationStudioGraphInFrame } from "./frames/index.ts";
 import { executeAutomationStudioNode } from "./node-execution/index.ts";
 import { automationStudioHumannessSeeded, automationStudioPaceAfterRateLimit, automationStudioTraceWithHumanness } from "./pacing/index.ts";
 import { automationStudioTraceWithSharedInputs } from "./node-execution/index.ts";
@@ -37,7 +37,8 @@ import { automationStudioRuntimeRepeatStoppedTrace } from "./repeat/index.ts";
 import { automationStudioRuntimeRepeatTraceProvenance } from "./repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatSample } from "./repeat/index.ts";
 import { AutomationStudioGraphInputUseIntegration as InputUse, type AutomationStudioGraphInputUseFrame } from "./input-use/index.ts";
-import { AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS, AutomationStudioIterationAllowance } from "./iteration-allowance.ts";
+import { automationStudioStepsAllowed } from "./iteration-allowance.ts";
+import { AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS } from "./progress/index.ts";
 
 /**
  * What each saved trace this module returned withheld by value, keyed by that
@@ -195,7 +196,7 @@ async function runGraphWithInputs(
   inputUse: AutomationStudioGraphInputUseFrame | undefined
 ): Promise<AutomationStudioGraphExecutionTrace> {
   const withholding = automationStudioTraceWithholding();
-  const runState = automationStudioRunState(options);
+  const runState = automationStudioRunState(options, automationStudioCallerProgress(options.invocation));
   // Before any node runs: a child handoff asks this run's own record owner which originals it captured.
   inputUse?.own(runState.records);
   const repeatTraceProvenance = automationStudioRuntimeRepeatTraceProvenance.frame(options.invocation);
@@ -335,7 +336,7 @@ async function executeAutomationStudioGraph(
     stepNumbers: automationStudioActivityStepNumbers(flow, (startChoice ?? chooseAutomationStudioStartNode(flow)).node?.id),
     // A do-while pass's step names its page, and the loop's end is said once (`activity/loop/`).
     loopWords: automationStudioActivityLoopWords(flow),
-    routeGuard: automationStudioStateRouteGuard(),
+    routeGuard: automationStudioStateRouteGuard(runState.progress),
     stopAfter: automationStudioStopAfterNode(flow, options.stopAfterNodeId),
     // An attempt's id is its node's id and its number in the run. A re-run of the
     // same run numbers after the attempts its first pass kept, or it would reuse
@@ -367,7 +368,6 @@ async function executeAutomationStudioGraph(
     }
   }
   const { stepNumbers, loopWords, stopAfter, stoppedAt } = ctx;
-  const iterationAllowance = new AutomationStudioIterationAllowance();
   // Set only on a resumed run's first pass. The parked node is not executed
   // again: that pass does nothing but leave it by the route the answer chose,
   // so whatever the node already did happened once.
@@ -378,6 +378,7 @@ async function executeAutomationStudioGraph(
   // `stepsTaken` already counted, so it is not a second step either.
   for (let step = seed?.stepsTaken ?? 0; step < ctx.maxSteps; step += 1) {
     ctx.step = step;
+    runState.progress.runs(ctx.flow);
     timing.begin(currentNode);
     await options.commandRun?.checkpoint();
     if (options.signal?.aborted) return automationStudioEndedTrace(ctx, "cancelled", currentNode.id, "Run cancelled.");
@@ -479,7 +480,8 @@ async function executeAutomationStudioGraph(
       delete lifecycle.pending;
       delete lifecycle.entry;
       // A do-while loop whose last passes made no progress ends here, naming the passes, before it starts another (`repeat-progress/`).
-      const stalled = automationStudioRepeatNoProgress({ node, attempt, attempts, nodesById: ctx.nodesById });
+      const progress = runState.progress.settled(node, attempt, runState.loops.get(node.id));
+      const stalled = automationStudioRepeatNoProgress({ node, attempt, progress });
       if (stalled) {
         attempts.push(regionId ? { ...stalled, regionId } : stalled);
         return { ...automationStudioEndedTrace(ctx, "failed", node.id, stalled.message ?? "The loop made no progress."), ...(stalled.failure ? { failure: stalled.failure } : {}) };
@@ -505,7 +507,7 @@ async function executeAutomationStudioGraph(
         currentNode = handedBack.node;
         continue;
       }
-      ctx.maxSteps = iterationAllowance.after(ctx, node, attempt);
+      ctx.maxSteps = automationStudioStepsAllowed(ctx, attempt, progress);
       loopWords.settled(attempt, attempts);
       for (const [key, value] of Object.entries(attempt.outputs)) {
         values[`${node.id}.${key}`] = value;

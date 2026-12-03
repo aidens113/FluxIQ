@@ -13,6 +13,9 @@ import { OperationalFreshness, useOperationalSnapshot } from "../operational/ref
 import { prepareProductionParameters, ProductionParameterFields } from "./parameters";
 
 
+/** The newest log entries drawn before a person asks for older ones (t1131 finding 16). */
+const LOG_ROWS_SHOWN = 500;
+
 export function ProductionRunnerLive() {
   const api = useProgramApi("production-runner");
   const identity = useRef({ api, generation: 0 });
@@ -36,6 +39,7 @@ function ProductionRunnerWorkspace({ api, ownerCurrent }: { api: ReturnType<type
   const [selectedRunId, setSelectedRunId] = useState("");
   const [consoleView, setConsoleView] = useState<"workloads" | "logs">("workloads");
   const [logFilter, setLogFilter] = useState("all");
+  const [logLimit, setLogLimit] = useState(LOG_ROWS_SHOWN);
   const [status, setStatus] = useState("");
   const read = useCallback((signal: AbortSignal) => mounted.current && ownerCurrent() ? api.get<ProductionRunnerSnapshotResponse>("snapshot", { signal }) : Promise.resolve({ ok: false, aborted: true }), [api, ownerCurrent]);
   const operational = useOperationalSnapshot({ owner: api, read, validate: validateProductionSnapshot, clockMs: 10_000 });
@@ -60,7 +64,7 @@ function ProductionRunnerWorkspace({ api, ownerCurrent }: { api: ReturnType<type
   const setParameterValues = (values: Record<string, string>) => setParameterDraft({ targetKey, values });
   const activeRuns = runs.filter((run) => ["running", "scheduled", "starting"].includes(run.status));
   const allLogRows = newestProductionLogRows(runs, logFilter);
-  const logRows = allLogRows.slice(0, 500);
+  const logRows = allLogRows.slice(0, logLimit);
   const selectedRun = runs.find((run) => run.id === selectedRunId);
   const actions = useRef({ startRun, changeRun });
   actions.current = { startRun, changeRun };
@@ -141,7 +145,7 @@ function ProductionRunnerWorkspace({ api, ownerCurrent }: { api: ReturnType<type
         <SummaryStrip items={[["Active", activeRuns.length], ["Runs", runs.length], ["Targets", targets.length], ["Failures", runs.filter((run) => run.status === "failed").length]]} />
         {consoleView === "workloads" ? <WorkloadBoard runs={activeRuns} operations={runOperations} onSelect={setSelectedRunId} onAdvance={(runId) => changeRun("advance", runId)} onCancel={(runId) => changeRun("cancel", runId)} /> : <>
           <div className="field-row dense-fields"><Field label="Log filter"><select value={logFilter} onChange={(event) => setLogFilter(event.target.value)}><option value="all">All</option><option value="task">Tasks</option><option value="routine">Routines</option><option value="interface">Interfaces</option><option value="failed">Failed</option><option value="success">Success</option></select></Field></div>
-          {allLogRows.length > logRows.length ? <VisualAlert tone="warning" title="Log view limited" message={"Showing the newest 500 of " + allLogRows.length + " matching execution entries."} /> : null}
+          {allLogRows.length > logRows.length ? <><VisualAlert tone="warning" title="Log view limited" message={"Showing the newest " + logRows.length + " of " + allLogRows.length + " matching execution entries."} /><button className="button" onClick={() => setLogLimit(logRows.length + LOG_ROWS_SHOWN)} type="button">Show {Math.min(LOG_ROWS_SHOWN, allLogRows.length - logRows.length)} older entries</button></> : null}
           <DataTable label="Production execution logs" columns={["Time", "Target", "Loop", "Status", "Message"]} rowKeys={logRows.map((entry) => entry.id)} rows={logRows.map((entry) => [formatTime(entry.atMs), entry.target, entry.loop, entry.status, entry.message])} empty="No execution logs yet." />
         </>}
         {selectedRun ? <section className="production-run-detail"><div className="panel-heading"><h3 className="panel-title">Selected Run</h3><StatusBadge value={selectedRun.status} /></div><KeyValue rows={[["Run ID", selectedRun.id], ["Target", selectedRun.name], ["Type", selectedRun.targetType ?? "task"], ["Progress", String(selectedRun.loopsCompleted ?? 0) + "/" + String(selectedRun.loopsTotal ?? 1)], ["Started", formatTime(selectedRun.startedAtMs)], ["Updated", formatTime(selectedRun.updatedAtMs)]]} /></section> : null}

@@ -111,7 +111,6 @@ export const AUTOMATION_STUDIO_FLOW_BOOTSTRAP_BUILD_ENDING_CODES: Readonly<Recor
 /** The most a message may hold: what the chat shows of one row (`ClientGatewayActivity`, `detail.text`). */
 export const AUTOMATION_STUDIO_FLOW_BOOTSTRAP_BUILD_ENDING_MAX_MESSAGE = 1_000;
 
-const MAX_NOT_DONE = 16;
 const MAX_QUOTE = 200;
 const BOUNDS: readonly string[] = ["cost", "tokens", "duration", "calls", "repair_rounds", "rounds"];
 const TESTED: readonly string[] = ["replayed_clean", "replay_failed", "not_tested"];
@@ -135,7 +134,7 @@ export function parseAutomationStudioFlowBootstrapBuildEnding(value: unknown, co
   if (!expected || !isRecord(value) || !exact(value, ["kind", "message", "bound", "notDone", "tried"]) || value.kind !== expected) return null;
   if (typeof value.message !== "string" || !value.message.trim() || value.message.length > AUTOMATION_STUDIO_FLOW_BOOTSTRAP_BUILD_ENDING_MAX_MESSAGE || CONTROL.test(value.message)) return null;
   if (value.kind === "budget_exhausted" ? typeof value.bound !== "string" || !BOUNDS.includes(value.bound) : value.bound !== undefined) return null;
-  if (!Array.isArray(value.notDone) || value.notDone.length > MAX_NOT_DONE) return null;
+  if (!Array.isArray(value.notDone)) return null;
   const notDone: AutomationStudioFlowBootstrapBuildEnding["notDone"] = [];
   for (const item of value.notDone) {
     if (!isRecord(item) || !exact(item, ["id", "quote", "todo"]) || typeof item.id !== "string" || !ACT_ID.test(item.id)) return null;

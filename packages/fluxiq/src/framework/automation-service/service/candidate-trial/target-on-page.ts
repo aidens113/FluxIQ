@@ -75,7 +75,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
-import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
+import { modelViewAllowance, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTargetMeasuredNotShown } from "../../../../engine/automation/state-routing/index.ts";
 
 /** The lowest score at which the closest control is read as the saved one, still on the page (header). */
@@ -116,11 +116,13 @@ export function automationStudioTrialTargetOnPage(input: {
   attempt: AutomationStudioNodeAttemptTrace;
   /** The step's earlier failed attempts, latest last: read when the final one carries no measurement. */
   earlier?: readonly AutomationStudioNodeAttemptTrace[] | undefined;
+  /** The feedback's one model-view allowance the step's label draws on (header); a fresh whole one where a caller names none. */
+  allowance?: ModelViewAllowance | undefined;
 }): JsonObject | undefined {
   const { attempt } = input;
   if (attempt.status !== "failed" || attempt.failure?.category !== "target_not_found") return undefined;
   const tried = [attempt, ...[...(input.earlier ?? [])].reverse()].filter((each) => each.failure?.category === "target_not_found");
-  const label = bounded(input.node?.label);
+  const label = bounded(input.node?.label, input.allowance ?? modelViewAllowance());
   const named = `Step ${input.step}${label ? ` (${JSON.stringify(label)})` : ""}`;
   const control = input.control ? ` ${JSON.stringify(input.control)}` : "";
   // The latest try that measured anything decides: one that found the control hidden is never a near miss (header, t661).
@@ -188,8 +190,8 @@ function objectAt(value: unknown, ...path: string[]): Readonly<Record<string, un
   return current && typeof current === "object" && !Array.isArray(current) ? current as Readonly<Record<string, unknown>> : undefined;
 }
 
-/** One line, whitespace collapsed, whole while it fits the model-view allowance; nothing for an empty or absent text. */
-function bounded(text: string | undefined): string | undefined {
+/** One line, whitespace collapsed, drawn on the feedback's one allowance (whole while it lasts); nothing for an empty or absent text. */
+function bounded(text: string | undefined, allowance: ModelViewAllowance): string | undefined {
   const line = text?.replace(/\s+/gu, " ").trim();
-  return line ? modelViewText(line).text : undefined;
+  return line ? allowance.text(line) : undefined;
 }

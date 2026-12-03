@@ -30,7 +30,7 @@ type RunState = {
 
 export class ModelRunBudgetLedger {
   private readonly states = new Map<string, RunState>();
-  private readonly maxCallsPerRun: number;
+  private readonly maxCallsPerRun: number | undefined;
 
   constructor(private readonly limits: ModelRunBudgetLimits, private readonly policy: ModelRunLedgerPolicy) {
     for (const [key, value] of Object.entries(limits)) {
@@ -88,10 +88,8 @@ export class ModelRunBudgetLedger {
     const reservedOutput = pending.reduce((sum, item) => sum + item.outputTokens, 0);
     const reservedCost = pending.reduce((sum, item) => sum + item.estimatedCostUsd, 0);
     const requestedTotal = input.estimatedInputTokens + input.maxOutputTokens;
-    // The backstop is checked first only because it is the cheapest. In a
-    // working run it never fires; the three ceilings after it are the ones
-    // that actually end a run.
-    if (state.calls + state.pending.size >= this.maxCallsPerRun) {
+    // A count of calls applies only where a program binds one; absent, the three ceilings after it are what end a run.
+    if (this.maxCallsPerRun !== undefined && state.calls + state.pending.size >= this.maxCallsPerRun) {
       return { ok: false, diagnostic: { code: "llm_budget.run_call_limit", message: "The per-run LLM call backstop is exhausted: the run made more provider calls than a working loop should." } };
     }
     if (state.totalTokens + reservedTotal + requestedTotal > this.limits.maxTotalTokensPerRun) {

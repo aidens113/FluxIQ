@@ -109,6 +109,7 @@ import type { AutomationStudioLlmEvidenceRuntimeBinding } from "../../../llm/har
 // **Only a draft is checked.** A plan the model wrote as a script has no steps
 // to name, so it is left where it stood before this check existed.
 import type { JsonObject } from "../../../../core/index.ts";
+import { modelViewText } from "../../../model-presentation/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../draft/index.ts";
 import { automationStudioFlowDraftStepIsProposable } from "../../draft/index.ts";
 import { automationStudioFlowBootstrapDraftStepGoesToLocation } from "../reachability/index.ts";
@@ -241,7 +242,7 @@ export function checkAutomationStudioInstructedActs(input: {
     if (!stood) {
       // A claim naming no step of the draft is said back as the model wrote it.
       const unknown = claims.get(item.id)?.[0];
-      missing.push(unknown ? { ...item, reason: "no_such_step", step: unknown.step.slice(0, 16) } : { ...item, reason: "no_step_named" });
+      missing.push(unknown ? { ...item, reason: "no_such_step", step: modelViewText(unknown.step).text } : { ...item, reason: "no_step_named" });
       continue;
     }
     if (stood.reads) reads.set(item.id, stood.reads);

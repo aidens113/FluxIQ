@@ -26,7 +26,8 @@ const DEFINITION_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/u;
  * (t516) are the layer's and the pressed control's own names, screened the
  * same way, kept whole, and dropped when nothing reads. Every layer the client
  * reported is read: no count of layers and no length of words cuts what is
- * captured (a model sees them only through the token allowance). `id` (CC7) is kept only as a short opaque token. `wayOut` is kept
+ * captured (a model sees them only through the token allowance); how much one attempt may report in all
+ * is bounded where the attempt reads it (`./layers-report/limit.ts`). `id` (CC7) is kept only as a short opaque token. `wayOut` is kept
  * only as a short opaque token (t470), `wayOutDefinitionId` (t516) only as an
  * identifier beside it or beside a `controlRef`, and `controlRef` (CC7) only as an inert JSON object of
  * at most 8 KB (`./opaque-ref.ts`) beside the definition; any other shape is

@@ -237,7 +237,7 @@ describe("limits on a saved Flow's run go on to the result", () => {
     expect([...new Set(attempt.asked.map((request) => request.taskKind))].filter((kind) => kind !== "evidence_tool_decision" && kind !== "loop_verification")).toEqual([]);
   };
 
-  it("the step bound, really tripped through the service: every attempt of a step counts, and a saved Flow of twelve steps here takes twenty-five each", async () => {
+  it("t1131 finding 4: no step count of Core's own: a saved Flow of twelve steps that take twenty-five attempts each runs whole", async () => {
     const { lane, target, over } = await siteLane(cleanups);
     await lane.attempt(honestFirstAttempt());
     let reads = 0;
@@ -249,12 +249,9 @@ describe("limits on a saved Flow's run go on to the result", () => {
     const steps = Array.from({ length: 12 }, (_, at) => savedStep(at + 1, READ_LOANS, { recordOutput: LOANS_OUTPUT, retry: { maxAttempts: 25, backoffMs: [0] } }));
     await lane.changeKept((current) => ({ ...current, flowId: "flow.loans", best: { attemptId: "attempt.long", flowId: "flow.loans", steps, stepsDigest: automationStudioAnswerFirstStepsDigest(steps), label: "unverified", provenWhole: false, savedAtMs: 1, spend: { calls: 1, usd: 0.01 } } }), LOAN_TASK);
     const second = await lane.attempt({ ...again, script: [complete("Listed them.")] });
-    expect(toldTo(second.decisions[0])?.flowRun).toMatchObject({ happened: expect.stringMatching(/as many steps as it is allowed/u) });
-    // Maximum step count exceeded at the engine's 250: ten steps finished, and the eleventh was on its last attempt.
-    expect(reads).toBe(250);
-    expect(target.reads).toBe(10);
-    expect(second.answer.attempt).toMatchObject({ status: "achieved", path: "run_flow_then_explore" });
-    onlyTheRun(second);
+    expect(reads).toBe(300);
+    expect(target.reads).toBe(12);
+    expect(second.answer.attempt).toMatchObject({ status: "achieved", path: "run_flow" });
   });
 
   it("the run's deadline: the attempt carries on, by hand, to the result", async () => {

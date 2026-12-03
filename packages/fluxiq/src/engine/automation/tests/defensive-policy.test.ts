@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioFlowDocument } from "./fixture-contracts.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
-import { AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../index.ts";
+import { AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../index.ts";
 
 function actionNode(id: string, parameterValues: AutomationStudioFlowNode["parameterValues"] = {}): AutomationStudioFlowNode {
   return { id, definitionId: "builtin.policy.action", parameterValues: { outputId: `output.${id}`, ...parameterValues } };
@@ -164,7 +164,7 @@ describe("what the run survived is on the trace, not computed and thrown away", 
 });
 
 describe("the added wall clock is bounded and the bounds are the stated ones", () => {
-  it("holds a document asking for 25 attempts an hour apart to one wait and one node of waiting, and makes every attempt", async () => {
+  it("t1131 finding 8: holds a document asking for 25 attempts an hour apart to the longest one wait, and waits before every attempt", async () => {
     const calls = { count: 0 };
     const { waits } = await runWith(flowOf([actionNode("act", { retry: { maxAttempts: 25, backoffMs: 3_600_000 } })]), {
       effectDispatcher: throwsUntil(Number.POSITIVE_INFINITY, () => Object.assign(new Error("Service Unavailable"), { status: 503 }), calls)
@@ -172,7 +172,7 @@ describe("the added wall clock is bounded and the bounds are the stated ones", (
 
     expect(calls.count).toBe(25);
     expect(Math.max(...waits)).toBeLessThanOrEqual(AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS);
-    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS);
+    expect(waits).toEqual(Array.from({ length: 24 }, () => AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS));
   });
 
   it("ends a node in the middle of its retries on a Stop, however many it declared (t1131)", async () => {
@@ -207,7 +207,7 @@ describe("the added wall clock is bounded and the bounds are the stated ones", (
   });
 
   it("gives every step its attempts and its waits however long the run has waited: no run clock takes them away (t1131)", async () => {
-    // Twelve steps, each waiting 30 s twice: twelve minutes of waiting, where the run once stopped absorbing at five.
+    // Twelve steps, each waiting 30 s three times: eighteen minutes of waiting, where the run once stopped absorbing at five.
     const ids = Array.from({ length: 12 }, (_, index) => `step-${index}`);
     const nodes = ids.map((id) => actionNode(id, { onFailure: "continue", retry: { maxAttempts: 3, backoffMs: 30_000 } }));
     const edges = nodes.slice(0, -1).map((node, index) => ({ id: `edge.${index}`, sourceNodeId: node.id, targetNodeId: nodes[index + 1]!.id, sourcePortId: "success" }));
@@ -219,7 +219,7 @@ describe("the added wall clock is bounded and the bounds are the stated ones", (
     const attempts = (id: string) => trace.attempts.filter((attempt) => attempt.nodeId === id).length;
     expect(ids.map(attempts)).toEqual(ids.map(() => attempts(ids[0]!)));
     expect(attempts(ids[0]!)).toBeGreaterThanOrEqual(3);
-    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(12 * AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS);
+    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(12 * 3 * AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS);
     expect(trace.defence).not.toHaveProperty("waitBudgetMs");
   });
 });

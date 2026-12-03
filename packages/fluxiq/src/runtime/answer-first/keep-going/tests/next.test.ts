@@ -2,6 +2,7 @@
 // the rule that nothing unknown ever ends a task.
 
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../../../../core/index.ts";
 import { AutomationStudioLlmBuildPurseRefused } from "../../../llm/build-purse/index.ts";
 import type { AutomationStudioLlmEvidenceLoopFailureCode, AutomationStudioLlmEvidenceLoopResult } from "../../../llm/evidence-loop/index.ts";
 import { AutomationStudioLlmProviderError } from "../../../models/failures/index.ts";
@@ -127,6 +128,45 @@ describe("a call only a person can get past", () => {
 });
 
 // t1100: the panel's replay read a 400 as silence and waited 5, 10, 20 and 40 seconds, asking the identical request again.
+describe("what is neither silence nor a refusal, and waits for the person (t1131)", () => {
+  const NOW = Date.UTC(2026, 11, 2, 12, 0);
+  type HarnessFailure = Parameters<typeof flowBootstrapHarnessFailure>[0];
+  const projected = (code: string, over: Record<string, unknown> = {}, metadata: JsonObject = {}) => flowBootstrapHarnessFailure({
+    diagnostics: [{ severity: "error", code, message: "private", metadata }],
+    request: { requestId: "request.held", estimatedInputTokens: 10 } as Partial<HarnessFailure["request"]> as HarnessFailure["request"],
+    provider: { provider: "anthropic", model: "claude-sonnet-5-5" },
+    providerInvocation: "attempted",
+    ...over
+  });
+  const comeBack = (comeBackAtMs: number | undefined) => projected("llm.provider_asked_to_wait", { providerRefusal: { status: 429, contentType: null, bodyBytes: null, error: null, withheld: [], request: null, ...(comeBackAtMs === undefined ? {} : { comeBackAtMs }) } });
+
+  it("t1131 finding 14: says when the provider said to come back, as how long and as a time, and that what was done is kept", () => {
+    const said = (afterMs: number) => automationStudioAnswerFirstRefusedRequest(comeBack(NOW + afterMs), NOW)?.say ?? "";
+    expect(said(2 * 3_600_000 + 60_000)).toContain("come back in about 2 hours (after 2026-12-02 14:01 UTC)");
+    expect(said(300_000)).toContain("in about 5 minutes (after 2026-12-02 12:05 UTC)");
+    expect(said(365 * 86_400_000)).toContain("in about 365 days (after 2027-12-02 12:00 UTC)");
+    expect(said(-1)).toContain("in about 1 minute ");
+    expect(said(300_000)).toContain("Everything done so far is kept");
+    expect(automationStudioAnswerFirstRefusedRequest(comeBack(undefined), NOW)?.say).toContain("come back much later");
+    expect(said(300_000)).not.toMatch(/llm\.|flow_bootstrap\.|_|\u2014/u);
+    expect(automationStudioAnswerFirstNext({ ...base, end: { kind: "thrown", error: comeBack(NOW) } }).kind).toBe("refused");
+  });
+
+  it("t1131 finding 12: says what was thrown, screened, and never a code of Core's", () => {
+    const error = projected("llm.provider_threw_the_same", {}, { providerThrow: { errorClass: "TypeError", message: "this model is not a function" } });
+    const next = automationStudioAnswerFirstNext({ ...base, end: { kind: "thrown", error } });
+    expect(next).toMatchObject({ kind: "refused", say: expect.stringContaining("TypeError: this model is not a function.") });
+    expect(next.kind === "refused" && next.say).not.toMatch(/llm\.|flow_bootstrap\.|_|\u2014/u);
+    const bare = automationStudioAnswerFirstRefusedRequest(projected("llm.provider_threw_the_same"));
+    expect(bare?.say).toContain("before anything seems to reach the model service. ");
+  });
+
+  it("t1131 finding 12: a throw nobody named is waited for with what it was, until it is always the same", () => {
+    const error = projected("llm.provider_request_failed", {}, { providerThrow: { errorClass: "Error", message: "the script is done" } });
+    expect(automationStudioAnswerFirstNext({ ...base, end: { kind: "thrown", error } })).toMatchObject({ kind: "backoff", say: "Asking the model failed (Error: the script is done), so I am waiting 1 second and then asking again; Stop works at any time." });
+  });
+});
+
 describe("a request the provider refused", () => {
   const message = "tools.8.custom: For 'object' type, 'additionalProperties' must be explicitly set to false";
   const record = { status: 400, contentType: "application/json", bodyBytes: 160, error: { code: null, type: "invalid_request_error", param: null, message }, withheld: [], request: null };

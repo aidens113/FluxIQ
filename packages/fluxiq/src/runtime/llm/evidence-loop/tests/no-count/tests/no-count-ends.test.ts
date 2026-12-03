@@ -230,7 +230,9 @@ describe("a provider that keeps failing and bills nothing", () => {
     const provider: AutomationStudioLlmProvider = {
       metadata: { provider: "deepseek", model: "deepseek-flash" },
       estimateCostUsd: ({ inputTokens, outputTokens }) => (inputTokens * 0.3 + outputTokens * 1.2) / 1_000_000,
-      runTask: async () => {
+      runTask: async (_request, execution) => {
+        // A sign of a reply each time: without one, several timeouts in a row wait for the person (`../../../../../models/retry/timeouts-in-a-row.ts`).
+        execution?.progress?.();
         calls += 1;
         if (calls > RUNAWAY) throw new Error("runaway: nothing ended the loop");
         // The person pressing Stop, after this many calls.

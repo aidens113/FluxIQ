@@ -135,8 +135,7 @@ Other mistakes in overrides come back as the validator's own codes, with a path.
 | `key_unreadable`, `key_insecure`, `key_missing` | A key that was named could not be used. | Fix the key file or its permissions, or name another. |
 | `connection` | The engine could not be reached, or the connection was refused before any request: see [connection issue codes](#connection-issue-codes). | Run `fluxiq dev`, or pass `url`. For a refused connection, read `issues` and `hint`. |
 | `protocol` | The engine refused the call or answered something the contracts do not describe. | For an engine refusal, read `apiCode`. |
-| `stream_lost` | The event stream ended before the run did and could not be resumed. | Read the run with `getRun`. |
-| `aborted` | Your `AbortSignal` was already aborted. | |
+| `aborted` | Your `AbortSignal` was already aborted, so the run did not start; or you aborted it, the stop was sent, and the run's end could not be read within a second because the server cannot be reached. | In the second case read the run with `getRun`: it ends `stopped` once the server has seen the stop. |
 | `run_request.options_on_resume`, `run_request.overrides_on_resume`, `run_request.context_on_resume` | A resume was given options, overrides or a context. Raised in your process, before any request. | Do not pass them to `resume`. A resumed run keeps its first ones. |
 | `run_request.overrides_on_pipeline` | A pipeline run was given overrides. Raised in your process, before any request. | Declare them on the FluxNodes the pipeline calls. |
 | `cli` | A command line the CLI could not follow. | Run `fluxiq help`. |

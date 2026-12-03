@@ -49,7 +49,7 @@ export function buildAutomationRuntimeRunPayload(input: {
 }
 
 export function runtimeFlowInputPorts(flow: any): any[] {
-  if (Array.isArray(flow?.interface?.inputs)) return flow.interface.inputs.filter((port: any) => port && typeof port.id === "string" && typeof port.name === "string").slice(0, 50);
+  if (Array.isArray(flow?.interface?.inputs)) return flow.interface.inputs.filter((port: any) => port && typeof port.id === "string" && typeof port.name === "string");
   return [];
 }
 

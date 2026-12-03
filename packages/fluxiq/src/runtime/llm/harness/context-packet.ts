@@ -1,6 +1,6 @@
 import { isRecentActionSkip, type AutomationStudioLlmRecentActionContext, type AutomationStudioLlmRecentActionSkip, type AutomationStudioLlmRecentActionSatisfiedByState } from "../recent-actions/index.ts";
 import { AutomationStudioLlmRequestRefusedError } from "./request-refusal.ts";
-import { modelViewLast } from "../../model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewLast, modelViewTokens } from "../../model-presentation/index.ts";
 import { automationStudioLlmSupplementaryRecordingsShown } from "./supplementary-recordings.ts";
 import {
   isAutomationStudioAdaptiveFailureClass,
@@ -404,8 +404,9 @@ function packInRunRepair(taskKind: AutomationStudioLlmTaskKind, slot: Automation
   const contract: AutomationStudioLlmInRunRepairContext["contract"] = contractScreen.deniedKey || contractScreen.secretShaped
     ? { kind: slot.contract.kind, withheld: "screened" }
     : screened.contract;
-  const recoveries = newestEntries(screened.recoveriesTried.filter(credentialFree), slot.recoveriesTried.length, slot.omitted?.recoveriesTried);
-  const acts = newestEntries(screened.actsCompleted.filter(credentialFree), slot.actsCompleted.length, slot.omitted?.actsCompleted);
+  // Both lists are one section of the request: the acts draw on what the recoveries leave, never less than half (t1131 finding 11).
+  const recoveries = newestEntries(screened.recoveriesTried.filter(credentialFree), slot.recoveriesTried.length, slot.omitted?.recoveriesTried, MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+  const acts = newestEntries(screened.actsCompleted.filter(credentialFree), slot.actsCompleted.length, slot.omitted?.actsCompleted, MODEL_VIEW_ALLOWANCE_TOKENS - modelViewTokens(recoveries.kept));
   const omitted = {
     ...(recoveries.omitted ? { recoveriesTried: recoveries.omitted } : {}),
     ...(acts.omitted ? { actsCompleted: acts.omitted } : {})
@@ -421,9 +422,9 @@ function packInRunRepair(taskKind: AutomationStudioLlmTaskKind, slot: Automation
   };
 }
 
-/** Every entry while they fit the model-view allowance, past it the newest that fit, and how many were left out: past the allowance, failing the screen, or already omitted by the caller. */
-function newestEntries<Entry>(entries: readonly Entry[], given: number, alreadyOmitted: number | undefined): { kept: Entry[]; omitted: number } {
-  const { shown, leftOut } = modelViewLast(entries);
+/** Every entry while they fit their part of the model-view allowance, past it the newest that fit, and how many were left out: past the allowance, failing the screen, or already omitted by the caller. */
+function newestEntries<Entry>(entries: readonly Entry[], given: number, alreadyOmitted: number | undefined, tokens: number): { kept: Entry[]; omitted: number } {
+  const { shown, leftOut } = modelViewLast(entries, tokens);
   return { kept: shown, omitted: leftOut + (given - entries.length) + (alreadyOmitted ?? 0) };
 }
 

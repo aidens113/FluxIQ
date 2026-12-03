@@ -11,9 +11,7 @@ import { automationStudioConsequencesInOrder, isAutomationStudioActionConsequenc
 // them and the LLM adapter produces them, so neither feature barrel may own the
 // value without closing an initialization cycle through the other.
 import { parseAutomationStudioLlmProviderRefusal, type AutomationStudioLlmProviderRefusal } from "../../../llm/provider-refusal/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX } from "../../../loop-limits/index.ts";
 import { parseAutomationStudioFlowBootstrapEvidenceSteps } from "../evidence-loop-steps.ts";
-import { automationStudioFlowBootstrapLargestSizeLimits } from "../plan/index.ts";
 import { parseAutomationStudioFlowBootstrapBuildEnding } from "./build-ending.ts";
 import { parseAutomationStudioFlowBootstrapCandidateKept } from "./candidate-kept.ts";
 import { automationStudioFlowBootstrapRefusedSteps } from "./refused-steps.ts";
@@ -169,14 +167,14 @@ function parseAccounting(value: unknown): NonNullable<AutomationStudioFlowBootst
   if (!isRecord(value) || !hasExactFields(value, ["requestId", "estimatedInputTokens", "provider", "model", "providerStatus", "providerRefusal", "inputTokens", "outputTokens", "totalTokens", "estimatedCostUsd"])) return null;
   if (typeof value.requestId !== "string" || !/^[a-z0-9_.:-]{1,200}$/i.test(value.requestId)) return null;
   // A build's totals, not one request's: an iterating build adds up every call.
-  if (!boundedInteger(value.estimatedInputTokens, UNCOUNTED)) return null;
+  if (!wholeNumber(value.estimatedInputTokens)) return null;
   if (value.provider !== undefined && !boundedLabel(value.provider)) return null;
   if (value.model !== undefined && !boundedLabel(value.model)) return null;
   if (value.providerStatus !== undefined && automationStudioFlowBootstrapProviderStatus(value.providerStatus) === undefined) return null;
   const providerRefusal = storedProviderRefusal(value.providerRefusal);
   if (value.providerRefusal !== undefined && !providerRefusal) return null;
   for (const field of ["inputTokens", "outputTokens", "totalTokens"] as const) {
-    if (value[field] !== undefined && !boundedInteger(value[field], UNCOUNTED)) return null;
+    if (value[field] !== undefined && !wholeNumber(value[field])) return null;
   }
   if (value.estimatedCostUsd !== undefined && (typeof value.estimatedCostUsd !== "number" || !Number.isFinite(value.estimatedCostUsd) || value.estimatedCostUsd < 0 || value.estimatedCostUsd > 10)) return null;
   return {
@@ -229,32 +227,6 @@ function storedProviderRefusal(value: unknown): AutomationStudioLlmProviderRefus
   return parseAutomationStudioLlmProviderRefusal(value);
 }
 
-/**
- * The most a loop can record: its ceiling on decisions, plus the one
- * observation it may make before the first. These were sixteen, the loop's old
- * ceiling, and were left behind when it rose -- so a diagnostic from a longer
- * exploration failed to parse, and its named reason was replaced by a generic
- * transport failure.
- */
-const EVIDENCE_LOOP_MAX_ITERATIONS = Number.POSITIVE_INFINITY;
-/**
- * A build that could not finish publishes every live round it ran, the
- * exploration and each repair or exploring-again, not the last round's alone
- * (`../unfinished-build/phases.ts`, t214): its counts and its rows are bounded
- * at one round's ceiling for each round a build may run. `exhausted` stays one
- * round's, since it says which allowance the last round ran out of.
- *
- * Read when a record is parsed, never at module load: this module is reached
- * inside the `loop-limits` -> `llm` -> `flow-bootstrap` import cycle, where a
- * constant taken at load can still be unset and turn every bound into `NaN`,
- * which refuses every diagnostic.
- */
-function evidenceLoopBuildBounds(): { iterations: number; decisions: number; toolCalls: number; rows: number } {
-  // No count of a round's turns or calls has a ceiling (t1056), so none of these does either.
-  const uncounted = Number.POSITIVE_INFINITY;
-  return { iterations: uncounted, decisions: uncounted, toolCalls: uncounted, rows: uncounted };
-}
-
 type EvidenceLoopExhausted = NonNullable<NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["evidenceLoop"]>["exhausted"]>;
 /**
  * Which allowance an exhausted loop ran out of, in the loop's own closed set
@@ -268,16 +240,6 @@ const EVIDENCE_LOOP_EXHAUSTED_FIELDS = ["bound", "maxIterations", "iterations", 
 /** Which of the budget's bounds ran out, in `runtime/llm/loop-budget.ts`'s closed set; only beside `bound: "budget"`. */
 const EVIDENCE_LOOP_BUDGET_BOUNDS: readonly string[] = ["iterations", "tokens", "cost", "duration", "calls"];
 /**
- * The most draft steps an exhausted record may claim: a seeded extend build
- * keeps a whole supported Flow and may append one step in every iteration.
- *
- * Bounded by the Flow size setting's largest value rather than one Flow's: a
- * stored diagnostic is read back with no Flow in hand, and one written while
- * the Flow's setting was higher must still parse after it is lowered.
- */
-const EVIDENCE_LOOP_MAX_DRAFT_STEPS = automationStudioFlowBootstrapLargestSizeLimits().maxTotalNodes + Number.POSITIVE_INFINITY;
-
-/**
  * What the loop ran out of, read back, or `null` for anything that is not that.
  *
  * All-or-nothing, like every other member of this record: a malformed exhaustion
@@ -288,11 +250,11 @@ const EVIDENCE_LOOP_MAX_DRAFT_STEPS = automationStudioFlowBootstrapLargestSizeLi
 function parseEvidenceLoopExhausted(value: unknown): EvidenceLoopExhausted | null {
   if (!isRecord(value) || !hasExactFields(value, EVIDENCE_LOOP_EXHAUSTED_FIELDS)
     || typeof value.bound !== "string" || !EVIDENCE_LOOP_EXHAUSTED_BOUNDS.includes(value.bound)
-    || (value.maxIterations !== undefined && !boundedInteger(value.maxIterations, EVIDENCE_LOOP_MAX_ITERATIONS))
-    || !boundedInteger(value.iterations, EVIDENCE_LOOP_MAX_ITERATIONS)
-    || !boundedInteger(value.draftSteps, EVIDENCE_LOOP_MAX_DRAFT_STEPS)
+    || (value.maxIterations !== undefined && !wholeNumber(value.maxIterations))
+    || !wholeNumber(value.iterations)
+    || !wholeNumber(value.draftSteps)
     || !boundedInteger(value.proposableSteps, value.draftSteps as number)
-    || !boundedInteger(value.completionAttempts, EVIDENCE_LOOP_MAX_ITERATIONS)
+    || !wholeNumber(value.completionAttempts)
     || (value.budgetBound !== undefined && (value.bound !== "budget" || typeof value.budgetBound !== "string" || !EVIDENCE_LOOP_BUDGET_BOUNDS.includes(value.budgetBound)))) return null;
   return {
     bound: value.bound as EvidenceLoopExhausted["bound"],
@@ -309,10 +271,8 @@ function parseEvidenceLoopExhausted(value: unknown): EvidenceLoopExhausted | nul
 function parseEvidenceLoopCounts(value: unknown): NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["evidenceLoop"]> | null | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value) || !hasExactFields(value, ["iterationCount", "decisionCount", "toolCallCount", "evidenceBytes", "steps", "exhausted", "incompleteDraft"])) return null;
-  const bounds = evidenceLoopBuildBounds();
-  if (!boundedInteger(value.iterationCount, bounds.iterations) || !boundedInteger(value.decisionCount, bounds.decisions)
-    || !boundedInteger(value.toolCallCount, bounds.toolCalls)
-    || !boundedInteger(value.evidenceBytes, AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX)) return null;
+  // Counts a record carries are whole numbers and nothing more: no count of a loop's turns, calls or bytes has a ceiling (t1056).
+  if (!wholeNumber(value.iterationCount) || !wholeNumber(value.decisionCount) || !wholeNumber(value.toolCallCount) || !wholeNumber(value.evidenceBytes)) return null;
   // The steps are parsed by the module that declares them. A step's shape and
   // the allow-list that parses it must move together -- a field the shape gains
   // and the list does not takes the whole diagnostic down rather than arriving
@@ -320,7 +280,7 @@ function parseEvidenceLoopCounts(value: unknown): NonNullable<AutomationStudioFl
   // instead of a convention.
   let steps: NonNullable<NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["evidenceLoop"]>["steps"]> | undefined;
   if (value.steps !== undefined) {
-    if (!Array.isArray(value.steps) || value.steps.length > bounds.rows) return null;
+    if (!Array.isArray(value.steps)) return null;
     const parsed = parseAutomationStudioFlowBootstrapEvidenceSteps(value.steps);
     if (!parsed) return null;
     steps = parsed;
@@ -347,7 +307,7 @@ function parseEvidenceLoopCounts(value: unknown): NonNullable<AutomationStudioFl
 function parseIncompleteDraftPointer(value: unknown): { revision: number; steps: number } | null {
   if (!isRecord(value) || !hasExactFields(value, ["revision", "steps"])
     || !Number.isSafeInteger(value.revision) || (value.revision as number) < 1
-    || !boundedInteger(value.steps, EVIDENCE_LOOP_MAX_DRAFT_STEPS) || value.steps === 0) return null;
+    || !wholeNumber(value.steps) || value.steps === 0) return null;
   return { revision: value.revision as number, steps: value.steps as number };
 }
 
@@ -360,8 +320,10 @@ function hasExactFields(value: Record<string, unknown>, allowed: string[]): bool
   return Object.keys(value).every((key) => fields.has(key));
 }
 
-// No count of a loop's turns or calls has a ceiling (t1056), so a count a record carries is bounded by nothing but being a whole number.
-const UNCOUNTED = Number.POSITIVE_INFINITY;
+/** A count a record carries: a whole number, safe to hold; no ceiling on how large (t1056). */
+function wholeNumber(value: unknown): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
 
 function boundedInteger(value: unknown, maximum: number): boolean {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= maximum;

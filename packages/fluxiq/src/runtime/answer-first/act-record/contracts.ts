@@ -129,9 +129,10 @@ export type AutomationStudioAttemptActNotedRow = {
   paths: string[];
   /** Those of `paths` a read held on more than one row. */
   commonPaths?: string[];
-  /** The reads it was seen in, newest last and bounded: two rows of one read are never the same row (`./same-row.ts`). None for a row only an act or a run carried. */
-  reads?: number[];
 };
+
+/** The rows one or more reads returned, by their place in the record's `rows`, and which reads those were, in order: two rows of one read are never the same row (`./same-row.ts`). */
+export type AutomationStudioAttemptActNotedRead = { rows: number[]; reads: number[] };
 
 /** What the record persists: versioned, and read strictly. */
 export type AutomationStudioAttemptActRecordData = {
@@ -139,6 +140,8 @@ export type AutomationStudioAttemptActRecordData = {
   schemaVersion: 1;
   acts: AutomationStudioAttemptActEntry[];
   rows: AutomationStudioAttemptActNotedRow[];
+  /** Every read that returned any of `rows`, each set of rows once. Absent where none was read. */
+  reads?: AutomationStudioAttemptActNotedRead[];
   /** The rows the page in hand belongs to, and that page's hashed path. */
   place?: { rows: string[]; path?: string };
 };

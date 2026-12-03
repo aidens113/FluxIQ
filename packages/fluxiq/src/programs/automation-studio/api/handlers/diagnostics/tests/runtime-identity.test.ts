@@ -19,6 +19,12 @@ it("registers restricted read and projects hashes only from the actual retained 
   expect(result.payload.identity).not.toHaveProperty("artifacts");
   expect(result.payload.reachedInputsDigest).toBe(createHash("sha256").update(JSON.stringify([[`../!FluxIQ/${file}`, identity.artifacts[file]]])).digest("hex"));
 });
+it("t1131 finding 16: a build that reached any number of artifacts is answered, none is refused for how many", async () => {
+  const many = Array.from({ length: 6_500 }, (_, index) => `packages/fluxiq/dist/generated/m${index}.js`);
+  const wide = { ...identity, artifacts: Object.fromEntries(many.map(name => [name, "e".repeat(64)])) };
+  const result = await endpoint(wide).handler({ payload: { reachedInputs: many } });
+  expect(result.ok).toBe(true);
+});
 it("refuses an unavailable build, absent artifact and traversal/ambiguous normalized reader", async () => {
   expect((await endpoint(null).handler({ payload: { reachedInputs: [file] } })).ok).toBe(false);
   expect((await endpoint(identity).handler({ payload: { reachedInputs: ["packages/contracts/dist/missing.js"] } })).ok).toBe(false);

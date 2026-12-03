@@ -12,8 +12,9 @@
 // permission gate lets a control's name cross it
 // (`../action-permissions/gate.ts`): carried only when the model was already
 // shown them -- here, in the very call's own evidence -- plain, with nothing
-// markup could hide in, and whole while they fit the model-view allowance
-// (`../../model-presentation/view-allowance.ts`): no length of its own cuts them.
+// markup could hide in, and kept whole: no length of its own cuts them. What the model is shown
+// of them is held to the one model-view allowance the draft section draws on
+// (`../../model-presentation/view-allowance.ts`, printed in `./entry.ts`).
 // Anything else is withheld rather than refused: the call happened either way, and losing its result over the words
 // that describe it would throw away the step they were meant to name.
 //
@@ -21,7 +22,6 @@
 // written from `input`, `ranWith` and `settings` (`../llm/node-tools/draft-step.ts`).
 
 import type { JsonValue } from "../../../core/index.ts";
-import { modelViewText } from "../../model-presentation/index.ts";
 
 /** How deep the call's evidence is searched for them; deeper strings are not looked at. */
 const MAX_DEPTH = 32;
@@ -35,10 +35,9 @@ export function automationStudioFlowDraftControlWords(value: unknown, evidence: 
   if (typeof value !== "string") return undefined;
   const words = normalised(value);
   if (!words || /[\u0000-\u001f\u007f<>]/u.test(words)) return undefined;
-  // Found whole before it is fitted: a long name only partly shown is no proof the rest was.
+  // Found whole: a long name only partly shown is no proof the rest was. The words are kept whole; what the model is shown is held to the draft section's one allowance where the entry prints them (`./entry.ts`).
   if (!shownIn(evidence, words)) return undefined;
-  const within = modelViewText(words);
-  return within.leftOutTokens ? `${within.text.trimEnd()}... (an estimated ${within.leftOutTokens} more tokens of this text are left out)` : words;
+  return words;
 }
 
 /** Whether any string of the evidence holds the words, whitespace collapsed on both sides. */

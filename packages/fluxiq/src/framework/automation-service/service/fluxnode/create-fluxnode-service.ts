@@ -68,7 +68,13 @@ export type FluxNodeServiceSource = {
   /** The domain the owner project is for: the instance's active one. */
   domainId?: string | null | undefined;
   /** The active domain's leased execution resources. Pipeline controllers acquire only through their leaf calls. */
-  hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> | undefined;
+  hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> & { heldAllowanceMs?: number | undefined } | undefined;
+  /**
+   * How long this server keeps its place for a run a person holds, where `hosts` says nothing of its own: the run then
+   * parks, resumable, and the place is free (t1131 H-3; `./hosts/held-allowance.ts`). Absent, it keeps holding: a server
+   * on one person's own computer, whose browser is theirs and whose place nobody else waits for.
+   */
+  heldRunAllowanceMs?: number | undefined;
   /**
    * The process's runtime-bundle registry (t1114 I-2, I-4; `fluxiq.runtimeBundles`), never one made for this service.
    * A run's spec `runtime` selects its environment there; absent, every run is in the service's bound one.
@@ -104,7 +110,7 @@ export type FluxNodeServiceSource = {
 };
 
 /** Who a run is for, beside what it runs: whose it is, whose key pays, and its home project. */
-type Made = { owner: FluxNodeRunOwner; payer?: AutomationStudioLlmModelCaller | undefined; home?: string | undefined };
+type Made = { owner: FluxNodeRunOwner; payer?: AutomationStudioLlmModelCaller | undefined; home?: string | undefined; /** The attempt a resumed run carries on, and what lets go of it once the run's work is over (`./carry-on/`). */ carriesOn?: { attemptId: string; letGo: () => Promise<void> } | undefined };
 
 const OWNER: AutomationStudioLlmModelCaller = { actorUserId: "fluxnode.owner", actorSessionId: "fluxnode.open-mode" };
 const PERSON_WAIT_MS = 10 * 60 * 1000;
@@ -139,6 +145,7 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   };
   const context: FluxNodeRunContext = {
     service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf,
+    heldAllowanceMs: source.hosts?.heldAllowanceMs ?? source.heldRunAllowanceMs,
     personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf
   };
   /** The stored runs read back before anything is asked of them; a store that cannot be read refuses the call. */
@@ -157,8 +164,13 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     return "unserved" in selected ? selected.unserved : fluxNodeEnvironmentScopeProblem(source.environmentScope, selected.selected, registered.spec);
   };
 
+  /** Where a pipeline run's datasets are kept: beside its record, in its project, for as long as Core keeps the run. */
+  const datasetFile = (runId: string, name: string): string | undefined => {
+    const projectId = runs.get(runId)?.run.target.projectId;
+    return projectId === undefined ? undefined : source.service.projectPaths.projectFile(projectId, "fluxnode", "runs", `${runId}.${name}.json`);
+  };
   const pipelines: FluxNodePipelineContext = {
-    service: source.service, flows, datasets: createPipelineDatasets(), state: source.pipelineState ?? createMemoryPipelineState(), now,
+    service: source.service, flows, datasets: createPipelineDatasets(source.service.projectPaths.root ? datasetFile : undefined), state: source.pipelineState ?? createMemoryPipelineState(), now,
     fetch: source.pipelineFetch ?? postWithGlobalFetch, writeFile: source.pipelineWriteFile,
     runChild: async (registered, inputs, parent, invocation) => {
       if (!runs.accepting) return { refusal: "The FluxNode service is closing." };
@@ -224,6 +236,7 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
         const { texts, inputNames } = await fluxNodeRunSecrets(registered, scoped.inputs, targets.flows);
         const created = new FluxNodeRun(runId, { name: registered.name, specHash: registered.specHash, projectId: registered.projectId, flowId: registered.flowId, flowPath: registered.flowPath }, scoped, fluxNodeApiPath("runEvents", { runId }), now, texts, { owner: made.owner, inputNames });
         created.payer = made.payer;
+        created.carriesAttemptId = made.carriesOn?.attemptId;
         run = created;
         activeScopes.set(scope, created);
         runs.add(created, registered, async () => {
@@ -237,7 +250,10 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
           })();
           let result: FluxNodeRunResult;
           try { result = await finish(context, pipelines, runs, created, registered, release); }
-          finally { await release(); }
+          finally {
+            await release();
+            await made.carriesOn?.letGo();
+          }
           created.end(result);
         }, key, made.home);
         return created;
@@ -331,11 +347,21 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       if (keyed) return keyed === "conflict" ? refuse(KEY_CONFLICT) : ok(runs.get(keyed.runId)!.run.state());
       if (claim === "busy") return refuse({ code: "invalid_request", message: "Another live or unverified engine owns this keyed execution. Continue through its owning engine before starting it here." });
       const made: Made = { owner, payer: caller.principal === "person" ? fluxNodeModelCaller(caller, OWNER) : undefined, home: target.home };
+      // A carried-on attempt is let go of before its run is told as ended, so a resume made at once finds it free.
+      let workOver: () => void = () => undefined;
+      const over = new Promise<void>((resolve) => { workOver = resolve; });
+      let letGo: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => { letGo = resolve; });
+      if (target.carriesOn) made.carriesOn = { attemptId: target.carriesOn.attemptId, letGo: async () => {
+        workOver();
+        await released;
+      } };
       const launching = () => launch(target.registered, target.carried, request.idempotencyKey === undefined || !claim ? undefined : { key: request.idempotencyKey, request: identity.projection, scope: claim.scope }, targets.targets, made);
       // A resume of a run whose attempt is known carries that attempt on, held until the run ends (`./carry-on/`).
       const carried = target.carriesOn === undefined ? { launched: await launching() } : await carryOns.launch(source.service,{ ...target.carriesOn, addUsd: request.addBudgetUsd ?? 0 }, launching, async (going) => {
-        if (going && !("unreadable" in going)) await runs.get(going.runId)?.finished;
-      });
+        // The run this resume made says when its work is over; one already going, which another door started, when it has ended.
+        if (going && !("unreadable" in going)) await Promise.race([over, runs.get(going.runId)?.finished]);
+      }, letGo);
       if ("refused" in carried) return refuse({ code: "invalid_request", message: carried.refused.say, issues: [{ path: "/resumeHandle", code: `resume.${carried.refused.code}`, message: carried.refused.say }] });
       const run = carried.launched;
       if (!run) return refuse({ code: "invalid_request", message: runs.accepting ? "Another live or unverified engine owns this execution. Continue through its owning engine before starting it here." : "The FluxNode service is closing." });
@@ -364,7 +390,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       if (unread) return refuse(unread);
       const held = runs.visible(caller, runId);
       if (!held) return refuse(NO_RUN);
-      const refused = held.run.answer(answer);
+      // A person at a panel or a paired client answered, or a program did (an API key's, or the local owner's SDK).
+      const refused = held.run.answer(answer, caller.principal === "person" && caller.via !== "api_key");
       return refused ? refuse(refused) : ok({ accepted: true as const });
     },
 

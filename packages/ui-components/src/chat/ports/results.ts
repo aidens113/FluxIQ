@@ -161,7 +161,7 @@ export type ChatTaskOutcome = {
   resumeHandle?: string;
   /** What the offline engine did in a FluxNode run: shown on the answer. Not part of the contract's records. */
   offline?: { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
-  /** A FluxNode run waiting on setup (a missing model key, say): its own words, shown in place of the standard line. Not part of the contract's records. */
+  /** A FluxNode run that waits (for setup, or for the person): its own words, shown in place of the standard line. Not part of the contract's records. */
   waitingWords?: string;
   /** Why a failed FluxNode run failed: its ending code and its cause in plain words. Present exactly when the attempt is `failed`. Not part of the contract's records. */
   failure?: { code: string; cause: string };

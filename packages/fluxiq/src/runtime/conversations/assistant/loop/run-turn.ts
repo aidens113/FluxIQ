@@ -35,7 +35,6 @@ export async function runPanelAssistantTurn<TActor extends PanelAssistantActor>(
   const thread = (await turn.threads.recent(turn.actor.userId, turn.conversationId, THREAD_TURNS)).map(modelTurn);
   const end = (ending: PanelAssistantTurnOutcome["ending"]): { kind: "complete"; result: PanelAssistantTurnOutcome } => ({ kind: "complete", result: { ending, spentUsd: turn.purse.spent, clientActions: turn.clientActions } });
   return runAgentIterations<PanelAssistantTurnOutcome>({
-    maxIterations: Number.POSITIVE_INFINITY,
     iterate: async () => {
       if (input.signal.aborted) return end("stopped");
       if (turn.purse.exhausted) {
@@ -73,8 +72,7 @@ export async function runPanelAssistantTurn<TActor extends PanelAssistantActor>(
       if (step === "asked") return end("asked");
       if (step === "loop") return loopEnd(turn, end);
       return { kind: "continue" };
-    },
-    exhausted: () => ({ ending: "stopped", spentUsd: turn.purse.spent, clientActions: turn.clientActions })
+    }
   });
 }
 

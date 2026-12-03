@@ -13,6 +13,12 @@ describe("the ending of a build that could not finish", () => {
     expect(parseAutomationStudioFlowBootstrapBuildEnding({ ...ending, tried: { ...ending.tried, stops: [...stops, { round: 1, stopped: "other" }] } }, "flow_bootstrap.build_not_finished")).toBeNull();
   });
 
+  it("t1131 finding 16: reads back every act the build left not done, however many an instruction named", () => {
+    const notDone = Array.from({ length: 40 }, (_, index) => ({ id: `a${index + 1}`, quote: `do thing ${index}`, todo: "not_tried" }));
+    const ending = { kind: "not_finished", message: "It stopped.", notDone, tried: { rounds: 1, decisions: 2, stepsInFlow: 3, tested: "not_tested", stops: [] } };
+    expect(parseAutomationStudioFlowBootstrapBuildEnding(ending, "flow_bootstrap.build_not_finished")).toEqual(ending);
+  });
+
   it("cannot be written by a phase failure, which has no message to give", () => {
     for (const code of ["flow_bootstrap.not_doable", "flow_bootstrap.evidence_budget_exhausted"] as const) {
       const { diagnostic } = flowBootstrapPhaseFailure("provider_output_validation", ACCOUNTING, code);

@@ -10,15 +10,13 @@ import { automationStudioRunOverrides } from "../../../runtime/run-overrides/ind
 export const AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS = 30_000;
 
 /**
- * The longest all the waits at one arrival at one node may add up to.
+ * How much waiting at one arrival at one node may still grow: past it the waits
+ * stop growing and the last one repeats, so every attempt keeps a wait before it
+ * and no site is asked again at once (t1131 finding 8). It takes no attempt
+ * away.
  *
- * Defaults must not turn a fast failure into a long hang. Without this bound a
- * document could ask for 25 attempts at a minute each and pin a run to one node
- * for half an hour with every check green, which is the shape of a hang, not of a
- * defence.
- *
- * It is sized for the default's three retries, and is the allowance of a run
- * that sets no other: a run's own is `automationStudioNodeRetryWaitAllowanceMs`.
+ * It is sized for the default's three retries, and is the allowance of a node
+ * that declares no more: `automationStudioNodeRetryWaitAllowanceMs` scales it.
  */
 export const AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS = 60_000;
 
@@ -31,18 +29,17 @@ export const AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS = 60_000;
 const ALLOWANCES_SIZED_FOR_RETRIES = 3;
 
 /**
- * The most all the waits at one arrival at one node may add up to in the
- * current run (W3, t899): the run's own figure when its overrides frame gives
- * one, else the per-node bound above scaled with the attempts the run gives
- * every node, so that a run raising its retries is not cut short by an
- * allowance sized for three (every attempt past it would wait nothing and
- * hammer the site). A run with no frame gets the bound itself.
+ * The waiting allowance at one arrival at one node in the current run (W3,
+ * t899): the run's own figure when its overrides frame gives one, else the
+ * figure above scaled with the attempts of the policy the node runs under
+ * (`maxAttempts`), or with those the run gives every node when the caller names
+ * no policy.
  */
-export function automationStudioNodeRetryWaitAllowanceMs(): number {
+export function automationStudioNodeRetryWaitAllowanceMs(maxAttempts?: number): number {
   const frame = automationStudioRunOverrides();
   const given = usable(frame?.retryWaits?.perNodeMs);
   if (given !== undefined) return given;
-  const attempts = frame?.nodeAttempts;
+  const attempts = maxAttempts ?? frame?.nodeAttempts;
   const retries = typeof attempts === "number" && Number.isFinite(attempts) ? Math.floor(attempts) - 1 : 0;
   return retries > ALLOWANCES_SIZED_FOR_RETRIES ? (AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS * retries) / ALLOWANCES_SIZED_FOR_RETRIES : AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS;
 }
@@ -58,7 +55,7 @@ export function automationStudioNodeRetryWaitAllowanceMs(): number {
  * automatically", 2026-10-07) and a run on a slow site failed by a clock. A run
  * failing everywhere ends by its result, the purse, a person's Stop or loop
  * detection. A figure a run states only shortens its waits; it never takes an
- * attempt away.
+ * attempt, or the wait before it, away.
  */
 export function automationStudioRunRetryWaitAllowanceMs(): number | undefined {
   return usable(automationStudioRunOverrides()?.retryWaits?.perRunMs);
@@ -80,18 +77,40 @@ export type AutomationStudioRetryWait = {
  * "not for another two seconds" knows something the table does not, and ignoring
  * it earns another refusal. The bounds win over both, because a remote service
  * does not own the clock of the run.
+ *
+ * **A spent allowance never leaves an attempt with no wait (t1131 finding 8).**
+ * A figure the run itself states for one node is shared over the retries the
+ * node has left, so the waits add up to no more than it and each gets its part.
+ * Past Core's own allowance, or a figure the run states for the whole run, the
+ * last wait taken repeats. Only a person's own figure of zero means no waits.
  */
 export function automationStudioBoundedRetryWaitMs(input: {
   backoffMs: number;
   hintedWaitMs?: number;
   nodeWaitedMs: number;
   runWaitedMs: number;
+  /** The last wait the run took, which repeats once an allowance is spent. */
+  lastWaitMs?: number;
+  /** The attempts of the policy the node runs under, the first included. */
+  maxAttempts?: number;
+  /** How many of them have been made. */
+  attemptsMade?: number;
 }): AutomationStudioRetryWait {
   const asked = Math.max(finite(input.backoffMs), finite(input.hintedWaitMs));
-  const nodeRemaining = Math.max(0, automationStudioNodeRetryWaitAllowanceMs() - finite(input.nodeWaitedMs));
-  const runAllowance = automationStudioRunRetryWaitAllowanceMs();
-  const runRemaining = runAllowance === undefined ? Number.POSITIVE_INFINITY : Math.max(0, runAllowance - finite(input.runWaitedMs));
-  const waitMs = Math.min(asked, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, nodeRemaining, runRemaining);
+  const held = Math.min(asked, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS);
+  const nodeRemaining = Math.max(0, automationStudioNodeRetryWaitAllowanceMs(input.maxAttempts) - finite(input.nodeWaitedMs));
+  if (usable(automationStudioRunOverrides()?.retryWaits?.perNodeMs) !== undefined) {
+    const retriesLeft = input.maxAttempts === undefined ? 1 : Math.max(1, input.maxAttempts - Math.max(1, finite(input.attemptsMade)));
+    return within(asked, Math.min(held, Math.ceil(nodeRemaining / retriesLeft)), input);
+  }
+  return within(asked, held <= nodeRemaining ? held : Math.max(nodeRemaining, Math.min(held, finite(input.lastWaitMs))), input);
+}
+
+/** A wait held to what the run has left, where the run states an allowance; past it the last wait taken repeats. */
+function within(asked: number, wait: number, input: { runWaitedMs: number; lastWaitMs?: number }): AutomationStudioRetryWait {
+  const allowance = automationStudioRunRetryWaitAllowanceMs();
+  const remaining = allowance === undefined ? Number.POSITIVE_INFINITY : Math.max(0, allowance - finite(input.runWaitedMs));
+  const waitMs = wait <= remaining ? wait : Math.max(remaining, Math.min(wait, finite(input.lastWaitMs)));
   return { waitMs, bounded: waitMs < asked };
 }
 

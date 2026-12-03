@@ -8,9 +8,11 @@
 // it, or on its refusal record, and each is read here. A failure that carries
 // none waits by the schedule.
 //
-// A hint longer than the schedule is honoured in full (t1131): it was clamped at
-// five seconds, which asked a provider that had said "in a minute" twelve times
-// in that minute. The wait is said to the person and a Stop ends it at once.
+// A hint longer than the schedule's next wait is honoured in full (t1131): it was
+// clamped at five seconds, which asked a provider that had said "in a minute"
+// twelve times in that minute. The wait is said to the person and a Stop ends it at
+// once. One longer than the longest wait there is is never slept on: the run waits
+// for the person, told when the provider said to come back (`./decision.ts`).
 //
 // `runtime/executor/defensive/retry-hint.ts` answers the same question for a
 // node's transport fault. The two should be one function; they are not yet

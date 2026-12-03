@@ -214,7 +214,7 @@ import { automationStudioAttemptSettled } from "../../../../runtime/adaptation/f
 import { automationStudioModelFacingFailureText } from "../../../../runtime/llm/model-facing/index.ts";
 import { automationStudioResultAdviceShown } from "../../../../runtime/result-verification/agreement/index.ts";
 import { AUTOMATION_STUDIO_RESULT_REPAIR_FINDING_CODES, automationStudioResultReadListContinues, automationStudioResultSummaryWithPagingWords, type AutomationStudioBuildTestVerdict, type AutomationStudioResultReadAccount, type AutomationStudioRunResultSummary } from "../../../../runtime/result-verification/index.ts";
-import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewFirstAndLast, modelViewLeftOutSaid, modelViewTokens } from "../../../../runtime/model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewAllowance, modelViewFirst, modelViewFirstAndLast, modelViewLeftOutSaid, modelViewTokens, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTrialAbsorbedFeedback } from "./absorbed.ts";
 import { automationStudioTrialActLedger } from "./act-ledger.ts";
 import { automationStudioTrialCheckStepFeedback } from "./check-step.ts";
@@ -441,13 +441,14 @@ function steps(trace: AutomationStudioGraphExecutionTrace | undefined, graph: Au
   const ran = automationStudioTrialExecutedSteps(trace?.attempts ?? []);
   if (!ran.length) return { steps: [] };
   const nodes = new Map((graph?.nodes ?? []).map((node) => [node.id, node]));
-  const entries = ran.map((_, index) => {
+  // One step's entry. Its words draw in order on `allowance`; the entries are then fitted to the section's one allowance below (header, t1131 finding 11).
+  const entryOf = (index: number, allowance: ModelViewAllowance): JsonObject => {
     const { attempt, attempts, absorbed, pass } = ran[index]!;
     const node = nodes.get(attempt.nodeId);
     const failure = attempt.failure;
-    const control = automationStudioTrialStepControl(node, attempt);
+    const control = automationStudioTrialStepControl(node, attempt, allowance);
     // A control the step could not find where it was saved, though the domain measured one like it on the page (t420).
-    const onPage = failure && !attempt.stateHeld ? automationStudioTrialTargetOnPage({ step: index + 1, node, control, attempt, earlier: absorbed.map((entry) => entry.failed) }) : undefined;
+    const onPage = failure && !attempt.stateHeld ? automationStudioTrialTargetOnPage({ step: index + 1, node, control, attempt, earlier: absorbed.map((entry) => entry.failed), allowance }) : undefined;
     const step = compact({
       step: index + 1, definitionId: attempt.definitionId, label: node?.label, control, status: automationStudioAttemptSettled(attempt).status,
       attempts: attempts > 1 ? attempts : undefined,
@@ -458,24 +459,44 @@ function steps(trace: AutomationStudioGraphExecutionTrace | undefined, graph: Au
       ...(failure ? automationStudioModelFacingFailureText(failure) : {})
     });
     // What the step's own node said was wrong with it: codes, the field refused and the names it can use (`./step-issues.ts`, t489).
-    const issues = failure && !attempt.stateHeld ? automationStudioTrialStepIssues(attempt.outputs) : [];
+    const issues = failure && !attempt.stateHeld ? automationStudioTrialStepIssues(attempt.outputs, allowance) : [];
     // What the run closed over the page while the step ran, and the handle of the way out it pressed when the domain named one (t470).
     // A layer the domain marks as opened by this run is said as the nearest earlier step's that acted (t661).
-    const interruptions = automationStudioTrialInterruptions([...absorbed.map((entry) => entry.failed), attempt], wayOuts, openerBefore(ran, index));
-    const told = { ...step, ...(issues.length ? { issues } : {}), ...(absorbed.length ? { absorbed: automationStudioTrialAbsorbedFeedback({ absorbed, pass, targetOnPage: onPage?.targetOnPage === true, targetNotShown: onPage?.targetNotShown === true, targetOtherRecord: onPage?.targetOtherRecord === true }) } : {}), ...(interruptions.length ? { interruptions } : {}) };
+    const interruptions = automationStudioTrialInterruptions([...absorbed.map((entry) => entry.failed), attempt], wayOuts, openerBefore(ran, index), allowance);
+    const told = { ...step, ...(issues.length ? { issues } : {}), ...(absorbed.length ? { absorbed: automationStudioTrialAbsorbedFeedback({ absorbed, pass, targetOnPage: onPage?.targetOnPage === true, targetNotShown: onPage?.targetNotShown === true, targetOtherRecord: onPage?.targetOtherRecord === true, allowance }) } : {}), ...(interruptions.length ? { interruptions } : {}) };
     // A step whose state already held is done: no retry or check advice for a failure the run went past.
-    return failure && !attempt.stateHeld ? { ...told, retryable: failure.retryable === true, ...automationStudioTrialCheckStepFeedback(node, attempt), ...onPage } : told;
-  });
-  // Every step is listed while they fit the model-view allowance beside `notRun`; past it, the first steps that fit and always the step the run stopped at, by its real number (header, S5).
+    return failure && !attempt.stateHeld ? { ...told, retryable: failure.retryable === true, ...automationStudioTrialCheckStepFeedback(node, attempt, allowance), ...onPage } : told;
+  };
+  const entries = ran.map((_, index) => entryOf(index, modelViewAllowance()));
+  // Every step is listed while they fit the model-view allowance beside `notRun` and the sentence that may say what was left out; past it, the first steps that fit and always the step the run stopped at, by its real number, shortened to fit when it alone is too large (header, S5, t1131 finding 11).
   const notRun = notRunOf(trace, graph);
-  const { index: shown, leftOut } = modelViewFirstAndLast(entries, Math.max(0, MODEL_VIEW_ALLOWANCE_TOKENS - modelViewTokens(notRun)));
+  const room = Math.max(0, MODEL_VIEW_ALLOWANCE_TOKENS - modelViewTokens(notRun) - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
+  const last = ran.length - 1;
+  const { shown, leftOut, lastLeftOut } = modelViewFirstAndLast(entries, room, modelViewTokens, (_, tokens) => shortenedEntry(entryOf, last, tokens));
   const paces = learnedPaces(trace, nodes);
   return {
-    steps: shown.map((index) => entries[index]!),
+    steps: shown,
     ...(leftOut ? { stepsLeftOut: leftOut, stepsLeftOutSaid: modelViewLeftOutSaid(leftOut, "steps between the first listed and the last one") } : {}),
+    ...(lastLeftOut ? { lastStepLeftOutSaid: `The step the run stopped at, step ${ran.length}, is too large to show within the allowance for this view (an estimated ${MODEL_VIEW_ALLOWANCE_TOKENS} tokens).` } : {}),
     ...(paces.length ? { paces } : {}),
     ...notRun
   };
+}
+
+
+/**
+ * The step the run stopped at, made to fit `tokens`: built again with what is left of the allowance once the
+ * entry's own bookkeeping is paid; where its own fields alone are too large, only its number, status and code.
+ */
+function shortenedEntry(entryOf: (index: number, allowance: ModelViewAllowance) => JsonObject, index: number, tokens: number): JsonObject {
+  const own = modelViewTokens(entryOf(index, modelViewAllowance(0)));
+  // A text drawn once can be printed twice in one entry (a quote of it beside the field), so the share is halved until the entry fits.
+  for (let share = Math.max(0, tokens - own); share > 0; share = Math.floor(share / 2)) {
+    const rebuilt = entryOf(index, modelViewAllowance(share));
+    if (modelViewTokens(rebuilt) <= tokens) return rebuilt;
+  }
+  const whole = entryOf(index, modelViewAllowance(0));
+  return compact({ step: index + 1, status: whole.status as string | undefined, failureCode: whole.failureCode as string | undefined, said: "The step's details were too large to show within the allowance for this view." });
 }
 
 /** Each step a guard routed past, or a lasting step a pass never reached, with Core's sentence (header, t796); nothing when every step ran. */

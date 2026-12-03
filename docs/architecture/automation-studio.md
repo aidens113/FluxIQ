@@ -318,9 +318,17 @@ supported. Every provider call passes through Core's default provider-retry
 seam. A fault that may pass (a 429, a 5xx, a network fault, or a throw no
 adapter named) is asked again until it is answered or stopped, by no count and
 no clock, after waits that double from 1 s to 60 s and start over on an answer
-(`runtime/models/retry/`; a longer `Retry-After` is waited in full, a long wait
-is said in the chat, and a Stop ends it at once). Deterministic refusals and
-Core's own per-call deadline timeout are not retried there. Requests use a concrete output
+(`runtime/models/retry/`; a `Retry-After` up to the longest wait is waited in full,
+a long wait is said in the chat, with the screened cause of a throw no adapter named,
+and a Stop ends it at once). Deterministic refusals are not retried there. A call's clock is
+how long the provider may be silent, started over at each sign of the reply
+(`silence/clock.ts`), so a reply that keeps arriving is read to its end;
+only a provider that gives no sign is bounded as a whole. Three faults are not slept
+on and wait for the person instead, resumable: a `Retry-After` longer than the longest
+wait (`llm.provider_asked_to_wait`, told when to come back), and the identical throw
+(class, message and line) five times in a row with nothing to show it was sent
+(`llm.provider_threw_the_same`, told what was thrown), and asks of one kind that run out of
+time five times in a row with no sign of a reply (`llm.provider_timed_out_the_same`, counted by run). Requests use a concrete output
 allowance, a bounded timeout and abort signal, request/idempotency identifiers,
 and an opaque scoped secret resolver. A per-run reservation ledger is shared by
 every call a recovery makes (the diagnosis, each evidence decision, and the
@@ -329,8 +337,14 @@ reserved before transport dispatch. No count of calls is (t1056): the 250-call
 runaway backstop ended cheap recoveries before their money did. Each call is
 reserved at its own measured input tokens and, when the provider prices calls
 (`estimateCostUsd`), at its own worst-case price under the call's cost ceiling,
-never at its window-sized limit. Failed or usage-less calls are charged
-conservatively.
+never at its window-sized limit. Every request of a retried call is charged as it
+fails and the next one held before it is waited for (`runtime/llm/build-purse/call-admission.ts`),
+in the run's budget and the build's purse alike, so either ends a call that keeps
+paying. The one rule is `runtime/models/failures/charge.ts`: what the call reported or
+its adapter measured (the input as the provider counted it, or as Core measured what
+was sent, and the output that had arrived); nothing where the provider refused before
+generating or nothing was sent; and its hold where it was sent, or may have been, and
+nothing was measured.
 
 **Native Anthropic (Claude), t816.** `createAutomationStudioAnthropicProvider`
 uses the fixed `https://api.anthropic.com/v1/messages` endpoint, API version
@@ -1139,7 +1153,8 @@ repeat (`repeat {through, while, most}`, used to page a list: read, Next page,
 again while Next page moves on) is wired through `builtin.control.repeat`
 instead: the span runs, its last step's `success` goes back to the loop for
 another pass, and its `ended` route or Repeat's `done` after `most` passes
-leaves the loop (`automation-studio/flow-authoring.md`). The assembler
+leaves the loop (`automation-studio/flow-authoring.md`). A loop that stops
+getting anywhere fails its step for repair. The assembler
 reaches a `role: "data"` input only through a branch that names it; an edge
 that names no port never falls into one.
 
@@ -1213,8 +1228,10 @@ output-dispatch, native, and composite nodes. A thrown value is classified into
 a failed attempt instead of escaping the graph run. The policy reads structured
 producer failures, classified throws, and bounded legacy result messages;
 honours bounded retry hints; and records every absorbed or refused assessment in
-the run's defence ledger. Waits are capped per attempt, per arrival at a node,
-and per run.
+the run's defence ledger. One wait is at most 30 s. Past an arrival's allowance
+(60 s, scaled with the node's own attempts) or a figure the run states for itself
+the last wait repeats, and a figure the run states for one node is shared over the
+retries left, so no attempt is made at once and none is taken away.
 
 A node that fails may still be attempted again without anyone opting in: the
 first attempt and three retries, at 250 ms, 1 s and 2 s
@@ -1228,7 +1245,13 @@ act-twice gates. A node's `parameterValues.retry` or `metadata.retry`, a
 `builtin.timing.retry` node guarding the branch, a Flow's `metadata.retry`,
 or the run's own `retryPolicy` may raise it, and `maxRetriesPerAction` caps
 what they ask for only above it; nothing lowers a node below four attempts.
-New Flow settings default `maxRetriesPerAction` to 3. Retryability and failure
+A declaration may ask for at most 101 attempts
+(`AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS`, the `retries` setting's own 100),
+as a safety bound: more is refused in plain words where a Flow is saved, imported,
+patched or authored by a model (`flows/executable/validation/retry.ts`), and a
+stored one is held to it where it is read. The waits are a rule, a base and how it
+grows, never an entry per attempt. A new Flow's settings store no retry count.
+Retryability and failure
 stage are evidence, not sufficient authority to repeat an action.
 `verification` and `confirmation` no longer prohibit retry by stage alone:
 Core asks whether the node could act twice. Read-only or positively non-acting
@@ -1515,8 +1538,11 @@ this order:
    failing node (the page is already past it) before one reachable only
    backward (the page went back), then the nearest by edge distance, then
    document order.
-6. **Progress guard.** The progress mark is the count of distinct nodes that
-   acted plus For Each passes into a body. For each route target the run keeps
+6. **Progress guard.** The progress mark only grows: with a node that acts for
+   the first time, a For Each item not reached before, a row the frame had not
+   stored, or a state a loop had not been in, and never with a pass by itself
+   (`engine/automation/progress/`, `automation-studio/flow-authoring.md`, "What
+   progress is"). For each route target the run keeps
    the mark at its last route there and a count of returns: a route into a
    node whose mark has not moved since the previous route into it is a return
    without progress. Three are allowed
@@ -1524,8 +1550,8 @@ this order:
    the Flow `failed`, with a message naming the node, the count and why, and the
    Flow goes to repair. A handler's routes back to one checkpoint are held to the
    same tolerance (`step-loop/lifecycle/route-guard.ts`). Targets are
-   counted apart, any progress resets a target's count, and the run's step
-   limit still bounds everything else.
+   counted apart, any progress resets a target's count, and the steps a run may
+   take without progress still bound everything else.
 
 **A step whose page never arose** (`state-routing/not-arisen.ts`,
 `executor.state.not_arisen`). A step written on the page an earlier act brings
@@ -1967,7 +1993,8 @@ answers a coded JSON 500 and the server keeps serving. The extension's Stop asks
 Whether an expected state actually holds is the host's decision, not Core's. A
 host runtime boundary may bind `expectationEvaluator(conditions, mode,
 timeoutMs, context)` beside `captureStateSnapshot`, `inspectStateDiff`, and
-`rollbackHint`, and `bindHostRuntime` carries it into every graph run. The
+`rollbackHint` (and `runEnded`, the one notice that a run is over; see "The run a host
+is asked about" in `runtime-ownership.md`), and `bindHostRuntime` carries it into every graph run. The
 `builtin.policy.expectation` node awaits it and routes `failed` with an
 `expected_state_missing` failure when the host rejects. For any other node
 whose attempt succeeded and that carries an `expectedState` with at least one

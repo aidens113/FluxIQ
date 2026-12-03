@@ -25,6 +25,14 @@ export function automationStudioLlmModelWaitMs(earlier: number, jitter?: number)
   return Math.round(addedMs <= longestMs ? addedMs : scheduledMs * (1 - spread));
 }
 
+/**
+ * The longest single wait there is: Core's, or the run's own where it set a longer
+ * one. A provider that asks for longer than this is not slept on (`./decision.ts`).
+ */
+export function automationStudioLlmModelLongestWaitMs(): number {
+  return Math.max(AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS.longestWaitMs, automationStudioRunOverrides()?.deadlines?.modelSilence?.capMs ?? 0);
+}
+
 /** A draw held to [0, 1]; nothing, or nonsense, is no spread. */
 function unit(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;

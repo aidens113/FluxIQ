@@ -10,11 +10,13 @@ import { AutomationStudioLlmModelPacing } from "./pacing.ts";
 const TIMER_LONGEST_MS = 2_147_483_647;
 
 export async function automationStudioLlmModelWait(milliseconds: number, signal?: AbortSignal): Promise<void> {
-  const run = AutomationStudioLlmModelPacing.current()?.ports;
+  const pacing = AutomationStudioLlmModelPacing.current();
+  const run = pacing?.ports;
   const signals = [signal, run?.signal].filter((each): each is AbortSignal => each !== undefined);
   const ended = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
   const stopped = (): boolean => ended?.aborted === true;
   if (!(milliseconds > 0) || stopped()) return;
+  pacing?.asks.waited();
   run?.waiting?.(milliseconds);
   const sleep = run?.sleep ?? slept;
   for (let left = milliseconds; left > 0 && !stopped(); left -= TIMER_LONGEST_MS) await sleep(Math.min(left, TIMER_LONGEST_MS), ended);

@@ -53,3 +53,16 @@ describe("a program-independent model run ledger", () => {
     expect(ledger.callRecords(request.runId)).toEqual({ calls: [] });
   });
 });
+
+describe("t1131 finding 17: a ledger whose program binds no count of calls", () => {
+  it("admits as many calls as its tokens and dollars allow, with no count standing in", () => {
+    const { maxCallsPerRun: _none, ...noCount } = policy;
+    const ledger = new ModelRunBudgetLedger({ maxTotalTokensPerRun: 1_000_000, maxOutputTokensPerRun: 500_000, maxEstimatedCostUsdPerRun: 5 }, noCount);
+    for (let each = 0; each < 40; each += 1) {
+      const reserved = ledger.reserve({ ...request, requestId: `request.${each}` });
+      expect(reserved.ok).toBe(true);
+      if (reserved.ok) reserved.lease.complete({ inputTokens: 7, outputTokens: 3, totalTokens: 10, estimatedCostUsd: 0.004 });
+    }
+    expect(ledger.snapshot(request.runId)).toMatchObject({ calls: 40, budgetBreaches: 0 });
+  });
+});

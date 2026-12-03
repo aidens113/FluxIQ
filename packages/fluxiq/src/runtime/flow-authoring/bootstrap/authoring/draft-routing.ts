@@ -65,7 +65,7 @@ import type { AutomationStudioFlowScriptBranch, AutomationStudioFlowScriptStep }
 import { authoringError } from "./issue.ts";
 import { automationStudioFlowLoopEndingNodesSaid as endingNodesSaid } from "./loop-ending/index.ts";
 import { matchAuthoringDefinition } from "./matching.ts";
-import { automationStudioFlowScriptRepeatBounds, automationStudioFlowScriptRepeatPaces } from "../script-statements/index.ts";
+import { automationStudioFlowScriptRepeatBounds, automationStudioFlowScriptRepeatPaces, scriptStatementQuoted } from "../script-statements/index.ts";
 
 /**
  * The join, and the node a list is walked with.
@@ -382,7 +382,7 @@ function writtenBound(at: string, most: string, node: string, parameter: string,
   const bounds = input.registry.get(node, input.resolution)?.parameters.find((each) => each.id === parameter)?.constraints;
   const passes = Number(most.trim());
   if (most.trim() && Number.isInteger(passes) && passes >= (bounds?.minimum ?? 1) && (bounds?.maximum === undefined || passes <= bounds.maximum)) return String(passes);
-  return { refusal: { code: "flow_script.repeat_invalid", message: `${at} says repeat most: ${JSON.stringify(most.slice(0, 40))}, and repeat most is a whole number of passes from ${bounds?.minimum ?? 1}${bounds?.maximum === undefined ? "" : ` to ${bounds.maximum}`}.` } };
+  return { refusal: { code: "flow_script.repeat_invalid", message: `${at} says repeat most: ${scriptStatementQuoted(most)}, and repeat most is a whole number of passes from ${bounds?.minimum ?? 1}${bounds?.maximum === undefined ? "" : ` to ${bounds.maximum}`}.` } };
 }
 
 /**

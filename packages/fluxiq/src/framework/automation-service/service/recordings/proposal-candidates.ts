@@ -8,6 +8,7 @@ import type { AutomationStudioRecordingCandidateParameterNormalizer, AutomationS
 import type { RecordingFlowActionCandidate, RecordingFlowProposalArtifact } from "../../../../runtime/recording/recording-flow-proposal.ts";
 import { uniqueStrings } from "../collections.ts";
 import { compactJsonObject } from "../compact-json.ts";
+import { listTail } from "./list-tail.ts";
 
 // A recording's way to a Flow: the calls a recording mapper receives, the
 // proposal candidate each thing it proposes becomes, and the recorded action
@@ -15,9 +16,10 @@ import { compactJsonObject } from "../compact-json.ts";
 
 // The entries after an observation a mapper is shown: every one, so it reads what an action led to however
 // long after. A mapper is the domain's own code and no model reads them here, so no allowance shortens them.
-// They are listed as a call asks for them, so a long recording's calls never hold a list each.
+// Each call reads them through a view over the one list (`./list-tail.ts`), so a long recording's calls never hold,
+// nor copy, a list each.
 
-type RecordingMapperCall = { observation: AutomationStudioRecordingMapperObservation; readonly following: AutomationStudioRecordingMapperObservation[] };
+type RecordingMapperCall = { observation: AutomationStudioRecordingMapperObservation; readonly following: readonly AutomationStudioRecordingMapperObservation[] };
 
 /**
  * One call for each mapper-visible entry: its observation, and the observations
@@ -38,7 +40,7 @@ export function recordingMapperCalls(timeline: RecordingSession["timeline"], rec
   }));
   return observations.map((observation, index) => ({
     observation,
-    get following() { return observations.slice(index + 1); }
+    following: listTail(observations, index + 1)
   }));
 }
 

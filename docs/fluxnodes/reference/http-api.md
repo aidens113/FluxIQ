@@ -185,7 +185,8 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | `startedAt` | Epoch milliseconds. |
 | `eventsPath` | Where the events stream from. |
 | `cost` | What it has spent so far. |
-| `waitingEventIds` | Events that wait for your answer. |
+| `waitingEventIds` | The oldest events that wait for your answer, at most 64. |
+| `waitingCount` | How many events wait in all; more than the ids listed when more than 64 do. |
 | `correlationId` | Echoed. |
 | `result` | Present exactly when the run has ended. |
 
@@ -210,7 +211,7 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | `projectId`, `attemptId` | The project the run's Flow lives in, and the attempt it ran as when it ran one. |
 | `offline` | What the offline engine did: `ran`, `verdict`, `passed`, `failed`, `notCovered`, a `note` when it did not run, and `settings` (`recordings`, `offlineEngine`, each `{ value, setBy }`). See [the offline engine](../guides/runs-and-people.md#the-offline-engine). |
 | `lineage` | Where output values came from. At most 1000 entries. |
-| `datasets` | Datasets the run stored. At most 64. |
+| `datasets` | Datasets the run stored. At most 200, one per step of a pipeline. |
 | `correlationId` | Echoed. |
 | `overridesDigest` | The digest of the run's overrides. Present only when it had any. |
 | `pinned` | Present when the FluxNode is pinned: `flowVersion` and `stepsDigest` of the version replayed, and `held` (`code`, `message`, `proposal`) when the run's change was held as a proposal. |
@@ -246,7 +247,8 @@ Every event has `runId`, `seq` and `at` (epoch milliseconds).
 A step that is `failed` is retried or worked around. A failed step does not end the run. A run ends `failed` only for the three reasons its `endingCode` names (see [the result](#the-result)).
 
 If a `person_needed` event is not answered by `waitUntil`, the run ends `waiting_for_person`
-with a resume handle. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
+with a resume handle. That holds while it explores and while it runs its saved Flow: nobody answering
+fails no step, and a permission question nobody answers allows nothing. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
 
 ### POST /runs/{runId}/answers
 

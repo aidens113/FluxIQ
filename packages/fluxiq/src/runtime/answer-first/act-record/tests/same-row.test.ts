@@ -132,9 +132,9 @@ describe("the same row under another read", () => {
 
   it("reads a record written before reads were counted", () => {
     const record = pressedByHand(PEOPLE, "Ximena Ruiz, Happy to swap notes on the market");
-    const old = record.data();
+    const old = structuredClone(record.data());
+    delete old.reads;
     for (const row of old.rows) {
-      delete row.reads;
       delete row.commonPaths;
       for (const field of row.fields) delete field.common;
     }

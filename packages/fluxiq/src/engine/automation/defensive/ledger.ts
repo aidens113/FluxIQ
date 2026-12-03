@@ -61,6 +61,8 @@ export type AutomationStudioDefenceLedger = {
   /** Waiting spent absorbing faults at one arrival at one node, keyed by attempt id of the first failure. */
   nodeWaitedMs: (nodeId: string) => number;
   runWaitedMs: () => number;
+  /** The last wait the run took before an attempt, which a spent allowance repeats (`./retry-wait.ts`); 0 before the first. */
+  lastWaitMs: () => number;
   /** Clears the per-node waiting tally, called when the run moves to a different node. */
   leaveNode: () => void;
   summary: () => AutomationStudioDefenceSummary | undefined;
@@ -73,6 +75,7 @@ export function automationStudioDefenceLedger(): AutomationStudioDefenceLedger {
   let absorbedCount = 0;
   let refusedCount = 0;
   let runWaited = 0;
+  let lastWait = 0;
   let nodeWaited = 0;
   let nodeWaitedFor: string | undefined;
   return {
@@ -81,6 +84,7 @@ export function automationStudioDefenceLedger(): AutomationStudioDefenceLedger {
       if (entry.outcome === "stopped") refusedCount += 1;
       else absorbedCount += 1;
       runWaited += Math.max(0, entry.waitedMs);
+      if (entry.waitedMs > 0) lastWait = entry.waitedMs;
       if (nodeWaitedFor !== entry.nodeId) {
         nodeWaitedFor = entry.nodeId;
         nodeWaited = 0;
@@ -93,6 +97,7 @@ export function automationStudioDefenceLedger(): AutomationStudioDefenceLedger {
     },
     nodeWaitedMs: (nodeId) => (nodeWaitedFor === nodeId ? nodeWaited : 0),
     runWaitedMs: () => runWaited,
+    lastWaitMs: () => lastWait,
     leaveNode: () => {
       nodeWaitedFor = undefined;
       nodeWaited = 0;

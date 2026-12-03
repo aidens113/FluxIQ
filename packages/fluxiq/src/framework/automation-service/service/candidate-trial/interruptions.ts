@@ -38,7 +38,7 @@
 
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioClearedLayerKind, AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
-import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
+import { modelViewAllowance, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioLayerKindOf } from "../../../../engine/automation/node-execution/index.ts";
 
 /** What each kind of layer is called, as the model reads it. */
@@ -57,7 +57,7 @@ const LAYER_WORDS: Readonly<Record<AutomationStudioClearedLayerKind, string>> = 
  * this run and `openedBy` names the step that did (header, t661), and a
  * sentence saying so.
  */
-export function automationStudioTrialInterruptions(attempts: readonly AutomationStudioNodeAttemptTrace[], handles: Readonly<Record<string, string>> = {}, openedBy?: number): JsonObject[] {
+export function automationStudioTrialInterruptions(attempts: readonly AutomationStudioNodeAttemptTrace[], handles: Readonly<Record<string, string>> = {}, openedBy?: number, allowance: ModelViewAllowance = modelViewAllowance()): JsonObject[] {
   const said: JsonObject[] = [];
   const seen = new Set<string>();
   const runOpened = runOpenedLayers(attempts);
@@ -67,7 +67,7 @@ export function automationStudioTrialInterruptions(attempts: readonly Automation
     if (seen.has(key)) continue;
     seen.add(key);
     const opener = openedBy !== undefined && runOpened.has(`${layer.kind}\0${layer.wayOut ?? ""}`) ? openedBy : undefined;
-    const name = layer.name ? ` (${JSON.stringify(modelViewText(layer.name).text)})` : "";
+    const name = layer.name ? ` (${JSON.stringify(allowance.text(layer.name))})` : "";
     const words = `${capitalised(LAYER_WORDS[layer.kind])}${name}${opener === undefined ? "" : `, a layer step ${opener} opened,`}`;
     const undid = opener === undefined ? "" : ` Closing it undid what step ${opener} had opened.`;
     said.push({

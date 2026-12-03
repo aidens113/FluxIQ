@@ -24,10 +24,18 @@ describe("ClientGatewayOutbox", () => {
       expect((await store.read()).entries.map((queued) => queued.message.id)).toEqual(messages.slice(-3).map((message) => message.id));
     });
 
-    it("defaults the limit to 1,000", async () => {
+    it("t1131 finding 17: has no entry count unless one is asked for; the byte budget bounds the queue", async () => {
       const outbox = new ClientGatewayOutbox(clientGatewayMemoryOutboxStore());
       for (let index = 0; index < 1_005; index += 1) await outbox.enqueue(stateUpdate(), own);
-      expect(await outbox.size()).toBe(1_000);
+      expect(await outbox.size()).toBe(1_005);
+    });
+
+    it("t1131 finding 17: a queue past its byte budget drops the oldest and says so, with no count set", async () => {
+      const store = clientGatewayMemoryOutboxStore();
+      const outbox = new ClientGatewayOutbox(store, { byteBudget: 3, measure: () => 1 });
+      for (let index = 0; index < 5; index += 1) await outbox.enqueue(stateUpdate(), own);
+      expect(await outbox.size()).toBe(3);
+      expect((await store.read()).lost).toEqual({ count: 2, byReason: { byte_budget: 2 } });
     });
 
     it("refuses a limit that is not a positive whole number", () => {

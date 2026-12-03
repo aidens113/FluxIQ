@@ -31,6 +31,7 @@ import type { AutomationStudioFlowBootstrapIssue } from "../plan/index.ts";
 import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_STATE_NODE_IDS } from "../plan/index.ts";
 import type { AutomationStudioFlowScriptBlock, AutomationStudioFlowScriptOutput, AutomationStudioFlowScriptStep } from "../authoring/index.ts";
 import { automationStudioFlowScriptPartPortName } from "./part-port-name.ts";
+import { scriptStatementQuoted } from "./quoted-words.ts";
 import { scriptStatementRefusal } from "./statement-refusal.ts";
 
 /** The input a part declares to take one row of its caller's list (header). */
@@ -74,7 +75,7 @@ export function automationStudioFlowScriptCalledParts(blocks: readonly Automatio
     for (const step of block.steps) {
       if (!step.calls) continue;
       const target = byLabel.get(step.calls.label);
-      const at = `The step at line ${step.line} calls "${step.calls.label.slice(0, 60)}"`;
+      const at = `The step at line ${step.line} calls ${scriptStatementQuoted(step.calls.label)}`;
       if (target === undefined) {
         issues.push(scriptStatementRefusal("flow_script.unknown_block", `${at}, which no part declares. Write the part as \`part <label>: <what it does>\`, its steps, then \`end\`.`, step.calls.line));
         continue;
@@ -84,7 +85,7 @@ export function automationStudioFlowScriptCalledParts(blocks: readonly Automatio
         continue;
       }
       if (step.node !== undefined) {
-        issues.push(scriptStatementRefusal("flow_script.call_misplaced", `${at} and also names the node "${step.node.slice(0, 60)}". A step that calls a part runs that part, not a node: take one of the two lines out.`, step.calls.line));
+        issues.push(scriptStatementRefusal("flow_script.call_misplaced", `${at} and also names the node ${scriptStatementQuoted(step.node)}. A step that calls a part runs that part, not a node: take one of the two lines out.`, step.calls.line));
         continue;
       }
       const owner = block.handler ? block.handler.parent : blockIndex;
@@ -117,13 +118,13 @@ export function automationStudioFlowScriptCallStep(step: AutomationStudioFlowScr
   issues: AutomationStudioFlowBootstrapIssue[];
 } {
   const issues: AutomationStudioFlowBootstrapIssue[] = [];
-  const at = `The step at line ${step.line} calls "${part.label.slice(0, 60)}"`;
+  const at = `The step at line ${step.line} calls ${scriptStatementQuoted(part.label)}`;
   const named = new Map(part.inputs.map((name) => [name.toLowerCase().replace(/[^a-z0-9]+/gu, ""), name]));
   const given = new Set<string>();
   const entries = step.entries.flatMap((entry) => {
     const name = named.get(entry.key.toLowerCase().replace(/[^a-z0-9]+/gu, ""));
     if (name === undefined) {
-      issues.push(scriptStatementRefusal("flow_script.call_unknown_input", `${at}, which takes ${part.inputs.length ? `the inputs ${part.inputs.join(", ")}` : "no input"}; the line "${entry.key.slice(0, 60)}" at ${entry.line} names none of them. A step that calls a part gives only that part's inputs, one line each: \`<input>: <value>\`.`, entry.line));
+      issues.push(scriptStatementRefusal("flow_script.call_unknown_input", `${at}, which takes ${part.inputs.length ? `the inputs ${part.inputs.join(", ")}` : "no input"}; the line ${scriptStatementQuoted(entry.key)} at ${entry.line} names none of them. A step that calls a part gives only that part's inputs, one line each: \`<input>: <value>\`.`, entry.line));
       return [];
     }
     given.add(name);
@@ -160,7 +161,7 @@ function partOf(block: AutomationStudioFlowScriptBlock, blockIndex: number, issu
   const seen = new Set<string>();
   const accept = (name: string, line: number, what: string): boolean => {
     if (!automationStudioFlowScriptPartPortName(name)) {
-      issues.push(scriptStatementRefusal("flow_script.part_interface_invalid", `The ${what} "${name.slice(0, 40)}" at line ${line} is not a name a part's ${what} may have: it starts with a lower-case letter, holds only letters and digits, at most 32, and is never "item", the name a loop's row takes.`, line));
+      issues.push(scriptStatementRefusal("flow_script.part_interface_invalid", `The ${what} ${scriptStatementQuoted(name)} at line ${line} is not a name a part's ${what} may have: it starts with a lower-case letter, holds only letters and digits, at most 32, and is never "item", the name a loop's row takes.`, line));
       return false;
     }
     if (seen.has(name)) {

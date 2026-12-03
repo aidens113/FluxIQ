@@ -8,7 +8,11 @@
 // rejected, is missing or cannot be opened, a redirect off the provider's
 // endpoint, and a 4xx that is no silence -- an unknown model, a request of a shape
 // the provider does not take. Asking again would be refused the same way, so it is
-// asked once and the run waits for the person.
+// asked once and the run waits for the person. So does a call whose provider said
+// to come back later than Core waits between asks, one that threw the same
+// thing several times in a row with nothing to show it was sent, and one that ran
+// out of time several times in a row with no sign of a reply: only time, or a
+// person, gets past any of them (`../retry/call.ts`).
 //
 // Nothing for the rest: an empty balance (the budget gone, its own ending), a
 // reply that arrived and could not be used, a cancellation, and a request Core
@@ -24,7 +28,7 @@ export type AutomationStudioLlmProviderFailureKind = "service" | "person";
 const UNNAMED_CODE = "llm.provider_request_failed";
 const HTTP_ERROR_CODE = "llm.provider_http_error";
 const SERVICE_CODES: ReadonlySet<string> = new Set<AutomationStudioLlmProviderErrorCode | typeof UNNAMED_CODE>(["llm.provider_timeout", "llm.provider_network_error", "llm.provider_rate_limited", UNNAMED_CODE]);
-const PERSON_CODES: ReadonlySet<string> = new Set<AutomationStudioLlmProviderErrorCode>(["llm.provider_auth_failed", "llm.provider_secret_unavailable", "llm.provider_redirect_rejected"]);
+const PERSON_CODES: ReadonlySet<string> = new Set<AutomationStudioLlmProviderErrorCode>(["llm.provider_auth_failed", "llm.provider_secret_unavailable", "llm.provider_redirect_rejected", "llm.provider_asked_to_wait", "llm.provider_threw_the_same", "llm.provider_timed_out_the_same"]);
 /** Client statuses that say the provider did not answer this request, rather than refused it. */
 const SILENT_STATUSES: ReadonlySet<number> = new Set([408, 429]);
 

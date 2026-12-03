@@ -2,8 +2,9 @@
 //
 // `run-mwodpw10-3d5748ab` attempt 2: three judge calls were refused with HTTP
 // 400 and no usage. Both ledgers kept their holds, charging $1.4233 for calls
-// that cost $0, and the Flow's purse emptied. Whether the provider reported
-// usage decides the charge; `paid-refusal.test.ts` pins the billed side.
+// that cost $0, and the Flow's purse emptied. A refusal before generating, and a
+// call that was never sent, cost nothing; `paid-refusal.test.ts` pins what a reply
+// reported, and `charged-attempts.test.ts` what was sent and nobody priced.
 
 import { describe, expect, it } from "vitest";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../index.ts";
@@ -34,16 +35,23 @@ describe("what a refused call that reported no usage is charged", () => {
     expect(ledger.snapshot(RUN).estimatedCostUsd).toBeCloseTo(0.002, 12);
   });
 
-  it("charges a transport failure with no usage nothing", async () => {
+  it("charges a connection that was never made nothing, however often it is tried", async () => {
     const purse = new AutomationStudioLlmBuildPurse({ ceilingUsd: 1 });
+    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 100_000, maxOutputTokensPerRun: 100_000, maxEstimatedCostUsdPerRun: 1 });
+    let asked = 0;
     const provider: AutomationStudioLlmProvider = {
       metadata: { provider: "deepseek", model: "deepseek-flash" },
       estimateCostUsd: () => 0.5,
-      runTask: async () => { throw new Error("socket hang up"); }
+      runTask: async () => {
+        asked += 1;
+        throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+      }
     };
-    await automationStudioLlmBuildPurseScope(purse, () => harness("request.transport", provider, undefined, 1));
+    await automationStudioLlmBuildPurseScope(purse, () => harness("request.transport", provider, ledger, 20));
+    expect(asked).toBe(20);
     expect(purse.pendingUsd()).toBe(0);
     expect(purse.spentUsd()).toBe(0);
+    expect(ledger.snapshot(RUN)).toMatchObject({ estimatedCostUsd: 0, pendingCalls: 0 });
   });
 });
 

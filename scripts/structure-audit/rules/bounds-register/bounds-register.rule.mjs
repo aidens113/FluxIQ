@@ -14,26 +14,56 @@
 //
 // What is counted, in the script files under `CONFIG.boundsRegister.paths` (POSIX
 // prefixes, `*` matching one path segment; test files and anything under a
-// `CONFIG.testRootDirNames` directory are skipped): a numeric constant expression
-// (numeric literals, names, property accesses, parentheses, `as`/`satisfies`,
-// unary + and -, arithmetic and shifts, with at least one numeric literal)
-// given to a name whose words include max, maximum, min, minimum, limit,
-// retained, remembered, keep, kept, most, cap, capped, bound, budget, ceiling,
-// allowance, truncate or cutoff. Names are split into words the way
-// web-vocabulary splits them, a trailing "s" or "es" aside, so `maxRows`,
+// `CONFIG.testRootDirNames` directory are skipped). Names are split into words the
+// way web-vocabulary splits them, a trailing "s", "es" or "ies" aside, so `maxRows`,
 // `MAX_ROWS` and `rowLimits` match, while `CAPTURE_X` (capture, x) and `DOMAIN`
-// (domain) do not. Five forms:
+// (domain) do not (words.mjs). A bound name has a word of one of three lists:
+//
+//   limits   max, maximum, min, minimum, limit, retained, remembered, keep, kept, most,
+//            cap, capped, bound, budget, ceiling, allowance, truncate, cutoff
+//   ends     attempt, retry, round, step, pass, page, window, timeout, deadline, shown,
+//            listed, recent, history: what ends or cuts a run (t1131 finding 16). Under
+//            these, a literal 0, 1 or -1 is a counter or a sentinel and is not counted,
+//            and an object literal is not read as a whole (`const page = { total: 3 }`
+//            is data); the limit words still do both.
+//   sizes    count, size, length: only in the name of a constant (forms a and b), never
+//            in an object literal or a parameter, where they are ordinary data
+//
+// A numeric constant expression (numeric literals, names, property accesses,
+// parentheses, `as`/`satisfies`, unary + and -, arithmetic and shifts, with at least
+// one numeric literal) given to such a name. Forms by name:
 //
 //   a  const/let/var at any scope:  const MAX_ROWS = 200;          key MAX_ROWS
 //   b  class property:              private readonly maxAge = 30;  key Cache.maxAge
 //   c  object-literal property whose own name is a bound name, or which sits at any
-//      depth in the initializer of a const or class property whose name is one:
+//      depth in the initializer of a const or class property whose name is a limit name:
 //        const LIMITS = Object.freeze({ pageSize: 50 })           key LIMITS.pageSize
 //        { maxItems: 5 }                                          key maxItems
 //      (an object literal inside a JSX attribute is a display style and is skipped)
 //   d  parameter or destructuring default: function f(limit = 10)  key limit
 //   e  fallback of a bound name:           options.maxSteps ?? 250  key maxSteps
 //      (a fallback of 0 reads an absent value as none, and is not counted)
+//   j  a function whose whole body returns a numeric literal, under a bound name:
+//        function maxRows() { return 200; }                         key maxRows()
+//   k  `Infinity`, `Number.MAX_SAFE_INTEGER`, `Number.MAX_VALUE` or
+//      `Number.POSITIVE_INFINITY` handed to a bound name through a, b, c, d, e or an
+//      assignment: a stand-in for "no count". Unregistered, it fails with its own
+//      message: make the count optional (absent means no count).
+//
+// And forms with no name, found by what the number does (inline.mjs). Key
+// `<enclosing function>:<what>:<n>`, stable under line moves; JSX is skipped:
+//
+//   f  .slice(0, n), .slice(-n), .slice(n) with a literal n above 1, on a value that is
+//      kept or returned (the end of its chain is a return, an initializer, an
+//      assignment, a property or element, a call argument other than logging or
+//      String, or a span of a template literal: words cut inside a message, t1131).
+//      A slice directly on a hash, hex, ISO date, uuid, `toString(radix)` or
+//      `digest` result, or on a name with such a word, is string formatting and skipped.
+//   g  .splice with a literal above 1 in its first two arguments
+//   h  Math.min(x, n) with a literal n above 1
+//   i  .length > n, .length >= n, .size > n (or the reverse) with a literal n above 1 as
+//      the condition of an if or while whose body throws, breaks, continues, deletes,
+//      shifts, pops, splices, slices or assigns .length; or, inside a loop, returns
 //
 // The same key twice in one file is one entry; the finding names its first line.
 //
@@ -58,11 +88,24 @@
 // `cuts`; an unknown class or an empty reason; a stale entry (its key is no longer
 // found, or its path is not scanned). With no `boundsRegister` key the rule is silent.
 //
-// The holes, stated rather than hidden. The audit reads names and syntax: a bound
-// under a name with none of the words, a bound held in a call (`Math.min(5, x)`)
-// or computed from a string, a number assembled in a variable first, and a bound
-// written in a file outside the configured paths are not seen. It cannot tell a
-// registered class from a true one; that is what the reason, read in review, is for.
+// The holes, stated rather than hidden. The audit reads names and syntax, so:
+//   - a bound under a name with none of the words above, held in a call other than
+//     Math.min (`clamp(x, 5)`, `Math.max(5, ...)`), written as `.at(n)`, `.substring`,
+//     `.substr`, `.length = n`, `take(n)`, a loop `i < 5` or `i >= 5`, or computed from
+//     a string, is not seen;
+//   - a number assembled in a variable first, a bound written in a file outside the
+//     configured paths, and a bound in JSX (a list shown by a component) are not seen;
+//   - a length check whose body only returns (outside a loop), or whose condition is a
+//     ternary, `.length < n`, or an equality, is not seen;
+//   - a slice whose result is only logged (`console.log(list.slice(0, 5))`) is skipped by
+//     design, and a cut made in a helper a template calls is seen only in that helper;
+//   - the words history, recent and listed find almost nothing and are kept; count, size
+//     and length are not read in an object literal or a parameter, so `{ size: 5 }` and
+//     `f(size = 5)` are not seen;
+//   - a literal 0, 1 or -1 under an "ends" word is read as a counter, so `attempts: 1`
+//     (one try, no retry) is not seen;
+//   - the rule cannot tell a registered class from a true one; that is what the reason,
+//     read in review, is for.
 
 import { scanBounds } from "./scan.mjs";
 
@@ -102,6 +145,10 @@ const validEntry = (entry) => entry !== null && typeof entry === "object" && CLA
 
 function judge(file, bound, entry, registerPath) {
   const where = `${file}:${bound.line}`;
+  if (entry === undefined && bound.form === "k") {
+    return fail(`${file}::${bound.key}::unregistered`, file,
+      `${where}: ${bound.key} is given a stand-in for "no count" (Infinity or Number.MAX_*). Make the count optional: an absent value means no count, and the code reads absence. If it is a real value of a measurement (a running minimum), register it under "${file}" with a class (${CLASS_LIST}) and the reason.`, bound.line);
+  }
   if (entry === undefined) {
     return fail(`${file}::${bound.key}::unregistered`, file,
       `${where}: the fixed numeric bound ${bound.key} (form ${bound.form}) is not in ${registerPath}. Register it under "${file}" with a class (${CLASS_LIST}) and the reason it may exist. If it limits captured, read or kept data, or ends or resets a round, an attempt or a run, do not register it: remove it at its root.`, bound.line);

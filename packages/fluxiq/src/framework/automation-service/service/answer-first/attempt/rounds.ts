@@ -11,8 +11,7 @@
 // **It never spins.** A round that got no usable answer out of the model, or spent nothing, bought
 // nothing, and neither did one more in a row that a throw ended. Starting another at once would turn
 // a fault nothing can fix into a tight loop nothing bounds, since the purse only counts what is
-// spent, and a call that failed and billed nothing is settled like any other (t1136: over 900 calls in
-// minutes). So it waits by the same schedule as a silence, growing with each such round, where a Stop
+// spent, and a call that cost nothing is settled like any other (t1136: over 900 calls in minutes). So it waits by the same schedule as a silence, growing with each such round, where a Stop
 // still works. Every wait the model's calls make inside a round is slept the same way, and a run of
 // replies that cannot be used keeps its waits across rounds (`../../../../../runtime/models/retry/pacing.ts`).
 //
@@ -63,7 +62,7 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 import { automationStudioAnswerFirstStuckAsking, type AutomationStudioAnswerFirstStuckAsking } from "./stuck-ask.ts";
 
 /** How the rounds ended: an ending, or the one wait nothing here can end. `taken_unverified` is a caller's result taken unchecked, its judge off and no check (`../completion/check.ts`): a result, never a failure. */
-export type AutomationStudioAnswerFirstRoundsEnding = "achieved" | "taken_unverified" | "budget_out" | "stopped_by_person" | "waiting_for_check";
+export type AutomationStudioAnswerFirstRoundsEnding = "achieved" | "taken_unverified" | "budget_out" | "stopped_by_person" | "waiting_for_check" | "waiting_for_permission";
 
 /** A wait between rounds this long or longer is said (header). */
 const SAID_FROM_MS = 5_000;
@@ -93,8 +92,8 @@ export async function automationStudioAnswerFirstRounds(run: AutomationStudioAns
     failed: () => automationStudioAnswerFirstSay("Could not reach you", UNREACHED)
   });
   try {
-    const pacing = new AutomationStudioLlmModelPacing({ sleep: (ms, signal) => run.ports.sleep(ms, signal), signal: input.cancellation.signal() });
-    return await AutomationStudioLlmModelPacing.within(pacing, () => rounds(run, pacing, asking, firstNote));
+    // The attempt's, not these rounds': a repair turn's rounds go on from the waits of the ones before (`../../../../../runtime/models/retry/pacing.ts`).
+    return await AutomationStudioLlmModelPacing.within(run.pacing, () => rounds(run, run.pacing, asking, firstNote));
   } finally {
     await asking.close();
   }
@@ -108,18 +107,22 @@ const UNREACHED = "FluxIQ could not post its question to you or read your answer
 async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: AutomationStudioLlmModelPacing, asking: AutomationStudioAnswerFirstStuckAsking, firstNote: JsonObject | undefined): Promise<AutomationStudioAnswerFirstRoundsEnding | "setup_needed"> {
   const purse = run.input.creation.purse;
   let note = firstNote;
+  // A result already held: these rounds repair its Flow and cannot take it back (`../offline-engine/after-draft.ts`).
+  const repairing = run.completion.state.achieved || run.completion.state.takenUnverified === true;
   let idleRounds = 0;
   let thrownRounds = 0;
   for (let ordinal = 1; ; ordinal += 1) {
     const spentBefore = purse.spentCalls();
     const answersBefore = pacing.answers;
+    const spentUsdBefore = purse.spentUsd();
     const end = await automationStudioAnswerFirstRound(run, { ordinal, note });
     const { achieved, takenUnverified } = run.completion.state;
-    const next = automationStudioAnswerFirstNext({ end, aborted: stopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: run.backoffs });
+    const next = automationStudioAnswerFirstNext({ end, aborted: stopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: Math.max(run.backoffs, pacing.asks.unansweredInARow - 1) });
+    if (repairing && next.kind === "achieved") repairTurnEnded(run, end);
     if (next.kind === "achieved") return achieved ? "achieved" : "taken_unverified";
     if (next.kind === "budget_out") return "budget_out";
     if (next.kind === "stopped") return "stopped_by_person";
-    if (run.personEnded === "unreachable") return "waiting_for_check";
+    if (run.personEnded === "unreachable" || run.personEnded === "timed_out") return "waiting_for_check";
     const refused = refusedBeforeModel(end);
     if (refused?.step.does === "resolve" && refused.step.by === "budget_out") return "budget_out";
     // A saved Flow's run has acted on the site, so what it did is kept and told, as anything spent would be.
@@ -151,10 +154,12 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: Automa
     }
     // Loop detection's last rung: steered onto a different way, never parked (header, R7).
     const steer = run.askPerson ? await steerStuck(run, asking) : undefined;
-    idleRounds = purse.spentCalls() === spentBefore || pacing.answers === answersBefore ? idleRounds + 1 : 0;
+    // Ended for want of money while spending none, by a model that costs nothing: the next would end the same way, and no purse would end them.
+    const outOfMoneyForNothing = end.kind === "loop" && !end.result.ok && end.result.code === "llm_evidence_loop.iteration_limit" && purse.spentUsd() === spentUsdBefore;
+    idleRounds = purse.spentCalls() === spentBefore || pacing.answers === answersBefore || outOfMoneyForNothing ? idleRounds + 1 : 0;
     thrownRounds = end.kind === "thrown" ? thrownRounds + 1 : 0;
     // It never spins (header): the first round a throw ended goes on at once where it got something, and none after it does.
-    const barren = Math.max(idleRounds, thrownRounds - 1);
+    const barren = Math.max(idleRounds, thrownRounds - 1, pacing.unusableInARow - 1);
     if (barren > 0) {
       const { waitMs } = automationStudioAnswerFirstBackoff(barren - 1);
       if (waitMs >= SAID_FROM_MS) automationStudioAnswerFirstSay("Waiting before trying again", `That did not get anywhere, so I am waiting ${Math.round(waitMs / 1000)} seconds before I try again; Stop works at any time.`);
@@ -188,6 +193,23 @@ function refusedBeforeModel(end: AutomationStudioAnswerFirstRoundEnd): { error: 
   return step ? { error: end.error, step } : undefined;
 }
 
+/**
+ * A repair turn's end, where the attempt ends on the result it already holds: the table's own reading of it, the result apart. One that only a
+ * person can get past, or an account with nothing left, would end every turn after it the same way, so it is said, and no other turn asks
+ * (`./run-attempt.ts`, t1131 finding 5). The purse's own end is the stage's to say.
+ */
+function repairTurnEnded(run: AutomationStudioAnswerFirstAttemptRun, end: AutomationStudioAnswerFirstRoundEnd): void {
+  const next = automationStudioAnswerFirstNext({ end, aborted: false, purseRefused: false, achieved: false, backoffs: 0 });
+  const setup = refusedBeforeModel(end)?.step;
+  const cause = next.kind === "refused" ? next.say : next.kind === "budget_out" && next.why === "empty_balance" ? NO_BALANCE_LEFT : setup?.does === "setup" ? setup.say : undefined;
+  if (cause === undefined) return;
+  run.repairEnded = true;
+  automationStudioAnswerFirstSay("The Flow was not repaired", `The result stands as it was found. ${cause}`);
+}
+
+/** Said when a repair turn meets an empty account. */
+const NO_BALANCE_LEFT = "The model service says the account has no balance left, so the Flow was not repaired any further.";
+
 /** A person's Stop, however it came: the build's cancellation, or their answer to a check. */
 function stopped(run: AutomationStudioAnswerFirstAttemptRun): boolean {
   return run.input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true;
@@ -195,6 +217,7 @@ function stopped(run: AutomationStudioAnswerFirstAttemptRun): boolean {
 
 async function wait(run: AutomationStudioAnswerFirstAttemptRun, ms: number): Promise<void> {
   run.waitedMs += ms;
+  run.pacing.asks.waited();
   await run.ports.sleep(ms, run.input.cancellation.signal());
 }
 

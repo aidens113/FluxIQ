@@ -24,6 +24,10 @@
 // goes back: the engine checks it before it runs another step (`engine/automation/graph-run.ts`, the
 // top of its step loop) and ends the run cancelled, and nothing on the failed route runs. It is also
 // told to `stopped`, so the attempt ends as stopped by the person and never goes back to its rounds.
+//
+// **A wait nobody answered halts it the same way** (t1131 finding 16), where whoever the person is
+// reached through stopped waiting (a program's own time for a person): no route is taken and no round
+// follows, and `unanswered` says the attempt waits for the person.
 
 import { AUTOMATION_STUDIO_PERSON_NEEDED_CONTROL_KIND, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, type AutomationStudioAsk, type AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
@@ -53,6 +57,10 @@ export function automationStudioAnswerFirstFlowRunPersonCheckPort(person: Automa
       // and the run halts before the engine can take that route.
       if (answer?.kind === "choice" && answer.value === AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION) {
         person.stopped?.();
+        halt();
+      }
+      if (!answer && wait.signal?.aborted !== true) {
+        person.unanswered?.();
         halt();
       }
       return answer;

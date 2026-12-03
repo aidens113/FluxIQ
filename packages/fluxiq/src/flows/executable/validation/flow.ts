@@ -16,6 +16,7 @@ import type { AutomationStudioFlowVariable } from "../interface/index.ts";
 import { validateAutomationStudioFlowRegions } from "../regions/index.ts";
 import { addIssue, result, type AutomationStudioValidationIssue, type AutomationStudioValidationResult } from "./issue.ts";
 import { validateFlowInterface } from "./interface.ts";
+import { validateDeclaredRetries } from "./retry.ts";
 import { validateFlowValueType, valueMatchesFlowType } from "./value-type.ts";
 import { isSemanticVersion } from "./semantic-version.ts";
 
@@ -35,6 +36,7 @@ export function validateExecutableFlow(flow: ExecutableFlow, context: Executable
   validateFlowVariables(flow.variables, issues);
   validateFlowErrors(flow.errors, issues);
   validateFlowGraph(flow, issues);
+  validateDeclaredRetries(flow, issues);
   validateFlowHandlers(flow, issues, context);
   validateFlowReachability(flow, issues);
   issues.push(...validateAutomationStudioFlowRegions({ ...(flow.regions ? { regions: flow.regions } : {}), ...(flow.regionHandoffs ? { handoffs: flow.regionHandoffs } : {}), nodeIds: flow.nodes.map(node => node.id), scope: flow.scope }).issues);

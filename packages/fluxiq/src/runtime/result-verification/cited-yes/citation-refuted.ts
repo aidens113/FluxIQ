@@ -1,5 +1,5 @@
 import type { AutomationStudioLlmVerificationChecked } from "../../llm/index.ts";
-import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewText } from "../../model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewFirst, modelViewText } from "../../model-presentation/index.ts";
 import { AutomationStudioRequestRowHandle, AutomationStudioRequestRowId } from "../request-rows/index.ts";
 
 /** A cell as the located defects compare one: lower case, each run of spaces one, no closing stop (`../located-defects/row-cells.ts`). */
@@ -12,13 +12,13 @@ function bare(text: string): string {
 
 /** A judge's words whole while they fit their part of the model-view allowance, which the `parts` quoted in one sentence share; past it their leading part, and how much is left out. */
 function said(text: string, parts: number): string {
-  const within = modelViewText(text, MODEL_VIEW_ALLOWANCE_TOKENS / parts);
+  const within = modelViewText(text, (MODEL_VIEW_ALLOWANCE_TOKENS / parts) - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
   return within.leftOutTokens ? `${within.text.trimEnd()}... (an estimated ${within.leftOutTokens} more tokens left out)` : text;
 }
 
 /** The handles a judge may cite, each whole, since a handle said in part is none: every one while they fit half of the allowance, and how many more there are. */
 function handlesSaid(handles: readonly string[]): string {
-  const { shown, leftOut } = modelViewFirst(handles.map((handle) => `"${handle}"`), MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+  const { shown, leftOut } = modelViewFirst(handles.map((handle) => `"${handle}"`), (MODEL_VIEW_ALLOWANCE_TOKENS / 2) - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
   return `${shown.join(", ")}${leftOut ? `${shown.length ? ", and " : ""}${leftOut} more not listed here` : ""}`;
 }
 

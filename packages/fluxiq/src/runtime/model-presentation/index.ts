@@ -21,11 +21,13 @@ export type {
 } from "./types.ts";
 export {
   MODEL_VIEW_ALLOWANCE_TOKENS,
+  MODEL_VIEW_LEFT_OUT_SAID_TOKENS,
   modelViewFirst,
+  modelViewAllowance,
   modelViewFirstAndLast,
   modelViewLast,
   modelViewLeftOutSaid,
   modelViewText,
   modelViewTokens
 } from "./view-allowance.ts";
-export type { ModelViewFit } from "./view-allowance.ts";
+export type { ModelViewAllowance, ModelViewFit } from "./view-allowance.ts";

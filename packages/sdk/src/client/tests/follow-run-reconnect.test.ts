@@ -58,3 +58,37 @@ describe("followRun reconnecting", () => {
     expect(await following).toBe("stopped");
   });
 });
+
+/** Hands the reader everything at once and ends its stream. */
+function endWith(controller: ReadableStreamDefaultController<Uint8Array>, text: string): void {
+  controller.enqueue(new TextEncoder().encode(text));
+  controller.close();
+}
+
+describe("followRun resuming (t1131 finding 6)", () => {
+  it("t1131 finding 6: a reconnect asks for the events after the last one seen, so none repeat and none are lost", async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    const frame = (seq: number): string => formatFluxNodeEventFrame({ ...step, seq });
+    let opened = 0;
+    const transport = {
+      open: async (path: string) => {
+        asked.push(path);
+        opened += 1;
+        const frames = opened === 1 ? [frame(1), frame(2)] : opened === 2 ? [] : [frame(2), frame(3), frame(4)];
+        return new Response(new ReadableStream<Uint8Array>({ start: (controller) => endWith(controller, frames.join("")) }));
+      }
+    } as unknown as Transport;
+    const seen: number[] = [];
+    const following = (async () => {
+      for await (const event of followRun(transport, "runs/r/events")) {
+        seen.push(event.seq);
+        if (event.seq === 4) break;
+      }
+    })();
+    await vi.runAllTimersAsync();
+    await following;
+    expect(seen).toEqual([1, 2, 3, 4]);
+    expect(asked[1]).toContain("=2");
+  });
+});

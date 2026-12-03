@@ -106,6 +106,81 @@ describe("the judge under a run's deadlines", () => {
     expect(timeouts).toEqual([15_000]);
   });
 
+  const DIAGNOSIS = { response: { kind: "diagnosis", summary: "Judged.", diagnosis: { answersRequest: "unknown", observed: "Could not tell.", defects: [] } }, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.001 } };
+  const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+  /** A judge that shows its reply is on its way for `pieces` pieces of 40 ms, and then answers `last`, or says nothing more. */
+  function arriving(pieces: number, last: unknown) {
+    const asked = { times: 0 };
+    const provider: AutomationStudioLlmProvider = {
+      metadata: { provider: "mock", model: "debug-model" },
+      estimateCostUsd: () => 0.001,
+      runTask: async (_request, execution) => {
+        asked.times += 1;
+        for (let piece = 0; piece < pieces; piece += 1) {
+          execution?.progress?.();
+          await pause(40);
+        }
+        return last === undefined ? await new Promise(() => undefined) : last;
+      }
+    };
+    return { asked, provider };
+  }
+
+  it("t1131 finding 5: never cuts off a reply that is still arriving at its deadline, and reads it", async () => {
+    const { asked, provider } = arriving(10, DIAGNOSIS);
+    const result = await judge(provider, { deadlineMs: 100 });
+    expect(result.verdict).toBe("unsure");
+    expect(asked.times).toBe(1);
+  });
+
+  it("t1131 finding 5: asks nothing more once its deadline has passed, however the reply that was arriving came out", async () => {
+    const { asked, provider } = arriving(10, { response: { kind: "diagnosis", nothing: "readable" }, usage: DIAGNOSIS.usage });
+    const result = await judge(provider, { deadlineMs: 100 });
+    expect(result.verdict).toBe("not_judged");
+    expect(asked.times).toBe(1);
+  });
+
+  it("t1131 finding 5: a reply that falls silent past the deadline is ended by its own silence, and asked nothing more", async () => {
+    const { asked, provider } = arriving(4, undefined);
+    const started = Date.now();
+    const result = await judge(provider, { deadlineMs: 100, timeoutMs: 600 });
+    expect(result.verdict).toBe("not_judged");
+    expect(asked.times).toBe(1);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(600);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("t1131 finding 5: one that runs out the same way at check after check is not asked for ever: the person is needed", async () => {
+    const timeouts: number[] = [];
+    const provider = hanging(timeouts);
+    await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: async () => {} }), async () => {
+      for (let check = 0; check < 5; check += 1) {
+        expect((await judge(provider, { deadlineMs: 40 })).verdict).toBe("not_judged");
+        await pause(20);
+      }
+      const told = await judge(provider, { deadlineMs: 5_000 });
+      expect(told.verdict).toBe("not_judged");
+      expect(told.failedCall?.diagnostics?.map((diagnostic) => diagnostic.code) ?? []).toContain("llm.provider_timed_out_the_same");
+    });
+    expect(timeouts).toHaveLength(5);
+  });
+
+  it("t1131 finding 5: a check that ended while it waited asked nothing, so it is not one that ran out of time", async () => {
+    const timeouts: number[] = [];
+    const provider = hanging(timeouts);
+    const untilEnded = async (_milliseconds: number, signal?: AbortSignal): Promise<void> => await new Promise((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+    await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: untilEnded }), async () => {
+      for (let check = 0; check < 8; check += 1) {
+        const told = await judge(provider, { deadlineMs: 40 });
+        expect(told.verdict).toBe("not_judged");
+        expect(told.failedCall?.diagnostics?.map((diagnostic) => diagnostic.code) ?? []).not.toContain("llm.provider_timed_out_the_same");
+        await pause(20);
+      }
+    });
+    expect(timeouts).toHaveLength(1);
+  });
+
   it("gives two concurrent runs their own judgeMs", async () => {
     const order: string[] = [];
     const slow = runWithAutomationStudioRunOverrides({ deadlines: { judgeMs: 400 } }, () => judge(hanging())).then(() => order.push("slow"));

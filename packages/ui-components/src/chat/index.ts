@@ -72,7 +72,6 @@ export {
   activityForTarget,
   buildChatStream,
   cardWords,
-  CHAT_STEP_MESSAGE_LIMIT,
   createTurnClock,
   followedRunTarget,
   stepMessages,

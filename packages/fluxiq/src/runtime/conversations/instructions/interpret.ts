@@ -13,7 +13,13 @@
 //   never accept) is not retried, because trying again would only make the
 //   person wait for the same answer.
 // - An answer that tried to be an object and could not be read is asked for
-//   again with the reason, which a model almost always corrects.
+//   again with the reason, which a model almost always corrects: the first at
+//   once, and each one after it in a row after the wait a decision that cannot be
+//   used takes, which grows (`../../models/retry/schedule.ts`). Each is a paid
+//   call, and distinct unreadable answers were asked again as fast as they came
+//   until the deadline (t1131 finding 18).
+// - A provider that says to come back after the turn's deadline is not asked
+//   again within it: it would only be refused the same way.
 // - A reply to a message the model declared a task, or a reply that declared
 //   nothing (`./unanswered-task.ts`), is asked again on the same model with a
 //   correction. Still a reply after that correction, a declared task starts
@@ -34,12 +40,13 @@ import { AutomationStudioLlmProviderError, automationStudioLlmProviderRefusalWor
 import type { AutomationStudioConversationCaller, AutomationStudioConversationModel, AutomationStudioConversationModelTurn } from "./model.ts";
 import { parseAutomationStudioConversationDecision } from "./parse.ts";
 import { automationStudioConversationInstructions } from "./prompt.ts";
+import { automationStudioLlmModelWaitMs, automationStudioLlmProviderRetryHintMs } from "../../models/retry/index.ts";
 import { automationStudioConversationUnansweredTaskDecision } from "./unanswered-route.ts";
 import { automationStudioConversationUnansweredTask } from "./unanswered-task.ts";
 
 export type AutomationStudioConversationInterpretLimits = {
   attemptTimeoutMs: number;
-  /** The whole interpretation, retries included. Inside the panel's thirty seconds for a write. */
+  /** The whole interpretation, retries included. Inside the panel's thirty seconds for a write: past it the asking ends and the words are read without the model. */
   deadlineMs: number;
   backoffMs: number;
 };
@@ -93,6 +100,7 @@ export async function interpretAutomationStudioConversationTurn(input: Automatio
   let declaredTask = false;
   // The last answer that could not be read, as text: the same one again after the correction is the model not reading it.
   let lastUnreadable: string | undefined;
+  let unreadableInARow = 0;
   for (;;) {
     const remaining = limits.deadlineMs - (clock.now() - started);
     if (remaining <= 0) {
@@ -112,6 +120,7 @@ export async function interpretAutomationStudioConversationTurn(input: Automatio
       const decision = parseAutomationStudioConversationDecision(raw, input.context);
       const intent = decision ? automationStudioConversationDeclaredIntent(raw) : null;
       const unanswered = decision ? automationStudioConversationUnansweredTask(decision, intent) : null;
+      if (decision) unreadableInARow = 0;
       if (decision && !unanswered) return { decision, source: "model", modelProblem: null, attempts, ...priced(costUsd, pricedCalls), ...declaredActs(decision, raw) };
       if (decision?.kind === "reply" && unanswered) {
         // Asked again with the correction and still answered in words: the correction was ignored, so the reply is routed below.
@@ -130,6 +139,8 @@ export async function interpretAutomationStudioConversationTurn(input: Automatio
       const said = unreadableText(raw);
       if (said === lastUnreadable) break;
       lastUnreadable = said;
+      unreadableInARow += 1;
+      if (unreadableInARow > 1) await clock.wait(Math.min(automationStudioLlmModelWaitMs(unreadableInARow - 2), Math.max(0, limits.deadlineMs - (clock.now() - started))));
     } catch (error) {
       access = modelAccessOf(error);
       problem = access?.message ?? automationStudioConversationModelProblem(error);
@@ -144,6 +155,8 @@ export async function interpretAutomationStudioConversationTurn(input: Automatio
         return { ...(matched.decision.kind === "reply" ? setupReply(problem, attempts) : matched), ...priced(costUsd, pricedCalls) };
       }
       if ((error as { retryable?: unknown } | null)?.retryable === false) break;
+      // Asked to be left alone past the deadline: asking again within it would only be refused again.
+      if ((automationStudioLlmProviderRetryHintMs(error, Date.now()) ?? 0) > limits.deadlineMs - (clock.now() - started)) break;
       await clock.wait(Math.min(limits.backoffMs * 2 ** (attempts - 1), Math.max(0, limits.deadlineMs - (clock.now() - started))));
     }
   }

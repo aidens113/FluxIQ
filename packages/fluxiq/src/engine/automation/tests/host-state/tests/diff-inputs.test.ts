@@ -8,6 +8,7 @@ import type { AutomationStudioFlowNode } from "../../../../../flows/executable/g
 import type { AutomationStudioHostStateSnapshotRef } from "../../../../../runtime/automation-host/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "../../../index.ts";
 import { enrichAttemptWithHostState } from "../../../host-state/index.ts";
+import { runningInvocation } from "../../../frames/tests/running-invocation.ts";
 import { automationStudioRunState } from "../../../state/index.ts";
 
 const node: AutomationStudioFlowNode = { id: "reserve", definitionId: "builtin.policy.action", parameterValues: { outputId: "output.reserve" } };
@@ -27,7 +28,7 @@ function host() {
       return { changed: true };
     }
   };
-  return { told, options: { hostRuntime } as AutomationStudioGraphExecutionOptions };
+  return { told, options: { hostRuntime, invocation: runningInvocation() } as AutomationStudioGraphExecutionOptions };
 }
 
 describe("the state diff's inputs", () => {

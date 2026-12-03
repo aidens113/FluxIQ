@@ -12,9 +12,6 @@ const DEFINITION_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/u;
 /** A layer's own name is kept whole, as a closed layer's is (`../cleared-layers.ts`). A model sees it only through the token allowance. */
 const WHOLE = Number.POSITIVE_INFINITY;
 
-/** The longest wait a page may state for a slow-down, in milliseconds (ten minutes). */
-const RETRY_AFTER_MAX_MS = 600_000;
-
 const INTENTS: ReadonlySet<string> = new Set<AutomationStudioObstructionIntent>(["dismiss", "accept", "neutral"]);
 
 /**
@@ -27,12 +24,15 @@ const INTENTS: ReadonlySet<string> = new Set<AutomationStudioObstructionIntent>(
  * `./layer-kind.ts`), or when `dismiss` is not a list. Otherwise each field is
  * kept only in its own shape and dropped alone: `id` and `covers` as short
  * opaque tokens, `name` through the activity screen and kept whole,
- * `retryAfterMs` as a whole number from 1 ms to ten minutes and only on a
+ * `retryAfterMs` as a whole number from 1 ms, whatever the wait it states, and only on a
  * `rate_limit`. Each way out is kept when its `intent` is one of the three
  * words, with `definitionId` only as an identifier, `controlRef` only as an
  * inert JSON object of at most 8 KB (`./opaque-ref.ts`), and `action` only as
  * `back`; every way out is kept, in the client's order. Anything else a
- * producer put beside the fields is dropped.
+ * producer put beside the fields is dropped. A stated wait is never dropped for
+ * being long: it is kept whole for the pace that learns it (`../../pacing/rate-limit-pace.ts`).
+ * How much one attempt may report in all is bounded where the attempt reads it
+ * (`../layers-report/limit.ts`).
  */
 export function automationStudioObstructionOf(payload: unknown): AutomationStudioObstruction | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
@@ -42,7 +42,7 @@ export function automationStudioObstructionOf(payload: unknown): AutomationStudi
   const generic = automationStudioLayerKindOf(kind);
   if (!generic || !Array.isArray(dismiss)) return undefined;
   const layerName = automationStudioActivityReasonText(name, WHOLE);
-  const waitMs = generic === "rate_limit" && typeof retryAfterMs === "number" && Number.isSafeInteger(retryAfterMs) && retryAfterMs >= 1 && retryAfterMs <= RETRY_AFTER_MAX_MS ? retryAfterMs : undefined;
+  const waitMs = generic === "rate_limit" && typeof retryAfterMs === "number" && Number.isSafeInteger(retryAfterMs) && retryAfterMs >= 1 ? retryAfterMs : undefined;
   return {
     ...(typeof id === "string" && TOKEN_PATTERN.test(id) ? { id } : {}),
     ...(layerName ? { name: layerName } : {}),

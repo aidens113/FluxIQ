@@ -49,7 +49,7 @@ export type FluxNodeRunCarried = {
   context?: FluxNodeRunRequestContext | undefined;
 };
 
-type Wait = { event: FluxNodeRunEvent; settle: (answer: FluxNodeEventAnswer | undefined) => void; answered: boolean };
+type Wait = { event: FluxNodeRunEvent; settle: (answer: FluxNodeEventAnswer | undefined) => void; answeredBy: ((byPerson: boolean) => void) | undefined; answered: boolean };
 
 /**
  * What a run is made with beside its target and request: whose it is; when it started where that is already known (a run
@@ -83,6 +83,8 @@ export class FluxNodeRun {
    * record names only its latest, so its evidence finds the earlier segments here (`./evidence/flow-runs.ts`). Kept in its record; never told.
    */
   segmentRunId: string | undefined;
+  /** The attempt this run carries on, by its id, where it resumes one (`./carry-on/`): found again by it, however the run ends. */
+  carriesAttemptId: string | undefined;
   /** Whose key pays for this run's model calls, when it is not the service's own caller: the person who started or resumed it. Never stored. */
   payer: AutomationStudioLlmModelCaller | undefined;
 
@@ -148,9 +150,10 @@ export class FluxNodeRun {
 
   /**
    * Tells an event that waits, and waits for its answer: until `until` (epoch ms) when given, and
-   * never past the run's Stop or end. No answer by then is `undefined`.
+   * never past the run's Stop or end. No answer by then is `undefined`. `answeredBy` is told, as it is
+   * answered, whether a person answered or a program did.
    */
-  async waitFor(body: Extract<FluxNodeRunEventBody, { eventId: string }>, until?: number): Promise<FluxNodeEventAnswer | undefined> {
+  async waitFor(body: Extract<FluxNodeRunEventBody, { eventId: string }>, until?: number, answeredBy?: (byPerson: boolean) => void): Promise<FluxNodeEventAnswer | undefined> {
     if (this.stopped || this.ended) return undefined;
     const event = this.tell(body);
     if (!event) return undefined;
@@ -161,13 +164,13 @@ export class FluxNodeRun {
         this.waits.delete(body.eventId);
         resolve(answer);
       };
-      this.waits.set(body.eventId, { event, settle, answered: false });
+      this.waits.set(body.eventId, { event, settle, answeredBy, answered: false });
       if (until !== undefined) timer = setTimeout(() => settle(undefined), Math.max(0, until - this.now()));
     });
   }
 
-  /** The program's answer to a waiting event, or why it is refused. */
-  answer(answer: FluxNodeEventAnswer): FluxNodeServiceRefusal | undefined {
+  /** The answer to a waiting event, the program's or (`byPerson`) a person's own, or why it is refused. */
+  answer(answer: FluxNodeEventAnswer, byPerson = false): FluxNodeServiceRefusal | undefined {
     if (this.ended) return { code: "run_ended", message: "This run has ended, so nothing in it waits for an answer." };
     const wait = this.waits.get(answer.eventId);
     if (!wait) {
@@ -176,6 +179,7 @@ export class FluxNodeRun {
     }
     if (!fluxNodeAnswerFitsEvent(wait.event, answer)) return { code: "answer_mismatch", message: `That event waits for a ${answerKindOf(wait.event)}.` };
     wait.answered = true;
+    wait.answeredBy?.(byPerson);
     wait.settle(answer);
     return undefined;
   }
@@ -236,7 +240,8 @@ export class FluxNodeRun {
     return {
       runId: this.runId, name: this.target.name, specHash: this.target.specHash, state: this.ended?.status ?? "running", startedAt: this.startedAt,
       eventsPath: this.eventsPath, cost: { ...this.spent },
-      ...(waiting.length ? { waitingEventIds: waiting.slice(0, 64) } : {}),
+      // The ids are the oldest 64 that wait; `waitingCount` says how many wait in all, so a run with more is told as such.
+      ...(waiting.length ? { waitingEventIds: waiting.slice(0, 64), waitingCount: waiting.length } : {}),
       ...(this.carried.correlationId === undefined ? {} : { correlationId: this.carried.correlationId }),
       ...(this.ended ? { result: this.ended } : {})
     };

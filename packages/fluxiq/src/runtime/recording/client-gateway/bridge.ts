@@ -206,16 +206,15 @@ export class AutomationStudioClientGatewayBridge {
   async executeAction(sessionId: string, command: ClientGatewayActionCommand): Promise<ClientGatewayActionResult>;
   async executeAction(sessionId: string, command: ClientGatewayActionCommand, options: ClientGatewayDurableActionOptions): Promise<ClientGatewayDurableDispatchResult<ClientGatewayActionResult>>;
   async executeAction(sessionId: string, command: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): Promise<ClientGatewayActionResult | ClientGatewayDurableDispatchResult<ClientGatewayActionResult>> {
+    const sender = automationStudioActionSender(this.gateway, sessionId);
     if (arguments.length >= 3) {
       const response = this.gateway.executeAction(sessionId, command, options!);
-      const sender = automationStudioActionSender(this.gateway, sessionId, (id) => this.session(id));
       const outcome = await response.result;
       if (outcome.status !== "completed" || sender === undefined) return outcome;
       try { await this.appendActionResult(sender, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
       return outcome;
     }
     const response = this.gateway.executeAction(sessionId, command);
-    const sender = automationStudioActionSender(this.gateway, sessionId, (id) => this.session(id));
     const result = await response.result;
     if (sender !== undefined) await this.appendActionResult(sender, command, result);
     return result;

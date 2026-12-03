@@ -66,6 +66,31 @@ describe("AutomationStudioProjectGraphRepository", () => {
     await pool.closeAll();
   });
 
+  it("t1131 H-1: refuses a patch that gives a step more attempts than one may have, in plain words, and writes nothing", async () => {
+    const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+    const graph = await AutomationStudioProjectGraphRepository.open({ pool, projectId: "project.attempts" });
+    const flow = createBlankAutomationStudioFlowArtifact({ flowId: "flow.attempts", projectId: "project.attempts", name: "Attempts", now: 1 });
+    flow.nodes = [
+      { id: "node.a", definitionId: "builtin.policy.action", label: "Press Save", position: { x: 0, y: 0 } },
+      { id: "node.r", definitionId: "builtin.timing.retry", label: "Retry", position: { x: 100, y: 0 } }
+    ];
+    await graph.importMonolithicFlowGraph(flow, { changedAt: 1 });
+    const asked = Number.MAX_SAFE_INTEGER;
+    const refused: AutomationStudioGraphPatchOperation[] = [
+      { op: "set_node_parameters", nodeId: "node.a", values: { retry: { maxAttempts: asked, backoffMs: 100 } } },
+      { op: "set_node_metadata", nodeId: "node.a", metadata: { retry: { attempts: asked } } },
+      { op: "set_node_parameters", nodeId: "node.r", values: { attempts: asked } }
+    ];
+    for (const [index, operation] of refused.entries()) {
+      await expect(graph.applyPatch({ pool, projectId: "project.attempts", flowId: "flow.attempts", baseRevision: 1, mutationId: `mutation.refused.${index}`, operations: [operation], changedAt: 2 })).rejects.toThrow("A step can be tried at most 101 times");
+    }
+    await expect(graph.getNode("node.a")).resolves.toMatchObject({ parameterValues: {}, metadata: {} });
+    const taken = await graph.applyPatch({ pool, projectId: "project.attempts", flowId: "flow.attempts", baseRevision: 1, mutationId: "mutation.taken", operations: [{ op: "set_node_parameters", nodeId: "node.r", values: { attempts: 101 } }], changedAt: 3 });
+    expect(taken.response.status).toBe("applied");
+    await graph.close();
+    await pool.closeAll();
+  });
+
   it("returns overlap conflicts and can snapshot and restore through immutable objects", async () => {
     const pool = new AutomationStudioProjectDatabasePool({ rootDir });
     const graph = await AutomationStudioProjectGraphRepository.open({ pool, projectId: "project.snapshot" });

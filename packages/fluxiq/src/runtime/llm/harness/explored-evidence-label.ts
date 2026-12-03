@@ -22,13 +22,10 @@ const LABEL_PREFIX = "explored.";
 const LABEL = /^explored\.[1-9][0-9]*$/u;
 const QUALIFIED_HANDLE = /^(explored\.[1-9][0-9]*):(.+)$/u;
 
-/** The largest ordinal a label can carry. */
-export const AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL = Number.MAX_SAFE_INTEGER;
-
-/** The label of the `ordinal`th packet an exploration returned, counting from one. */
+/** The label of the `ordinal`th packet an exploration returned, counting from one: any whole number a number can hold exactly. */
 export function automationStudioExploredEvidenceLabel(ordinal: number): string {
-  if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL) {
-    throw new RangeError(`An explored packet is numbered from 1 to ${AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL}.`);
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1) {
+    throw new RangeError("An explored packet is numbered by a whole number from 1.");
   }
   return `${LABEL_PREFIX}${ordinal}`;
 }

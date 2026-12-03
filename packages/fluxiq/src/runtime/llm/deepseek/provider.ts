@@ -85,7 +85,7 @@ export function createAutomationStudioDeepSeekProvider(options: AutomationStudio
     estimateCostUsd: ({ inputTokens, outputTokens }) => estimateAutomationStudioDeepSeekCostUsd(inputTokens, outputTokens, 0, model, now()),
     runTask: async (request, execution) => {
       try {
-        return await runDeepSeekTask({ request, ...(execution?.signal ? { signal: execution.signal } : {}), secretReference, resolveSecret: options.resolveSecret, fetchImpl, model, maxResponseBytes, now, decisionTools });
+        return await runDeepSeekTask({ request, ...(execution?.signal ? { signal: execution.signal } : {}), progress: execution?.progress, secretReference, resolveSecret: options.resolveSecret, fetchImpl, model, maxResponseBytes, now, decisionTools });
       } catch (error) {
         if (error instanceof AutomationStudioLlmProviderError) throw error;
         // Transport and response work is normalized inside runDeepSeekTask. Any
@@ -99,6 +99,7 @@ export function createAutomationStudioDeepSeekProvider(options: AutomationStudio
 async function runDeepSeekTask(input: {
   request: AutomationStudioLlmTaskRequest;
   signal?: AbortSignal;
+  progress?: (() => void) | undefined;
   secretReference: string;
   resolveSecret: AutomationStudioLlmOpaqueSecretResolver;
   fetchImpl: typeof fetch;
@@ -145,6 +146,7 @@ async function runDeepSeekTask(input: {
   return automationStudioDeepSeekCompletion({
     body, model: input.model, fetchImpl: input.fetchImpl, maxResponseBytes: input.maxResponseBytes, timeoutMs: input.request.timeoutMs, now: input.now,
     ...(input.signal ? { signal: input.signal } : {}),
+    progress: input.progress,
     requestId: input.request.requestId, idempotencyKey: input.request.idempotencyKey, taskKind: input.request.taskKind,
     ...(input.request.context.stage ? { stage: input.request.context.stage } : {}),
     ...(input.request.context.evidenceLoop?.iteration ? { iteration: input.request.context.evidenceLoop.iteration } : {}),

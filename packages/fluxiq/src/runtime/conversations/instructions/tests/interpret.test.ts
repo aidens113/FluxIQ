@@ -262,6 +262,45 @@ describe("reading a person's message as an instruction", () => {
     expect(signals.every((signal) => signal.aborted)).toBe(true);
   });
 
+  // t1131 finding 18: each is a paid call, and distinct ones were asked again as fast as they came until the deadline.
+  it("t1131 finding 18: unreadable answers in a row are asked again at the decision loop's pace", async () => {
+    const waits: number[] = [];
+    let now = 0;
+    let asked = 0;
+    const garbled: AutomationStudioConversationModel = {
+      name: "garbled",
+      decide: async () => {
+        asked += 1;
+        return `{"do": ${asked}`;
+      }
+    };
+    const clock = {
+      now: () => now,
+      wait: async (ms: number) => {
+        waits.push(ms);
+        now += ms;
+      }
+    };
+    const result = await interpretAutomationStudioConversationTurn({ model: garbled, message: "good morning", transcript: [], transcriptWithheld: false, context: context(), clock });
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 9_000]);
+    expect(asked).toBe(6);
+    expect(result).toMatchObject({ source: "closest_match", attempts: 6 });
+  });
+
+  it("t1131 finding 14: a provider that says to come back past the turn's deadline is asked once", async () => {
+    let asked = 0;
+    const busy: AutomationStudioConversationModel = {
+      name: "busy",
+      decide: async () => {
+        asked += 1;
+        throw Object.assign(new Error("busy"), { code: "llm.provider_rate_limited", retryable: true, retryAfterMs: 3_600_000 });
+      }
+    };
+    const result = await interpretAutomationStudioConversationTurn({ model: busy, message: "good morning", transcript: [], transcriptWithheld: false, context: context(), clock: INSTANT });
+    expect(asked).toBe(1);
+    expect(result).toMatchObject({ source: "closest_match", modelProblem: "the model was too busy to answer" });
+  });
+
   it("acts on the words with no model connected at all", async () => {
     const result = await interpret(null, "please delete the toaster flow");
     expect(result).toMatchObject({

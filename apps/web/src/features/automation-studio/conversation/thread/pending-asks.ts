@@ -16,9 +16,6 @@ import { parseConversations } from "./contracts";
 import { pendingConversationTurn } from "./model";
 import { conversationSubjectLabel } from "./naming";
 
-/** How many dismissals are remembered, matching the pairing prompt's bound. */
-export const CONVERSATION_DISMISSED_LIMIT = 20;
-
 export function openConversationsFromPayload(payload: unknown): Conversation[] {
   const conversations = payload && typeof payload === "object"
     ? (payload as { conversations?: unknown }).conversations
@@ -39,7 +36,8 @@ export function promptableConversationTurn(
 }
 
 export function withDismissedAsk(dismissedAskIds: readonly string[], askId: string): string[] {
-  return [...dismissedAskIds.filter((id) => id !== askId), askId].slice(-CONVERSATION_DISMISSED_LIMIT);
+  // Every dismissal is remembered for as long as the prompt lives; a question must not come back because other questions were dismissed after it (t1131 finding 16).
+  return [...dismissedAskIds.filter((id) => id !== askId), askId];
 }
 
 /** The prompt's own heading and lead line, built from what Core sent and nothing else. */

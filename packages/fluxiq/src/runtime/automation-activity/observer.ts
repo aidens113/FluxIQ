@@ -147,9 +147,9 @@ function decisionFailed(error: unknown): void {
   const unusable = !unanswered && Array.isArray(shape?.issueCodes);
   const title = "Deciding the next step";
   emitAutomationStudioActivity(unanswered
-    ? { phase: "thinking", label: "The AI model provider did not answer", detail: { kind: "thought", title, status: "failed", text: "The AI model provider didn't answer, so FluxIQ is asking it again. It keeps asking until the provider answers or you press Stop." } }
+    ? { phase: "thinking", label: "The AI model provider did not answer", detail: { kind: "thought", title, status: "failed", text: "The AI model provider didn't answer, so FluxIQ is asking it again. It keeps asking until the provider answers, its budget is spent or you press Stop." } }
     : unusable
-      ? { phase: "thinking", label: "The AI model's answer couldn't be used", detail: { kind: "thought", title, status: "failed", text: "The AI model's answer didn't make sense, so FluxIQ is asking it again. If that keeps happening, the build stops." } }
+      ? { phase: "thinking", label: "The AI model's answer couldn't be used", detail: { kind: "thought", title, status: "failed", text: "The AI model's answer didn't make sense, so FluxIQ is asking it again, waiting a little longer each time. It keeps asking until it gets an answer it can use, its budget is spent or you press Stop." } }
       : { phase: "thinking", label: `${title}: stopped`, detail: { kind: "thought", title, status: "failed" } });
 }
 

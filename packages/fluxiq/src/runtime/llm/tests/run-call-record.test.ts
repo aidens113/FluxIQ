@@ -191,10 +191,10 @@ describe("the harness's line for each call", () => {
       reported: { inputTokens: 300, outputTokens: 40, totalTokens: 340, estimatedCostUsd: 0.0002 },
       charged: { tokens: "reported", cost: "reported" }
     });
-    // A failure that reported no cost billed nothing, so its reservation settles at zero and is
-    // recorded as reported zero, never kept at the hold (t966, 89e40b545). The reply's own
-    // invalidity is still recorded.
-    expect(second).toMatchObject({ requestId: "request.failed", validation: { ok: false }, reported: { totalTokens: 0 }, charged: { totalTokens: 0, tokens: "reported", cost: "reported" } });
+    // A throw nobody named may have been sent, and nobody said what it cost, so it is charged what it was held at (t1131
+    // finding 5) and recorded as that; a refusal is charged nothing (`../build-purse/tests/refused-unbilled.test.ts`, t966).
+    expect(second).toMatchObject({ requestId: "request.failed", validation: { ok: false }, reported: { totalTokens: null, estimatedCostUsd: null }, charged: { tokens: "reserved", cost: "reserved" } });
+    expect(second?.charged.estimatedCostUsd).toBeGreaterThan(0);
     expect(second?.validation?.issueCodes).toEqual(failed.diagnostics.map((diagnostic) => diagnostic.code));
     expect(JSON.stringify(second)).not.toContain("private detail");
     expect(third).toMatchObject({ requestId: "request.garbled", validation: { ok: false } });

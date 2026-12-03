@@ -16,19 +16,38 @@
 // `longestWaitMs`, and an answer puts them back to the start. A wait never stops
 // anything; it paces the next ask.
 //
-// A retry never buys another call against the run's token budget or its cost
-// ceiling: one question asked of the model is one call, and the attempts are how
-// many times Core had to ask it before the provider answered. `call.ts` says why
-// at the reservation.
+// **And nothing pays without end.** Every attempt that was sent and may have been
+// billed is charged before the next one is admitted (`call.ts`), so the purse ends
+// a call that keeps paying; an attempt the provider refused costs nothing.
+//
+// **Three things are not waited out on a timer.** A provider that says to come back
+// later than `longestWaitMs`, a call that throws the same thing `identicalThrows`
+// times in a row with nothing to show it was sent, and asks of one kind that run
+// out of time `timeoutsInARow` times in a row with no sign of a reply: each waits
+// for the person, who is told why, and a resume asks again (`decision.ts`).
 export const AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS = Object.freeze({
   /** The wait after the first failure in a row: what a rate limit or a blip usually needs. It doubles with each one after. */
   baseWaitMs: 1_000,
   /**
-   * The most one wait of Core's own may be. A wait, never an ending: at this
-   * length the provider is polled gently for as long as it takes. A provider that
-   * itself asks for longer (`Retry-After`) is waited for in full.
+   * The most one wait may be. A wait, never an ending: at this length the
+   * provider is polled gently for as long as it takes. A provider that itself
+   * asks for longer (`Retry-After`) is not slept on: the run waits for the person.
    */
   longestWaitMs: 60_000,
+  /**
+   * How many times in a row a call may throw the identical thing (its class, its
+   * message and the line it was thrown from), with nothing to show it was sent,
+   * before it is a fault of this side rather than of the service, and waits for
+   * the person with its cause. It ends no task: a resume asks again.
+   */
+  identicalThrows: 5,
+  /**
+   * How many times in a row one run's asks of one kind may run out of time with
+   * no sign that a reply was on its way (a provider that gives none), before they
+   * wait for the person: the reply takes longer than it is given, and each ask is
+   * paid for. It ends no task: a resume asks again (`./timeouts-in-a-row.ts`).
+   */
+  timeoutsInARow: 5,
   /**
    * How far a wait is spread when other calls share the endpoint (t534): up to
    * this fraction of it, added while the result stays within `longestWaitMs` and

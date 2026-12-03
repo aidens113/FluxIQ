@@ -34,14 +34,16 @@
 // call as the refusal it was (run `run-mw0jw263-0251c104`, where a Next page that
 // moved the list stood as `did_not_work`, out of the Flow, and was refused as
 // changing nothing when the model asked for it again). On
-// anything else -- Stop, nobody answering, no port to ask through, a port that
+// anything else -- Stop, a wait that ended unanswered, no port to ask through, a port that
 // could not be written -- the wrapper aborts its signal and throws, so the
 // loop stops at its next turn without asking the model anything, and the
 // caller reads `ended()` for why.
 //
 // **No count of questions ends the work (t1131).** Each question waits for the
 // person, and the person decides: Continue asks again if the check is still
-// there, and Stop ends the work. Three questions in a row about a check that
+// there, and Stop ends the work. The port is told how many Continues in a row
+// left the check where it was, so one a program answers for is paced by it and
+// one a person answers for is not (t1131 H-5). Three questions in a row about a check that
 // stayed used to end the work as `asks_exhausted` while the person was still
 // answering; before that, every question ever put counted, and a site that
 // raised a fresh check every few loads, each one cleared, ran the bound out on
@@ -123,7 +125,7 @@ export function automationStudioPersonNeededToolCalls(input: {
   /** What the work calls itself when it stops, as in "The build stopped for a person". */
   subject: string;
   /** Where the question goes. Absent, a person-needed result ends the work at once: there is nobody to ask. */
-  ask?: { port: AutomationStudioParkingPort; timeoutMs?: number | undefined; now?: (() => number) | undefined } | undefined;
+  ask?: { port: AutomationStudioParkingPort } | undefined;
   /** The work's own cancellation, so cancelled work stops waiting. */
   signal?: AbortSignal | undefined;
   /**
@@ -157,17 +159,16 @@ export function automationStudioPersonNeededToolCalls(input: {
   };
 
   /** Puts the question once, and returns only when the person got past the check. */
-  const asked = async (call: ToolCall): Promise<void> => {
+  const asked = async (call: ToolCall, standing = 0): Promise<void> => {
     asks += 1;
     const port = input.ask?.port;
     if (!port) return end("unreachable");
     const ask = automationStudioPersonNeededAsk(
-      { ...automationStudioPersonNeededAskDraft({ timeoutMs: input.ask?.timeoutMs }), askId: newAskId() },
+      { ...automationStudioPersonNeededAskDraft({}), askId: newAskId() },
       { stage: input.stage }
     );
     input.onAsk?.(ask);
-    const now = input.ask?.now;
-    const outcome = await automationStudioAskedPersonNeeded({ port, ...(input.signal ? { signal: input.signal } : {}), ...(now ? { now } : {}) }, ask);
+    const outcome = await automationStudioAskedPersonNeeded({ port, ...(input.signal ? { signal: input.signal } : {}) }, ask, standing);
     if (outcome !== "done") end(outcome);
     input.onCleared?.(call);
   };
@@ -175,7 +176,7 @@ export function automationStudioPersonNeededToolCalls(input: {
   /** A fresh look at the target, or why there is none: no look to take, or one that threw. */
   const freshLook = async (call: ToolCall): Promise<FreshLook> => {
     if (!look) return { seen: false, why: "no_look" };
-    for (;;) {
+    for (let standing = 1; ; standing += 1) {
       let ran: JsonValue | AutomationStudioLlmEvidenceToolExecutionResult;
       try {
         // Core's own look, so the domain answers it as one (`../llm/harness-options/core-move.ts`).
@@ -190,7 +191,7 @@ export function automationStudioPersonNeededToolCalls(input: {
       // The person said Continue and the check is still there, or another one
       // came up: asked again, and the person decides (header).
       if (automationStudioToolResultNeedsPerson(ran)) {
-        await asked(call);
+        await asked(call, standing);
         continue;
       }
       // The look met no check: the person got past this one.

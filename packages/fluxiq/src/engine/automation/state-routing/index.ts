@@ -17,7 +17,6 @@ export { AUTOMATION_STUDIO_ALREADY_DONE_OUTPUT, AUTOMATION_STUDIO_STATE_NOT_ARIS
 export {
   AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT,
   automationStudioReturnsWithoutProgress,
-  automationStudioRunProgressMark,
   automationStudioStateRouteGuard,
   type AutomationStudioRouteTaken,
   type AutomationStudioStateRouteAdmission,

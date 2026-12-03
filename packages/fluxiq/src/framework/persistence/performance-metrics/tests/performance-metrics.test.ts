@@ -3,9 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { AutomationStudioProjectDatabasePool } from "../../automation/project/index.ts";
 import { SQLiteRepository, createRecord } from "../../repository/sqlite-repository.ts";
 import {
   clearFluxIQPerformanceMetrics,
+  fluxiqPerformanceMetricsPage,
   fluxiqPerformanceMetricsSnapshot,
   recordProgramEndpointPerformance,
   recordSqlPerformance,
@@ -64,6 +66,49 @@ describe("performance metrics", () => {
     });
     expect(fluxiqPerformanceMetricsSnapshot().map((total) => (total.kind === "sql" ? [total.statementType, total.count] : []))).toEqual(expect.arrayContaining([["select", 300], ["insert", 300]]));
     expect(fluxiqPerformanceMetricsSnapshot()).toHaveLength(2);
+    clearFluxIQPerformanceMetrics();
+  });
+
+  it("t1131 finding 15: totals are the same however many projects and domains the process opens", async () => {
+    const rootDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-performance-"));
+    try {
+      const opened = async (count: number): Promise<number> => {
+        clearFluxIQPerformanceMetrics();
+        const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+        try {
+          for (let index = 0; index < count; index += 1) {
+            const lease = await pool.acquire(`project.${index}`);
+            try { await lease.database.all(`select ${index} as held, 'project.${index}' as named where ${index} in (${Array.from({ length: index + 1 }, (_, at) => at).join(", ")})`); } finally { await lease.release(); }
+            const repository = new SQLiteRepository({ rootDir, kind: "automation.metrics", layoutVersion: 1 });
+            await repository.get("flow.1", { domainId: `domain-${index}` });
+          }
+        } finally { await pool.closeAll(); }
+        return fluxiqPerformanceMetricsSnapshot().length;
+      };
+      const one = await opened(1);
+      expect(one).toBeGreaterThan(0);
+      expect(await opened(12)).toBe(one);
+    } finally {
+      clearFluxIQPerformanceMetrics();
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("t1131 finding 15: the totals are read a page at a time, each once, whatever is measured meanwhile", () => {
+    clearFluxIQPerformanceMetrics();
+    const measured = (endpoint: string) => recordProgramEndpointPerformance({ programId: "automation-studio", endpoint, elapsedMs: 1, responseBytes: 1, sqlDurationMs: 0, sqlQueryCount: 0, sqlRowsReturned: 0, sqlRowsChanged: 0, possibleFullScanCount: 0, ok: true });
+    for (let index = 0; index < 450; index += 1) measured(`endpoint-${index}`);
+    const read: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = fluxiqPerformanceMetricsPage({ limit: 1_000, ...(cursor === undefined ? {} : { cursor }) });
+      expect(page.metrics.length).toBeLessThanOrEqual(200);
+      read.push(...page.metrics.map((total) => total.kind === "endpoint" ? total.endpoint : ""));
+      measured("endpoint-7");
+      cursor = page.nextCursor;
+    } while (cursor !== undefined);
+    expect(new Set(read).size).toBe(450);
+    expect(read).toHaveLength(450);
     clearFluxIQPerformanceMetrics();
   });
 

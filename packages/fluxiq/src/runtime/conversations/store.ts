@@ -418,6 +418,38 @@ export class AutomationStudioProjectConversationStore {
     return ordered.map((turn) => automationStudioConversationTurnFromRow(turn, asks.get(turn.turn_id) ?? null));
   }
 
+  /**
+   * Every turn of a thread that carries an ask still waiting, oldest first, wherever in
+   * the thread it sits (t1131 finding 16: the newest 50 turns were searched before, so an
+   * ask older than that was not found).
+   */
+  async turnsWithPendingAsks(conversationId: string): Promise<AutomationStudioConversationTurn[]> {
+    const id = automationStudioConversationIdOrRefuse(conversationId, "conversation");
+    const rows = await this.lease.database.all<AutomationStudioConversationTurnRow>(
+      `select ${AUTOMATION_STUDIO_CONVERSATION_TURN_COLUMNS} from conversation_turns where conversation_id = ? and turn_id in (select turn_id from conversation_asks where conversation_id = ? and status = 'pending') order by ordinal asc`,
+      [id, id]
+    );
+    const asks = await this.readAsksFor(id, rows);
+    return rows.map((turn) => automationStudioConversationTurnFromRow(turn, asks.get(turn.turn_id) ?? null));
+  }
+
+  /**
+   * The last turn a person wrote before `turnId`, wherever in the thread it sits, or null when the thread has
+   * no such turn or no `turnId` (t1131 finding 16: the newest 50 turns were searched before).
+   */
+  async personTurnBefore(conversationId: string, turnId: string): Promise<AutomationStudioConversationTurn | null> {
+    const id = automationStudioConversationIdOrRefuse(conversationId, "conversation");
+    const answer = await readTurn(this.lease.database, id, automationStudioConversationIdOrRefuse(turnId, "turn"));
+    if (!answer) return null;
+    const row = await this.lease.database.get<AutomationStudioConversationTurnRow>(
+      `select ${AUTOMATION_STUDIO_CONVERSATION_TURN_COLUMNS} from conversation_turns where conversation_id = ? and author = 'person' and ordinal < ? order by ordinal desc limit 1`,
+      [id, answer.ordinal]
+    );
+    if (!row) return null;
+    const asks = await this.readAsksFor(id, [row]);
+    return automationStudioConversationTurnFromRow(row, asks.get(row.turn_id) ?? null);
+  }
+
   /** One turn by id, or null when the thread does not hold it. */
   async getTurn(conversationId: string, turnId: string): Promise<AutomationStudioConversationTurn | null> {
     const id = automationStudioConversationIdOrRefuse(conversationId, "conversation");

@@ -219,8 +219,8 @@ function skippedStep(event: ClientGatewayActivity, node: string | undefined): Pi
   return said === null ? null : { tested: said };
 }
 
-/** The messages for `events` (oldest first), at most `limit` of them, the newest. */
-export function stepMessages(events: readonly ClientGatewayActivity[], limit: number): StepMessage[] {
+/** The messages for `events` (oldest first): every one, or when a caller gives `limit`, the newest that many. The chat gives none (t1131 finding 16). */
+export function stepMessages(events: readonly ClientGatewayActivity[], limit?: number): StepMessage[] {
   const drafts: StepMessage[] = [];
   const units = new Map<string, Unit>();
   /** The units that are an answer-first attempt: they do the task, and test no Flow (`./not-a-test.ts`). */
@@ -457,7 +457,7 @@ export function stepMessages(events: readonly ClientGatewayActivity[], limit: nu
   // a step that worked when tried again is one card that says on which try (lane D finding 2,
   // `retried.ts`), and steps done again before a retry are one quiet line (D7, `done-again.ts`).
   const folded = calmSupersededFailures(foldDoneAgain(foldRetriedCards(foldRepeatedCards(drafts))));
-  const kept = limit > 0 ? folded.slice(-limit) : [];
+  const kept = limit === undefined ? folded : limit > 0 ? folded.slice(-limit) : [];
   const newest = new Map<string, StepMessage>();
   for (const draft of kept) newest.set(draft.activityId, draft);
   return withAgents(kept.map((message) => ({ ...message, actions: [...message.actions], latest: newest.get(message.activityId) === message })), events);

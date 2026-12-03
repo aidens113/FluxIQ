@@ -37,7 +37,7 @@ describe("real project SQL command receipt infrastructure", () => {
       const result = await new Controller(reopened).dispatch(input, async () => { sends.push("repeat"); throw new Error("unexpected send"); });
       expect(result.status).toBe("result_unavailable"); expect(sends).toEqual(["effect"]);
       const lease = await pool.acquire("project.1");
-      try { const rows = await lease.database.all("select * from gateway_command_claims union all select command_id,receipt_json,proof_digest,committed_at_ms,command_id from gateway_command_receipts"); expect(JSON.stringify(rows)).not.toContain("never-store-this-value"); expect(JSON.stringify(await lease.database.all("select * from mutation_records"))).not.toContain("never-store-this-value"); } finally { await lease.release(); }
+      try { const rows = await lease.database.all("select command_id,claim_json,proof_digest,claimed_at_ms,run_id from gateway_command_claims union all select command_id,receipt_json,proof_digest,committed_at_ms,command_id from gateway_command_receipts"); expect(JSON.stringify(rows)).not.toContain("never-store-this-value"); expect(JSON.stringify(await lease.database.all("select * from mutation_records"))).not.toContain("never-store-this-value"); } finally { await lease.release(); }
     } finally { await reopened.close(); await secondPool.closeAll(); }
   }));
   it("two separate SQL owners grant only one send claim", async () => fixture(async (store, _pool, root) => {

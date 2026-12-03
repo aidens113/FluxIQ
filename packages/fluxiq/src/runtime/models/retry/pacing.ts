@@ -6,6 +6,7 @@
 // real time under its own signal and counts for itself (`./wait.ts`).
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { AutomationStudioLlmRunAsks } from "./asks.ts";
 
 export type AutomationStudioLlmModelPacingPorts = {
   /** Sleeps, or resolves early when the signal aborts. Absent, real time. */
@@ -24,7 +25,15 @@ export class AutomationStudioLlmModelPacing {
   /** Usable answers so far: what a round compares to know whether it got one. */
   answers = 0;
 
-  constructor(readonly ports: AutomationStudioLlmModelPacingPorts = {}) {}
+  /** The run whose waits these are: one for all the work done inside it, observed or not (`observing`), so what is counted for the run is counted once. */
+  readonly run: AutomationStudioLlmModelPacing;
+  /** What the run's asks have come to, for every one of them. */
+  readonly asks: AutomationStudioLlmRunAsks;
+
+  constructor(readonly ports: AutomationStudioLlmModelPacingPorts = {}, run?: AutomationStudioLlmModelPacing) {
+    this.run = run ?? this;
+    this.asks = run?.asks ?? new AutomationStudioLlmRunAsks();
+  }
 
   /** The run's pacing, inside one. */
   static current(): AutomationStudioLlmModelPacing | undefined {
@@ -38,12 +47,13 @@ export class AutomationStudioLlmModelPacing {
 
   /** Runs `work` as the run around it waits, also telling `waiting` of each wait made inside. */
   static async observing<T>(waiting: (milliseconds: number) => void, work: () => Promise<T>): Promise<T> {
-    const outer = AutomationStudioLlmModelPacing.current()?.ports ?? {};
+    const around = AutomationStudioLlmModelPacing.current();
+    const outer = around?.ports ?? {};
     const told = (milliseconds: number): void => {
       outer.waiting?.(milliseconds);
       waiting(milliseconds);
     };
-    return await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ ...outer, waiting: told }), work);
+    return await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ ...outer, waiting: told }, around?.run), work);
   }
 
   /** A usable answer came: the next failure waits from the start of the schedule. */

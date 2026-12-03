@@ -62,7 +62,7 @@ async function endedResult(events: AsyncGenerator<FluxNodeRunEvent>): Promise<Ex
   for await (const event of events) {
     if (event.type === "ended") return event.result;
   }
-  throw new SdkError("stream_lost", "The event stream closed without the run's ended event.");
+  throw new SdkError("protocol", "The run's events ended without its ended event.");
 }
 
 function refusedBody(what: string, issues: Array<{ path: string; message: string }>): string {
@@ -270,7 +270,7 @@ export class FluxIQ {
    */
   follow(runId: string, after: number | FollowOptions = 0, signal?: AbortSignal): AsyncGenerator<FluxNodeRunEvent> {
     const options: FollowOptions = typeof after === "number" ? { after, ...(signal === undefined ? {} : { signal }) } : after;
-    const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+    const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, onUnreachable: options.onUnreachable, ...(options.signal === undefined ? {} : { signal: options.signal }) });
     return answeringEvents(this.#transport, runId, events, { answer: followAnswer(options), onEvent: options.onEvent });
   }
 }

@@ -70,6 +70,7 @@ import { readAutomationStudioActionDeclaration, type AutomationStudioActionPermi
 import type { AutomationStudioInstructedConsequence } from "./instructed.ts";
 import { automationStudioActionPermissionProjection } from "./projection.ts";
 import { automationStudioActionAssessmentEffect, beginAutomationStudioActionAssessment } from "./assessment-observation/index.ts";
+import { AutomationStudioActionPermissionShownText } from "./shown-text.ts";
 import { AUTOMATION_STUDIO_ACTION_PERMISSION_TASK_START, automationStudioActionPermissionTaskStartSentence, isAutomationStudioActionPermissionTaskStart } from "./task-start.ts";
 import {
   AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX,
@@ -116,13 +117,11 @@ export type AutomationStudioActionPermissionGateInput = {
 export class AutomationStudioActionPermissionGate {
   private readonly permitted: Set<AutomationStudioActionConsequence>;
   /**
-   * Every distinct string shown, normalised, kept as long as the gate is: a
-   * header and footer on every page are held once. No budget forgets any of
-   * them (t1131): until t195-w20g the gate stopped recording at one, and until
-   * t1131 it forgot the oldest, so on a long build a control the model had been
-   * shown was asked about unnamed and a person was right to refuse it.
+   * What the run was shown, kept as long as the gate is, each piece of it once (`./shown-text.ts`). No budget forgets
+   * any of it (t1131): until t195-w20g the gate stopped recording at one, and until t1131 it forgot the oldest, so on
+   * a long build a control the model had been shown was asked about unnamed and a person was right to refuse it.
    */
-  private readonly shown = new Set<string>();
+  private readonly shown = new AutomationStudioActionPermissionShownText();
   private readonly records: AutomationStudioActionDeclarationRecord[] = [];
   /** Raised and not declined: still waiting, or nobody answered. While it stands, no new request is raised. */
   private outstanding: AutomationStudioActionPermissionRequest | undefined;
@@ -345,8 +344,7 @@ export class AutomationStudioActionPermissionGate {
     while (pending.length) {
       const item = pending.pop();
       if (typeof item === "string") {
-        const text = normalised(item);
-        if (text) this.shown.add(text);
+        this.shown.note(item);
         continue;
       }
       if (!item || typeof item !== "object" || seen.has(item)) continue;
@@ -509,16 +507,9 @@ export class AutomationStudioActionPermissionGate {
     return outcome.entries;
   }
 
-  /** Whether the name appears in anything the model was shown. */
-  private wasShown(name: string): boolean {
-    if (this.shown.has(name)) return true;
-    for (const text of this.shown) if (text.includes(name)) return true;
-    return false;
-  }
-
   /** The name as a request may carry it, or `null` when it was never shown. */
   private carriedName(name: string): string | null {
-    if (!this.wasShown(name)) return null;
+    if (!this.shown.holds(name)) return null;
     const bounded = name.length > AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX
       ? `${name.slice(0, AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX - 3).trimEnd()}...`
       : name;
@@ -560,8 +551,4 @@ function shownValue(execution: JsonValue | AutomationStudioLlmEvidenceToolExecut
     return (execution as AutomationStudioLlmEvidenceToolExecutionResult).evidence;
   }
   return execution;
-}
-
-function normalised(text: string): string {
-  return text.replace(/\s+/gu, " ").trim();
 }

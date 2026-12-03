@@ -23,13 +23,14 @@ import { fluxNodePathOfAttempt } from "./attempt-path.ts";
 import { FLUXNODE_SUMMARY_ROWS, type FluxNodeCheckBridge } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
 import { fluxNodeInferredType, fluxNodeShapedOutputs, fluxNodeStoredRows, type FluxNodeShapedOutputs } from "./outputs/index.ts";
+import { FLUXNODE_PARKED } from "./run-control/index.ts";
 import { FLUXNODE_INTERRUPTED } from "./run-store/index.ts";
 
 const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> = Object.freeze({
-  permission: "A person needs to allow a lasting act before the run can go on.",
-  person_only_check: "A person needs to clear a check on the page before the run can go on.",
-  stuck_in_a_loop: "The run kept getting stuck, and a person needs to say whether it should keep going.",
-  model_key_locked: "Model access was unavailable. A person needs to check the model configuration before the run can go on.",
+  permission: "It needs your OK before it does something that cannot be taken back.",
+  person_only_check: "It reached something only you can do, such as a sign-in or a check. Finish it there, then carry on.",
+  stuck_in_a_loop: "It kept getting stuck, so it stopped spending to ask you whether to keep going.",
+  model_key_locked: "Model access was unavailable. Check the model settings in FluxIQ, then carry on.",
   interrupted: FLUXNODE_INTERRUPTED
 });
 /** What the result reads of an attempt's answer: the attempt, the result it stored, and what confirmed it. */
@@ -54,6 +55,8 @@ export type FluxNodeResultInput = {
   endedAt: number;
   /** What a person must set up before the attempt can start or go on (`../answer-first/setup/`): the run waits for them, in these words. */
   setup?: { say: string } | undefined;
+  /** The run's host took its place back while a person held it (t1131 H-3): it waits to be resumed, and says so. */
+  parked?: boolean | undefined;
 };
 
 export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<FluxNodeRunResult> {
@@ -73,7 +76,7 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot.
     ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson) ? { resumeHandle: input.resumeHandle } : {}),
     ...(input.failed ? { endingCode: input.failed.code, endingCause: failureWords(input.failed.cause) } : {}),
-    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
+    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: input.parked ? FLUXNODE_PARKED : attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
     ...(lineage.length ? { lineage } : {}),

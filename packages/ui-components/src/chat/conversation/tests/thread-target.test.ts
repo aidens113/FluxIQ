@@ -123,6 +123,14 @@ test("reading every turn takes bounded pages from the start and counts nothing o
   assert.equal(tail.ok && tail.value.anchorTurnId, "far-t120");
 });
 
+test("t1131 finding 16: reading every turn goes to the end of a thread longer than the old page cap", async () => {
+  const core = threadsCore([thread("far", { projectId: "project-9" }, 5_300)]);
+  const read = core.transport().conversation.readThread;
+  const all = await readThreadTail(read, { conversationId: "far", projectId: "project-9", anchorTurnId: undefined, window: ALL_TURNS });
+  assert.equal(all.ok && all.value.turns.length, 5_300);
+  assert.equal(all.ok && all.value.complete, true);
+});
+
 test("a read from an anchor with an unknown count stays unknown", async () => {
   const core = threadsCore([thread("far", { projectId: "project-9" }, 30)]);
   const read = core.transport().conversation.readThread;

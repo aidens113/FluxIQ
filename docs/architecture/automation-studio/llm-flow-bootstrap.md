@@ -63,7 +63,8 @@ Retries share the caller's build or run purse. A standalone build-test judge
 given a remaining budget opens the same existing purse mechanism for the whole
 check, so retries and confirmations cannot each spend that budget independently.
 The harness returns screened billed usage even when the provider reply is
-malformed; unbilled refusals remain unbilled. Completed receipts remain in the
+malformed; unbilled refusals remain unbilled, and a request that was sent and lost
+is charged what was measured of it, or its hold. Completed receipts remain in the
 check's reported spend if a later request times out. An unresolved in-flight
 request is not counted as a known completed charge.
 
@@ -1062,8 +1063,10 @@ permission gate, then the act gate, then the row sink. A round that ends any way
 result is read by the keep-going table (`runtime/answer-first/keep-going/`), whose order
 is: a person's Stop, an achieved result, budget gone or an empty balance, a call only a
 person can get past (a key rejected or missing, an unknown model, a request the provider
-refuses: asked once, what was done kept, and the run waits for setup with the cause),
-provider silent (a wait of 1 s doubling to 60 s, said in chat and costing nothing), and
+refuses, a provider that says to come back later than the longest wait, a call that throws
+the same thing every time: what was done kept, and the run waits for setup with the cause),
+provider silent (a wait of 1 s doubling to 60 s, said in chat; the wait costs nothing, and a
+request that may have been billed is charged), and
 everything else, which starts a fresh round from the page as it stands with the same draft,
 act record and tried record. Every loop failure code is mapped, and a new one fails compile.
 Rounds in a row that got no usable answer from the model, and decisions in a row that could

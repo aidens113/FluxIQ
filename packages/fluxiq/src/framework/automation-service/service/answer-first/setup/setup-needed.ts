@@ -3,8 +3,8 @@
 // started. No failure is reported, because no task was tried. A code the table does not answer
 // for, and a person's Stop, go on as they were thrown.
 //
-// **A call only a person can get past** (a key rejected, an unknown model, a request the provider will not take:
-// `../../../../../runtime/answer-first/keep-going/refused-request.ts`, t1131) is the same step, whether or not the
+// **A call only a person can get past** (a key rejected, an unknown model, a request the provider will not take, a provider
+// that said to come back later than Core waits, a call that throws the same thing every time: `../../../../../runtime/answer-first/keep-going/refused-request.ts`, t1131) is the same step, whether or not the
 // attempt had done something first: what it did is kept (`../attempt/rounds.ts`), and this says the cause and what to do.
 //
 // **The return is not in the build's result union**, which this lane does not own and which a

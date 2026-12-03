@@ -4,11 +4,12 @@
 //
 // An attempt that returned waiting on a person-only check, with nobody to ask, did not get cut
 // off. It said what it needs and stopped, so it stays as it is (`./check-missing.ts`). The same for one
-// that kept getting stuck with nobody to ask.
+// whose permission question nobody answered as it started, and one that kept getting stuck with nobody
+// to ask.
 
 import type { AutomationStudioTaskAttemptFields } from "@fluxiq/contracts/automation";
 import type { AutomationStudioAnswerFirstAttemptRecord } from "../attempt-store/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING, AUTOMATION_STUDIO_ANSWER_FIRST_STUCK_MISSING } from "./check-missing.ts";
+import { AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING, AUTOMATION_STUDIO_ANSWER_FIRST_PERMISSION_MISSING, AUTOMATION_STUDIO_ANSWER_FIRST_STUCK_MISSING } from "./check-missing.ts";
 
 /** The row as interrupted, or nothing where it should stay as it is. */
 export function automationStudioAnswerFirstInterruptedView(record: AutomationStudioAnswerFirstAttemptRecord): AutomationStudioAnswerFirstAttemptRecord | undefined {
@@ -17,6 +18,7 @@ export function automationStudioAnswerFirstInterruptedView(record: AutomationStu
   if (attempt.status === "waiting_for_person") {
     if (attempt.waitingFor === "interrupted") return undefined;
     if (attempt.waitingFor === "person_only_check" && record.result?.missingWhat?.includes(AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING)) return undefined;
+    if (attempt.waitingFor === "permission" && record.result?.missingWhat?.includes(AUTOMATION_STUDIO_ANSWER_FIRST_PERMISSION_MISSING)) return undefined;
     if (attempt.waitingFor === "stuck_in_a_loop" && record.result?.missingWhat?.includes(AUTOMATION_STUDIO_ANSWER_FIRST_STUCK_MISSING)) return undefined;
   }
   const { status: _status, waitingFor: _waitingFor, ...held } = attempt as AutomationStudioTaskAttemptFields & { status: unknown; waitingFor?: unknown };

@@ -16,6 +16,6 @@ export function waitingWords(waitingFor: WaitingFor, hasResult: boolean): { head
     case "stuck_in_a_loop":
       return { headline: "I keep getting stuck on this", lead: `I stopped spending to ask you. ${hasResult ? "Here is what I have so far." : "I have nothing to show yet."}` };
     case "interrupted":
-      return { headline: "This was cut off", lead: `FluxIQ restarted while I was working on it. ${hasResult ? "Here is what I have so far." : "I have nothing to show yet."} Press Keep going to carry on.` };
+      return { headline: "This was cut off", lead: `It stopped while I was working on it. ${hasResult ? "Here is what I have so far." : "I have nothing to show yet."} Press Keep going to carry on.` };
   }
 }

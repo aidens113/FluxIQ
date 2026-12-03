@@ -26,8 +26,8 @@
 //   while  -- the check has just been asked, on its own line, and held. While
 //             it replays, the body runs once and the check is asked again.
 //             No count of passes ends it (t1131; it was 100): passes in a row
-//             that got nowhere while the check still held fail the span's last
-//             member, exactly as a do-while's do. A check whose own ask did
+//             that made no progress while the check still held fail the span's
+//             last member, exactly as a do-while's do. A check whose own ask did
 //             not hold runs the span zero times in the Flow, so no loop is
 //             planned on it; the walker excuses that check (`./replay-draft.ts`).
 //
@@ -42,16 +42,18 @@
 // the Flow stops there. Only an author's `most` bounds it, and reaching it ends
 // the loop: not a failure, unlike a list's bound, because the Repeat node leaves
 // on `done` and the Flow carries on. With no `most` there is no count at all
-// (t1131; it took the Repeat node's old default of 50): a pass that stored no
-// row no earlier pass of the span stored, and whose calls showed no change on
-// the page (no state digest that moved), got nowhere, and once
-// `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` passes in a row got nowhere the
+// (t1131; it took the Repeat node's old default of 50): what a pass's progress
+// is is the engine's own rule, kept by its own tracker
+// (`engine/automation/progress/`): a row no earlier pass of the span stored, or
+// a state digest the loop has not been in. Once
+// `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` passes in a row made none the
 // last member's pass fails `core.replay.no_progress` and the loop goes no
 // further, as the Flow's Repeat would (`engine/automation/repeat-progress/`,
-// whose tolerance this is), and the build repairs it. With no `most`, a pass
-// with neither a new row nor a digest at all is not taken as progress: a loop
-// the test cannot see move is ended, never left to spin. Under an author's
-// `most` only digests that show the page as it was count against a pass.
+// whose tolerance this is), and the build repairs it. A pass with neither a row
+// nor a digest is no progress: a loop the test cannot see move is ended, never
+// left to spin. Under an author's `most` a pass no state was seen in is not
+// counted, since that number ends the loop, for as many of them as
+// `AUTOMATION_STUDIO_MAX_UNSEEN_PASSES`.
 // `ended` from any other member, or outside a do-while, reads as `failed`,
 // and ends the loop too: the list that member moves has no more pages, so a
 // later pass would only send it again to hear the same (t688, live run
@@ -97,6 +99,7 @@
 // members before it produced on this pass. Each pass starts with none of the
 // last pass's, so a stale value from an earlier row is never sent.
 
+import { AutomationStudioLoopProgress } from "../../../../engine/automation/progress/index.ts";
 import { AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT } from "../../../../engine/automation/repeat-progress/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { automationStudioFlowDraftReplayObservation as observeReplay, type AutomationStudioFlowDraftReplayObservation as ReplayObservation } from "./observation.ts";
@@ -133,7 +136,7 @@ import {
   type AutomationStudioNodeReplayPass
 } from "./replay.ts";
 
-/** A do-while or a while over a check whose passes, `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` in a row, stored no new row and moved nothing on the page (header). */
+/** A do-while or a while over a check whose passes, `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` in a row, made no progress (header). */
 export const AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE = "core.replay.no_progress";
 
 /** A step whose state binding had nothing to take its value from: nothing was sent. */
@@ -438,24 +441,15 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
   };
   // The member whose `ended` answer ends a do-while (see the header).
   const ender = plan.kind === "do-while" ? plan.members.at(-1) : undefined;
-  // What each pass got done, for a do-while's progress (header): rows no earlier pass stored, and a digest that moved.
-  const rowsStored = new Set<string>();
-  let passMoved = false;
-  let passNewRow = false;
-  let passSeen = false;
-  let stillPasses = 0;
+  // What each pass got done, by the engine's own rule (header).
+  const progress = new AutomationStudioLoopProgress();
   let stoodStill = false;
   const weigh = (answer: AutomationStudioFlowDraftReplayAnswer, mode: AutomationStudioFlowDraftReplayMode): void => {
     if (!answer.readable) return;
     const digests = answer.result.stateDigests;
-    if (answer.result.targetsUnchanged !== undefined || (digests?.before !== undefined && digests.after !== undefined)) passSeen = true;
-    if (answer.result.targetsUnchanged === false || (digests?.before !== undefined && digests.after !== undefined && digests.before !== digests.after)) passMoved = true;
-    for (const row of automationStudioFlowDraftReplayStoredRecords(answer, mode) ?? []) {
-      const said = canonicalRow(row);
-      if (!rowsStored.has(said)) passNewRow = true;
-      rowsStored.add(said);
-    }
+    progress.step({ rows: automationStudioFlowDraftReplayStoredRecords(answer, mode), before: digests?.before, after: digests?.after, unchanged: answer.result.targetsUnchanged === true });
   };
+  const gotNowhere = (bounded: boolean): boolean => progress.end(bounded) >= AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT;
   // One pass of every member, on `row` for a list: `stopped` when the walk
   // stops, `ended` when a do-while's last member ended the loop, `failed` when
   // a member did not pass, else `passed`.
@@ -577,18 +571,15 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     // Reaching an author's `most` ends the loop as the Repeat node's `done` does: no failure (see the header).
     while (plan.most === undefined || count < plan.most) {
       count += 1;
-      passMoved = false;
-      passNewRow = false;
-      passSeen = false;
+      progress.begin();
       const ran = await runPass(count);
       if (ran === "stopped") { stopped = true; break; }
       // Ended, or a pass that did not pass, which would stop the Flow there.
       if (ran !== "passed" || once) break;
       // An author's last pass ends the loop whatever it did, as the Repeat's `done` does.
       if (plan.most !== undefined && count >= plan.most) break;
-      // Passes in a row that got nowhere, past the Repeat's own tolerance: the last member fails the last of them (see the header).
-      stillPasses = passNewRow || passMoved || (plan.most !== undefined && !passSeen) ? 0 : stillPasses + 1;
-      stoodStill = stillPasses >= AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT;
+      // Passes in a row that made no progress, past the Repeat's own tolerance: the last member fails the last of them (see the header).
+      stoodStill = gotNowhere(plan.most !== undefined);
       if (stoodStill) break;
     }
   } else {
@@ -599,8 +590,7 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     let holds = true;
     while (holds) {
       count += 1;
-      passMoved = false;
-      passNewRow = false;
+      progress.begin();
       const ran = await runPass(count);
       if (ran === "stopped") { stopped = true; break; }
       if (once || ran === "no_more") break;
@@ -611,9 +601,9 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
       holds = answer.readable && automationStudioNodeReplayStatus(answer.result.resultCode, checkMode) === "replayed";
       // The answer that ends the loop is the loop ending, not a step failing.
       observe(plan.over, callId, answer, "replayed", count + 1, checkMode);
-      // The check still holds: passes in a row that got nowhere will not end it, past the Repeat's own tolerance (see the header).
-      stillPasses = passNewRow || passMoved ? 0 : stillPasses + 1;
-      stoodStill = holds && stillPasses >= AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT;
+      weigh(answer, checkMode);
+      // The check still holds: passes in a row that made no progress will not end it, past the Repeat's own tolerance (see the header).
+      stoodStill = gotNowhere(false) && holds;
       if (stoodStill) break;
     }
   }
@@ -655,13 +645,6 @@ function memberOutcome(
     ...(status !== "replayed" && withheldBy !== undefined ? { withheldBy, excused: "withheld" as const } : {}),
     passes
   };
-}
-
-/** A stored row in one canonical form, so the same row stored again is the same text. */
-function canonicalRow(value: JsonValue): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalRow).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalRow(value[key] as JsonValue)}`).join(",")}}`;
-  return JSON.stringify(value);
 }
 
 function isRecord(value: JsonValue | undefined): value is JsonObject {

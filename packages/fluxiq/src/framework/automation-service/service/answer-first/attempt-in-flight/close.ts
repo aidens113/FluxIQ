@@ -16,11 +16,11 @@
 // (`../run-acts/act-writes.ts`): the next Core reads exactly what this one left.
 
 import { AutomationStudioTaskAttemptClosed } from "./closed-error.ts";
-import { automationStudioTaskAttemptsHeldOf } from "./held-of.ts";
+import { automationStudioServiceTaskAttemptsOf } from "./service-attempts.ts";
 
 /** Stops every attempt the service is running and waits for each to stop (header). Called again, it waits for the same. */
 export async function closeAutomationStudioTaskAttempts(owner: object): Promise<void> {
-  const held = automationStudioTaskAttemptsHeldOf(owner);
+  const held = automationStudioServiceTaskAttemptsOf(owner);
   if (!held.closing.signal.aborted) held.closing.abort(new AutomationStudioTaskAttemptClosed());
   await Promise.all([...held.running]);
   held.closed = true;

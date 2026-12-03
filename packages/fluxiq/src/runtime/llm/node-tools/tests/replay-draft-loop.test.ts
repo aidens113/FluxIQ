@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { automationStudioFlowDraftReplaySteps, replayAutomationStudioFlowDraft, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { AUTOMATION_STUDIO_MAX_UNSEEN_PASSES } from "../../../../engine/automation/progress/index.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE, AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_UNRESOLVED_BINDING_CODE, type AutomationStudioFlowDraftReplayNode } from "../replay/index.ts";
 
 const REPLAYED = "core.replay.replayed";
@@ -60,9 +61,10 @@ type Call = { callId: string; value: JsonObject };
 
 /**
  * A host: the list returns `rows` (no `outputs` when undefined); `answers` overrides a call's code by its call id.
- * `moves` is how many calls show the page moving (a state digest that changed); the rest show it as it was.
+ * `moves` is how many calls show the page moving (a state digest that changed); the rest show it as it was. `turns` is
+ * how many states the calls go round, one after the other.
  */
-function host(options: { rows?: JsonValue; answers?: Record<string, string>; checks?: number; moves?: number } = {}) {
+function host(options: { rows?: JsonValue; answers?: Record<string, string>; checks?: number; moves?: number; turns?: number } = {}) {
   const calls: Call[] = [];
   let moved = 0;
   let checks = options.checks ?? 0;
@@ -78,7 +80,8 @@ function host(options: { rows?: JsonValue; answers?: Record<string, string>; che
     const moves = options.moves !== undefined && moved < options.moves;
     if (moves) moved += 1;
     return {
-      ...(options.moves === undefined ? {} : { stateDigests: moves ? { before: `page.${moved}`, after: `page.${moved + 1}` } : { before: "page.still", after: "page.still" } }),
+      ...(options.moves === undefined ? {} : { stateDigests: moves ? { before: `page.${moved}`, after: `page.${moved + 1}` } : { before: `page.${moved + 1}`, after: `page.${moved + 1}` } }),
+      ...(options.turns === undefined ? {} : { stateDigests: { before: `view.${calls.length % options.turns}`, after: `view.${(calls.length + 1) % options.turns}` } }),
       kind: "llm_evidence_tool_execution",
       evidence: { call: callId },
       effectApplied: code === REPLAYED,
@@ -409,6 +412,23 @@ describe("a do-while repeat, in the build's test", () => {
     const seen = host({ rows: ROWS, moves: 0 });
     expect((await test(doWhileDraft(8), seen)).verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
     expect(seen.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(4);
+  });
+
+  it("t1131 finding 2: fails a loop whose passes only come back to states it was in, and a check that goes on holding over them", async () => {
+    const executor = host({ rows: ROWS, turns: 3 });
+    const replayed = await test(doWhileDraft(), executor);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBeLessThan(8);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
+    const bounded = host({ rows: ROWS, turns: 3 });
+    expect((await test(doWhileDraft(500), bounded)).verdict.ok).toBe(false);
+    expect(bounded.calls.length).toBeLessThan(20);
+  });
+
+  it("t1131 finding 2: ends a loop its author gave more passes than it can be seen to need, where nothing can be seen of it", async () => {
+    const executor = host();
+    const replayed = await test(doWhileDraft(Number.MAX_SAFE_INTEGER), executor);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(AUTOMATION_STUDIO_MAX_UNSEEN_PASSES + 3);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
   });
 
   it("refuses when the read fails on pass 1: a real failure, and the loop goes no further", async () => {

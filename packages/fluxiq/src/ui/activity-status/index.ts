@@ -32,7 +32,7 @@ export { ACTIVITY_PAGE_PREPARATION_WORDS, ACTIVITY_RECORDED_CHECK_WORDS, activit
 export { stepRecovery, type ActivityStepRecovery } from "./step-recovery.ts";
 export { stepSkip, type ActivityStepSkip } from "./step-skip.ts";
 export { SupervisorEnding, type SupervisorEndingWords } from "./supervisor-ending.ts";
-export { UnitHistory } from "./unit-history.ts";
+export { UnitHistory, type UnitHistoryAccepted, type UnitHistoryRow } from "./unit-history.ts";
 export { UnitSituation, type UnitState } from "./unit-situation.ts";
 export { longestWordCut } from "./word-cut.ts";
 export { activityWording, type ActivityWording } from "./wording.ts";

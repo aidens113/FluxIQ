@@ -1,4 +1,4 @@
-import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
+import type { AutomationStudioProgressView } from "../progress/index.ts";
 
 /**
  * How many times state routing may return the run to one node without the run
@@ -9,31 +9,12 @@ import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
  * It is the user's rule (2026-10-02): "if it keeps looping back to the same
  * step and not progressing ENOUGH TIMES, it should count as failed". It hands
  * the Flow to repair and never ends the task, and any progress starts it again.
+ * What progress is is `../progress/`'s to say: a new item, a new row or a new
+ * state, never a pass of a loop by itself.
  * Returns to a lifecycle checkpoint are judged by the same number
  * (`../step-loop/lifecycle/route-guard.ts`).
  */
 export const AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT = 3;
-
-/** The nodes whose body passes count as progress -- For Each and Repeat; keyed by definition id, as `graph-run.ts` keys them. */
-const LOOP_DEFINITION_IDS: ReadonlySet<string> = new Set(["builtin.control.for-each", "builtin.control.repeat"]);
-
-/**
- * The run's progress mark: the distinct nodes that acted successfully (that
- * succeeded and were not skipped), plus every For Each or Repeat pass into a
- * body.
- * It only ever grows, so a mark that has not moved between two routes into
- * one node means nothing new happened in between.
- */
-export function automationStudioRunProgressMark(attempts: readonly AutomationStudioNodeAttemptTrace[]): number {
-  const acted = new Set<string>();
-  let passes = 0;
-  for (const attempt of attempts) {
-    if (attempt.status !== "succeeded" || attempt.skipped) continue;
-    acted.add(attempt.nodeId);
-    if (LOOP_DEFINITION_IDS.has(attempt.definitionId) && attempt.route === "body") passes += 1;
-  }
-  return acted.size + passes;
-}
 
 /** The latest route taken to one place: the run's progress mark then, and how many returns in a row had been made without it moving. */
 export type AutomationStudioRouteTaken = { mark: number; returns: number };
@@ -49,35 +30,37 @@ export type AutomationStudioStateRouteAdmission = { admitted: true } | { admitte
 /** One run's record of where state routing has sent it. */
 export type AutomationStudioStateRouteGuard = {
   /**
-   * Records a route into `nodeId` taken at progress `mark`, or refuses it.
-   * A route whose mark has not moved since the previous route into the same
-   * node is a return without progress; the one past
-   * `AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT` is refused. Any progress
-   * resets the count, and routes into different nodes are counted apart.
+   * Records a route into `nodeId` taken now, or refuses it. A route taken with
+   * no progress since the previous route into the same node is a return without
+   * progress; the one past `AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT` is
+   * refused. Any progress resets the count, and routes into different nodes are
+   * counted apart.
    */
-  admit(nodeId: string, mark: number): AutomationStudioStateRouteAdmission;
+  admit(nodeId: string): AutomationStudioStateRouteAdmission;
   /**
    * Records a return to `nodeId` to show a control a later step found on the
-   * page but not shown (`./reopen.ts`, t661), taken at progress `mark`, or
-   * refuses it: one such return per node until the run makes progress, so a
-   * second return to the same opener with nothing done since stops the run.
+   * page but not shown (`./reopen.ts`, t661), or refuses it: one such return per
+   * node until the run makes progress, so a second return to the same opener
+   * with nothing done since stops the run.
    */
-  reopen(nodeId: string, mark: number): boolean;
+  reopen(nodeId: string): boolean;
 };
 
-/** A fresh guard, one per run. */
-export function automationStudioStateRouteGuard(): AutomationStudioStateRouteGuard {
+/** A fresh guard, one per run, over the run's progress (`../progress/`), which it tells of each route it admits. */
+export function automationStudioStateRouteGuard(progress: AutomationStudioProgressView): AutomationStudioStateRouteGuard {
   const routes = new Map<string, AutomationStudioRouteTaken>();
   const reopened = new Map<string, number>();
   return {
-    admit(nodeId, mark) {
-      const previous = routes.get(nodeId);
-      const returns = automationStudioReturnsWithoutProgress(previous, mark);
+    admit(nodeId) {
+      const mark = progress.mark();
+      const returns = automationStudioReturnsWithoutProgress(routes.get(nodeId), mark);
       if (returns > AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT) return { admitted: false, returns };
       routes.set(nodeId, { mark, returns });
+      progress.routed();
       return { admitted: true };
     },
-    reopen(nodeId, mark) {
+    reopen(nodeId) {
+      const mark = progress.mark();
       if (reopened.get(nodeId) === mark) return false;
       reopened.set(nodeId, mark);
       return true;

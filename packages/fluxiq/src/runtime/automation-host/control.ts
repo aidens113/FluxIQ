@@ -29,12 +29,20 @@ export type AutomationStudioRunControlHolder = "fluxiq" | "person";
 /** What the run is doing while it runs, as far as a person needs to know. */
 export type AutomationStudioRunControlPhase = "executing" | "adapting";
 
-/** One thing that happened to a run's control, in order. Kept for the run's record. */
+/**
+ * One thing that happened to a run's control, in order. `parked` is a hold that
+ * lasted as long as its host allows one: the host took its place back, and the
+ * run parked with what it kept.
+ */
 export type AutomationStudioRunControlEvent =
   | { kind: "pause_requested"; at: number; holder: AutomationStudioRunControlHolder; reason?: string }
   | { kind: "paused"; at: number; holder: AutomationStudioRunControlHolder; nodeId: string; step: number }
   | { kind: "resumed"; at: number; nodeId?: string; afterManualAction: boolean; note?: string }
-  | { kind: "stopped_while_paused"; at: number; nodeId: string };
+  | { kind: "stopped_while_paused"; at: number; nodeId: string }
+  | { kind: "parked"; at: number; nodeId: string };
+
+/** How many of each event a run's control has seen. */
+export type AutomationStudioRunControlEventCounts = Record<AutomationStudioRunControlEvent["kind"], number>;
 
 /**
  * A live run's control, as any surface reads it. `nodeId` and `step` name the
@@ -55,6 +63,9 @@ export type AutomationStudioRunControlSnapshot = {
   reason?: string;
   /** The last node the run reached, paused or not. */
   lastNodeId?: string;
+  /** Every event so far, counted. */
+  counts: AutomationStudioRunControlEventCounts;
+  /** The latest events, oldest first: never all of them, so a snapshot does not grow with how often a run was held. */
   history: AutomationStudioRunControlEvent[];
 };
 
@@ -91,8 +102,8 @@ export type AutomationStudioRunCheckpoint = {
 
 /**
  * How a held run was let go. `resume` goes on from the node it held before;
- * `stop` ends the run as cancelled with `message` -- a run stopped while held,
- * or one held past its limit.
+ * `stop` lets go of what the run was doing, with `message` -- a run stopped while
+ * held, or one whose host took its place back and which parks.
  */
 export type AutomationStudioRunCheckpointOutcome =
   | { outcome: "resume"; afterManualAction: boolean }

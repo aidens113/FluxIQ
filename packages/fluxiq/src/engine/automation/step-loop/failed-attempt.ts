@@ -125,7 +125,8 @@ export async function automationStudioStepFailedAttempt(
   const settled = attempts[attemptIndex]!;
   const { wait, hint, siteAsked } = automationStudioPlannedRetryWait({
     retryBackoffMs: ladder.kind === "retry" ? ladder.backoffMs : undefined, hintedWaitMs: fault?.hintedWaitMs, settledAt: settled.finishedAt ?? settled.startedAt, now: now(),
-    nodeWaitedMs: runState.defence.nodeWaitedMs(failedNode.id), runWaitedMs: runState.defence.runWaitedMs(), node: failedNode
+    nodeWaitedMs: runState.defence.nodeWaitedMs(failedNode.id), runWaitedMs: runState.defence.runWaitedMs(),
+    lastWaitMs: runState.defence.lastWaitMs(), maxAttempts: retryPolicy.maxAttempts, attemptsMade: ctx.arrival.attempts, node: failedNode
   });
   // What the ladder chose, in a person's words. A stop says what happens next,
   // so it is said once that is known: before On Fail when the Flow has a way on

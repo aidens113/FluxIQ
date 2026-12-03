@@ -266,3 +266,13 @@ describe("AutomationHierarchyBrowserPaging", () => {
     expect(loader).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("hierarchy SQL browser transport: whole pages", () => {
+  it("t1131 finding 16: every entry of a returned page is mapped, whatever page size was asked", async () => {
+    const items = Array.from({ length: 300 }, (_, index) => sqlEntry(`child-${index}`, "flow-a"));
+    const post = vi.fn(async () => ({ ok: true, payload: { page: { items, nextCursor: "cursor.2", hasMore: true } } }));
+    const loader = createAutomationHierarchyChildrenTransport({ post } as unknown as Pick<ProgramCommandTransport, "post">);
+    const page = await loader({ projectId: "project-a", parentId: "flow-a", cursor: null, limit: 100, signal: new AbortController().signal });
+    expect(page?.items).toHaveLength(300);
+  });
+});

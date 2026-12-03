@@ -18,8 +18,9 @@
 //     no, unsure                       refused with the screened reason; the digest is kept
 //     not judged                       refused, the digest not kept: no answer came back. Another in a row
 //                                      waits first, longer each time, so no check is asked in a tight loop (t1131)
-//     refused for a person to put      thrown as the refusal it is (a key rejected, an unknown model): the round
-//     right                            ends and the run waits for them, as at a decision (t1131)
+//     refused for a person to put      thrown as the refusal it is (a key rejected, an unknown model, a provider that
+//     right                            said to come back later): the round ends and the run waits for them, as at a
+//                                      decision (t1131)
 //     refused by the purse             thrown, so the round ends as a budget-out
 //
 // **The caller's confirmation** (`confirm`, from `AutomationStudioAnswerFirstCallerOptions`;

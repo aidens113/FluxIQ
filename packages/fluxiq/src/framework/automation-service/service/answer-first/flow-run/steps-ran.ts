@@ -48,7 +48,7 @@ const STEP_BOUND = /^Maximum step count exceeded: \d+\.$/u;
 
 const SAID = Object.freeze({
   deadline: "The run reached the time this Flow is allowed and stopped here.",
-  stepBound: "The run took as many steps as it is allowed and stopped here.",
+  stepBound: "The run went round without getting anywhere new, so it stopped here.",
   childDeadline: "A Flow this step calls reached the time it is allowed, so the step did not finish.",
   waiting: "This step stopped for a person's answer, and a saved Flow's run asks nobody part way through.",
   unvisited: "The run reached an end with steps it never ran.",

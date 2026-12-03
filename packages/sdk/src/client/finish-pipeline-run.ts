@@ -15,7 +15,7 @@ export function finishPipelineRun<R>(built: BuiltPipeline, result: FluxNodeRunRe
   const declared = built.definition.outputs;
   if (declared !== undefined) {
     const problems = result.outputs.flatMap((record, index) => validateJsonValue(declared, record).map((error) => `record ${index} ${error.path || "(record)"}: ${error.message}`));
-    if (problems.length > 0) throw new SdkError("invalid_outputs", `The engine's records for "${built.definition.name}" do not fit its declared type:\n  ${problems.slice(0, 10).join("\n  ")}`);
+    if (problems.length > 0) throw new SdkError("invalid_outputs", `The engine's records for "${built.definition.name}" do not fit its declared type:\n  ${problems.slice(0, 10).join("\n  ")}${problems.length > 10 ? `\n  and ${problems.length - 10} more` : ""}`);
   }
   const achieved: AchievedPipelineRun<R> = { ...result, status: "achieved", outputs: result.outputs as R[] };
   return achieved;

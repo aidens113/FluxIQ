@@ -10,7 +10,12 @@
 // lands or the attempt is over. `timeoutMs` is a Stop on a clock. An attempt that could not start
 // because something needs setting up first (a missing model key: `../answer-first/setup/`) ends the run
 // waiting for a person, in the setup step's own words (`waitingReason: "setup"`). So does one a refusal only a person
-// can get past stopped part-way (a key rejected, an unknown model), with what it did and spent (`./setup-attempt.ts`).
+// can get past stopped part-way (a key rejected, an unknown model), with what it did and spent, read where it kept them
+// by the id of the attempt the run opened or carried on (`./offline/kept-attempt.ts`).
+//
+// **A run a person holds keeps its host's place as long as the host allows** (t1131 H-3; `./hosts/held-allowance.ts`).
+// Its attempt then stops where it stands and is kept, as a closing Core keeps it, and the run ends waiting for a person
+// with its resume handle, so its browser, its Flow and its place go to the next run. Resuming it carries the attempt on.
 //
 // **A Flow whose recordings the offline engine cannot run fails the run with that cause** (Core `AGENTS.md`, "the
 // offline engine is never left out"; `./offline/engine-failed.ts`). The attempt raises it once its answer is stored, so
@@ -45,6 +50,7 @@ import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/ind
 import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
 import { runWithAutomationStudioRunSecrets } from "../../../../runtime/run-secrets/index.ts";
 import { ClientGatewayRuntimeTransport } from "../../../../runtime/index.ts";
+import { AutomationStudioHeldRunAllowance } from "../../run-control/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import type { AutomationStudioAnswerFirstSetupNeeded } from "../answer-first/setup/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../flow-bootstrap-commands/index.ts";
@@ -59,7 +65,6 @@ import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEng
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeRunOverridesFrame } from "./overrides-frame.ts";
-import { fluxNodeSetupAttempt } from "./setup-attempt.ts";
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
@@ -77,6 +82,8 @@ export type FluxNodeRunContext = {
   startLocationOf: (spec: FluxNodeSpec) => string | undefined;
   /** How long a `person_needed` event waits for the program's answer before the run waits for a person instead. */
   personWaitMs: number;
+  /** How long the host these runs work on keeps its place for one a person holds. Absent, as long as it is held. */
+  heldAllowanceMs?: number | undefined;
   /** The judge-part digest of the latest run on this Flow that a judge confirmed, when one did. */
   judgedWith?: ((flowId: string) => string | undefined) | undefined;
   /** The FluxNodes' pins (`./pin/`). Absent, no run is pinned. */
@@ -153,6 +160,11 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   let answered: AutomationStudioGenerateFlowBootstrapAdaptationAnswered | undefined;
   let setup: { say: string } | undefined;
   let engineFailed = false;
+  let parked = false;
+  // The attempt the engine opens, by its id (`../answer-first/interrupted/`, reached as the evidence reaches the store).
+  const { AutomationStudioAnswerFirstOpenedAttempt } = await import("../answer-first/interrupted/index.ts");
+  const opened = new AutomationStudioAnswerFirstOpenedAttempt();
+  const allowance = context.heldAllowanceMs === undefined ? undefined : new AutomationStudioHeldRunAllowance(context.heldAllowanceMs, () => { parked = true; });
   try {
     if (!run.stopRequested) {
       await runWithAutomationStudioRunSecrets(secrets.values, async () => await runWithAutomationStudioRunOverrides(frame, async () => {
@@ -163,10 +175,11 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
         if (run.stopRequested) return;
         run.whenStopped(() => cancelUntilLanded(context.service, on, attempt));
         const start = context.startLocationOf(spec);
-        const engine = async () => await context.service.generateFlowBootstrapAdaptation({
+        const call = async () => await context.service.generateFlowBootstrapAdaptation({
           projectId: on.projectId, flowId: on.flowId, caller: run.payer ?? context.modelCaller, authoringMode: "answer-first",
           ...fluxNodeAttemptRequest(spec, asked), ...(start === undefined ? {} : { startLocation: start })
         }, callerOptions);
+        const engine = async () => await AutomationStudioAnswerFirstOpenedAttempt.within(opened, async () => await AutomationStudioHeldRunAllowance.within(allowance, call));
         let generated: Awaited<ReturnType<typeof engine>>;
         try {
           generated = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => (Object.keys(acting).length ? await ClientGatewayRuntimeTransport.actingFor(acting, engine) : await engine()));
@@ -191,11 +204,13 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
     offline.stop();
     if (timer !== undefined) clearTimeout(timer);
   }
-  if (engineFailed) return await offlineEngineFailed({ context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest: resolved.judgeDigest });
-  const kept = setup ? await fluxNodeSetupAttempt(context.service, on, run.startedAt) : undefined;
-  if (kept?.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
-  const ended = await fluxNodeResultOf({ run, spec, inputs, answered: answered ?? kept, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup });
-  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || kept !== undefined }) };
+  if (engineFailed) return await offlineEngineFailed({ attemptId: opened.attemptId, context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest: resolved.judgeDigest });
+  const kept = answered ? undefined : await fluxNodeKeptAttempt(context.service, on, opened.attemptId ?? run.carriesAttemptId);
+  // Its attempt worked in this run, rather than only being the one it was to carry on.
+  const worked = kept !== undefined && opened.attemptId !== undefined;
+  if (worked && kept.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
+  const ended = await fluxNodeResultOf({ run, spec, inputs, answered: answered ?? kept, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup, parked });
+  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || worked }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
   return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest: resolved.judgeDigest };
@@ -208,12 +223,12 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
  * and nothing to carry on. Its Flow is not taken as learned.
  */
 async function offlineEngineFailed(given: {
-  context: FluxNodeRunContext; run: FluxNodeRun; registered: FluxNodeRegisteredSpec; on: FluxNodeRegisteredSpec; spec: FluxNodeSpec; inputs: FluxNodeRun["carried"]["inputs"];
+  attemptId: string | undefined; context: FluxNodeRunContext; run: FluxNodeRun; registered: FluxNodeRegisteredSpec; on: FluxNodeRegisteredSpec; spec: FluxNodeSpec; inputs: FluxNodeRun["carried"]["inputs"];
   bridge: FluxNodeCheckBridge | undefined; resumeHandle: string; offline: FluxNodeOfflineRows; settings: Parameters<typeof fluxNodeOfflineResult>[0]["settings"];
   pinned: Parameters<typeof fluxNodeRunPin>[0]["pinned"]; mode: Parameters<typeof fluxNodeRunPin>[0]["mode"]; judgeDigest: string;
 }): Promise<FluxNodeRunOutcome> {
   const { context, run, on } = given;
-  const kept = await fluxNodeKeptAttempt(context.service, on, run.startedAt);
+  const kept = await fluxNodeKeptAttempt(context.service, on, given.attemptId);
   if (kept?.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
   run.tell({ type: "step", flowId: on.flowId, stepId: FLUXNODE_OFFLINE_ENGINE_FAILED, label: "This run failed because the offline engine could not run the Flow on its recordings.", state: "failed" });
   const offline = fluxNodeOfflineResult({ simulation: kept?.attempt.simulation, rows: given.offline, settings: given.settings, started: true });

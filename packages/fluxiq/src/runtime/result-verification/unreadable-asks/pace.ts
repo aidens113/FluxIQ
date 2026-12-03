@@ -6,6 +6,10 @@
 // what to change is the fix; every other one waits by the one schedule of waits for a failing model
 // (`../../models/retry/schedule.ts`), which grows with each in a row and starts over once a reply is read.
 //
+// **A long wait is not one of these.** A provider that says to come back later than the schedule's longest wait is never
+// slept on (`../../models/retry/decision.ts`): the call fails as that, the check ends with it, and the run waits for the
+// person, so the deadline is never extended by it.
+//
 // **A wait is not the check's time.** Its deadline bounds the asking, so every wait made inside the check -- these, and a
 // call's own retries -- is left out of it (`heldMs`), as a wait for a person is. A wait ends at once on the check's signal.
 //

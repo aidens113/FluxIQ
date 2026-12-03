@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioFlowDocument } from "./fixture-contracts.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../../components/automation/timing/index.ts";
 import { runWithAutomationStudioRunOverrides, type AutomationStudioRunOverrides } from "../../../runtime/run-overrides/index.ts";
 import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY, AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, automationStudioNodeRetryPolicy, runAutomationStudioGraph } from "../index.ts";
 
@@ -61,19 +62,27 @@ describe("a graph run's attempts per node come from the run", () => {
     expect((await under({ nodeAttempts: 6 }, () => alwaysFailing(declared))).calls).toBe(6);
   });
 
-  it("waits longer in all at one node when the run attempts more, scaled with its attempts", async () => {
-    // Ten attempts, thirty seconds apart, want 270 s of waiting. The per-node
-    // allowance sized for four attempts (60 s) would leave the last six attempts
-    // with no wait at all; scaled to ten attempts it is 60 s x 9 / 3 = 180 s.
+  it("t1131 finding 8: waits before every attempt, past the allowance scaled with the attempts too", async () => {
+    // Ten attempts, thirty seconds apart: the scaled allowance is 60 s x 9 / 3 = 180 s, and past it the last wait repeats.
     const { calls, waits } = await under({ nodeAttempts: 10, retryWaits: { backoffMs: [30_000] } }, () => alwaysFailing());
     expect(calls).toBe(10);
-    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS * 3);
+    expect(waits).toEqual(Array.from({ length: 9 }, () => 30_000));
+    expect(AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS * 3).toBeLessThan(270_000);
   });
 
-  it("takes the run's own per-node allowance when it gives one", async () => {
+  it("t1131 finding 8: shares the run's own per-node allowance over the retries, when it gives one, so none is made at once", async () => {
     const { waits } = await under({ nodeAttempts: 10, retryWaits: { backoffMs: [30_000], perNodeMs: 90_000 } }, () => alwaysFailing());
+    expect(waits).toHaveLength(9);
     expect(waits.reduce((total, wait) => total + wait, 0)).toBe(90_000);
+    expect(Math.min(...waits)).toBeGreaterThan(0);
   });
+
+  it("t1131 finding 8: never makes an attempt at once, whatever a document declares, and t1131 H-1: makes no more than a step may have", async () => {
+    const declared = flowOf([actionNode("act", { retry: { maxAttempts: Number.MAX_SAFE_INTEGER, backoffMs: 5_000 } })]);
+    const { calls, waits } = await alwaysFailing(declared);
+    expect(calls).toBe(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS);
+    expect(Math.min(...waits)).toBe(5_000);
+  }, 30_000);
 });
 
 describe("the policy a node runs under, as the run sets its floor", () => {
@@ -92,6 +101,10 @@ describe("the policy a node runs under, as the run sets its floor", () => {
     const declared = actionNode("act", { retry: { maxAttempts: 30 } });
     expect(under({ nodeAttempts: 101 }, () => automationStudioNodeRetryPolicy(flowOf([declared]), declared, {})).maxAttempts).toBe(101);
     expect(automationStudioNodeRetryPolicy(flowOf([declared]), declared, {}).maxAttempts).toBe(30);
+  });
+
+  it("t1131 H-1: holds a run's own attempts to the bound every declaration is held to", () => {
+    expect(under({ nodeAttempts: Number.MAX_SAFE_INTEGER }, () => automationStudioNodeRetryPolicy(flowOf([node]), node, {}).maxAttempts)).toBe(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS);
   });
 
   it("is never cut below the run's attempts by the run's per-action allowance", () => {

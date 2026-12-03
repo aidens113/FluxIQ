@@ -138,7 +138,7 @@ describe("a round that cannot go on is not an ending", () => {
     const answer = expectReached(attempt);
     expectPresses(attempt, { card: 1 });
     expect(answer.result?.acts).toHaveLength(1);
-    // That silence itself costs nothing is held by the Stop during such a wait, whose spend is exactly zero (`./person.test.ts`).
+    // What a silence costs is held by the Stop during such a wait: the wait nothing, the unanswered request its hold (`./person.test.ts`).
   });
 
   // t1100: the panel's replay (2026-11-28) read every 400 as silence, waiting 5, 10, 20 and 40 seconds and asking the

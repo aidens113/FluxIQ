@@ -13,7 +13,7 @@
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { AUTOMATION_STUDIO_WITHHELD_VALUE, automationStudioRetryHintMs, type AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
-import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
+import { modelViewAllowance, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTrialFailureHappened } from "./happened.ts";
 
 
@@ -43,8 +43,10 @@ export function automationStudioTrialAbsorbedFeedback(input: {
   targetNotShown?: boolean | undefined;
   /** Set when the step's target matched another row's control (t792): a not-found try then says that. */
   targetOtherRecord?: boolean | undefined;
+  /** The feedback's one model-view allowance, which this step's words draw on in order (header); a fresh whole one where a caller names none. */
+  allowance?: ModelViewAllowance | undefined;
 }): JsonObject[] {
-  const where = passOf(input.pass);
+  const where = passOf(input.pass, input.allowance ?? modelViewAllowance());
   const happenedTo = (category: string): string => category !== "target_not_found" ? automationStudioTrialFailureHappened(category)
     : input.targetOtherRecord ? OTHER_RECORD_HAPPENED : input.targetNotShown ? NOT_SHOWN_HAPPENED : input.targetOnPage ? ON_PAGE_HAPPENED : automationStudioTrialFailureHappened(category);
   return input.absorbed.map(({ failed, retry }) => {
@@ -75,19 +77,19 @@ export function automationStudioTrialAbsorbedFeedback(input: {
 }
 
 /** The pass number, counting from one, and the row's own words when it has some that are not withheld. */
-function passOf(outputs: Readonly<Record<string, JsonValue>> | undefined): { pass?: number; row?: string } {
+function passOf(outputs: Readonly<Record<string, JsonValue>> | undefined, allowance: ModelViewAllowance): { pass?: number; row?: string } {
   const index = outputs?.index;
   if (typeof index !== "number" || !Number.isInteger(index) || index < 0) return {};
-  const row = rowWords(outputs?.item);
+  const row = rowWords(outputs?.item, allowance);
   return { pass: index + 1, ...(row ? { row } : {}) };
 }
 
-function rowWords(item: JsonValue | undefined): string | undefined {
+function rowWords(item: JsonValue | undefined, allowance: ModelViewAllowance): string | undefined {
   const named = item && typeof item === "object" && !Array.isArray(item) ? ROW_NAME_KEYS.map((key) => item[key]).find((value) => typeof value === "string" && value.trim() !== "") : item;
   if (typeof named === "number" && Number.isFinite(named)) return String(named);
   if (typeof named !== "string") return undefined;
   const words = named.replace(/\s+/gu, " ").trim();
-  return words && words !== AUTOMATION_STUDIO_WITHHELD_VALUE && !words.includes(AUTOMATION_STUDIO_WITHHELD_VALUE) ? modelViewText(words).text : undefined;
+  return words && words !== AUTOMATION_STUDIO_WITHHELD_VALUE && !words.includes(AUTOMATION_STUDIO_WITHHELD_VALUE) ? allowance.text(words) : undefined;
 }
 
 function seconds(ms: number): string {

@@ -14,6 +14,7 @@ import type { AutomationStudioFlowRunHandlerExecutionRecord } from "../../../flo
 import type { AutomationStudioIncidentEnding, AutomationStudioNodeAttemptTrace } from "../index.ts";
 import { AUTOMATION_STUDIO_EMPTY_LIFECYCLE_LEDGER } from "../lifecycle/index.ts";
 import type { AutomationStudioLifecycleLedger, AutomationStudioLifecycleBudget, AutomationStudioRecoveryIncident, AutomationStudioHandlerRegistration } from "../lifecycle/index.ts";
+import type { AutomationStudioFrameProgress } from "../progress/index.ts";
 import type { AutomationStudioCompletedAct } from "./completed-act.ts";
 import type { AutomationStudioRunRepair } from "./incident/index.ts";
 
@@ -50,12 +51,14 @@ export type AutomationStudioRunIncident = AutomationStudioRecoveryIncident & {
  * What one executing frame's step loop shows the rest of the run: its graph,
  * its attempts and its values, held by reference. A route from a frame it
  * called reads them to judge the path in this frame (C5) and whether the
- * checkpoint's `requires` are bound here.
+ * checkpoint's `requires` are bound here; its progress says whether the run
+ * has got anywhere since it last went back there (`../progress/`).
  */
 export type AutomationStudioLifecycleFrameView = {
   flow: AutomationStudioFlowDocument;
   attempts: readonly AutomationStudioNodeAttemptTrace[];
   values: Readonly<Record<string, JsonValue>>;
+  progress: AutomationStudioFrameProgress;
 };
 
 /**

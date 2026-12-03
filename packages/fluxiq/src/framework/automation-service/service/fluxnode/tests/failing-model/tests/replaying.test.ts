@@ -1,7 +1,8 @@
 // @fluxiq-test-group real-sql
 // A replay whose repair or judge fails, on the real service with a scripted model and the lending library (`../../library-lane.ts`) and a clock that
 // moves only when the run waits (`../simulated-clock.ts`), t1131. A script that is done and throws was asked over 900 times
-// in minutes (t1136): here it is asked 15 times in the first 10 minutes. What only a person can put right is asked once and
+// in minutes (t1136): here it is asked 5 times in 15 seconds and then waits for the person, and one that throws something new
+// each time is asked 15 times in the first 10 minutes. What only a person can put right is asked once and
 // the run waits for them, saying the cause in plain words; what may pass is waited for and the run goes on; and replies
 // that cannot be used are asked for again at the same growing pace.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ import type { JsonObject } from "../../../../../../../core/index.ts";
 import type { AutomationNodeExecutionResult } from "../../../../../nodes/index.ts";
 import { complete } from "../../../../answer-first/tests/fake-library.ts";
 import { findLoans, findLoansSpec, fluxNodeLane } from "../../library-lane.ts";
-import { ATLAS, expectWaitsForSetup, judged, passing, PERMANENT, providerFailing, scriptDone, TEN_MINUTES_MS, TEN_MINUTES_OF_WAITS } from "../failing.ts";
+import { ATLAS, comeBackLater, expectWaitsForSetup, judged, passing, PERMANENT, providerFailing, scriptDone, TEN_MINUTES_MS, TEN_MINUTES_OF_WAITS, throwing } from "../failing.ts";
 import { simulatedClock } from "../simulated-clock.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -28,10 +29,29 @@ describe("a replay whose model fails", () => {
     return { lane, clock: simulatedClock(lane, stopAtMs === undefined ? {} : { stopAtMs }) };
   }
 
-  it("asks a dead script 15 times in the first 10 minutes of its repair, and a Stop ends it", async () => {
+  it("t1131 finding 12: asks a dead script 5 times for its repair, and waits for the person with what was thrown", async () => {
     const { lane, clock } = await learned(findLoansSpec(), TEN_MINUTES_MS);
     lane.engine.over = () => BROKEN;
     const run = await clock.run({ name: "library.find-loans", inputs: { title: "Clock" } }, { script: scriptDone(() => clock), answers: passing });
+
+    expect(clock.askedAt).toHaveLength(5);
+    expectWaitsForSetup(run.result, /Error: the scripted model was asked for more than its script/u);
+  });
+
+  it("t1131 finding 14: does not sleep on a provider that says to come back in three hours for its repair", async () => {
+    const { lane, clock } = await learned();
+    lane.engine.over = () => BROKEN;
+    const run = await clock.run({ name: "library.find-loans", inputs: { title: "Clock" } }, { script: comeBackLater(() => clock, 3 * 3_600_000), answers: passing });
+
+    expect(clock.askedAt).toHaveLength(1);
+    expect(clock.waits).toEqual([]);
+    expectWaitsForSetup(run.result, /come back in about 3 hours \(after /u);
+  });
+
+  it("asks a model that throws something new each time 15 times in the first 10 minutes of its repair, and a Stop ends it", async () => {
+    const { lane, clock } = await learned(findLoansSpec(), TEN_MINUTES_MS);
+    lane.engine.over = () => BROKEN;
+    const run = await clock.run({ name: "library.find-loans", inputs: { title: "Clock" } }, { script: throwing(() => clock), answers: passing });
 
     expect(clock.askedAt).toHaveLength(15);
     expect(clock.waits).toEqual(TEN_MINUTES_OF_WAITS);

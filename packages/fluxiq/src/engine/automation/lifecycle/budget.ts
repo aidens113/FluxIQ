@@ -2,8 +2,8 @@
 //
 // This module owns the budget's shape and how it is read from a run's
 // recovery settings; the spending is `./budget-ledger.ts`. Handler body steps
-// count against the run's `maxSteps` as ordinary steps, which the step loop
-// already bounds.
+// count against a `maxSteps` the run's caller stated; without one a body has
+// its own steps without progress, as any frame has (`../progress/`).
 //
 // **No default counts (t1131).** A run without a stated allowance has none: it
 // once took 2 routes, 2 alternatives and 3 handler runs per incident and 12 per

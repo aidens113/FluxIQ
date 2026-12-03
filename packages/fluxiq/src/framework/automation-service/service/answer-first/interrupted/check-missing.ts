@@ -5,6 +5,9 @@
 
 export const AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING = "It needs a person to clear a check on the page before it can go on.";
 
+/** The same, where the task asked for permission as it started and nobody answered: it ended before doing anything (t1131 finding 16). */
+export const AUTOMATION_STUDIO_ANSWER_FIRST_PERMISSION_MISSING = "It asked for your OK before doing something that cannot be taken back. Nobody answered, so it has not started.";
+
 /**
  * The same, as rows written before R7 hold it: an attempt that kept getting stuck parked there. No
  * attempt parks on a loop now (`../attempt/rounds.ts`, steered and never parked), so nothing new

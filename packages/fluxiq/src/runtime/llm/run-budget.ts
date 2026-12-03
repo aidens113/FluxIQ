@@ -1,8 +1,8 @@
 import { ModelRunBudgetLedger, type ModelRunBudgetAllowance, type ModelRunBudgetLimits, type ModelRunBudgetReservationInput, type ModelRunBudgetDiagnostic, type ModelRunBudgetLease, type ModelRunBudgetReservation, type ModelRunCallRecord } from "../agents/ledger/index.ts";
 import type { AutomationStudioLlmRunCallDescription, AutomationStudioLlmRunCallRecord } from "./run-call-record.ts";
-import { AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, type AutomationStudioLlmTaskKind } from "./harness/task-kind.ts";
-import { isAutomationStudioLoopStage } from "./stages/protocol.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD } from "./flow-execution-limits/run-cost-ceiling.ts";
+import { AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, type AutomationStudioLlmTaskKind } from "./harness/index.ts";
+import { isAutomationStudioLoopStage } from "./stages/index.ts";
+import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD } from "./flow-execution-limits/index.ts";
 
 export type AutomationStudioLlmRunBudgetAllowance = ModelRunBudgetAllowance;
 /** A run's limits: its tokens and its dollars. No count of calls is one (t1056), so none can be passed. */
@@ -20,7 +20,7 @@ const receiptPolicy = { isTaskKind, isStage: isAutomationStudioLoopStage };
 // its token ceilings beside it. It was a 250-call backstop, or a run's declared `maxCallsPerRun`, and it ended
 // recoveries of cheap calls before their money did; Studio's limits take no count at all now.
 // A run's receipt itemizes every call it made: the run owns its receipt, so no count of lines shortens it either.
-const policy = { ...receiptPolicy, defaultCostCeilingUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, maxCallsPerRun: Number.POSITIVE_INFINITY };
+const policy = { ...receiptPolicy, defaultCostCeilingUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD };
 
 /**
  * The limits without a call count. Studio's type has none, but one can still arrive through an untyped spread (a

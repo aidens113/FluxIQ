@@ -15,7 +15,8 @@ export type FluxNodeRunState = (typeof FLUXNODE_RUN_STATES)[number];
  * - `state`: `running` until the run ends, then its ending, the same as `result.status`;
  * - `eventsPath`: where its events stream from;
  * - `cost`: spent so far;
- * - `waitingEventIds`: events that wait for the program's answer;
+ * - `waitingEventIds`: the oldest events that wait for the program's answer (at most 64 are listed);
+ * - `waitingCount`: how many events wait in all, which is more than the ids listed when more than 64 do;
  * - `result`: present exactly when the run has ended.
  */
 export const fluxNodeRunStateSchema = z
@@ -28,6 +29,7 @@ export const fluxNodeRunStateSchema = z
     eventsPath: z.string().startsWith("/").max(512),
     cost: fluxNodeCostSchema,
     waitingEventIds: z.array(fluxNodeFieldSchemas.id).max(64).optional(),
+    waitingCount: z.number().int().nonnegative().optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     result: fluxNodeRunResultSchema.optional()
   })

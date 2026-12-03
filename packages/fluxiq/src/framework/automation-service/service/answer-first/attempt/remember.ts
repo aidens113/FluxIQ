@@ -29,6 +29,7 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 const JUDGED_NOT_RESULT = "The saved Flow ran to its end, and the check said that was not the result.";
 const BUDGET_GONE = "The budget ran out before the result was confirmed.";
 const NEEDS_A_PERSON = "It needed a person to clear a check on the page.";
+const NEEDS_PERMISSION = "It asked for permission as it started and nobody answered, so it did nothing yet.";
 
 type Ended = { label: AutomationStudioTaskResultLabel; candidateId: string | undefined; stated: readonly AutomationStudioAnswerFirstStatedToggle[]; spend: { calls: number; usd: number }; atMs: number };
 
@@ -137,8 +138,9 @@ function whatFailed(run: AutomationStudioAnswerFirstAttemptRun, ending: Automati
     ...(failing ? [`The saved Flow stopped at step ${failing.position}. ${failing.happened}`] : []),
     ...(run.flowRun?.judged === "no" ? [JUDGED_NOT_RESULT] : []),
     ...(ending === "budget_out" ? [BUDGET_GONE] : []),
-    // A stuck attempt is steered and never parks (R7, `./rounds.ts`), so a check only a person can clear is the one wait that ends a segment.
-    ...(ending === "waiting_for_check" ? [NEEDS_A_PERSON] : [])
+    // A stuck attempt is steered and never parks (R7, `./rounds.ts`), so only a check a person must clear, or the permission asked for as it started, is a wait that ends a segment.
+    ...(ending === "waiting_for_check" ? [NEEDS_A_PERSON] : []),
+    ...(ending === "waiting_for_permission" ? [NEEDS_PERMISSION] : [])
   ];
   return words.length ? words.join(" ") : undefined;
 }

@@ -132,7 +132,7 @@ describe("the datasets a run stored", () => {
     const datasets = createPipelineDatasets();
     const ref = await datasets.writerFor("run1")("early", [{ user: "ann", password: SECRET }]);
     const other = await datasets.writerFor("other")("untouched", [{ password: SECRET }]);
-    datasets.withhold("run1", [SECRET]);
+    await datasets.withhold("run1", [SECRET]);
     expect(await datasets.read(ref)).toEqual([{ user: "ann", password: "[withheld]" }]);
     expect(await datasets.read(other)).toEqual([{ password: SECRET }]);
   });

@@ -32,9 +32,10 @@ function opening(outcome: ChatTaskOutcome, options: AnswerModelOptions): Opening
     case "working":
       return undefined;
     case "waiting_for_person": {
-      if (outcome.waitingWords !== undefined) return { kind: "waiting", headline: "It needs setting up first", lead: outcome.waitingWords };
       const words = waitingWords(attempt.waitingFor, content);
-      return { kind: "waiting", ...words };
+      if (outcome.waitingWords === undefined) return { kind: "waiting", ...words };
+      // The run's own words say what it waits for; only a wait on setup has a headline of its own.
+      return { kind: "waiting", headline: attempt.waitingFor === "model_key_locked" ? "It needs setting up first" : words.headline, lead: outcome.waitingWords };
     }
     case "stopped_by_person":
       return { kind: "stopped", headline: "Stopped", lead: content ? "Here is what I got before you stopped it." : "It had not found anything yet." };

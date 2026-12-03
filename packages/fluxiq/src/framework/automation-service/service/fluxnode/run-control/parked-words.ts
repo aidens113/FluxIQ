@@ -1,0 +1,2 @@
+/** What a run set aside while it was held, or while it waited for an answer, says while it waits (t1131 H-3, finding 16; `../hosts/held-allowance.ts`). */
+export const FLUXNODE_PARKED = "This run was held, or waited for an answer from you, for a long time, so it was set aside and its place was given back. Everything it did is kept. Resume it when you are ready, and it goes on from how things stand then.";

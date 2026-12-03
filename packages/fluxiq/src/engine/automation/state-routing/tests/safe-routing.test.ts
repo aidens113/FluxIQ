@@ -38,7 +38,7 @@ function host(page: string, extra: Partial<Host> = {}): Host {
 
 async function decide(flow: AutomationStudioFlowDocument, failingId: string, hostRuntime: Host, attempts: AutomationStudioNodeAttemptTrace[] = [], inputs?: Record<string, string>) {
   const failing = flow.nodes.find((candidate) => candidate.id === failingId)!;
-  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime, ...(inputs ? { inputs } : {}) }, guard: automationStudioStateRouteGuard() });
+  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime, ...(inputs ? { inputs } : {}) }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 }
 
 describe("a forward route that would leave a value unset", () => {

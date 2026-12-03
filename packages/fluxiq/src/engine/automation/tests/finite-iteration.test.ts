@@ -62,13 +62,18 @@ describe("finite iteration work allowance", () => {
     const stuck = await runAutomationStudioGraph(cyclic, { nativeNodeExecutor: executor([1]) });
     expect(stuck.status).toBe("failed");
     expect(stuck.attempts.length).toBeLessThan(300);
+    // A fresh list of the same items each turn is nothing new; a turn with a new item in it is (t1131 finding 3).
     const reset = listFlow();
     reset.nodes = reset.nodes.filter(node => node.id !== "end");
     reset.edges = reset.edges.map(edge => edge.id === "done" ? { ...edge, targetNodeId: "list" } : edge);
     let arrays = 0;
-    const repeated = await runAutomationStudioGraph(reset, { nativeNodeExecutor: async ({ node }) => node.definitionId === "test.list" ? { result: { status: "success", route: "success", outputs: { items: [++arrays] } } } : node.definitionId === "test.body" ? { result: { status: "success", route: "success" } } : undefined });
+    const repeated = await runAutomationStudioGraph(reset, { startNodeId: "list", nativeNodeExecutor: async ({ node }) => node.definitionId === "test.list" ? { result: { status: "success", route: "success", outputs: { items: [{ name: "The same", $handle: ++arrays }] } } } : node.definitionId === "test.body" ? { result: { status: "success", route: "success" } } : undefined });
     expect(repeated.status).toBe("failed");
     expect(repeated.attempts.length).toBeLessThan(300);
+    let turns = 0;
+    const onward = await runAutomationStudioGraph(reset, { startNodeId: "list", nativeNodeExecutor: async ({ node }) => node.definitionId === "test.list" ? { result: { status: "success", route: "success", outputs: { items: [Math.min(++turns, 200)] } } } : node.definitionId === "test.body" ? { result: { status: "success", route: "success" } } : undefined });
+    expect(onward.status).toBe("failed");
+    expect(turns).toBeGreaterThan(200);
   });
 
   it("accounts for nested finite occurrences and freezes each occurrence's initial extent", async () => {

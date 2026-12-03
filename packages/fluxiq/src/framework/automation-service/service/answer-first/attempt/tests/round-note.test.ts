@@ -123,3 +123,20 @@ describe("the note on a completion the check refused", () => {
     expect(lastCheck(refusedWith(undefined))).toEqual({ verdict: "no", reason: "Two rows are not the asked kind." });
   });
 });
+
+describe("the notes a round is told", () => {
+  const withNotes = (notes: { worked?: string }[]) => ({ ...runThatFailed(undefined), route: { kind: "run", notes } }) as unknown as AutomationStudioAnswerFirstAttemptRun;
+  const toldWords = (run: AutomationStudioAnswerFirstAttemptRun) => ((automationStudioAnswerFirstRoundNote(run, undefined)?.notes as { words: { worked?: string }[] }).words);
+
+  it("t1131 finding 16: tells each earlier note whole while they fit the allowance", () => {
+    const words = toldWords(withNotes([{ worked: "a".repeat(5_000) }, { worked: "the second note" }]));
+    expect(words.map((note) => note.worked?.length)).toEqual([5_000, "the second note".length]);
+  });
+
+  it("t1131 finding 16: past the allowance the newest notes stay whole and an older one says its words were left out", () => {
+    const words = toldWords(withNotes([{ worked: "older ".repeat(60_000) }, { worked: "the newest note" }]));
+    expect(words.at(-1)?.worked).toBe("the newest note");
+    expect(words[0]?.worked).toContain("are left out");
+    expect(words[0]?.worked?.length).toBeLessThan(400_000);
+  });
+});

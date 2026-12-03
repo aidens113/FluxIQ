@@ -34,6 +34,12 @@ describe("explicit instruction authority", () => {
     if (row === "undescribed") delete recording.description;
     await expect(supportingAutomationRecordings("p", [{ linkedRecordingIds: ["r"] }], async () => recording)).rejects.toMatchObject({ code: "recording.supporting_evidence_invalid" });
   });
+  it("t1131 finding 16: any number of linked recordings support a build, none is refused for how many there are", async () => {
+    const recording = (id: string) => ({ ...createRecordingSession({ recordingId: id, description: "Demonstrates one operation.", initialState: { timestamp: 1, namespaces: {} }, metadata: { projectId: "p" } }), endedAt: 2 });
+    const ids = Array.from({ length: 45 }, (_, index) => `r${index}`);
+    const projected = await supportingAutomationRecordings("p", [{ linkedRecordingIds: ids }], async id => recording(id));
+    expect(projected.map(item => item.recordingId)).toEqual(ids);
+  });
   it("propagates referenced recording read errors", async () => { await expect(supportingAutomationRecordings("p", [{ linkedRecordingIds: ["r"] }], async () => { throw new Error("storage_unavailable"); })).rejects.toThrow("storage_unavailable"); });
   it.each([undefined, "", " ", "x".repeat(4001)])("requires explicit nonblank bounded new descriptions", value => { expect(() => requiredRecordingDescription(value)).toThrow(AutomationInstructionError); });
 });

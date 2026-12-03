@@ -31,6 +31,29 @@ describe("an action's late result", () => {
     const stored = await automationStudio.getRecordingSession("recording.late");
     expect(stored.timeline).toContainEqual(expect.objectContaining({ type: "action", actionType: "late.action" }));
   });
+
+  it("t1131 finding 20: whoever asked hears the result of every action that was sent, even from a session the bridge can no longer find", async () => {
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
+    const bridge = new AutomationStudioClientGatewayBridge({ gateway, automationStudio: new AutomationStudioService({ seedFixture: false }) });
+    const unobserved: unknown[] = [];
+    const heard = (reason: unknown): void => { unobserved.push(reason); };
+    process.on("unhandledRejection", heard);
+    try {
+      const looked = vi.spyOn(gateway, "snapshot");
+      vi.spyOn(gateway, "executeAction").mockImplementation((() => {
+        expect(looked, "the sender is looked up before anything is sent").toHaveBeenCalled();
+        return { commandId: "command.gone", message: {}, result: Promise.reject(new Error("the client went away")) };
+      }) as unknown as typeof gateway.executeAction);
+      await expect(bridge.executeAction("session.gone", { actionType: "late.action" })).rejects.toThrow("the client went away");
+      vi.spyOn(gateway, "executeAction").mockImplementation((() => ({ commandId: "command.gone", message: {}, result: Promise.resolve({ commandId: "command.gone", status: "succeeded" }) })) as unknown as typeof gateway.executeAction);
+      await expect(bridge.executeAction("session.gone", { actionType: "late.action" })).resolves.toMatchObject({ status: "succeeded" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unobserved).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", heard);
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 function clientMessage<TType extends ClientGatewayClientMessage["type"]>(

@@ -88,7 +88,7 @@ function attemptOf(result: FluxNodeRunResultView, context: FluxNodeOutcomeContex
   }
 }
 
-/** The outcome of `result`. A wait on setup carries its own words (`waitingWords`); a wait or a budget-out run carries its `resumeHandle`. */
+/** The outcome of `result`. A wait carries the run's own words (`waitingWords`); a wait or a budget-out run carries its `resumeHandle`. */
 export function fluxNodeOutcome(result: FluxNodeRunResultView, context: FluxNodeOutcomeContext = {}): ChatTaskOutcome {
   return {
     attempt: attemptOf(result, context),
@@ -96,6 +96,6 @@ export function fluxNodeOutcome(result: FluxNodeRunResultView, context: FluxNode
     ...(result.resumeHandle === undefined ? {} : { resumeHandle: result.resumeHandle }),
     ...(result.offline === undefined ? {} : { offline: result.offline }),
     ...(result.status === "failed" ? { failure: { code: result.endingCode ?? "run_failed", cause: result.endingCause ?? FAILED_WITHOUT_CAUSE } } : {}),
-    ...(result.status === "waiting_for_person" && result.waitingReason === "setup" && result.waitingFor !== undefined ? { waitingWords: result.waitingFor } : {})
+    ...(result.status === "waiting_for_person" && result.waitingFor !== undefined ? { waitingWords: result.waitingFor } : {})
   };
 }

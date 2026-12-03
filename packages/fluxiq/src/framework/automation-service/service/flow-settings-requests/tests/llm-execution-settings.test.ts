@@ -28,6 +28,12 @@ describe("Flow LLM execution settings API validation", () => {
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, timeoutMs: 25_000 } })).not.toThrow();
   });
 
+  it("t1131 finding 17: a call count is optional, and absent means no count", () => {
+    const { maxCalls: _count, ...without } = valid.llmExecutionSettings;
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: without })).not.toThrow();
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...without, maxCalls: Number.MAX_SAFE_INTEGER + 1 } })).toThrow(/limit/);
+  });
+
   it("accepts Claude settings and rejects explicit cross-provider model binding", () => {
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmProvider: "anthropic", llmModel: "claude-sonnet-5-5" })).not.toThrow();
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmProvider: "deepseek", llmModel: "claude-sonnet-5-5" })).toThrow(/does not belong/);

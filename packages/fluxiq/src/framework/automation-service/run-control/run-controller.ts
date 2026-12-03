@@ -17,24 +17,31 @@
 // A held run is held until a person resumes or stops it, or the run's own
 // signal stops it (t1131). No clock ends it: "a task ends only with its final
 // result or with its budget gone" (user, 2026-11-03), and a paused run spends
-// nothing. It once stopped itself, cancelled, after fifteen minutes. A person
-// who walked away keeps their run where it stood; what it holds (its browser,
-// its admission) is released by Stop, or when its host ends the run.
+// nothing. What a clock does end is the place it holds: a host that others wait
+// for gives a held run an allowance (`./held-allowance.ts`), and once the hold
+// has lasted it the host takes its place back and the run parks, to be carried
+// on from what it kept (t1131 H-3). Stop and close release it at once.
 //
-// Its control history is the run's own, kept whole while the run lives and let
-// go with the controller when the run ends (`./registry.ts`, `close`); it once
-// kept only the latest 50 events.
+// Its control history is the run's own and goes with it when it ends
+// (`./registry.ts`, `close`): how many of each event there were, and the latest
+// of them, so what a snapshot carries never grows with how often a client asks
+// (t1131 H-5).
 
 import type {
   AutomationStudioRunCheckpoint,
   AutomationStudioRunCheckpointOutcome,
   AutomationStudioRunControlEvent,
+  AutomationStudioRunControlEventCounts,
   AutomationStudioRunControlGate,
   AutomationStudioRunControlHolder,
   AutomationStudioRunControlPhase,
   AutomationStudioRunControlSnapshot,
   AutomationStudioRunControlState
 } from "../../../runtime/automation-host/index.ts";
+import type { AutomationStudioHeldRunAllowance } from "./held-allowance.ts";
+
+/** How many of a run's latest control events it keeps; the rest are counted. */
+const MAX_EVENTS_KEPT = 50;
 
 /** How much of a person's reason or note is kept. */
 const MAX_TEXT = 500;
@@ -44,6 +51,8 @@ export type AutomationStudioRunControllerInput = {
   runId: string;
   /** The run's own abort signal: stopping a held run lets it go as stopped. */
   signal?: AbortSignal;
+  /** What the run's host gives a run a person holds (`./held-allowance.ts`). Absent, it keeps holding. */
+  allowance?: AutomationStudioHeldRunAllowance;
   now?: () => number;
 };
 
@@ -51,7 +60,9 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   private readonly projectId: string;
   private readonly runId: string;
   private readonly signal: AbortSignal | undefined;
+  private readonly allowance: AutomationStudioHeldRunAllowance | undefined;
   private readonly now: () => number;
+  private allowed: ReturnType<typeof setTimeout> | undefined;
   private state: AutomationStudioRunControlState = "running";
   private holder: AutomationStudioRunControlHolder | null = null;
   private phase: AutomationStudioRunControlPhase = "executing";
@@ -61,13 +72,15 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   private heldAt: AutomationStudioRunCheckpoint | undefined;
   private lastNodeId: string | undefined;
   private release: ((outcome: AutomationStudioRunCheckpointOutcome) => void) | undefined;
-  private readonly history: AutomationStudioRunControlEvent[] = [];
+  private readonly latest: AutomationStudioRunControlEvent[] = [];
+  private readonly counts: AutomationStudioRunControlEventCounts = { pause_requested: 0, paused: 0, resumed: 0, stopped_while_paused: 0, parked: 0 };
   private readonly onAbort = () => this.stopHeld();
 
   constructor(input: AutomationStudioRunControllerInput) {
     this.projectId = input.projectId;
     this.runId = input.runId;
     this.signal = input.signal;
+    this.allowance = input.allowance;
     this.now = input.now ?? Date.now;
     this.signal?.addEventListener("abort", this.onAbort, { once: true });
   }
@@ -124,6 +137,8 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.heldAt = { nodeId: at.nodeId, step: at.step };
     this.pausedAt = this.now();
     this.record({ kind: "paused", at: this.pausedAt, holder: this.holder ?? "fluxiq", nodeId: at.nodeId, step: at.step });
+    const { allowance } = this;
+    if (allowance) this.allowed = setTimeout(() => this.park(allowance), allowance.ms);
     return new Promise((resolve) => { this.release = resolve; });
   }
 
@@ -143,7 +158,8 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
       ...(this.state === "paused" && this.pausedAt !== undefined ? { pausedAt: this.pausedAt } : {}),
       ...(this.state !== "running" && this.reason ? { reason: this.reason } : {}),
       ...(this.lastNodeId ? { lastNodeId: this.lastNodeId } : {}),
-      history: [...this.history]
+      counts: { ...this.counts },
+      history: [...this.latest]
     };
   }
 
@@ -152,6 +168,15 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.stopHeld();
     this.signal?.removeEventListener("abort", this.onAbort);
     return this.snapshot();
+  }
+
+  /** The hold has lasted its host's allowance: the host takes its place back, and the run lets go of what it was doing. */
+  private park(allowance: AutomationStudioHeldRunAllowance): void {
+    if (this.state !== "paused" || !this.heldAt) return;
+    const { nodeId } = this.heldAt;
+    this.record({ kind: "parked", at: this.now(), nodeId });
+    this.letGo({ outcome: "stop", message: "The run was set aside while it was held, and its place was given back." });
+    allowance.over();
   }
 
   private stopHeld(): void {
@@ -164,6 +189,8 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   }
 
   private letGo(outcome: AutomationStudioRunCheckpointOutcome): void {
+    if (this.allowed !== undefined) clearTimeout(this.allowed);
+    this.allowed = undefined;
     const release = this.release;
     this.release = undefined;
     this.state = "running";
@@ -176,7 +203,9 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   }
 
   private record(event: AutomationStudioRunControlEvent): void {
-    this.history.push(event);
+    this.counts[event.kind] += 1;
+    this.latest.push(event);
+    if (this.latest.length > MAX_EVENTS_KEPT) this.latest.shift();
   }
 }
 

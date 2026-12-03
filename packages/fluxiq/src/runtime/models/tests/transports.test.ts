@@ -55,7 +55,7 @@ describe("canonical provider transports with program policy injected", () => {
     expect(events).toEqual([`sent:${body}`, "reply", "succeeded"]);
   });
 
-  // t1131: what the provider itself asked to be left alone for travels with the failure, and is waited in full (`../retry/hint.ts`).
+  // t1131: what the provider itself asked to be left alone for travels with the failure (`../retry/hint.ts`), and is what its call waits for, or hands to the person (`../retry/decision.ts`).
   it.each([[429, "llm.provider_rate_limited"], [529, "llm.provider_http_error"]] as const)("carries how long a %s asked to be left alone", async (status, code) => {
     const fetchImpl = async () => new Response(JSON.stringify({ error: { message: "busy", type: "busy" } }), { status, headers: { "content-type": "application/json", "retry-after": "90" } });
     const asked = { body: "{}", timeoutMs: 1000, maxResponseBytes: 10_000, taskKind: "record_review", resolveKey: async () => secret, screenMessage: (value: string) => value, fetchImpl };

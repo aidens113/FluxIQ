@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AutomationStudioNodeRegistry, canonicalBuiltinAutomationNodeDefinitions } from "../../../../../framework/automation-service/nodes/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../../../model-presentation/index.ts";
 import type { AutomationStudioFlowBootstrapPlan } from "../../plan/index.ts";
 import { webDomainNodeDefinitionsFixture } from "../../plan/tests/index.ts";
 import { checkAutomationStudioFlowBootstrapAnswersInstruction } from "../check.ts";
@@ -72,7 +73,15 @@ describe("a build may not propose a Flow that cannot answer the instruction", ()
     };
     const sentence = `Give me a table of every lamp ${"that is in stock and has a shade ".repeat(20)}by tomorrow`;
     expect(told(`${sentence}. Thank you.`)).toBe(sentence);
-    expect(told(`Give me a table of every lamp ${"and shade ".repeat(10_000)}`)).toMatch(/^Give me a table of every lamp and shade .*\.\.\. \(an estimated \d+ more tokens of this sentence are left out\)$/u);
+    expect(told(`Give me a table of every lamp ${"and shade ".repeat(10_000)}`)).toMatch(/^Give me a table of every lamp and shade .*\.\.\. \(an estimated \d+ more tokens of this text are left out\)$/u);
+  });
+  it("t1131 finding 11: the quote, the columns and the steps draw on one allowance, and say how many steps were left out", () => {
+    const verdict = check(planOf(...Array.from({ length: 6_000 }, () => "web.output.browser-navigate")), `Give me a table of every lamp ${"and shade ".repeat(15_000)}`);
+    expect(verdict.ok).toBe(false);
+    if (verdict.ok) return;
+    expect(modelViewTokens(verdict.cannotAnswer)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
+    expect(String(verdict.cannotAnswer.quote)).toContain("left out");
+    expect(verdict.cannotAnswer.stepsLeftOutSaid).toMatch(/steps of this Flow did not fit the allowance/u);
   });
   it("refuses a Flow with no record set in it against an instruction that asks for a table", () => {
     const verdict = check(planOf(

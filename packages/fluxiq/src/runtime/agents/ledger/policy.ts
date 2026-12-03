@@ -6,5 +6,6 @@ export type ModelReceiptPolicy = {
 
 export type ModelRunLedgerPolicy = ModelReceiptPolicy & {
   defaultCostCeilingUsd: number;
-  maxCallsPerRun: number;
+  /** A count of provider calls that ends a run. Absent, there is none: the run's money and tokens end it. */
+  maxCallsPerRun?: number;
 };

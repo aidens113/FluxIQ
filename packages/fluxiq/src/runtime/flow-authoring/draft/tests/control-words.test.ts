@@ -36,11 +36,8 @@ describe("the words of the control a step acted on", () => {
     expect(automationStudioFlowDraftControlWords(long, { page: long.slice(0, 130) })).toBeUndefined();
   });
 
-  it("past the model-view allowance show their leading part and say how much is left out", () => {
+  it("t1131 finding 11: are kept whole however long, the entry's one allowance holds what the model is shown (draft-words-allowance.test.ts)", () => {
     const long = "word ".repeat(20_000).trim();
-    const carried = automationStudioFlowDraftControlWords(long, { page: long })!;
-    expect(carried.startsWith("word word ")).toBe(true);
-    expect(carried).toMatch(/\.\.\. \(an estimated \d+ more tokens of this text are left out\)$/u);
-    expect(carried.length).toBeLessThan(long.length);
+    expect(automationStudioFlowDraftControlWords(long, { page: long })).toBe(long);
   });
 });

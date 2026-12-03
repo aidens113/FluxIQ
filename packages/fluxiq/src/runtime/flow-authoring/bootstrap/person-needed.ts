@@ -76,7 +76,7 @@ export function automationStudioFlowBootstrapPersonNeeded(input: {
   /** The loop's tools; the one with an `initialObservation` is how the fresh look is taken. */
   tools: readonly AutomationStudioLlmEvidenceTool[];
   /** Where the question goes. Absent, a person-needed result ends the build at once: there is nobody to ask. */
-  ask?: { port: AutomationStudioParkingPort; timeoutMs?: number | undefined; now?: (() => number) | undefined } | undefined;
+  ask?: { port: AutomationStudioParkingPort } | undefined;
   /** The build's own cancellation, so a cancelled build stops waiting. */
   signal?: AbortSignal | undefined;
   /**
@@ -96,7 +96,7 @@ export function automationStudioFlowBootstrapPersonNeeded(input: {
     subject: "build",
     // The wait and how it ended are said where the port settles it
     // (`../activity/ask/port.ts`), in the phase the build returns to.
-    ask: input.ask ? { ...input.ask, port: automationStudioActivityAskPort(input.ask.port, "building") } : undefined,
+    ask: input.ask ? { port: automationStudioActivityAskPort(input.ask.port, "building") } : undefined,
     signal: input.signal,
     clearedResultCode: input.clearedResultCode,
     newAskId: input.newAskId ?? (() => `person-needed.${randomUUID()}`)

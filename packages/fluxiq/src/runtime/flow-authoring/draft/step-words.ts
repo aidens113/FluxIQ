@@ -15,7 +15,6 @@
 // (`../activity/observer.ts`).
 
 import type { JsonObject } from "../../../core/index.ts";
-import { modelViewText } from "../../model-presentation/index.ts";
 import type { AutomationStudioFlowDraftStepWords } from "./step.ts";
 
 /** The domain's words for one call, or nothing when it has none to give. */
@@ -32,11 +31,10 @@ export function automationStudioFlowDraftStepWordsOf(
   return { ...(target === undefined ? {} : { target }), ...(text === undefined ? {} : { text }) };
 }
 
-/** A word as the line carries it: control characters and whitespace folded, whole while it fits the model-view allowance, or nothing. */
+/** A word as the step stores it: control characters and whitespace folded, whole (what the model is shown of it is held to the draft section's one allowance where the entry prints it, `./entry.ts`), or nothing. */
 function said(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const folded = value.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim();
   if (!folded) return undefined;
-  const within = modelViewText(folded);
-  return within.leftOutTokens ? `${within.text.trimEnd()}... (an estimated ${within.leftOutTokens} more tokens of this text are left out)` : folded;
+  return folded;
 }

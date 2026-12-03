@@ -6,7 +6,10 @@ import {
   automationStudioLlmProviderPaidUsage
 } from "../provider-contract.ts";
 import { automationStudioLlmProviderCall, type AutomationStudioLlmProviderRetryAccount } from "../provider-retry/index.ts";
-import { AUTOMATION_STUDIO_LLM_BUILD_CALL_RESERVES, automationStudioLlmBuildPurseHoldCall, automationStudioLlmProjectedCallCostUsd } from "../build-purse/index.ts";
+import { AutomationStudioLlmModelPacing, automationStudioLlmTimeoutsInARow } from "../../models/retry/index.ts";
+import { automationStudioLlmProviderFailureCharge, automationStudioLlmProviderThrowWords } from "../../models/failures/index.ts";
+import { AUTOMATION_STUDIO_LLM_BUILD_CALL_RESERVES, automationStudioLlmBuildPurseObservedCost, AutomationStudioLlmCallAdmission, automationStudioLlmProjectedCallCostUsd } from "../build-purse/index.ts";
+import { automationStudioLlmStepLogNote } from "../step-log/index.ts";
 import { automationStudioLoopStageTransition } from "../stages/index.ts";
 import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
 import type { AutomationStudioLlmDiagnostic } from "../../models/limits/index.ts";
@@ -31,7 +34,7 @@ export async function runAutomationStudioLlmHarness(input: AutomationStudioLlmHa
   const expectedOutput = input.expectedOutput ?? expectedOutputForTask(input.taskKind);
   const requestId = validRequestIdentity(input.requestId) ? input.requestId : `llm.${input.taskKind}.${randomUUID()}`;
   const idempotencyKey = validRequestIdentity(input.idempotencyKey) ? input.idempotencyKey : requestId;
-  // A run's own per-call deadline (W3 overrides frame, bounded 1-45 s by the contract) wins over what the caller passed: answer-first passes the provider's timeout explicitly. The 45 s maximum below still refuses anything above it.
+  // How long the model service may be silent (`../../models/retry/call.ts`). A run's own (W3 overrides frame, bounded 1-45 s by the contract) wins over what the caller passed: answer-first passes the provider's timeout explicitly. The 45 s maximum below still refuses anything above it.
   const timeoutMs = automationStudioRunOverrides()?.deadlines?.llmCallMs ?? input.timeoutMs ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
   const maxEstimatedCostUsd = input.maxEstimatedCostUsd ?? AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD;
   const timeoutDiagnostics: AutomationStudioLlmDiagnostic[] = !Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS
@@ -119,8 +122,19 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       intervention: interventionFromLlmResult(input, request, diagnostics, now())
     };
   }
-  const reservation = input.runBudget && input.runId
-    ? input.runBudget.reserve({
+  // The build's purse, when the call is made under one (`../build-purse/`):
+  // this request's hold -- the input it sends all uncached, at the rate in
+  // force now, and its reply at the observed-maximum reserve -- held against
+  // what the build has spent and has in flight, and the call refused, unsent,
+  // when that would cross the build's ceiling. A judge's call
+  // (`loop_verification`) draws on the judging reserve the purse keeps back from
+  // every other call. That reserve is priced, before a judge has been, by the
+  // model a judge's call would be served by, which is not this call's where a run
+  // judges on its own.
+  const judgedBy = input.provider.servedBy?.({ ...request, taskKind: "loop_verification" }) ?? served;
+  const admission = new AutomationStudioLlmCallAdmission({
+    runBudget: input.runBudget,
+    reservation: input.runBudget && input.runId ? {
       runId: input.runId,
       requestId,
       // The request's own measured size, not its limit: the limit is now the
@@ -128,34 +142,23 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       // each one as a full-window request against the run's ledger. What is
       // sent, never the packed request (t254).
       estimatedInputTokens: pricedInputTokens,
-      maxOutputTokens: request.tokenLimits.maxOutputTokens
+      maxOutputTokens: request.tokenLimits.maxOutputTokens,
       // The request's own worst case, under its ceiling: a small call is not
       // held at the price of a full window, which at the window profile is
       // the whole run purse (then $0.25) and refused every call after the first.
-      , maxEstimatedCostUsd: reservedCostUsd(served, pricedInputTokens, replyReserveTokens, request.maxEstimatedCostUsd)
-      , ...(input.runBudgetAllowance ? { allowance: input.runBudgetAllowance } : {})
+      maxEstimatedCostUsd: reservedCostUsd(served, pricedInputTokens, replyReserveTokens, request.maxEstimatedCostUsd),
+      ...(input.runBudgetAllowance ? { allowance: input.runBudgetAllowance } : {}),
       // What the call is, for its own line on the run's receipt.
-      , call: {
+      call: {
         taskKind: request.taskKind,
         ...(input.stage ? { stage: input.stage } : {}),
         promptVersion: request.promptVersion,
         provider: served.metadata.provider,
         model: served.metadata.model
       }
-    })
-    : null;
-  // The build's purse, when the call is made under one (`../build-purse/`):
-  // this request's hold -- the input it sends all uncached, at the rate in
-  // force now, and its reply at the observed-maximum reserve -- held against
-  // what the build has spent and has in flight, and the call refused, unsent,
-  // when that would cross the build's ceiling. A judge's call
-  // (`loop_verification`, made only by `../../result-verification/verify.ts`)
-  // draws on the judging reserve the purse keeps back from every other call.
-  // That reserve is priced, before a judge has been, by the model a judge's call
-  // would be served by, which is not this call's where a run judges on its own.
-  const judgedBy = input.provider.servedBy?.({ ...request, taskKind: "loop_verification" }) ?? served;
-  const held = reservation && !reservation.ok ? undefined : automationStudioLlmBuildPurseHoldCall({ provider: served, judgePricing: judgedBy, estimatedInputTokens: pricedInputTokens, maxOutputTokens: replyReserveTokens, judge: input.taskKind === "loop_verification" });
-  if (held && !held.ok && reservation?.ok) reservation.lease.release();
+    } : undefined,
+    purse: { provider: served, judgePricing: judgedBy, estimatedInputTokens: pricedInputTokens, maxOutputTokens: replyReserveTokens, judge: input.taskKind === "loop_verification" }
+  });
   // A reservation the run's budget or the build's purse refused ends the call
   // here, before the provider is invoked. Nothing about a provider may be
   // claimed from here on:
@@ -167,9 +170,7 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
   // named, no usage and no status; they were then read for a day as DeepSeek
   // rejecting our request. No request was ever made. Saying so is one word, and
   // it is the caller's word to say -- a reader cannot infer it from an absence.
-  const refusedBy = reservation && !reservation.ok
-    ? { severity: "error" as const, code: reservation.diagnostic.code, message: reservation.diagnostic.message }
-    : held && !held.ok ? held.diagnostic : undefined;
+  const refusedBy = admission.admit();
   if (refusedBy) {
     const diagnostics = [...context.instructions.diagnostics, refusedBy];
     return {
@@ -180,20 +181,37 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       intervention: interventionFromLlmResult(input, request, diagnostics, now())
     };
   }
-  // One reservation, however many attempts the call takes. A fault the adapter
-  // called temporary -- a 429, a 5xx, a request timeout, a network failure -- is
+  // A fault the adapter called temporary -- a 429, a 5xx, a network failure -- is
   // asked again with backoff inside this call, because the flag it already set
   // was read by nothing and a rate limit ended a whole build
-  // (`../provider-retry/call.ts`).
+  // (`../../models/retry/call.ts`). Each attempt is charged as it fails and the
+  // next admitted (`../build-purse/call-admission.ts`).
+  let notAdmitted: AutomationStudioLlmDiagnostic | undefined;
   const call = await automationStudioLlmProviderCall({
     provider: served,
     request,
     now,
-    // A long wait is said to the person while it stands (`../model-wait/said.ts`).
-    onWait: automationStudioLlmModelServiceWaitSaid,
+    // A long wait is said to the person while it stands (`../model-wait/said.ts`), and every wait for a throw nobody named says what it was.
+    onWait: async ({ waitMs, why, thrown }, take) => {
+      const cause = thrown ? automationStudioLlmProviderThrowWords(automationStudioLlmScreenedProviderThrow(thrown)) : undefined;
+      if (thrown) automationStudioLlmStepLogNote(`Asking the model failed (${cause ?? THREW_UNDESCRIBED}); asking again after ${waitMs} ms.`);
+      await automationStudioLlmModelServiceWaitSaid({ waitMs, ...(why ? { why } : {}), ...(thrown ? { cause: cause ?? THREW_UNDESCRIBED } : {}) }, take);
+    },
+    asking: () => admission.sending(),
+    progress: input.progress,
+    // Counted for the run, which is what its spend is held on (`../../models/retry/timeouts-in-a-row.ts`).
+    timeouts: automationStudioLlmTimeoutsInARow(automationStudioLlmBuildPurseObservedCost.inScope().at(-1) ?? input.runBudget ?? AutomationStudioLlmModelPacing.current()?.run, request.taskKind),
+    again: (failure) => {
+      notAdmitted = admission.again(failure);
+      return notAdmitted === undefined;
+    },
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.providerRetry?.maxAttempts !== undefined ? { maxAttempts: input.providerRetry.maxAttempts } : {}),
     ...(input.providerRetry?.wait ? { wait: input.providerRetry.wait } : {})
+  }).catch((error: unknown) => {
+    // Only a wait to be ready throws out of a call, and it sent nothing: what was held for it is given back.
+    admission.abandoned();
+    throw error;
   });
   // One predicate for both channels: the field on the result and the code on the
   // receipt say the same thing or neither says anything. An ordinary
@@ -207,10 +225,13 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
     // An untyped throw's own account, screened here and nowhere earlier
     // (`./throw-screen.ts`): the normalizer holds its message unscreened.
     const providerThrow = failure.thrown ? automationStudioLlmScreenedProviderThrow(failure.thrown) : undefined;
+    if (failure.code === "llm.provider_threw_the_same") automationStudioLlmStepLogNote(`Asking the model failed the same way ${call.retry.attempts.length} times in a row (${automationStudioLlmProviderThrowWords(providerThrow) ?? THREW_UNDESCRIBED}) with nothing to show it was sent, so it waits for a person.`);
+    if (failure.code === "llm.provider_timed_out_the_same") automationStudioLlmStepLogNote("Asking the model ran out of time several times in a row with no sign of a reply, so it waits for a person.");
     const diagnostics = [
       ...context.instructions.diagnostics,
       {
-        severity: "error" as const,
+        // The purse refusing to pay for another attempt is what ended the call, and is its error; the fault it met stands beside it.
+        severity: call.refused ? "warning" as const : "error" as const,
         code: failure.code,
         message: failure.message,
         metadata: {
@@ -232,23 +253,19 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       // here would replace the provider's own code with an unrecognized one and
       // the build would be recorded as `provider_transport_unknown` -- the very
       // misreading this work exists to stop.
-      ...retryDiagnostics
+      ...retryDiagnostics,
+      ...(call.refused && notAdmitted ? [notAdmitted] : [])
     ];
     // A reply the adapter refused was still paid for: what the provider said it
     // cost, from the malformed reply's account or from any other refusal of a
     // reply that arrived. Without it both ledgers charged the hold, and
-    // `run-muqiojz4-04a7a8fc` step 0108 cost $0.0041 and was charged $0.0144.
-    // A failure that reported no cost billed nothing: an HTTP refusal before
-    // generation, an error with no usage, a transport fault. Its reservation is
-    // released at zero rather than kept at the hold, which charged `run-mwodpw10-3d5748ab`
-    // attempt 2 $1.4233 for three refused judge calls the provider never billed
-    // and emptied the Flow's purse (t966). Whether the provider reported usage
-    // decides it, never the error code.
-    const reported = failure.reply?.usage ?? failure.paid;
-    const paid = billedUsage(reported) ? reported : UNBILLED_USAGE;
-    if (reservation?.ok) reservation.lease.complete(paid, callOutcome(diagnostics));
-    // A request the adapter refused before sending cost nothing; one that went out is charged what it reported, or nothing when it reported none.
-    if (held?.ok) { if (failure.provenance.providerInvocation === "not_attempted") held.hold.release(); else held.hold.settle(paid); }
+    // `run-muqiojz4-04a7a8fc` step 0108 cost $0.0041 and was charged $0.0144. What
+    // a failure that reported no cost is charged -- nothing where the provider
+    // refused it or it was never sent, its hold where it was sent and nobody knows
+    // -- is the one rule of `../../models/failures/charge.ts`, in both ledgers.
+    const charge = automationStudioLlmProviderFailureCharge(failure);
+    const paid = charge.kind === "measured" && costed(charge.usage) ? charge.usage : undefined;
+    admission.failed(failure, callOutcome(diagnostics), call.charged);
     return {
       ok: false,
       request,
@@ -258,10 +275,10 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       // transport error did, and a deadline cannot say.
       providerInvocation: failure.provenance.providerInvocation,
       ...(failure.refusal ? { providerRefusal: failure.refusal } : {}),
-      ...(billedUsage(reported) ? { usage: paid } : {}),
+      ...(paid ? { usage: paid } : {}),
       ...retryStated,
       diagnostics,
-      intervention: interventionFromLlmResult(input, request, diagnostics, now(), undefined, served.metadata, billedUsage(reported) ? paid : undefined)
+      intervention: interventionFromLlmResult(input, request, diagnostics, now(), undefined, served.metadata, paid)
     };
   }
   let providerResult: ReturnType<typeof parseAutomationStudioLlmProviderResult>;
@@ -274,8 +291,7 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
     providerResult = parseAutomationStudioLlmProviderResult(call.result, expectedOutput, input.flowBootstrap, input.evidenceLoop?.tools, input.taskKind === "loop_verification");
   } catch {
     const diagnostics = [...context.instructions.diagnostics, { severity: "error" as const, code: "llm_output.invalid_provider_result", message: "LLM provider result parsing failed." }, ...retryDiagnostics];
-    if (reservation?.ok) reservation.lease.complete(reported, callOutcome(diagnostics));
-    if (held?.ok) held.hold.settle(reported);
+    admission.answered(reported, callOutcome(diagnostics));
     return { ok: false, request, provider: served.metadata, providerInvocation: "attempted", ...(reported ? { usage: reported } : {}), ...retryStated, diagnostics, intervention: interventionFromLlmResult(input, request, diagnostics, now(), undefined, served.metadata, reported) };
   }
   const usageDiagnostics = validateAutomationStudioLlmUsage(providerResult.usage, request.tokenLimits);
@@ -285,8 +301,7 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
   // request's limits or not. Withholding an overage made the ledger charge the
   // smaller reservation instead and never count the breach, so a run that
   // overspent read as a run that spent exactly what it reserved.
-  if (reservation?.ok) reservation.lease.complete(providerResult.usage, callOutcome(diagnostics));
-  if (held?.ok) held.hold.settle(providerResult.usage);
+  admission.answered(providerResult.usage, callOutcome(diagnostics));
   return {
     ok,
     request,
@@ -313,11 +328,10 @@ function callOutcome(diagnostics: readonly AutomationStudioLlmDiagnostic[]): Aut
  *
  * **Why it is recorded even when nothing was retried in the end.** A fault the
  * adapter called temporary that was *not* asked again is the more interesting
- * half: it means a bound stopped it -- the attempt count, this call's wall clock,
- * or the run's whole retry allowance -- and a bound that stops a run silently is
- * indistinguishable from a bound that is not there. `stop` names which one, so an
- * exhausted allowance reads as an exhausted allowance and never as the provider
- * having simply failed.
+ * half: something stopped it -- the attempts its caller allowed, the purse, a wait
+ * the provider asked for, the same throw again -- and a stop that is silent is
+ * indistinguishable from none. `stop` names which one, so a call the purse would
+ * not pay for again reads as that and never as the provider having simply failed.
  *
  * `info` when the call went on to answer, `warning` when it did not; never
  * `error`, because the error is the provider's fault and this is the account of
@@ -374,11 +388,11 @@ function reservedCostUsd(provider: AutomationStudioLlmProvider, inputTokens: num
   return priced !== undefined ? Math.min(ceilingUsd, priced) : ceilingUsd;
 }
 
-/** What a failed call that reported no cost is charged: nothing, recorded as a call that cost 0. */
-const UNBILLED_USAGE: AutomationStudioLlmUsageSummary = { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 };
-
-/** Whether the provider reported what a failed call cost. Absent, the call was not billed. */
-function billedUsage(usage: AutomationStudioLlmUsageSummary | undefined): usage is AutomationStudioLlmUsageSummary {
-  const cost = usage?.estimatedCostUsd;
+/** Whether a failed call says what it cost, in money: what its result reports as its usage. */
+function costed(usage: AutomationStudioLlmUsageSummary): boolean {
+  const cost = usage.estimatedCostUsd;
   return typeof cost === "number" && Number.isFinite(cost) && cost >= 0;
 }
+
+/** What a throw that gave no account of itself is called. */
+const THREW_UNDESCRIBED = "it threw something that says nothing of itself";

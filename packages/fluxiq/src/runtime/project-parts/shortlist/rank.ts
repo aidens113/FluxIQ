@@ -9,7 +9,7 @@
 // unproven, with lasting classes), and a part whose lasting classes are not all within what
 // was asked: both would make a lasting act the person did not ask for one offer away.
 import type { AutomationStudioSubflowCard } from "@fluxiq/contracts/automation";
-import { modelViewFirst, modelViewLeftOutSaid } from "../../model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewFirst, modelViewLeftOutSaid } from "../../model-presentation/index.ts";
 import { AUTOMATION_STUDIO_KNOWN_PARTS_NOTE } from "./words.ts";
 import type { AutomationStudioKnownPart, AutomationStudioKnownPartCandidate, AutomationStudioKnownParts } from "./types.ts";
 
@@ -38,7 +38,7 @@ export function automationStudioKnownPartsOf(input: {
     });
   const onStart = (card: AutomationStudioSubflowCard) => (input.startOrigin !== undefined && card.sites.includes(input.startOrigin) ? 0 : 1);
   offered.sort((left, right) => onStart(left.card) - onStart(right.card) || (left.textRank ?? Infinity) - (right.textRank ?? Infinity) || left.order - right.order);
-  const { shown: parts, leftOut } = modelViewFirst(offered.map(({ card }) => knownPartOf(card)));
+  const { shown: parts, leftOut } = modelViewFirst(offered.map(({ card }) => knownPartOf(card)), MODEL_VIEW_ALLOWANCE_TOKENS - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
   return parts.length ? { note: AUTOMATION_STUDIO_KNOWN_PARTS_NOTE, parts, ...(leftOut ? { leftOut, leftOutSaid: modelViewLeftOutSaid(leftOut, "saved parts") } : {}) } : undefined;
 }
 

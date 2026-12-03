@@ -9,16 +9,16 @@ import type {
   ClientGatewayOutboxStore
 } from "./types.ts";
 
-/** How many entries an outbox keeps unless told otherwise; past it the oldest are dropped. */
-const DEFAULT_LIMIT = 1_000;
+/** The bytes an outbox may take unless told otherwise; past it the oldest entries are dropped and counted. */
+const DEFAULT_BYTE_BUDGET = 16 * 1024 * 1024;
 
 /** What an outbox is given beside its store. */
 export type ClientGatewayOutboxOptions = {
-  /** The most entries kept (default 1,000); past it the oldest are dropped. */
+  /** The most entries kept; past it the oldest are dropped. Absent means no count: the byte budget bounds the queue. */
   limit?: number;
   /**
    * The most bytes the entries may take together, as `measure` counts them
-   * (default unlimited). A host whose store has a quota passes what it can
+   * (default 16 MiB). A host whose store has a quota passes what it can
    * spare for the queue, leaving room for the lineage and the loss record.
    */
   byteBudget?: number;
@@ -32,7 +32,7 @@ export type ClientGatewayOutboxOptions = {
  * queued under, delivered after `server.session_ready` only where that binding
  * still holds (see `clientGatewayOutboxDeliverable`).
  *
- * The queue is bounded by a count and a byte budget. Whatever it has to drop,
+ * The queue is bounded by a byte budget, and by a count only when the host asks for one. Whatever it has to drop,
  * oldest first, and whatever a refused store write costs, is counted in an
  * explicit loss record (`lost()`), never dropped silently, and the next flush
  * reports it to the gateway before the surviving entries.
@@ -45,7 +45,7 @@ export type ClientGatewayOutboxOptions = {
  */
 export class ClientGatewayOutbox {
   private readonly store: ClientGatewayOutboxStore;
-  private readonly limit: number;
+  private readonly limit: number | undefined;
   private readonly byteBudget: number;
   private readonly measure: (entry: ClientGatewayOutboxEntry) => number;
   private chain: Promise<unknown> = Promise.resolve();
@@ -54,9 +54,9 @@ export class ClientGatewayOutbox {
   private held: ClientGatewayOutboxLoss | undefined;
 
   constructor(store: ClientGatewayOutboxStore, options: ClientGatewayOutboxOptions = {}) {
-    const limit = options.limit ?? DEFAULT_LIMIT;
-    if (!Number.isInteger(limit) || limit < 1) throw new Error("The outbox limit must be a positive whole number of entries.");
-    const byteBudget = options.byteBudget ?? Number.POSITIVE_INFINITY;
+    const limit = options.limit;
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new Error("The outbox limit must be a positive whole number of entries.");
+    const byteBudget = options.byteBudget ?? DEFAULT_BYTE_BUDGET;
     if (Number.isNaN(byteBudget) || byteBudget <= 0) throw new Error("The outbox byte budget must be a positive number of bytes.");
     this.store = store;
     this.limit = limit;
@@ -66,7 +66,7 @@ export class ClientGatewayOutbox {
 
   /**
    * Queues `message` under `binding`, keeping the newest entries within both
-   * the count limit and the byte budget, and answers the queue size. Each entry
+   * the byte budget and any count limit, and answers the queue size. Each entry
    * dropped is counted in the loss record by reason.
    *
    * It never throws for a refused write: it drops the oldest half of what it

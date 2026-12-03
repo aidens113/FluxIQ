@@ -25,6 +25,7 @@ import { attemptWithHostExpectationEvaluation } from "../transitions/index.ts";
 
 import { automationStudioClearedLayersOf } from "./cleared-layers.ts";
 import { automationStudioObstructionOf } from "./obstruction/index.ts";
+import { AUTOMATION_STUDIO_LAYERS_REPORT, automationStudioLayersReportFits } from "./layers-report/index.ts";
 import { automationStudioResultPathOutputs } from "./result-path-outputs.ts";
 import { automationStudioAttemptWithRecordedEffect } from "./recorded-effect.ts";
 import { automationStudioAttemptAlreadyInState } from "./already-in-state.ts";
@@ -51,7 +52,7 @@ import type { AutomationStudioInputUseNodeValues } from "../input-use/index.ts";
 // closed over the page (`./cleared-layers.ts`), in dispatch order;
 // `obstruction` keeps the layer the latest dispatch that reported one says
 // stood over the page (`./obstruction-of.ts`, CC7), a failed dispatch's too.
-type RecordCaptureTarget = { runState: AutomationStudioRunState; nodeId: string; node?: AutomationStudioFlowNode; attemptId: string; consumer?: object; cleared?: AutomationStudioClearedLayer[]; obstruction?: AutomationStudioObstruction };
+type RecordCaptureTarget = { runState: AutomationStudioRunState; nodeId: string; node?: AutomationStudioFlowNode; attemptId: string; consumer?: object; cleared?: AutomationStudioClearedLayer[]; obstruction?: AutomationStudioObstruction; layersKept?: number; layersRefused?: true };
 type EffectDispatchContext = Parameters<NonNullable<AutomationStudioGraphExecutionOptions["effectDispatcher"]>>[1];
 const RECORDS_WRITE_EFFECT = "records.write";
 const PERSIST_FAILED_MESSAGE = "The output ran, but the records it returned could not be saved.";
@@ -381,11 +382,15 @@ export class AutomationStudioNodeAttemptExecution {
         emitAutomationStudioActivityClearedWait(this.clearedWaitRef(options, target, index), answer.clearedWait, "running");
         // Layers the client closed over the page while this output ran are read
         // off the dispatch payload before records are captured from it.
-        target.cleared?.push(...automationStudioClearedLayersOf(answer.outputs?.result));
+        // One attempt keeps a bounded size of what its dispatches report about layers (`./layers-report/limit.ts`); past it the report is refused whole.
+        const layersReport = automationStudioLayersReportFits(answer.outputs?.result, target.layersKept ?? 0);
+        if (!layersReport.fits) target.layersRefused = true;
+        else target.layersKept = layersReport.kept;
+        if (layersReport.fits) target.cleared?.push(...automationStudioClearedLayersOf(answer.outputs?.result));
         // So is the layer that stood over the page, which a failed dispatch
         // carries at the same place (`../../io-policy.ts` keeps the payload on a
         // failure as on a success): the interference rung presses its way out.
-        const obstruction = automationStudioObstructionOf(answer.outputs?.result);
+        const obstruction = layersReport.fits ? automationStudioObstructionOf(answer.outputs?.result) : undefined;
         if (obstruction) target.obstruction = obstruction;
         const capture = await this.withCapturedRecords(effect, answer, options, target, index, declaredOutputs);
         dispatched = capture.result;
@@ -488,6 +493,8 @@ export class AutomationStudioNodeAttemptExecution {
   // recovery row about the node, and kept on the attempt trace. An attempt
   // that closed none carries no field and says nothing.
   private static clearedLayersSaid(nodeId: string, target: RecordCaptureTarget): Pick<AutomationStudioNodeAttemptTrace, "clearedLayers"> {
+    // A report refused for its size is said in plain words, once, and the step goes on as it ran.
+    if (target.layersRefused) emitAutomationStudioActivity({ phase: "failed", label: "A report about this step was too large to keep", detail: { kind: "note", title: "A report about this step was too large to keep", text: AUTOMATION_STUDIO_LAYERS_REPORT.said, ref: nodeId } });
     const layers = target.cleared ?? [];
     if (layers.length === 0) return {};
     emitAutomationStudioActivityStepInterference({ nodeId, kinds: layers.map((layer) => layer.kind) });

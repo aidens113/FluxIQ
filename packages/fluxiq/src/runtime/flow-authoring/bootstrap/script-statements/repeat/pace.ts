@@ -19,6 +19,7 @@
 // cannot be read. Each refusal names the `repeat pace:` line.
 import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PACE_LIMITS, type AutomationStudioFlowBootstrapIssue } from "../../plan/index.ts";
 import type { AutomationStudioFlowScriptStep } from "../../authoring/index.ts";
+import { scriptStatementQuoted } from "../quoted-words.ts";
 import { scriptStatementRefusal } from "../statement-refusal.ts";
 import { automationStudioFlowScriptSpans } from "../script-spans.ts";
 
@@ -71,7 +72,7 @@ export function automationStudioFlowScriptRepeatPaces(steps: readonly Automation
     }
     const paceMs = automationStudioPaceMs(text);
     if (paceMs === undefined) {
-      issues.push(scriptStatementRefusal("flow_script.repeat_pace_invalid", `The \`repeat pace:\` at line ${line} says ${JSON.stringify(text.slice(0, 40))}. A pace is the least time between two passes: a number and ms, s or min, such as \`repeat pace: 6 s\`, from ${minPaceMs} ms to ${maxPaceMs / 60_000} min; a bare number is seconds.`, line));
+      issues.push(scriptStatementRefusal("flow_script.repeat_pace_invalid", `The \`repeat pace:\` at line ${line} says ${scriptStatementQuoted(text)}. A pace is the least time between two passes: a number and ms, s or min, such as \`repeat pace: 6 s\`, from ${minPaceMs} ms to ${maxPaceMs / 60_000} min; a bare number is seconds.`, line));
       continue;
     }
     out[head] = { ...first, paceMs };

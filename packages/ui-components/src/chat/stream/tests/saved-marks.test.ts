@@ -35,7 +35,7 @@ const runStep = (sequence: number) =>
 
 function steps(outcomes: ChatTaskOutcome[]): StepMessage[] {
   const events = [thought(1), runStep(11), runStep(12), thought(13, "build-2")];
-  return buildChatStream([], events, 1_000, outcomes, NOW).items.flatMap((item) => (item.kind === "step" ? [item.message] : []));
+  return buildChatStream([], events, outcomes, NOW).items.flatMap((item) => (item.kind === "step" ? [item.message] : []));
 }
 
 test("steps are marked as the record says, where the kind changes, and the first message says it is using what was saved", () => {
@@ -75,6 +75,6 @@ test("a step the record says never ran, or does not name, stays unmarked", () =>
 });
 
 test("the stream is unchanged where nothing used saved work", () => {
-  const plain = buildChatStream([], [thought(1), runStep(2)], 1_000, [fakeTaskOutcomes().rowsChecked], NOW);
+  const plain = buildChatStream([], [thought(1), runStep(2)], [fakeTaskOutcomes().rowsChecked], NOW);
   for (const item of plain.items) if (item.kind === "step") assert.deepEqual(Object.keys(item.message).filter((key) => key === "origin" || key === "usingSaved"), []);
 });

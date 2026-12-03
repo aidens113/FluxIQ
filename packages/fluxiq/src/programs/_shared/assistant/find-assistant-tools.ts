@@ -1,5 +1,5 @@
 import type { AssistantToolEntry } from "@fluxiq/contracts/program-api-inputs";
-import { modelViewFirst, modelViewLeftOutSaid } from "../../../runtime/model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewFirst, modelViewLeftOutSaid } from "../../../runtime/model-presentation/index.ts";
 
 // Words that say nothing about which tool is meant.
 const STOP_WORDS: ReadonlySet<string> = new Set(["a", "an", "the", "to", "of", "for", "my", "me", "i", "this", "that", "these", "those", "in", "on", "and", "or", "please", "all", "it", "its", "with", "from", "by", "is", "are", "what", "which", "can", "you"]);
@@ -38,7 +38,7 @@ export function findAssistantToolsView<T extends AssistantToolEntry>(tools: read
   scored.sort((a, b) => b.score - a.score || (a.tool.name < b.tool.name ? -1 : a.tool.name > b.tool.name ? 1 : 0));
   const matches = scored.map((item) => item.tool);
   if (limit !== undefined) return { tools: matches.slice(0, Math.max(0, limit)), leftOut: Math.max(0, matches.length - Math.max(0, limit)) };
-  const { shown, leftOut } = modelViewFirst(matches);
+  const { shown, leftOut } = modelViewFirst(matches, MODEL_VIEW_ALLOWANCE_TOKENS - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
   return { tools: shown, leftOut, ...(leftOut ? { note: modelViewLeftOutSaid(leftOut, "matching tools", "Ask again with fewer or more specific words to see them.") } : {}) };
 }
 

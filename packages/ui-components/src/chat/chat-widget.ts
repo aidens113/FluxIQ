@@ -90,7 +90,7 @@ import type { ChatActivityState, ChatHostStatus, ChatOpenControl, ChatResultsPor
 import { readBeatMs } from "./read-beat.ts";
 import { createChatThreads, firstPersonMessage, type ChatThreads } from "./threads/index.ts";
 import { createComposerKeyBar, readModelReadiness, type ModelReadiness } from "./onboarding/index.ts";
-import { activityForTarget, buildChatStream, CHAT_STEP_MESSAGE_LIMIT, createTurnClock, followedRunTarget, threadKey, type QuestionTarget } from "./stream/index.ts";
+import { activityForTarget, buildChatStream, createTurnClock, followedRunTarget, threadKey, type QuestionTarget } from "./stream/index.ts";
 import type { ChatTarget } from "./target.ts";
 import { CHAT_PROJECT_NAVIGATION, createProjectDraftOwner } from "./project-navigation/index.ts";
 import {
@@ -594,7 +594,7 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
       if (active) void reader.read();
     }
     const inStream = thread.render(
-      buildChatStream(stamped, activity.events, CHAT_STEP_MESSAGE_LIMIT, reader.outcomes()),
+      buildChatStream(stamped, activity.events, reader.outcomes()),
       (turn) => turnControls(turn, state),
       working
     );

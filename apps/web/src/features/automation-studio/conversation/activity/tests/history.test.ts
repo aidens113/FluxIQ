@@ -1,7 +1,7 @@
 // Holding each unit of work whole across reads of Core's 60-event snapshot.
 
 import { describe, expect, it } from "vitest";
-import { CONVERSATION_ACTIVITY_HISTORY_LIMITS, holdConversationActivity, type ConversationActivity, type ConversationActivitySnapshot } from "..";
+import { holdConversationActivity, type ConversationActivity, type ConversationActivitySnapshot } from "..";
 
 type Overrides = { [K in keyof ConversationActivity]?: ConversationActivity[K] | undefined };
 
@@ -51,11 +51,13 @@ describe("holding a unit of work across reads", () => {
     expect(holdConversationActivity([], hub([deciding, status, event(4), settled])).map((entry) => entry.sequence)).toEqual([3, 4]);
   });
 
-  it("is bounded per unit, keeping the newest, and keeps the units heard from most recently", () => {
-    const limits = { units: 2, eventsPerUnit: 3 };
-    const unit = (id: string, from: number) => Array.from({ length: 5 }, (_, index) => event(from + index, { activityId: id }));
-    const held = holdConversationActivity([], { current: null, recent: [...unit("a", 1), ...unit("b", 10), ...unit("c", 20)] }, limits);
-    expect(held.map((entry) => `${entry.activityId}${entry.sequence}`)).toEqual(["b12", "b13", "b14", "c22", "c23", "c24"]);
-    expect(CONVERSATION_ACTIVITY_HISTORY_LIMITS).toEqual({ units: 10, eventsPerUnit: 500 });
+  it("t1131 finding 16: holds every unit of work and every event of one, with no count", () => {
+    const unit = (id: string, from: number, length: number) => Array.from({ length }, (_, index) => event(from + index, { activityId: id }));
+    const all = [...unit("a", 1, 700), ...Array.from({ length: 14 }, (_, index) => unit(`u${index}`, 1_000 + index * 10, 3)).flat()];
+    let held: ConversationActivity[] = [];
+    for (let seen = 60; seen < all.length + 60; seen += 60) held = holdConversationActivity(held, hub(all.slice(0, Math.min(seen, all.length))));
+    expect(held).toHaveLength(all.length);
+    expect(new Set(held.map((entry) => entry.activityId)).size).toBe(15);
+    expect(held.filter((entry) => entry.activityId === "a")).toHaveLength(700);
   });
 });

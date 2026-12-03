@@ -2,7 +2,7 @@ import type { AutomationStudioFlowDocument } from "../../../../flows/executable/
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "../../index.ts";
 import { automationStudioNodeActLasts } from "../../defensive/index.ts";
 import type { AutomationStudioCompletedAct, AutomationStudioLifecycleRouteGuard } from "../../lifecycle-run/index.ts";
-import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT, automationStudioReturnsWithoutProgress, automationStudioRunProgressMark, automationStudioStateRouteSpan, type AutomationStudioRouteTaken } from "../../state-routing/index.ts";
+import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT, automationStudioReturnsWithoutProgress, automationStudioStateRouteSpan, type AutomationStudioRouteTaken } from "../../state-routing/index.ts";
 import type { AutomationStudioStepLoopContext } from "../loop-context.ts";
 
 /** One frame's path as the guard judges it: its graph, its attempts, where the run is in it, and where the route leads. */
@@ -58,10 +58,10 @@ export function automationStudioStepLifecycleRouteGuard(ctx: AutomationStudioSte
   const taken = checkpointReturns.get(owner) ?? new Map<string, AutomationStudioRouteTaken>();
   checkpointReturns.set(owner, taken);
   const key = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]) => `${target.invocationId}:${target.nodeId}`;
-  // Progress is read in the frame that holds the checkpoint: that frame's attempts go on across every route back to it.
+  // Progress is read in the frame that holds the checkpoint: that frame goes on across every route back to it.
+  const progressOf = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]) => (invocation && target.invocationId !== invocation.frame.invocationId ? invocation.run.lifecycle.frames.get(target.invocationId)?.progress : undefined) ?? ctx.runState.progress;
   const route = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]): AutomationStudioRouteTaken => {
-    const holder = invocation && target.invocationId !== invocation.frame.invocationId ? invocation.run.lifecycle.frames.get(target.invocationId)?.attempts : undefined;
-    const mark = automationStudioRunProgressMark(holder ?? ctx.attempts);
+    const mark = progressOf(target).mark();
     return { mark, returns: automationStudioReturnsWithoutProgress(taken.get(key(target)), mark) };
   };
   const guard: AutomationStudioLifecycleRouteGuard = (target) => {
@@ -71,7 +71,10 @@ export function automationStudioStepLifecycleRouteGuard(ctx: AutomationStudioSte
     if (returns <= AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT) return verdict;
     return { ...verdict, unreachable: `The run went back to checkpoint "${target.checkpointId}" ${returns - 1} times with nothing done in between, past the limit of ${AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT}, so going back again would loop.` };
   };
-  guard.taken = (target) => { taken.set(key(target), route(target)); };
+  guard.taken = (target) => {
+    taken.set(key(target), route(target));
+    progressOf(target).routed();
+  };
   return guard;
 }
 

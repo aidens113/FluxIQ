@@ -3,7 +3,7 @@
 // a resume handle (plan, N5-N6), or it failed, and then says its code and its cause.
 
 import { z } from "zod";
-import { datasetRefSchema, dataLineageSchema } from "../data/index.ts";
+import { DATA_PIPELINE_MAX_STEPS, datasetRefSchema, dataLineageSchema } from "../data/index.ts";
 import { fluxNodeFieldSchemas } from "../fields/index.ts";
 import { flowPathSchema, fluxNodeNameSchema } from "../flow/index.ts";
 import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
@@ -53,7 +53,7 @@ export const fluxNodeRunTimingsSchema = z
  * - `endingCode`, `endingCause`: why the run failed, in a code and in plain words; present exactly when the run is `failed`;
  * - `projectId`, `attemptId`: the project and attempt the run happened in;
  * - `lineage`: where output values came from, at most 1000 entries; `datasets`: the
- *   datasets the run stored;
+ *   datasets the run stored, one per step of a pipeline at most;
  * - `correlationId`: the caller's, echoed;
  * - `overridesDigest`: the digest of the run's resolved overrides, present only when it had any;
  * - `offline`: what the offline engine did and the settings behind it, when the run reports it;
@@ -84,7 +84,7 @@ export const fluxNodeRunResultSchema = z
     projectId: fluxNodeFieldSchemas.id.optional(),
     attemptId: fluxNodeFieldSchemas.id.optional(),
     lineage: z.array(dataLineageSchema).max(1000).optional(),
-    datasets: z.array(datasetRefSchema).max(64).optional(),
+    datasets: z.array(datasetRefSchema).max(DATA_PIPELINE_MAX_STEPS).optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     overridesDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
     pinned: fluxNodeRunPinnedSchema.optional(),

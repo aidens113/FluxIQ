@@ -26,7 +26,8 @@ import { withheldDatasetWriter } from "./withheld-dataset-writer.ts";
 import type { FluxNodeRegisteredPipeline } from "./registered-pipeline.ts";
 
 const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
-const MOST_WORDS = 400;
+/** The most a failure's words may hold: the contract's `personText`, the same bound a result's own cause is held to. */
+const MOST_WORDS = 4000;
 
 export async function runFluxNodePipeline(context: FluxNodePipelineContext, run: FluxNodeRun, registered: FluxNodeRegisteredPipeline, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { pipeline } = registered;
@@ -64,5 +65,7 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
     return finished({ status: "failed", failed: { code: "pipeline_failed", cause: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) }, ...(refuted ? { verdict: refuted } : {}) });
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    // What the run met after a sink stored a dataset is withheld from it too.
+    await context.datasets.withhold(run.runId, secrets.texts);
   }
 }

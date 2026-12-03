@@ -3,10 +3,10 @@
 // reachable in milliseconds. The wiring into a real build is
 // `../../tests/service-bootstrap/tests/person-needed.test.ts`.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, automationStudioFlowDraftReplayClearedCode, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../llm/index.ts";
-import { AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../../../automation-parking/index.ts";
+import { AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../../../automation-parking/index.ts";
 import { parseAutomationStudioFlowBootstrapFailureDiagnostic } from "../generation-failure/index.ts";
 import { automationStudioFlowBootstrapPersonNeeded } from "../person-needed.ts";
 
@@ -85,20 +85,20 @@ describe("a build tool result that needs a person", () => {
   it("asks the person in the thread, and on Continue the step stands with a fresh look in place of the check", async () => {
     const domain = executor();
     const asks = thread([choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port, now: () => 1_000 }, newAskId: () => "person-needed.1" });
+    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, newAskId: () => "person-needed.1" });
 
     const result = await wrapped.executeTool(call());
 
     // The question, as the contract fixes it, keyed as the build named it.
     expect(asks.opened).toHaveLength(1);
     expect(asks.opened[0]).toMatchObject({
-      askId: "person-needed.1", kind: "choice", parks: true, status: "pending", onTimeout: "deny",
+      askId: "person-needed.1", kind: "choice", parks: true, status: "pending", timeoutMs: null, onTimeout: null,
       text: AUTOMATION_STUDIO_PERSON_NEEDED_TEXT,
       control: { kind: "person_check" },
       options: [{ id: "person_done", label: "Continue", route: null }, { id: "person_stop", label: "Stop", route: "failed" }],
       raisedBy: { stage: "authoring" }
     });
-    expect(asks.waits).toEqual([{ expiresAtMs: 1_000 + AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
+    expect(asks.waits).toEqual([{}]);
     // The look ran after the answer, with the look's own argument.
     expect(domain.calls.map((entry) => [entry.toolId, entry.value])).toEqual([[ACT.toolId, { to: "the list" }], [LOOK.toolId, { fresh: true }]]);
     // The step stands as the domain described it once cleared; nothing about the check survives.
@@ -179,11 +179,21 @@ describe("a build tool result that needs a person", () => {
     expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.no_thread"]);
   });
 
-  it("caps how long it waits, whatever the caller asks for", async () => {
-    const asks = thread([choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: executor().executeTool, tools: [LOOK, ACT], ask: { port: asks.port, timeoutMs: 3_600_000, now: () => 0 } });
-    await wrapped.executeTool(call());
-    expect(asks.waits).toEqual([{ expiresAtMs: AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
+  it("t1131 finding 16: the question has no clock, and a cancelled build stops waiting on it", async () => {
+    const stop = new AbortController();
+    const domain = executor();
+    const waits: Array<{ expiresAtMs?: number; signal?: AbortSignal }> = [];
+    const port: AutomationStudioParkingPort = { open: () => undefined, awaitAnswer: async (_ask, wait) => {
+      waits.push(wait);
+      return await new Promise<undefined>((resolve) => wait.signal!.addEventListener("abort", () => resolve(undefined), { once: true }));
+    } };
+    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port }, signal: stop.signal });
+    const waiting = wrapped.executeTool(call());
+    await vi.waitFor(() => expect(waits).toHaveLength(1));
+    expect(waits[0]!.expiresAtMs).toBeUndefined();
+    stop.abort();
+    await expect(waiting).rejects.toThrow(/stopped for a person/);
+    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.cancelled"]);
   });
 
   it("asks again past the old three in a row about a check that stays, while the person keeps answering (t1131)", async () => {

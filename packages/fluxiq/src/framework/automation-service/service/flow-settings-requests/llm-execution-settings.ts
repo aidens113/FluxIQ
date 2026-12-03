@@ -9,8 +9,9 @@ import { boundedWholeNumber } from "./bounded-whole-number.ts";
 // A Flow's settings may store a call count, and nothing reads it: no count of
 // calls ends a run (t1056), and the run's own budget and the Flow's
 // `adaptationPolicySettings.maxEstimatedCostUsdPerRun` are what bound spend. So
-// the count is only checked to be a whole number of at least one, as the web
-// app writes it; no ceiling refuses a larger one (t1131). It was held to 250
+// the count is optional: absent means no count, and a present one is only checked
+// to be a whole number of at least one, as the web app writes it; no ceiling
+// refuses a larger one (t1131 finding 17). It was held to 250
 // (Core's old runaway backstop), and a second 64 before t583.
 
 export function assertFlowLlmExecutionSettings(metadata: Record<string, unknown>): void {
@@ -31,7 +32,7 @@ export function assertFlowLlmExecutionSettings(metadata: Record<string, unknown>
   const maxOutputTokens = boundedWholeNumber(tokenLimits.maxOutputTokens, 1, window);
   const maxTotalTokens = boundedWholeNumber(tokenLimits.maxTotalTokens, 1, window);
   if (maxInputTokens + maxOutputTokens > maxTotalTokens) throw new Error("LLM input and output limits exceed the total-token limit.");
-  boundedWholeNumber(value.maxCalls, 1, Number.MAX_SAFE_INTEGER);
+  if (value.maxCalls !== undefined && !(Number.isSafeInteger(value.maxCalls) && (value.maxCalls as number) >= 1)) throw new Error("LLM execution limit is invalid.");
   boundedWholeNumber(value.timeoutMs, 1, 25_000);
   // The bound is the largest run cost ceiling Core may be configured with
   // (`AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD`), the same bound the Lab

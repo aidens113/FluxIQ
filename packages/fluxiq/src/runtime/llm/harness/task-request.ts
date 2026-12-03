@@ -385,6 +385,8 @@ export type AutomationStudioLlmHarnessInput = AutomationStudioInstructionResolut
   idempotencyKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Told each sign that this call's reply is on its way (`../../models/contracts/provider.ts`), for a caller with a deadline of its own. */
+  progress?: (() => void) | undefined;
   runBudget?: AutomationStudioLlmRunBudgetLedger;
   /** What kind of call this is, for the run's receipt: an exploration
    * decision says `exploration`, everything else is an ordinary run call. It

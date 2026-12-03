@@ -94,6 +94,8 @@ describe("AutomationStudioService canonical Flow persistence", () => {
       metadata: { generated: true, ownerKind: "flow", flowId: blank.flowId },
       values: { flowId: blank.flowId, name: "Primary Graph", source: { mode: "visual" } }
     });
+    // t1131 H-1: a save that asks for more attempts than a step may have is refused in plain words.
+    await expect(service.saveFlow({ projectId: project.id, flow: { ...blank, nodes: [{ id: "value", definitionId: "builtin.data.constant", label: "Value", parameterValues: { value: "ok", retry: { maxAttempts: Number.MAX_SAFE_INTEGER } } }] } })).rejects.toThrow("A step can be tried at most 101 times");
     const visual = await service.saveFlow({ projectId: project.id, flow: { ...blank, nodes: [{ id: "value", definitionId: "builtin.data.constant", parameterValues: { value: "ok" } }] } });
     await expect(service.getProjectArtifact(project.id, "config", `flow.${blank.flowId}.config`)).resolves.toMatchObject({
       values: { flowId: blank.flowId, source: { mode: "visual" } }

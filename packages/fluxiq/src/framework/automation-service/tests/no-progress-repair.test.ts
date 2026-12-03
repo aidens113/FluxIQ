@@ -54,6 +54,42 @@ describe("a saved Flow that stops making progress goes to repair", () => {
     expect(readByTheAttempt(flow, ["read", "onward"], trace)).toMatchObject({ kind: "ran", reachedEnd: false, failing: { code: "repeat.no_progress" } });
   });
 
+  it("t1131 finding 2: after three passes that only came back to states the loop was in", async () => {
+    const flow = flowOf(
+      [{ id: "start", definitionId: "builtin.control.start" }, { id: "again", definitionId: "builtin.control.repeat" }, act("read"), act("onward")],
+      [edge("start", "success", "again"), edge("again", "body", "read"), edge("read", "success", "onward"), edge("onward", "success", "again")]
+    );
+    let dispatched = 0;
+    let captures = 0;
+    const trace = await runAutomationStudioGraph(flow, {
+      effectDispatcher: () => {
+        dispatched += 1;
+        return { status: "success", route: "success", outputs: { ok: true } };
+      },
+      hostRuntime: {
+        capabilities: ["state-snapshot"],
+        captureStateSnapshot: ({ node }) => {
+          if (node.definitionId !== "builtin.policy.action") return { kind: "unavailable", reason: "unsupported_node" };
+          captures += 1;
+          return { stateSnapshotId: `state.${captures}`, stateRef: `state.${captures}`, capturedAt: captures, summary: { view: `view ${dispatched % 4}` } };
+        }
+      }
+    });
+
+    expect(trace.status).toBe("failed");
+    expect(readByTheAttempt(flow, ["read", "onward"], trace)).toMatchObject({ kind: "ran", reachedEnd: false, failing: { code: "repeat.no_progress" } });
+  });
+
+  it("t1131 finding 3: after as many steps as a run may take with nothing new in any of them", async () => {
+    const flow = flowOf([{ id: "start", definitionId: "builtin.control.start" }, act("read"), act("onward")], [edge("start", "success", "read"), edge("read", "success", "onward"), edge("onward", "success", "read")]);
+    const trace = await runAutomationStudioGraph(flow, { effectDispatcher: () => ({ status: "success", route: "success", outputs: { ok: true } }) });
+
+    expect(trace.status).toBe("failed");
+    const ran = readByTheAttempt(flow, ["read", "onward"], trace);
+    expect(ran).toMatchObject({ kind: "ran", reachedEnd: false });
+    expect(ran.kind === "ran" ? ran.failing?.position : undefined).toBeGreaterThan(0);
+  });
+
   it("after the page sent the run back to one step three times with nothing done in between", async () => {
     type Host = NonNullable<AutomationStudioGraphExecutionOptions["hostRuntime"]>;
     const signed = (before: string, after: string) => ({ routeSignatures: { before: { page: before }, after: { page: after } } });

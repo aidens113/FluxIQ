@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioFlowArtifact, AutomationStudioFlowNode } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioGraphExecutionTrace, AutomationStudioNodeAttemptTrace } from "../../../executor/index.ts";
-import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../../../../runtime/model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewAllowance, modelViewTokens } from "../../../../../runtime/model-presentation/index.ts";
 import {
   automationStudioCandidateTrialFeedback,
   automationStudioTrialAbsorbedFeedback,
@@ -138,5 +138,50 @@ describe("a trial's step list and its not-run list", () => {
     expect(leftOut).toBeGreaterThan(0);
     expect(shown.length + leftOut).toBe(300);
     expect(feedback.notRunLeftOutSaid).toContain(`${leftOut} more steps a pass did not run`);
+  });
+});
+
+describe("t1131 finding 11: one allowance for the trial feedback", () => {
+  const waitNode = (id: string, text: string): AutomationStudioFlowNode => ({ id, label: id, definitionId: "web.wait.text", parameterValues: { text } }) as unknown as AutomationStudioFlowNode;
+  const press = (id: string): AutomationStudioFlowNode => ({ id, label: id, definitionId: "library.press", parameterValues: {} }) as unknown as AutomationStudioFlowNode;
+  const graphOf = (nodes: AutomationStudioFlowNode[]): AutomationStudioFlowArtifact => ({ nodes, edges: [] }) as unknown as AutomationStudioFlowArtifact;
+  const failedWait = (id: string, near: string[]): Attempt => attempt(id, { definitionId: "web.wait.text", status: "failed", failure: { category: "action_failed", code: "library.action.failed", retryable: true }, outputs: { result: { result: { textPresence: "absent", visibleNear: near } } } });
+  const feedbackOf = (nodes: AutomationStudioFlowNode[], attempts: Attempt[]): JsonObject => automationStudioCandidateTrialFeedback.executionFailed({ code: "candidate.execution_incomplete", start: "reset", graph: graphOf(nodes), trace: trace(attempts) }).feedback;
+
+  it("a step with many large fields never reaches the model past the one allowance", () => {
+    const awaited = words(60_000, "Cart");
+    const near = Array.from({ length: 12 }, (_, index) => words(60_000, `near${index}`));
+    const feedback = feedbackOf([waitNode("wait", awaited)], [failedWait("wait", near)]);
+    expect(modelViewTokens(feedback.steps)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
+    const step = (feedback.steps as JsonObject[])[0]!;
+    expect(String(step.waitedFor)).toContain("Cart");
+    expect(JSON.stringify(step)).toContain("left out");
+  });
+
+  it("a huge last step is shortened to fit beside the steps before it, and the number of steps left out is said", () => {
+    const nodes = [...Array.from({ length: 30 }, (_, index) => press(`p${index}`)), waitNode("last", words(90_000, "Cart"))];
+    const attempts = [...Array.from({ length: 30 }, (_, index) => attempt(`p${index}`)), failedWait("last", Array.from({ length: 6 }, (_, index) => words(90_000, `near${index}`)))];
+    const feedback = feedbackOf(nodes, attempts);
+    const steps = feedback.steps as JsonObject[];
+    expect(steps.at(-1)!.step).toBe(31);
+    expect(modelViewTokens(feedback)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
+    expect((feedback.stepsLeftOut as number | undefined) ?? 0).toBe(31 - steps.length);
+  });
+
+  it("below the allowance every step and field is kept whole", () => {
+    const awaited = words(2_000, "Cart");
+    const near = [words(900, "nearA"), words(900, "nearB")];
+    const feedback = feedbackOf([waitNode("wait", awaited)], [failedWait("wait", near)]);
+    const step = (feedback.steps as JsonObject[])[0]!;
+    expect(step.waitedFor).toBe(awaited);
+    expect(step.visibleNear).toEqual(near);
+    expect(feedback).not.toHaveProperty("stepsLeftOut");
+  });
+
+  it("many issues a step's node gave draw on the same allowance and say how many are left out", () => {
+    const issues = Array.from({ length: 2_000 }, (_, index) => ({ code: `record_output.some_code_${index}`, field: `f${index}`, valid: Array.from({ length: 20 }, (_, n) => `name_${index}_${n}`) }));
+    const said = automationStudioTrialStepIssues({ error: { issues } }, modelViewAllowance(2_000));
+    expect(modelViewTokens(said)).toBeLessThanOrEqual(2_000 + 100);
+    expect(said.at(-1)).toHaveProperty("leftOut");
   });
 });

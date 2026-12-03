@@ -841,9 +841,13 @@ Node API, used by the extension's background and by `apps/web` alike.
   `SupervisorEnding` track one unit of work; `FanOutGate` limits sends to one per
   `ACTIVITY_FAN_OUT_INTERVAL_MS` (250 ms); `activityAgent` and `projectCard`
   read a project build's authors and cards.
-- **History**: `UnitHistory` with `ACTIVITY_HISTORY_LIMITS` keeps the last 10
-  units and 500 events of each for the chat's step messages; a build in progress
-  is held to 5,000 events instead and is never the unit dropped.
+- **History**: `UnitHistory` keeps every event of the work each thread shows, for
+  the chat's step messages; no count trims it. A unit owns its story: once the
+  unit has sent its final event Core's conversation holds it, and its story is
+  released when newer work begins in a thread where no work goes on. A thread is
+  a conversation, or for work that speaks through none its automation, else its
+  project. Every kept event has a number never used again, so a holder tells
+  others only what came after the last it told (`after`).
 - **Clock**: `systemActivityClock` (`ActivityClock`, `ActivityTimer`); tests
   pass a fake.
 

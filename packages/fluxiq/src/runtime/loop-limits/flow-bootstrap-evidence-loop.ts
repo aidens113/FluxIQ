@@ -45,7 +45,8 @@
 // before a request is sent (`runtime/llm/context-window.ts`).
 
 import { resolveAutomationStudioLlmTokenLimits, type AutomationStudioLlmTokenLimits } from "../llm/harness/index.ts";
-import { automationStudioLlmRunCostCeilingUsd, type AutomationStudioLlmEvidenceLoopBudget } from "../llm/index.ts";
+import { automationStudioLlmRunCostCeilingUsd } from "../llm/flow-execution-limits/index.ts";
+import type { AutomationStudioLlmEvidenceLoopBudget } from "../llm/index.ts";
 
 export type AutomationStudioFlowBootstrapEvidenceLoopLimits = {
   /** Handed to the evidence loop as they are. */

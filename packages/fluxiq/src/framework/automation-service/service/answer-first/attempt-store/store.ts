@@ -23,6 +23,8 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { ProgramJsonStore } from "../../../../persistence/program-state/storage.ts";
 import type { AutomationStudioFlowPaths, AutomationStudioProjectPaths } from "../../paths/index.ts";
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
+import { automationStudioAnswerFirstKeptNewest } from "../kept-newest/index.ts";
+import { automationStudioAnswerFirstAttemptsGoingOn } from "./going-on.ts";
 import { AutomationStudioAnswerFirstAttemptLocator } from "./locator.ts";
 import type { AutomationStudioAnswerFirstAttemptRecord } from "./record.ts";
 import { AutomationStudioAnswerFirstAttemptsUnreadable } from "./unreadable.ts";
@@ -35,7 +37,7 @@ import { automationStudioAnswerFirstJournalOwners } from "../trail/index.ts";
 
 const STORE_FILE = "answer-attempts.json";
 const KIND = "answer_first_attempts";
-/** The most attempts kept per Flow: a task repeated for years stays one file. */
+/** The ended attempts kept per Flow, newest: a task repeated for years stays one file. One that can be carried on is kept however old (t1131 finding 16). */
 const KEPT_ATTEMPTS = 100;
 
 type Stored = { kind: typeof KIND; schemaVersion: 1; projectId: string; flowId: string; attempts: AutomationStudioAnswerFirstAttemptRecord[] };
@@ -47,7 +49,8 @@ export class AutomationStudioAnswerFirstAttemptStore {
   /** Where each attempt is, and which Flows a thread holds (`./locator.ts`). */
   readonly locator: AutomationStudioAnswerFirstAttemptLocator;
 
-  constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root">, private readonly flows: Pick<AutomationStudioFlowPaths, "flowDirectory">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">) {
+  /** `achieved` hears of each attempt saved as achieved. */
+  constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root">, private readonly flows: Pick<AutomationStudioFlowPaths, "flowDirectory">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">, private readonly achieved: (attemptId: string) => void = () => undefined) {
     this.locator = new AutomationStudioAnswerFirstAttemptLocator(paths, projects);
   }
 
@@ -95,10 +98,12 @@ export class AutomationStudioAnswerFirstAttemptStore {
       const warning = rejected ? this.withJudgeIssue(previous ?? safeRecord, attempts[slot]!, rejectedIssue || rejectedRecovery ? "checkpoint_issue_invalid" : conflict ? "checkpoint_conflict" : "checkpoint_rejected", options?.sourceOwner) : undefined;
       if (warning) attempts[slot] = warning.record;
       else attempts[slot] = this.unclaimedJudgeIssue(attempts[slot]!, options?.sourceOwner);
-      await this.write({ kind: KIND, schemaVersion: 1, projectId, flowId, attempts: attempts.slice(-KEPT_ATTEMPTS) });
+      const goingOn = automationStudioAnswerFirstAttemptsGoingOn(attempts);
+      await this.write({ kind: KIND, schemaVersion: 1, projectId, flowId, attempts: automationStudioAnswerFirstKeptNewest(attempts, KEPT_ATTEMPTS, (each) => goingOn.has(each.attempt.attemptId)) });
+      if (record.attempt.status === "achieved") this.achieved(record.attempt.attemptId);
       if (warning?.owner) this.issueOwners.set(warning.owner, warning.issue.receipt);
       // After the row, so a failure here costs the lookup by id and never the row; the caller's next save tries again.
-      await this.locator.noteAttempt(projectId, record.attempt.attemptId, flowId);
+      await this.locator.noteAttempt(projectId, record.attempt.attemptId, flowId, goingOn);
       // The actual result/effects and processing fields were kept above.
       // Only the conflicting optional metadata was refused.
       if (rejected) throw new Error(conflict ? "Semantic evidence checkpoint revision conflict; actual attempt data was saved." : "Invalid semantic evidence checkpoint; actual attempt data was saved.");
@@ -157,7 +162,9 @@ export class AutomationStudioAnswerFirstAttemptStore {
     await this.queued(projectId, flowId, async () => {
       const stored = await this.read(projectId, flowId);
       if (!stored?.attempts.some((each) => each.attempt.attemptId === attemptId)) return;
-      await this.write({ ...stored, attempts: stored.attempts.filter((each) => each.attempt.attemptId !== attemptId) });
+      const attempts = stored.attempts.filter((each) => each.attempt.attemptId !== attemptId);
+      await this.write({ ...stored, attempts });
+      await this.locator.noteGoingOn(projectId, flowId, automationStudioAnswerFirstAttemptsGoingOn(attempts));
     });
   }
 
@@ -198,7 +205,9 @@ export class AutomationStudioAnswerFirstAttemptStore {
   private async queued<T>(projectId: string, flowId: string, work: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([projectId, flowId]);
     const running = (this.queues.get(key) ?? Promise.resolve()).then(work, work);
-    this.queues.set(key, running.then(() => undefined, () => undefined));
+    const settled = running.then(() => undefined, () => undefined);
+    this.queues.set(key, settled);
+    void settled.then(() => { if (this.queues.get(key) === settled) this.queues.delete(key); });
     return await running;
   }
 

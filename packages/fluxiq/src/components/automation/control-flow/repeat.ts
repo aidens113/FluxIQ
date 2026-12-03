@@ -19,13 +19,14 @@
 // many passes as it gets somewhere; it once took 50 by default and at most 500,
 // which cut a long list short. A loop that goes round without getting anywhere
 // is the one that stops early: the executor fails this node's arrival for the
-// next pass once three passes in a row stored no new rows and left the page as it was
-// (`repeat.no_progress`, `engine/automation/repeat-progress/`), and the Flow
-// goes to repair.
+// next pass once three passes in a row stored no row the loop had not stored and
+// reached no state it had not been in (`engine/automation/progress/`), with
+// `repeat.no_progress` (`engine/automation/repeat-progress/`), and the Flow goes
+// to repair.
 //
 // The place is kept through `context.iteration`, as For Each keeps its own, so
-// a parked run carries it and the executor grants each pass its steps
-// (`runtime/executor/graph-run.ts`). The kept state's `items` is always empty:
+// a parked run carries it, and the executor gives a pass its steps after one
+// that progressed (`engine/automation/iteration-allowance.ts`). The kept state's `items` is always empty:
 // `index` is the number of passes begun. A loop left by its last step's
 // `ended` keeps that count, so a run that state routing sends back into the
 // same loop goes on counting rather than starting over.
@@ -56,7 +57,7 @@ export const repeatNode = defineBuiltinNode({
     {
       id: "maxStepsPerIteration",
       label: "Steps per pass",
-      description: "How many more steps the run may take for each pass.",
+      description: "How many steps a pass may take, when the pass before it got somewhere.",
       valueType: "number",
       defaultValue: 50,
       // The executor reads the authored value to grant the steps, before any binding could be resolved.

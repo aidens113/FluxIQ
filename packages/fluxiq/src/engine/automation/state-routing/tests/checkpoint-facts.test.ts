@@ -52,7 +52,7 @@ function host(page: string, truths: Record<string, Truth> = {}, options: { facts
 
 async function decide(flow: AutomationStudioFlowDocument, failingId: string, hostRuntime: Host) {
   const failing = flow.nodes.find((candidate) => candidate.id === failingId)!;
-  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts: [], options: { hostRuntime }, guard: automationStudioStateRouteGuard() });
+  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts: [], options: { hostRuntime }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 }
 
 describe("with recovery checkpoints declared", () => {

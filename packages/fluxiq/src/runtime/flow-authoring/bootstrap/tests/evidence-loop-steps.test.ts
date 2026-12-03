@@ -114,11 +114,13 @@ describe("Flow Bootstrap evidence steps: refused amendments", () => {
     expect(parseAutomationStudioFlowBootstrapEvidenceSteps([step])).toEqual([step]);
   });
 
-  it("publishes at most the refusals one decision can carry", () => {
+  it("t1131 finding 16: publishes every refusal one decision carried, however many, and reads them all back", () => {
     const [step] = automationStudioFlowBootstrapEvidenceSteps([amendRow({
-      amendmentsRefused: Array.from({ length: 20 }, (_item, index) => ({ step: index + 1, reason: "already_so" as const }))
+      amendmentsRefused: Array.from({ length: 200 }, (_item, index) => ({ step: index + 1, reason: "already_so" as const }))
     })]);
-    expect(step?.amendmentsRefused).toHaveLength(16);
+    expect(step?.amendmentsRefused).toHaveLength(200);
+    expect(step?.amendmentRefusals).toHaveLength(200);
+    expect(parseAutomationStudioFlowBootstrapEvidenceSteps([step])).toEqual([step]);
   });
 
   // A step carrying a field the allow-list does not name takes the whole
@@ -129,7 +131,6 @@ describe("Flow Bootstrap evidence steps: refused amendments", () => {
     ["a step past the bound", [{ step: 10_000, reason: "already_so" }]],
     ["a field the refusal does not have", [{ step: 1, reason: "already_so", why: "prose" }]],
     ["nothing at all", []],
-    ["more than one decision can carry", Array.from({ length: 17 }, () => ({ step: 1, reason: "already_so" }))],
     ["something that is not a refusal", ["already_so"]]
   ])("refuses a stored step whose refusals are %s", (_name, amendmentsRefused) => {
     expect(parseAutomationStudioFlowBootstrapEvidenceSteps([{
@@ -205,6 +206,13 @@ describe("Flow Bootstrap evidence steps: content-free progress", () => {
     }])).toBeNull();
   });
 
+  it("t1131 finding 16: reads back a draft change that targeted more steps than any list size once held", () => {
+    const many = { ...instrumentation, draftChange: { ...instrumentation.draftChange, targetedStepIds: Array.from({ length: 120 }, (_, index) => `d${index}`) } };
+    const [step] = automationStudioFlowBootstrapEvidenceSteps([amendRow(many)]);
+    expect(step?.draftChange?.targetedStepIds).toHaveLength(120);
+    expect(parseAutomationStudioFlowBootstrapEvidenceSteps([step])).toEqual([step]);
+  });
+
   it("keeps a combined listed and unlisted draft count past the old represented bound", () => {
     const [pastOld] = automationStudioFlowBootstrapEvidenceSteps([amendRow({
       draft: { ...instrumentation.draft, steps: 64, unlisted: MAX_REPRESENTED - 63, withoutInput: 0, inputTooLarge: 0 }
@@ -219,7 +227,6 @@ describe("Flow Bootstrap evidence steps: content-free progress", () => {
     ["progress extra key", { progress: { ...instrumentation.progress, detail: "private" } }],
     ["unsafe step id", { draftChange: { ...instrumentation.draftChange, targetedStepIds: ["private step id"] } }],
     ["duplicate targeted ids", { draftChange: { ...instrumentation.draftChange, targetedStepIds: ["d2", "d2"] } }],
-    ["too many targeted ids", { draftChange: { ...instrumentation.draftChange, targetedStepIds: Array.from({ length: 17 }, (_, index) => `d${index}`) } }],
     ["inconsistent draft counts", { draft: { ...instrumentation.draft, withoutInput: 3 } }],
     ["nonliteral draft flag", { draft: { ...instrumentation.draft, overBudget: false } }],
     ["answerability prose", { answerability: { ...instrumentation.answerability, issueCode: "private prose" } }],

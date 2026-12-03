@@ -2,9 +2,10 @@
 //
 // The decision is pure, so these are the bounds themselves: a temporary fault is
 // asked again after a wait that grows, a deterministic refusal never is, a provider's
-// own longer `Retry-After` is honoured in full, and no count of attempts and no clock stops a
-// temporary fault's retries (t1131): only an answer, a refusal, the caller's
-// stop or a caller that allowed fewer attempts.
+// own longer `Retry-After` is honoured in full up to the longest wait and waits for
+// the person past it, and no count of attempts and no clock stops a temporary
+// fault's retries (t1131): only an answer, a refusal, the caller's stop or a caller
+// that allowed fewer attempts.
 
 import { describe, expect, it } from "vitest";
 import { runWithAutomationStudioRunOverrides } from "../../../run-overrides/index.ts";
@@ -76,10 +77,23 @@ describe("whether the provider is asked again", () => {
 
   it("honours a longer wait the provider asked for, in full", () => {
     expect(decide({ hintedWaitMs: 2_500 })).toEqual({ retry: true, waitMs: 2_500, waitSource: "provider_hint" });
-    // Asked to be left alone for five minutes, it is: until t1131 it was asked every five seconds of them.
-    expect(decide({ hintedWaitMs: 300_000 })).toEqual({ retry: true, waitMs: 300_000, waitSource: "provider_hint" });
+    expect(decide({ hintedWaitMs: LIMITS.longestWaitMs })).toEqual({ retry: true, waitMs: LIMITS.longestWaitMs, waitSource: "provider_hint" });
     // A hint shorter than the schedule does not shorten it.
     expect(decide({ attempt: 2, hintedWaitMs: 10 })).toEqual({ retry: true, waitMs: LIMITS.baseWaitMs * 2, waitSource: "backoff" });
+  });
+});
+
+describe("what no sleep gets past", () => {
+  it("t1131 finding 14: a wait longer than the longest there is is never slept on, however few attempts the caller allowed", () => {
+    expect(decide({ hintedWaitMs: LIMITS.longestWaitMs + 1 })).toEqual({ retry: false, stop: "asked_to_wait", waitMs: LIMITS.longestWaitMs + 1 });
+    expect(decide({ hintedWaitMs: 31_536_000_000, maxAttempts: 1 })).toEqual({ retry: false, stop: "asked_to_wait", waitMs: 31_536_000_000 });
+    // A run that set itself a longer longest wait sleeps that long, as it said it would.
+    expect(runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { baseMs: 1_000, capMs: 600_000 } } }, () => decide({ hintedWaitMs: 300_000 }))).toMatchObject({ retry: true, waitMs: 300_000 });
+  });
+
+  it("t1131 finding 12: the identical throw waits for a person at its threshold and never before", () => {
+    expect(decide({ identicalThrows: LIMITS.identicalThrows - 1 })).toMatchObject({ retry: true });
+    expect(decide({ identicalThrows: LIMITS.identicalThrows })).toEqual({ retry: false, stop: "same_throw" });
   });
 });
 

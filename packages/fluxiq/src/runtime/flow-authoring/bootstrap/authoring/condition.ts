@@ -16,6 +16,7 @@
 import type { AutomationConditionExpression } from "../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioFlowBootstrapRouteCondition, AutomationStudioFlowBootstrapRouteTest } from "../plan/index.ts";
 import { AUTOMATION_STUDIO_ROUTE_CONDITION_FORM, AUTOMATION_STUDIO_ROUTE_CONDITION_LIMITS, AUTOMATION_STUDIO_ROUTE_SIGNAL_PATH } from "../plan/index.ts";
+import { modelViewAllowance } from "../../../model-presentation/index.ts";
 import { authoringQuotedValue } from "./quoted-value.ts";
 
 export type AutomationStudioRouteConditionReading =
@@ -232,6 +233,7 @@ function compiles(pattern: string): boolean {
   }
 }
 
+/** Written words as the model-view allowance shows them: whole while they fit, a leading part with a note of what was left out past it (t1131 finding 16). */
 function bounded(text: string): string {
-  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+  return modelViewAllowance().text(text);
 }

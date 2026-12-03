@@ -43,7 +43,7 @@ describe("a spread backoff", () => {
 
   it("still yields to a longer provider hint, in full", () => {
     expect(decide({ jitter: 1, hintedWaitMs: 4_800 })).toEqual({ retry: true, waitMs: 4_800, waitSource: "provider_hint" });
-    expect(decide({ attempt: 2, jitter: 1, hintedWaitMs: 180_000 })).toEqual({ retry: true, waitMs: 180_000, waitSource: "provider_hint" });
+    expect(decide({ attempt: 2, jitter: 1, hintedWaitMs: 50_000 })).toEqual({ retry: true, waitMs: 50_000, waitSource: "provider_hint" });
   });
 
   it("still spreads the longest wait, downwards, so calls that share an endpoint are not asked again together", () => {

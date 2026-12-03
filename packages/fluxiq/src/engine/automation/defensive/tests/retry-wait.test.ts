@@ -3,7 +3,7 @@ import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-ove
 import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY } from "../../retry-policy.ts";
 import { AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, automationStudioBoundedRetryWaitMs, automationStudioDefenceLedger, automationStudioNodeRetryWaitAllowanceMs, automationStudioRunRetryWaitAllowanceMs } from "../index.ts";
 
-describe("the wait before another attempt is bounded for one wait and for one node, and for the run only where it says so", () => {
+describe("the wait before another attempt is bounded for one wait, stops growing past one node's allowance, and is held to the run's only where it says so", () => {
   it("takes the longer of the backoff table and the delay the source asked for", () => {
     expect(automationStudioBoundedRetryWaitMs({ backoffMs: 250, hintedWaitMs: 2_000, nodeWaitedMs: 0, runWaitedMs: 0 })).toEqual({ waitMs: 2_000, bounded: false });
     expect(automationStudioBoundedRetryWaitMs({ backoffMs: 5_000, hintedWaitMs: 1_000, nodeWaitedMs: 0, runWaitedMs: 0 })).toEqual({ waitMs: 5_000, bounded: false });
@@ -13,11 +13,27 @@ describe("the wait before another attempt is bounded for one wait and for one no
     expect(automationStudioBoundedRetryWaitMs({ backoffMs: 600_000, nodeWaitedMs: 0, runWaitedMs: 0 })).toEqual({ waitMs: AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, bounded: true });
   });
 
-  it("holds every wait at one node to the per-node bound", () => {
+  it("t1131 finding 8: repeats the last wait, and never none, once a node's allowance is spent", () => {
     const spent = AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS - 1_000;
 
-    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: spent, runWaitedMs: spent })).toEqual({ waitMs: 1_000, bounded: true });
-    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, runWaitedMs: 0 })).toEqual({ waitMs: 0, bounded: true });
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: spent, runWaitedMs: spent, lastWaitMs: 4_000 })).toEqual({ waitMs: 4_000, bounded: true });
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: spent, runWaitedMs: spent, lastWaitMs: 200 })).toEqual({ waitMs: 1_000, bounded: true });
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, runWaitedMs: 0, lastWaitMs: 4_000 })).toEqual({ waitMs: 4_000, bounded: true });
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 2_000, nodeWaitedMs: AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, runWaitedMs: 0, lastWaitMs: 4_000 })).toEqual({ waitMs: 2_000, bounded: false });
+  });
+
+  it("t1131 finding 8: sizes a node's allowance by its own policy's attempts", () => {
+    const spent = AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS;
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: spent, runWaitedMs: spent, lastWaitMs: 250, maxAttempts: 4 })).toEqual({ waitMs: 250, bounded: true });
+    expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: spent, runWaitedMs: spent, lastWaitMs: 250, maxAttempts: 40 })).toEqual({ waitMs: 30_000, bounded: false });
+  });
+
+  it("t1131 finding 8: shares a node's own stated allowance over the retries it has left", () => {
+    runWithAutomationStudioRunOverrides({ retryWaits: { perNodeMs: 9_000 } }, () => {
+      expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: 0, runWaitedMs: 0, maxAttempts: 4, attemptsMade: 1 })).toEqual({ waitMs: 3_000, bounded: true });
+      expect(automationStudioBoundedRetryWaitMs({ backoffMs: 30_000, nodeWaitedMs: 6_000, runWaitedMs: 0, maxAttempts: 4, attemptsMade: 3 })).toEqual({ waitMs: 3_000, bounded: true });
+      expect(automationStudioBoundedRetryWaitMs({ backoffMs: 1_000, nodeWaitedMs: 0, runWaitedMs: 0, maxAttempts: 4, attemptsMade: 1 })).toEqual({ waitMs: 1_000, bounded: false });
+    });
   });
 
   it("holds no run to a clock of Core's own: a wait is whole however long the run has waited (t1131)", () => {
@@ -29,13 +45,13 @@ describe("the wait before another attempt is bounded for one wait and for one no
   it("shortens the waits of a run that states its own allowance", () => {
     runWithAutomationStudioRunOverrides({ retryWaits: { perRunMs: 7_000 } }, () => {
       expect(automationStudioBoundedRetryWaitMs({ backoffMs: 10_000, nodeWaitedMs: 0, runWaitedMs: 6_750 })).toEqual({ waitMs: 250, bounded: true });
-      expect(automationStudioBoundedRetryWaitMs({ backoffMs: 10_000, nodeWaitedMs: 0, runWaitedMs: 7_000 })).toEqual({ waitMs: 0, bounded: true });
+      expect(automationStudioBoundedRetryWaitMs({ backoffMs: 10_000, nodeWaitedMs: 0, runWaitedMs: 7_000, lastWaitMs: 250 })).toEqual({ waitMs: 250, bounded: true });
     });
   });
 
   it("states the longest waits rather than leaving them to be discovered", () => {
-    // One wait never exceeds 30 s and all the waits at one arrival at one node
-    // never exceed 60 s. Neither ends anything: an attempt past them is made without a wait.
+    // One wait never exceeds 30 s, and the waits at one arrival at one node stop
+    // growing past 60 s. Neither ends anything, and no attempt is made without a wait.
     expect(AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS).toBe(30_000);
     expect(AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS).toBe(60_000);
   });
@@ -92,6 +108,14 @@ describe("the run keeps a ledger of what it survived", () => {
 
     expect(ledger.nodeWaitedMs("act")).toBe(0);
     expect(ledger.runWaitedMs()).toBe(5_000);
+  });
+
+  it("t1131 finding 8: says the last wait the run took, which a fault that waited for nothing leaves", () => {
+    const ledger = automationStudioDefenceLedger();
+    expect(ledger.lastWaitMs()).toBe(0);
+    ledger.record({ nodeId: "act", attemptId: "act.attempt.1", attemptNumber: 1, outcome: "retried", waitedMs: 250, ...fault });
+    ledger.record({ nodeId: "act", attemptId: "act.attempt.2", attemptNumber: 2, outcome: "stopped", waitedMs: 0, ...fault });
+    expect(ledger.lastWaitMs()).toBe(250);
   });
 
   it("names the nodes the Flow was allowed to walk past", () => {

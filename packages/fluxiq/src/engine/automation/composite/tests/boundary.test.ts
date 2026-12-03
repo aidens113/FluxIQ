@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { automationNodeStateBinding } from "../../../../components/automation/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../../../components/automation/timing/index.ts";
 import type { AutomationStudioFlowDocument } from "../../tests/fixture-contracts.ts";
 import { runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../../index.ts";
 import { automationStudioChildInvocation, type AutomationStudioInvocationOptions } from "../../frames/index.ts";
@@ -145,6 +146,25 @@ describe("private input-use handoff across the typed child boundary", () => {
     expect(run.ports[0]).not.toBe(run.session.port);
     expect(run.session.read(run.traces[0]!)).toEqual({ status: "unknown", code: "producer_unverified" });
     expect(run.session.read(run.saved)).toMatchObject({ status: "sealed", coverage: "graph_entry_inputs" });
+  });
+
+  it("t1131 H-1: runs a failing child no more often than a step may be tried, whatever its call declares", async () => {
+    let runs = 0;
+    const failed: AutomationStudioGraphExecutionTrace = { status: "failed", startedAt: 1, finishedAt: 1, attempts: [], values: {}, effects: [], message: "The child failed." };
+    const crossed = async (maxAttempts: number): Promise<number> => {
+      runs = 0;
+      await automationStudioCallAcrossBoundary({
+        contract, bindings: {}, callInputs: {}, parentOptions: {}, maxAttempts, frame: () => undefined, executedTrace: (saved) => saved, failedMessage: "The child failed.",
+        runChild: async () => {
+          runs += 1;
+          return failed;
+        }
+      });
+      return runs;
+    };
+    expect(await crossed(Number.MAX_SAFE_INTEGER)).toBe(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS);
+    expect(await crossed(Number.NaN)).toBe(1);
+    expect(await crossed(2)).toBe(2);
   });
 
   it("gives whole-child attempts distinct invocation controllers and actual bounded signals", async () => {

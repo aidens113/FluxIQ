@@ -21,10 +21,16 @@
 //
 // **The table is closed.** It is a `Record` over every provider code, checked
 // with `satisfies`, so a code added to the provider contract and not given a
-// meaning here is a compile error rather than a silent default. And anything
-// that is not a typed provider failure at all -- a Secret Keys error, an
-// exception nobody named -- has no code, is not in the table, and ends the
-// model's calls. Nothing falls into "ask again" by omission.
+// meaning here is a compile error rather than a silent default.
+//
+// **An exception nobody named is not in it, and is not asked again by it.** It is
+// normalized to `llm.provider_request_failed`, which is no provider code, so this
+// table says nothing of it and a loop that reads only this table ends its model's
+// calls on it. It is asked again by name elsewhere: inside its own call, after
+// waits that grow, its cause said each time, until the same throw has come back
+// several times in a row with nothing to show it was sent, when the call becomes
+// `llm.provider_threw_the_same` and waits for a person (`../retry/call.ts`); and
+// by a decision loop, which counts it as no answer (`./unanswered.ts`).
 
 import {
   AutomationStudioLlmProviderError,
@@ -76,6 +82,13 @@ export const AUTOMATION_STUDIO_LLM_PROVIDER_FAILURE_DISPOSITIONS = Object.freeze
   // refused the same way until a person adds credit, so the model is asked
   // nothing more rather than spending the run on refusals.
   "llm.provider_balance_exhausted": END_MODEL_CALLS,
+  // Only time, or a person, gets a call past these three: the provider said to
+  // come back later than Core waits, or the call throws the same thing, or runs out
+  // of time with no sign of a reply, however often it is made. The run waits for
+  // the person, and a resume asks again.
+  "llm.provider_asked_to_wait": END_MODEL_CALLS,
+  "llm.provider_threw_the_same": END_MODEL_CALLS,
+  "llm.provider_timed_out_the_same": END_MODEL_CALLS,
   // Cancelled from outside. A cancellation is final.
   "llm.provider_aborted": END_MODEL_CALLS,
   // The provider billed past the call's ceiling, so every estimate made from

@@ -53,7 +53,10 @@ export type ProgramEndpointPerformanceTotals = Omit<ProgramEndpointPerformanceMe
 };
 
 export type FluxIQPerformanceTotals = SqlPerformanceTotals | ProgramEndpointPerformanceTotals;
+/** Where a statement ran: the repository, and the kind of database (a project's, a domain's, the global one), never which of them. */
 export type SqlPerformanceContext = { repositoryKind: string; databaseName: string };
+/** One page of the totals, and the cursor of the next page when there is one. */
+export type FluxIQPerformanceTotalsPage = { metrics: FluxIQPerformanceTotals[]; nextCursor?: string };
 
 type EndpointScope = {
   sqlDurationMs: number;
@@ -66,7 +69,12 @@ type EndpointScope = {
 // Every sample is counted into the totals of its statement or endpoint, and nothing is dropped: the
 // process owns the totals and `clearFluxIQPerformanceMetrics` (or the process's end) releases them.
 // They grow with the distinct statements and endpoints the code runs, never with how often it runs
-// them nor with how many values one binds (`statementShape`), so no count of samples bounds them. Each raw sample still goes to every subscriber live.
+// them, with the values one holds (`statementShape`), or with how many projects and domains the process
+// opens: a context names the kind of database a statement ran on (`SqlPerformanceContext`), never which
+// one, so every project's samples of a statement are one total and a closed project leaves nothing behind.
+// Each raw sample still goes to every subscriber live.
+/** The most totals one page carries; the rest are on the next pages. */
+const PERFORMANCE_METRICS_PAGE_SIZE = 200;
 const totals = new Map<string, FluxIQPerformanceTotals>();
 const listeners = new Set<(metric: FluxIQPerformanceMetric) => void>();
 const sqlContext = new AsyncLocalStorage<SqlPerformanceContext>();
@@ -126,6 +134,19 @@ export function fluxiqPerformanceMetricsSnapshot(): FluxIQPerformanceTotals[] {
   return [...totals.values()].sort((left, right) => right.lastRecordedAt - left.lastRecordedAt).map((total) => ({ ...total }));
 }
 
+/**
+ * One page of the same totals, in the fixed order of what each measures, so a total never moves between pages while
+ * they are read. `cursor` is the last page's `nextCursor`; a page past the end is empty.
+ */
+export function fluxiqPerformanceMetricsPage(options: { limit?: number | undefined; cursor?: string | undefined } = {}): FluxIQPerformanceTotalsPage {
+  const asked = Math.trunc(options.limit ?? PERFORMANCE_METRICS_PAGE_SIZE);
+  const limit = Number.isFinite(asked) ? Math.min(PERFORMANCE_METRICS_PAGE_SIZE, Math.max(1, asked)) : PERFORMANCE_METRICS_PAGE_SIZE;
+  const keys = [...totals.keys()].sort();
+  const rest = options.cursor === undefined ? keys : keys.filter((key) => key > options.cursor!);
+  const page = rest.slice(0, limit);
+  return { metrics: page.map((key) => ({ ...totals.get(key)! })), ...(rest.length > limit ? { nextCursor: page.at(-1)! } : {}) };
+}
+
 export function clearFluxIQPerformanceMetrics(): void {
   totals.clear();
 }
@@ -183,9 +204,9 @@ function normalizeSql(sql: string): string {
   return sql.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** A statement as one of its kind: a list of bound values, and a run of such lists, reads as one, so a longer list is the same statement. */
+/** A statement as one of its kind: a value written into it reads as a bound one, and a list of those, and a run of such lists, as one, so neither another value nor a longer list is another statement. */
 function statementShape(normalized: string): string {
-  return normalized.replace(/\(\s*\?(?:\s*,\s*\?)*\s*\)/gu, "(?)").replace(/\(\?\)(?:\s*,\s*\(\?\))+/gu, "(?)");
+  return normalized.replace(/'(?:[^']|'')*'/gu, "?").replace(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/gu, "?").replace(/\(\s*\?(?:\s*,\s*\?)*\s*\)/gu, "(?)").replace(/\(\?\)(?:\s*,\s*\(\?\))+/gu, "(?)");
 }
 
 function possibleFullScan(sql: string): boolean {

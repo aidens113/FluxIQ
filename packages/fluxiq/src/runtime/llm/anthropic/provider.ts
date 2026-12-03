@@ -64,7 +64,7 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
         try {
           return await automationStudioAnthropicMessage({
             body: prepared.body, model, ...(continuation ? { continuation } : {}), fetchImpl: options.fetchImpl ?? fetch, maxResponseBytes,
-            timeoutMs: request.timeoutMs, ...(execution?.signal ? { signal: execution.signal } : {}),
+            timeoutMs: request.timeoutMs, ...(execution?.signal ? { signal: execution.signal } : {}), progress: execution?.progress,
             requestId: request.requestId, taskKind: request.taskKind,
             ...(request.context.stage ? { stage: request.context.stage } : {}),
             ...(request.context.evidenceLoop?.iteration ? { iteration: request.context.evidenceLoop.iteration } : {}),

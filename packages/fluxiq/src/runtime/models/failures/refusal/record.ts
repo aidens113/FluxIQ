@@ -89,7 +89,16 @@ export type AutomationStudioLlmProviderRefusal = {
    * `request_unpublishable`.
    */
   request: JsonObject | null;
+  /**
+   * When the provider said to come back, in epoch milliseconds, where its answer
+   * named a wait longer than Core sleeps between two asks (`../../retry/call.ts`):
+   * what the person is told the run waits for. A number and nothing else.
+   */
+  comeBackAtMs?: number;
 };
+
+/** The last instant a date can hold, in epoch milliseconds: past it there is no time to say. */
+const LAST_INSTANT_MS = 8_640_000_000_000_000;
 
 const WITHHELD_NAME = /^[a-z0-9_]{1,40}$/u;
 /**
@@ -133,7 +142,9 @@ export function parseAutomationStudioLlmProviderRefusal(value: unknown): Automat
   if (!Number.isInteger(status) || (status as number) < 100 || (status as number) > 599) return undefined;
   const withheld = namedOmissions(read.record.withheld);
   if (!withheld) return undefined;
+  const comeBackAtMs = instant(read.record.comeBackAtMs);
   return {
+    ...(comeBackAtMs !== undefined ? { comeBackAtMs } : {}),
     status: status as number,
     contentType: boundedMediaType(read.record.contentType),
     bodyBytes: boundedByteCount(read.record.bodyBytes),
@@ -181,6 +192,11 @@ function namedOmissions(value: unknown): Set<string> | null {
   if (!Array.isArray(value) || value.length > AUTOMATION_STUDIO_LLM_PROVIDER_REFUSAL_LIMITS.withheldEntries) return null;
   if (!value.every((entry) => typeof entry === "string" && WITHHELD_NAME.test(entry))) return null;
   return new Set(value as string[]);
+}
+
+/** An instant a date can hold, or nothing. */
+function instant(value: unknown): number | undefined {
+  return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= LAST_INSTANT_MS ? value as number : undefined;
 }
 
 function boundedMediaType(value: unknown): string | null {

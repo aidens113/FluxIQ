@@ -14,13 +14,13 @@ const SAID_FROM_MS = 5_000;
 
 const TITLE = "Waiting for the model service";
 
-export async function automationStudioLlmModelServiceWaitSaid(wait: { waitMs: number; why?: "no_answer" | "unusable" }, take: () => Promise<void>): Promise<void> {
+export async function automationStudioLlmModelServiceWaitSaid(wait: { waitMs: number; why?: "no_answer" | "unusable"; /** What was thrown, screened, where the call failed on this side. */ cause?: string }, take: () => Promise<void>): Promise<void> {
   if (wait.waitMs < SAID_FROM_MS) return await take();
   // In whatever phase the work is, so a wait deep in a check does not read as building.
   const phase = automationStudioActivityStorage.getStore()?.lastPhase ?? "building";
   emitAutomationStudioActivity({
     phase, label: TITLE,
-    detail: { kind: "note", title: TITLE, text: automationStudioLlmModelWaitWords(wait.waitMs, wait.why) },
+    detail: { kind: "note", title: TITLE, text: automationStudioLlmModelWaitWords(wait.waitMs, wait.why, wait.cause) },
     status: { kind: "model_service", seconds: Math.max(1, Math.round(wait.waitMs / 1000)) }
   });
   try {

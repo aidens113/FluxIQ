@@ -35,4 +35,11 @@ describe("what a refused plan is told", () => {
     expect(told[0]!.validLeftOut).toBe(5_000 - shown.length);
     expect(told[0]!.message).toContain(`and ${5_000 - shown.length} more not listed here`);
   });
+
+  it("t1131 finding 11: the valid names of many issues draw on one allowance, never one each", () => {
+    const issues = Array.from({ length: 40 }, (_, issue) => ({ severity: "error" as const, code: "ledger.column_unknown", message: "", path: "plan", detail: { field: `status${issue}`, valid: Array.from({ length: 600 }, (_, index) => `a_column_with_a_long_name_${issue}_${index}`) } }));
+    const told = automationStudioFlowBootstrapIssueFeedback({ issues });
+    expect(modelViewTokens(told)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS * 1.2);
+    expect(told.some((entry) => typeof entry.validLeftOut === "number")).toBe(true);
+  });
 });

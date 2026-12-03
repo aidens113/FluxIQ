@@ -13,7 +13,10 @@
 // the provider -- and where one did and was refused, it carries what the
 // provider said about it.
 
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../../build-purse/index.ts";
 import type { AutomationStudioFlowInstruction } from "../../../../flows/authoring/model/index.ts";
 import { createAutomationStudioDeepSeekProvider } from "../../deepseek/index.ts";
@@ -261,7 +264,9 @@ describe("what the harness claims about retrying a temporary fault", () => {
  */
 describe("what the harness says about a throw no adapter typed", () => {
   // t1131: a scripted model whose script was done was asked as fast as it threw (t1136).
-  it("says a long wait to the person while it stands, in plain words, and nothing of a short one", async () => {
+  it("t1131 finding 12: says a long wait to the person while it stands, with what was thrown, and every wait in the step log", async () => {
+    const steps = mkdtempSync(path.join(tmpdir(), "fluxiq-throw-steps-"));
+    vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", steps);
     let asked = 0;
     const said: string[] = [];
     const stop = automationStudioActivityHub.subscribe((event) => { said.push(JSON.stringify({ label: event.label, detail: event.detail, status: event.status })); });
@@ -272,20 +277,34 @@ describe("what the harness says about a throw no adapter typed", () => {
           runTask: async () => {
             asked += 1;
             if (asked > 5) return ANSWER;
-            throw new Error("the script is done");
+            // Something new each time: the identical throw would wait for a person at its fifth.
+            throw asked === 4 ? new Error("refused with Authorization: Bearer x") : new Error(`the script is done, ask ${asked}`);
           }
         }
       }));
+      const logged = readdirSync(steps).filter((name) => name.endsWith("-note")).map((name) => (JSON.parse(readFileSync(path.join(steps, name, "meta.json"), "utf8")) as { line: string }).line);
+      expect(logged).toEqual([
+        "Asking the model failed (Error: the script is done, ask 1); asking again after 1000 ms.",
+        "Asking the model failed (Error: the script is done, ask 2); asking again after 2000 ms.",
+        "Asking the model failed (Error: the script is done, ask 3); asking again after 4000 ms.",
+        "Asking the model failed (Error); asking again after 8000 ms.",
+        "Asking the model failed (Error: the script is done, ask 5); asking again after 16000 ms."
+      ]);
     } finally {
       stop();
+      vi.unstubAllEnvs();
+      rmSync(steps, { recursive: true, force: true });
     }
     // 1, 2 and 4 seconds are over before they could be read; 8 and 16 are said, and each ends its status.
-    const notes = said.filter((line) => line.includes("The model service is not answering"));
+    const notes = said.filter((line) => line.includes("Asking the model failed"));
     expect(notes).toHaveLength(2);
+    expect(notes[0]).toContain("Asking the model failed (Error), so I am waiting 8 seconds");
+    expect(notes[1]).toContain("Asking the model failed (Error: the script is done, ask 5), so I am");
     expect(notes[0]).toContain("waiting 8 seconds and then asking again; Stop works at any time.");
     expect(notes[1]).toContain("waiting 16 seconds");
     expect(notes.every((line) => line.includes("\"model_service\""))).toBe(true);
-    expect(said.join("")).not.toContain("script is done");
+    // What the screens drop is said nowhere.
+    expect(said.join("")).not.toContain("Bearer");
   });
 
   // `run-mun5e1ie-5aeefbbd`: the first call threw, the record said

@@ -1,7 +1,11 @@
 // What each attempt did, held for the whole attempt across a resume (t963): the judge of a carried-on attempt's
 // result still sees every call and every saved Flow step that produced it, not only those after the person's press.
 //
-// Private raw views remain in memory. An explicitly opted-in binding also keeps a versioned semantic journal beside
+// Private raw views are never written where another process can read them: the trail is in memory while its attempt goes
+// on here, and while the attempt waits to be carried on it is out of memory, sealed, with the journal it stood at, until
+// the attempt achieves its task or the task no longer names it (`../held-evidence/`, t1131 finding 10).
+//
+// An explicitly opted-in binding also keeps a versioned semantic journal beside
 // the attempt: screened findings, actual framework outcomes and semantic witnesses, never a raw capture or callback.
 // A restart reopens that journal. Legacy absence still honestly says the earlier calls are unavailable; explicitly
 // malformed new metadata remains a gap, rather than falling back to a raw legacy view.
@@ -17,12 +21,12 @@ import { automationStudioAnswerFirstJournalOwners } from "./source-owner.ts";
 import { AutomationStudioJudgeEvidenceOrigins } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
 import type { AutomationStudioResultEvidenceSourceRef } from "../../../../../runtime/result-verification/result-evidence/index.ts";
 import type { AutomationStudioJudgeWitnessAssociation } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
-import { AutomationStudioJudgeEvidenceRetry } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
+import { AutomationStudioJudgeEvidenceRetry, AutomationStudioJudgeWitnessPages } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
+import { AutomationStudioAnswerFirstHeldEvidence } from "../held-evidence/index.ts";
 
+/** A trail as it is put away: with the journal it stood at, and the page kept beside that journal's before side. */
+type PutAway = { trail: AutomationStudioResultTrailStep[]; checkpoint?: AutomationStudioJudgeEvidenceCheckpoint | null; beforePage?: JsonObject };
 type Witnesses = { before?: JsonObject; after?: JsonObject; association?: AutomationStudioJudgeWitnessAssociation };
-
-/** The most attempts whose trail is held per service: the oldest goes first. */
-const MOST_HELD = 32;
 
 /** Core's entry for the calls a carried-on attempt made before its resume, where this Core holds none of them. */
 const NOT_HELD: AutomationStudioResultTrailStep = {
@@ -48,9 +52,21 @@ const HELD = new WeakMap<object, AutomationStudioAnswerFirstTrails>();
 export function automationStudioAnswerFirstTrailsOf(owner: object): AutomationStudioAnswerFirstTrails {
   const known = HELD.get(owner);
   if (known) return known;
-  const trails = new Map<string, AutomationStudioResultTrailStep[]>();
   const checkpoints = new WeakMap<readonly AutomationStudioResultTrailStep[], AutomationStudioJudgeEvidenceCheckpoint | null>();
   const sourceOwners = new WeakMap<readonly AutomationStudioResultTrailStep[], object>();
+  const trails = AutomationStudioAnswerFirstHeldEvidence.of(owner).shelf<AutomationStudioResultTrailStep[]>("trail", {
+    written: (trail) => {
+      const checkpoint = checkpoints.get(trail);
+      return JSON.stringify({ trail, checkpoint, beforePage: AutomationStudioJudgeWitnessPages.of(checkpoint?.witnesses?.before) });
+    },
+    read: (text) => {
+      const { trail, checkpoint, beforePage } = JSON.parse(text) as PutAway;
+      if (checkpoint !== undefined) checkpoints.set(trail, checkpoint);
+      const before = checkpoint?.witnesses?.before;
+      if (before !== undefined && beforePage !== undefined) AutomationStudioJudgeWitnessPages.hold({ page: beforePage }, before);
+      return trail;
+    }
+  });
   const made: AutomationStudioAnswerFirstTrails = {
     of(attemptId, opening) {
       const earlier = opening.carriedOn && !opening.askedAgain ? trails.get(attemptId) : undefined;
@@ -71,12 +87,7 @@ export function automationStudioAnswerFirstTrailsOf(owner: object): AutomationSt
       const current = checkpoints.get(trail);
       if (stored && (current == null || (opening.judgeEvidence != null && opening.judgeEvidence.revision > current.revision))) checkpoints.set(trail, opening.judgeEvidence ?? null);
       if (earlier && stored && opening.judgeEvidence == null) trail.push(invalid);
-      trails.delete(attemptId);
-      trails.set(attemptId, trail);
-      for (const oldest of trails.keys()) {
-        if (trails.size <= MOST_HELD) break;
-        trails.delete(oldest);
-      }
+      trails.hold(attemptId, trail);
       return trail;
     },
     capability(trail, binding) {

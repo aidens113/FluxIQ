@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { captureHostState } from "../index.ts";
+import { runningInvocation } from "../../frames/tests/running-invocation.ts";
 import { automationStudioRunState } from "../../state/index.ts";
 import { runAutomationStudioGraph } from "../../index.ts";
 
@@ -12,7 +13,7 @@ const input = {
 
 describe("host state capture availability", () => {
   it("accepts an explicit unsupported-node outcome without creating state evidence", async () => {
-    expect(await captureHostState({ hostRuntime: {
+    expect(await captureHostState({ invocation: runningInvocation(), hostRuntime: {
       capabilities: ["state-snapshot"],
       captureStateSnapshot: () => ({ kind: "unavailable", reason: "unsupported_node" })
     } }, input, automationStudioRunState())).toBeUndefined();
@@ -21,7 +22,7 @@ describe("host state capture availability", () => {
   it("distinguishes an unbound capture from a capture that failed", async () => {
     expect(await captureHostState({}, input, automationStudioRunState())).toBeUndefined();
     const cause = new Error("capture unavailable");
-    await expect(captureHostState({ hostRuntime: {
+    await expect(captureHostState({ invocation: runningInvocation(), hostRuntime: {
       capabilities: ["state-snapshot"],
       captureStateSnapshot: () => { throw cause; }
     } }, input, automationStudioRunState())).rejects.toMatchObject({
@@ -37,7 +38,7 @@ describe("host state capture availability", () => {
       captureStateSnapshot() { return this.#snapshot; }
     }
     const hostRuntime = new Host();
-    expect(await captureHostState({ hostRuntime }, input, automationStudioRunState())).toBe(hostRuntime.captureStateSnapshot());
+    expect(await captureHostState({ invocation: runningInvocation(), hostRuntime }, input, automationStudioRunState())).toBe(hostRuntime.captureStateSnapshot());
   });
 
   it("reports a genuine capture fault without exposing its private exception text", async () => {

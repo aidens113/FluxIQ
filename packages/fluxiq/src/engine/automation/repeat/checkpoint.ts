@@ -3,8 +3,7 @@ import type { AutomationStudioFlowDocument } from "../../../flows/executable/gra
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import { getAutomationNodeDefinition } from "../../../components/automation/index.ts";
 import type { AutomationStudioGraphExecutionOptions } from "../index.ts";
-import { collectNodeInputs, collectWiredNodeInputs } from "../graph-navigation/index.ts";
-import { automationStudioRefreshInputs } from "../parameter-refresh/index.ts";
+import { automationStudioRuntimeRepeatCycleInputs } from "./cycle-inputs.ts";
 import type { AutomationStudioRunState } from "../index.ts";
 import { automationStudioRuntimeRepeatDigest } from "../../../runtime/repeat/index.ts";
 import { automationStudioRuntimeRepeatExecutionKind } from "../../../runtime/repeat/index.ts";
@@ -59,19 +58,19 @@ function immutableDigest(value: unknown): string | undefined {
 /** Actual cycle dependencies, never the merged bag of earlier output/receipt/capture metadata. */
 export function automationStudioRuntimeRepeatCheckpoint(flow: AutomationStudioFlowDocument, nodes: readonly AutomationStudioFlowNode[], values: Record<string, JsonValue>, options: AutomationStudioGraphExecutionOptions, state: AutomationStudioRunState): AutomationStudioRuntimeRepeatEvidence<string> {
   try {
+    const inputsOf = automationStudioRuntimeRepeatCycleInputs(flow, values, options, state.variables);
     const dependencies: unknown[] = [];
     for (const node of nodes) {
       const parameters = automationStudioRuntimeRepeatDigest(node.parameterValues ?? {});
       if (parameters.kind === "unavailable") return parameters;
-      const resolved = automationStudioRefreshInputs(flow, node, values, options, state.variables);
+      const resolved = inputsOf.parameters(node);
       if (resolved.missingPaths.length) return { kind: "unavailable", reason: "missing" };
       const definition = getAutomationNodeDefinition(node.definitionId);
       if ((definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable") && typeof resolved.values.name !== "string") return { kind: "unavailable", reason: "unsupported" };
-      const collected = collectNodeInputs(flow, node, values);
       const iteration = definition?.id === "builtin.control.for-each" ? state.loops.get(node.id) : undefined;
       const inputs = automationStudioRuntimeRepeatExecutionKind(definition) === "transparent"
-        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, port.id === "items" && iteration ? present(iteration.items) : constantInput(flow, node, port.id, values, options, state) ?? present(collected[port.id])]))
-        : { ...(options.inputs ?? {}), ...collectWiredNodeInputs(flow, node, values) };
+        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, port.id === "items" && iteration ? present(iteration.items) : constantInput(inputsOf, node, port.id) ?? present(inputsOf.port(node.id, port.id))]))
+        : { ...(options.inputs ?? {}), ...inputsOf.wired(node.id) };
       const variable = definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable"
         ? typeof resolved.values.name === "string" ? present(state.variables.get(resolved.values.name.trim())) : { present: false }
         : null;
@@ -92,13 +91,13 @@ function present(value: JsonValue | undefined): unknown {
 
 // A canonical Constant's value is its resolved literal, not a changing cache slot
 // initialized on the first turn. Feedback/math/opaque outputs are never substituted.
-function constantInput(flow: AutomationStudioFlowDocument, node: AutomationStudioFlowNode, port: string, values: Record<string, JsonValue>, options: AutomationStudioGraphExecutionOptions, state: AutomationStudioRunState): unknown {
-  const edge = flow.edges.filter(edge => edge.targetNodeId === node.id && edge.targetPortId === port && edge.sourcePortId).at(-1);
+function constantInput(inputsOf: ReturnType<typeof automationStudioRuntimeRepeatCycleInputs>, node: AutomationStudioFlowNode, port: string): unknown {
+  const edge = inputsOf.edge(node.id, port);
   if (edge?.sourcePortId !== "value") return undefined;
-  const source = flow.nodes.find(candidate => candidate.id === edge.sourceNodeId);
+  const source = inputsOf.node(edge.sourceNodeId);
   if (!source || source.definitionId !== "builtin.data.constant" || automationStudioRuntimeRepeatExecutionKind(getAutomationNodeDefinition(source.definitionId)) !== "transparent") return undefined;
   if (automationStudioRuntimeRepeatDigest(source.parameterValues ?? {}).kind === "unavailable") throw new Error("runtime_repeat.unproven_dependency");
-  const resolved = automationStudioRefreshInputs(flow, source, values, options, state.variables);
+  const resolved = inputsOf.parameters(source);
   if (resolved.missingPaths.length) throw new Error("runtime_repeat.unproven_dependency");
   return { constant: source.id, value: resolved.values.value ?? null };
 }

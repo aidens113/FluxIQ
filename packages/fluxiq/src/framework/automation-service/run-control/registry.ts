@@ -8,6 +8,7 @@
 // answers with no control rather than an error, the way stopping a run that is
 // already over answers with the run as it ended.
 
+import { AutomationStudioHeldRunAllowance } from "./held-allowance.ts";
 import { AutomationStudioRunController } from "./run-controller.ts";
 import type { AutomationStudioRunControlHolder, AutomationStudioRunControlPhase, AutomationStudioRunControlSnapshot } from "../../../runtime/automation-host/index.ts";
 
@@ -23,15 +24,18 @@ export class AutomationStudioRunControlRegistry {
   /**
    * The gate for a run that is starting to execute. Opening a run already open
    * hands back the same gate, so a rerun that reuses the run's options is the
-   * same run to a person holding it.
+   * same run to a person holding it. It is held as the host its work runs on
+   * allows (`./held-allowance.ts`).
    */
   open(projectId: string, runId: string, signal?: AbortSignal): AutomationStudioRunController {
     const key = runKey(projectId, runId);
     const existing = this.controllers.get(key);
     if (existing) return existing;
+    const allowance = AutomationStudioHeldRunAllowance.current();
     const controller = new AutomationStudioRunController({
       projectId,
       runId,
+      ...(allowance ? { allowance } : {}),
       ...(signal ? { signal } : {}),
       ...(this.options.now ? { now: this.options.now } : {})
     });

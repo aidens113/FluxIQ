@@ -45,7 +45,7 @@ const join = node("join");
 const paint = node("paint", { before: "home+menu" });
 const store = flowOf([home, aisles, join, paint]);
 
-async function decide(flow: AutomationStudioFlowDocument, attempt: AutomationStudioNodeAttemptTrace, ran: AutomationStudioNodeAttemptTrace[], guard: AutomationStudioStateRouteGuard = automationStudioStateRouteGuard()) {
+async function decide(flow: AutomationStudioFlowDocument, attempt: AutomationStudioNodeAttemptTrace, ran: AutomationStudioNodeAttemptTrace[], guard: AutomationStudioStateRouteGuard = automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined })) {
   return await decideAutomationStudioStateRoute({ flow, node: flow.nodes.find((each) => each.id === "paint")!, attempt, attempts: [...ran, attempt], options: { hostRuntime: host }, guard });
 }
 
@@ -56,7 +56,8 @@ describe("a step whose control was on the page but not shown", () => {
   });
 
   it("stops on a second return with nothing done since, and goes back again once the run has made progress", async () => {
-    const guard = automationStudioStateRouteGuard();
+    let mark = 3;
+    const guard = automationStudioStateRouteGuard({ mark: () => mark, routed: () => undefined });
     const ran = [acted("home"), acted("aisles"), acted("join")];
     expect((await decide(store, hidden(), ran, guard)).kind).toBe("routed");
     // The opener ran again and the control was hidden again: nothing new acted, so the run stops rather than loop.
@@ -66,6 +67,7 @@ describe("a step whose control was on the page but not shown", () => {
     expect(stopped.kind === "stopped" ? stopped.message : "").toMatch(/^The run stopped: Node paint's control was on the page but not shown again after the run went back to node aisles/u);
     // A step that acted for the first time in between is progress: one more return is allowed.
     const progressed = flowOf([home, aisles, node("filter"), join, paint]);
+    mark += 1;
     expect(await decide(progressed, hidden(), [...again, acted("filter")], guard)).toMatchObject({ kind: "routed", node: { id: "aisles" }, reopen: true });
   });
 

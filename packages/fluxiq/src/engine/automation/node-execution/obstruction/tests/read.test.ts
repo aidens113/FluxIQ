@@ -38,11 +38,14 @@ describe("automationStudioObstructionOf", () => {
     expect(read).toEqual({ kind: "notice", dismiss: [] });
   });
 
-  it("keeps a stated wait only on a slow-down, as a whole number from 1 ms to ten minutes", () => {
+  it("t1131 finding 17: keeps a stated wait only on a slow-down, as a whole number from 1 ms, a long one whole too", () => {
     const waitOf = (kind: string, retryAfterMs: unknown) => automationStudioObstructionOf({ obstruction: { kind, retryAfterMs, dismiss: [] } })?.retryAfterMs;
     expect(waitOf("rate_limit", 12_000)).toBe(12_000);
     expect(waitOf("rate_limit", 600_000)).toBe(600_000);
-    expect([waitOf("rate_limit", 0), waitOf("rate_limit", 600_001), waitOf("rate_limit", 1.5), waitOf("rate_limit", "12000"), waitOf("notice", 12_000)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    // A wait past ten minutes is kept whole for the pace to learn, never dropped.
+    expect(waitOf("rate_limit", 600_001)).toBe(600_001);
+    expect(waitOf("rate_limit", 3 * 24 * 3_600_000)).toBe(3 * 24 * 3_600_000);
+    expect([waitOf("rate_limit", 0), waitOf("rate_limit", -5), waitOf("rate_limit", 1.5), waitOf("rate_limit", "12000"), waitOf("notice", 12_000)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 
   it("keeps each way out by its intent, its fields only in their shapes, and every one past the six it once kept", () => {

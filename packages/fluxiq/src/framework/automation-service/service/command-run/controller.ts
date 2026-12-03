@@ -4,15 +4,23 @@ import { AutomationStudioProjectCommandLedgerStore as Store, type AutomationStud
 import { AutomationStudioCommandRunScope, type AutomationStudioCommandRunOwner, type AutomationStudioCommandRunPorts, type AutomationStudioCommandEffectProvenance } from "./contracts.ts";
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "../../../../client-gateway/service/command-ledger/index.ts";
 
-type Effect = { context: Context; capability: object; provenance: AutomationStudioCommandEffectProvenance; observer: ClientGatewayCommandOutcomeObserver; claim?: ClientGatewayCommandClaim; ticket?: object; receipt?: ClientGatewayCommandReceipt; consumed: boolean; withdrawn?: true };
-type State = { owner: AutomationStudioCommandRunOwner; incarnation: string; fingerprint: string; store: Store; admission: AutomationStudioCommandRunAdmission; signal?: AbortSignal; detach(): void; first: ClientGatewayCommandClaim | null; blocked: string | null; closed: boolean; pipelines: Set<Promise<unknown>>; closing?: Promise<void>; effects: Map<Context, Effect>; consumed: Map<object, { claim: ClientGatewayCommandClaim; receipt: ClientGatewayCommandReceipt }> };
+/** What the run keeps of one command: its claim and ticket once there are any, and how it settled. Never the attempt that issued it. */
+type Effect = { claim?: ClientGatewayCommandClaim; ticket?: object; receipt?: ClientGatewayCommandReceipt; consumed: boolean; withdrawn?: true };
+/** The issued side of a command, held by its context alone: it goes when nothing can present that context any more. */
+type Issued = { state: State; scope: AutomationStudioCommandRunScope; effect: Effect; capability: object; provenance: AutomationStudioCommandEffectProvenance; observer: ClientGatewayCommandOutcomeObserver };
+/**
+ * A run's commands: `effects` by what names them, for the run's whole life, so none is issued or claimed twice;
+ * `capabilities` holds each capability that issued one (weakly: one nobody holds cannot be presented again); and
+ * `unsettled` those neither consumed nor withdrawn. A command's cost never depends on how many came before it.
+ */
+type State = { owner: AutomationStudioCommandRunOwner; incarnation: string; fingerprint: string; store: Store; admission: AutomationStudioCommandRunAdmission; signal?: AbortSignal; detach(): void; first: ClientGatewayCommandClaim | null; blocked: string | null; closed: boolean; pipelines: Set<Promise<unknown>>; closing?: Promise<void>; effects: Map<string, Effect>; capabilities: WeakSet<object>; unsettled: Set<Effect>; consumed: Map<object, { claim: ClientGatewayCommandClaim; receipt: ClientGatewayCommandReceipt }> };
 /** Private receipt consumption contracts; actual executor issuance/Flow activation remain unwired. */
 export class AutomationStudioCommandRunController {
   private readonly registered = new WeakMap<AutomationStudioCommandRunScope, State>();
   private readonly states = new Set<State>();
   private readonly openings = new Set<Promise<unknown>>();
   private readonly reservedRuns = new Set<string>();
-  private readonly contexts = new WeakMap<Context, { state: State; scope: AutomationStudioCommandRunScope; effect: Effect }>();
+  private readonly contexts = new WeakMap<Context, Issued>();
   private readonly cleanupErrors: unknown[] = [];
   private closed = false;
   private closing?: Promise<void>;
@@ -25,27 +33,43 @@ export class AutomationStudioCommandRunController {
       if (!provenance || provenance.scope !== scope || !provenance.consumer || typeof provenance.consumer !== "object") throw new Error("command_run.foreign_effect");
       for (const id of [provenance.invocationId, provenance.attemptId, provenance.nodeId, provenance.executingFlowId]) if (typeof id !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(id)) throw new Error("command_run.invalid_effect_id");
       if (typeof provenance.executingFlowDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(provenance.executingFlowDigest) || !Number.isSafeInteger(provenance.effectOrdinal) || provenance.effectOrdinal < 0) throw new Error("command_run.invalid_effect_provenance");
-      if (state.effects.size >= 4096 || [...state.effects.values()].some(effect => effect.capability === capability || effect.provenance.invocationId === provenance.invocationId && effect.provenance.attemptId === provenance.attemptId && effect.provenance.effectOrdinal === provenance.effectOrdinal)) throw new Error("command_run.duplicate_effect");
+      const key = this.effectKey(provenance);
+      if (state.capabilities.has(capability) || state.effects.has(key)) throw new Error("command_run.duplicate_effect");
       const context = Context.issue({ projectId: state.owner.projectId, runId: state.owner.runId, flowId: state.owner.rootFlowId, invocationId: provenance.invocationId, attemptId: provenance.attemptId, effectOrdinal: provenance.effectOrdinal });
-      const effect: Effect = { context, capability, provenance: Object.freeze({ ...provenance }), observer: { completed: proof => this.observe(scope, state, effect, proof), uncertain: async received => { if (received !== context) throw new Error("command_run.foreign_uncertainty"); if (!this.withdraw(context)) state.blocked ??= "command_run.outcome_unknown"; }, unsent: (received, claim, proof) => this.observeUnsent(state, effect, received, claim, proof) }, consumed: false };
-      Outcome.require(context, effect.observer); state.effects.set(context, effect); this.contexts.set(context, { state, scope, effect }); return context;
+      const effect: Effect = { consumed: false };
+      const observer: ClientGatewayCommandOutcomeObserver = {
+        completed: proof => this.observe(scope, state, effect, context, observer, proof),
+        uncertain: async received => {
+          if (received !== context) throw new Error("command_run.foreign_uncertainty");
+          if (!this.withdraw(context)) state.blocked ??= "command_run.outcome_unknown";
+        },
+        unsent: (received, claim, proof) => this.observeUnsent(state, effect, context, received, claim, proof)
+      };
+      Outcome.require(context, observer);
+      state.effects.set(key, effect);
+      state.capabilities.add(capability);
+      state.unsettled.add(effect);
+      this.contexts.set(context, { state, scope, effect, capability, provenance: Object.freeze({ ...provenance }), observer });
+      return context;
     });
   }
   resolve(context: Context): Promise<ClientGatewayCommandLedgerLease> {
     const registered = this.contexts.get(context); if (!registered) throw new Error("command_run.foreign_context");
-    const { state, scope, effect } = registered;
-    return this.operation(state, async () => { await this.live(state); if (state.blocked || effect.consumed) throw new Error(state.blocked ?? "command_run.effect_consumed"); const exact = (input: ClientGatewayCommandClaim) => { const claim = this.claimForState(state, input); if (this.effectClaim(state, claim) !== effect) throw new Error("command_run.context_claim_conflict"); return claim; }; return { outcomeObserver: effect.observer, ledger: { claim: input => this.claim(scope, exact(input)), read: input => this.read(scope, exact(input)), commitReceipt: (input, receipt) => this.commitReceipt(scope, exact(input), receipt), markUnknown: (input, reason) => this.markUnknown(scope, exact(input), reason), refuseUnsent: (input, proof) => this.refuseUnsent(state, effect, exact(input), proof) }, close: async () => undefined }; });
+    const { state, scope, effect, observer } = registered;
+    return this.operation(state, async () => { await this.live(state); if (state.blocked || effect.consumed) throw new Error(state.blocked ?? "command_run.effect_consumed"); const exact = (input: ClientGatewayCommandClaim) => { const claim = this.claimForState(state, input); if (this.effectClaim(state, claim) !== effect) throw new Error("command_run.context_claim_conflict"); return claim; }; return { outcomeObserver: observer, ledger: { claim: input => this.claim(scope, exact(input)), read: input => this.read(scope, exact(input)), commitReceipt: (input, receipt) => this.commitReceipt(scope, exact(input), receipt), markUnknown: (input, reason) => this.markUnknown(scope, exact(input), reason), refuseUnsent: (input, proof) => this.refuseUnsent(state, effect, exact(input), proof) }, close: async () => undefined }; });
   }
   consume(consumer: object, context: Context): Promise<void> {
     const registered = this.contexts.get(context); if (!registered) throw new Error("command_run.foreign_context");
-    const { state, effect } = registered;
+    const { state, effect, capability, provenance } = registered;
     return this.operation(state, async () => {
       await this.live(state);
-      const witness = this.ports.executorOwner?.authorizeHandling(consumer, effect.capability, context), current = this.ports.executorOwner?.inspectEffect(effect.capability);
-      if (state.blocked || effect.consumed || consumer !== effect.provenance.consumer || !witness || typeof witness !== "object" || !current || !this.sameProvenance(current, effect.provenance) || !effect.ticket || !effect.claim || !effect.receipt) throw new Error(state.blocked ?? "command_run.unhandled_outcome");
+      const witness = this.ports.executorOwner?.authorizeHandling(consumer, capability, context), current = this.ports.executorOwner?.inspectEffect(capability);
+      if (state.blocked || effect.consumed || consumer !== provenance.consumer || !witness || typeof witness !== "object" || !current || !this.sameProvenance(current, provenance) || !effect.ticket || !effect.claim || !effect.receipt) throw new Error(state.blocked ?? "command_run.unhandled_outcome");
       state.consumed.set(effect.ticket, { claim: effect.claim, receipt: effect.receipt });
       await state.store.consumeForRun(state.admission, effect.ticket); await this.live(state);
-      if (state.blocked) throw new Error(state.blocked); effect.consumed = true;
+      if (state.blocked) throw new Error(state.blocked);
+      effect.consumed = true;
+      state.unsettled.delete(effect);
     });
   }
   /**
@@ -57,11 +81,12 @@ export class AutomationStudioCommandRunController {
    * a claim exists: that command's outcome is the ledger's to say.
    */
   withdraw(context: Context): boolean {
-    const effect = this.contexts.get(context)?.effect;
-    if (!effect) throw new Error("command_run.foreign_context");
+    const issued = this.contexts.get(context);
+    if (!issued) throw new Error("command_run.foreign_context");
+    const { state, effect } = issued;
     if (effect.withdrawn) return true;
     if (effect.claim || effect.ticket || effect.consumed) return false;
-    effect.withdrawn = true;
+    this.settleWithdrawn(state, effect);
     return true;
   }
   /** Whether the command issued under `context` came back with a committed receipt: false while it is in flight, and for good once its outcome is unknown. */
@@ -88,7 +113,7 @@ export class AutomationStudioCommandRunController {
         return { sendAllowed: false, record };
       });
     }
-    if (state.first && Rules.digest(state.first) !== Rules.digest(claim) && (!effect || [...state.effects.values()].some(item => item !== effect && !item.consumed && !item.withdrawn))) { state.blocked ??= "command_run.first_command_only"; throw new Error("command_run.first_command_only"); }
+    if (state.first && Rules.digest(state.first) !== Rules.digest(claim) && (!effect || state.unsettled.size > (state.unsettled.has(effect) ? 1 : 0))) { state.blocked ??= "command_run.first_command_only"; throw new Error("command_run.first_command_only"); }
     state.first = claim; if (effect) effect.claim ??= claim;
     return this.operation(state, async () => {
       // An exact first replay reconciles; it never grants send or continuation.
@@ -99,7 +124,7 @@ export class AutomationStudioCommandRunController {
         if (result.sendAllowed && result.record.state === "pending") {
           const proof = Unsent.create(claim, state.signal?.aborted || state.closed || this.closed ? "cancelled_before_send" : "target_changed");
           const record = await state.store.refuseUnsent(claim, proof);
-          if (effect) effect.withdrawn = true;
+          if (effect) this.settleWithdrawn(state, effect);
           return { sendAllowed: false, record };
         }
         throw error;
@@ -127,20 +152,20 @@ export class AutomationStudioCommandRunController {
       const record = await state.store.refuseUnsent(claim, proof);
       Rules.validateRecord(claim, record);
       if (record.state !== "refused_unsent" || Rules.digest(record.refusal) !== Rules.digest(Unsent.read(proof, claim))) throw new Error("command_run.invalid_unsent_settlement");
-      effect.withdrawn = true;
+      this.settleWithdrawn(state, effect);
       return record;
     });
   }
-  private observeUnsent(state: State, effect: Effect, context: Context, input: ClientGatewayCommandClaim, proof: Unsent): Promise<void> {
+  private observeUnsent(state: State, effect: Effect, issued: Context, context: Context, input: ClientGatewayCommandClaim, proof: Unsent): Promise<void> {
     const claim = this.claimForState(state, input);
     Unsent.read(proof, claim);
-    if (context !== effect.context || this.effectClaim(state, claim) !== effect || effect.consumed || effect.ticket) throw new Error("command_run.foreign_unsent_claim");
+    if (context !== issued || this.effectClaim(state, claim) !== effect || effect.consumed || effect.ticket) throw new Error("command_run.foreign_unsent_claim");
     return this.reconcile(state, async () => {
       if (effect.claim) {
         const record = await state.store.read(claim);
         if (!record || record.state !== "refused_unsent" || Rules.digest(record.refusal) !== Rules.digest(Unsent.read(proof, claim))) throw new Error("command_run.invalid_unsent_settlement");
       }
-      effect.withdrawn = true;
+      this.settleWithdrawn(state, effect);
     });
   }
   checkpoint(scope: AutomationStudioCommandRunScope): Promise<void> {
@@ -168,10 +193,12 @@ export class AutomationStudioCommandRunController {
     const store = await Store.open({ pool: this.ports.pool!, projectId: owner.projectId });
     try {
       let state!: State;
-      const admission = await store.openRunAdmission(owner.runId, this.ports.executorOwner ? { resolveConsumed: ticket => state && !state.blocked && !state.closed && !this.closed ? state.consumed.get(ticket) ?? null : null } : undefined); this.requireOpen();
+      // A run takes its consumed tickets back all at once, by being blocked or closed: none is ever taken back alone.
+      const stands = () => Boolean(state && !state.blocked && !state.closed && !this.closed);
+      const admission = await store.openRunAdmission(owner.runId, this.ports.executorOwner ? { resolveConsumed: ticket => stands() ? state.consumed.get(ticket) ?? null : null, allStand: stands } : undefined); this.requireOpen();
       if (signal?.aborted) throw new Error("command_run.cancelled");
       if (await this.fingerprint(owner) !== fingerprint) throw new Error("command_run.owner_changed"); this.requireOpen(); if (signal?.aborted) throw new Error("command_run.cancelled");
-      const scope = AutomationStudioCommandRunScope.create(); state = { owner, incarnation: randomUUID(), fingerprint, store, admission, ...(signal ? { signal } : {}), detach: () => undefined, first: null, blocked: null, closed: false, pipelines: new Set(), effects: new Map(), consumed: new Map() };
+      const scope = AutomationStudioCommandRunScope.create(); state = { owner, incarnation: randomUUID(), fingerprint, store, admission, ...(signal ? { signal } : {}), detach: () => undefined, first: null, blocked: null, closed: false, pipelines: new Set(), effects: new Map(), capabilities: new WeakSet(), unsettled: new Set(), consumed: new Map() };
       const abort = () => { state.blocked ??= "command_run.cancelled"; }; signal?.addEventListener("abort", abort, { once: true }); state.detach = () => signal?.removeEventListener("abort", abort);
       this.registered.set(scope, state); this.states.add(state); return scope;
     } catch (error) { try { await store.close(); } catch (cleanupError) { this.cleanupErrors.push(cleanupError); throw new AggregateError([error, cleanupError], "command_run.rejected_open_cleanup_failed"); } throw error; }
@@ -184,15 +211,21 @@ export class AutomationStudioCommandRunController {
     Object.freeze(claim.binding); return Object.freeze(claim);
   }
   private exactClaim(state: State, input: ClientGatewayCommandClaim): ClientGatewayCommandClaim { const claim = this.claimForState(state, input), effect = this.effectClaim(state, claim); if (effect?.claim && Rules.digest(effect.claim) === Rules.digest(claim)) return effect.claim; if (!state.first || Rules.digest(state.first) !== Rules.digest(claim)) throw new Error("command_run.not_first_claim"); return claim; }
-  private effectClaim(state: State, claim: ClientGatewayCommandClaim): Effect | undefined { return [...state.effects.values()].find(effect => { const owner = Context.owner(effect.context); return owner.invocationId === claim.binding.invocationId && owner.attemptId === claim.binding.attemptId && owner.effectOrdinal === claim.binding.effectOrdinal; }); }
-  private available(state: State): void { if (state.blocked || [...state.effects.values()].some(effect => !effect.consumed && !effect.withdrawn) || state.first && !this.effectClaim(state, state.first)) throw new Error(state.blocked ?? "command_run.consumption_unsupported"); }
+  /** What names a command of the run. The parts are checked ids and a whole number (`issueEffect`) or a validated claim's own, so no two commands share a key. */
+  private effectKey(named: { invocationId: string; attemptId: string; effectOrdinal: number }): string { return JSON.stringify([named.invocationId, named.attemptId, named.effectOrdinal]); }
+  private effectClaim(state: State, claim: ClientGatewayCommandClaim): Effect | undefined { return state.effects.get(this.effectKey(claim.binding)); }
+  private settleWithdrawn(state: State, effect: Effect): void {
+    effect.withdrawn = true;
+    state.unsettled.delete(effect);
+  }
+  private available(state: State): void { if (state.blocked || state.unsettled.size > 0 || state.first && !this.effectClaim(state, state.first)) throw new Error(state.blocked ?? "command_run.consumption_unsupported"); }
   private sameProvenance(a: AutomationStudioCommandEffectProvenance, b: AutomationStudioCommandEffectProvenance): boolean { return a.scope === b.scope && a.consumer === b.consumer && Rules.digest({ invocationId: a.invocationId, attemptId: a.attemptId, nodeId: a.nodeId, executingFlowId: a.executingFlowId, executingFlowDigest: a.executingFlowDigest, effectOrdinal: a.effectOrdinal }) === Rules.digest({ invocationId: b.invocationId, attemptId: b.attemptId, nodeId: b.nodeId, executingFlowId: b.executingFlowId, executingFlowDigest: b.executingFlowDigest, effectOrdinal: b.effectOrdinal }); }
-  private observe(scope: AutomationStudioCommandRunScope, state: State, effect: Effect, proof: object): Promise<void> {
+  private observe(scope: AutomationStudioCommandRunScope, state: State, effect: Effect, context: Context, observer: ClientGatewayCommandOutcomeObserver, proof: object): Promise<void> {
     return this.operation(state, async () => {
-      const completion = Dispatch.readCompletionProof(proof, effect.context, effect.observer); await this.live(state);
+      const completion = Dispatch.readCompletionProof(proof, context, observer); await this.live(state);
       if (state.blocked || effect.ticket || !effect.claim || Rules.digest(effect.claim) !== Rules.digest(completion.claim) || clientGatewayCommandResultDigest(completion.result) !== completion.receipt.resultDigest) throw new Error("command_run.invalid_completion");
       const record = await this.read(scope, completion.claim); await this.live(state);
-      Dispatch.readCompletionProof(proof, effect.context, effect.observer);
+      Dispatch.readCompletionProof(proof, context, observer);
       if (state.blocked || !record || record.state !== "committed" || Rules.digest(record.receipt) !== Rules.digest(completion.receipt)) throw new Error("command_run.invalid_completion");
       effect.ticket = Object.freeze({}); effect.receipt = Object.freeze(structuredClone(completion.receipt));
     });

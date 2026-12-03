@@ -87,7 +87,7 @@ describe("a provider call that meets a throw nobody named", () => {
   it("asks again after waits that grow to the longest and stay there, until it answers", async () => {
     const clock = scriptedClock();
     const waits: number[] = [];
-    const provider = answering(clock, [...Array.from({ length: 9 }, () => ({ throws: new Error("the script is done") })), { returns: ANSWER }]);
+    const provider = answering(clock, [...Array.from({ length: 9 }, (_each, at) => ({ throws: new Error(`the script is done, ask ${at}`) })), { returns: ANSWER }]);
     const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, waits) });
 
     expect(outcome.ok).toBe(true);
@@ -105,7 +105,7 @@ describe("a provider call that meets a throw nobody named", () => {
       runTask: async () => {
         asked += 1;
         askedAt.push(clock.now());
-        throw new Error("the script is done");
+        throw new Error(`the script is done, ask ${asked}`);
       }
     };
     const outcome = await automationStudioLlmProviderCall({
@@ -145,7 +145,7 @@ describe("a wait's own account", () => {
       }
     });
     expect(outcome.ok).toBe(true);
-    expect(said).toEqual([{ waitMs: 1_000, code: "llm.provider_rate_limited" }, { waitMs: 2_000, code: "llm.provider_request_failed" }]);
+    expect(said).toEqual([{ waitMs: 1_000, code: "llm.provider_rate_limited" }, { waitMs: 2_000, code: "llm.provider_request_failed", thrown: expect.objectContaining({ account: { errorClass: "Error" } }) }]);
     expect(clock.now()).toBe(3_000);
   });
 
@@ -177,7 +177,7 @@ describe("a wait's own account", () => {
     expect(slept).toHaveLength(3);
   });
 
-  it("is never one timer longer than a timer can be, however long the provider asked for", async () => {
+  it("is never one timer longer than a timer can be, however long the wait", async () => {
     const slept: number[] = [];
     const days = 40 * 24 * 60 * 60 * 1_000;
     await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: async (ms) => { slept.push(ms); } }), () => automationStudioLlmModelWait(days));

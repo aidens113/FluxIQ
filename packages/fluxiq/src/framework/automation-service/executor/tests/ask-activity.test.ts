@@ -105,8 +105,7 @@ function askRows(): unknown[][] {
 describe("a run's wait on the person, in the activity stream", () => {
   it.each([
     ["Continue", AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, "succeeded", "answered", "You pressed Continue."],
-    ["Stop", AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, "failed", "declined", "You pressed Stop."],
-    ["nobody answering", null, "failed", "timed_out", "Nobody answered in time."]
+    ["Stop", AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, "failed", "declined", "You pressed Stop."]
   ] as const)("opens with the ask id and settles on %s with one row for the same ask", async (_case, value, status, resolution, text) => {
     await inRun(() => runAutomationStudioGraph(flow, { ...options, parking: inPlace(value) }));
     expect(askRows()).toEqual([
@@ -117,6 +116,13 @@ describe("a run's wait on the person, in the activity stream", () => {
     const [waiting, resolved] = seen.filter((event) => event.detail?.kind === "ask");
     expect(resolved!.detail!.title).toBe(waiting!.detail!.title);
     expect(waiting!.detail!.title).toBe("Asked the person to complete a check");
+  });
+
+  it("t1131 finding 16: stays open when nobody answered, and the run is parked on it", async () => {
+    const trace = await inRun(() => runAutomationStudioGraph(flow, { ...options, parking: inPlace(null) }));
+    expect(trace.status).toBe("waiting");
+    expect(opened).toEqual([trace.parked!.ask.askId]);
+    expect(askRows()).toEqual([["waiting_permission", "opened.1", "started", undefined, undefined]]);
   });
 
   it("settles as cancelled for a run cancelled while it waited", async () => {

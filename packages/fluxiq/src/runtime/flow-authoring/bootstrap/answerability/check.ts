@@ -29,8 +29,9 @@
 // **What a refusal costs.** No provider call, on any path. A build whose Flow
 // can answer pays one plan walk, one walk of the node library, and one pass over
 // the instruction text.
+import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
-import { modelViewText } from "../../../model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewAllowance, modelViewLeftOutSaid } from "../../../model-presentation/index.ts";
 import type { AutomationStudioFlowBootstrapPlan } from "../plan/index.ts";
 import type { AutomationStudioFlowBootstrapAnswerability } from "./contracts.ts";
 import { automationStudioFlowBootstrapInstructionAsk } from "./instruction-ask.ts";
@@ -80,20 +81,29 @@ export function checkAutomationStudioFlowBootstrapAnswersInstruction(input: {
       message: "The instruction asks for a set of records and no step of this Flow produces or saves one, so no run of it could answer.",
       path: "plan.subflows"
     },
-    cannotAnswer: {
-      asks: "a set of records: rows with named fields",
-      ...(ask.quote ? { quote: quoted(ask.quote) } : {}),
-      ...(ask.columns.length ? { columns: ask.columns } : {}),
-      lacks: "no step of this Flow produces or saves a set of records",
-      // Every step, however long the Flow (user, 2026-09-30): no count cap.
-      steps: found.steps
-    },
+    cannotAnswer: cannotAnswerOf(ask, found.steps),
     instruction: CANNOT_ANSWER_INSTRUCTION
   };
 }
 
-/** The person's sentence whole while it fits the model-view allowance; past it, its leading part and how much of it is left out. */
-function quoted(sentence: string): string {
-  const { text, leftOutTokens } = modelViewText(sentence);
-  return leftOutTokens ? `${text.trimEnd()}... (an estimated ${leftOutTokens} more tokens of this sentence are left out)` : text;
+/**
+ * What the refusal tells the model about the ask and the Flow's steps. The person's quote, the columns they named and the
+ * steps listed draw in order on one model-view allowance (t1131 finding 11): every one while they fit, then the leading ones
+ * and a plain sentence of how many are left out.
+ */
+function cannotAnswerOf(ask: { quote?: string | undefined; columns: readonly string[] }, steps: readonly string[]): JsonObject {
+  // Less the room for the fixed words and the sentences that say what was left out.
+  const allowance = modelViewAllowance(MODEL_VIEW_ALLOWANCE_TOKENS - 4 * MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
+  const quote = ask.quote ? allowance.text(ask.quote) : undefined;
+  const columns = allowance.first(ask.columns);
+  const listed = allowance.first(steps);
+  return {
+    asks: "a set of records: rows with named fields",
+    ...(quote ? { quote } : {}),
+    ...(columns.shown.length ? { columns: columns.shown } : {}),
+    ...(columns.leftOut ? { columnsLeftOutSaid: modelViewLeftOutSaid(columns.leftOut, "columns the person named") } : {}),
+    lacks: "no step of this Flow produces or saves a set of records",
+    steps: listed.shown,
+    ...(listed.leftOut ? { stepsLeftOutSaid: modelViewLeftOutSaid(listed.leftOut, "steps of this Flow") } : {})
+  };
 }

@@ -17,6 +17,7 @@
 // the list is dropped whole.
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { modelViewAllowance, modelViewLeftOutSaid, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 
 /** A producer's dotted code (`record_output.process_unknown_field`). */
 const CODE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u;
@@ -24,7 +25,7 @@ const CODE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u;
 const NAME = /^[A-Za-z0-9_.:-]+$/u;
 
 /** The issues the failed step's node gave for itself, each a code with the field and valid names it named (header); empty when it gave none. */
-export function automationStudioTrialStepIssues(outputs: Readonly<Record<string, JsonValue>> | undefined): JsonObject[] {
+export function automationStudioTrialStepIssues(outputs: Readonly<Record<string, JsonValue>> | undefined, allowance: ModelViewAllowance = modelViewAllowance()): JsonObject[] {
   const error = outputs?.error;
   if (!isObject(error) || !Array.isArray(error.issues)) return [];
   const seen = new Set<string>();
@@ -37,7 +38,9 @@ export function automationStudioTrialStepIssues(outputs: Readonly<Record<string,
     seen.add(key);
     said.push(issue);
   }
-  return said;
+  // Every issue while they fit the feedback's one allowance; past it, the leading ones and a plain sentence of how many are left out.
+  const { shown, leftOut } = allowance.first(said);
+  return leftOut ? [...shown, { leftOut, said: modelViewLeftOutSaid(leftOut, "issues the step's node gave") }] : shown;
 }
 
 function issueOf(entry: JsonValue): JsonObject | undefined {

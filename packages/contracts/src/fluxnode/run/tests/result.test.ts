@@ -99,4 +99,10 @@ describe("parseFluxNodeRunResult", () => {
     expect(codesOf({ ...ACHIEVED, lineage: [{ pointer: "/a", runId: "run_1", source: { kind: "input", pointer: "/query" } }] })).toEqual([]);
     expect(codesOf({ ...ACHIEVED, failure: "x" })).toEqual([" unrecognized_keys"]);
   });
+
+  it("t1131 finding 16: lists a dataset for each step of the largest pipeline, so a result never drops one", () => {
+    const datasets = Array.from({ length: 200 }, (_, at) => ({ datasetId: `ds_${at}`, runId: "run_1", rowCount: 1 }));
+    expect(codesOf({ ...ACHIEVED, datasets })).toEqual([]);
+    expect(codesOf({ ...ACHIEVED, datasets: [...datasets, { datasetId: "ds_200", runId: "run_1", rowCount: 1 }] })).toHaveLength(1);
+  });
 });

@@ -7,12 +7,14 @@
 //   2. the result achieved           -> achieved
 //   3. purse refusal / empty balance -> budget_out
 //   4. only a person can get past it -> refused (asked once; the run waits for them)
-//   5. the model service silent      -> backoff (costs nothing)
+//   5. the model service silent      -> backoff (the wait costs nothing)
 //   6. everything else, unknown errors and codes included -> fresh_round
 
 import type { JsonObject } from "../../../core/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_LOOP_FAILURE_REASONS } from "./loop-failure-reasons.ts";
+import { automationStudioLlmProviderThrowWords } from "../../models/failures/index.ts";
 import { automationStudioAnswerFirstBackoff } from "./backoff.ts";
+import { automationStudioAnswerFirstProviderFailure } from "./provider-failure.ts";
 import { automationStudioAnswerFirstRefusedRequest } from "./refused-request.ts";
 import { automationStudioAnswerFirstThrownKind } from "./thrown-kind.ts";
 import type { AutomationStudioAnswerFirstNext } from "./next-step.ts";
@@ -48,7 +50,7 @@ export function automationStudioAnswerFirstNext(input: {
     if (kind === "purse") return { kind: "budget_out", why: "purse" };
     if (kind === "empty_balance") return { kind: "budget_out", why: "empty_balance" };
     if (kind === "refused") return refusedBy(end.error);
-    if (kind === "silent") return { kind: "backoff", ...automationStudioAnswerFirstBackoff(input.backoffs) };
+    if (kind === "silent") return { kind: "backoff", ...automationStudioAnswerFirstBackoff(input.backoffs, automationStudioLlmProviderThrowWords(automationStudioAnswerFirstProviderFailure(end.error)?.thrown)) };
     return freshRound("something unexpected went wrong");
   }
   const result = end.result;

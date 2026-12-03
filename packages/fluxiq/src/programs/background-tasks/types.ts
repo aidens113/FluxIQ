@@ -28,6 +28,8 @@ export type BackgroundTaskRun = {
 export type BackgroundTasksSnapshot = {
   tasks: BackgroundTaskDefinition[];
   runs: BackgroundTaskRun[];
+  /** How many runs are kept; `runs` is the newest of them. */
+  runsTotal?: number;
   scheduler: {
     running: boolean;
     pollIntervalMs: number;
