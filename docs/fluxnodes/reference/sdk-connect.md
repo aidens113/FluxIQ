@@ -2,7 +2,7 @@
 
 `FluxIQ.connect` reaches every kind of FluxIQ server the same way: the local engine (`fluxiq dev`), a hosted
 panel, a self-hosted server and a cloud server. FluxNodes are the only way into FluxIQ, so every client
-(a script, the chat, an extension, an Android app) connects through this one call, or through the HTTP API
+(a script, the chat, a phone app, a kiosk) connects through this one call, or through the HTTP API
 it wraps. It takes one shape, `FluxIQServerConnection`, from `@fluxiq/contracts/connection`. A small
 complete example for each server and each credential is in
 [connecting to servers](../examples/connecting-to-servers.md).
@@ -18,7 +18,7 @@ type FluxIQServerConnection = {
 
 | Import | For | What it adds |
 | --- | --- | --- |
-| `@fluxiq/sdk/client` | Browsers (a web page, the panel, an extension) and any runtime | Nothing beyond the connection. It imports nothing from `process`, `fs`, `os` or any `node:` module, reads no environment or file, and makes no request until the first call. |
+| `@fluxiq/sdk/client` | Programs that run outside Node, such as the panel, and any other JavaScript platform | Nothing beyond the connection. It imports nothing from `process`, `fs`, `os` or any `node:` module, reads no environment or file, and makes no request until the first call. |
 | `@fluxiq/sdk` | Node 22 or later | Everything in `@fluxiq/sdk/client`, plus the Node conveniences: `FLUXIQ_KEY`, `FLUXIQ_KEY_FILE`, `FLUXIQ_KEY_PROFILE`, `FLUXIQ_ENDPOINT`, `fluxiq.config.json`, the profiles of `~/.fluxiq/credentials`, and signing keys proven by the key exchange. Its `FluxIQ` is a subclass of the client entry's. |
 
 Both export `FluxIQ`, `defineFluxNode`, `pipeline`, `z`, the errors and the connection types.
@@ -61,11 +61,11 @@ credential belongs in `credential`.
 
 | `credential` | What each call carries | Notes |
 | --- | --- | --- |
-| none | `FluxIQ-Client: sdk` only | Open mode. Only a local engine accepts it, and the local engine refuses calls that come from a web page. |
+| none | `FluxIQ-Client: sdk` only | Open mode. Only a local engine accepts it, and the local engine refuses a call that a browser makes for another origin. |
 | `{ kind: "api-key", key }` | `Authorization: Bearer <key>` | For a key that is sent as it is. |
-| `{ kind: "api-key", key }` with a signing key | `Authorization: Bearer <session token>` | A signing key is a private key: PEM text, or `fxkey1.<base64url>`. `@fluxiq/sdk` proves it once at connect by the key exchange (`POST /api/keys/session`) and never sends it. `@fluxiq/sdk/client` refuses it with `SdkError` code `key_unreadable`: never put a private key in a web page. |
+| `{ kind: "api-key", key }` with a signing key | `Authorization: Bearer <session token>` | A signing key is a private key: PEM text, or `fxkey1.<base64url>`. `@fluxiq/sdk` proves it once at connect by the key exchange (`POST /api/keys/session`) and never sends it. `@fluxiq/sdk/client` refuses it with `SdkError` code `key_unreadable`: never put a private key in code people download. |
 | `{ kind: "paired-client", token }` | `Authorization: Bearer <token>` | The token a paired client was given. One word of visible characters. |
-| `{ kind: "panel-session" }` | No token; the call is sent with `credentials: "include"` | The browser sends the panel's sign-in cookie itself. Use it from a page the panel serves, with `url` set to the panel's address. |
+| `{ kind: "panel-session" }` | No token; the call is sent with `credentials: "include"` | The panel's sign-in cookie goes by itself. Use it from code the panel serves, with `url` set to the panel's address. |
 
 Every call also carries `FluxIQ-Client: sdk`. The server decides whether it accepts a credential; the SDK only
 presents it. With `@fluxiq/sdk/client`, a refused token or session fails on the first call as a `FluxNodeApiError`.
@@ -81,7 +81,7 @@ const local = await FluxIQ.connect();
 // A hosted panel, from a paired client.
 const hosted = await FluxIQ.connect({ url: "https://panel.example.com", credential: { kind: "paired-client", token: "pc_example_token" } });
 
-// A cloud server's panel, from a page it serves.
+// A cloud server's panel, from code it serves.
 const panel = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
 ```
 

@@ -26,7 +26,7 @@ import { defineFluxNode } from "@fluxiq/sdk";
 
 export const clearDone = defineFluxNode({
   name: "tasks.clear-done",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "Delete the tasks that are done.",
   start: "com.example.tasks",
   scope: { apps: ["com.example.tasks"], acts: ["delete"] } // read-only would be acts: []
@@ -40,7 +40,7 @@ are append-only. Core's mechanical gates do the enforcing, not the words.
 
 ### Robot-check pauses
 
-When the environment shows a check meant for people (a robot check on a website, for example), the
+When the environment shows a check meant for people (a robot check, for example), the
 runtime detects it mechanically and the run pauses. It sends a `person_needed` event with `need: "human_check"`. The run waits for a
 person.
 

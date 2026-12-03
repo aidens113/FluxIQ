@@ -10,7 +10,7 @@ for the endpoints themselves, see the [HTTP API](../reference/http-api.md).
 | Server | Who a call acts as | Credential |
 | --- | --- | --- |
 | The local engine (`fluxiq dev`), open mode | The local owner, who sees every run | None. The call must come from this computer (below). |
-| The web panel, `/api/fluxnode/v1/...` | The person the credential proves | An API key, a paired client's token, or the panel's sign-in |
+| The panel, `/api/fluxnode/v1/...` | The person the credential proves | An API key, a paired client's token, or the panel's sign-in |
 
 Open mode is unchanged and stays loopback only. The local engine accepts a call only when it comes
 from a loopback address, names `localhost`, `127.0.0.1` or `[::1]` as its host, carries no `Origin`
@@ -26,12 +26,11 @@ A client's connection names one of these (`FluxIQServerConnection.credential`).
 | --- | --- | --- | --- |
 | `api-key` | `Authorization: Bearer fxs1.…` | The key session the SDK got from the signed key exchange (`POST /api/keys/session`). The key must be enrolled and not revoked, and its person must still belong to its workspace. | The key's person, with their own role |
 | `paired-client` | `Authorization: Bearer <token>` | The client gateway's pairing, approved by a person. A revoked pairing, or a person who was disabled or removed, is refused. | The person who approved the pairing, with the paired client's narrowed permissions |
-| `panel-session` | The panel's sign-in cookie, sent by the browser | The person's live panel session, from the panel's own origin (below) | The signed-in person |
+| `panel-session` | The panel's sign-in cookie | The person's live panel session, from the panel's own origin (below) | The signed-in person |
 
 A call that carries a bearer token is decided by that token alone. A cookie the same call also
-carries is not read. A web page on another site cannot add an `Authorization` header without a
-cross-origin preflight, which the panel never approves, so a bearer call cannot be forged by a
-browser.
+carries is not read. Code from another origin cannot add an `Authorization` header without a
+cross-origin preflight, which the panel never approves, so a bearer call cannot be forged that way.
 
 ### The panel's sign-in must come from the panel
 
@@ -46,8 +45,8 @@ origin; it does not refuse every `Origin`.
 The panel's origin is its configured public origin on a public server. On a local install it is
 the address the request was made to, so `localhost` and `127.0.0.1` both work.
 
-From a web page, connect with `url: location.origin` and the `panel-session` credential. Every
-`POST` must be JSON, which a cross-site form cannot send.
+From code the panel serves, connect with `url: location.origin` and the `panel-session` credential. Every
+`POST` must be JSON, which a cross-origin form cannot send.
 
 ## What a person sees
 

@@ -19,15 +19,19 @@ H2='FluxIQ-Client: curl'
 curl -s "$BASE/specs" -H "$H1" -H "$H2" -d '{
   "spec": {
     "name": "shop.product-price",
-    "runtime": "web",
+    "runtime": "android",
     "goal": "Read the current price of the product with SKU {sku}, including its currency.",
-    "start": "https://shop.example/",
+    "start": "com.example.shop",
     "inputs":  { "type": "object", "properties": { "sku": { "type": "string" } }, "required": ["sku"] },
     "outputs": { "type": "object", "properties": { "price": { "type": "number", "minimum": 0 }, "currency": { "type": "string" } }, "required": ["price", "currency"] },
-    "scope": { "sites": ["shop.example"], "acts": [] }
+    "scope": { "apps": ["com.example.shop"], "acts": [] }
   }
 }'
 ```
+
+`runtime` names the environment to run in: the name its definition gives in
+[`defineEnvironment`](../guides/defining-an-environment.md). Here it is a made-up shop app in an Android environment.
+The engine answers:
 
 ```json
 { "name": "shop.product-price", "specHash": "9f2c...", "flowPath": "nodes/shop/product-price", "created": true }
@@ -44,7 +48,7 @@ curl -s "$BASE/runs" -H "$H1" -H "$H2" -d '{
   "inputs": { "sku": "A1" },
   "options": { "budgetUsd": 0.5, "judge": "always", "humanness": 30 },
   "overrides": {
-    "prompts": { "explorer.role.task": { "mode": "append", "text": "Prices live in the product header." } },
+    "prompts": { "explorer.role.task": { "mode": "append", "text": "Prices live at the top of the product screen." } },
     "judgeCriteria": ["The currency is a three-letter code."],
     "deadlines": { "llmCallMs": 30000 },
     "pace": { "minStepGapMs": 400 }

@@ -4,13 +4,20 @@ Options say how a run is budgeted and judged. Every option is optional. Set them
 FluxNode, and override them for one run.
 
 ```ts
-const node = defineFluxNode({
-  /* ... */
+import { FluxIQ, defineFluxNode } from "@fluxiq/sdk";
+
+const clearDone = defineFluxNode({
+  name: "tasks.clear-done",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
+  goal: "Delete the tasks that are done.",
+  start: "com.example.tasks",
+  scope: { apps: ["com.example.tasks"], acts: ["delete"] },
   options: { retries: 5, judge: "auto", budgetUsd: 2, mode: "auto", timeoutMs: 600_000 }
 });
 
 // One run, different settings:
-await fluxiq.run(node, inputs, { overrides: { budgetUsd: 0.25, humanness: 40 } });
+const fluxiq = await FluxIQ.connect();
+await fluxiq.run(clearDone, {}, { overrides: { budgetUsd: 0.25, humanness: 40 } });
 ```
 
 ## The options
@@ -70,17 +77,17 @@ it has.
 
 ### humanness
 
-An integer from 0 to 100. `0` is today's path exactly: no added waits, centre-first click
-points, synchronous typing. It is the default because speed is the priority. Higher levels
-randomise timing, click points, typing pace, scroll dwell and inert misclicks from a seeded
-generator, so a site sees input that looks more like a person's. A value outside 0 to 100,
+An integer from 0 to 100. `0` adds nothing: no waits, and input as direct as the client can make
+it. It is the default because speed is the priority. Higher levels vary the timing, where
+presses land, the typing pace and the pauses, from a seeded generator, so the input looks more like
+a person's. A value outside 0 to 100,
 or a fraction, is refused by the contract.
 
 ### recordings and offlineEngine
 
 Both are on by default, and you may turn either off.
 
-- `recordings`: every run that explores or repairs keeps a recording of what the page and the
+- `recordings`: every run that explores or repairs keeps a recording of what the environment and the
   Flow's steps did, and links it to the Flow. A Flow keeps every one, so later runs can improve
   it.
 - `offlineEngine`: after a Flow is drafted, the engine runs it against all of its recordings,
@@ -88,7 +95,7 @@ Both are on by default, and you may turn either off.
   that only replays an already learned Flow successfully, with nothing to repair, has nothing
   for it to check.
 
-```ts
+```ts nocheck
 options: { recordings: true, offlineEngine: false }
 ```
 

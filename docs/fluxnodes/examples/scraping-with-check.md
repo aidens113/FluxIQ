@@ -1,9 +1,12 @@
-# A scraping node with a check
+# Reading a list, with a check
 
 Read the cheapest listings for a search. The inputs say what to look for, the `outputs` type
 guarantees the shape, and a check guarantees the answer is sensible. The first run explores. Later
-runs replay at no model cost. This example runs in the web environment (`runtime: "web"`, with
-`scope.sites`); the inputs, outputs and check work the same in any environment.
+runs replay at no model cost.
+
+**This is a website example.** Its environment is one whose `runtime` is named `web`: a client that shows a website as
+environment nodes. It is the one example here that uses a website. Inputs, outputs and checks are declared the same way
+in any environment.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
@@ -16,7 +19,7 @@ const listing = z.object({
 
 export const cheapestListings = defineFluxNode({
   name: "market.cheapest-listings",
-  runtime: "web",
+  runtime: "web", // the environment to run in, by the name its definition gives
   goal: "Find the {count} cheapest listings for {query}, cheapest first.",
   start: "https://market.example/",
   inputs: z.object({ query: z.string(), count: z.number().int().min(1).max(10) }),
@@ -47,7 +50,7 @@ if (second.status === "achieved") {
 ```
 
 The numbers in the comments show the shape, not a promise. Your first run's call count depends
-on the site.
+on the task.
 
 ## What to notice
 
