@@ -15,7 +15,6 @@ import { webDomainNodeDefinitionsFixture } from "../../../flow-authoring/bootstr
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../evidence-loop.ts";
 import { createAutomationStudioDeepSeekProvider, estimateAutomationStudioDeepSeekCostUsd } from "../../deepseek/index.ts";
 import { AutomationStudioLlmProviderError, normalizedAutomationStudioLlmProviderFailure } from "../../provider-contract.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../provider-retry/index.ts";
 import { AutomationStudioLlmRunBudgetLedger } from "../../run-budget.ts";
 import { AUTOMATION_STUDIO_LLM_BUILD_CALL_RESERVES, AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../../build-purse/index.ts";
 import type { AutomationStudioLlmProvider } from "../provider.ts";
@@ -160,7 +159,7 @@ function harness(input: Partial<AutomationStudioLlmHarnessInput>): Promise<Autom
     tokenLimits: { maxInputTokens: 8_000, maxOutputTokens: 2_000, maxTotalTokens: 10_000 },
     maxEstimatedCostUsd: 0.1,
     ...input,
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger(), ...input.providerRetry }
+    providerRetry: { wait: async () => {}, ...input.providerRetry }
   });
 }
 
@@ -248,7 +247,7 @@ function decide(provider: AutomationStudioLlmProvider, tokenLimits: NonNullable<
     provider,
     tokenLimits,
     maxEstimatedCostUsd: 0.1,
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger() }
+    providerRetry: { wait: async () => {} }
   });
 }
 

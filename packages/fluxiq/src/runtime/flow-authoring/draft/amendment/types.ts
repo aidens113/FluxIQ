@@ -29,11 +29,11 @@ export type AutomationStudioFlowDraftAmendment = {
    */
   while?: number;
   /**
-   * `repeat` with `while`: the most passes, 1 to 500, and only a count the
+   * `repeat` with `while`: the most passes, and only a count the
    * person's own instruction gives -- a while-loop ends when its last step
    * answers ended, never at a bound, and one with neither is refused as it is
    * written (`repeat_never_ends`). With a repeat over a listing: act on only
-   * its first N rows, 1 to 10,000.
+   * its first N rows.
    */
   most?: number;
   /**

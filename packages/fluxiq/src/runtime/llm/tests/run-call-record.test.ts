@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmProvider } from "../harness/index.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT, AutomationStudioLlmRunBudgetLedger } from "../run-budget.ts";
+import { AutomationStudioLlmRunBudgetLedger } from "../run-budget.ts";
 import { automationStudioLlmBuildCallRecord, automationStudioLlmRunCallRecord } from "../run-call-record.ts";
 
 const RESERVED = { inputTokens: 100, outputTokens: 50, totalTokens: 150, estimatedCostUsd: 0.1 };
@@ -39,7 +39,6 @@ describe("the run ledger's per-call receipt", () => {
       .complete({ inputTokens: 60, outputTokens: 20, totalTokens: 80 }, { validationOk: true, issueCodes: [] });
 
     const receipt = budget.callRecords("run.receipt");
-    expect(receipt.omitted).toBe(0);
     expect(receipt.calls).toEqual([
       {
         sequence: 1, requestId: "request.diagnosis", taskKind: "runtime_diagnosis", stage: "gather", allowance: "run",
@@ -79,7 +78,7 @@ describe("the run ledger's per-call receipt", () => {
     expect(budget.callRecords("run.receipt").calls).toEqual([expect.objectContaining({
       sequence: 1, requestId: "request.bare", taskKind: null, stage: null, allowance: "run", promptVersion: null, provider: null, model: null, validation: null
     })]);
-    expect(budget.callRecords("run.none")).toEqual({ calls: [], omitted: 0 });
+    expect(budget.callRecords("run.none")).toEqual({ calls: [] });
   });
 
   it("marks a line whose reported use overran its reservation as the breach the snapshot counts", () => {
@@ -90,17 +89,19 @@ describe("the run ledger's per-call receipt", () => {
     expect(budget.snapshot("run.receipt").budgetBreaches).toBe(1);
   });
 
-  it("keeps at most the record limit and says how many calls it left out", () => {
+  it("itemizes every call, past the 250 it once kept, and a receipt of all of them restores", () => {
     const budget = ledger();
-    for (let index = 0; index < AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT + 3; index += 1) {
+    for (let index = 0; index < 253; index += 1) {
       reserve(budget, `request.${index}`, { maxEstimatedCostUsd: 0.000_001 }).complete({ inputTokens: 1, outputTokens: 1, totalTokens: 2, estimatedCostUsd: 0 });
     }
 
     const receipt = budget.callRecords("run.receipt");
-    expect(receipt.calls).toHaveLength(AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT);
-    expect(receipt.omitted).toBe(3);
-    expect(receipt.calls.at(-1)?.sequence).toBe(AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT);
-    expect(budget.snapshot("run.receipt").calls).toBe(AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT + 3);
+    expect(receipt.calls).toHaveLength(253);
+    expect(receipt.calls.at(-1)?.sequence).toBe(253);
+    expect(budget.snapshot("run.receipt").calls).toBe(253);
+    const restored = ledger();
+    expect(restored.restore("run.receipt", { costAccounting: budget.snapshot("run.receipt"), providerCalls: receipt.calls, providerCallsOmitted: 0 })).toBe(true);
+    expect(restored.snapshot("run.receipt").calls).toBe(253);
   });
 
   it("hands out copies, so a reader cannot rewrite the receipt", () => {
@@ -168,7 +169,9 @@ describe("the harness's line for each call", () => {
       provider,
       runBudget: budget,
       tokenLimits: { maxInputTokens: 8_000, maxOutputTokens, maxTotalTokens: 8_000 + maxOutputTokens },
-      maxEstimatedCostUsd: 0.1
+      maxEstimatedCostUsd: 0.1,
+      // A failed call is one attempt here: a throw is asked again for ever after growing waits (t1131).
+      providerRetry: { maxAttempts: 1 }
     });
   }
   const answer = { response: { kind: "diagnosis", summary: "The control moved." } };

@@ -358,7 +358,7 @@ function scriptSpan(input: {
     const most = repeat.most === undefined ? undefined : writtenBound(at, repeat.most, REPEAT_NODE_ID, "most", input);
     if (typeof most === "object") return most;
     if (!endings.length && most === undefined) {
-      return refuse("flow_script.repeat_while_never_ends", `${at} repeats while the step at line ${last.line} succeeds, and that step has no way to say the loop is done, so it would end only by failing or ${repeatDefaultPasses(input.registry, input.resolution)}. A loop ends when its last step answers ended because there is nothing more: end the span with a step that answers ended${endingNodesSaid(input.registry, input.resolution)} and write \`repeat while:\` naming that step, or take the repeat off.`);
+      return refuse("flow_script.repeat_while_never_ends", `${at} repeats while the step at line ${last.line} succeeds, and that step has no way to say the loop is done, so it would end only by failing. A loop ends when its last step answers ended because there is nothing more: end the span with a step that answers ended${endingNodesSaid(input.registry, input.resolution)} and write \`repeat while:\` naming that step, or take the repeat off.`);
     }
     if (!head) return refuse("flow_script.repeat_not_after_its_source", `${at} repeats from the very start of the block, so a run would have nowhere to begin. Keep the step that opens the page before it.`);
     return { kind: "while", end, head, endings, ...(most === undefined ? {} : { most }) };
@@ -601,7 +601,7 @@ function repeatWhile(input: {
   const last = body[body.length - 1]!;
   const endings = repeatEndings(last.written, input.registry, input.resolution);
   if (!endings.length && routing.most === undefined) {
-    return { code: "flow_draft.repeat_while_never_ends", message: `Step ${at} repeats while step ${last.step.position} succeeds, and step ${last.step.position} has no way to say the loop is done, so it would end only by failing or ${repeatDefaultPasses(input.registry, input.resolution)}. A loop ends when its last step answers ended because there is nothing more: run the step that answers ended${endingNodesSaid(input.registry, input.resolution)} so that it is the span's last step in the draft, then send amend_draft repeat on step ${at} again with while naming it; or take this repeat off with amend_draft unrepeat on step ${at}.` };
+    return { code: "flow_draft.repeat_while_never_ends", message: `Step ${at} repeats while step ${last.step.position} succeeds, and step ${last.step.position} has no way to say the loop is done, so it would end only by failing. A loop ends when its last step answers ended because there is nothing more: run the step that answers ended${endingNodesSaid(input.registry, input.resolution)} so that it is the span's last step in the draft, then send amend_draft repeat on step ${at} again with while naming it; or take this repeat off with amend_draft unrepeat on step ${at}.` };
   }
   // A Flow that starts with the loop would have no node without a way in --
   // the head Merge has the back edge -- so no run could begin.
@@ -634,7 +634,7 @@ function emitRepeatWhile(input: {
   first: string;
   /** The routes the span's last step answers when there is nothing more (`repeatEndings`). */
   endings: readonly string[];
-  /** The Repeat node's `most`, as written; absent, its own default stands. */
+  /** The Repeat node's `most`, as written; absent, no count of passes ends the loop. */
   most?: string;
   body: readonly AutomationStudioFlowScriptStep[];
 }): void {
@@ -644,7 +644,7 @@ function emitRepeatWhile(input: {
   emitted.push(mergeStep(loop, "each pass of the loop starts here"));
   emitted.push({
     label: pass,
-    description: "run the span again, up to its most passes",
+    description: "run the span again",
     node: REPEAT_NODE_ID,
     entries: input.most === undefined ? [] : [{ key: "most", lines: [input.most], line: 0 }],
     branches: [branch("body", first), branch("done", exit, "branches")],
@@ -666,12 +666,6 @@ function emitRepeatWhile(input: {
 /** The routes a span's last step answers when there is nothing more to do: its node's `branch` outputs (next-page's `ended`). */
 function repeatEndings(written: WrittenStep, registry: AutomationStudioNodeRegistry, resolution: AutomationStudioNodeRegistryResolution): string[] {
   return writtenDefinition(written, registry, resolution)?.outputs.filter((port) => port.role === "branch").map((port) => port.id) ?? [];
-}
-
-/** The bound the Repeat node would apply, read from it rather than restated, as a phrase. */
-function repeatDefaultPasses(registry: AutomationStudioNodeRegistry, resolution: AutomationStudioNodeRegistryResolution): string {
-  const bound = registry.get(REPEAT_NODE_ID, resolution)?.parameters.find((parameter) => parameter.id === "most")?.defaultValue;
-  return typeof bound === "number" ? `after ${bound} passes` : "at its most passes";
 }
 
 /**

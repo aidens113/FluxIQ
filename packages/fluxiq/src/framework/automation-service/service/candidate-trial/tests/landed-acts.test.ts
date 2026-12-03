@@ -213,13 +213,11 @@ it("carries the spot's resource, place and state and the step's controls, and dr
   expect(carried?.spot).toEqual({ item: "i:row", resource: "r:one", place: "p:slot", state: "v:off" });
   expect(carried?.controls).toEqual(controls);
   expect(run({ spot: { place: "a slot, in words", state: 7 } })?.spot).toBeUndefined();
-  const tooMany = Object.fromEntries(Array.from({ length: 2_001 }, (_, index) => [`v:${index}`, 1]));
   for (const malformed of [
     { ...controls, page: "a page, in words" },
     { ...controls, before: { "v:off": 0 } },
     { ...controls, after: { "v:on": 1.5 } },
     { ...controls, after: { "not a token!": 1 } },
-    { ...controls, before: tooMany },
     { page: "p:page", before: { "v:off": 1 } },
     { ...controls, before: ["v:off"] }
   ]) {
@@ -227,6 +225,22 @@ it("carries the spot's resource, place and state and the step's controls, and dr
     expect(act?.step).toBe(1);
     expect(act?.controls).toBeUndefined();
   }
+});
+
+// t1131: a page that lists more than the 2,000 items once read (an infinite feed) gives the same evidence as any other.
+it("reads a page's items, collections and state counts whole, past 2,000 of each", () => {
+  const many = Array.from({ length: 2_500 }, (_, index) => `i:${index}`);
+  const subjects = many.map((_, index) => `s:${index}`);
+  const states = Object.fromEntries(subjects.map((subject) => [subject, "v:one"]));
+  const collection = { scope: "p:list", group: "g:page", subjects, states };
+  const counts = Object.fromEntries(many.map((_, index) => [`v:${index}`, 1]));
+  const controls = { page: "p:page", before: counts, after: { ...counts, "v:new": 1 } };
+  const act = automationStudioCandidateTrialLandedActs(trace([attempt("add", "succeeded", { stateRefs: { stateDiff: {
+    added: ["one more"], removed: [], documentChanged: false, items: { before: many, after: [...many, "i:new"] }, collections: { before: [collection], after: [collection] }, controls
+  } } })]), graph)[0];
+  expect(act?.created).toEqual(["i:new"]);
+  expect(act?.collections?.before[0]?.subjects).toHaveLength(2_500);
+  expect(act?.controls).toEqual(controls);
 });
 
 // L1 d7: the step page's location rides with its controls, as a read carries `location` beside `scope`, so a ledger that has

@@ -18,6 +18,6 @@ export async function supportingAutomationRecordings(projectId: string, instruct
       const method = typeof domainId === "string" ? operation?.(domainId, entry) : undefined;
       return method ? [method] : [];
     });
-    return { recordingId, method: methods.slice(0, 100), methodTruncated: methods.length > 100, description: recording.description.trim(), authority: "untrusted_supplementary_demonstration", actionCount: methods.length, ...supportingRecordingStepsJson(recording.timeline, typeof domainId === "string" ? stepReaderOf?.(domainId) : undefined) };
+    return { recordingId, method: methods, description: recording.description.trim(), authority: "untrusted_supplementary_demonstration", actionCount: methods.length, ...supportingRecordingStepsJson(recording.timeline, typeof domainId === "string" ? stepReaderOf?.(domainId) : undefined) };
   }));
 }

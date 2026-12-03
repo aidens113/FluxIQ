@@ -27,7 +27,6 @@
 // a reader that counts. Producer and reader share `parse…BuildEnding`, as every
 // other field of this diagnostic does (`./failure-state.ts` says why).
 import type { AutomationStudioFlowBootstrapFailureDiagnostic } from "./diagnostic.ts";
-import { automationStudioFlowBootstrapStopsWithin } from "./stops-within.ts";
 
 /** Which budget ran out. */
 export type AutomationStudioFlowBootstrapBudgetBound =
@@ -71,8 +70,8 @@ export type AutomationStudioFlowBootstrapBuildEnding = {
    * What was tried: live rounds (exploration, then each repair), decisions in
    * all, the Flow's steps, and what the last test found. `stops` is why each
    * round stopped, in order (`../unfinished-build/phases.ts`): what a debug
-   * reads to tell which bound ended which round (live run muqk713g), the most
-   * recent that fit the record by size (`./stops-within.ts`, t1056). `noRoute`
+   * reads to tell which bound ended which round (live run muqk713g), every
+   * round's, however many the build ran (t1131). `noRoute`
    * is which case ended the build: on `not_doable` the case that left no route
    * (`judged_unachievable`; `no_progress` and `repeated_unchanged` on records
    * written before t195-w37), on `not_finished` what stood still
@@ -168,7 +167,7 @@ export function parseAutomationStudioFlowBootstrapBuildEnding(value: unknown, co
   };
 }
 
-/** Each round's stop, within the record's size for them (`./stops-within.ts`); `null` for a list that is not well formed, `undefined` for none. */
+/** Every round's stop; `null` for a list that is not well formed, `undefined` for none. */
 function parseStops(value: unknown): NonNullable<AutomationStudioFlowBootstrapBuildEnding["tried"]["stops"]> | null | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) return null;
@@ -177,7 +176,7 @@ function parseStops(value: unknown): NonNullable<AutomationStudioFlowBootstrapBu
     if (!isRecord(item) || !exact(item, ["round", "stopped"]) || !count(item.round) || typeof item.stopped !== "string" || !STOPPED.includes(item.stopped)) return null;
     stops.push({ round: item.round as number, stopped: item.stopped as AutomationStudioFlowBootstrapRoundStopped });
   }
-  return automationStudioFlowBootstrapStopsWithin(stops).length === stops.length ? stops : null;
+  return stops;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

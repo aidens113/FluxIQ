@@ -45,6 +45,11 @@ describe("the state-route guard", () => {
     expect(guard.admit("x", 1).admitted).toBe(false);
   });
 
+  it("admits a return after every bit of progress, however many times: no count of routes that get somewhere refuses one (t1131)", () => {
+    const guard = automationStudioStateRouteGuard();
+    for (let mark = 0; mark < 100; mark += 1) expect(guard.admit("x", mark)).toEqual({ admitted: true });
+  });
+
   it("counts routes into different nodes separately", () => {
     const guard = automationStudioStateRouteGuard();
     for (let index = 0; index <= AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT; index += 1) guard.admit("x", 0);

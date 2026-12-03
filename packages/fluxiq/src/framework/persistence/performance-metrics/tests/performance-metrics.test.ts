@@ -25,7 +25,7 @@ describe("performance metrics", () => {
     ));
     expect(sql).toMatchObject({ sqlDurationMs: 4, sqlQueryCount: 1, sqlRowsReturned: 3 });
     expect(fluxiqPerformanceMetricsSnapshot()).toEqual([
-      expect.objectContaining({ kind: "sql", repositoryKind: "automation.flows", rowsReturned: 3 })
+      expect.objectContaining({ kind: "sql", repositoryKind: "automation.flows", rowsReturned: 3, count: 1 })
     ]);
     expect(JSON.stringify(fluxiqPerformanceMetricsSnapshot())).not.toContain("project_id = ?");
   });
@@ -38,7 +38,33 @@ describe("performance metrics", () => {
       sqlQueryCount: 1, sqlRowsReturned: 2, sqlRowsChanged: 0,
       possibleFullScanCount: 0, ok: true
     });
-    expect(fluxiqPerformanceMetricsSnapshot(1)[0]).toMatchObject({ kind: "endpoint", endpoint: "list-flows", sqlRowsReturned: 2 });
+    expect(fluxiqPerformanceMetricsSnapshot()[0]).toMatchObject({ kind: "endpoint", endpoint: "list-flows", sqlRowsReturned: 2, count: 1 });
+  });
+
+  it("counts every sample into its statement's totals, past the 2,000 samples it once kept, and releases them only when cleared", async () => {
+    clearFluxIQPerformanceMetrics();
+    await withSqlPerformanceContext({ repositoryKind: "automation.flows", databaseName: "project.sqlite" }, async () => {
+      for (let index = 0; index < 2_500; index += 1) recordSqlPerformance({ operation: "get", sql: "select * from flows where flow_id = ?", elapsedMs: index === 7 ? 50 : 1, rowsReturned: 1, ok: index !== 3 });
+    });
+    const [only, ...rest] = fluxiqPerformanceMetricsSnapshot();
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ kind: "sql", count: 2_500, failures: 1, rowsReturned: 2_500, elapsedMs: 2_549, maxElapsedMs: 50 });
+    clearFluxIQPerformanceMetrics();
+    expect(fluxiqPerformanceMetricsSnapshot()).toEqual([]);
+  });
+
+  it("counts one statement once however many values it binds, so its totals do not grow with them", async () => {
+    clearFluxIQPerformanceMetrics();
+    await withSqlPerformanceContext({ repositoryKind: "automation.flows", databaseName: "project.sqlite" }, async () => {
+      for (let length = 1; length <= 300; length += 1) {
+        const values = Array.from({ length }, () => "?").join(", ");
+        recordSqlPerformance({ operation: "all", sql: `select * from flows where flow_id in (${values})`, elapsedMs: 1, ok: true });
+        recordSqlPerformance({ operation: "run", sql: `insert into flows (a, b) values ${Array.from({ length }, () => "(?, ?)").join(", ")}`, elapsedMs: 1, ok: true });
+      }
+    });
+    expect(fluxiqPerformanceMetricsSnapshot().map((total) => (total.kind === "sql" ? [total.statementType, total.count] : []))).toEqual(expect.arrayContaining([["select", 300], ["insert", 300]]));
+    expect(fluxiqPerformanceMetricsSnapshot()).toHaveLength(2);
+    clearFluxIQPerformanceMetrics();
   });
 
   it("collects query duration and row counts from real repository operations", async () => {

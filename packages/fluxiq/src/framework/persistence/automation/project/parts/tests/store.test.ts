@@ -176,6 +176,8 @@ describe("AutomationStudioProjectPartStore", () => {
     expect(await store.listRuns({ partId: "part.one", version: 1 })).toEqual([{ partId: "part.one", version: 1, runId: "run.1", outcome: "succeeded", modelCalls: 0, finishedAtMs: 10 }]);
     await store.recordRun({ partId: "part.one", version: 1, runId: "run.2", outcome: "failed", modelCalls: 1, finishedAtMs: 20, judged: "no" });
     expect((await store.listRuns({ partId: "part.one", version: 1 })).map((run) => [run.runId, run.judged ?? null]), "a judged run keeps its verdict").toEqual([["run.1", null], ["run.2", "no"]]);
+    for (let index = 3; index <= 505; index += 1) await store.recordRun({ partId: "part.one", version: 1, runId: `run.${index}`, outcome: "succeeded", modelCalls: 0, finishedAtMs: index * 10 });
+    expect((await store.listRuns({ partId: "part.one", version: 1 })).length, "past the 500 oldest it once read").toBe(505);
     await store.close();
     await pool.closeAll();
   });

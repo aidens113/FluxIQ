@@ -12,7 +12,7 @@ export const databaseQueryNode = defineBuiltinNode({
   parameters: [
     { id: "collection", label: "Data table", description: "The saved record set/table to search.", valueType: "string", required: true, ui: { control: "reference", referenceType: "database-collection", placeholder: "Choose a data table" } },
     { id: "where", label: "Only include records where", description: "Filter fields and values. Leave empty to include all records.", valueType: "object", defaultValue: {} },
-    { id: "limit", label: "Maximum records", description: "Largest number of records to return.", valueType: "number", defaultValue: 100 },
+    { id: "limit", label: "Maximum records", description: "Largest number of records to return, only when the task gives one. Unset, every matching record is returned.", valueType: "number" },
     { id: "orderBy", label: "Sort by field", description: "Optional field used to sort the returned records.", valueType: "string", defaultValue: "", ui: { control: "field", placeholder: "fieldName" } },
     {
       id: "orderDirection",
@@ -31,6 +31,6 @@ export const databaseQueryNode = defineBuiltinNode({
     status: "success",
     route: "success",
     outputs: { records: [] },
-    effects: [{ type: "database.query.requested", payload: { collection: collectionName(context.parameters.collection), where: context.parameters.where ?? {}, limit: context.parameters.limit ?? 100, orderBy: context.parameters.orderBy ?? "", orderDirection: context.parameters.orderDirection ?? "asc" } }]
+    effects: [{ type: "database.query.requested", payload: { collection: collectionName(context.parameters.collection), where: context.parameters.where ?? {}, ...(context.parameters.limit === undefined || context.parameters.limit === null ? {} : { limit: context.parameters.limit }), orderBy: context.parameters.orderBy ?? "", orderDirection: context.parameters.orderDirection ?? "asc" } }]
   })
 });

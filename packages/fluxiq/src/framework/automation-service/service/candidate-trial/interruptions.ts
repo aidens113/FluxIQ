@@ -38,10 +38,8 @@
 
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioClearedLayerKind, AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
+import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioLayerKindOf } from "../../../../engine/automation/node-execution/index.ts";
-
-/** The most closed layers one step lists. */
-const MAX_INTERRUPTIONS = 4;
 
 /** What each kind of layer is called, as the model reads it. */
 const LAYER_WORDS: Readonly<Record<AutomationStudioClearedLayerKind, string>> = Object.freeze({
@@ -51,9 +49,6 @@ const LAYER_WORDS: Readonly<Record<AutomationStudioClearedLayerKind, string>> = 
   assistant: "a chat or assistant panel",
   other: "a dialog"
 });
-
-/** The most of a layer's own name quoted back. */
-const NAME_MAX_CHARS = 80;
 
 /**
  * Each layer the client closed while `attempts` ran, in order, once per kind
@@ -71,9 +66,8 @@ export function automationStudioTrialInterruptions(attempts: readonly Automation
     const key = `${layer.kind}\0${handle ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (said.length >= MAX_INTERRUPTIONS) break;
     const opener = openedBy !== undefined && runOpened.has(`${layer.kind}\0${layer.wayOut ?? ""}`) ? openedBy : undefined;
-    const name = layer.name ? ` (${JSON.stringify(layer.name.slice(0, NAME_MAX_CHARS))})` : "";
+    const name = layer.name ? ` (${JSON.stringify(modelViewText(layer.name).text)})` : "";
     const words = `${capitalised(LAYER_WORDS[layer.kind])}${name}${opener === undefined ? "" : `, a layer step ${opener} opened,`}`;
     const undid = opener === undefined ? "" : ` Closing it undid what step ${opener} had opened.`;
     said.push({

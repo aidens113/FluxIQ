@@ -4,11 +4,6 @@ import { AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, type AutomationStudioLlmTaskKind
 import { isAutomationStudioLoopStage } from "./stages/protocol.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD } from "./flow-execution-limits/run-cost-ceiling.ts";
 
-/**
- * How many calls a run's receipt itemizes, the rest counted as omitted. A bound on what is kept for reading, never on
- * what a run may make: no count of calls ends a run (t1056).
- */
-export const AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT = 250;
 export type AutomationStudioLlmRunBudgetAllowance = ModelRunBudgetAllowance;
 /** A run's limits: its tokens and its dollars. No count of calls is one (t1056), so none can be passed. */
 export type AutomationStudioLlmRunBudgetLimits = Omit<ModelRunBudgetLimits, "maxCallsPerRun">;
@@ -24,7 +19,8 @@ const receiptPolicy = { isTaskKind, isStage: isAutomationStudioLoopStage };
 // Studio binds that count to nothing, so the run's dollar ceiling (`llm_budget.run_cost_limit`) is what ends a run, with
 // its token ceilings beside it. It was a 250-call backstop, or a run's declared `maxCallsPerRun`, and it ended
 // recoveries of cheap calls before their money did; Studio's limits take no count at all now.
-const policy = { ...receiptPolicy, defaultCostCeilingUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, maxCallsPerRun: Number.POSITIVE_INFINITY, recordLimit: AUTOMATION_STUDIO_LLM_RUN_CALL_RECORD_LIMIT };
+// A run's receipt itemizes every call it made: the run owns its receipt, so no count of lines shortens it either.
+const policy = { ...receiptPolicy, defaultCostCeilingUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, maxCallsPerRun: Number.POSITIVE_INFINITY };
 
 /**
  * The limits without a call count. Studio's type has none, but one can still arrive through an untyped spread (a
@@ -41,9 +37,8 @@ export class AutomationStudioLlmRunBudgetLedger extends ModelRunBudgetLedger {
     super(withoutCallCount(limits), policy);
   }
   override reserve(input: AutomationStudioLlmRunBudgetReservationInput): AutomationStudioLlmRunBudgetReservation { return super.reserve(input); }
-  override callRecords(runId: string): { calls: AutomationStudioLlmRunCallRecord[]; omitted: number } {
-    const records = super.callRecords(runId);
-    return { calls: records.calls.map(specializedRecord), omitted: records.omitted };
+  override callRecords(runId: string): { calls: AutomationStudioLlmRunCallRecord[] } {
+    return { calls: super.callRecords(runId).calls.map(specializedRecord) };
   }
   static override receiptChange(before: unknown, after: unknown): { calls: number; costUsd: number } | undefined {
     return ModelRunBudgetLedger.receiptChange(before, after, policy);

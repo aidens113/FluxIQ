@@ -186,14 +186,24 @@ describe("a build tool result that needs a person", () => {
     expect(asks.waits).toEqual([{ expiresAtMs: AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
   });
 
-  it("asks at most as often as it may in a row about a check that stays, then ends the build", async () => {
-    // Continue each time, and every look after it still meets the check.
+  it("asks again past the old three in a row about a check that stays, while the person keeps answering (t1131)", async () => {
+    // Continue each time, and the next five looks after it still meet the check; the sixth is clear.
     const domain = executor({ checks: 1, lookChecks: 5 });
-    const asks = thread([choice("person_done"), choice("person_done"), choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, maxAsks: 2 });
+    const asks = thread(Array.from({ length: 6 }, () => choice("person_done")));
+    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
+    const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
+    expect(asks.opened).toHaveLength(6);
+    expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });
+    expect(wrapped.endedOnIntervention()).toBeUndefined();
+  });
+
+  it("ends a check that stays only when the person says Stop", async () => {
+    const domain = executor({ checks: 1, lookChecks: 10 });
+    const asks = thread([...Array.from({ length: 4 }, () => choice("person_done")), choice("person_stop")]);
+    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
-    expect(asks.opened).toHaveLength(2);
-    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.asks_exhausted"]);
+    expect(asks.opened).toHaveLength(5);
+    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.stopped"]);
   });
 
   it("asks at every fresh check a person clears, however many, and each call stands in place", async () => {
@@ -201,7 +211,7 @@ describe("a build tool result that needs a person", () => {
     // never put to anyone, the round threw, and the next round started again from the check left on the page.
     const domain = executor({ checks: 5 });
     const asks = thread(Array.from({ length: 5 }, () => choice("person_done")));
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, maxAsks: 2 });
+    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
     for (let each = 0; each < 5; each += 1) {
       const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
       expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });

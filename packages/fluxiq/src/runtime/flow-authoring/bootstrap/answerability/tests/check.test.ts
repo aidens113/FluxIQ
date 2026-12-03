@@ -65,6 +65,15 @@ describe("a build may not propose a Flow that cannot answer the instruction", ()
       expect(check(planOf({ ...read, parameters: { recordOutput: declaration } }), LAMP).ok).toBe(true);
     }
   });
+  it("quotes the person's sentence whole, past the 200 characters it was once cut to, and past the model-view allowance says how much is left out", () => {
+    const told = (words: string) => {
+      const verdict = check(planOf("web.output.browser-navigate"), words);
+      return verdict.ok ? undefined : verdict.cannotAnswer.quote;
+    };
+    const sentence = `Give me a table of every lamp ${"that is in stock and has a shade ".repeat(20)}by tomorrow`;
+    expect(told(`${sentence}. Thank you.`)).toBe(sentence);
+    expect(told(`Give me a table of every lamp ${"and shade ".repeat(10_000)}`)).toMatch(/^Give me a table of every lamp and shade .*\.\.\. \(an estimated \d+ more tokens of this sentence are left out\)$/u);
+  });
   it("refuses a Flow with no record set in it against an instruction that asks for a table", () => {
     const verdict = check(planOf(
       "web.output.browser-navigate",

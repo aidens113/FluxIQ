@@ -8,16 +8,35 @@ type Occurrence = { items: JsonValue[]; index: number; length: number };
 type Active = Occurrence & { nodeId: string; visited: Set<string> };
 const FOR_EACH = "builtin.control.for-each";
 const REPEAT = "builtin.control.repeat";
-const ORDINARY_CEILING = 100_000;
+
+/**
+ * Steps in a row a run may take without getting anywhere before its step fails
+ * and the Flow goes to repair: the user's rule (2026-10-02), "if it keeps looping
+ * back to the same step and not progressing ENOUGH TIMES, it should count as
+ * failed". It counts only steps since the run last progressed -- a node that
+ * succeeded for the first time, or a For Each item it had not reached -- so a
+ * Flow of any length, and a list of any length, runs whole. It was once the
+ * whole run's ceiling, which cut a longer Flow short (t1131).
+ */
+export const AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS = 250;
 
 /** Finite progress pays only for actual acyclic work; resets and repeated body visits do not mint steps. */
 export class AutomationStudioIterationAllowance {
   private readonly occurrences = new Map<string, Occurrence>();
   private readonly active: Active[] = [];
-  private finiteSteps = 0;
+  private readonly acted = new Set<string>();
 
-  after(ctx: Pick<AutomationStudioStepLoopContext, "maxSteps" | "options" | "runState">, node: AutomationStudioFlowNode, attempt: AutomationStudioNodeAttemptTrace): number {
+  after(ctx: Pick<AutomationStudioStepLoopContext, "maxSteps" | "options" | "runState" | "step">, node: AutomationStudioFlowNode, attempt: AutomationStudioNodeAttemptTrace): number {
     if (ctx.options.maxSteps !== undefined || attempt.status !== "succeeded") return ctx.maxSteps;
+    const first = !this.acted.has(node.id);
+    this.acted.add(node.id);
+    const allowed = this.granted(ctx, node, attempt);
+    // A credited For Each step is real progress too: it is never minted by a reset or a repeated visit (`granted`).
+    const progressed = first || (node.definitionId !== REPEAT && allowed > ctx.maxSteps);
+    return progressed ? Math.max(allowed, ctx.step + 1 + AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS) : allowed;
+  }
+
+  private granted(ctx: Pick<AutomationStudioStepLoopContext, "maxSteps" | "runState">, node: AutomationStudioFlowNode, attempt: AutomationStudioNodeAttemptTrace): number {
     if (node.definitionId === FOR_EACH) {
       const position = this.active.findIndex(entry => entry.nodeId === node.id);
       const parents = position < 0 ? this.active : this.active.slice(0, position);
@@ -44,13 +63,13 @@ export class AutomationStudioIterationAllowance {
       return this.credit(ctx.maxSteps);
     }
     if (node.definitionId !== REPEAT || attempt.route !== "body") return ctx.maxSteps;
-    // Preserve Repeat's existing ordinary allowance, excluding already executed finite work.
-    const ordinary = ctx.maxSteps - this.finiteSteps;
-    return ctx.maxSteps + Math.max(0, Math.min(ORDINARY_CEILING - ordinary, this.repeatSteps(node)));
+    // Each Repeat pass grants its steps, however many passes a loop takes: no
+    // ceiling on the run's steps ends it (t1131; it was 100,000). A pass that
+    // gets nowhere is stopped by `./repeat-progress/`, not by running out.
+    return ctx.maxSteps + this.repeatSteps(node);
   }
 
   private credit(maxSteps: number): number {
-    this.finiteSteps += 1;
     return maxSteps + 1;
   }
 

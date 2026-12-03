@@ -15,11 +15,12 @@
 // about the draft this request shows. What the decision says its call is (added, a rerun of a kept
 // step, or a look) is told to the result before the call runs.
 //
-// **A silent model service is waited out in place.** The loop would give up after three
-// unanswered calls and lose its evidence window, and all a new round could do is look again at
-// what this one already held. So the wait happens here, inside the decision, with nothing else
-// changed: the same state, the same evidence, asked again (the keep-going table decides the
-// wait, and an empty balance ends it). It costs nothing, the chat says so, and a Stop wakes it.
+// **A silent model service is waited out in place.** A fault that came back as one is retried inside
+// the call (`../../../../../runtime/models/retry/call.ts`); one that ran past its deadline comes back
+// here. A new round could only look again at what this one already held, so the wait happens here,
+// inside the decision, with nothing else changed: the same state, the same evidence, asked again (the
+// keep-going table decides the wait, and an empty balance ends it). It costs nothing, the chat says
+// so, and a Stop wakes it.
 
 import { automationStudioAnswerFirstNext } from "../../../../../runtime/answer-first/keep-going/index.ts";
 import { automationStudioActivityDecisionReason } from "../../../../../runtime/automation-activity/index.ts";
@@ -89,6 +90,8 @@ export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFir
  * provider answered with and its refusal; only a server error whose status went unrecorded is taken for a 5xx.
  */
 async function waitedOut(run: AutomationStudioAnswerFirstAttemptRun, decision: AutomationStudioLlmTaskResult, codes: readonly string[], signal: AbortSignal | undefined): Promise<boolean> {
+  // A Stop that ended the call's own retries: nothing more is waited for, or said to be.
+  run.input.cancellation.checkpoint();
   const code = codes[0] as AutomationStudioLlmProviderErrorCode;
   const recorded = decision.diagnostics.find((diagnostic) => diagnostic.severity === "error" && diagnostic.code === code)?.metadata?.providerStatus;
   const status = typeof recorded === "number" ? recorded : code === SERVER_ERROR_CODE ? 503 : undefined;

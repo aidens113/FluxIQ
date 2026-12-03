@@ -8,6 +8,7 @@ import { isRecord } from "../../transport/index.ts";
 import { automationStudioAnthropicCacheWriteTokens, automationStudioAnthropicUsage } from "./pricing.ts";
 import { readAutomationStudioAnthropicStream } from "./stream.ts";
 import { automationStudioAnthropicRefusedForSize } from "./size-refusal.ts";
+import { automationStudioLlmProviderRetryHintMs } from "../../retry/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 
 export const AUTOMATION_STUDIO_ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
@@ -105,7 +106,7 @@ export async function automationStudioAnthropicMessage<T>(input: AutomationStudi
       // The provider's sentence travels on the refusal record only, never in the failure's message: a message can reach
       // text a model reads (a builder's return, t1093), and a provider fault is nothing a model can act on.
       if (refusal.error) step?.reply(JSON.stringify({ type: "error", error: refusal.error }), response.status);
-      throw new AutomationStudioLlmProviderError(code, tooLarge ? "Anthropic refused the request as larger than the model's context window; nothing was trimmed." : "Anthropic refused the request.", !balance && !tooLarge && (response.status === 429 || response.status >= 500), response.status, undefined, undefined, refusal);
+      throw new AutomationStudioLlmProviderError(code, tooLarge ? "Anthropic refused the request as larger than the model's context window; nothing was trimmed." : "Anthropic refused the request.", !balance && !tooLarge && (response.status === 429 || response.status >= 500), response.status, undefined, undefined, refusal, undefined, undefined, undefined, automationStudioLlmProviderRetryHintMs({ headers: response.headers }, Date.now()));
     }
     let envelope: unknown;
     let raw: Uint8Array;
@@ -197,7 +198,7 @@ export function automationStudioAnthropicPaidFailure(code: "llm.provider_output_
 function withPaid(error: AutomationStudioLlmProviderError, paid: AutomationStudioLlmUsageSummary | undefined): AutomationStudioLlmProviderError {
   const reply = error.reply ?? (error.code === "llm.provider_malformed_response" ? { case: "envelope_shape" as const, ...(paid ? { usage: paid } : {}) } : undefined);
   if (!paid && !reply) return error;
-  return new AutomationStudioLlmProviderError(error.code, error.message, error.retryable, error.status, error.provenance, error.responseBody, error.refusal, reply, error.inputSize, paid ?? error.paid);
+  return new AutomationStudioLlmProviderError(error.code, error.message, error.retryable, error.status, error.provenance, error.responseBody, error.refusal, reply, error.inputSize, paid ?? error.paid, error.retryAfterMs);
 }
 function signalFailure(signal: AbortSignal | undefined, timedOut: boolean): AutomationStudioLlmProviderError {
   const timeout = timedOut || automationStudioLlmSignalTimedOut(signal);

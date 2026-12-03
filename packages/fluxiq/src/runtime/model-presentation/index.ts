@@ -19,3 +19,13 @@ export type {
   ModelPresentationShown,
   ModelPresentationSubject
 } from "./types.ts";
+export {
+  MODEL_VIEW_ALLOWANCE_TOKENS,
+  modelViewFirst,
+  modelViewFirstAndLast,
+  modelViewLast,
+  modelViewLeftOutSaid,
+  modelViewText,
+  modelViewTokens
+} from "./view-allowance.ts";
+export type { ModelViewFit } from "./view-allowance.ts";

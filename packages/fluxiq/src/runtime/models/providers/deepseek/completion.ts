@@ -1,3 +1,4 @@
+import { automationStudioLlmProviderRetryHintMs } from "../../retry/index.ts";
 import { sendDeepSeekRequest } from "./send.ts";
 import type { AutomationStudioLlmUsageSummary, ModelRequestShape } from "../../contracts/index.ts";
 import { AutomationStudioLlmProviderError, automationStudioLlmSignalTimedOut } from "../../failures/index.ts";
@@ -126,6 +127,8 @@ async function deepSeekRefusalFailure(
     signal
   });
   const said = automationStudioDeepSeekRefusalText(refusal);
+  // How long the provider asked to be left alone, where it said (`../../retry/hint.ts`).
+  const retryAfterMs = automationStudioLlmProviderRetryHintMs({ headers: response.headers }, Date.now());
   // Before the status checks: an empty account is its own code under any status (`./balance-exhausted.ts`).
   if (automationStudioDeepSeekBalanceExhausted(response.status, refusal.error)) {
     return new AutomationStudioLlmProviderError("llm.provider_balance_exhausted", "DeepSeek refused the request: the account's balance is exhausted.", false, response.status, undefined, said);
@@ -134,9 +137,9 @@ async function deepSeekRefusalFailure(
     return new AutomationStudioLlmProviderError("llm.provider_auth_failed", "DeepSeek rejected the configured credential.", false, response.status, undefined, said);
   }
   if (response.status === 429) {
-    return new AutomationStudioLlmProviderError("llm.provider_rate_limited", "DeepSeek rate limited the request.", true, response.status, undefined, said);
+    return new AutomationStudioLlmProviderError("llm.provider_rate_limited", "DeepSeek rate limited the request.", true, response.status, undefined, said, undefined, undefined, undefined, undefined, retryAfterMs);
   }
-  return new AutomationStudioLlmProviderError("llm.provider_http_error", "DeepSeek returned an unsuccessful HTTP status.", response.status >= 500, response.status, undefined, said);
+  return new AutomationStudioLlmProviderError("llm.provider_http_error", "DeepSeek returned an unsuccessful HTTP status.", response.status >= 500, response.status, undefined, said, undefined, undefined, undefined, undefined, retryAfterMs);
 }
 
 async function stepLogReply(step: ModelTransportObservation, response: Response, maxResponseBytes: number, signal: AbortSignal): Promise<void> {

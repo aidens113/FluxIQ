@@ -9,7 +9,8 @@
 // with what it has. A Stop that comes before the attempt has registered is tried again until it
 // lands or the attempt is over. `timeoutMs` is a Stop on a clock. An attempt that could not start
 // because something needs setting up first (a missing model key: `../answer-first/setup/`) ends the run
-// waiting for a person, in the setup step's own words (`waitingReason: "setup"`).
+// waiting for a person, in the setup step's own words (`waitingReason: "setup"`). So does one a refusal only a person
+// can get past stopped part-way (a key rejected, an unknown model), with what it did and spent (`./setup-attempt.ts`).
 //
 // **A Flow whose recordings the offline engine cannot run fails the run with that cause** (Core `AGENTS.md`, "the
 // offline engine is never left out"; `./offline/engine-failed.ts`). The attempt raises it once its answer is stored, so
@@ -58,6 +59,7 @@ import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEng
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeRunOverridesFrame } from "./overrides-frame.ts";
+import { fluxNodeSetupAttempt } from "./setup-attempt.ts";
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
@@ -190,8 +192,10 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
     if (timer !== undefined) clearTimeout(timer);
   }
   if (engineFailed) return await offlineEngineFailed({ context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest: resolved.judgeDigest });
-  const ended = await fluxNodeResultOf({ run, spec, inputs, answered, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup });
-  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined }) };
+  const kept = setup ? await fluxNodeSetupAttempt(context.service, on, run.startedAt) : undefined;
+  if (kept?.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
+  const ended = await fluxNodeResultOf({ run, spec, inputs, answered: answered ?? kept, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup });
+  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || kept !== undefined }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
   return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest: resolved.judgeDigest };

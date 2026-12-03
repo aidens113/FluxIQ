@@ -22,8 +22,6 @@ import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 const CODE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u;
 /** A field id or name a node stores: identifier characters only, so never a sentence or a page value. */
 const NAME = /^[A-Za-z0-9_.:-]+$/u;
-const MAX_CODE = 120;
-const MAX_NAME = 120;
 
 /** The issues the failed step's node gave for itself, each a code with the field and valid names it named (header); empty when it gave none. */
 export function automationStudioTrialStepIssues(outputs: Readonly<Record<string, JsonValue>> | undefined): JsonObject[] {
@@ -50,6 +48,6 @@ function issueOf(entry: JsonValue): JsonObject | undefined {
   return { code: entry.code, ...(field !== undefined ? { field } : {}), ...(valid.length ? { valid } : {}) };
 }
 
-const isCode = (value: string): boolean => value.length <= MAX_CODE && CODE.test(value);
-const isName = (value: string): boolean => value.length <= MAX_NAME && NAME.test(value);
+const isCode = (value: string): boolean => CODE.test(value);
+const isName = (value: string): boolean => NAME.test(value);
 const isObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);

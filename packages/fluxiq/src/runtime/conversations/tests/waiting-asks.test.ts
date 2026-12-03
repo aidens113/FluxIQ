@@ -28,7 +28,7 @@ let pool: AutomationStudioProjectDatabasePool | undefined;
 const PROJECT = "project.library";
 const RENEW = "ask.builder_one.renew";
 const BRANCH = "ask.builder_two.branch";
-const QUICK = { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
 
 /**
  * A model that answers from its instructions alone: of the waiting questions

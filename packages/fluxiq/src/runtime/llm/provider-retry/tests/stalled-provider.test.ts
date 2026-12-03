@@ -27,7 +27,6 @@ import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_CHAT_COMPLETIONS_URL, createAutomationStudioDeepSeekProvider } from "../../deepseek/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../index.ts";
 import { automationStudioLlmProviderCall } from "../../../models/retry/index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../../models/retry/index.ts";
 
 const DEADLINE_MS = 1_500;
 const FAKE_SECRET = "local-test-only-secret-0000";
@@ -113,7 +112,7 @@ async function expectEndedAtDeadline(fetchImpl: typeof fetch): Promise<void> {
     fetchImpl
   });
   const started = Date.now();
-  const outcome = await automationStudioLlmProviderCall({ provider, request: decisionRequest(), now: Date.now, ledger: new AutomationStudioLlmProviderRetryLedger() });
+  const outcome = await automationStudioLlmProviderCall({ provider, request: decisionRequest(), now: Date.now });
   const elapsedMs = Date.now() - started;
 
   expect(elapsedMs).toBeLessThan(DEADLINE_MS + 1_000);

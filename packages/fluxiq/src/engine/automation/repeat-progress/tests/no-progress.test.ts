@@ -48,6 +48,11 @@ describe("a do-while loop that makes no progress", () => {
     expect(automationStudioRepeatNoProgress({ node: repeat, attempt: fourth, attempts, nodesById })).toBeUndefined();
   });
 
+  it("lets a loop that keeps getting somewhere run far past the old bounds (t1131)", () => {
+    const { attempts, next } = loop(600, (index) => pass([{ title: `Row ${index}` }]));
+    expect(automationStudioRepeatNoProgress({ node: repeat, attempt: next, attempts, nodesById })).toBeUndefined();
+  });
+
   it("counts a pass that stored a row no earlier pass stored as progress, though the page stood still", () => {
     const { attempts, next } = loop(6, (index) => pass([{ title: `Row ${index}` }]));
     expect(automationStudioRepeatNoProgress({ node: repeat, attempt: next, attempts, nodesById })).toBeUndefined();

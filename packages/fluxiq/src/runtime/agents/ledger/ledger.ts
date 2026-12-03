@@ -23,10 +23,8 @@ type RunState = {
   budgetBreaches: number;
   completedRequestIds: Set<string>;
   pending: Map<string, PendingReservation>;
-  /** One line per counted call, in the order counted, up to the record limit. */
+  /** One line per counted call, in the order counted: every call the run made, held as long as the run's state is. */
   records: ModelRunCallRecord[];
-  /** Calls counted past the record limit, so the receipt can say it is short. */
-  unrecordedCalls: number;
   costWindows: Map<symbol, { limitUsd: number; spentUsd: number; pending: Set<string> }>;
 };
 
@@ -149,10 +147,6 @@ export class ModelRunBudgetLedger {
           state.estimatedCostUsd += estimatedCostUsd;
           for (const window of state.costWindows.values()) if (window.pending.delete(input.requestId)) window.spentUsd += estimatedCostUsd;
           if (tokenBreach || costBreach) state.budgetBreaches += 1;
-          if (state.records.length >= this.policy.recordLimit) {
-            state.unrecordedCalls += 1;
-            return;
-          }
           state.records.push(modelRunCallRecord({
             sequence: state.calls,
             requestId: input.requestId,
@@ -195,19 +189,18 @@ export class ModelRunBudgetLedger {
 
   /**
    * The run's receipt, one line per call, in the order the calls were counted.
-   * Every call `snapshot` counts is here, up to the record limit; `omitted` is
-   * how many it counted past that. A reservation released unspent is not a call
-   * and has no line.
+   * Every call `snapshot` counts is here, however many the run made. A
+   * reservation released unspent is not a call and has no line.
    */
-  callRecords(runId: string): { calls: ModelRunCallRecord[]; omitted: number } {
+  callRecords(runId: string): { calls: ModelRunCallRecord[] } {
     const state = this.states.get(runId) ?? createRunState();
-    return { calls: state.records.map((record) => structuredClone(record)), omitted: state.unrecordedCalls };
+    return { calls: state.records.map((record) => structuredClone(record)) };
   }
 }
 
 
 function createRunState(): RunState {
-  return { calls: 0, explorationCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0, budgetBreaches: 0, completedRequestIds: new Set(), pending: new Map(), records: [], unrecordedCalls: 0, costWindows: new Map() };
+  return { calls: 0, explorationCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0, budgetBreaches: 0, completedRequestIds: new Set(), pending: new Map(), records: [], costWindows: new Map() };
 }
 
 function nonNegativeInteger(value: number | undefined): number | undefined {
@@ -249,7 +242,7 @@ function restoredState(receipt: unknown, policy: ModelRunLedgerPolicy): RunState
   if (!record(snapshot) || !keys(snapshot, ["calls", "explorationCalls", "inputTokens", "outputTokens", "totalTokens", "estimatedCostUsd", "budgetBreaches", "pendingCalls"])
     || !Array.isArray(calls) || receipt.providerCallsOmitted !== 0 || snapshot.pendingCalls !== 0) return undefined;
   for (const key of ["calls", "explorationCalls", "inputTokens", "outputTokens", "totalTokens", "budgetBreaches"]) if (!count(snapshot[key])) return undefined;
-  if (!cost(snapshot.estimatedCostUsd) || snapshot.calls !== calls.length || calls.length > policy.recordLimit) return undefined;
+  if (!cost(snapshot.estimatedCostUsd) || snapshot.calls !== calls.length) return undefined;
   const state = createRunState();
   for (const candidate of calls) {
     if (!runCall(candidate, policy) || candidate.sequence !== state.calls + 1 || state.completedRequestIds.has(candidate.requestId!)) return undefined;

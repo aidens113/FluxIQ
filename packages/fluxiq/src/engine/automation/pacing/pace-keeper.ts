@@ -58,12 +58,15 @@ const GROWTH = 1.5;
 /** What a rate limit that stated no wait raises a node with no pace to: the site gave nothing to measure, so the run starts at a second and grows by half. */
 const UNHINTED_FLOOR_MS = 1_000;
 
-/** The most starts of one node kept to infer a limit from; a limit that needs more is answered by growth. */
-const MAX_STARTS_KEPT = 32;
-
 /** One start of a node, and whether the site refused it. */
 type Start = { at: number; refused: boolean };
 
+/**
+ * One node's pace in the run. `starts` holds every start of the node in this
+ * run, so a limit is inferred from all of them: the keeper is the run's own
+ * (`../state/run-state.ts`) and is let go with the run. It once kept only the
+ * latest 32 (t1131).
+ */
 type NodePaceState = { authoredMs?: number; paceMs: number; raisedCount: number; waitedMs: number; lastStartAt?: number; starts: Start[] };
 
 /** The run's paces, one entry per node it met. */
@@ -109,7 +112,6 @@ export function automationStudioPaceKeeper(): AutomationStudioPaceKeeper {
       const state = stateOf(node);
       state.lastStartAt = at;
       state.starts.push({ at, refused: false });
-      if (state.starts.length > MAX_STARTS_KEPT) state.starts.shift();
     },
     learn(node, hintMs, refusedAt) {
       if (!(Number.isFinite(hintMs) && hintMs > 0)) return undefined;

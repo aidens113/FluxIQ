@@ -29,12 +29,12 @@
 // each of them asks the person rather than counting a check as a failed,
 // changed or unreproducible step.
 //
-// **Bounded by a check that stays.** A build asks at most `maxAsks` times in a
-// row about a check the person's Continue did not get past, and past the bound
-// it ends with the same code. Every fresh check a person clears is asked about,
-// however many the site puts up (`../parking/person-needed-tool-calls.ts`).
+// **No count of questions ends a build (t1131).** Every check is asked about,
+// however many the site puts up and however often the person's Continue did not
+// get past one; the person's Stop ends the build
+// (`../parking/person-needed-tool-calls.ts`).
 //
-// **Shared with recovery.** The question, the wait, the bound and the fresh
+// **Shared with recovery.** The question, the wait and the fresh
 // look are `../parking/person-needed-tool-calls.ts`, which a recovery's
 // exploration wraps its executor with too. What is the build's own is here:
 // the stage it asks from, what the person is shown while it waits and once
@@ -47,14 +47,10 @@ import { automationStudioActivityAskPort } from "../../automation-activity/index
 import type { AutomationStudioLlmEvidenceLoopAccounting, AutomationStudioLlmEvidenceLoopInput, AutomationStudioLlmEvidenceLoopTrace, AutomationStudioLlmEvidenceTool } from "../../llm/index.ts";
 import {
   AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES,
-  AUTOMATION_STUDIO_PERSON_NEEDED_MAX_ASKS,
   automationStudioPersonNeededToolCalls,
   type AutomationStudioParkingPort
 } from "../../automation-parking/index.ts";
 import { flowBootstrapUserInterventionRequiredFailure, type AutomationStudioFlowBootstrapFailureDiagnostic, type AutomationStudioFlowBootstrapGenerationError } from "./generation-failure/index.ts";
-
-/** How many times one build may put the question to a person. */
-export const AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PERSON_NEEDED_MAX_ASKS = AUTOMATION_STUDIO_PERSON_NEEDED_MAX_ASKS;
 
 type ExecuteTool = AutomationStudioLlmEvidenceLoopInput["executeTool"];
 
@@ -91,7 +87,6 @@ export function automationStudioFlowBootstrapPersonNeeded(input: {
    * nothing else.
    */
   clearedResultCode?: ((value: JsonObject) => string | undefined) | undefined;
-  maxAsks?: number;
   newAskId?: () => string;
 }): AutomationStudioFlowBootstrapPersonNeeded {
   const calls = automationStudioPersonNeededToolCalls({
@@ -104,7 +99,6 @@ export function automationStudioFlowBootstrapPersonNeeded(input: {
     ask: input.ask ? { ...input.ask, port: automationStudioActivityAskPort(input.ask.port, "building") } : undefined,
     signal: input.signal,
     clearedResultCode: input.clearedResultCode,
-    maxAsks: input.maxAsks,
     newAskId: input.newAskId ?? (() => `person-needed.${randomUUID()}`)
   });
   return {

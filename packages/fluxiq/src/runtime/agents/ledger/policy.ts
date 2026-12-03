@@ -7,5 +7,4 @@ export type ModelReceiptPolicy = {
 export type ModelRunLedgerPolicy = ModelReceiptPolicy & {
   defaultCostCeilingUsd: number;
   maxCallsPerRun: number;
-  recordLimit: number;
 };

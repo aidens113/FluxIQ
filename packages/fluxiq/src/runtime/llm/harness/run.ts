@@ -15,6 +15,7 @@ import { interventionFromLlmResult } from "./intervention.ts";
 import { automationStudioLlmSizedRequest } from "./sized-request.ts";
 import { packAutomationStudioLlmContext } from "./context-packet.ts";
 import { isRecord, validRequestIdentity } from "./json-bounds.ts";
+import { automationStudioLlmModelServiceWaitSaid } from "../model-wait/index.ts";
 import { automationStudioLlmScreenedProviderThrow } from "./throw-screen.ts";
 import { parseAutomationStudioLlmProviderResult } from "./provider-result.ts";
 import { expectedOutputForTask } from "./task-kind.ts";
@@ -188,10 +189,10 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
     provider: served,
     request,
     now,
+    // A long wait is said to the person while it stands (`../model-wait/said.ts`).
+    onWait: automationStudioLlmModelServiceWaitSaid,
     ...(input.signal ? { signal: input.signal } : {}),
-    ...(input.runId ? { runId: input.runId } : {}),
     ...(input.providerRetry?.maxAttempts !== undefined ? { maxAttempts: input.providerRetry.maxAttempts } : {}),
-    ...(input.providerRetry?.ledger ? { ledger: input.providerRetry.ledger } : {}),
     ...(input.providerRetry?.wait ? { wait: input.providerRetry.wait } : {})
   });
   // One predicate for both channels: the field on the result and the code on the

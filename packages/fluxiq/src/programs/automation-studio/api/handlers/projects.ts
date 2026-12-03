@@ -20,13 +20,8 @@ export function registerProjectEndpoints(dependencies: AutomationStudioApiDepend
     action: "studio:GetPerformanceMetrics",
     accessLevel: "Read",
     resource: endpointResource.workspace(),
-    handler: async (request) => {
-      const payload = request.payload && typeof request.payload === "object"
-        ? request.payload as { limit?: unknown }
-        : {};
-      const limit = Math.max(1, Math.min(500, Math.trunc(Number(payload.limit)) || 200));
-      return { ok: true, payload: { metrics: fluxiqPerformanceMetricsSnapshot(limit), limit } };
-    }
+    // Every statement's and endpoint's totals since the process started: they add up every sample, so none is left out.
+    handler: async () => ({ ok: true, payload: { metrics: fluxiqPerformanceMetricsSnapshot() } })
   });
   registry.register({
     programId: "automation-studio",

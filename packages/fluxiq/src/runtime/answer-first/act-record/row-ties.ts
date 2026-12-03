@@ -27,8 +27,9 @@
 // **Whether two rows are one row is `./same-row.ts`'s.** This file holds what that rule reads:
 // a row's hashed fields, which reads it was in, and which of its fields those reads shared. A value
 // that is one number is held as that number's own writing, since `1,299.00` read back from text
-// is `1299`. The newest rows are kept past `MOST_ROWS`, and a row an act is on always, since that
-// row is what stops the act happening twice.
+// is `1299`. Every row any read returned is kept, with every read it was in, for as long as the
+// record is: a row dropped by count was a row whose act could happen twice, and a read forgotten
+// was two rows of it compared as any two are.
 //
 // **Nothing here is kept in the clear.** A row's words and addresses are hashed, so what
 // is persisted beside a Flow holds no page text, and one read can still be matched
@@ -45,8 +46,6 @@ import type { AutomationStudioAttemptActNotedRow } from "./contracts.ts";
 import { automationStudioAttemptActDigest, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
 import { automationStudioAttemptActSameRows, automationStudioAttemptActSameValues } from "./same-row.ts";
 
-/** The most rows held: far past any read, and short of a record that outgrows its file. */
-const MOST_ROWS = 5_000;
 /** How much of a field's words must be in a sentence: an item's words may be cut short (`structure/item-row.ts`). */
 const FIELD_WORDS_NEEDED = 0.6;
 const HASH_LENGTH = 16;
@@ -59,8 +58,6 @@ const ADDRESS_OR_PATH = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)/iu;
 const WORD = /[\p{L}\p{N}]+/gu;
 /** A number this long is an id a person tells a row by: too long to be a count or a place on a page. */
 const ID_NUMBER = /^\p{N}{6,}$/u;
-/** How many reads a row remembers: two rows of a read further back than this are compared as any two are. */
-const MOST_READS_KEPT = 8;
 
 const hashed = (text: string) => automationStudioAttemptActDigest(text).slice(0, HASH_LENGTH);
 
@@ -83,34 +80,30 @@ export class AutomationStudioAttemptActRowTies {
     return hashed(trimmed.replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]+/iu, "").replace(/#.*$/u, "").replace(/\/+$/u, "") || "/");
   }
 
-  /** Holds `rows`, the rows of one read, the newest kept where they run past the bound (`MOST_ROWS`), and `acted` kept always: a row an act is on is what stops it happening twice. Answers the digests of the rows it read. */
-  note(rows: readonly JsonObject[], acted: ReadonlySet<string> = new Set()): string[] {
-    const read = this.rows.reduce((newest, row) => Math.max(newest, ...(row.reads ?? [])), 0) + 1;
+  /** Holds `rows`, the rows of one read, beside every row held before. Answers the digests of the rows it read. */
+  note(rows: readonly JsonObject[]): string[] {
+    // Reads are noted in order, so a row's newest is its last.
+    const read = this.rows.reduce((newest, row) => Math.max(newest, row.reads?.at(-1) ?? 0), 0) + 1;
     const batch = rows.flatMap((row) => notedRow(row) ?? []);
     markCommon(batch);
-    this.hold(batch, acted, read);
+    this.hold(batch, read);
     return batch.map((row) => row.row);
   }
 
   /** Holds one row an act is on. It is no read, so it counts in none (`./same-row.ts`). */
-  noteActed(row: JsonObject, acted: ReadonlySet<string>): void {
+  noteActed(row: JsonObject): void {
     const noted = notedRow(row);
-    if (noted) this.hold([noted], acted);
+    if (noted) this.hold([noted]);
   }
 
-  private hold(batch: readonly AutomationStudioAttemptActNotedRow[], acted: ReadonlySet<string>, read?: number): void {
+  private hold(batch: readonly AutomationStudioAttemptActNotedRow[], read?: number): void {
     const merged = new Map(this.rows.map((row) => [row.row, row]));
     for (const noted of batch) {
       const known = merged.get(noted.row);
       const row = known ? mergedRow(known, noted) : noted;
       merged.set(noted.row, read === undefined ? row : withRead(row, read));
     }
-    let over = merged.size - MOST_ROWS;
-    this.rows = [...merged.values()].filter((row) => {
-      if (over <= 0 || acted.has(row.row)) return true;
-      over -= 1;
-      return false;
-    });
+    this.rows = [...merged.values()];
   }
 
   /** The digests `row` answers to: its own, and those of the rows held that are the same row (`./same-row.ts`). None for a row that can be told from no other. */
@@ -284,7 +277,7 @@ function mergedRow(known: AutomationStudioAttemptActNotedRow, noted: AutomationS
 }
 
 function withRead(row: AutomationStudioAttemptActNotedRow, read: number): AutomationStudioAttemptActNotedRow {
-  return { ...row, reads: [...(row.reads ?? []), read].slice(-MOST_READS_KEPT) };
+  return { ...row, reads: [...(row.reads ?? []), read] };
 }
 
 /** A value that is one number as that number's own writing (`ONE_NUMBER`); anything else, or one too long to read exactly, as it stands. */

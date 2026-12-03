@@ -50,6 +50,25 @@ describe("a yes citing rows that share a label", () => {
     expect(automationStudioResultYesCitations(summary("0087"), [{ row: "3", column: "price", value: "£41.00" }])!.refuted).toEqual([]);
   });
 
+  it("says a row's whole label, past the 120 characters it was once cut to, so it can be cited exactly", () => {
+    const label = `A very long title ${"and more of it ".repeat(20)}end`;
+    const given = summary("0087");
+    given.recordSets[0] = { ...given.recordSets[0]!, recordCount: 2, sampleRows: [{ title: label, price: "1" }, { title: label, price: "2" }] };
+    const [sentence] = automationStudioResultYesCitations(given, [{ row: `${label} (ends soon)`, column: "price", value: "1" }])!.refuted;
+    expect(sentence).toContain(`The cited row "${label} (ends soon)" is no row`);
+    expect(sentence).toContain(`"${label} #1", "${label} #2"`);
+  });
+
+  it("past the model-view allowance lists whole handles only, and how many more there are", () => {
+    const label = `A very long title ${"and more of it ".repeat(20)}end`;
+    const given = summary("0087");
+    given.recordSets[0] = { ...given.recordSets[0]!, recordCount: 500, sampleRows: Array.from({ length: 500 }, (_, index) => ({ title: label, price: `${index}` })) };
+    const [sentence] = automationStudioResultYesCitations(given, [{ row: `${label} (ends soon)`, column: "price", value: "1" }])!.refuted;
+    const listed = sentence!.split(`"${label} #`).length - 1;
+    expect(listed).toBeGreaterThan(20);
+    expect(sentence).toContain(`"${label} #${listed}", and ${500 - listed} more not listed here`);
+  });
+
   it("names no handle for a citation that starts with no shared label", () => {
     const [sentence] = automationStudioResultYesCitations(summary("0087"), [{ row: "Some other title", column: "price", value: "£1.00" }])!.refuted;
     expect(sentence).toBe("The cited row \"Some other title\" is no row the result holds.");

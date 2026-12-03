@@ -45,7 +45,7 @@ describe("automationStudioObstructionOf", () => {
     expect([waitOf("rate_limit", 0), waitOf("rate_limit", 600_001), waitOf("rate_limit", 1.5), waitOf("rate_limit", "12000"), waitOf("notice", 12_000)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 
-  it("keeps each way out by its intent, its fields only in their shapes, and at most six", () => {
+  it("keeps each way out by its intent, its fields only in their shapes, and every one past the six it once kept", () => {
     const read = automationStudioObstructionOf({ obstruction: { kind: "notice", dismiss: [
       { intent: "close", definitionId: "test.output.press" },
       "Close",
@@ -54,7 +54,7 @@ describe("automationStudioObstructionOf", () => {
       { intent: "dismiss", definitionId: "test.output.back", action: "back", extra: true },
       ...Array.from({ length: 8 }, () => CLOSE)
     ] } });
-    expect(read?.dismiss).toHaveLength(6);
+    expect(read?.dismiss).toHaveLength(11);
     expect(read?.dismiss.slice(0, 3)).toEqual([{ intent: "accept" }, { intent: "neutral" }, { intent: "dismiss", definitionId: "test.output.back", action: "back" }]);
   });
 });

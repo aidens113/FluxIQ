@@ -38,9 +38,6 @@
 import type { AutomationStudioFlowBootstrapInstructionAsk } from "./contracts.ts";
 import { automationStudioFlowBootstrapInstructionColumns } from "./instruction-columns.ts";
 
-/** What the person's own sentence may cost in the feedback. */
-const MAX_QUOTE = 200;
-
 /**
  * The words and phrases that ask for a set of rows. A phrase matches across any
  * punctuation or spacing between its words, and a term never matches inside a
@@ -77,7 +74,7 @@ export function automationStudioFlowBootstrapInstructionAsk(instructionText: str
   return { records: true, ...(quote ? { quote } : {}), columns: automationStudioFlowBootstrapInstructionColumns(text) };
 }
 
-/** The person's own sentence around a match, as they wrote it, bounded. */
+/** The person's own sentence around a match, as they wrote it, whole: the feedback that quotes it fits it to the model-view allowance (`./check.ts`). */
 function sentenceAt(text: string, at: number): string | undefined {
   let start = 0;
   for (let index = at - 1; index >= 0; index -= 1) {
@@ -94,5 +91,5 @@ function sentenceAt(text: string, at: number): string | undefined {
     }
   }
   const sentence = text.slice(start, end).replace(/\s+/gu, " ").trim();
-  return sentence ? sentence.slice(0, MAX_QUOTE) : undefined;
+  return sentence || undefined;
 }

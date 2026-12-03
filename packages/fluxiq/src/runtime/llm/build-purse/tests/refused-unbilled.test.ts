@@ -8,7 +8,6 @@
 import { describe, expect, it } from "vitest";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../index.ts";
 import { createAutomationStudioDeepSeekProvider } from "../../deepseek/index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../provider-retry/index.ts";
 import { AutomationStudioLlmRunBudgetLedger } from "../../run-budget.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmHarnessInput, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskResult } from "../../harness/index.ts";
 
@@ -42,13 +41,13 @@ describe("what a refused call that reported no usage is charged", () => {
       estimateCostUsd: () => 0.5,
       runTask: async () => { throw new Error("socket hang up"); }
     };
-    await automationStudioLlmBuildPurseScope(purse, () => harness("request.transport", provider));
+    await automationStudioLlmBuildPurseScope(purse, () => harness("request.transport", provider, undefined, 1));
     expect(purse.pendingUsd()).toBe(0);
     expect(purse.spentUsd()).toBe(0);
   });
 });
 
-function harness(requestId: string, provider: AutomationStudioLlmProvider, runBudget?: AutomationStudioLlmRunBudgetLedger): Promise<AutomationStudioLlmTaskResult> {
+function harness(requestId: string, provider: AutomationStudioLlmProvider, runBudget?: AutomationStudioLlmRunBudgetLedger, maxAttempts?: number): Promise<AutomationStudioLlmTaskResult> {
   const input: Partial<AutomationStudioLlmHarnessInput> = { provider, ...(runBudget ? { runBudget } : {}) };
   return runAutomationStudioLlmHarness({
     taskKind: "runtime_diagnosis",
@@ -60,7 +59,7 @@ function harness(requestId: string, provider: AutomationStudioLlmProvider, runBu
     tokenLimits: { maxInputTokens: 8_000, maxOutputTokens: 2_000, maxTotalTokens: 10_000 },
     maxEstimatedCostUsd: 0.1,
     ...input,
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger() }
+    providerRetry: { wait: async () => {}, ...(maxAttempts === undefined ? {} : { maxAttempts }) }
   });
 }
 

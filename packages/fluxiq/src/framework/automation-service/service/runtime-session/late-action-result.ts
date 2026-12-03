@@ -15,12 +15,13 @@ import type { AutomationStudioFlowRunDetail } from "../../../../flows/authoring/
 // The record is the gateway's closed fields only -- the command, how Core had
 // ended it, what the client said it became, whether it was interrupted -- never
 // the client's message, payload or target.
+//
+// Every late result of the run is kept: the run owns its detail, and the list
+// lives as long as the run's record does. It grows only with the commands the
+// run itself sent, each recorded once per answer, so it needs no count.
 
 /** Where a run detail keeps the late results of its commands. */
 export const AUTOMATION_STUDIO_LATE_ACTION_RESULTS_METADATA_KEY = "lateActionResults";
-
-/** How many late results one run keeps; the oldest go first. */
-export const AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT = 20;
 
 export type AutomationStudioLateActionResultPorts = {
   /** The run's session lock, so no session write of the run lands between the read and the save. */
@@ -48,7 +49,7 @@ export class AutomationStudioLateActionResults {
       const stored = storedRecords(detail.metadata?.[AUTOMATION_STUDIO_LATE_ACTION_RESULTS_METADATA_KEY]);
       const record = lateRecord(late);
       if (stored.some((kept) => kept.commandId === record.commandId && kept.reportedStatus === record.reportedStatus && kept.status === record.status)) return true;
-      const records = [...stored, record].slice(-AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT);
+      const records = [...stored, record];
       await this.ports.saveFlowRunDetail({ ...detail, metadata: { ...(detail.metadata ?? {}), [AUTOMATION_STUDIO_LATE_ACTION_RESULTS_METADATA_KEY]: records } });
       return true;
     });

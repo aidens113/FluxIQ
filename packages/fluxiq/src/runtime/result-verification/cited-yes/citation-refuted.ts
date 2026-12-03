@@ -1,4 +1,5 @@
 import type { AutomationStudioLlmVerificationChecked } from "../../llm/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewText } from "../../model-presentation/index.ts";
 import { AutomationStudioRequestRowHandle, AutomationStudioRequestRowId } from "../request-rows/index.ts";
 
 /** A cell as the located defects compare one: lower case, each run of spaces one, no closing stop (`../located-defects/row-cells.ts`). */
@@ -9,11 +10,16 @@ function bare(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-/** At most this many characters of a judge's words are said back. */
-const SAID_MAX = 120;
+/** A judge's words whole while they fit their part of the model-view allowance, which the `parts` quoted in one sentence share; past it their leading part, and how much is left out. */
+function said(text: string, parts: number): string {
+  const within = modelViewText(text, MODEL_VIEW_ALLOWANCE_TOKENS / parts);
+  return within.leftOutTokens ? `${within.text.trimEnd()}... (an estimated ${within.leftOutTokens} more tokens left out)` : text;
+}
 
-function said(text: string): string {
-  return text.length > SAID_MAX ? `${text.slice(0, SAID_MAX)}...` : text;
+/** The handles a judge may cite, each whole, since a handle said in part is none: every one while they fit half of the allowance, and how many more there are. */
+function handlesSaid(handles: readonly string[]): string {
+  const { shown, leftOut } = modelViewFirst(handles.map((handle) => `"${handle}"`), MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+  return `${shown.join(", ")}${leftOut ? `${shown.length ? ", and " : ""}${leftOut} more not listed here` : ""}`;
 }
 
 /** A cited row that is a whole positive number, written "3", "row 3" or "#3", is that stored row by position; none where it is not one or no row sits there. */
@@ -56,13 +62,13 @@ export function automationStudioResultCitationRefuted(cited: AutomationStudioLlm
   const named = byLabel.length ? byLabel : byHandle.length ? byHandle : positioned(text, rows);
   if (!named.length) {
     const handles = handlesStartingThe(text, rows);
-    const hint = handles.length ? ` Rows that share a label are cited by that label and their rank among them (${handles.map((handle) => `"${said(handle)}"`).join(", ")}), or by the label as written.` : "";
-    return `The cited row "${said(cited.row)}" is no row the result holds.${hint}`;
+    const hint = handles.length ? ` Rows that share a label are cited by that label and their rank among them (${handlesSaid(handles)}), or by the label as written.` : "";
+    return `The cited row "${said(cited.row, 2)}" is no row the result holds.${hint}`;
   }
   const column = bare(cited.column);
   const held = named.filter((row) => Object.keys(row.cells).some((key) => bare(key) === column));
-  if (!held.length) return `The result stores no column "${said(cited.column)}" for the cited row "${said(cited.row)}".`;
+  if (!held.length) return `The result stores no column "${said(cited.column, 2)}" for the cited row "${said(cited.row, 2)}".`;
   const value = fold(cited.value);
   const holds = held.some((row) => Object.entries(row.cells).some(([key, cell]) => bare(key) === column && fold(cell) === value));
-  return holds ? undefined : `The result's cell "${said(cited.column)}" of the cited row "${said(cited.row)}" does not hold the value cited, "${said(cited.value)}".`;
+  return holds ? undefined : `The result's cell "${said(cited.column, 3)}" of the cited row "${said(cited.row, 3)}" does not hold the value cited, "${said(cited.value, 3)}".`;
 }

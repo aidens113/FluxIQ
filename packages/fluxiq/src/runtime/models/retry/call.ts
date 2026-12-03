@@ -1,4 +1,5 @@
-// One provider call, retried while the fault is temporary and the bounds allow.
+// One provider call, retried while the fault is temporary, until it is answered,
+// stopped or refused (`./limits.ts`).
 //
 // **This is the seam every provider call already passes through.** Core sends a
 // request to a model in exactly one place -- the harness -- and the other
@@ -31,7 +32,7 @@ import type { AutomationStudioLlmProviderRetryAccount, AutomationStudioLlmProvid
 import { automationStudioLlmProviderRetryDecision } from "./decision.ts";
 import { AutomationStudioLlmProviderEndpointLoad, automationStudioLlmProviderEndpointLoad } from "./endpoint-load.ts";
 import { automationStudioLlmProviderRetryHintMs } from "./hint.ts";
-import { AutomationStudioLlmProviderRetryLedger, automationStudioLlmProviderRetryRunLedger } from "./ledger.ts";
+import { automationStudioLlmModelWait } from "./wait.ts";
 
 export type AutomationStudioLlmProviderCallOutcome = {
   /** Every attempt this call made, and why it stopped. Always present, answered or not. */
@@ -47,14 +48,12 @@ type AutomationStudioLlmProviderCallInput<Request extends ModelRequest> = {
   /** The caller's own deadline or cancellation. An aborted signal stops the loop whatever the fault said. */
   signal?: AbortSignal;
   now: () => number;
-  /** Fewer attempts than Core's default, never more. `1` turns retrying off for this call. */
+  /** How many attempts the caller allows; absent, Core sets no count (`./limits.ts`). `1` turns retrying off for this call. */
   maxAttempts?: number;
-  /** The run this call belongs to, so its retries are charged to the per-run ceiling. Without one only the per-call ceiling binds. */
-  runId?: string;
-  /** Where the per-run ceiling is kept. Absent means Core's own. */
-  ledger?: AutomationStudioLlmProviderRetryLedger;
-  /** How the loop waits. Absent means real time; a test passes one that does not spend it. */
+  /** How the loop waits. Absent, as the run around it waits (`./wait.ts`); a test passes one that spends no time. */
   wait?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
+  /** Handed each wait to take (`take`) so it can be said to the person while it stands. Absent, it is only taken. */
+  onWait?: (wait: { waitMs: number; code: string }, take: () => Promise<void>) => Promise<void>;
   /** Where calls in flight per endpoint are counted, so a backoff is spread only when the endpoint is shared (`./endpoint-load.ts`). Absent means Core's own. */
   endpoints?: AutomationStudioLlmProviderEndpointLoad;
   /** The draw a shared endpoint's backoff is spread by, in [0, 1). Absent means `Math.random`; a test passes a fixed one. */
@@ -75,15 +74,11 @@ export async function automationStudioLlmProviderCall<Request extends ModelReque
 /** The call's attempts; `shared` says, at each decision, whether another call is in flight against the same endpoint. */
 async function callWithRetries<Request extends ModelRequest>(input: AutomationStudioLlmProviderCallInput<Request>, shared: () => boolean): Promise<AutomationStudioLlmProviderCallOutcome> {
   const random = input.random ?? Math.random;
-  const ledger = input.ledger ?? automationStudioLlmProviderRetryRunLedger;
-  const wait = input.wait ?? waitForMilliseconds;
-  const startedAt = input.now();
+  const wait = input.wait ?? automationStudioLlmModelWait;
   const maxAttempts = input.maxAttempts ?? Number.POSITIVE_INFINITY;
   const attempts: AutomationStudioLlmProviderRetryAttempt[] = [];
   let waitedMs = 0;
   let addedMs = 0;
-  // Time spent waiting for the person is no part of what a retry may spend.
-  let heldMs = 0;
   const account = (stop: AutomationStudioLlmProviderRetryStop): AutomationStudioLlmProviderRetryAccount => ({
     attempts: Object.freeze([...attempts]),
     retries: Math.max(0, attempts.length - (stop === "answered" ? 0 : 1)),
@@ -92,35 +87,28 @@ async function callWithRetries<Request extends ModelRequest>(input: AutomationSt
     stop
   });
   for (let attempt = 1; ; attempt += 1) {
-    if (input.provider.whenReady) {
-      const heldFrom = input.now();
-      await input.provider.whenReady(input.request, input.signal ? { signal: input.signal } : {});
-      heldMs += elapsedSince(heldFrom, input.now);
-    }
+    if (input.provider.whenReady) await input.provider.whenReady(input.request, input.signal ? { signal: input.signal } : {});
     const attemptStartedAt = input.now();
     try {
       const result = await runProviderWithEnforcedDeadline(input.provider, input.request, input.signal);
       // A retried attempt's own duration is part of what retrying added, whether
       // it answered or not: it is time the call would not have spent had the
       // first attempt succeeded.
-      if (attempt > 1) addedMs += charge(ledger, input.runId, elapsedSince(attemptStartedAt, input.now));
+      if (attempt > 1) addedMs += elapsedSince(attemptStartedAt, input.now);
       return { ok: true, result, retry: account("answered") };
     } catch (error) {
       const failure = normalizedAutomationStudioLlmProviderFailure(error);
       const elapsedMs = elapsedSince(attemptStartedAt, input.now);
-      if (attempt > 1) addedMs += charge(ledger, input.runId, elapsedMs);
+      if (attempt > 1) addedMs += elapsedMs;
       const hintedWaitMs = automationStudioLlmProviderRetryHintMs(error, input.now());
       const decision = automationStudioLlmProviderRetryDecision({
         retryable: failure.retryable,
         code: failure.code,
         cancelled: input.signal?.aborted === true,
         attempt,
-        elapsedMs: Math.max(0, elapsedSince(startedAt, input.now) - heldMs),
-        timeoutMs: input.request.timeoutMs,
-        runAddedMs: input.runId ? ledger.addedMs(input.runId) : 0,
         ...(Number.isFinite(maxAttempts) ? { maxAttempts } : {}),
         ...(hintedWaitMs !== undefined ? { hintedWaitMs } : {}),
-        // Spread only when other calls share the endpoint; alone, the table's wait exactly (`./limits.ts`).
+        // Spread only when other calls share the endpoint; alone, the schedule's wait exactly (`./limits.ts`).
         ...(shared() ? { jitter: random() } : {})
       });
       if (!decision.retry) {
@@ -129,8 +117,9 @@ async function callWithRetries<Request extends ModelRequest>(input: AutomationSt
       }
       attempts.push(failedAttempt({ attempt, failure, elapsedMs, waitMs: decision.waitMs, waitSource: decision.waitSource }));
       waitedMs += decision.waitMs;
-      addedMs += charge(ledger, input.runId, decision.waitMs);
-      await wait(decision.waitMs, input.signal);
+      addedMs += decision.waitMs;
+      const take = async (): Promise<void> => await wait(decision.waitMs, input.signal);
+      await (input.onWait ? input.onWait({ waitMs: decision.waitMs, code: failure.code }, take) : take());
       // The signal may have been aborted while the loop was waiting. Reported as
       // the fault that was actually met, with the cancellation as the reason no
       // further attempt was made: the alternative sends a request Core already
@@ -159,34 +148,8 @@ function failedAttempt(input: {
   };
 }
 
-function charge(ledger: AutomationStudioLlmProviderRetryLedger, runId: string | undefined, milliseconds: number): number {
-  if (runId !== undefined) ledger.spend(runId, milliseconds);
-  return Math.max(0, Math.round(milliseconds));
-}
-
 function elapsedSince(from: number, now: () => number): number {
-  return Math.max(0, now() - from);
-}
-
-/**
- * Wait, and stop waiting if the caller's signal is aborted.
- *
- * A retry that sleeps through a cancellation is the shape of a hang: the run has
- * been told to stop and is holding a timer. Resolving on abort rather than
- * rejecting keeps the caller's own account of the failure -- the provider's
- * answer, not the timer's.
- */
-function waitForMilliseconds(milliseconds: number, signal?: AbortSignal): Promise<void> {
-  if (milliseconds <= 0 || signal?.aborted === true) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const settle = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", settle);
-      resolve();
-    };
-    const timer = setTimeout(settle, milliseconds);
-    signal?.addEventListener("abort", settle, { once: true });
-  });
+  return Math.max(0, Math.round(now() - from));
 }
 
 /**

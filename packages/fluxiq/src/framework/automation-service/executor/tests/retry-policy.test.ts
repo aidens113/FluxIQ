@@ -21,9 +21,17 @@ describe("the retry policy a node runs under", () => {
     expect([...AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.backoffMs]).toEqual([250, 1_000, 2_000]);
   });
 
-  it("is what a new Flow's settings default to, so the two numbers cannot drift apart", () => {
-    const training = defaultAutomationStudioFlowSettingsMetadata().trainingModeSettings as { recoveryBudget: { maxRetriesPerAction: number } };
-    expect(training.recoveryBudget.maxRetriesPerAction).toBe(AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.maxAttempts - 1);
+  it("is not capped by a new Flow's settings: they carry no retry count above the default (t1131)", () => {
+    const training = defaultAutomationStudioFlowSettingsMetadata().trainingModeSettings as { recoveryBudget?: { maxRetriesPerAction?: number } };
+    expect(training.recoveryBudget?.maxRetriesPerAction).toBeUndefined();
+  });
+
+  it("takes a declaration's attempts as declared, past the old ceiling of 25 (t1131)", () => {
+    const many: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: 40, backoffMs: [10] } } };
+    expect(automationStudioNodeRetryPolicy(flowOf([many]), many, {}).maxAttempts).toBe(40);
+    // What is not a whole number of attempts is no declaration at all.
+    const nonsense: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: Number.MAX_VALUE, backoffMs: [10] } } };
+    expect(automationStudioNodeRetryPolicy(flowOf([nonsense]), nonsense, {})).toEqual(AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY);
   });
 
   it("takes the node's own declaration over the Flow's, and the Flow's over the run's, above the default", () => {

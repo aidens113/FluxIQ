@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { automationStudioFlowDraftReplaySteps, replayAutomationStudioFlowDraft, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
-import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE, AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_UNRESOLVED_BINDING_CODE, type AutomationStudioFlowDraftReplayNode } from "../replay/index.ts";
+import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE, AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_UNRESOLVED_BINDING_CODE, type AutomationStudioFlowDraftReplayNode } from "../replay/index.ts";
 
 const REPLAYED = "core.replay.replayed";
 
@@ -58,9 +58,13 @@ const loopDraft = (pressParameters: JsonObject = { target: "#confirm" }, pressCo
 
 type Call = { callId: string; value: JsonObject };
 
-/** A host: the list returns `rows` (no `outputs` when undefined); `answers` overrides a call's code by its call id. */
-function host(options: { rows?: JsonValue; answers?: Record<string, string>; checks?: number } = {}) {
+/**
+ * A host: the list returns `rows` (no `outputs` when undefined); `answers` overrides a call's code by its call id.
+ * `moves` is how many calls show the page moving (a state digest that changed); the rest show it as it was.
+ */
+function host(options: { rows?: JsonValue; answers?: Record<string, string>; checks?: number; moves?: number } = {}) {
   const calls: Call[] = [];
+  let moved = 0;
   let checks = options.checks ?? 0;
   const executeTool = async ({ callId, value }: Call): Promise<AutomationStudioLlmEvidenceToolExecutionResult> => {
     calls.push({ callId, value });
@@ -71,7 +75,10 @@ function host(options: { rows?: JsonValue; answers?: Record<string, string>; che
       return { kind: "llm_evidence_tool_execution", evidence: { holds }, effectApplied: false, resultCode: holds ? REPLAYED : "core.replay.failed" };
     }
     const code = options.answers?.[callId] ?? (value.replay === "verify" ? "core.replay.verified" : REPLAYED);
+    const moves = options.moves !== undefined && moved < options.moves;
+    if (moves) moved += 1;
     return {
+      ...(options.moves === undefined ? {} : { stateDigests: moves ? { before: `page.${moved}`, after: `page.${moved + 1}` } : { before: "page.still", after: "page.still" } }),
       kind: "llm_evidence_tool_execution",
       evidence: { call: callId },
       effectApplied: code === REPLAYED,
@@ -262,11 +269,18 @@ describe("a repeat over a check", () => {
     expect(replayed.verdict.ok).toBe(true);
   });
 
-  it("fails the body past the For Each bound", async () => {
+  it("runs past the 100 passes it once failed at while each pass moves the page, until the check ends it", async () => {
+    const executor = host({ checks: 151, moves: 1000 });
+    const replayed = await test(whileDraft(), executor);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(151);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "replayed" });
+  });
+
+  it("fails the body once three passes in a row got nowhere while the check still held", async () => {
     const executor = host({ checks: 1000 });
     const replayed = await test(whileDraft(), executor);
-    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE });
-    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(100);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(3);
     expect(replayed.verdict.ok).toBe(false);
   });
 
@@ -357,17 +371,44 @@ describe("a do-while repeat, in the build's test", () => {
     for (const at of [2, 3]) {
       const outcome = replayed.verdict.outcomes.find((each) => each.step === at)!;
       expect(outcome).toMatchObject({ status: "replayed" });
-      expect(outcome.resultCode).not.toBe(AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE);
+      expect(outcome.resultCode).not.toBe(AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE);
       expect(outcome.passes).toHaveLength(2);
     }
     expect(replayed.verdict.ok).toBe(true);
   });
 
-  it("stops at the Repeat node's default of 50 passes when the routing sets no most", async () => {
+  it("runs past the old default of 50 passes while each pass moves the page, and fails once three passes in a row moved nothing (t1131)", async () => {
+    // Two calls a pass after the opening press: 120 passes move the page, the next three do not.
+    const executor = host({ rows: ROWS, moves: 1 + 2 * 120 });
+    const replayed = await test(doWhileDraft(), executor);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(123);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
+    expect(replayed.verdict.ok).toBe(false);
+  });
+
+  it("lets a pass or two stand still, as a slow page does, and goes on to its end", async () => {
+    // Pass 1 stores the rows, passes 2 and 3 store the same and show no move, and the step of pass 4 ends the loop.
+    const executor = host({ rows: ROWS, answers: { "dryrun.1.3.pass.4": ENDED } });
+    const replayed = await test(doWhileDraft(), executor);
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(4);
+    expect(replayed.verdict.ok).toBe(true);
+  });
+
+  it("fails a loop whose passes keep storing nothing new and showing no move, rather than going round on a page it cannot see change", async () => {
     const executor = host({ rows: ROWS });
     const replayed = await test(doWhileDraft(), executor);
-    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(50);
-    expect(replayed.verdict.ok).toBe(true);
+    // Pass 1 stored the rows; passes 2 to 4 stored the same and nothing moved.
+    expect(executor.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(4);
+    expect(replayed.verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
+  });
+
+  it("runs every pass an author's most asks for where the host shows no digests, and stops one it sees standing still", async () => {
+    const unseen = host({ rows: ROWS });
+    expect((await test(doWhileDraft(8), unseen)).verdict.ok).toBe(true);
+    expect(unseen.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(8);
+    const seen = host({ rows: ROWS, moves: 0 });
+    expect((await test(doWhileDraft(8), seen)).verdict.outcomes.find((outcome) => outcome.step === 3)).toMatchObject({ status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE });
+    expect(seen.calls.filter((call) => call.callId.startsWith("dryrun.1.3.pass.")).length).toBe(4);
   });
 
   it("refuses when the read fails on pass 1: a real failure, and the loop goes no further", async () => {

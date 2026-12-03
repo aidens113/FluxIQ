@@ -389,7 +389,7 @@ export class AutomationStudioAttemptActRecord {
   noteReadRows(rows: readonly JsonObject[]): void {
     if (rows.length === 0) return;
     for (const row of rows) this.items.noteRow(row);
-    const read = this.ties.note(rows, this.actedRows());
+    const read = this.ties.note(rows);
     this.leftOut.noteList(read);
     // An act made before the read that lists its row, however that read writes it (header of `./row-ties.ts`).
     for (const entry of this.entries) {
@@ -469,7 +469,7 @@ export class AutomationStudioAttemptActRecord {
   /** Holds the row an act is on, so the same row in another shape is known. It is no read: a read's list is what `./same-row.ts` reads a difference by. */
   private noteActedRow(row: JsonObject): void {
     this.items.noteRow(row);
-    this.ties.noteActed(row, this.actedRows());
+    this.ties.noteActed(row);
   }
 
   /** The record as it stood before this call began: the entry gone, or as it was. Says whether there was anything to put back. */

@@ -32,6 +32,27 @@ export type ProgramEndpointPerformanceMetric = {
 };
 
 export type FluxIQPerformanceMetric = SqlPerformanceMetric | ProgramEndpointPerformanceMetric;
+
+/** What every sample of one statement added up to: how often it ran, how long it took in all and at worst, and what it touched. */
+export type SqlPerformanceTotals = Omit<SqlPerformanceMetric, "elapsedMs" | "ok" | "recordedAt"> & {
+  count: number;
+  failures: number;
+  elapsedMs: number;
+  maxElapsedMs: number;
+  firstRecordedAt: number;
+  lastRecordedAt: number;
+};
+
+/** What every sample of one endpoint added up to. */
+export type ProgramEndpointPerformanceTotals = Omit<ProgramEndpointPerformanceMetric, "ok" | "recordedAt"> & {
+  count: number;
+  failures: number;
+  maxElapsedMs: number;
+  firstRecordedAt: number;
+  lastRecordedAt: number;
+};
+
+export type FluxIQPerformanceTotals = SqlPerformanceTotals | ProgramEndpointPerformanceTotals;
 export type SqlPerformanceContext = { repositoryKind: string; databaseName: string };
 
 type EndpointScope = {
@@ -42,8 +63,11 @@ type EndpointScope = {
   possibleFullScanCount: number;
 };
 
-const MAX_METRICS = 2_000;
-const metrics: FluxIQPerformanceMetric[] = [];
+// Every sample is counted into the totals of its statement or endpoint, and nothing is dropped: the
+// process owns the totals and `clearFluxIQPerformanceMetrics` (or the process's end) releases them.
+// They grow with the distinct statements and endpoints the code runs, never with how often it runs
+// them nor with how many values one binds (`statementShape`), so no count of samples bounds them. Each raw sample still goes to every subscriber live.
+const totals = new Map<string, FluxIQPerformanceTotals>();
 const listeners = new Set<(metric: FluxIQPerformanceMetric) => void>();
 const sqlContext = new AsyncLocalStorage<SqlPerformanceContext>();
 const endpointScope = new AsyncLocalStorage<EndpointScope>();
@@ -74,7 +98,7 @@ export function recordSqlPerformance(input: {
     ...context,
     operation: input.operation,
     statementType: normalized.split(" ", 1)[0]?.toLowerCase() || "unknown",
-    fingerprint: createHash("sha256").update(normalized).digest("hex").slice(0, 16),
+    fingerprint: createHash("sha256").update(statementShape(normalized)).digest("hex").slice(0, 16),
     elapsedMs: input.elapsedMs,
     rowsReturned: input.rowsReturned ?? 0,
     rowsChanged: input.rowsChanged ?? 0,
@@ -97,13 +121,13 @@ export function recordProgramEndpointPerformance(metric: Omit<ProgramEndpointPer
   publishPerformanceMetric({ kind: "endpoint", ...metric, recordedAt: Date.now() });
 }
 
-export function fluxiqPerformanceMetricsSnapshot(limit = 200): FluxIQPerformanceMetric[] {
-  const safeLimit = Math.max(1, Math.min(MAX_METRICS, Math.trunc(limit) || 200));
-  return metrics.slice(-safeLimit).map((metric) => ({ ...metric }));
+/** The totals of every statement and endpoint measured since the process started (or the last clear), the most recently run first. */
+export function fluxiqPerformanceMetricsSnapshot(): FluxIQPerformanceTotals[] {
+  return [...totals.values()].sort((left, right) => right.lastRecordedAt - left.lastRecordedAt).map((total) => ({ ...total }));
 }
 
 export function clearFluxIQPerformanceMetrics(): void {
-  metrics.length = 0;
+  totals.clear();
 }
 
 export function subscribeFluxIQPerformanceMetrics(listener: (metric: FluxIQPerformanceMetric) => void): () => void {
@@ -120,9 +144,35 @@ export function serializedMetricBytes(value: unknown): number {
 }
 
 function publishPerformanceMetric(metric: FluxIQPerformanceMetric): void {
-  metrics.push(metric);
-  if (metrics.length > MAX_METRICS) metrics.splice(0, metrics.length - MAX_METRICS);
+  count(metric);
   for (const listener of listeners) listener({ ...metric });
+}
+
+/** Adds one sample to the totals of what it measured. */
+function count(metric: FluxIQPerformanceMetric): void {
+  const key = metric.kind === "sql"
+    ? JSON.stringify(["sql", metric.repositoryKind, metric.databaseName, metric.operation, metric.fingerprint])
+    : JSON.stringify(["endpoint", metric.programId, metric.endpoint]);
+  const known = totals.get(key);
+  const failed = metric.ok ? 0 : 1;
+  if (metric.kind === "sql") {
+    const { ok: _ok, recordedAt, ...sample } = metric;
+    const before = known?.kind === "sql" ? known : undefined;
+    totals.set(key, before
+      ? { ...before, count: before.count + 1, failures: before.failures + failed, elapsedMs: before.elapsedMs + metric.elapsedMs, maxElapsedMs: Math.max(before.maxElapsedMs, metric.elapsedMs), rowsReturned: before.rowsReturned + metric.rowsReturned, rowsChanged: before.rowsChanged + metric.rowsChanged, lastRecordedAt: recordedAt }
+      : { ...sample, count: 1, failures: failed, maxElapsedMs: metric.elapsedMs, firstRecordedAt: recordedAt, lastRecordedAt: recordedAt });
+    return;
+  }
+  const { ok: _ok, recordedAt, ...sample } = metric;
+  const before = known?.kind === "endpoint" ? known : undefined;
+  totals.set(key, before
+    ? {
+      ...before, count: before.count + 1, failures: before.failures + failed, elapsedMs: before.elapsedMs + metric.elapsedMs, maxElapsedMs: Math.max(before.maxElapsedMs, metric.elapsedMs),
+      responseBytes: before.responseBytes + metric.responseBytes, sqlDurationMs: before.sqlDurationMs + metric.sqlDurationMs, sqlQueryCount: before.sqlQueryCount + metric.sqlQueryCount,
+      sqlRowsReturned: before.sqlRowsReturned + metric.sqlRowsReturned, sqlRowsChanged: before.sqlRowsChanged + metric.sqlRowsChanged, possibleFullScanCount: before.possibleFullScanCount + metric.possibleFullScanCount,
+      lastRecordedAt: recordedAt
+    }
+    : { ...sample, count: 1, failures: failed, maxElapsedMs: metric.elapsedMs, firstRecordedAt: recordedAt, lastRecordedAt: recordedAt });
 }
 
 function emptyEndpointScope(): EndpointScope {
@@ -131,6 +181,11 @@ function emptyEndpointScope(): EndpointScope {
 
 function normalizeSql(sql: string): string {
   return sql.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** A statement as one of its kind: a list of bound values, and a run of such lists, reads as one, so a longer list is the same statement. */
+function statementShape(normalized: string): string {
+  return normalized.replace(/\(\s*\?(?:\s*,\s*\?)*\s*\)/gu, "(?)").replace(/\(\?\)(?:\s*,\s*\(\?\))+/gu, "(?)");
 }
 
 function possibleFullScan(sql: string): boolean {

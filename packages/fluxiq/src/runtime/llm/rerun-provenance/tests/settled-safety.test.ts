@@ -61,7 +61,7 @@ describe("actual settled action safety", () => {
     expect((await f.provenance.execute(record, { callId: "unchecked-again" })).main).toBe("unacted");
   });
 
-  it("keeps an early commit despite later safe observations beyond the history cap", async () => {
+  it("keeps an early commit despite later safe observations past the 500 declarations once kept", async () => {
     const f = fixture();
     const gate = new AutomationStudioActionPermissionGate({ stage: "authoring", endsOnRequest: false });
     const record = await f.seal("long", async (request) => {
@@ -71,7 +71,7 @@ describe("actual settled action safety", () => {
       for (let index = 0; index < 501; index++) await check(declaration);
       return f.producer(request);
     });
-    expect(gate.declarations).toHaveLength(500);
+    expect(gate.declarations).toHaveLength(502);
     expect(record.observedEffect).toEqual(COMMIT);
   });
 

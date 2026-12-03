@@ -14,6 +14,8 @@ describe("an untyped provider throw, as read", () => {
     const failure = normalizedAutomationStudioLlmProviderFailure(new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }));
 
     expect(failure.code).toBe("llm.provider_request_failed");
+    // Nothing says it cannot pass, so it is asked again after a growing wait (t1131).
+    expect(failure.retryable).toBe(true);
     expect(failure.thrown).toEqual({ account: { errorClass: "TypeError", causeCode: "ECONNRESET" }, unscreenedMessage: "fetch failed" });
   });
 

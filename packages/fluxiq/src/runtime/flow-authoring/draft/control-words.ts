@@ -12,17 +12,17 @@
 // permission gate lets a control's name cross it
 // (`../action-permissions/gate.ts`): carried only when the model was already
 // shown them -- here, in the very call's own evidence -- plain, with nothing
-// markup could hide in, and bounded. Anything else is withheld rather than
-// refused: the call happened either way, and losing its result over the words
+// markup could hide in, and whole while they fit the model-view allowance
+// (`../../model-presentation/view-allowance.ts`): no length of its own cuts them.
+// Anything else is withheld rather than refused: the call happened either way, and losing its result over the words
 // that describe it would throw away the step they were meant to name.
 //
 // They are a description of the step and never a parameter of it: the Flow is
 // written from `input`, `ranWith` and `settings` (`../llm/node-tools/draft-step.ts`).
 
 import type { JsonValue } from "../../../core/index.ts";
+import { modelViewText } from "../../model-presentation/index.ts";
 
-/** The longest the words may be, as the gate bounds a control's name. Past it they are cut, never widened. */
-const MAX_WORDS = 120;
 /** How deep the call's evidence is searched for them; deeper strings are not looked at. */
 const MAX_DEPTH = 32;
 
@@ -35,9 +35,10 @@ export function automationStudioFlowDraftControlWords(value: unknown, evidence: 
   if (typeof value !== "string") return undefined;
   const words = normalised(value);
   if (!words || /[\u0000-\u001f\u007f<>]/u.test(words)) return undefined;
-  // Found whole before it is cut: a long name only partly shown is no proof the rest was.
+  // Found whole before it is fitted: a long name only partly shown is no proof the rest was.
   if (!shownIn(evidence, words)) return undefined;
-  return words.length > MAX_WORDS ? `${words.slice(0, MAX_WORDS - 3).trimEnd()}...` : words;
+  const within = modelViewText(words);
+  return within.leftOutTokens ? `${within.text.trimEnd()}... (an estimated ${within.leftOutTokens} more tokens of this text are left out)` : words;
 }
 
 /** Whether any string of the evidence holds the words, whitespace collapsed on both sides. */

@@ -13,7 +13,6 @@ import type { AutomationStudioRunControlHolder, AutomationStudioRunControlPhase,
 
 export type AutomationStudioRunControlRegistryOptions = {
   now?: () => number;
-  maxPausedMs?: number;
 };
 
 export class AutomationStudioRunControlRegistry {
@@ -34,8 +33,7 @@ export class AutomationStudioRunControlRegistry {
       projectId,
       runId,
       ...(signal ? { signal } : {}),
-      ...(this.options.now ? { now: this.options.now } : {}),
-      ...(this.options.maxPausedMs !== undefined ? { maxPausedMs: this.options.maxPausedMs } : {})
+      ...(this.options.now ? { now: this.options.now } : {})
     });
     this.controllers.set(key, controller);
     return controller;

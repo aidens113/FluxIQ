@@ -4,9 +4,11 @@ import type { AutomationStudioProjectDatabaseLease, AutomationStudioProjectDatab
 import { AutomationStudioProjectUnitOfWork } from "../unit-of-work.ts";
 import { AutomationStudioSchemaMigrationRunner } from "../../schema-migrations.ts";
 import { automationStudioSchemaMigrationOrder } from "../../migration-order/index.ts";
-import { AUTOMATION_STUDIO_COMMAND_SCAN_LIMIT as SCAN_LIMIT, AUTOMATION_STUDIO_COMMAND_SCAN_PAGE as SCAN_PAGE, type AutomationStudioCommandRunObservation, type AutomationStudioCommandLedgerMutationProof, type AutomationStudioCommandLedgerOperation, type AutomationStudioCommandConsumptionOwner } from "./contracts.ts";
+import { type AutomationStudioCommandRunObservation, type AutomationStudioCommandLedgerMutationProof, type AutomationStudioCommandLedgerOperation, type AutomationStudioCommandConsumptionOwner } from "./contracts.ts";
 import { AutomationStudioCommandRunAdmission } from "./admission.ts";
 import { AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION } from "./migration.ts";
+import { assertAutomationStudioCommandHistory } from "./project-history.ts";
+import { AUTOMATION_STUDIO_COMMAND_RUN_MIGRATION } from "./run-migration.ts";
 import { AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION } from "./unsent-migration.ts";
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "../../../../../client-gateway/service/command-ledger/index.ts";
 
@@ -27,7 +29,7 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     const lease = await input.pool.acquire(input.projectId);
     let unitOfWork: AutomationStudioProjectUnitOfWork | undefined;
     try {
-      await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: automationStudioSchemaMigrationOrder(AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS, [AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION, AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION]) }).migrate();
+      await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: automationStudioSchemaMigrationOrder(AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS, [AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION, AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION, AUTOMATION_STUDIO_COMMAND_RUN_MIGRATION]) }).migrate();
       unitOfWork = await AutomationStudioProjectUnitOfWork.open(input);
       return new AutomationStudioProjectCommandLedgerStore(lease, unitOfWork);
     } catch (error) { await unitOfWork?.close(); await lease.release(); throw error; }
@@ -92,7 +94,7 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     const claim = this.prepare(input), commandId = claim.binding.commandId;
     const outcome = await this.unitOfWork.runIdempotent({ ...this.mutation(claim, "claim", claim), ...(validateAdmission ? { validateAdmission } : {}) }, async context => {
       const claimedAt = context.changedAt, proofDigest = Rules.digest({ claim, claimedAt });
-      await context.sql.run("insert into gateway_command_claims(command_id,claim_json,proof_digest,claimed_at_ms) values(?,?,?,?)", [commandId, JSON.stringify(claim), proofDigest, claimedAt]);
+      await context.sql.run("insert into gateway_command_claims(command_id,run_id,claim_json,proof_digest,claimed_at_ms) values(?,?,?,?,?)", [commandId, claim.binding.runId, JSON.stringify(claim), proofDigest, claimedAt]);
       return { commandId, operation: "claim" as const, proofDigest };
     });
     const record = await this.required(claim);
@@ -236,37 +238,17 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     return promise;
   }
   private freeze<T>(value: T): T { if (value && typeof value === "object") { for (const nested of Object.values(value)) this.freeze(nested); Object.freeze(value); } return value; }
-  private async inventory(sql: AutomationStudioSqlExecutor, table: string, key: string, where = "", limit = SCAN_LIMIT): Promise<Record<string, unknown>[]> {
-    const rows: Record<string, unknown>[] = []; let cursor: string | null = null;
-    for (let page = 0; page <= Math.ceil(limit / SCAN_PAGE); page++) {
-      const found: Record<string, unknown>[] = await sql.all<Record<string, unknown>>(`select * from ${table} where (? is null or ${key}>? collate binary) ${where} order by ${key} collate binary limit ?`, [cursor, cursor, SCAN_PAGE]);
-      if (!found.length) return rows;
-      for (const row of found) { const id = row[key]; if (typeof id !== "string" || !id || cursor !== null && id <= cursor) throw new Error("command_ledger.invalid_inventory_key"); rows.push(row); if (rows.length > limit) throw new Error("command_ledger.scan_limit"); cursor = id; }
-      if (found.length < SCAN_PAGE) return rows;
-    }
-    throw new Error("command_ledger.scan_exhausted");
-  }
+  /** The run's own claims, each read with everything stored of it, in a project whose whole history holds together. */
   private async scanRun(sql: AutomationStudioSqlExecutor, runId: string): Promise<AutomationStudioCommandRunObservation> {
-    const rows = await this.inventory(sql, "gateway_command_claims", "command_id"), claims = new Map<string, ClientGatewayCommandClaim>(), records: ClientGatewayCommandRecord[] = [];
-    for (const row of rows) {
-      const claim = this.decode<ClientGatewayCommandClaim>(row.claim_json as string); this.prepare(claim);
-      if (row.command_id !== claim.binding.commandId) throw new Error("command_ledger.corrupt_claim_key");
-      const record = await this.readChecked(claim, sql); if (!record) throw new Error("command_ledger.missing_claim"); claims.set(claim.binding.commandId, claim);
-      if (claim.binding.runId === runId) records.push(record);
+    const records: ClientGatewayCommandRecord[] = [];
+    for (const row of await sql.all<ClaimRow>("select * from gateway_command_claims where run_id = ? order by command_id", [runId])) {
+      const claim = this.decode<ClientGatewayCommandClaim>(row.claim_json); this.prepare(claim);
+      if (row.command_id !== claim.binding.commandId || claim.binding.runId !== runId) throw new Error("command_ledger.corrupt_claim_key");
+      const record = await this.readChecked(claim, sql); if (!record) throw new Error("command_ledger.missing_claim");
+      records.push(record);
     }
-    const historicalUnknownCommandIds: string[] = [];
-    for (const table of ["gateway_command_receipts", "gateway_command_unknowns", "gateway_command_unsent_refusals"]) {
-      for (const row of await this.inventory(sql, table, "command_id")) {
-        const claim = claims.get(row.command_id as string); if (!claim) throw new Error("command_ledger.orphan_history");
-        if (table === "gateway_command_unknowns" && claim.binding.runId === runId) historicalUnknownCommandIds.push(claim.binding.commandId);
-      }
-    }
-    for (const row of await this.inventory(sql, "mutation_records", "mutation_id", "and (owner_kind='gateway_command' or operation_kind like 'gateway_command.%' or mutation_id like 'command.%')", SCAN_LIMIT * 4)) {
-      const mutationId = row.mutation_id as string, match = /^(command\.[a-f0-9]{64})\.(claim|receipt|unknown|unsent_refusal)$/.exec(mutationId);
-      if (!match || row.owner_kind !== "gateway_command" || row.owner_id !== match[1] || row.operation_kind !== `gateway_command.${match[2]}` || typeof row.request_digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(row.request_digest)) throw new Error("command_ledger.invalid_mutation_inventory");
-      if (row.status === "committed") { if (!claims.has(match[1]!)) throw new Error("command_ledger.orphan_mutation"); }
-      else if (row.status !== "failed" || row.response_json !== null || typeof row.error_json !== "string" || Buffer.byteLength(row.error_json, "utf8") > 8192) throw new Error("command_ledger.invalid_mutation_status");
-    }
-    return this.freeze({ projectId: this.lease.projectId, runId, records, historicalUnknownCommandIds });
+    await assertAutomationStudioCommandHistory(sql, this.lease.projectId);
+    const unknowns = await sql.all<{ command_id: string }>("select claim.command_id from gateway_command_claims claim join gateway_command_unknowns unknown on unknown.command_id = claim.command_id where claim.run_id = ? order by claim.command_id", [runId]);
+    return this.freeze({ projectId: this.lease.projectId, runId, records, historicalUnknownCommandIds: unknowns.map((row) => row.command_id) });
   }
 }

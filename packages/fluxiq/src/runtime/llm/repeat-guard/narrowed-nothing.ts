@@ -19,6 +19,7 @@
 // Nothing here knows what kind of item, value or condition it is.
 
 import type { AutomationStudioFlowDraftStepCondition } from "../../flow-authoring/draft/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst } from "../../model-presentation/index.ts";
 
 /**
  * What a refused unchanged rerun of the read at `step.position` is told when
@@ -31,8 +32,10 @@ export function automationStudioLlmEvidenceNarrowedNothing(step: { position: num
   if (!idle.length) return undefined;
   const one = idle.length === 1;
   const said = idle.map(({ number, condition }) => {
-    const values = condition.keptValues.map((value) => JSON.stringify(value)).join(", ");
-    const read = values ? `the values it read on them include ${values}` : "it read no value on any of them";
+    // Every value while they fit this condition's share of the model-view allowance; past it, the leading ones and how many were left out.
+    const { shown, leftOut } = modelViewFirst(condition.keptValues.map((value) => JSON.stringify(value)), MODEL_VIEW_ALLOWANCE_TOKENS / idle.length);
+    const values = shown.join(", ") + (leftOut ? `, and ${leftOut} more values not listed here` : "");
+    const read = shown.length || leftOut ? `the values it read on them include ${values}` : "it read no value on any of them";
     return `Condition ${number} left out none of the ${condition.kept} row${condition.kept === 1 ? "" : "s"} it was asked about: it held of every one, and ${read}.`;
   });
   const which = one ? "that condition" : "those conditions";

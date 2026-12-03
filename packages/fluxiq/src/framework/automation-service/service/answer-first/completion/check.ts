@@ -15,7 +15,10 @@
 //   one judge call
 //     yes                              accepted, and the attempt is achieved
 //     no, unsure                       refused with the screened reason; the digest is kept
-//     not judged                       refused, the digest not kept: no answer came back
+//     not judged                       refused, the digest not kept: no answer came back. Another in a row
+//                                      waits first, longer each time, so no check is asked in a tight loop (t1131)
+//     refused for a person to put      thrown as the refusal it is (a key rejected, an unknown model): the round
+//     right                            ends and the run waits for them, as at a decision (t1131)
 //     refused by the purse             thrown, so the round ends as a budget-out
 //
 // **The caller's confirmation** (`confirm`, from `AutomationStudioAnswerFirstCallerOptions`;
@@ -114,6 +117,9 @@ import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime
 import { automationStudioFlowBootstrapInstructionAsk } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioLlmStepLogNote, type AutomationStudioLlmEvidenceCompletionCheck } from "../../../../../runtime/llm/index.ts";
 import { AutomationStudioLlmProviderError } from "../../../../../runtime/models/failures/index.ts";
+import { AutomationStudioLlmModelPacing, automationStudioLlmModelWait, automationStudioLlmModelWaitMs } from "../../../../../runtime/models/retry/index.ts";
+import { automationStudioAnswerFirstRefusedRequest } from "../../../../../runtime/answer-first/keep-going/index.ts";
+import { flowBootstrapHarnessFailure } from "../../../../../runtime/flow-authoring/bootstrap/generation-failure/index.ts";
 import { automationStudioFlowLessScreenedWords, type AutomationStudioFlowLessFound, type AutomationStudioFlowLessJudgement, type AutomationStudioFlowLessSummary, type AutomationStudioResultEndView, type AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioAnswerFirstCallerCheck } from "../../flow-bootstrap-commands/index.ts";
 import type { AutomationStudioAnswerFirstRowsSummary } from "../rows/index.ts";
@@ -230,6 +236,8 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
 }): AutomationStudioAnswerFirstCompletionCheck {
   const state: AutomationStudioAnswerFirstCompletionState = { achieved: false, timesChecked: input.seed?.timesChecked ?? 0, refusedAgain: 0, purseRefused: false };
   const asks = automationStudioFlowBootstrapInstructionAsk(input.instructions);
+  // Checks in a row that came back with no answer (header).
+  let notJudgedInARow = 0;
   // Every refusal of this attempt, by its evidence's digest (header).
   const refusals = new Map<string, NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>>();
   const refuse = (refusal: NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>): void => {
@@ -338,9 +346,15 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       // An empty balance ends the attempt as a budget-out, as it does at a decision (`../attempt/decide.ts`); read as "not judged" it would be asked again for ever.
       if (judged.emptyBalance) throw new AutomationStudioLlmProviderError("llm.provider_balance_exhausted", judged.reason);
       if (judged.verdict === "not_judged") {
+        // Only a person can get past it: thrown on, as a decision's is (`../attempt/rounds.ts`), so the check is asked once and the run waits for them.
+        const refusal = judged.failedCall ? flowBootstrapHarnessFailure(judged.failedCall) : undefined;
+        if (refusal && automationStudioAnswerFirstRefusedRequest(refusal)) throw refusal;
         input.say("The check did not answer", judged.reason);
+        notJudgedInARow += 1;
+        if (notJudgedInARow > 1 && AutomationStudioLlmModelPacing.current()) await automationStudioLlmModelWait(automationStudioLlmModelWaitMs(notJudgedInARow - 2));
         return refused(NOT_JUDGED, `${judged.reason} Complete again when you are ready, or carry on if there is more to get.`);
       }
+      notJudgedInARow = 0;
       state.timesChecked += 1;
       state.checkedWhat = judged.checkedWhat;
       if (judged.verdict === "yes") {

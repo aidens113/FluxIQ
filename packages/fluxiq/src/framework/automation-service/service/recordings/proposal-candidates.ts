@@ -13,15 +13,15 @@ import { compactJsonObject } from "../compact-json.ts";
 // proposal candidate each thing it proposes becomes, and the recorded action
 // node an approved candidate becomes.
 
-// How many of the entries after an observation a mapper is shown: enough to read
-// what an action led to without handing every call the rest of the recording.
-const FOLLOWING_OBSERVATION_LIMIT = 32;
+// The entries after an observation a mapper is shown: every one, so it reads what an action led to however
+// long after. A mapper is the domain's own code and no model reads them here, so no allowance shortens them.
+// They are listed as a call asks for them, so a long recording's calls never hold a list each.
 
-type RecordingMapperCall = { observation: AutomationStudioRecordingMapperObservation; following: AutomationStudioRecordingMapperObservation[] };
+type RecordingMapperCall = { observation: AutomationStudioRecordingMapperObservation; readonly following: AutomationStudioRecordingMapperObservation[] };
 
 /**
  * One call for each mapper-visible entry: its observation, and the observations
- * of the entries after it in timeline order, at most 32. Build it once for each
+ * of every entry after it in timeline order. Build it once for each
  * mapper, so one mapper's changes to what it was handed never reach another.
  * Within one mapper's calls, an observation in `following` is the same object
  * that mapper is later handed for that entry.
@@ -36,7 +36,10 @@ export function recordingMapperCalls(timeline: RecordingSession["timeline"], rec
     payload: recordingEntryPayload(entry),
     metadata: { ...(entry.metadata ?? {}) }
   }));
-  return observations.map((observation, index) => ({ observation, following: observations.slice(index + 1, index + 1 + FOLLOWING_OBSERVATION_LIMIT) }));
+  return observations.map((observation, index) => ({
+    observation,
+    get following() { return observations.slice(index + 1); }
+  }));
 }
 
 /**

@@ -1060,10 +1060,15 @@ person's Stop. `framework/automation-service/service/answer-first/` is that path
 trial port, no site reset and no project supervisor. Every tool call goes through the
 permission gate, then the act gate, then the row sink. A round that ends any way but a
 result is read by the keep-going table (`runtime/answer-first/keep-going/`), whose order
-is: a person's Stop, an achieved result, budget gone or an empty balance, provider silent
-(a backoff of 5 s doubling to 60 s, said in chat and costing nothing), and everything
-else, which starts a fresh round from the page as it stands with the same draft, act
-record and tried record. Every loop failure code is mapped, and a new one fails compile.
+is: a person's Stop, an achieved result, budget gone or an empty balance, a call only a
+person can get past (a key rejected or missing, an unknown model, a request the provider
+refuses: asked once, what was done kept, and the run waits for setup with the cause),
+provider silent (a wait of 1 s doubling to 60 s, said in chat and costing nothing), and
+everything else, which starts a fresh round from the page as it stands with the same draft,
+act record and tried record. Every loop failure code is mapped, and a new one fails compile.
+Rounds in a row that got no usable answer from the model, and decisions in a row that could
+not be used, wait by the same schedule (`runtime/models/retry/schedule.ts`), which keeps
+growing across rounds until a usable answer comes.
 A round has no time limit. Its limit on turns bounds a round and never a task.
 
 **Its result.** A `complete` decision carries `{ summary, answer? }` and never rows. Core
@@ -1231,7 +1236,7 @@ have gone, so a per-service count of attempts entered and not ended
 `GlobalProgramRuntimeActivity.taskAttemptsInFlight`, and the web workspace manager's
 `instanceBusy` includes it, with tracing on or off.
 
-**The clocks.** The build's nine minutes are taken off this path's rounds, so a wait of
+**The clocks.** A build has no deadline of its own (t1131), so a wait of
 any length costs a round nothing. The one clock left on it is the judge's deadline, which
 cannot end an attempt: a check it cuts off is not judged, and the model is asked again.
 That deadline stops its call, so nothing is paid for with nobody to read it. A project

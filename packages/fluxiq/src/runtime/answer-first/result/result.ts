@@ -60,10 +60,10 @@ export function automationStudioAnswerFirstResult(input: AutomationStudioAnswerF
   const acts = automationStudioAnswerFirstCarriedActs(input.acts);
   const answer = screenedAnswer(input.answerText);
   const kind = chosenKind({ label, rows: rows.rows, acts: acts.acts, answerGiven: answer.text !== undefined });
-  const notes = [...rows.notes, ...acts.notes, ...answer.notes];
+  const notes = [...rows.notes, ...answer.notes];
   const words = wordsOrNothing("checkedWhat", input.checkedWhat);
   const missing = missingWords(kind, input.missingWhat, notes);
-  const from = (input.from ?? []).filter((one) => automationStudioAnswerFirstResultProbe({ from: [one] }).ok).slice(0, LIMITS.listMaxEntries);
+  const from = (input.from ?? []).filter((one) => automationStudioAnswerFirstResultProbe({ from: [one] }).ok);
   const skipped = input.skippedAsDone !== undefined && automationStudioAnswerFirstResultProbe({ skippedAsDone: input.skippedAsDone }).ok ? input.skippedAsDone : undefined;
   const whole = automationStudioAnswerFirstResultProbe({
     attemptId: input.attemptId,

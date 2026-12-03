@@ -19,10 +19,10 @@ async function pass(context: AutomationNodeExecutionContext): Promise<Automation
   return result;
 }
 
-async function passesUntilDone(parameters: JsonObject): Promise<AutomationNodeExecutionResult[]> {
+async function passesUntilDone(parameters: JsonObject, arrivals = 1_000): Promise<AutomationNodeExecutionResult[]> {
   const iteration = keptCount();
   const results: AutomationNodeExecutionResult[] = [];
-  for (let arrival = 0; arrival < 1_000; arrival += 1) {
+  for (let arrival = 0; arrival < arrivals; arrival += 1) {
     const result = await pass({ inputs: {}, parameters, iteration });
     results.push(result);
     if (result.route !== "body") return results;
@@ -36,7 +36,11 @@ describe("builtin.control.repeat", () => {
     expect(repeatNode.outputs.map((port) => [port.id, port.role])).toEqual([["body", "branch"], ["done", "branch"], ["pass", "data"]]);
     expect(repeatNode.outputs.find((port) => port.id === "pass")?.valueType).toBe("number");
     expect(repeatNode.inputs.map((port) => [port.id, port.role])).toEqual([["in", "control"]]);
-    expect(repeatNode.parameters.find((parameter) => parameter.id === "most")).toMatchObject({ defaultValue: 50, constraints: { minimum: 1, maximum: 500, integer: true } });
+    const most = repeatNode.parameters.find((parameter) => parameter.id === "most");
+    // No default count and no ceiling (t1131): only an author's own number bounds the passes.
+    expect(most).toMatchObject({ constraints: { minimum: 1, integer: true } });
+    expect(most).not.toHaveProperty("defaultValue");
+    expect(most?.constraints).not.toHaveProperty("maximum");
     expect(repeatNode.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")).toMatchObject({ defaultValue: 50, allowStateBinding: false });
   });
 
@@ -72,16 +76,16 @@ describe("builtin.control.repeat", () => {
     expect(await pass({ inputs: {}, parameters: { most: 1 }, iteration })).toEqual({ status: "success", route: "body", outputs: { pass: 1 } });
   });
 
-  it("takes 50 passes when its author set no most", async () => {
-    const results = await passesUntilDone({});
-    expect(results.filter((result) => result.route === "body")).toHaveLength(50);
+  it("never ends by a count when its author set no most: every arrival is another pass, past the old 50 and 500", async () => {
+    await expect(passesUntilDone({}, 2_000)).rejects.toThrow("Repeat never ended");
+    await expect(passesUntilDone({ most: null }, 600)).rejects.toThrow("Repeat never ended");
   });
 
-  it("clamps most to 1..500", async () => {
+  it("takes an author's most as written, from 1, with no ceiling", async () => {
     expect((await passesUntilDone({ most: 0 })).filter((result) => result.route === "body")).toHaveLength(1);
     expect((await passesUntilDone({ most: -7 })).filter((result) => result.route === "body")).toHaveLength(1);
     expect((await passesUntilDone({ most: 2.9 })).filter((result) => result.route === "body")).toHaveLength(2);
-    expect((await passesUntilDone({ most: 900 })).filter((result) => result.route === "body")).toHaveLength(500);
+    expect((await passesUntilDone({ most: 900 })).filter((result) => result.route === "body")).toHaveLength(900);
   });
 
   it("fails, with a valid failure record, outside a run that keeps its count", async () => {

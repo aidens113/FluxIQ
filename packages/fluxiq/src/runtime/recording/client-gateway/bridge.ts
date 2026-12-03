@@ -17,6 +17,7 @@ import { createEnvelope, IoRegistry } from "../../../io/index.ts";
 import type { ActionChannelDescriptor, EnvironmentDescriptor, SourceDescriptor, StateSnapshot } from "../../../flows/authoring/model/index.ts";
 import { AutomationStudioIoRecorder } from "../io-bridge.ts";
 import type { AutomationStudioService } from "../../../framework/automation-service/service.ts";
+import { automationStudioActionSender } from "./action-sender.ts";
 import { ClientRecordingWriteOrder } from "./client-recording-write-order.ts";
 
 export type AutomationStudioClientGatewayBridgeOptions = {
@@ -207,15 +208,16 @@ export class AutomationStudioClientGatewayBridge {
   async executeAction(sessionId: string, command: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): Promise<ClientGatewayActionResult | ClientGatewayDurableDispatchResult<ClientGatewayActionResult>> {
     if (arguments.length >= 3) {
       const response = this.gateway.executeAction(sessionId, command, options!);
+      const sender = automationStudioActionSender(this.gateway, sessionId, (id) => this.session(id));
       const outcome = await response.result;
-      if (outcome.status !== "completed" || this.gateway.isScopedSession(sessionId)) return outcome;
-      try { await this.appendActionResult(sessionId, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
+      if (outcome.status !== "completed" || sender === undefined) return outcome;
+      try { await this.appendActionResult(sender, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
       return outcome;
     }
     const response = this.gateway.executeAction(sessionId, command);
+    const sender = automationStudioActionSender(this.gateway, sessionId, (id) => this.session(id));
     const result = await response.result;
-    // A channel-scoped session's answer is replayed or scripted: it is never taken in as a live observation.
-    if (!this.gateway.isScopedSession(sessionId)) await this.appendActionResult(sessionId, command, result);
+    if (sender !== undefined) await this.appendActionResult(sender, command, result);
     return result;
   }
 
@@ -706,9 +708,8 @@ export class AutomationStudioClientGatewayBridge {
     return true;
   }
 
-  private async appendActionResult(sessionId: string, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
+  private async appendActionResult(session: ClientGatewaySession, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
     const result = withoutEnvironmentSecretValues(answered);
-    const session = this.session(sessionId);
     const active = this.activeRecordings.get(this.recordingOwnerKey(session));
     if (!active) return;
     await this.writeOrder.flush(this.recordingOwnerKey(session));

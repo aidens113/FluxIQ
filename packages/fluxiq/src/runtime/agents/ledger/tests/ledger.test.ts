@@ -4,7 +4,6 @@ import { ModelRunBudgetLedger, type ModelRunLedgerPolicy } from "../index.ts";
 const policy: ModelRunLedgerPolicy = {
   defaultCostCeilingUsd: 0.05,
   maxCallsPerRun: 4,
-  recordLimit: 4,
   isTaskKind: (value): value is string => value === "record_review",
   isStage: (value): value is string => value === "evaluation"
 };
@@ -51,6 +50,6 @@ describe("a program-independent model run ledger", () => {
     if (!reserved.ok) throw new Error("The fixture reservation must fit.");
     reserved.lease.release();
     expect(ledger.snapshot(request.runId)).toMatchObject({ calls: 0, estimatedCostUsd: 0, pendingCalls: 0 });
-    expect(ledger.callRecords(request.runId)).toEqual({ calls: [], omitted: 0 });
+    expect(ledger.callRecords(request.runId)).toEqual({ calls: [] });
   });
 });

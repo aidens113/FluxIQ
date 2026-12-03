@@ -232,6 +232,8 @@ async function settle(dispatch: Dispatch, candidate: AutomationStudioHandlerCand
   // A target the step loop cannot reach reads as refused by that guard, not as a checkpoint that does not exist.
   if (decision.kind === "unhandled" && decision.guard === "checkpoint_not_found" && routeTarget && guard?.unreachable) decision = { ...decision, reason: guard.unreachable, guard: "unreachable" };
   if (decision.kind === "route") decision = routeAllowed(dispatch, decision.checkpointId, Boolean(guard));
+  // A route taken is told to the guard, so one return too many with nothing done in between is refused.
+  if (decision.kind === "route" && routeTarget) input.routeGuard?.taken?.(routeTarget.target);
   return { decision, completionCheck, ...(readyState ? { readyState } : {}), ...(decision.kind === "route" && routeTarget ? { routeTarget } : {}) };
 }
 

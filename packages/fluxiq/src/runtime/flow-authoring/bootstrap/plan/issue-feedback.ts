@@ -17,7 +17,11 @@
 // is given for it.
 //
 // Whole: every issue, each path printable, each authored message whole, and a
-// parameter's shape given once however many issues it has. Until 2026-09-30 it
+// parameter's shape given once however many issues it has. Two lists a value or
+// a domain writes are fitted to the model-view allowance
+// (`../../../model-presentation/view-allowance.ts`), and say how many they left
+// out: one plan's schema misfits (a list of any length can misfit at every
+// item), and the names one field can use. Until 2026-09-30 it
 // was at most sixteen issues, paths cut at 300 characters, messages at 400, and
 // the shapes held to 3,000 bytes (user: "Remove ANY AND ALL LIMITS ON THE
 // NUMBER OF ELEMENTS PASSED TO MODEL. DO NOT HIDE INFORMATION").
@@ -86,6 +90,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import { AUTOMATION_STUDIO_ACTION_CONSEQUENCES } from "../../../action-permission-requests/index.ts";
 import type { AutomationStudioNodeDefinition, AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewLeftOutSaid } from "../../../model-presentation/index.ts";
 import type { AutomationStudioFlowBootstrapIssue, AutomationStudioFlowBootstrapIssueDetail } from "./contracts.ts";
 import { automationStudioFlowBootstrapParameterText } from "./parameter-text.ts";
 import { automationStudioFlowBootstrapWordInstead } from "../parameter-words/index.ts";
@@ -297,6 +302,9 @@ const AUTHORED_CODES: ReadonlySet<string> = new Set([
   "record_output.process_derived_column_shown"
 ]);
 
+/** A field that does not fit the schema its node publishes (`../parameter-schema/fit.ts`). */
+const SCHEMA_MISFIT_CODE = "bootstrap.parameter_schema_mismatch";
+
 const ROUTE_CODES: ReadonlySet<string> = new Set([
   "flow_script.invalid_condition",
   "flow_script.route_condition_missing",
@@ -342,7 +350,8 @@ const DETAIL_NAME = /^[A-Za-z0-9_.:-]{1,200}$/u;
  */
 export function automationStudioFlowBootstrapIssueDetailSentence(code: string, detail: AutomationStudioFlowBootstrapIssueDetail): string {
   const field = detail.field !== undefined ? `It names ${JSON.stringify(detail.field)}, which the step cannot use there.` : "It names something the step cannot use there.";
-  const valid = detail.valid?.length ? ` The names it can use there are ${detail.valid.map((name) => JSON.stringify(name)).join(", ")}: write one of those instead.` : "";
+  const { shown, leftOut } = namesShown(detail.valid ?? []);
+  const valid = shown.length ? ` The names it can use there are ${shown.map((name) => JSON.stringify(name)).join(", ")}${leftOut ? `, and ${leftOut} more not listed here` : ""}: write one of those instead.` : "";
   return `The domain that runs this step refused it (${code}). ${field}${valid}`;
 }
 
@@ -352,6 +361,17 @@ function detailOf(detail: AutomationStudioFlowBootstrapIssueDetail | undefined):
   const field = typeof detail.field === "string" && DETAIL_NAME.test(detail.field) ? detail.field : undefined;
   const valid = Array.isArray(detail.valid) ? [...new Set(detail.valid.filter((name) => typeof name === "string" && DETAIL_NAME.test(name)))] : [];
   return field !== undefined || valid.length ? { ...(field !== undefined ? { field } : {}), ...(valid.length ? { valid } : {}) } : undefined;
+}
+
+/** A field's valid names as one issue lists them: every one while they fit the half of the allowance the sentence that names them takes. */
+function namesShown(valid: readonly string[]): { shown: string[]; leftOut: number } {
+  return modelViewFirst(valid, MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+}
+
+/** What an issue's entry carries of its detail: its names as its sentence lists them. */
+function detailShown(detail: AutomationStudioFlowBootstrapIssueDetail): JsonObject {
+  const { shown, leftOut } = namesShown(detail.valid ?? []);
+  return { ...(detail.field !== undefined ? { field: detail.field } : {}), ...(shown.length ? { valid: shown } : {}), ...(leftOut ? { validLeftOut: leftOut } : {}) };
 }
 
 /** The issues a refused plan is fed back with, each with the shape it accepts where one applies. */
@@ -364,15 +384,15 @@ export function automationStudioFlowBootstrapIssueFeedback(input: {
 }): JsonObject[] {
   const described = new Set<string>();
   const instructed = new Set<string>();
-  return input.issues.map((issue) => {
+  return withinAllowance(input.issues.map((issue) => {
     const detail = detailOf(issue.detail);
     const entry: JsonObject = {
       code: issue.code,
       ...(issue.path ? { path: printablePath(issue.path) } : {}),
       // Core's own sentence is kept, with any detail beside it (t510); a domain's refusal that named a
       // field is said in Core's sentence, rebuilt here from the detail alone (t489).
-      ...(AUTHORED_CODES.has(issue.code) && issue.message ? { message: issue.message, ...(detail ?? {}) }
-        : detail ? { message: automationStudioFlowBootstrapIssueDetailSentence(issue.code, detail), ...detail } : {})
+      ...(AUTHORED_CODES.has(issue.code) && issue.message ? { message: issue.message, ...(detail ? detailShown(detail) : {}) }
+        : detail ? { message: automationStudioFlowBootstrapIssueDetailSentence(issue.code, detail), ...detailShown(detail) } : {})
     };
     const target = issue.path ? parameterTarget(issue.path, issue.code) : undefined;
     const definition = target ? definitionAt(input, target) : undefined;
@@ -394,7 +414,15 @@ export function automationStudioFlowBootstrapIssueFeedback(input: {
     if (!accepted) return entry;
     described.add(target.key);
     return { ...entry, accepted };
-  });
+  }));
+}
+
+/** Every entry, the schema misfits among them while those fit the model-view allowance; past it their first that fit, and an entry saying how many more misfit. */
+function withinAllowance(entries: JsonObject[]): JsonObject[] {
+  const { shown, leftOut } = modelViewFirst(entries.filter((entry) => entry.code === SCHEMA_MISFIT_CODE));
+  if (!leftOut) return entries;
+  const kept = new Set(shown);
+  return [...entries.filter((entry) => entry.code !== SCHEMA_MISFIT_CODE || kept.has(entry)), { code: "bootstrap.issues_left_out", leftOut, message: modelViewLeftOutSaid(leftOut, "fields that do not fit their schema", "They are refused with what is left once these are fixed.") }];
 }
 
 /** The issues about one of a node's parameters that name the node, for `core.describe_nodes` (header, t514). */

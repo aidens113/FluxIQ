@@ -161,9 +161,11 @@
 // **A run longer than the listing still names the step it stopped at (S5).**
 // Social rerun round 4 (`run-mvgw3ve5-294881b5`, 0089): a repeat over 17 rows
 // took 86 steps, the feedback listed the first 40, and the step that stopped the
-// run was never shown. A run of more than `MAX_STEPS` steps now lists its first
-// `MAX_STEPS - 1` and then the last step it ran, with its real step number and
-// what it said; `stepsLeftOut` counts the steps between them.
+// run was never shown. A run whose steps do not fit the model-view allowance
+// (`runtime/model-presentation/view-allowance.ts`; every step is listed while
+// they do) now lists the first steps that fit and then the last step it ran, with its
+// real step number and what it said; `stepsLeftOut` counts the steps between them, and
+// `stepsLeftOutSaid` says so in words.
 //
 // **What was stored also names the answer set's rows (t752).** `stored.rows`
 // sums every record set the run stored, a working read's included. A trial
@@ -200,8 +202,8 @@
 // `unreached`), the passes it was not run on and of how many (absent outside a
 // repeat), whether it does a lasting act, and Core's sentence
 // (`../../executor/step-skip/not-run-said.ts`), which for a lasting step says
-// that what it does was not done. At most `MAX_NOT_RUN` are listed, and
-// `notRunLeftOut` counts the rest. A trial whose every step ran says nothing.
+// that what it does was not done. Every one is listed while they fit the
+// allowance; past it `notRunLeftOut` counts the rest. A trial whose every step ran says nothing.
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowArtifact, AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
 import { automationStudioZeroPassLoopBodies } from "../../../../engine/automation/graph-navigation/index.ts";
@@ -212,6 +214,7 @@ import { automationStudioAttemptSettled } from "../../../../runtime/adaptation/f
 import { automationStudioModelFacingFailureText } from "../../../../runtime/llm/model-facing/index.ts";
 import { automationStudioResultAdviceShown } from "../../../../runtime/result-verification/agreement/index.ts";
 import { AUTOMATION_STUDIO_RESULT_REPAIR_FINDING_CODES, automationStudioResultReadListContinues, automationStudioResultSummaryWithPagingWords, type AutomationStudioBuildTestVerdict, type AutomationStudioResultReadAccount, type AutomationStudioRunResultSummary } from "../../../../runtime/result-verification/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewFirstAndLast, modelViewLeftOutSaid, modelViewTokens } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTrialAbsorbedFeedback } from "./absorbed.ts";
 import { automationStudioTrialActLedger } from "./act-ledger.ts";
 import { automationStudioTrialCheckStepFeedback } from "./check-step.ts";
@@ -276,12 +279,6 @@ function withProvenance(feedback: JsonObject, claims: Record<string, Provenance>
   for (const [field, whose] of Object.entries(claims)) if (feedback[field] !== undefined) held[field] = whose;
   return { ...feedback, provenance: held };
 }
-
-/** The most steps a feedback lists; a longer run lists its first ones and the last it ran, and says how many it left out between (header, S5). */
-const MAX_STEPS = 40;
-
-/** The most steps `notRun` lists; `notRunLeftOut` counts the rest (header, t796). */
-const MAX_NOT_RUN = 20;
 
 /** A trial's verdict for the model, from the judge's verdict on the trial run. */
 export const automationStudioCandidateTrialFeedback = Object.freeze({
@@ -444,9 +441,7 @@ function steps(trace: AutomationStudioGraphExecutionTrace | undefined, graph: Au
   const ran = automationStudioTrialExecutedSteps(trace?.attempts ?? []);
   if (!ran.length) return { steps: [] };
   const nodes = new Map((graph?.nodes ?? []).map((node) => [node.id, node]));
-  // A run longer than the listing keeps its first steps and always the step it stopped at, by its real number (header, S5).
-  const shown = ran.length > MAX_STEPS ? [...ran.slice(0, MAX_STEPS - 1).map((_, index) => index), ran.length - 1] : ran.map((_, index) => index);
-  const listed = shown.map((index) => {
+  const entries = ran.map((_, index) => {
     const { attempt, attempts, absorbed, pass } = ran[index]!;
     const node = nodes.get(attempt.nodeId);
     const failure = attempt.failure;
@@ -471,19 +466,28 @@ function steps(trace: AutomationStudioGraphExecutionTrace | undefined, graph: Au
     // A step whose state already held is done: no retry or check advice for a failure the run went past.
     return failure && !attempt.stateHeld ? { ...told, retryable: failure.retryable === true, ...automationStudioTrialCheckStepFeedback(node, attempt), ...onPage } : told;
   });
+  // Every step is listed while they fit the model-view allowance beside `notRun`; past it, the first steps that fit and always the step the run stopped at, by its real number (header, S5).
+  const notRun = notRunOf(trace, graph);
+  const { index: shown, leftOut } = modelViewFirstAndLast(entries, Math.max(0, MODEL_VIEW_ALLOWANCE_TOKENS - modelViewTokens(notRun)));
   const paces = learnedPaces(trace, nodes);
-  return { steps: listed, ...(ran.length > shown.length ? { stepsLeftOut: ran.length - shown.length } : {}), ...(paces.length ? { paces } : {}), ...notRunOf(trace, graph) };
+  return {
+    steps: shown.map((index) => entries[index]!),
+    ...(leftOut ? { stepsLeftOut: leftOut, stepsLeftOutSaid: modelViewLeftOutSaid(leftOut, "steps between the first listed and the last one") } : {}),
+    ...(paces.length ? { paces } : {}),
+    ...notRun
+  };
 }
 
 /** Each step a guard routed past, or a lasting step a pass never reached, with Core's sentence (header, t796); nothing when every step ran. */
 function notRunOf(trace: AutomationStudioGraphExecutionTrace | undefined, graph: AutomationStudioFlowArtifact | undefined): JsonObject {
   const notRun = automationStudioTrialNotRun(automationStudioTrialActLedger(trace, graph));
   if (!notRun.length) return {};
-  const listed = notRun.slice(0, MAX_NOT_RUN).map(({ nodeId, label, reason, after, passes, of, lasting }) => ({
+  const entries = notRun.map(({ nodeId, label, reason, after, passes, of, lasting }) => ({
     nodeId, label, reason, ...(after !== undefined ? { after } : {}), passes: [...passes], ...(of !== undefined ? { of } : {}), lasting,
     said: automationStudioStepNotRunSaid({ reason, after, passes, of, lasting })
   }));
-  return { notRun: listed, ...(notRun.length > MAX_NOT_RUN ? { notRunLeftOut: notRun.length - MAX_NOT_RUN } : {}) };
+  const { shown, leftOut } = modelViewFirst(entries);
+  return { notRun: shown, ...(leftOut ? { notRunLeftOut: leftOut, notRunLeftOutSaid: modelViewLeftOutSaid(leftOut, "steps a pass did not run") } : {}) };
 }
 
 /** The number of the nearest step listed before `index` that acted: it succeeded, and was neither skipped nor done by state. */

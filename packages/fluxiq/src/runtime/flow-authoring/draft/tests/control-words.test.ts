@@ -1,6 +1,6 @@
 // The control's words a draft step may carry: page text, so carried only as
-// the permission gate carries a control's name -- shown to the model already,
-// plain, and bounded (`../control-words.ts`).
+// the permission gate carries a control's name -- shown to the model already and
+// plain -- and whole while they fit the model-view allowance (`../control-words.ts`).
 import { describe, expect, it } from "vitest";
 import { automationStudioFlowDraftControlWords } from "../control-words.ts";
 
@@ -29,13 +29,18 @@ describe("the words of the control a step acted on", () => {
     expect(automationStudioFlowDraftControlWords({ name: "Go" }, { page: "Go" })).toBeUndefined();
   });
 
-  it("are cut to a bound, and found in full before they are cut", () => {
+  it("are whole past the 120 characters they were once cut to, and found in full first", () => {
     const long = `Add ${"very ".repeat(60)}long name`;
-    const carried = automationStudioFlowDraftControlWords(long, { page: long })!;
-    expect(carried.length).toBeLessThanOrEqual(120);
-    expect(carried.endsWith("...")).toBe(true);
-    expect(long.startsWith(carried.slice(0, -3))).toBe(true);
+    expect(automationStudioFlowDraftControlWords(long, { page: long })).toBe(long);
     // Only the shown prefix of a long name is no proof the whole name was shown.
     expect(automationStudioFlowDraftControlWords(long, { page: long.slice(0, 130) })).toBeUndefined();
+  });
+
+  it("past the model-view allowance show their leading part and say how much is left out", () => {
+    const long = "word ".repeat(20_000).trim();
+    const carried = automationStudioFlowDraftControlWords(long, { page: long })!;
+    expect(carried.startsWith("word word ")).toBe(true);
+    expect(carried).toMatch(/\.\.\. \(an estimated \d+ more tokens of this text are left out\)$/u);
+    expect(carried.length).toBeLessThan(long.length);
   });
 });

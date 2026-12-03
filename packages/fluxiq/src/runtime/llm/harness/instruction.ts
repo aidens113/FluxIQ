@@ -41,7 +41,7 @@ export type AutomationStudioInstructionResolutionInput = {
  *
  * Its one example is a kind of site and act that no realistic Lab scenario uses
  * (user rule: model guidance never teaches to the test); a guard test holds it
- * to that (`./tests/in-run-repair-slot.test.ts`).
+ * to that (`./tests/in-run-repair/tests/slot.test.ts`).
  */
 export const AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION: Readonly<AutomationStudioResolvedInstruction> = Object.freeze({
   instructionId: "core.in-run-repair",

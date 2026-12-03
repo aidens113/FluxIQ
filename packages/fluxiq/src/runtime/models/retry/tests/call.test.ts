@@ -11,20 +11,20 @@ import { describe, expect, it } from "vitest";
 import { AutomationStudioLlmProviderError } from "../../failures/index.ts";
 import type { ModelProvider, ModelRequest } from "../../contracts/index.ts";
 import { automationStudioLlmProviderCall } from "../call.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../ledger.ts";
 import { AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS } from "../limits.ts";
+import { AutomationStudioLlmModelPacing } from "../pacing.ts";
+import { automationStudioLlmModelWait } from "../wait.ts";
 
 const LIMITS = AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS;
 const ANSWER = { response: { kind: "diagnosis", summary: "The control moved." } };
-const FIRST_BACKOFF_MS = LIMITS.backoffMs[0] ?? 0;
+const FIRST_BACKOFF_MS = LIMITS.baseWaitMs;
 
 describe("a provider call that meets a temporary fault", () => {
   it("asks again on a 429, honouring the wait the provider asked for", async () => {
     const clock = scriptedClock();
     const waits: number[] = [];
-    // A structurally typed failure, because that is the shape an adapter that
-    // carries a Retry-After would throw: Core's DeepSeek adapter does not carry
-    // one yet, and the policy must be ready for the one that does.
+    // A structurally typed failure, because that is the shape a foreign adapter
+    // that carries a Retry-After would throw.
     const provider = answering(clock, [{ throws: { code: "llm.provider_rate_limited", retryable: true, status: 429, message: "rate limited", retryAfter: "2" } }, { returns: ANSWER }]);
     const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, waits) });
 
@@ -39,7 +39,7 @@ describe("a provider call that meets a temporary fault", () => {
     ]);
   });
 
-  it("asks again on a 500, waiting the backoff table when the provider asked for nothing", async () => {
+  it("asks again on a 500, each wait twice the last when the provider asked for nothing", async () => {
     const clock = scriptedClock();
     const waits: number[] = [];
     const provider = answering(clock, [
@@ -51,23 +51,138 @@ describe("a provider call that meets a temporary fault", () => {
 
     expect(outcome.ok).toBe(true);
     expect(provider.asked).toBe(3);
-    expect(waits).toEqual([...LIMITS.backoffMs]);
+    expect(waits).toEqual([FIRST_BACKOFF_MS, FIRST_BACKOFF_MS * 2]);
     expect(outcome.retry.retries).toBe(2);
     expect(outcome.retry.attempts.map((attempt) => attempt.waitSource)).toEqual(["backoff", "backoff"]);
     expect(outcome.retry.attempts.map((attempt) => attempt.status)).toEqual([500, 500]);
   });
 
-  it("gives up under the name of the bound that stopped it once the attempts are spent", async () => {
+  it("keeps asking past the old three attempts until the provider answers (t1131)", async () => {
     const clock = scriptedClock();
-    const provider = answering(clock, [{ throws: rateLimited() }, { throws: rateLimited() }, { throws: rateLimited() }, { returns: ANSWER }]);
+    const busy = Array.from({ length: 9 }, () => ({ throws: rateLimited() }));
+    const provider = answering(clock, [...busy, { returns: ANSWER }]);
     const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, []) });
 
+    expect(outcome.ok).toBe(true);
+    expect(provider.asked).toBe(10);
+    expect(outcome.retry.stop).toBe("answered");
+    expect(outcome.retry.attempts).toHaveLength(9);
+  });
+
+  it("stops at the attempts its caller allowed, under that name, with the provider's own failure", async () => {
+    const clock = scriptedClock();
+    const provider = answering(clock, [{ throws: rateLimited() }, { throws: rateLimited() }, { throws: rateLimited() }, { returns: ANSWER }]);
+    const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, maxAttempts: 3, wait: recordWaits(clock, []) });
+
     expect(outcome.ok).toBe(false);
-    expect(provider.asked).toBe(LIMITS.maxAttempts);
-    expect(outcome.retry.stop).toBe("attempts_exhausted");
-    expect(outcome.retry.attempts).toHaveLength(LIMITS.maxAttempts);
+    expect(provider.asked).toBe(3);
+    expect(outcome.retry.stop).toBe("attempts_allowed");
     // The failure the caller reports is the provider's own, not the loop's.
     expect(outcome.ok === false && outcome.failure.code).toBe("llm.provider_rate_limited");
+  });
+});
+
+// t1136: a scripted model whose script was done threw a plain `Error` and was asked over 900 times in minutes.
+describe("a provider call that meets a throw nobody named", () => {
+  it("asks again after waits that grow to the longest and stay there, until it answers", async () => {
+    const clock = scriptedClock();
+    const waits: number[] = [];
+    const provider = answering(clock, [...Array.from({ length: 9 }, () => ({ throws: new Error("the script is done") })), { returns: ANSWER }]);
+    const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, waits) });
+
+    expect(outcome.ok).toBe(true);
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000]);
+    expect(outcome.retry.attempts.every((attempt) => attempt.code === "llm.provider_request_failed" && attempt.retryable)).toBe(true);
+  });
+
+  it("is asked 15 times in its first 10 minutes, and a Stop ends it in a wait", async () => {
+    const clock = scriptedClock();
+    const controller = new AbortController();
+    let asked = 0;
+    const askedAt: number[] = [];
+    const provider: ModelProvider = {
+      metadata: { provider: "scripted", model: "scripted" },
+      runTask: async () => {
+        asked += 1;
+        askedAt.push(clock.now());
+        throw new Error("the script is done");
+      }
+    };
+    const outcome = await automationStudioLlmProviderCall({
+      provider, request: request(), now: clock.now, signal: controller.signal,
+      wait: async (milliseconds) => {
+        clock.advance(milliseconds);
+        if (clock.now() >= 600_000) controller.abort();
+      }
+    });
+
+    expect(asked).toBe(15);
+    expect(askedAt.at(-1)).toBeLessThan(600_000);
+    expect(outcome.retry.stop).toBe("cancelled");
+  });
+
+  it("asks once where the throw is a saved key that cannot be opened, which only a person can put right", async () => {
+    const clock = scriptedClock();
+    for (const code of ["legacy_recovery_required", "host_protection_unavailable", "ciphertext_invalid"]) {
+      const provider = answering(clock, [{ throws: Object.assign(new Error("This saved key cannot be opened."), { code }) }]);
+      const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, []) });
+      expect(provider.asked).toBe(1);
+      expect(outcome.ok === false && outcome.failure).toMatchObject({ code: "llm.provider_secret_unavailable", provenance: { providerInvocation: "not_attempted" } });
+    }
+  });
+});
+
+describe("a wait's own account", () => {
+  it("is handed to the caller to say, and taken by it", async () => {
+    const clock = scriptedClock();
+    const said: { waitMs: number; code: string }[] = [];
+    const provider = answering(clock, [{ throws: rateLimited() }, { throws: new Error("reset") }, { returns: ANSWER }]);
+    const outcome = await automationStudioLlmProviderCall({
+      provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, []),
+      onWait: async (wait, take) => {
+        said.push(wait);
+        await take();
+      }
+    });
+    expect(outcome.ok).toBe(true);
+    expect(said).toEqual([{ waitMs: 1_000, code: "llm.provider_rate_limited" }, { waitMs: 2_000, code: "llm.provider_request_failed" }]);
+    expect(clock.now()).toBe(3_000);
+  });
+
+  it("is slept by the run it is in, and a Stop of the run ends it where the call has no signal of its own", async () => {
+    const run = new AbortController();
+    const slept: number[] = [];
+    let asked = 0;
+    const provider: ModelProvider = {
+      metadata: { provider: "scripted", model: "scripted" },
+      runTask: async () => {
+        asked += 1;
+        if (asked > 3) return ANSWER;
+        throw new Error("reset");
+      }
+    };
+    const told: number[] = [];
+    const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
+      slept.push(ms);
+      expect(signal).toBeDefined();
+    };
+    const pacing = new AutomationStudioLlmModelPacing({ signal: run.signal, waiting: (ms) => { told.push(ms); }, sleep });
+    const outcome = await AutomationStudioLlmModelPacing.within(pacing, () => automationStudioLlmProviderCall({ provider, request: request(), now: Date.now }));
+    expect(outcome.ok).toBe(true);
+    expect(slept).toEqual([1_000, 2_000, 4_000]);
+    expect(told).toEqual(slept);
+    // Stopped: the next wait is none at all.
+    run.abort();
+    await AutomationStudioLlmModelPacing.within(pacing, () => automationStudioLlmModelWait(60_000));
+    expect(slept).toHaveLength(3);
+  });
+
+  it("is never one timer longer than a timer can be, however long the provider asked for", async () => {
+    const slept: number[] = [];
+    const days = 40 * 24 * 60 * 60 * 1_000;
+    await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: async (ms) => { slept.push(ms); } }), () => automationStudioLlmModelWait(days));
+    expect(slept.every((ms) => ms <= 2_147_483_647)).toBe(true);
+    expect(slept.reduce((sum, ms) => sum + ms, 0)).toBe(days);
   });
 });
 
@@ -90,6 +205,16 @@ describe("a provider call that meets a deterministic refusal", () => {
     expect(outcome.retry.addedMs).toBe(0);
   });
 
+  it("asks once when the account has no balance left: the budget gone ends the call", async () => {
+    const clock = scriptedClock();
+    const provider = answering(clock, [{ throws: new AutomationStudioLlmProviderError("llm.provider_balance_exhausted", "no balance", false, 402) }]);
+    const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, []) });
+
+    expect(provider.asked).toBe(1);
+    expect(outcome.retry.stop).toBe("not_retryable");
+    expect(outcome.ok === false && outcome.failure.code).toBe("llm.provider_balance_exhausted");
+  });
+
   it("asks once for a rejected credential", async () => {
     const clock = scriptedClock();
     const provider = answering(clock, [{ throws: new AutomationStudioLlmProviderError("llm.provider_auth_failed", "credential", false, 401) }]);
@@ -100,42 +225,26 @@ describe("a provider call that meets a deterministic refusal", () => {
   });
 });
 
-describe("what a retried call may cost", () => {
-  it("stays inside the per-call ceiling when every attempt is slow", async () => {
+describe("what a retried call records", () => {
+  it("goes on past the old 60 s per-call clock when every attempt is slow, and says what retrying added", async () => {
     const clock = scriptedClock();
     // Every attempt burns its whole 25 000 ms deadline, which is the Lab's.
-    const provider = answering(clock, [{ throws: rateLimited(), takesMs: 25_000 }, { throws: rateLimited(), takesMs: 25_000 }, { throws: rateLimited(), takesMs: 25_000 }]);
+    const provider = answering(clock, [{ throws: rateLimited(), takesMs: 25_000 }, { throws: rateLimited(), takesMs: 25_000 }, { throws: rateLimited(), takesMs: 25_000 }, { returns: ANSWER }]);
     const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request({ timeoutMs: 25_000 }), now: clock.now, wait: recordWaits(clock, []) });
 
-    // One retry, not two: a second would have projected 79 000 ms against a
-    // 60 000 ms ceiling.
-    expect(provider.asked).toBe(2);
-    expect(outcome.retry.stop).toBe("call_deadline");
-    expect(clock.now()).toBeLessThanOrEqual(LIMITS.maxCallMs);
-    // What the retrying added: the one backoff, and the retried attempt itself.
-    expect(outcome.retry.addedMs).toBe(FIRST_BACKOFF_MS + 25_000);
+    expect(provider.asked).toBe(4);
+    expect(outcome.retry.stop).toBe("answered");
+    expect(clock.now()).toBeGreaterThan(60_000);
   });
 
-  it("stops retrying once the run has spent its whole allowance, across calls", async () => {
+  it("counts every wait and every retried attempt in what retrying added", async () => {
     const clock = scriptedClock();
-    const ledger = new AutomationStudioLlmProviderRetryLedger();
-    ledger.spend("run.busy", LIMITS.maxRunAddedMs - 1_000);
-    const provider = answering(clock, [{ throws: rateLimited() }, { returns: ANSWER }]);
-    const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, runId: "run.busy", ledger, wait: recordWaits(clock, []) });
-
-    expect(provider.asked).toBe(1);
-    expect(outcome.retry.stop).toBe("run_allowance");
-  });
-
-  it("charges the run for every wait and every retried attempt", async () => {
-    const clock = scriptedClock();
-    const ledger = new AutomationStudioLlmProviderRetryLedger();
     const provider = answering(clock, [{ throws: rateLimited() }, { returns: ANSWER, takesMs: 4_000 }]);
-    await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, runId: "run.charged", ledger, wait: recordWaits(clock, []) });
+    const outcome = await automationStudioLlmProviderCall({ provider: provider.provider, request: request(), now: clock.now, wait: recordWaits(clock, []) });
 
     // The first backoff, plus the retried attempt's own 4 000 ms. A call that
-    // answers first time charges nothing at all.
-    expect(ledger.addedMs("run.charged")).toBe(FIRST_BACKOFF_MS + 4_000);
+    // answers first time adds nothing at all.
+    expect(outcome.retry.addedMs).toBe(FIRST_BACKOFF_MS + 4_000);
   });
 
   it("stops when the caller's signal is aborted while it is waiting", async () => {
@@ -154,6 +263,42 @@ describe("what a retried call may cost", () => {
     expect(outcome.retry.stop).toBe("cancelled");
     // The fault reported is the one that was actually met, not the cancellation.
     expect(outcome.ok === false && outcome.failure.code).toBe("llm.provider_rate_limited");
+  });
+
+  it("ends a real wait at once on the caller's Stop (t1131)", async () => {
+    const controller = new AbortController();
+    let asked = 0;
+    const provider: ModelProvider = {
+      metadata: { provider: "deepseek", model: "deepseek-flash" },
+      runTask: async () => {
+        asked += 1;
+        setTimeout(() => controller.abort(), 20);
+        throw rateLimited();
+      }
+    };
+    const from = Date.now();
+    const outcome = await automationStudioLlmProviderCall({ provider, request: request(), now: Date.now, signal: controller.signal });
+
+    expect(asked).toBe(1);
+    expect(outcome.retry.stop).toBe("cancelled");
+    expect(Date.now() - from).toBeLessThan(FIRST_BACKOFF_MS);
+  });
+
+  it("ends a request in flight at once on the caller's Stop, and asks no more", async () => {
+    const controller = new AbortController();
+    let asked = 0;
+    const provider: ModelProvider = {
+      metadata: { provider: "deepseek", model: "deepseek-flash" },
+      runTask: async () => {
+        asked += 1;
+        setTimeout(() => controller.abort(), 20);
+        return await new Promise<never>(() => undefined);
+      }
+    };
+    const outcome = await automationStudioLlmProviderCall({ provider, request: request({ timeoutMs: 60_000 }), now: Date.now, signal: controller.signal });
+
+    expect(asked).toBe(1);
+    expect(outcome.retry.stop).toBe("cancelled");
   });
 });
 

@@ -11,9 +11,9 @@ import { descriptorForStateValue, isValuableStateElement, prioritizedStateValues
 
 // State observed around a recorded action, and the claims drawn from it: what
 // was already true before the action, what changed after it, and how much
-// weight a single recording earns.
-const MAX_PRE_ACTION_STATE_CORRELATIONS = 12;
-const MAX_POST_ACTION_STATE_DELTAS = 12;
+// weight a single recording earns. Every valuable state value before an action
+// and every delta in its window is kept, most telling first: evidence is never
+// dropped by count, and a model sees it only through the token allowance.
 
 export function createStateActionCorrelations(
   miningRunId: string,
@@ -33,7 +33,7 @@ export function createStateActionCorrelations(
     const previousCheckpoint = [...checkpoints].reverse().find((checkpoint) => checkpoint.monotonicOffsetMs <= action.monotonicOffsetMs);
     if (previousCheckpoint?.type === "state_checkpoint") {
       let index = 0;
-      for (const [statePath, stateValue] of prioritizedStateValuesForAction(previousCheckpoint.state, descriptors, MAX_PRE_ACTION_STATE_CORRELATIONS, readKind)) {
+      for (const [statePath, stateValue] of prioritizedStateValuesForAction(previousCheckpoint.state, descriptors, readKind)) {
         const descriptor = descriptorForStateValue(statePath, stateValue, descriptors, readKind);
         correlations.push({
           schemaVersion: "0.1",
@@ -61,7 +61,7 @@ export function createStateActionCorrelations(
         index += 1;
       }
     }
-    for (const deltaEntry of stateDeltas.filter((entry) => entry.monotonicOffsetMs >= action.monotonicOffsetMs && entry.monotonicOffsetMs <= windowEndOffsetMs).slice(0, MAX_POST_ACTION_STATE_DELTAS)) {
+    for (const deltaEntry of stateDeltas.filter((entry) => entry.monotonicOffsetMs >= action.monotonicOffsetMs && entry.monotonicOffsetMs <= windowEndOffsetMs)) {
       if (deltaEntry.type !== "state_delta") continue;
       deltaEntry.deltas.forEach((delta, deltaIndex) => {
         const statePath = formatStatePath(delta.namespace, delta.path);

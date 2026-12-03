@@ -178,7 +178,12 @@ export class AutomationStudioLlmProviderError extends Error {
      * hold: `run-muqiojz4-04a7a8fc` step 0108 cost $0.0041 and was charged
      * $0.0144.
      */
-    readonly paid?: AutomationStudioLlmUsageSummary
+    readonly paid?: AutomationStudioLlmUsageSummary,
+    /**
+     * How long the provider itself asked to be left alone, in milliseconds
+     * (`Retry-After` on its answer), read by `../retry/hint.ts` and waited in full.
+     */
+    readonly retryAfterMs?: number
   ) {
     super(message);
   }
@@ -239,14 +244,23 @@ export function normalizedAutomationStudioLlmProviderFailure(error: unknown): {
       ...(paid ? { paid } : {})
     };
   }
+  // A saved key that cannot be opened throws its own error, so that a chat can say
+  // which (`../secrets/`): nothing was sent, and only a person can put the key right.
+  if (savedKeyUnopenable(error)) {
+    const code = "llm.provider_secret_unavailable";
+    return { code, message: safeProviderFailureMessage(code), retryable: false, provenance: defaultProviderFailureProvenance(code) };
+  }
   // The code says only that something threw. What threw is the one thing that
   // can tell a reset socket from a failed name lookup from a bug in an adapter,
-  // and `run-mun5e1ie-5aeefbbd` was stored without it.
+  // and `run-mun5e1ie-5aeefbbd` was stored without it. It is asked again as a
+  // typed 5xx is, after a wait that grows: nothing says it cannot pass, and until
+  // t1131 "not retryable" meant it was never waited for at all -- a scripted model
+  // that only threw was asked over 900 times in minutes (t1136).
   const thrown = automationStudioLlmProviderThrowRead(error);
   return {
     code: "llm.provider_request_failed",
     message: "The LLM provider request failed before a valid response was returned.",
-    retryable: false,
+    retryable: true,
     provenance: { providerInvocation: "unknown", providerResponse: "unknown" },
     ...(thrown ? { thrown } : {})
   };
@@ -320,6 +334,15 @@ export function automationStudioLlmProviderPaidUsage(value: unknown, options: { 
 
 function sizedInputBudgetMessage(size: AutomationStudioLlmProviderInputSize): string {
   return `The LLM provider refused the request before sending it: an estimated ${size.estimatedInputTokens} input tokens (${size.estimatedInputBytes} bytes) plus ${size.maxOutputTokens} reserved for the reply, over its ${size.maxInputTokens}-token input or ${size.maxTotalTokens}-token total limit; the model's context window is ${size.contextWindowTokens} tokens. Nothing was trimmed to fit.`;
+}
+
+/** The codes a saved key that cannot be opened throws under (`../secrets/session-key.ts`). */
+const UNOPENABLE_KEY_CODES: ReadonlySet<string> = new Set(["legacy_recovery_required", "host_protection_unavailable", "ciphertext_invalid"]);
+
+function savedKeyUnopenable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as Error & { code?: unknown };
+  return typeof code === "string" && UNOPENABLE_KEY_CODES.has(code);
 }
 
 function structurallyTypedProviderError(error: unknown): {

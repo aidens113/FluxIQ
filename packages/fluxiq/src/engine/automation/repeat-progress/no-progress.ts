@@ -1,8 +1,10 @@
-// A do-while loop that goes round without getting anywhere ends as a failure,
-// naming the loop and the pass it reached (lane 3, `run-mvcvzwk1-c1d869e4`).
+// A do-while loop that goes round without getting anywhere fails its step,
+// naming the loop and the pass it reached (lane 3, `run-mvcvzwk1-c1d869e4`), and
+// the Flow goes to repair.
 //
 // A Repeat (`builtin.control.repeat`, `../../../nodes/control-flow/repeat.ts`)
-// bounds its passes by `most`, and nothing else stopped it: Lab run
+// takes as many passes as its last step or its author's `most` allows, and
+// nothing else stopped it: Lab run
 // `run-mvcvzwk1-c1d869e4` (steps 0083 and 0085) repeated a list read and a
 // step meant to move the list on, `repeat most: 40`, and the step moved
 // nothing, so every pass read the same rows again. Each trial ran its forty
@@ -25,20 +27,30 @@
 //
 // After `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` passes in a row of one
 // loop made no progress, the Repeat's arrival for the next pass fails instead
-// of starting it, with `repeat.no_progress`, and the run ends there
-// (`../graph-run.ts`). The failure says which passes stood still and the pass
-// it stopped before, in its `expected` and `actual`, which a trial's feedback
-// carries to the builder beside the step (`../../service/candidate-trial/feedback.ts`).
+// of starting it, with `repeat.no_progress`, and the run of the Flow stops
+// there (`../graph-run.ts`), so the Flow goes to repair; the task does not end.
+// The failure says which passes stood still and the pass it stopped before, in
+// its `expected` and `actual`, which a trial's feedback carries to the builder
+// beside the step (`../../service/candidate-trial/feedback.ts`).
+//
+// The tolerance is the user's rule (2026-10-02): "if it keeps looping back to
+// the same step and not progressing ENOUGH TIMES, it should count as failed".
 // Three, as the state-route guard allows three returns without progress: a
 // page slow to load what a pass asked for may stand still once or twice and
-// then move on.
+// then move on. It counts only passes that stood still, so a loop that gets
+// somewhere runs as many passes as it needs (t1131).
 
 import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
 import { automationStudioNodeSideEffectClass } from "../defensive/index.ts";
 
-/** Passes in a row of one loop that made no progress, after which the loop ends as a failure (header). */
+/**
+ * Passes in a row of one loop that made no progress, after which the loop's
+ * step fails for repair (header). The build's dry run of a do-while allows as
+ * many (`runtime/llm/node-tools/replay/span.ts`), so a Flow is tested by the
+ * rule it runs under.
+ */
 export const AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT = 3;
 
 /** The code of a loop that ended because its passes made no progress (header). */

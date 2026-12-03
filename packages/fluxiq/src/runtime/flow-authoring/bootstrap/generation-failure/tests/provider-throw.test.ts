@@ -34,7 +34,9 @@ async function projectedThrow(thrown: unknown) {
     instructions: [],
     tokenLimits: { maxInputTokens: 8_000, maxOutputTokens: 2_000, maxTotalTokens: 10_000 },
     maxEstimatedCostUsd: 0.1,
-    provider: { metadata: PROVIDER, runTask: async () => { throw thrown; } }
+    provider: { metadata: PROVIDER, runTask: async () => { throw thrown; } },
+    // One attempt: a throw is asked again for ever after growing waits (t1131), and what it left is what is read here.
+    providerRetry: { maxAttempts: 1 }
   });
   return flowBootstrapHarnessFailure(result);
 }

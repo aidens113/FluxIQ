@@ -62,13 +62,12 @@ await fluxiq.run(node, {}, {
 });
 ```
 
-Core's defaults are `[250, 1000, 2000]`, 60 seconds a step and 5 minutes a run. When you raise
-`retries` without setting `perNodeMs` and `perRunMs`, those two allowances scale with the extra
-attempts, so a run that asks for more retries is not cut short by an allowance sized for three.
+Core's defaults are `[250, 1000, 2000]` and 60 seconds a step. When you raise `retries` without
+setting `perNodeMs`, that allowance scales with the extra attempts, so a run that asks for more
+retries is not cut short by an allowance sized for three. A run has no waiting allowance of its
+own unless you set `perRunMs`.
 
-Once a run has spent its whole waiting allowance, it stops absorbing faults by waiting. The run
-still goes on and uses its other ways to recover. Waiting is bounded so that a run that fails
-everywhere does not grind.
+An allowance only shortens waits. Past it a step still makes every attempt it has, without a wait.
 
 ## Deadlines
 
@@ -105,8 +104,11 @@ await fluxiq.run(node, {}, {
 
 ## When the model service is silent
 
-If the model service does not answer, Core waits, and asks again. The wait doubles each time,
-from a base to a cap.
+If the model service does not answer, or its call fails in a way that may pass (a timeout, a
+network fault, a 429, a 5xx, or an error your own model throws), Core waits, and asks again. The
+wait doubles each time, from a base to a cap, and starts over once the model answers. A service
+that names a longer wait (`Retry-After`) is waited for in full. Replies in a row that cannot be
+used are asked for again at the same pace, the first one at once. A Stop ends any wait.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
@@ -124,9 +126,14 @@ const fluxiq = await FluxIQ.connect();
 await fluxiq.run(node, {}, { overrides: { deadlines: { modelSilence: { baseMs: 2_000, capMs: 30_000 } } } });
 ```
 
-Core's defaults are 5 seconds, doubling, capped at 60 seconds. This changes only the delay
+Core's defaults are 1 second, doubling, capped at 60 seconds. This changes only the delay
 between asks. Waiting costs nothing and how many times Core asks is never limited. A run ends
 with its result or with its budget gone, not because a service was down.
+
+What only a person can put right is asked once: a model key that is rejected or missing, a model
+the provider does not know, a request it refuses. The run then ends `waiting_for_person` with
+`waitingReason: "setup"`, the cause in `waitingFor`, what it had done and spent, and a resume
+handle.
 
 ## Pace
 

@@ -26,6 +26,11 @@
 // check's own deadline do, the deadline as `not_judged` for time as before. A refused key, an empty balance and a
 // purse's refusal are not asked again. A readable reply is read exactly as a first one is.
 //
+// **At a pace that cannot hammer (t1131).** Unreadable replies in a row after the first, and calls the model service did
+// not answer, are asked again after waits that grow (`../unreadable-asks/pace.ts`). Those waits, like a person's, are no
+// part of the deadline, which bounds the asking; with no signal to end one, the deadline is what does. A call refused for what only a person can put right is asked once: the
+// check is `not_judged` and carries the call (`failedCall`), for the attempt to wait for them.
+//
 // **Reused, by import:** the harness and `taskKind: "loop_verification"`, the deadline
 // (`../deadline.ts`), the reply reading and its fail-closed rule (`../verdict/`,
 // so only an explicit yes passes and a yes citing a cell the rows do not hold is
@@ -86,13 +91,13 @@ import { automationStudioFlowLessJudgedNoFound } from "./judged-no-found.ts";
 import { automationStudioFlowLessNoNamesContradiction } from "./named-contradiction.ts";
 import { automationStudioFlowLessHeldYesReason } from "./held-yes.ts";
 import { automationStudioFlowLessSummaryFitting } from "./window-fitting.ts";
-import { automationStudioLlmUnreadableReplySaid } from "../../models/failures/index.ts";
+import { automationStudioLlmProviderFailureKind, automationStudioLlmUnreadableReplySaid } from "../../models/failures/index.ts";
 import {
   automationStudioResultSummaryWithUnreadableNote,
   automationStudioResultUnreadableAsks,
   automationStudioResultUnreadableReplySaid,
   automationStudioResultUnreadableRouting,
-  automationStudioResultUnreadableTurn,
+  automationStudioResultAskPace,
   type AutomationStudioResultUnreadableStep
 } from "../unreadable-asks/index.ts";
 import { AUTOMATION_STUDIO_RESULT_SIZE_REFUSED, automationStudioResultSummaryFormForWindow } from "../run-trail/index.ts";
@@ -151,7 +156,10 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
   // The check's deadline: the caller's, else the run's own (`judgeMs`), else today's derivation from the per-call timeout, which a run's `llmCallMs` replaces because the harness will use it for each call.
   const deadlines = automationStudioRunOverrides()?.deadlines;
   const callMs = deadlines?.llmCallMs ?? input.timeoutMs;
-  const disarm = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? deadlines?.judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), input.personHeldMs, () => expiry.abort());
+  // How soon it is asked again, and how long it waited for that: no part of the deadline where a Stop can end the wait (header, t1131).
+  const pace = automationStudioResultAskPace();
+  const heldMs = (): number => (input.personHeldMs?.() ?? 0) + (input.signal ? pace.heldMs() : 0);
+  const disarm = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? deadlines?.judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), heldMs, () => expiry.abort());
   // A yes whose citations Core refutes is asked again, within this one check and its one deadline, until the refuted citations repeat.
   const tried = new Set<string>();
   let sentNow: AutomationStudioRunResultSummary = sent;
@@ -178,7 +186,7 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       const bounded = await automationStudioResultVerificationWithinDeadline({
         deadlineMs: 0,
         signal,
-        judge: () => automationStudioWhileThinking({ role: "result_check", label: "Checking the result", phase: "verifying" }, () => input.run({
+        judge: () => automationStudioWhileThinking({ role: "result_check", label: "Checking the result", phase: "verifying" }, () => pace.asking(() => input.run({
           taskKind: "loop_verification",
           projectId: input.projectId,
           flowId: input.flowId,
@@ -196,7 +204,7 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
           // A judge continuing the decider's conversation says so, for its routing and its adapter (`./types.ts`, t965), until
           // an unreadable reply keeps it in that conversation, the reply answered there, on the same model (header, t979, t1065).
           metadata: { source: SOURCE, expectedOutput: "diagnosis", ...automationStudioResultUnreadableRouting(unreadable, input.continuesDecider === true) }
-        }))
+        })))
       });
       if (input.signal?.aborted) throw input.signal.reason ?? cancelled();
       if (!bounded.settled || expiry.signal.aborted) {
@@ -212,10 +220,18 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       // Unreadable: asked again with the note, on the same model (header, t979).
       if (got.unread !== undefined) {
         automationStudioFlowLessUnreadableNoted(unreadable.unread(got.unread), got.unread);
-        await automationStudioResultUnreadableTurn();
+        await pace.unreadable(signal);
+        if (signal.aborted) return ended(input.signal, got.judgement, read);
+        continue;
+      }
+      // The model service did not answer: the same question again, once it has been given time (header, t1131).
+      if (got.silent) {
+        await pace.unanswered(signal);
+        if (signal.aborted) return ended(input.signal, got.judgement, read);
         continue;
       }
       unreadable.readable();
+      pace.read();
       if (!got.refuted) return got.judgement;
       const key = [...got.refuted].sort().join("|");
       if (tried.has(key)) return got.judgement;
@@ -229,6 +245,12 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
   }
 }
 
+/** A check whose wait was ended: the person's Stop is thrown, as anywhere; the check's own deadline leaves it not judged, in time's words. */
+function ended(stop: AbortSignal | undefined, last: AutomationStudioFlowLessJudgement, read: AutomationStudioRunResultSummary): AutomationStudioFlowLessJudgement {
+  if (stop?.aborted) throw stop.reason ?? cancelled();
+  return { ...last, ...unanswered(read, "llm.provider_timeout") };
+}
+
 /** The provider refused the request as larger than its model's window (`../run-trail/window.ts`). */
 function refusedForSize(result: AutomationStudioLlmTaskResult): boolean {
   return !result.ok && result.diagnostics.some((diagnostic) => diagnostic.severity === "error" && diagnostic.code === AUTOMATION_STUDIO_RESULT_SIZE_REFUSED);
@@ -236,9 +258,9 @@ function refusedForSize(result: AutomationStudioLlmTaskResult): boolean {
 
 /**
  * A judgement, and where it is an unsure for citations Core refuted, Core's sentences for them (the re-ask's grounds);
- * where the reply arrived and could not be read, what could not be read (`unread`, header, t979).
+ * where the reply arrived and could not be read, what could not be read (`unread`, header, t979); where none arrived and one may yet, `silent` (t1131).
  */
-type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; unread?: string };
+type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; unread?: string; silent?: true };
 
 /** A check asked again after an unreadable reply, said in the run's step log: Core's words only, never the reply. */
 function automationStudioFlowLessUnreadableNoted(step: AutomationStudioResultUnreadableStep, said: string): void {
@@ -266,7 +288,10 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
       const where = code === UNBOUNDED_CODE ? automationStudioLlmUnboundedJsonAt(result.request.context) : undefined;
       automationStudioFlowLessJudgeNotSent({ code, message: [error?.message, where ? `The request held ${where}.` : undefined].filter(Boolean).join(" ") });
     }
-    return { judgement: unanswered(read, code) };
+    const providerStatus = error?.metadata?.providerStatus;
+    const failure = { code: code ?? "", status: typeof providerStatus === "number" ? providerStatus : undefined };
+    const judgement: AutomationStudioFlowLessJudgement = { ...unanswered(read, code), failedCall: result };
+    return automationStudioLlmProviderFailureKind(failure) === "service" ? { judgement, silent: true } : { judgement };
   }
   // A reply cut off after its verdict is read from its whole fields alone (`../verify.ts`, t653).
   const cut = response.truncatedAfterVerdict === true;

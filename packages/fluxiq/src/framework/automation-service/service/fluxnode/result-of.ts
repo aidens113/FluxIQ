@@ -51,14 +51,14 @@ export type FluxNodeResultInput = {
   owner: object;
   resumeHandle: string;
   endedAt: number;
-  /** What a person must set up before the attempt can start (`../answer-first/setup/`): no attempt began, so the run waits for them, in these words. */
+  /** What a person must set up before the attempt can start or go on (`../answer-first/setup/`): the run waits for them, in these words. */
   setup?: { say: string } | undefined;
 };
 
 export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<FluxNodeRunResult> {
   const { run, answered } = input;
   const attempt = answered?.attempt;
-  const setup = answered ? undefined : setupWords(input.setup);
+  const setup = setupWords(input.setup);
   const status = input.failed ? "failed" : setup ? "waiting_for_person" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {

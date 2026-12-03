@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioFlowDocument } from "./fixture-contracts.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
-import { AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, AUTOMATION_STUDIO_MAX_RUN_RETRY_WAIT_MS, runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../index.ts";
+import { AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../index.ts";
 
 function actionNode(id: string, parameterValues: AutomationStudioFlowNode["parameterValues"] = {}): AutomationStudioFlowNode {
   return { id, definitionId: "builtin.policy.action", parameterValues: { outputId: `output.${id}`, ...parameterValues } };
@@ -134,7 +134,7 @@ describe("what the run survived is on the trace, not computed and thrown away", 
     });
 
     expect(trace.status).toBe("succeeded");
-    expect(trace.defence).toMatchObject({ absorbedCount: 2, refusedCount: 0, faultCount: 2, waitedMs: 4_000, waitBudgetMs: AUTOMATION_STUDIO_MAX_RUN_RETRY_WAIT_MS });
+    expect(trace.defence).toMatchObject({ absorbedCount: 2, refusedCount: 0, faultCount: 2, waitedMs: 4_000 });
     expect(trace.defence?.entries).toEqual([
       expect.objectContaining({ nodeId: "act", attemptId: "act.attempt.1", attemptNumber: 1, outcome: "retried", code: "executor.fault.status.429", httpStatus: 429, hintedWaitMs: 2_000, waitedMs: 2_000 }),
       expect.objectContaining({ attemptId: "act.attempt.2", attemptNumber: 2, outcome: "retried", waitedMs: 2_000 })
@@ -164,7 +164,7 @@ describe("what the run survived is on the trace, not computed and thrown away", 
 });
 
 describe("the added wall clock is bounded and the bounds are the stated ones", () => {
-  it("holds a document asking for 25 attempts an hour apart to one wait and one node of waiting", async () => {
+  it("holds a document asking for 25 attempts an hour apart to one wait and one node of waiting, and makes every attempt", async () => {
     const calls = { count: 0 };
     const { waits } = await runWith(flowOf([actionNode("act", { retry: { maxAttempts: 25, backoffMs: 3_600_000 } })]), {
       effectDispatcher: throwsUntil(Number.POSITIVE_INFINITY, () => Object.assign(new Error("Service Unavailable"), { status: 503 }), calls)
@@ -175,19 +175,52 @@ describe("the added wall clock is bounded and the bounds are the stated ones", (
     expect(waits.reduce((total, wait) => total + wait, 0)).toBe(AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS);
   });
 
-  it("stops absorbing by waiting once the run has spent its whole allowance", async () => {
-    // Six steps, each allowed 30 s waits twice over. Five of them spend the run's
-    // five minutes between them; the sixth is attempted once and not waited on.
-    const nodes = ["one", "two", "three", "four", "five", "six"].map((id) => actionNode(id, { onFailure: "continue", retry: { maxAttempts: 3, backoffMs: 30_000 } }));
+  it("ends a node in the middle of its retries on a Stop, however many it declared (t1131)", async () => {
+    const controller = new AbortController();
+    const calls = { count: 0 };
+    const { trace } = await runWith(flowOf([actionNode("act", { retry: { maxAttempts: 40, backoffMs: 10 } })]), {
+      signal: controller.signal,
+      delay: async () => { if (calls.count === 3) controller.abort(); },
+      effectDispatcher: throwsUntil(Number.POSITIVE_INFINITY, () => Object.assign(new Error("Service Unavailable"), { status: 503 }), calls)
+    });
+
+    expect(calls.count).toBe(3);
+    expect(trace.status).toBe("cancelled");
+  });
+
+  it("ends a node's real retry wait at once on a Stop", async () => {
+    const controller = new AbortController();
+    const calls = { count: 0 };
+    const from = Date.now();
+    const trace = await runAutomationStudioGraph(flowOf([actionNode("act", { retry: { maxAttempts: 40, backoffMs: 30_000 } })]), {
+      signal: controller.signal,
+      effectDispatcher: () => {
+        setTimeout(() => controller.abort(), 20);
+        calls.count += 1;
+        throw Object.assign(new Error("Service Unavailable"), { status: 503 });
+      }
+    });
+
+    expect(calls.count).toBe(1);
+    expect(trace.status).toBe("cancelled");
+    expect(Date.now() - from).toBeLessThan(10_000);
+  });
+
+  it("gives every step its attempts and its waits however long the run has waited: no run clock takes them away (t1131)", async () => {
+    // Twelve steps, each waiting 30 s twice: twelve minutes of waiting, where the run once stopped absorbing at five.
+    const ids = Array.from({ length: 12 }, (_, index) => `step-${index}`);
+    const nodes = ids.map((id) => actionNode(id, { onFailure: "continue", retry: { maxAttempts: 3, backoffMs: 30_000 } }));
     const edges = nodes.slice(0, -1).map((node, index) => ({ id: `edge.${index}`, sourceNodeId: node.id, targetNodeId: nodes[index + 1]!.id, sourcePortId: "success" }));
     const calls = { count: 0 };
     const { trace, waits } = await runWith(flowOf(nodes, edges), {
       effectDispatcher: throwsUntil(Number.POSITIVE_INFINITY, () => Object.assign(new Error("Service Unavailable"), { status: 503 }), calls)
     });
 
-    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(AUTOMATION_STUDIO_MAX_RUN_RETRY_WAIT_MS);
-    expect(trace.attempts.filter((attempt) => attempt.nodeId === "six")).toHaveLength(1);
-    expect(trace.defence?.waitedMs).toBe(AUTOMATION_STUDIO_MAX_RUN_RETRY_WAIT_MS);
+    const attempts = (id: string) => trace.attempts.filter((attempt) => attempt.nodeId === id).length;
+    expect(ids.map(attempts)).toEqual(ids.map(() => attempts(ids[0]!)));
+    expect(attempts(ids[0]!)).toBeGreaterThanOrEqual(3);
+    expect(waits.reduce((total, wait) => total + wait, 0)).toBe(12 * AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS);
+    expect(trace.defence).not.toHaveProperty("waitBudgetMs");
   });
 });
 

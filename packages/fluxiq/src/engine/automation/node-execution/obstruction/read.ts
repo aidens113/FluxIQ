@@ -9,11 +9,8 @@ const TOKEN_PATTERN = /^[A-Za-z0-9._:-]{1,80}$/u;
 /** The node definition that presses a way out: an identifier, never a sentence. */
 const DEFINITION_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/u;
 
-/** A layer's own name, the bound a closed layer's name keeps (`./cleared-layers.ts`). */
-const NAME_MAX = 120;
-
-/** The most ways out kept from one obstruction: the client's own bound. */
-const WAY_OUTS_MAX = 6;
+/** A layer's own name is kept whole, as a closed layer's is (`../cleared-layers.ts`). A model sees it only through the token allowance. */
+const WHOLE = Number.POSITIVE_INFINITY;
 
 /** The longest wait a page may state for a slow-down, in milliseconds (ten minutes). */
 const RETRY_AFTER_MAX_MS = 600_000;
@@ -29,12 +26,12 @@ const INTENTS: ReadonlySet<string> = new Set<AutomationStudioObstructionIntent>(
  * reads as none of Core's generic words (the old words mapped,
  * `./layer-kind.ts`), or when `dismiss` is not a list. Otherwise each field is
  * kept only in its own shape and dropped alone: `id` and `covers` as short
- * opaque tokens, `name` under the activity bound held to 120 characters,
+ * opaque tokens, `name` through the activity screen and kept whole,
  * `retryAfterMs` as a whole number from 1 ms to ten minutes and only on a
  * `rate_limit`. Each way out is kept when its `intent` is one of the three
  * words, with `definitionId` only as an identifier, `controlRef` only as an
  * inert JSON object of at most 8 KB (`./opaque-ref.ts`), and `action` only as
- * `back`; at most six are kept, in the client's order. Anything else a
+ * `back`; every way out is kept, in the client's order. Anything else a
  * producer put beside the fields is dropped.
  */
 export function automationStudioObstructionOf(payload: unknown): AutomationStudioObstruction | undefined {
@@ -44,7 +41,7 @@ export function automationStudioObstructionOf(payload: unknown): AutomationStudi
   const { id, name, kind, covers, retryAfterMs, dismiss } = reported as { id?: unknown; name?: unknown; kind?: unknown; covers?: unknown; retryAfterMs?: unknown; dismiss?: unknown };
   const generic = automationStudioLayerKindOf(kind);
   if (!generic || !Array.isArray(dismiss)) return undefined;
-  const layerName = automationStudioActivityReasonText(name, NAME_MAX);
+  const layerName = automationStudioActivityReasonText(name, WHOLE);
   const waitMs = generic === "rate_limit" && typeof retryAfterMs === "number" && Number.isSafeInteger(retryAfterMs) && retryAfterMs >= 1 && retryAfterMs <= RETRY_AFTER_MAX_MS ? retryAfterMs : undefined;
   return {
     ...(typeof id === "string" && TOKEN_PATTERN.test(id) ? { id } : {}),
@@ -52,7 +49,7 @@ export function automationStudioObstructionOf(payload: unknown): AutomationStudi
     kind: generic,
     ...(typeof covers === "string" && TOKEN_PATTERN.test(covers) ? { covers } : {}),
     ...(waitMs === undefined ? {} : { retryAfterMs: waitMs }),
-    dismiss: dismiss.flatMap((entry) => wayOutOf(entry) ?? []).slice(0, WAY_OUTS_MAX)
+    dismiss: dismiss.flatMap((entry) => wayOutOf(entry) ?? [])
   };
 }
 

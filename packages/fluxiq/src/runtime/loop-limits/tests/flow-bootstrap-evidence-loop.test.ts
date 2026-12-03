@@ -1,32 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS, AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST, AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, automationStudioLlmResolutionWithinFlowSettings, type AutomationStudioLlmProviderResolution } from "../../llm/index.ts";
-import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_MAX_DURATION_MS, automationStudioFlowBootstrapEvidenceLoopLimits } from "../flow-bootstrap-evidence-loop.ts";
+import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../flow-bootstrap-evidence-loop.ts";
 
 const CEILING = AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD;
 
-// Nine minutes, so the plan check, the reading of the instructions and
-// persisting the proposal still finish inside ten. It was a minute inside a
-// grant's ten-minute run lease; the lease is gone and the number is kept.
+// No clock ends a build (t1131): the nine-minute deadline (540 000 ms) is gone,
+// and only the result, the purse, a person's Stop or loop detection end one.
 describe("the Flow Bootstrap deadline", () => {
-  it("ends the exploration at nine minutes", () => {
-    expect(AUTOMATION_STUDIO_FLOW_BOOTSTRAP_MAX_DURATION_MS).toBe(540_000);
+  it("is not there: the loop's budget carries no duration, whatever the resolution says", () => {
+    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget).not.toHaveProperty("maxDurationMs");
+    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalTokensPerRun: 600_000, maxTotalEstimatedCostUsd: 2 }, 1).loop.budget).not.toHaveProperty("maxDurationMs");
   });
 });
 
 // The build used to stop at the grant's call count, 26 by default, while still
 // progressing (`run-mubs2sme-75efe4a4`). It is now handed the run's own bounds.
 describe("the Flow Bootstrap budget", () => {
-  it("is the resolution's token budget, its per-call worst case, its cost ceiling and the deadline", () => {
+  it("is the resolution's token budget, its per-call worst case and its cost ceiling", () => {
     const limits = automationStudioFlowBootstrapEvidenceLoopLimits({
       maxTotalTokensPerRun: 600_000, maxTotalEstimatedCostUsd: CEILING * 0.8,
       tokenLimits: { maxInputTokens: 48_000, maxOutputTokens: 8_000, maxTotalTokens: 56_000 }
     });
 
-    expect(limits.loop.budget).toEqual({ maxTotalTokens: 600_000, maxTokensPerDecision: 56_000, maxCostUsd: CEILING * 0.8, maxDurationMs: AUTOMATION_STUDIO_FLOW_BOOTSTRAP_MAX_DURATION_MS });
+    expect(limits.loop.budget).toEqual({ maxTotalTokens: 600_000, maxTokensPerDecision: 56_000, maxCostUsd: CEILING * 0.8 });
   });
 
   it("uses the ordinary default only when no total is specified", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget).toEqual({ maxCostUsd: CEILING, maxDurationMs: AUTOMATION_STUDIO_FLOW_BOOTSTRAP_MAX_DURATION_MS });
+    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget).toEqual({ maxCostUsd: CEILING });
     expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: 0.5 }).loop.budget).toMatchObject({ maxCostUsd: 0.5 });
   });
 
@@ -56,7 +56,7 @@ describe("a declared call count", () => {
       // A resolution no longer has a call count to declare (t1056); one an old host still sends is read by nothing.
       const resolution = { maxCallsPerRun, maxTotalEstimatedCostUsd: 2 } as Pick<AutomationStudioLlmProviderResolution, "maxTotalEstimatedCostUsd">;
       const limits = automationStudioFlowBootstrapEvidenceLoopLimits(resolution);
-      expect(limits).toEqual({ loop: { minToolCalls: 1, budget: { maxCostUsd: 2, maxDurationMs: AUTOMATION_STUDIO_FLOW_BOOTSTRAP_MAX_DURATION_MS } } });
+      expect(limits).toEqual({ loop: { minToolCalls: 1, budget: { maxCostUsd: 2 } } });
     }
   });
 

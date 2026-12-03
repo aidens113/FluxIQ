@@ -37,7 +37,7 @@ import { automationStudioRuntimeRepeatStoppedTrace } from "./repeat/index.ts";
 import { automationStudioRuntimeRepeatTraceProvenance } from "./repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatSample } from "./repeat/index.ts";
 import { AutomationStudioGraphInputUseIntegration as InputUse, type AutomationStudioGraphInputUseFrame } from "./input-use/index.ts";
-import { AutomationStudioIterationAllowance } from "./iteration-allowance.ts";
+import { AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS, AutomationStudioIterationAllowance } from "./iteration-allowance.ts";
 
 /**
  * What each saved trace this module returned withheld by value, keyed by that
@@ -344,7 +344,7 @@ async function executeAutomationStudioGraph(
     stoppedAt: (nodeId, message) => ({ status: "succeeded", startedAt, finishedAt: now(), currentNodeId: nodeId, attempts, values, effects, regionTransitions, stopReason: "stopped_at_node", message }),
     lifecycle,
     runtimeRepeat: automationStudioRuntimeRepeatGuard(),
-    maxSteps: seed ? seed.maxSteps : Math.max(1, options.maxSteps ?? 250),
+    maxSteps: seed ? seed.maxSteps : Math.max(1, options.maxSteps ?? AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS),
     step: seed?.stepsTaken ?? 0,
     // Reset the moment the run moves to a different node, so a node reached
     // twice -- inside a For Each body, say -- gets the whole ladder again on its

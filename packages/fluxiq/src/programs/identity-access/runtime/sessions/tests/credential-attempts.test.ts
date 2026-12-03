@@ -74,4 +74,30 @@ describe("password attempts at a recheck", () => {
     await failTimes(attempts, "user.one", 7);
     await expect(attempts.guard("user.one", async () => undefined)).resolves.toBeUndefined();
   });
+
+  it("keeps a session locked out however many other sessions guess, past the 10,000 it once remembered", async () => {
+    let clock = 1_000;
+    const attempts = new IdentityCredentialAttempts(() => clock);
+    await failTimes(attempts, "session.locked", 8);
+    for (let index = 0; index < 10_001; index += 1) await expect(attempts.guard(`session.other.${index}`, wrong)).rejects.toThrow("Invalid");
+    clock += MINUTE;
+    await expect(attempts.guard("session.locked", async () => undefined)).rejects.toThrow(CREDENTIAL_ATTEMPTS_EXCEEDED);
+  });
+
+  it("releases a session's count once it no longer holds anything back, and never while it does", async () => {
+    let clock = 1_000;
+    const attempts = new IdentityCredentialAttempts(() => clock);
+    await failTimes(attempts, "session.locked", 8);
+    await failTimes(attempts, "session.once", 1);
+    expect(attempts.heldSessions).toBe(2);
+    clock += 15 * MINUTE + 1;
+    await attempts.guard("session.fresh", async () => undefined);
+    expect(attempts.heldSessions).toBe(0);
+    // A lockout from a late wrong guess outlives its window: the release, which runs here, keeps it.
+    await failTimes(attempts, "session.locked", 7);
+    clock += 14 * MINUTE;
+    await failTimes(attempts, "session.locked", 1);
+    clock += 2 * MINUTE;
+    await expect(attempts.guard("session.locked", async () => undefined)).rejects.toThrow(CREDENTIAL_ATTEMPTS_EXCEEDED);
+  });
 });

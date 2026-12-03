@@ -13,10 +13,8 @@
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { AUTOMATION_STUDIO_WITHHELD_VALUE, automationStudioRetryHintMs, type AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
+import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTrialFailureHappened } from "./happened.ts";
-
-/** The most absorbed refusals one step lists; a node makes at most four attempts at one arrival. */
-const MAX_ABSORBED = 4;
 
 
 /** What a not-found try of a step whose control was measured on the page says happened (t420, worded t426: never how it is found). */
@@ -27,9 +25,6 @@ const NOT_SHOWN_HAPPENED = "The step found its control on the page, but the cont
 
 /** What a not-found try of a step whose target matched another row's control says happened (t792, `./target-on-page.ts`). */
 const OTHER_RECORD_HAPPENED = "The step's target matched another row's control, not the control of the row this pass is on.";
-
-/** The longest row words a pass is named by. */
-const MAX_ROW_CHARS = 60;
 
 /** The keys a row's own name is read from, in order; a row with none of them is named by its pass number only. */
 const ROW_NAME_KEYS: readonly string[] = ["name", "title", "label", "text", "heading"];
@@ -52,7 +47,7 @@ export function automationStudioTrialAbsorbedFeedback(input: {
   const where = passOf(input.pass);
   const happenedTo = (category: string): string => category !== "target_not_found" ? automationStudioTrialFailureHappened(category)
     : input.targetOtherRecord ? OTHER_RECORD_HAPPENED : input.targetNotShown ? NOT_SHOWN_HAPPENED : input.targetOnPage ? ON_PAGE_HAPPENED : automationStudioTrialFailureHappened(category);
-  return input.absorbed.slice(0, MAX_ABSORBED).map(({ failed, retry }) => {
+  return input.absorbed.map(({ failed, retry }) => {
     const askedMs = failed.fault?.hintedWaitMs ?? retry.retry?.hintedWaitMs ?? (failed.failure ? automationStudioRetryHintMs(failed.failure, failed.finishedAt ?? failed.startedAt) : undefined);
     const waitedMs = retry.retry?.backoffMs;
     const creditedMs = retry.retry?.creditedMs;
@@ -92,7 +87,7 @@ function rowWords(item: JsonValue | undefined): string | undefined {
   if (typeof named === "number" && Number.isFinite(named)) return String(named);
   if (typeof named !== "string") return undefined;
   const words = named.replace(/\s+/gu, " ").trim();
-  return words && words !== AUTOMATION_STUDIO_WITHHELD_VALUE && !words.includes(AUTOMATION_STUDIO_WITHHELD_VALUE) ? words.slice(0, MAX_ROW_CHARS) : undefined;
+  return words && words !== AUTOMATION_STUDIO_WITHHELD_VALUE && !words.includes(AUTOMATION_STUDIO_WITHHELD_VALUE) ? modelViewText(words).text : undefined;
 }
 
 function seconds(ms: number): string {

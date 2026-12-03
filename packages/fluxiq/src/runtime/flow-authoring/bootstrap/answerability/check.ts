@@ -30,6 +30,7 @@
 // can answer pays one plan walk, one walk of the node library, and one pass over
 // the instruction text.
 import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
+import { modelViewText } from "../../../model-presentation/index.ts";
 import type { AutomationStudioFlowBootstrapPlan } from "../plan/index.ts";
 import type { AutomationStudioFlowBootstrapAnswerability } from "./contracts.ts";
 import { automationStudioFlowBootstrapInstructionAsk } from "./instruction-ask.ts";
@@ -81,7 +82,7 @@ export function checkAutomationStudioFlowBootstrapAnswersInstruction(input: {
     },
     cannotAnswer: {
       asks: "a set of records: rows with named fields",
-      ...(ask.quote ? { quote: ask.quote } : {}),
+      ...(ask.quote ? { quote: quoted(ask.quote) } : {}),
       ...(ask.columns.length ? { columns: ask.columns } : {}),
       lacks: "no step of this Flow produces or saves a set of records",
       // Every step, however long the Flow (user, 2026-09-30): no count cap.
@@ -89,4 +90,10 @@ export function checkAutomationStudioFlowBootstrapAnswersInstruction(input: {
     },
     instruction: CANNOT_ANSWER_INSTRUCTION
   };
+}
+
+/** The person's sentence whole while it fits the model-view allowance; past it, its leading part and how much of it is left out. */
+function quoted(sentence: string): string {
+  const { text, leftOutTokens } = modelViewText(sentence);
+  return leftOutTokens ? `${text.trimEnd()}... (an estimated ${leftOutTokens} more tokens of this sentence are left out)` : text;
 }

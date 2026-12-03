@@ -315,9 +315,12 @@ default, and `deepseek-v4-pro`); a model outside that set is refused by name,
 with what replaced it where DeepSeek withdrew it, before a request is built.
 User/Flow endpoint overrides, redirects, and unbounded response reads are not
 supported. Every provider call passes through Core's default provider-retry
-seam. A typed temporary provider fault may be attempted at most three times in
-total; deterministic refusals and Core's own per-call deadline timeout are not
-retried there. Requests use a concrete output
+seam. A fault that may pass (a 429, a 5xx, a network fault, or a throw no
+adapter named) is asked again until it is answered or stopped, by no count and
+no clock, after waits that double from 1 s to 60 s and start over on an answer
+(`runtime/models/retry/`; a longer `Retry-After` is waited in full, a long wait
+is said in the chat, and a Stop ends it at once). Deterministic refusals and
+Core's own per-call deadline timeout are not retried there. Requests use a concrete output
 allowance, a bounded timeout and abort signal, request/idempotency identifiers,
 and an opaque scoped secret resolver. A per-run reservation ledger is shared by
 every call a recovery makes (the diagnosis, each evidence decision, and the
@@ -1517,8 +1520,10 @@ this order:
    the mark at its last route there and a count of returns: a route into a
    node whose mark has not moved since the previous route into it is a return
    without progress. Three are allowed
-   (`AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT`); the fourth ends the run
-   `failed`, with a message naming the node, the count and why. Targets are
+   (`AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT`); the fourth ends that run of
+   the Flow `failed`, with a message naming the node, the count and why, and the
+   Flow goes to repair. A handler's routes back to one checkpoint are held to the
+   same tolerance (`step-loop/lifecycle/route-guard.ts`). Targets are
    counted apart, any progress resets a target's count, and the run's step
    limit still bounds everything else.
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomationStudioRunController } from "../index.ts";
 
-function controller(options: { signal?: AbortSignal; maxPausedMs?: number } = {}) {
+function controller(options: { signal?: AbortSignal } = {}) {
   let clock = 1_000;
   const run = new AutomationStudioRunController({ projectId: "project.one", runId: "run.one", now: () => clock, ...options });
   return { run, advance: (ms: number) => { clock += ms; } };
@@ -66,16 +66,30 @@ describe("a live run's pause, takeover and resume", () => {
     expect(run.pause().state).toBe("running");
   });
 
-  it("stops a run held past its limit rather than holding its browser and admission forever", async () => {
+  it("holds a paused run past the old fifteen minutes until the person resumes it: no clock stops it (t1131)", async () => {
     vi.useFakeTimers();
-    const { run, advance } = controller({ maxPausedMs: 60_000 });
+    const { run, advance } = controller();
     run.pause();
     const held = run.checkpoint({ nodeId: "a", step: 0 })!;
-    expect(run.snapshot().expiresAt).toBe(61_000);
-    advance(60_000);
-    vi.advanceTimersByTime(60_000);
-    expect(await held).toEqual({ outcome: "stop", message: "The run was stopped because it stayed paused for more than 1 minute." });
-    expect(run.snapshot().history.at(-1)).toMatchObject({ kind: "expired", pausedMs: 60_000 });
+    let settled: unknown;
+    void held.then((outcome) => { settled = outcome; });
+    advance(2 * 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    expect(settled).toBeUndefined();
+    expect(run.snapshot()).toMatchObject({ state: "paused", nodeId: "a" });
+    expect(run.snapshot()).not.toHaveProperty("expiresAt");
+    run.resume();
+    expect(await held).toMatchObject({ outcome: "resume" });
+  });
+
+  it("keeps every control event of the run, past the old 50, until the run ends", () => {
+    const { run } = controller();
+    for (let toggle = 0; toggle < 40; toggle += 1) {
+      run.pause();
+      run.resume();
+    }
+    expect(run.snapshot().history).toHaveLength(80);
+    expect(run.dispose().history).toHaveLength(80);
   });
 
   it("lets a held run go as stopped when the run is disposed", async () => {

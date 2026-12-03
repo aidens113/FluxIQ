@@ -1,12 +1,23 @@
 // Follows a run's events from the start (or after a sequence number), reconnecting
 // with the last id seen when the stream drops, until the `ended` event arrives.
+//
+// **No count of reconnects gives up (t1131).** The run goes on in the engine
+// whatever the stream does, so a follower that dropped keeps reconnecting, with a
+// widening wait, until the run's `ended` event arrives, the caller's signal stops
+// it, or the server answers with something that is not a dropped connection (a
+// refusal, an unknown run), which is thrown as it was. It used to give up after
+// five reconnects with `stream_lost` while the run was still running.
 
 import { FLUXNODE_EVENT_STREAM, type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { SdkError } from "../errors/index.ts";
 import { readEventStream } from "./read-event-stream.ts";
 import type { Transport } from "./transport.ts";
 
-const MAX_RECONNECTS = 5;
+/** The wait before the first reconnect; each further one waits that much longer. */
+const RECONNECT_STEP_MS = 150;
+
+/** The longest wait between two reconnects: a wait, never a reason to stop. */
+const RECONNECT_WAIT_CEILING_MS = 5_000;
 
 function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve) => {
@@ -44,9 +55,8 @@ export async function* followRun(transport: Transport, eventsPath: string, optio
       if (options.signal?.aborted === true || !dropped) throw error;
     }
     failures += 1;
-    if (failures > MAX_RECONNECTS) {
-      throw new SdkError("stream_lost", `The event stream ended before the run did, and ${MAX_RECONNECTS} reconnects did not recover it.`, { hint: "The run keeps going in the engine; follow it with `fluxiq inspect <runId>`." });
-    }
-    await wait(150 * failures, options.signal);
+    await wait(Math.min(RECONNECT_WAIT_CEILING_MS, RECONNECT_STEP_MS * failures), options.signal);
+    // Stopped while it waited: the caller's stop ends the follow, as the open below would.
+    if (options.signal?.aborted === true) throw options.signal.reason ?? new SdkError("connection", "Following the run was stopped.");
   }
 }

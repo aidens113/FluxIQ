@@ -103,37 +103,58 @@ describe("ClientGatewayService pending-pairing caps", () => {
   });
 });
 
-describe("ClientGatewayService ended-session pruning", () => {
-  it("bounds ended sessions and still refuses a command to a pruned session's id as disconnected", async () => {
-    const gateway = new ClientGatewayService({ endedSessionLimit: 2 });
+describe("ClientGatewayService ended sessions", () => {
+  it("keeps a paired ended session past any number of unpaired ones, refusing a command to it as disconnected", async () => {
+    const gateway = new ClientGatewayService();
     const first = await pairClient(gateway, "extension.first");
     gateway.disconnect(first, "socket closed");
     expect(() => gateway.executeAction(first, { actionType: "sample.action" })).toThrow("Client session is disconnected.");
 
-    for (let index = 0; index < 4; index += 1) {
-      const session = gateway.connect();
-      gateway.disconnect(session.sessionId, "socket closed");
-    }
+    churn(gateway, 1_005);
     const live = await pairClient(gateway, "extension.live");
 
-    const sessions = gateway.snapshot().sessions;
-    expect(sessions.filter((session) => session.status === "disconnected")).toHaveLength(2);
-    expect(sessions.some((session) => session.sessionId === first)).toBe(false);
-    expect(() => gateway.executeAction(first, { actionType: "sample.action" })).toThrow("Client session is disconnected.");
+    const ended = gateway.snapshot().sessions.filter((session) => session.status === "disconnected");
+    expect(ended).toHaveLength(1_001);
+    expect(ended.map((session) => session.sessionId)).toContain(first);
     await expect(gateway.startRecording(first, { recordingId: "recording.one" })).rejects.toThrow("Client session is disconnected.");
-    expect(gateway.disconnect(first)).toBeNull();
-    expect(gateway.outbound(first)).toEqual([]);
     // The live session is untouched and still takes commands.
     expect(() => gateway.markActiveRecording(live, { recordingId: "recording.live" })).not.toThrow();
     expect(gateway.snapshot().sessions.find((session) => session.sessionId === live)).toMatchObject({ status: "ready", activeRecordingId: "recording.live" });
   });
 
-  it("keeps a reconnecting client's history within the bound by default", async () => {
+  it.each(["came back on a newer session", "was revoked", "expired"])("lets go of an ended session whose client %s, and still refuses its id as disconnected", async (how) => {
+    let now = 1_000;
+    const gateway = new ClientGatewayService({ now: () => now, trustedClientTtlMs: 60_000 });
+    const first = await pairClient(gateway, "extension.trusted");
+    const token = readyToken(gateway, first);
+    const { trustedClientId } = gateway.snapshot().sessions.find((session) => session.sessionId === first)!;
+    gateway.disconnect(first, "socket closed");
+    if (how === "expired") now += 60_001;
+    if (how === "was revoked") await gateway.revokeTrustedClient(trustedClientId!);
+    if (how === "came back on a newer session") {
+      const second = gateway.connect().sessionId;
+      await gateway.receive(second, clientMessage("client.hello", { clientId: "extension.trusted", clientType: "extension", name: "extension.trusted", token }));
+    }
+    churn(gateway, 1_005);
+
+    expect(gateway.snapshot().sessions.some((session) => session.sessionId === first)).toBe(false);
+    expect(() => gateway.executeAction(first, { actionType: "sample.action" })).toThrow("Client session is disconnected.");
+    await expect(gateway.startRecording(first, { recordingId: "recording.one" })).rejects.toThrow("Client session is disconnected.");
+    expect(gateway.disconnect(first)).toBeNull();
+    expect(gateway.outbound(first)).toEqual([]);
+  });
+
+  it("holds a peer that connects and goes again and again without pairing to the 1,000 ended sessions nobody owns", async () => {
     const gateway = new ClientGatewayService();
-    for (let index = 0; index < 1_005; index += 1) gateway.disconnect(gateway.connect().sessionId, "socket closed");
+    churn(gateway, 1_005);
     expect(gateway.snapshot().sessions).toHaveLength(1_000);
   });
 });
+
+/** `count` unpaired peers that connect and go. */
+function churn(gateway: ClientGatewayService, count: number): void {
+  for (let index = 0; index < count; index += 1) gateway.disconnect(gateway.connect().sessionId, "socket closed");
+}
 
 describe("ClientGatewayService security events", () => {
   it("records transport refusals into the audit and to listeners without a full address, until unsubscribed", () => {

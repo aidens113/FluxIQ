@@ -18,7 +18,7 @@
 
 import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/index.ts";
-import { automationStudioLlmEvidenceCanonicalJson } from "../evidence-loop-decision.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../model-presentation/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW, AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT, type AutomationStudioLlmLoopFinding } from "../repeat-guard/index.ts";
 import { automationStudioLlmEvidenceLoopCaught } from "./loop-check.ts";
 import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "./types.ts";
@@ -28,9 +28,6 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_CHECK_TOOL_ID = "core.search_
 
 /** The code the note carries. */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCHING_CODE = "llm_evidence_loop.searching_without_acting";
-
-/** The longest look input listed whole; a longer one is listed by its call id alone. */
-const MAX_LISTED_INPUT = 300;
 
 const LOOKED = "You have asked about the page this many times in a row, and nothing changed between them: no control was used and the page did not move. "
   + "Their answers are above, under the call ids listed here, and asking again will not change the page. ";
@@ -58,6 +55,17 @@ function looksFinding(looks: readonly { callId: string; toolId: string }[]): Aut
   return { pattern: "no_progress", repeats: looks.length, toolIds: [...new Set(looks.map((look) => look.toolId))], unchanged: ["page", "rows", "acts", "draft"], ...(last ? { callId: last.callId } : {}) };
 }
 
+/** Every look by its call id, each with its input while the inputs fit the model-view allowance; one that does not says its size, which its call above shows whole. */
+function looksListed(looks: readonly { callId: string; toolId: string; input: JsonObject }[]): JsonObject[] {
+  let left = MODEL_VIEW_ALLOWANCE_TOKENS;
+  return looks.map(({ callId, toolId, input }) => {
+    const tokens = modelViewTokens(input);
+    if (tokens > left) return { callId, toolId, inputLeftOut: `an estimated ${tokens} tokens` };
+    left -= tokens;
+    return { callId, toolId, input };
+  });
+}
+
 /**
  * Tells the model about the run of looks so far, or puts it on loop detection's ladder from the run's count on.
  * Ends nothing: the ladder's top rung is the loop's to act on after the call (`./loop-check.ts`, `./ladder-top.ts`).
@@ -74,11 +82,7 @@ export function automationStudioLlmEvidenceSearchingWithoutActing(context: Autom
     code: AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCHING_CODE,
     looksInARow: looks.length,
     maxLooksInARow: AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW,
-    looks: looks.map((look) => ({
-      callId: look.callId,
-      toolId: look.toolId,
-      ...(automationStudioLlmEvidenceCanonicalJson(look.input).length <= MAX_LISTED_INPUT ? { input: look.input } : {})
-    })),
+    looks: looksListed(looks),
     instruction: `${INSTRUCTION}${context.toolIds.has(RUN_NODE_TOOL_ID) ? HOW_TO_ACT : ""}`
   };
   context.accountEvidence(note);

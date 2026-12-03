@@ -1,6 +1,5 @@
 // Coverage of unit-history.ts: which events tell a unit's story, the order
-// they are kept in, and the two bounds -- events per unit (the newest kept)
-// and units (the one heard from longest ago dropped first).
+// they are kept in, and that no count trims or evicts any of it (t1131).
 
 import { expect, test } from "vitest";
 
@@ -43,24 +42,25 @@ test("a unit's story: explained decisions, actions, checks, repairs, steps and i
   expect(titles(history)).toStrictEqual(["Clicking “Get a quote”", "Clicking “Get a quote”", "Clicking “Get a quote”", "Fixing the click", "Completion check", "(done)"]);
 });
 
-test("each unit keeps at most its newest events, and events stay in the order they came, across units", () => {
-  const history = new UnitHistory({ units: 5, eventsPerUnit: 3 });
-  for (let index = 1; index <= 5; index += 1) history.accept(event("a", { kind: "note", title: `a${index}` }));
+test("every unit keeps every event, past the 500 per unit it once kept, in the order they came across units", () => {
+  const history = new UnitHistory();
+  for (let index = 1; index <= 600; index += 1) history.accept(event("a", { kind: "note", title: `a${index}` }));
   history.accept(event("r", { kind: "note", title: "r1" }));
-  history.accept(event("a", { kind: "note", title: "a6" }));
-  expect(titles(history)).toStrictEqual(["a4", "a5", "r1", "a6"]);
+  history.accept(event("a", { kind: "note", title: "a601" }));
+  const shown = titles(history);
+  expect(shown).toHaveLength(602);
+  expect(shown.slice(0, 2)).toStrictEqual(["a1", "a2"]);
+  expect(shown.slice(-2)).toStrictEqual(["r1", "a601"]);
 });
 
-test("past the unit bound, the unit heard from longest ago goes first", () => {
-  const history = new UnitHistory({ units: 2, eventsPerUnit: 10 });
-  history.accept(event("one", { kind: "note", title: "one" }));
-  history.accept(event("two", { kind: "note", title: "two" }));
-  history.accept(event("one", { kind: "note", title: "one again" }));
-  history.accept(event("three", { kind: "note", title: "three" }));
-  expect(titles(history)).toStrictEqual(["one", "one again", "three"]);
+test("no unit is dropped for newer ones, past the ten units it once kept, and the caller's copy is its own", () => {
+  const history = new UnitHistory();
+  for (let index = 1; index <= 12; index += 1) history.accept(event(`u${index}`, { kind: "note", title: `unit ${index}` }));
+  expect(titles(history)).toHaveLength(12);
+  expect(titles(history)[0]).toBe("unit 1");
   const copy = history.events();
   copy.pop();
-  expect(history.events().length, "the caller's copy is its own").toBe(3);
+  expect(history.events().length, "the caller's copy is its own").toBe(12);
 });
 
 // A model provider outage, as Core now tells it (live run `run-muq05kas-058193f0`):
@@ -87,8 +87,8 @@ test("what the person asked the work is kept, though it is no row: the chat show
 });
 
 // A build with a project supervisor (automation-project-agents-plan, unit W2):
-// the build still working is kept whole and never dropped for newer units, and
-// the cards of the supervisor's work outlive a trim.
+// every event of the build, its plan and the person's words are kept, whether it
+// is still working or has ended, beside every run heard since.
 
 const PLAN: Detail = {
   kind: "note",
@@ -98,45 +98,29 @@ const PLAN: Detail = {
 const run = (unit: string, title: string): ClientGatewayActivity =>
   event(unit, { kind: "step", title, status: "succeeded" }, { activityId: `run:${unit}`, subject: { kind: "run", id: unit, projectId: "p" } });
 
-test("a 1,500-event build in progress keeps every event and its plan card; once it ends it keeps the plan and the request past the bound", () => {
-  const history = new UnitHistory({ units: 10, eventsPerUnit: 500, buildEventsCeiling: 5_000 });
+test("a 6,000-event build keeps every event, its plan card and the person's words, before and after it ends", () => {
+  const history = new UnitHistory();
   history.accept(event("big", undefined, { request: "Find me the cheapest kettle." }));
   history.accept(event("big", PLAN));
-  for (let index = 1; index <= 1_500; index += 1) history.accept(event("big", { kind: "note", title: `n${index}` }, { agent: { role: "builder", briefId: "b1" } }));
-  let kept = history.events();
-  expect(kept.length, "every event of the build in progress").toBe(1_502);
-  expect(kept[1]!.detail?.project?.kind).toBe("plan");
+  for (let index = 1; index <= 6_000; index += 1) history.accept(event("big", { kind: "note", title: `n${index}` }, { agent: { role: "builder", briefId: "b1" } }));
+  expect(history.events().length, "every event of the build in progress").toBe(6_002);
   history.accept(event("big", undefined, { phase: "done", final: true }));
-  kept = history.events();
-  expect(kept.length).toBe(500);
-  expect(kept[0]!.request, "the person's words are pinned").toBe("Find me the cheapest kettle.");
-  expect(kept[1]!.detail?.project?.kind, "the plan card is pinned").toBe("plan");
-  expect(kept[2]!.detail?.title, "the oldest unpinned rows went first").toBe("n1004");
+  const kept = history.events();
+  expect(kept.length).toBe(6_003);
+  expect(kept[0]!.request).toBe("Find me the cheapest kettle.");
+  expect(kept[1]!.detail?.project?.kind).toBe("plan");
+  expect(kept[2]!.detail?.title, "the oldest rows are kept too").toBe("n1");
   expect(kept.at(-1)?.final).toBe(true);
 });
 
-test("ten other units never evict the current build; once another build is current, the old one is an ordinary unit", () => {
-  const history = new UnitHistory({ units: 10, eventsPerUnit: 500 });
-  history.accept(event("current", PLAN));
-  for (let index = 1; index <= 12; index += 1) history.accept(run(`r${index}`, `run ${index}`));
-  let shown = titles(history);
-  expect(shown[0], "the build still working is kept").toBe("Planned the work");
-  expect(shown.length).toBe(10);
-  expect(shown.slice(1)).toStrictEqual(["run 4", "run 5", "run 6", "run 7", "run 8", "run 9", "run 10", "run 11", "run 12"]);
-  history.accept(event("next", { kind: "note", title: "next build" }));
-  shown = titles(history);
-  expect(shown.includes("Planned the work"), "a build Core never ended is dropped once another build is current").toBe(false);
-});
-
-test("a build heard through several units is held whole across them until every one has ended", () => {
-  const history = new UnitHistory({ units: 2, eventsPerUnit: 2, buildEventsCeiling: 100 });
+test("a build heard through several units keeps all of them beside every run, ended or not", () => {
+  const history = new UnitHistory();
   const supervisor = (title: string, fields: Partial<ClientGatewayActivity> = {}) => event("b", { kind: "note", title }, { activityId: "build:b:supervisor", ...fields });
   const builder = (title: string, fields: Partial<ClientGatewayActivity> = {}) => event("b", { kind: "note", title }, { activityId: "build:b:builder", ...fields });
   for (const title of ["s1", "s2", "s3"]) history.accept(supervisor(title));
   for (const title of ["b1", "b2", "b3"]) history.accept(builder(title));
   history.accept(builder("b4", { final: true }));
   history.accept(run("x", "run x"));
-  expect(titles(history), "the supervisor still works, so the whole build is held and the run is the unit dropped").toStrictEqual(["s1", "s2", "s3", "b1", "b2", "b3", "b4"]);
   history.accept(supervisor("s4", { phase: "done", final: true }));
-  expect(titles(history), "ended: two units of two events each, in the order they came").toStrictEqual(["s3", "b3", "b4", "s4"]);
+  expect(titles(history)).toStrictEqual(["s1", "s2", "s3", "b1", "b2", "b3", "b4", "run x", "s4"]);
 });

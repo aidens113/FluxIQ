@@ -75,6 +75,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
+import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
 import { automationStudioTargetMeasuredNotShown } from "../../../../engine/automation/state-routing/index.ts";
 
 /** The lowest score at which the closest control is read as the saved one, still on the page (header). */
@@ -82,9 +83,6 @@ const NEAR_MISS_MIN_SCORE = 0.12;
 
 /** How far the closest control must lead the runner-up for it to be one control, not one of several alike (header). */
 const NEAR_MISS_MIN_LEAD = 0.1;
-
-/** The most of a step's own label quoted back. */
-const LABEL_MAX_CHARS = 80;
 
 /** What the model is told to do about it on the step itself; the trial gate says the same as its instruction. */
 const ADVICE = "Nothing in your script needs to change for this: test this same revision again, unchanged, without acting on the control yourself.";
@@ -190,8 +188,8 @@ function objectAt(value: unknown, ...path: string[]): Readonly<Record<string, un
   return current && typeof current === "object" && !Array.isArray(current) ? current as Readonly<Record<string, unknown>> : undefined;
 }
 
-/** One line, whitespace collapsed, at most `LABEL_MAX_CHARS`; nothing for an empty or absent text. */
+/** One line, whitespace collapsed, whole while it fits the model-view allowance; nothing for an empty or absent text. */
 function bounded(text: string | undefined): string | undefined {
   const line = text?.replace(/\s+/gu, " ").trim();
-  return line ? line.slice(0, LABEL_MAX_CHARS) : undefined;
+  return line ? modelViewText(line).text : undefined;
 }

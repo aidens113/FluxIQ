@@ -453,6 +453,21 @@ describe("For Each in a graph run", () => {
     expect(trace.attempts).toHaveLength(100_001);
   }, 120_000);
 
+  it("runs a Flow of 600 steps whole, past the 250 that once ended every run", async () => {
+    const ids = Array.from({ length: 600 }, (_, index) => `step.${index}`);
+    const flow: AutomationStudioFlowDocument = {
+      ...authoredFlow,
+      flowId: "flow.long-line",
+      nodes: ids.map((id) => ({ id, definitionId: "builtin.data.constant", parameterValues: { value: 1 } })),
+      edges: ids.slice(1).map((id, index) => edge(ids[index]!, "success", id))
+    };
+
+    const trace = await runAutomationStudioGraph(flow);
+
+    expect(trace.status).toBe("succeeded");
+    expect(trace.attempts).toHaveLength(600);
+  }, 120_000);
+
   it("does not give a cyclic body the deprecated For Each body estimate", async () => {
     const flow: AutomationStudioFlowDocument = {
       ...authoredFlow,
@@ -468,8 +483,9 @@ describe("For Each in a graph run", () => {
     const trace = await runAutomationStudioGraph(flow);
 
     expect(trace.status).toBe("failed");
-    expect(trace.message).toBe("Maximum step count exceeded: 252.");
-    expect(trace.attempts).toHaveLength(252);
+    // 250 steps in a row past the cycle's first pass, the last progress.
+    expect(trace.message).toBe("Maximum step count exceeded: 253.");
+    expect(trace.attempts).toHaveLength(253);
   }, 120_000);
 
   it("hands each captured row to its body by reference, so each item in the saved trace is a row marker", async () => {

@@ -494,11 +494,11 @@ steps, withheld excusal and per-step verdicts; the walker sends the same calls.
   member's pass failing, and the loop goes no further. `ended` from any other
   member, or outside a do-while, reads as `failed`. A last member the test
   only checks (`replay: "verify"`) never moves on, so the span runs once.
-- **The bound** of a list or while span is For Each's default `maxIterations`
-  (`automationStudioFlowDraftReplayLoopBound`, 100). More rows than that, or a
-  while span past it, fail every member `core.replay.loop_bound`. A do-while's
-  bound is its routing's `most`, else the Repeat node's default `most` (50);
-  reaching it ends the loop without a failure, as the Repeat's `done` does.
+- **No count of passes ends a span** (t1131). A list runs every row. A do-while
+  ends by its last member, or at an author's `most`, which is no failure, as the
+  Repeat's `done` is none. A do-while with no `most`, and a while whose check
+  still holds, fail their last member `core.replay.no_progress` once three passes
+  in a row stored no new row and moved nothing on the page.
 - **No rows known** -- the list step was verified or failed, the host sent no
   `outputs`, the rows are not records, or the caller gave no `nodeOf` node
   lookup -- leaves the span unplanned: it runs once on the explored row and is
@@ -681,12 +681,13 @@ do-while repeat on the read through that step:
 `{"step": <read>, "change": "repeat", "while": <next page>, "most"?: n}`
 (`runtime/flow-authoring/draft/amendment/schema.ts`; `through` defaults to `while`).
 The parse (`runtime/llm/evidence-loop-decision.ts`) drops as malformed a
-`while` with `over`, a `most` without `while`, a `most` that is not an integer
-from 1 to 500, and a `through` that differs from `while`. The routing is
+`while` with `over`, a `most` without `while`, a `most` that is not a whole
+number from 1, and a `through` that differs from `while`. The routing is
 `{kind: "repeat", through, while, most?}` (`runtime/flow-authoring/draft/routing.ts`,
 `automationStudioFlowDraftRepeatIsWhile`): the span, from the read through
 the moving step, runs, then runs again while its last step succeeds. Absent
-`most`, the Repeat node's default of 50 passes applies. `over` keeps its two
+`most`, no count of passes applies: the loop runs until its last step ends it,
+or fails for repair once three passes in a row got nowhere (`repeat.no_progress`). `over` keeps its two
 meanings, a list loop and a while loop whose check comes first. Every step
 between the read and the moving step is in the span and runs on every pass
 (a dialog dismissed, a wait).

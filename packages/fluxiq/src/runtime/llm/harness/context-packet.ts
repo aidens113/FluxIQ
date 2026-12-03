@@ -1,5 +1,7 @@
 import { isRecentActionSkip, type AutomationStudioLlmRecentActionContext, type AutomationStudioLlmRecentActionSkip, type AutomationStudioLlmRecentActionSatisfiedByState } from "../recent-actions/index.ts";
 import { AutomationStudioLlmRequestRefusedError } from "./request-refusal.ts";
+import { modelViewLast } from "../../model-presentation/index.ts";
+import { automationStudioLlmSupplementaryRecordingsShown } from "./supplementary-recordings.ts";
 import {
   isAutomationStudioAdaptiveFailureClass,
   parseAutomationStudioFailureRecord,
@@ -269,7 +271,7 @@ export function packAutomationStudioLlmContext(input: AutomationStudioLlmHarness
     ...(input.reusableContext ? { reusableContext: sanitizeReusableLlmContextPacket(input.reusableContext, deniedEvidenceKeys) } : {}),
     ...(input.subflows?.length ? { subflows: input.subflows.map(compactSubflowForLlm) } : {}),
     ...(input.availableActions?.length ? { availableActions: [...input.availableActions] } : {}),
-    ...(input.supplementaryRecordings?.length ? { supplementaryRecordings: input.supplementaryRecordings } : {}),
+    ...(input.supplementaryRecordings?.length ? { supplementaryRecordings: automationStudioLlmSupplementaryRecordingsShown(input.supplementaryRecordings) } : {}),
     ...(flowBootstrap ? { flowBootstrap } : {}),
     ...(input.taskKind === "evidence_tool_decision" && input.evidenceLoop ? { evidenceLoop: packEvidenceLoop(input.evidenceLoop, deniedEvidenceKeys) } : {}),
     ...(input.metadata ? { metadata: input.metadata } : {})
@@ -379,18 +381,10 @@ function packDiagnosisFields(
 }
 
 /**
- * How many entries of each in-run repair history the packet keeps, newest
- * first. The two lists grow with the run (a long loop completes hundreds of
- * acts), and every attempt already reaches the request whole as
- * `recentActions`, so this bounds a copy, not what the model can see.
- */
-const IN_RUN_REPAIR_HISTORY_MAX_ENTRIES = 40;
-
-/**
  * The in-run repair slot as the packet carries it, or none: a runtime patch
  * only, like `diagnosis`, and any other task leaves it out, so the instruction
  * that explains it is left out too. The typed fields and no others; the two
- * histories held to their newest entries; nothing shaped like a locator.
+ * histories whole while each fits the model-view allowance, past it their newest entries; nothing shaped like a locator.
  *
  * The builder already screened the contract (`recovery/in-run-repair/unit-contract.ts`)
  * and this applies the same locator screen again. A contract that still
@@ -427,10 +421,10 @@ function packInRunRepair(taskKind: AutomationStudioLlmTaskKind, slot: Automation
   };
 }
 
-/** The newest entries up to the count, and how many were left out: past the count, failing the screen, or already omitted by the caller. */
+/** Every entry while they fit the model-view allowance, past it the newest that fit, and how many were left out: past the allowance, failing the screen, or already omitted by the caller. */
 function newestEntries<Entry>(entries: readonly Entry[], given: number, alreadyOmitted: number | undefined): { kept: Entry[]; omitted: number } {
-  const past = Math.max(0, entries.length - IN_RUN_REPAIR_HISTORY_MAX_ENTRIES);
-  return { kept: entries.slice(past), omitted: past + (given - entries.length) + (alreadyOmitted ?? 0) };
+  const { shown, leftOut } = modelViewLast(entries);
+  return { kept: shown, omitted: leftOut + (given - entries.length) + (alreadyOmitted ?? 0) };
 }
 
 function credentialFree(value: unknown): boolean {

@@ -1,10 +1,16 @@
 import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
 
 /**
- * How many times state routing may return the run to one node without the
- * run having made progress since the previous route there. The next return
- * ends the run as failed, and says so: a page that keeps sending the run back
- * to the same step is a loop, not a recovery.
+ * How many times state routing may return the run to one node without the run
+ * having made progress since the previous route there. The next return fails
+ * the step and stops the run of the Flow, and says so: a page that keeps
+ * sending the run back to the same step is a loop, not a recovery.
+ *
+ * It is the user's rule (2026-10-02): "if it keeps looping back to the same
+ * step and not progressing ENOUGH TIMES, it should count as failed". It hands
+ * the Flow to repair and never ends the task, and any progress starts it again.
+ * Returns to a lifecycle checkpoint are judged by the same number
+ * (`../step-loop/lifecycle/route-guard.ts`).
  */
 export const AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT = 3;
 
@@ -27,6 +33,14 @@ export function automationStudioRunProgressMark(attempts: readonly AutomationStu
     if (LOOP_DEFINITION_IDS.has(attempt.definitionId) && attempt.route === "body") passes += 1;
   }
   return acted.size + passes;
+}
+
+/** The latest route taken to one place: the run's progress mark then, and how many returns in a row had been made without it moving. */
+export type AutomationStudioRouteTaken = { mark: number; returns: number };
+
+/** How many returns without progress in a row a route taken now, at `mark`, would be: none on the first route there or after any progress. */
+export function automationStudioReturnsWithoutProgress(previous: AutomationStudioRouteTaken | undefined, mark: number): number {
+  return previous !== undefined && previous.mark === mark ? previous.returns + 1 : 0;
 }
 
 /** Whether a route may be taken, or how many returns without progress it would have been. */
@@ -53,12 +67,12 @@ export type AutomationStudioStateRouteGuard = {
 
 /** A fresh guard, one per run. */
 export function automationStudioStateRouteGuard(): AutomationStudioStateRouteGuard {
-  const routes = new Map<string, { mark: number; returns: number }>();
+  const routes = new Map<string, AutomationStudioRouteTaken>();
   const reopened = new Map<string, number>();
   return {
     admit(nodeId, mark) {
       const previous = routes.get(nodeId);
-      const returns = previous && previous.mark === mark ? previous.returns + 1 : 0;
+      const returns = automationStudioReturnsWithoutProgress(previous, mark);
       if (returns > AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT) return { admitted: false, returns };
       routes.set(nodeId, { mark, returns });
       return { admitted: true };

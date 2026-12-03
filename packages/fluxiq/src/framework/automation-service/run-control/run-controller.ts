@@ -14,9 +14,16 @@
 // paused -- only the page may differ, if a person acted on it, and the next
 // node reads the page as it finds it.
 //
-// A held run is bounded. Past `maxPausedMs` it stops itself, cancelled, rather
-// than holding a browser and an admission for as long as nobody
-// comes back.
+// A held run is held until a person resumes or stops it, or the run's own
+// signal stops it (t1131). No clock ends it: "a task ends only with its final
+// result or with its budget gone" (user, 2026-11-03), and a paused run spends
+// nothing. It once stopped itself, cancelled, after fifteen minutes. A person
+// who walked away keeps their run where it stood; what it holds (its browser,
+// its admission) is released by Stop, or when its host ends the run.
+//
+// Its control history is the run's own, kept whole while the run lives and let
+// go with the controller when the run ends (`./registry.ts`, `close`); it once
+// kept only the latest 50 events.
 
 import type {
   AutomationStudioRunCheckpoint,
@@ -29,16 +36,6 @@ import type {
   AutomationStudioRunControlState
 } from "../../../runtime/automation-host/index.ts";
 
-/**
- * How long a run may stay held before it stops itself. It matches how long the
- * web panel reads a run back after its request was cut short, so a run held
- * past it would be one no open panel was still watching.
- */
-export const AUTOMATION_STUDIO_RUN_CONTROL_MAX_PAUSED_MS = 15 * 60_000;
-
-/** The most control events one run keeps; a run toggled without end keeps its latest. */
-const MAX_HISTORY = 50;
-
 /** How much of a person's reason or note is kept. */
 const MAX_TEXT = 500;
 
@@ -48,7 +45,6 @@ export type AutomationStudioRunControllerInput = {
   /** The run's own abort signal: stopping a held run lets it go as stopped. */
   signal?: AbortSignal;
   now?: () => number;
-  maxPausedMs?: number;
 };
 
 export class AutomationStudioRunController implements AutomationStudioRunControlGate {
@@ -56,7 +52,6 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   private readonly runId: string;
   private readonly signal: AbortSignal | undefined;
   private readonly now: () => number;
-  private readonly maxPausedMs: number;
   private state: AutomationStudioRunControlState = "running";
   private holder: AutomationStudioRunControlHolder | null = null;
   private phase: AutomationStudioRunControlPhase = "executing";
@@ -66,7 +61,6 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   private heldAt: AutomationStudioRunCheckpoint | undefined;
   private lastNodeId: string | undefined;
   private release: ((outcome: AutomationStudioRunCheckpointOutcome) => void) | undefined;
-  private expiry: ReturnType<typeof setTimeout> | undefined;
   private readonly history: AutomationStudioRunControlEvent[] = [];
   private readonly onAbort = () => this.stopHeld();
 
@@ -75,7 +69,6 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.runId = input.runId;
     this.signal = input.signal;
     this.now = input.now ?? Date.now;
-    this.maxPausedMs = Math.max(1, input.maxPausedMs ?? AUTOMATION_STUDIO_RUN_CONTROL_MAX_PAUSED_MS);
     this.signal?.addEventListener("abort", this.onAbort, { once: true });
   }
 
@@ -131,8 +124,6 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.heldAt = { nodeId: at.nodeId, step: at.step };
     this.pausedAt = this.now();
     this.record({ kind: "paused", at: this.pausedAt, holder: this.holder ?? "fluxiq", nodeId: at.nodeId, step: at.step });
-    this.expiry = setTimeout(() => this.expire(), this.maxPausedMs);
-    (this.expiry as { unref?: () => void }).unref?.();
     return new Promise((resolve) => { this.release = resolve; });
   }
 
@@ -149,7 +140,7 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
       phase: this.phase,
       ...(this.state === "paused" && this.heldAt ? { nodeId: this.heldAt.nodeId, step: this.heldAt.step } : {}),
       ...(this.state !== "running" && this.requestedAt !== undefined ? { requestedAt: this.requestedAt } : {}),
-      ...(this.state === "paused" && this.pausedAt !== undefined ? { pausedAt: this.pausedAt, expiresAt: this.pausedAt + this.maxPausedMs } : {}),
+      ...(this.state === "paused" && this.pausedAt !== undefined ? { pausedAt: this.pausedAt } : {}),
       ...(this.state !== "running" && this.reason ? { reason: this.reason } : {}),
       ...(this.lastNodeId ? { lastNodeId: this.lastNodeId } : {}),
       history: [...this.history]
@@ -172,17 +163,7 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     }
   }
 
-  private expire(): void {
-    if (this.state !== "paused" || !this.heldAt || this.pausedAt === undefined) return;
-    const pausedMs = this.now() - this.pausedAt;
-    this.record({ kind: "expired", at: this.now(), nodeId: this.heldAt.nodeId, pausedMs });
-    const minutes = Math.max(1, Math.round(this.maxPausedMs / 60_000));
-    this.letGo({ outcome: "stop", message: `The run was stopped because it stayed paused for more than ${minutes} ${minutes === 1 ? "minute" : "minutes"}.` });
-  }
-
   private letGo(outcome: AutomationStudioRunCheckpointOutcome): void {
-    if (this.expiry !== undefined) clearTimeout(this.expiry);
-    this.expiry = undefined;
     const release = this.release;
     this.release = undefined;
     this.state = "running";
@@ -196,7 +177,6 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
 
   private record(event: AutomationStudioRunControlEvent): void {
     this.history.push(event);
-    if (this.history.length > MAX_HISTORY) this.history.splice(0, this.history.length - MAX_HISTORY);
   }
 }
 

@@ -13,7 +13,7 @@
 //
 // **Where the domain's detail is read.** The web domain (t369) reports, for a
 // failed wait for text or assert on text, `textPresence: "hidden" | "absent"`
-// and `visibleNear: string[]` (at most three snippets of at most 80 characters;
+// and `visibleNear: string[]` (the snippets near it;
 // a snippet the extension's secret screen would change is dropped there). They
 // are not on the failure record, whose parser refuses any unknown key; they
 // ride on the action result the dispatch returned, `payload.result`, which a
@@ -25,12 +25,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
-
-/** The bounds the domain's contract states; a longer list or snippet is cut to them. */
-const VISIBLE_NEAR_MAX_ITEMS = 3;
-const VISIBLE_NEAR_MAX_CHARS = 80;
-/** The most of an awaited text quoted back to the model. */
-const AWAITED_MAX_CHARS = 120;
+import { modelViewText } from "../../../../runtime/model-presentation/index.ts";
 
 /** A step that waits for or checks something on the page, by its node: the web domain's `wait_for_text`, `wait_for_selector` and `assert`. */
 const CHECK_NODE = /(?:^|[.\-_])(?:wait|assert)/u;
@@ -60,13 +55,13 @@ export function automationStudioTrialCheckStepFeedback(node: AutomationStudioFlo
 /** The text a check waited for: a wait's `text`, or the first text an assert's conditions expect. */
 function awaitedText(parameters: JsonObject | undefined): string | undefined {
   const direct = parameters?.text;
-  if (typeof direct === "string") return bounded(direct, AWAITED_MAX_CHARS);
+  if (typeof direct === "string") return bounded(direct);
   const assert = parameters?.assert;
   const conditions = assert && typeof assert === "object" && !Array.isArray(assert) ? assert.conditions : undefined;
   if (!Array.isArray(conditions)) return undefined;
   for (const condition of conditions) {
     const expected = condition && typeof condition === "object" && !Array.isArray(condition) ? condition.expected : undefined;
-    if (typeof expected === "string") return bounded(expected, AWAITED_MAX_CHARS);
+    if (typeof expected === "string") return bounded(expected);
   }
   return undefined;
 }
@@ -81,7 +76,7 @@ function readDetail(place: unknown): { textPresence?: "hidden" | "absent"; visib
   const { textPresence, visibleNear } = place as Readonly<Record<string, unknown>>;
   const presence = textPresence === "hidden" || textPresence === "absent" ? textPresence : undefined;
   const near = Array.isArray(visibleNear)
-    ? visibleNear.filter((item): item is string => typeof item === "string").map((item) => bounded(item, VISIBLE_NEAR_MAX_CHARS)).filter((item): item is string => item !== undefined).slice(0, VISIBLE_NEAR_MAX_ITEMS)
+    ? visibleNear.filter((item): item is string => typeof item === "string").map((item) => bounded(item)).filter((item): item is string => item !== undefined)
     : [];
   if (!presence && !near.length) return undefined;
   return { ...(presence ? { textPresence: presence } : {}), ...(near.length ? { visibleNear: near } : {}) };
@@ -96,8 +91,8 @@ function objectAt(value: unknown, ...path: string[]): Readonly<Record<string, un
   return current && typeof current === "object" && !Array.isArray(current) ? current as Readonly<Record<string, unknown>> : undefined;
 }
 
-/** One line, whitespace collapsed, at most `max` characters; nothing for an empty text. */
-function bounded(text: string, max: number): string | undefined {
+/** One line, whitespace collapsed, whole while it fits the model-view allowance; nothing for an empty text. */
+function bounded(text: string): string | undefined {
   const line = text.replace(/\s+/gu, " ").trim();
-  return line ? line.slice(0, max) : undefined;
+  return line ? modelViewText(line).text : undefined;
 }

@@ -88,10 +88,10 @@ describe("the policy a node runs under, as the run sets its floor", () => {
     expect(under({ nodeAttempts: 2 }, () => automationStudioNodeRetryPolicy(flowOf([node]), node, {})).maxAttempts).toBe(4);
   });
 
-  it("honours a run's attempts past the 25 a document may declare", () => {
+  it("honours a run's attempts past what a document declares, and a document's own as declared (t1131)", () => {
     const declared = actionNode("act", { retry: { maxAttempts: 30 } });
     expect(under({ nodeAttempts: 101 }, () => automationStudioNodeRetryPolicy(flowOf([declared]), declared, {})).maxAttempts).toBe(101);
-    expect(automationStudioNodeRetryPolicy(flowOf([declared]), declared, {}).maxAttempts).toBe(25);
+    expect(automationStudioNodeRetryPolicy(flowOf([declared]), declared, {}).maxAttempts).toBe(30);
   });
 
   it("is never cut below the run's attempts by the run's per-action allowance", () => {

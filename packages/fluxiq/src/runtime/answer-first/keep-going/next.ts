@@ -1,12 +1,12 @@
 // The plan's hard rule as a table (answer-first plan, "Keep Going Until The
 // Result"): given how a round ended, what comes next. Nothing but a judged
 // result, a budget gone or a person's Stop ends a task, so this never returns a
-// failure -- save a request the provider refused, which asking again cannot get
-// past (`./refused-request.ts`). Order matters:
+// failure. A call only a person can get past waits for them (`./refused-request.ts`).
+// Order matters:
 //   1. a person's Stop               -> stopped
 //   2. the result achieved           -> achieved
 //   3. purse refusal / empty balance -> budget_out
-//   4. the provider refused it       -> refused (never waited on or asked again)
+//   4. only a person can get past it -> refused (asked once; the run waits for them)
 //   5. the model service silent      -> backoff (costs nothing)
 //   6. everything else, unknown errors and codes included -> fresh_round
 
@@ -27,6 +27,11 @@ function freshRound(reason: string): AutomationStudioAnswerFirstNext {
   return { kind: "fresh_round", why, note };
 }
 
+function refusedBy(error: unknown): AutomationStudioAnswerFirstNext {
+  const { words, say } = automationStudioAnswerFirstRefusedRequest(error)!;
+  return { kind: "refused", why: words, say };
+}
+
 export function automationStudioAnswerFirstNext(input: {
   end: AutomationStudioAnswerFirstRoundEnd;
   aborted: boolean;
@@ -42,7 +47,7 @@ export function automationStudioAnswerFirstNext(input: {
     const kind = automationStudioAnswerFirstThrownKind(end.error);
     if (kind === "purse") return { kind: "budget_out", why: "purse" };
     if (kind === "empty_balance") return { kind: "budget_out", why: "empty_balance" };
-    if (kind === "refused") return { kind: "refused", why: automationStudioAnswerFirstRefusedRequest(end.error)!.words };
+    if (kind === "refused") return refusedBy(end.error);
     if (kind === "silent") return { kind: "backoff", ...automationStudioAnswerFirstBackoff(input.backoffs) };
     return freshRound("something unexpected went wrong");
   }

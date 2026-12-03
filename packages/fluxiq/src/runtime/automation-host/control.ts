@@ -34,7 +34,6 @@ export type AutomationStudioRunControlEvent =
   | { kind: "pause_requested"; at: number; holder: AutomationStudioRunControlHolder; reason?: string }
   | { kind: "paused"; at: number; holder: AutomationStudioRunControlHolder; nodeId: string; step: number }
   | { kind: "resumed"; at: number; nodeId?: string; afterManualAction: boolean; note?: string }
-  | { kind: "expired"; at: number; nodeId: string; pausedMs: number }
   | { kind: "stopped_while_paused"; at: number; nodeId: string };
 
 /**
@@ -53,8 +52,6 @@ export type AutomationStudioRunControlSnapshot = {
   step?: number;
   requestedAt?: number;
   pausedAt?: number;
-  /** When a held run stops itself rather than holding its browser and admission forever. */
-  expiresAt?: number;
   reason?: string;
   /** The last node the run reached, paused or not. */
   lastNodeId?: string;

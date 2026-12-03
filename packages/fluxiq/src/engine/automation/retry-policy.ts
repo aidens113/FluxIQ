@@ -32,8 +32,7 @@ export type AutomationStudioNodeRetryPolicy = {
  * reads it below; a node run outside a graph run -- a domain running one node
  * against a live page while a build explores or tests its draft -- goes
  * through `automationStudioDispatchWithNodeRetries` (`./outside-graph/retries.ts`),
- * which reads it too; and the Flow settings' `maxRetriesPerAction` default is
- * derived from it (`model/flows.ts`).
+ * which reads it too. A new Flow's settings store no retry count (t1131).
  *
  * It is a floor. A Flow, a node, a Retry node or a run may ask for more
  * attempts, and the run's `maxRetriesPerAction` caps what they ask for, but
@@ -59,9 +58,7 @@ export const AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY: AutomationStudioNodeRe
  *
  * A run's overrides frame (`runWithAutomationStudioRunOverrides`) may raise the
  * attempts every node gets and give the waits between them. Its attempts are a
- * floor, never fewer than the default's, and are not held to
- * `MAX_DECLARED_ATTEMPTS`: that bound keeps a malformed document from pinning a
- * run, and a frame is a caller's validated setting, not a document. Without a
+ * floor, never fewer than the default's. Without a
  * frame, or for what a frame leaves out, this is the default above, the very
  * object. The frame lives in the run's own async chain, so two runs in one
  * process each read their own.
@@ -86,9 +83,6 @@ const CONTAINER_RETRY_POLICY: AutomationStudioNodeRetryPolicy = Object.freeze({ 
 
 /** The node that declares a retry policy for the branch its `success` port feeds. */
 const RETRY_NODE_DEFINITION_ID = "builtin.timing.retry";
-
-/** The most attempts any declaration may ask for, so a malformed document cannot pin a run to one node. */
-const MAX_DECLARED_ATTEMPTS = 25;
 
 /**
  * The policy this node runs under -- a Call Subflow container excepted, which
@@ -200,7 +194,7 @@ function retryNodeGovernsNode(flow: AutomationStudioFlowDocument, retryNode: Aut
 /** The Retry node's own parameters, read as a policy: `attempts`, `delayMs` and `backoff` become attempts and waits. */
 function retryNodeRetryPolicy(retryNode: AutomationStudioFlowNode): AutomationStudioNodeRetryPolicy | undefined {
   const parameters = retryNode.parameterValues ?? {};
-  const attempts = boundedAttempts(parameters.attempts);
+  const attempts = declaredAttempts(parameters.attempts);
   const delayMs = finiteNonNegative(parameters.delayMs) ?? 500;
   if (attempts === undefined) return undefined;
   const backoff = typeof parameters.backoff === "string" ? parameters.backoff : "fixed";
@@ -215,7 +209,7 @@ function retryNodeRetryPolicy(retryNode: AutomationStudioFlowNode): AutomationSt
 function declaredRetryPolicy(value: JsonValue | undefined, defaultBackoffMs: readonly number[]): AutomationStudioNodeRetryPolicy | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const declared = value as JsonObject;
-  const attempts = boundedAttempts(declared.maxAttempts ?? declared.attempts);
+  const attempts = declaredAttempts(declared.maxAttempts ?? declared.attempts);
   if (attempts === undefined) return undefined;
   const backoffMs = declaredBackoff(declared.backoffMs ?? declared.delayMs, attempts);
   return { maxAttempts: attempts, backoffMs: backoffMs ?? defaultBackoffMs };
@@ -234,16 +228,23 @@ function declaredBackoff(value: JsonValue | undefined, attempts: number): readon
 /** A policy the caller supplied directly, held to the same bounds as a declared one. */
 function boundedPolicy(policy: AutomationStudioNodeRetryPolicy | undefined, defaultBackoffMs: readonly number[]): AutomationStudioNodeRetryPolicy | undefined {
   if (!policy) return undefined;
-  const attempts = boundedAttempts(policy.maxAttempts);
+  const attempts = declaredAttempts(policy.maxAttempts);
   if (attempts === undefined) return undefined;
   const waits = policy.backoffMs.filter((entry) => Number.isFinite(entry) && entry >= 0);
   return { maxAttempts: attempts, backoffMs: waits.length ? waits : defaultBackoffMs };
 }
 
-function boundedAttempts(value: JsonValue | undefined): number | undefined {
+/**
+ * A declaration's attempts, taken as declared: no ceiling cuts them (t1131; it
+ * was 25, which ended a node's retries before what its author asked for). A
+ * value that is not a whole number of at least one is not a declaration and is
+ * read as none. A Stop ends a node between its attempts and in its wait.
+ */
+function declaredAttempts(value: JsonValue | undefined): number | undefined {
   const attempts = finiteNonNegative(value);
   if (attempts === undefined || attempts < 1) return undefined;
-  return Math.min(MAX_DECLARED_ATTEMPTS, Math.floor(attempts));
+  const whole = Math.floor(attempts);
+  return Number.isSafeInteger(whole) ? whole : undefined;
 }
 
 function finiteNonNegative(value: JsonValue | undefined): number | undefined {
