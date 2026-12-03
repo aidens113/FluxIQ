@@ -2,9 +2,8 @@
 
 A pipeline calls a FluxNode once for each record in a list, then shapes the results. Here it
 looks up the price of every SKU in a list and builds a report, sorted cheapest first. The
-FluxNode it calls runs in the web environment (`runtime: "web"`, with `scope.sites`). A pipeline
-works the same with any environment: only the called FluxNode's `runtime`, `start` and `scope`
-change. See [defining an environment](../guides/defining-an-environment.md).
+FluxNode it calls works a made-up shop app in an Android environment. A pipeline works the same with
+any environment: only the called FluxNode's `runtime`, `start` and `scope` change. See [defining an environment](../guides/defining-an-environment.md).
 
 ```ts
 import { FluxIQ, defineFluxNode, pipeline, z } from "@fluxiq/sdk";
@@ -12,12 +11,12 @@ import { FluxIQ, defineFluxNode, pipeline, z } from "@fluxiq/sdk";
 // 1. The FluxNode the pipeline calls, once per SKU.
 const lookup = defineFluxNode({
   name: "shop.product-price",
-  runtime: "web",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "Read the current price of the product with SKU {sku}, including its currency.",
-  start: "https://shop.example/",
+  start: "com.example.shop",
   inputs: z.object({ sku: z.string() }),
   outputs: z.object({ price: z.number().min(0), currency: z.string() }),
-  scope: { sites: ["shop.example"], acts: [] }
+  scope: { apps: ["com.example.shop"], acts: [] }
 });
 
 // 2. The shape of each report row.

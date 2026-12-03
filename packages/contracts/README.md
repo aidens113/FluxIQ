@@ -1,6 +1,6 @@
 # @fluxiq/contracts
 
-Browser-safe shared contracts for FluxIQ: the data shapes and runtime schemas that the engine, the SDK and every
+Shared contracts for FluxIQ, for any JavaScript platform: the data shapes and runtime schemas that the engine, the SDK and every
 client agree on.
 
 ```ts
@@ -18,7 +18,7 @@ The three entries to start with:
 
 - `@fluxiq/contracts/fluxnode`: the FluxNode spec, run events, results and options. FluxNodes are the only way into FluxIQ.
 - `@fluxiq/contracts/connection`: `FluxIQServerConnection`, a `url` and a credential (`api-key`, `paired-client` or `panel-session`) that reach any server.
-- `@fluxiq/contracts/environment-nodes`: `defineEnvironment`, the one shape an environment plugs in with: nodes with attributes (each with a matching weight and an opt-in `showToModel`) and the actions each node offers.
+- `@fluxiq/contracts/environment-nodes`: `defineEnvironment`, the one shape an environment plugs in with: its `runtime` (the name FluxNodes use to run there), nodes with attributes (each with a matching weight and an opt-in `showToModel`) and the actions each node offers.
 
 Most programs use these through [`@fluxiq/sdk`](https://github.com/aidens113/FluxIQ/blob/main/packages/sdk/README.md),
 which re-exports what a client needs. The other entries (such as `@fluxiq/contracts/client-gateway`) describe the

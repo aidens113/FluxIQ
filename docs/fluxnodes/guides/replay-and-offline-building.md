@@ -70,7 +70,7 @@ import { defineFluxNode, z } from "@fluxiq/sdk";
 
 export const readTasks = defineFluxNode({
   name: "tasks.read-open",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "List the tasks that are not done.",
   start: "com.example.tasks",
   inputs: z.object({}),
@@ -131,15 +131,14 @@ and a short `note` written for the person. `scope: "after_draft"` is the whole d
 These counts come from provider-free tests, in which a scripted model stands in for the real one and every
 call it is asked is counted. They are measured, not estimated.
 
-**A web job site, saving a listed job** (a domain proof run in the web client's own repository, the test
-`ten-scenario-offline-proof.test.ts`):
+**A ticket kiosk, buying a pass** (the [quick start](../../../README.md#quick-start) itself; Core's
+`packages/fluxiq/src/tests/readme-quick-start.test.ts` runs its files end to end):
 
-| Stage | Model calls |
-| --- | --- |
-| Exploring run | 4 |
-| Offline engine, between its start and end | 0 |
-| The next run, replayed | 0 |
-| The same Flow exported and imported into a fresh engine, then replayed | 0 |
+| Stage | Model calls | Where they went |
+| --- | --- | --- |
+| Exploring run | 5 | 5 decisions; the FluxNode's own check needs no judge |
+| Offline engine, between its start and end | 0 | None, and nothing happened on the kiosk |
+| The next run, replayed | 0 | None; the result's cost is `{calls: 0, tokens: 0, usd: 0}` |
 
 The engine passed its one recording (`passed 1, failed 0, notCovered 0`) without asking the model anything.
 

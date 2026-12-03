@@ -46,15 +46,16 @@ still works. It never shows a key's private half, and the list never carries one
 
 There are two ways to get a key. Either way, the key acts as you.
 
-**Make one in the panel.** Press **Make a key**. Your browser makes the pair, sends only the public half to the
-panel, and shows the private half once, as one line that starts `fxkey1.`, with a **Copy** button. Copy it then.
+**Make one in the panel.** Press **Make a key**. The panel makes the pair on your own computer, sends only the public half to the
+server, and shows the private half once, as one line that starts `fxkey1.`, with a **Copy** button. Copy it then.
 FluxIQ cannot show it again, because it never had it. If you lose it, revoke the key and make a new one. Press
 **I have saved it** and the screen forgets it. Keep it where your program reads secrets, such as `FLUXIQ_KEY`,
-never in a web page or in your code. A browser that cannot make Ed25519 keys says so, and opens the second way.
+never in code people download or in your repository. Where the panel cannot make Ed25519 keys, it says so and opens the
+second way.
 
 **Make one on your computer and add its public half.**
 
-1. Run `npx fluxiq init`. It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only) and
+1. Run `npx fluxiq init` ([if it answers `Unknown command`](../README.md#the-command-line)). It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only) and
    `~/.fluxiq/keys/owner.pub` (public), and a `[default]` profile in `~/.fluxiq/credentials`. It prints the key's
    id. Nothing is written into your project and nothing secret is printed. Running it again changes nothing that
    exists.
@@ -88,11 +89,11 @@ const named = await FluxIQ.connect({
 });
 ```
 
-Never put a private key in a web page. `@fluxiq/sdk/client` refuses one (`key_unreadable`).
+Never put a private key in code people download. `@fluxiq/sdk/client` refuses one (`key_unreadable`).
 
 ### A paired-client token
 
-A paired client is a program that holds a device or environment (the browser extension, a phone app, a kiosk) and
+A paired client is a program that holds a device or environment (a phone, a kiosk, a desktop program) and
 that a person approved in the panel.
 
 1. The client connects to the server's gateway with no credential. The server answers that pairing is needed and
@@ -119,7 +120,7 @@ person who approved it is disabled or removed.
 
 ### The panel session
 
-A page the panel serves is already signed in. It uses the panel's own cookie, so there is nothing to get:
+Code the panel serves is already signed in. It uses the panel's own cookie, so there is nothing to get:
 
 ```ts
 import { FluxIQ } from "@fluxiq/sdk/client";
@@ -139,9 +140,9 @@ DeepSeek, and paste the key. FluxIQ keeps it sealed and never shows it again.
 - With no enabled key, a run that needs a model does not fail. It ends `waiting_for_person` with
   `waitingReason: "setup"`, and carries on when you add the key. A run that only replays a saved Flow needs no key.
 - For the local engine, the key goes into the data directory the engine serves. See the
-  [quick start](../README.md#five-minute-quickstart).
+  [quick start](../README.md#quick-start).
 
-Logins and keys a Flow uses on other sites are separate. They are under **Settings**, **Advanced**, **Saved logins
+Logins and keys a Flow uses for other services are separate. They are under **Settings**, **Advanced**, **Saved logins
 and keys for Flows**.
 
 ## What each credential may do
