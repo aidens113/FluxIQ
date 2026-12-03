@@ -14,6 +14,10 @@ export type FakeFluxNodeOptions = {
   refuseAll?: { apiCode: string; message: string };
   /** A plain error every start throws after being recorded, as a lost connection does. */
   failStart?: string;
+  /** A refusal every `startRun` answers with, as the SDK throws one. */
+  refuseResume?: { apiCode: string; message: string; issues?: Array<{ path: string; code: string; message: string }> };
+  /** Runs `listRuns` lists, newest first, with the result `getRun` answers for each. */
+  runs?: Array<{ runId: string; name: string; state: string; startedAt: number; endedAt?: number; result?: Record<string, unknown> }>;
   /** What `control` and `stop` throw, as a refusal. */
   failControl?: string;
 };
@@ -23,6 +27,7 @@ export function fakeFluxNodeClient(options: FakeFluxNodeOptions = {}) {
   const answers: Array<{ runId: string; answer: unknown }> = [];
   const stopped: string[] = [];
   const controls: Array<{ runId: string; action: string }> = [];
+  const resumed: Array<Record<string, unknown>> = [];
   const result = (name: string) => ({
     runId: "run-1",
     name,
@@ -41,6 +46,15 @@ export function fakeFluxNodeClient(options: FakeFluxNodeOptions = {}) {
     answers,
     stopped,
     controls,
+    resumed,
+    startRun: async (request: Record<string, unknown>) => {
+      resumed.push(structuredClone(request));
+      if (options.refuseResume) throw Object.assign(new Error(options.refuseResume.message), options.refuseResume);
+      return { runId: `run-${resumed.length + 1}`, name: lastName, state: "running", startedAt: 1, eventsPath: "/x", cost: { calls: 0, tokens: 0, usd: 0 } };
+    },
+    listRuns: async (query: { name?: string; state?: string } = {}) => ({
+      runs: (options.runs ?? []).filter((run) => (query.name === undefined || run.name === query.name) && (query.state === undefined || run.state === query.state)).map(({ result: _result, ...run }) => ({ ...run, cost: { calls: 0, tokens: 0, usd: 0 } }))
+    }),
     startFlowRun: async (flowId: string, home: string, request: NonNullable<Parameters<PanelFluxNodeClient["startFlowRun"]>[2]> = {}) => {
       started.push({ flowId, home, ...request });
       if (options.failStart) throw new Error(options.failStart);
@@ -67,7 +81,7 @@ export function fakeFluxNodeClient(options: FakeFluxNodeOptions = {}) {
       stopped.push(runId);
       return { runId, name: lastName, state: "stopped", startedAt: 1, eventsPath: "/x", cost: { calls: 0, tokens: 0, usd: 0 }, result: result(lastName) };
     },
-    getRun: async (runId: string) => ({ runId, name: lastName, state: "running", startedAt: 1, eventsPath: "/x", cost: { calls: 0, tokens: 0, usd: 0 } })
+    getRun: async (runId: string) => ({ ...(options.runs ?? []).find((run) => run.runId === runId), runId, name: lastName, state: "running", startedAt: 1, eventsPath: "/x", cost: { calls: 0, tokens: 0, usd: 0 } })
   };
-  return client as unknown as PanelFluxNodeClient & Pick<typeof client, "started" | "answers" | "stopped" | "controls">;
+  return client as unknown as PanelFluxNodeClient & Pick<typeof client, "started" | "answers" | "stopped" | "controls" | "resumed">;
 }

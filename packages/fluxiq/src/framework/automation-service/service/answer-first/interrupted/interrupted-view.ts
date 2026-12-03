@@ -4,7 +4,7 @@
 //
 // An attempt that returned waiting on a person-only check, with nobody to ask, did not get cut
 // off. It said what it needs and stopped, so it stays as it is (`./check-missing.ts`). The same for one
-// that kept getting stuck with nobody to ask.
+// that kept getting stuck with nobody to ask, and one waiting for a client to connect (`../client-wait/`).
 
 import type { AutomationStudioTaskAttemptFields } from "@fluxiq/contracts/automation";
 import type { AutomationStudioAnswerFirstAttemptRecord } from "../attempt-store/index.ts";
@@ -15,7 +15,8 @@ export function automationStudioAnswerFirstInterruptedView(record: AutomationStu
   const { attempt } = record;
   if (attempt.status !== "working" && attempt.status !== "waiting_for_person") return undefined;
   if (attempt.status === "waiting_for_person") {
-    if (attempt.waitingFor === "interrupted") return undefined;
+    // Written only by an ending, never while an attempt works: it said what it needs and stopped.
+    if (attempt.waitingFor === "interrupted" || attempt.waitingFor === "client_not_connected") return undefined;
     if (attempt.waitingFor === "person_only_check" && record.result?.missingWhat?.includes(AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING)) return undefined;
     if (attempt.waitingFor === "stuck_in_a_loop" && record.result?.missingWhat?.includes(AUTOMATION_STUDIO_ANSWER_FIRST_STUCK_MISSING)) return undefined;
   }

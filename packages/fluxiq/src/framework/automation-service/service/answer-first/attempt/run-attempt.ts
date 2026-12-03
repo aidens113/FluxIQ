@@ -68,7 +68,8 @@ import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
 import { automationStudioRunOverrides, runWithAutomationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
 import { automationStudioLlmStepLogScope } from "../../../../../runtime/llm/step-log/index.ts";
 import { automationStudioAnswerFirstAttemptStoreOf } from "../attempt-store/index.ts";
-import { automationStudioAnswerFirstCarriedOpening, automationStudioAnswerFirstCarryOnScope, type AutomationStudioAnswerFirstCarriedOpening, type AutomationStudioAnswerFirstCarryOnHold } from "../carry-on/index.ts";
+import { automationStudioAnswerFirstCarriedOpening, automationStudioAnswerFirstCarryOnScope, automationStudioAnswerFirstNotBegun, type AutomationStudioAnswerFirstCarriedOpening, type AutomationStudioAnswerFirstCarryOnHold } from "../carry-on/index.ts";
+import { AutomationStudioAnswerFirstClientLeft, automationStudioAnswerFirstClientMissing, automationStudioAnswerFirstClientsOf, automationStudioAnswerFirstLeftAnswers, automationStudioAnswerFirstWaitsAtStart } from "../client-wait/index.ts";
 import { automationStudioAnswerFirstCallerApplied, automationStudioAnswerFirstScopeGate } from "../caller/index.ts";
 import { automationStudioAnswerFirstPermissionAtStart } from "../chat-permission/index.ts";
 import { automationStudioAnswerFirstCompletionCheck, automationStudioAnswerFirstReplayOf, automationStudioAnswerFirstShownSummary } from "../completion/index.ts";
@@ -84,6 +85,7 @@ import { automationStudioAnswerFirstCopyRows, automationStudioAnswerFirstRowSink
 import { automationStudioAnswerFirstActWrites, automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
 import { automationStudioAnswerFirstResultFeed, automationStudioAnswerFirstRestoreResult } from "../result-feed/index.ts";
 import { automationStudioAnswerFirstRunAgainScope, type AutomationStudioAnswerFirstRunAgainHold } from "../run-again/index.ts";
+import { automationStudioAnswerFirstStandInOf } from "../stand-in/index.ts";
 import { automationStudioAnswerFirstTaskMemoryOf } from "../task-memory/index.ts";
 import { automationStudioAnswerFirstActEvidence, automationStudioAnswerFirstBeforeReadingsOf, automationStudioAnswerFirstCarriedEvidenceOf, automationStudioAnswerFirstCarriedTrail, automationStudioAnswerFirstEarlierBefore, automationStudioAnswerFirstWitnesses } from "../witnesses/index.ts";
 import { automationStudioAnswerFirstAccounting } from "./accounting.ts";
@@ -218,9 +220,11 @@ async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Pro
   const start = async (classes: readonly string[] = []): Promise<void> => {
     if (started) return;
     started = true;
-    await automationStudioAnswerFirstPermissionAtStart({ owner: input.owner, stores: input.stores, projectId: input.projectId, flowId: input.flowId, instructionText: input.instructionText, taskActs: [...(input.taskActs ?? []), ...classes], permissions: run.permissions, carriedOn: run.prior !== undefined });
+    await automationStudioAnswerFirstPermissionAtStart({ owner: input.owner, stores: input.stores, projectId: input.projectId, flowId: input.flowId, instructionText: input.instructionText, taskActs: [...(input.taskActs ?? []), ...classes], permissions: run.permissions, carriedOn: run.prior !== undefined && !automationStudioAnswerFirstNotBegun(run.prior) });
     run.permissions.closeAsking();
   };
+  // With no client to act through, nothing is asked of anyone and nothing runs: the attempt waits for the person to connect one (`../client-wait/`).
+  if (input.cancellation.signal()?.aborted !== true && automationStudioAnswerFirstWaitsAtStart(run, run.prior === undefined || automationStudioAnswerFirstNotBegun(run.prior))) return { ending: "waiting_for_client", explored: false };
   // A saved Flow contributes its actual assembled declarations to the same question, before any
   // witness look or engine step. A rejected assembly still starts before the exploration rounds.
   const ended = await automationStudioAnswerFirstFlowStage(run, start);
@@ -237,7 +241,10 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
     offline: input.offline, explored, ending,
     stopped: () => input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true,
     purseOut: () => purse.refusal !== undefined || run.completion.state.purseRefused === true || purse.leftUsd() <= 0,
-    check: (started) => automationStudioAnswerFirstOfflineCheck(run, input.offline!, { confirmed: ending === "achieved", started }),
+    check: (started) => {
+      automationStudioAnswerFirstStandInOf(run);
+      return automationStudioAnswerFirstOfflineCheck(run, input.offline!, { confirmed: ending === "achieved", started });
+    },
     repair: (note) => automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note)),
     draftKey: () => createHash("sha256").update(JSON.stringify(run.steps)).digest("hex")
   });
@@ -367,7 +374,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
     // A caller's own check and judge mode (`../completion/check.ts`); a chat attempt has the judge alone.
     ...(input.caller ? { confirm: { judge: input.caller.judge ?? "auto", check: input.caller.check } } : {}),
     // A replay of the saved Flow that ran exactly as its judged whole run is accepted on its record; any deviation is judged (`../completion/replay-stands.ts`).
-    replay: () => automationStudioAnswerFirstReplayOf(run),
+    // One carried on before it had begun runs its Flow as a new attempt does (`./flow-stage.ts`), so it is a replay as any is.
+    replay: () => automationStudioAnswerFirstReplayOf(automationStudioAnswerFirstNotBegun(run.prior) ? { ...run, prior: undefined } : run),
     judge: (summary) => automationStudioFlowLessJudge({
       personHeldMs: () => run.waitedMs,
       summary, provider: input.provider.provider, projectId, flowId, runId, deniedEvidenceKeys: input.binding?.deniedEvidenceKeys,
@@ -379,6 +387,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
       ...(input.provider.tokenLimits ? { tokenLimits: input.provider.tokenLimits } : {}),
       ...(cancellation.signal() ? { signal: cancellation.signal() } : {}),
       run: async (request) => {
+        // The judge is a model call too, and what it is shown of the target could not be read: with no client connected the attempt waits (`../client-wait/`).
+        if (run.clientNeeded && automationStudioAnswerFirstClientMissing(run)) throw new AutomationStudioAnswerFirstClientLeft();
         const judged = await input.runHarness(request);
         run.usage.estimatedInputTokens += judged.request.estimatedInputTokens;
         run.usage.inputTokens += judged.usage?.inputTokens ?? 0;
@@ -391,7 +401,8 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const describe = input.binding?.describeCall?.bind(input.binding);
   // A caller's scope, held before anything in the chain (`../caller/scope-gate.ts`); with none, the chain as it was.
   const chain = automationStudioAnswerFirstScopeGate(input.caller?.scope, automationStudioAnswerFirstCallChain({
-    domain: toTarget,
+    // An act its client went away in may have landed (`../client-wait/left-answer.ts`).
+    domain: automationStudioAnswerFirstLeftAnswers(() => run, toTarget),
     record, sink, witnesses, result,
     readRowsKey: input.binding?.readRowsKey,
     judgeEvidence,
@@ -430,7 +441,7 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   // A carried-on attempt that has been on the site goes on from the page as it stands, and only one that never got there goes to the start location.
   const arrived = (carried?.prior.liveSteps ?? 0) > 0;
   const run: AutomationStudioAnswerFirstAttemptRun = {
-    input, ports: automationStudioAnswerFirstAttemptPorts(input.owner), store, memory: opening.memory,
+    input, ports: automationStudioAnswerFirstAttemptPorts(input.owner), store, memory: opening.memory, clients: automationStudioAnswerFirstClientsOf(input),
     taskId: opening.taskId, route: opening.route, startedFrom: opening.startedFrom, startedWith: carried?.startedWith ?? opening.steps, path: carried?.path ?? "explore", decidedAfterRun: carried?.decidedAfterRun ?? false, forwardPassed: new Set(), askedAgain: again !== undefined || carried?.askedAgain === true,
     attemptId, ordinal: opening.ordinal, runId, startedAtMs: carried?.startedAtMs ?? session.startedAt, segmentStartedAtMs: session.startedAt, ...(session.processingReferenceTimeMs === null ? {} : { processingReferenceTimeMs: session.processingReferenceTimeMs }), ...(carried ? { prior: carried.prior } : {}),
     record, actWrites, tried, asked, sink, result, session: ending, witnesses, completion, trail, permissions, options: arrived ? input.continuingOptions() : input.harnessOptions,

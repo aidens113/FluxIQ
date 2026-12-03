@@ -135,6 +135,15 @@ export class AutomationStudioAnswerFirstAttemptStore {
     });
   }
 
+  /** Writes what the task's memory decided of the Flow this attempt left onto its row, and nothing else of the row. Throws where the attempt has no stored row. */
+  async saveProvenWhole(projectId: string, flowId: string, attemptId: string, provenWhole: boolean): Promise<void> {
+    await this.queued(projectId, flowId, async () => {
+      const stored = await this.read(projectId, flowId);
+      if (!stored?.attempts.some((each) => each.attempt.attemptId === attemptId)) throw new Error("The attempt whose Flow was decided on has no stored row.");
+      await this.write({ ...stored, attempts: stored.attempts.map((each) => (each.attempt.attemptId === attemptId ? { ...each, provenWhole } : each)) });
+    });
+  }
+
   private withJudgeIssue(previous: AutomationStudioAnswerFirstAttemptRecord, record: AutomationStudioAnswerFirstAttemptRecord, code: AutomationStudioAnswerFirstJudgeEvidenceIssue["code"], sourceOwner: object | undefined): { record: AutomationStudioAnswerFirstAttemptRecord; issue: AutomationStudioAnswerFirstJudgeEvidenceIssue; owner?: object } {
     const earlier = previous.judgeEvidenceIssue;
     const owner = automationStudioAnswerFirstJournalOwners.has(sourceOwner) && (!Object.hasOwn(previous, "judgeEvidenceIssue") || (earlier != null && (earlier.recoveredAtRevision !== undefined || this.issueOwners.get(sourceOwner) === earlier.receipt))) ? sourceOwner : undefined;
@@ -234,7 +243,7 @@ function withLatestCheckpoint(previous: AutomationStudioAnswerFirstAttemptRecord
 
 function readRecord(value: unknown): AutomationStudioAnswerFirstAttemptRecord | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const held = value as { attempt?: unknown; result?: unknown; tried?: unknown; steps?: unknown; candidateId?: unknown; draftKept?: unknown; replay?: unknown; processingReferenceTimeMs?: unknown; processing?: unknown; resultEvidence?: unknown; publications?: unknown; judgeEvidence?: unknown; judgeEvidenceIssue?: unknown };
+  const held = value as { attempt?: unknown; result?: unknown; tried?: unknown; steps?: unknown; candidateId?: unknown; draftKept?: unknown; replay?: unknown; provenWhole?: unknown; processingReferenceTimeMs?: unknown; processing?: unknown; resultEvidence?: unknown; publications?: unknown; judgeEvidence?: unknown; judgeEvidenceIssue?: unknown };
   if (held.processingReferenceTimeMs !== undefined && (!Number.isSafeInteger(held.processingReferenceTimeMs) || (held.processingReferenceTimeMs as number) < 0)) return undefined;
   const processing = held.processing === undefined ? undefined : readAutomationStudioAnswerFirstProcessingDeclaration(held.processing);
   if (held.processing !== undefined && processing === undefined) return undefined;
@@ -251,6 +260,7 @@ function readRecord(value: unknown): AutomationStudioAnswerFirstAttemptRecord | 
   if (held.draftKept !== undefined && held.draftKept !== "not_assembled" && held.draftKept !== "not_saved") return undefined;
   const replay = held.replay === undefined ? undefined : automationStudioAnswerFirstReplayVerdictRead(held.replay);
   if (held.replay !== undefined && replay === undefined) return undefined;
+  if (held.provenWhole !== undefined && typeof held.provenWhole !== "boolean") return undefined;
   return {
     attempt: attempt.attempt,
     ...(held.processingReferenceTimeMs === undefined ? {} : { processingReferenceTimeMs: held.processingReferenceTimeMs as number }),
@@ -266,7 +276,8 @@ function readRecord(value: unknown): AutomationStudioAnswerFirstAttemptRecord | 
     ...(held.steps !== undefined ? { steps: held.steps as AutomationStudioAnswerFirstAttemptRecord["steps"] & object } : {}),
     ...(typeof held.candidateId === "string" ? { candidateId: held.candidateId } : {}),
     ...(held.draftKept === "not_assembled" || held.draftKept === "not_saved" ? { draftKept: held.draftKept } : {}),
-    ...(replay ? { replay } : {})
+    ...(replay ? { replay } : {}),
+    ...(typeof held.provenWhole === "boolean" ? { provenWhole: held.provenWhole } : {})
   };
 }
 

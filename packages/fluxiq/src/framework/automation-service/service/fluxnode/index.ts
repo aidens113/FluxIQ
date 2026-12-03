@@ -4,6 +4,8 @@ export { createFluxNodeService, type FluxNodeServiceSource } from "./create-flux
 export * from "./fluxnode-service.ts";
 export { runFluxNode, type FluxNodeRunContext, type FluxNodeRunOutcome } from "./run-fluxnode.ts";
 export { createDirectoryFileWriter, createPipelineDatasets, fluxNodeFlowCaller, fluxNodePipelineResult, isRegisteredPipeline, pipelineSdkPort, runFluxNodePipeline, type FluxNodePipelineContext, type FluxNodeRegistered, type FluxNodeRegisteredPipeline } from "./pipeline/index.ts";
+// What a runtime that acts through clients says of them, so a run with none connected waits for the person to connect one.
+export type { AutomationRuntimeClients, AutomationRuntimeClientsCarrier } from "../answer-first/client-wait/index.ts";
 export { FluxNodeHostPool } from "./hosts/index.ts";
 export { FLUXNODE_ACT_CONSEQUENCES } from "./act-consequences.ts";
 export { fluxNodePermittedConsequences } from "./caller-options.ts";

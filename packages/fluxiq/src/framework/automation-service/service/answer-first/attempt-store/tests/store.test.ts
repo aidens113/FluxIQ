@@ -48,6 +48,25 @@ describe("the attempt store", () => {
     expect((await store.list("project.1", "flow.1")).map((each) => each.attempt.attemptId)).toEqual(["attempt.two"]);
   });
 
+  it("puts what the task's memory decided on the attempt's row and changes nothing else of it, across a new store (t1138)", async () => {
+    const { store, dir, flows } = await onDisk();
+    await store.save("project.1", "flow.1", { ...record("attempt.1"), candidateId: "candidate.1", replay: { stood: true } });
+    await store.save("project.1", "flow.1", record("attempt.2"));
+    const before = await store.list("project.1", "flow.1");
+    expect(before.map((each) => Object.hasOwn(each, "provenWhole"))).toEqual([false, false]);
+    await store.saveProvenWhole("project.1", "flow.1", "attempt.1", false);
+    const again = new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS);
+    expect(await again.list("project.1", "flow.1")).toEqual([{ ...before[0], provenWhole: false }, before[1]]);
+    await again.saveProvenWhole("project.1", "flow.1", "attempt.1", true);
+    expect(await again.get("project.1", "flow.1", "attempt.1")).toEqual({ ...before[0], provenWhole: true });
+    // No row to put it on is said, never a new row made of nothing but a decision.
+    await expect(again.saveProvenWhole("project.1", "flow.1", "attempt.none", true)).rejects.toThrow("no stored row");
+    // A decision that is no yes or no is a file that cannot be read, never a guess.
+    const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
+    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), provenWhole: "yes" }] }));
+    await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
+  });
+
   it("keeps how a replay was checked across a new store, and reads a verdict it does not know as a file it cannot read (t897)", async () => {
     const { store, dir, flows } = await onDisk();
     await store.save("project.1", "flow.1", { ...record("attempt.1"), replay: { stood: true } });

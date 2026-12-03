@@ -1,6 +1,7 @@
 import { automationStudioFlowBootstrapCatalogNames } from "../../flow-authoring/bootstrap/plan/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../harness/index.ts";
 import { automationStudioLlmPlaceDescribedNodes } from "./described-nodes.ts";
+import { automationStudioLlmEvidenceDecisionSchemaDrafts } from "../evidence-loop-decision.ts";
 import { automationStudioLlmLiftDraftGuide } from "./draft-guide.ts";
 import { automationStudioOverriddenText } from "../../run-overrides/index.ts";
 import { automationStudioLlmTaskOutputSchema } from "./output-schema.ts";
@@ -99,7 +100,7 @@ export function automationStudioLlmTaskMessages(request: AutomationStudioLlmTask
  * the window entry of the call that first described it (t289-G, W11), or on an
  * entry of its own (`./described-nodes.ts`, t869).
  *
- * The draft's guidance is in the head and the rest of the draft after the window
+ * The draft's guidance is in the head, from the first decision of a loop that drafts, and the rest of the draft after the window
  * (`./draft-guide.ts`, t869). Which entries of the window change is said in one
  * place (`../evidence-moves/evidence-that-moves.ts`).
  */
@@ -135,7 +136,7 @@ function providerEvidenceDecisionPayload(
   // Constant once its situations are in the window; a context that still lists them grows, and goes after it.
   const routingInFront = routing !== undefined && routing.situations.length === 0;
   const outputSchema = transport === "decision_tools" ? undefined : automationStudioLlmTaskOutputSchema(request);
-  const { guide, evidence } = automationStudioLlmLiftDraftGuide(automationStudioLlmPlaceDescribedNodes(request.context.flowBootstrap?.describedNodes ?? [], loop.evidence));
+  const { guide, evidence } = automationStudioLlmLiftDraftGuide(automationStudioLlmPlaceDescribedNodes(request.context.flowBootstrap?.describedNodes ?? [], loop.evidence), automationStudioLlmEvidenceDecisionSchemaDrafts(loop.decisionSchema));
   return {
     taskKind: request.taskKind,
     promptVersion: request.promptVersion,

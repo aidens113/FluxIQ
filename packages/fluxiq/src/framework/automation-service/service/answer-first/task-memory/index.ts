@@ -9,6 +9,7 @@ export type { AutomationStudioAnswerFirstTaskMemory } from "./memory.ts";
 export type { AutomationStudioAnswerFirstAttemptProvenance } from "./provenance.ts";
 export type { AutomationStudioAnswerFirstReadShape, AutomationStudioAnswerFirstSavedFlow } from "./saved-flow.ts";
 export type { AutomationStudioAnswerFirstStatedToggle } from "./stated-toggle.ts";
+export { automationStudioAnswerFirstKeptProven } from "./kept-proven.ts";
 export { automationStudioAnswerFirstKeptState } from "./kept-state.ts";
 export { automationStudioAnswerFirstLeftOutSteps } from "./left-out-steps.ts";
 export { automationStudioAnswerFirstStepStillDone } from "./step-still-done.ts";

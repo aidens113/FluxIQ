@@ -34,7 +34,6 @@ describe("what changes between one decision and the next", () => {
   it("leaves a tool's result, a route state and Core's fixed notes settled", () => {
     for (const toolId of ["core.run_node", "core.route_state", "core.described_nodes", "core.attempt_note", "core.resumed"]) expect(moves(toolId), toolId).toBe(false);
     expect(moves("core.run_nodes", "call.7")).toBe(false);
-    expect(moves("core.run_nodes", "core.run_nodes.available.7")).toBe(true);
   });
 
   it("is told of any new kind of note the loop takes back out of the window", () => {

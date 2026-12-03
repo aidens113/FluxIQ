@@ -43,6 +43,25 @@ test("each port call is the SDK client's", async () => {
   ]);
 });
 
+test("a Carry on takes the secret inputs to the client's startRun as they are", async () => {
+  const log: unknown[][] = [];
+  await fluxNodeRunPortOverSdk(client(log)).start({ resumeHandle: "h".repeat(20), secretInputs: { code: "hunter22-secret" } });
+  assert.deepEqual(log, [["startRun", { resumeHandle: "h".repeat(20), secretInputs: { code: "hunter22-secret" } }]]);
+});
+
+test("a refused start says what Core named wrong about the inputs given, each once", async () => {
+  const issues = [
+    { path: "/secretInputs/rows", code: "resume.secret_input_changed", message: 'Give the input "rows" as it was when this run started. Only its secret values may differ.' },
+    { path: "/inputs/a~1b", code: "inputs.format", message: "A secret is at least 4 characters." },
+    { path: "/secretInputs", code: "resume.secret_inputs_needed", message: "The secret inputs given do not fit this run." },
+    { path: "/resumeHandle", code: "resume.live", message: "It is still going." },
+    null
+  ];
+  const refusing: FluxNodeSdkClient = { ...client([]), startRun: async () => { throw Object.assign(new Error("The secret inputs given do not fit this run."), { code: "protocol", issues }); } };
+  const refused = await fluxNodeRunPortOverSdk(refusing).start({ resumeHandle: "h".repeat(20) });
+  assert.deepEqual(refused, { ok: false, code: "protocol", sentence: 'The secret inputs given do not fit this run. Give the input "rows" as it was when this run started. Only its secret values may differ. a/b: A secret is at least 4 characters.' });
+});
+
 test("a refusal is a failed result with the error's sentence and code, never a throw", async () => {
   const port = fluxNodeRunPortOverSdk(client([], true));
   assert.deepEqual(await port.stop("run-1"), { ok: false, sentence: "FluxIQ refused that.", code: "protocol" });

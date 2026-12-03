@@ -70,6 +70,8 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
   if (!offline) return notRun("The offline engine was not run: this attempt was given no offline input.", false);
   if (!offline.settings.offlineEngine.value) return notRun(`The offline engine is turned off (set by ${offline.settings.offlineEngine.setBy}), so the Flow was not checked against its recordings.`);
   if (input.stopped() || input.ending === "stopped_by_person") return notRun("You stopped the task, so the Flow was not checked against its recordings.");
+  // The attempt is not over: the Flow it ends with is checked when it is carried on (`../client-wait/`).
+  if (input.ending === "waiting_for_client") return notRun("The task is waiting for a client to connect, so the Flow was not checked against its recordings yet. It is checked once the task is carried on.");
   const seen = new Set<string>();
   const steered = new Set<string>();
   for (;;) {

@@ -27,7 +27,7 @@ export function automationStudioAnswerFirstOutcomeOfRecord(records: readonly Aut
     outcome.result = result.result;
   }
   if (!checkAutomationStudioTaskAttemptResult(attempt, outcome.result).ok) throw new AutomationStudioAnswerFirstAttemptsUnreadable(flowId);
-  const saved = savedOf(record, attempt, flowId);
+  const saved = savedOf(records.slice(0, at + 1), record, attempt, flowId);
   if (saved) outcome.saved = saved;
   // How its replay of the saved Flow was checked, where it closed one (`../completion/replay-verdict.ts`, t897).
   if (record.replay) outcome.replay = { ...record.replay };
@@ -53,14 +53,15 @@ function attemptOf(value: unknown, flowId: string): AutomationStudioTaskAttempt 
  * Saved steps carry their digest, the task memory's name for them, so a later attempt's
  * `startedFrom` can be held against exactly this.
  *
- * A whole run of the saved Flow judged yes, with nothing worked out after it, is what makes steps `ready`, as the task's memory
- * says (`../task-memory/saved-state.ts`). Before this read it too, the answer said "They have not run on their own yet" under the
- * run that had just done so.
+ * Steps are `ready` exactly where the task's memory decided their Flow is proven, which the row carries (`./keep-proven.ts`).
+ * Read from the attempt's path instead, a replay of a never-proven Flow that pressed nothing, because the state it asks for
+ * already held, said `ready` of what the memory had decided it proves nothing of (t1138). A row with no decision is not `ready`:
+ * its attempt has not ended, or the decision was never written, and either way nothing says its Flow is proven.
  */
-function savedOf(record: AutomationStudioAnswerFirstAttemptRecord, attempt: AutomationStudioTaskAttempt, flowId: string): AutomationStudioSavedState | undefined {
+function savedOf(records: readonly AutomationStudioAnswerFirstAttemptRecord[], record: AutomationStudioAnswerFirstAttemptRecord, attempt: AutomationStudioTaskAttempt, flowId: string): AutomationStudioSavedState | undefined {
   const kept = automationStudioAnswerFirstKeptState({ steps: record.steps?.some(automationStudioFlowDraftStepIsProposed) === true, assembled: record.candidateId !== undefined });
   if (kept === undefined) return undefined;
-  if (kept === "partly_works") return draftSavedOf(attempt, flowId, automationStudioAnswerFirstStepsDigest(record.steps?.filter(automationStudioFlowDraftStepIsProposed) ?? []), automationStudioAnswerFirstLeftOutSteps(record.steps ?? []));
+  if (kept === "partly_works") return draftSavedOf(attempt, flowId, record.provenWhole === true ? { lastWorkedAtMs: lastWorkedOf(records, attempt) } : undefined, automationStudioAnswerFirstStepsDigest(record.steps?.filter(automationStudioFlowDraftStepIsProposed) ?? []), automationStudioAnswerFirstLeftOutSteps(record.steps ?? []));
   const read = parseAutomationStudioSavedState({ state: "notes_only", trust: "unproven", savedAtMs: attempt.endedAtMs ?? attempt.startedAtMs, ...notesWhyOf(record, attempt) });
   if (!read.ok) throw new AutomationStudioAnswerFirstAttemptsUnreadable(flowId);
   return read.saved;
@@ -78,14 +79,18 @@ function notesWhyOf(record: AutomationStudioAnswerFirstAttemptRecord, attempt: A
   return { why: "still_waiting", ...(attempt.startedFrom !== undefined ? { earlierKept: true as const } : {}) };
 }
 
-function draftSavedOf(attempt: AutomationStudioTaskAttempt, flowId: string, stepsDigest: string, leftOut: readonly string[]): AutomationStudioSavedState {
+/** When this task's proven Flow last gave its result: the latest attempt, this one included, its whole run was the result of. A Flow imported as proven has no such run here, and is said from this attempt. */
+function lastWorkedOf(records: readonly AutomationStudioAnswerFirstAttemptRecord[], attempt: AutomationStudioTaskAttempt): number {
+  const worked = records.filter((each) => each.provenWhole === true && each.attempt.taskId === attempt.taskId && each.attempt.path === "run_flow" && each.attempt.status === "achieved").at(-1)?.attempt ?? attempt;
+  return worked.endedAtMs ?? worked.startedAtMs;
+}
+
+function draftSavedOf(attempt: AutomationStudioTaskAttempt, flowId: string, proven: { lastWorkedAtMs: number } | undefined, stepsDigest: string, leftOut: readonly string[]): AutomationStudioSavedState {
   const atMs = attempt.endedAtMs ?? attempt.startedAtMs;
-  // A result a caller took with checking off was never judged, so its run proves nothing whole.
-  const provenWhole = attempt.path === "run_flow" && attempt.status === "achieved" && attempt.checkingOff !== true && attempt.liveSteps > 0;
-  const fields: Record<string, unknown> = provenWhole ? { state: "ready", trust: "provisional", flowId, savedAtMs: atMs, lastWorkedAtMs: atMs, stepsDigest } : { state: "partly_works", trust: "unproven", flowId, savedAtMs: atMs, stepsDigest };
-  if (attempt.simulation && !provenWhole) fields.simulation = attempt.simulation.verdict;
+  const fields: Record<string, unknown> = proven ? { state: "ready", trust: "provisional", flowId, savedAtMs: atMs, lastWorkedAtMs: proven.lastWorkedAtMs, stepsDigest } : { state: "partly_works", trust: "unproven", flowId, savedAtMs: atMs, stepsDigest };
+  if (attempt.simulation && !proven) fields.simulation = attempt.simulation.verdict;
   // The saved run stopped at a step that was repaired live: the steps ran, so the line must not say they have not (t878).
-  if (attempt.path === "run_flow_then_repair" && attempt.status === "achieved") fields.repaired = true;
+  if (!proven && attempt.path === "run_flow_then_repair" && attempt.status === "achieved") fields.repaired = true;
   if (leftOut.length > 0) fields.leftOut = [...leftOut];
   const read = parseAutomationStudioSavedState(fields);
   if (!read.ok) throw new AutomationStudioAnswerFirstAttemptsUnreadable(flowId);

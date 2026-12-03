@@ -148,6 +148,14 @@ describe("the marked prefix of a decision's request", () => {
     expect(oneCall).not.toHaveProperty("cache_control");
   });
 
+  it("has the draft's guide in the marked head of every request of a loop that drafts, the first included, in the same words", async () => {
+    const requests = await requestsOfALoop();
+    const heads = requests.map((task) => wireOf(task).messages[0]!.content[0]!.text);
+    for (const head of heads) expect(head).toContain("flowDraftGuide");
+    const guideOf = (task: AutomationStudioLlmTaskRequest) => (JSON.parse(automationStudioLlmTaskMessages(task, "decision_tools")[1]!.content) as { context: { evidenceLoop: { flowDraftGuide?: string } } }).context.evidenceLoop.flowDraftGuide;
+    expect(new Set(requests.map(guideOf)).size).toBe(1);
+  });
+
   it("sends the draft's guide in the marked head and its steps after the marker", () => {
     const draft = automationStudioFlowDraftEntry({ steps: [{ position: 1, iteration: 1, callId: "call.1", actionId: "press", input: { target: "t1" }, effect: "mutate", effectApplied: true, disposition: "kept" }] })!;
     const [head, settled, moving] = wireOf(requestWith([{ callId: "call.1", toolId: "core.run_node", value: { ok: true } }, draft])).messages[0]!.content;

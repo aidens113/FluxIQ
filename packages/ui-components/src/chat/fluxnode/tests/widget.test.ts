@@ -165,3 +165,31 @@ test("a client with no FluxNode port keeps the old paths: the send's run is not 
     assert.equal(root.byClass("chat-run-ask")[0]!.hidden, true);
   }, false);
 });
+
+test("a run read back after a restart asks for its secret inputs in the chat, carries on with them, and the chat that leaves the screen forgets what was typed", async () => {
+  const secret = "hunter22-secret";
+  await mounted(async ({ chat, root, port }) => {
+    say(root, "Find cheap lamps");
+    await settle();
+    port.push("run-1", event.ended(1, { ...RESULT, status: "waiting_for_person", waitingFor: "Core restarted. Give them again.", waitingReason: "person", resumeHandle: HANDLE, secretInputsNeeded: [{ name: "code", takes: "text" }] }));
+    await settle();
+    await settle();
+    const field = root.byClass("secret-input")[0]!;
+    assert.equal(field.getAttribute("type"), "password");
+    assert.ok(!buttons(root).some((action) => action === "carry-on" || action === "keep-going"));
+    field.value = secret;
+    chat.setActive(false);
+    assert.equal(field.value, "");
+    chat.setActive(true);
+    await settle();
+    root.byClass("secret-input")[0]!.value = secret;
+    press(root, "give-secret-inputs").dispatch("click");
+    await settle();
+    await settle();
+    assert.deepEqual(port.calls.filter(([name]) => name === "start"), [["start", { resumeHandle: HANDLE, secretInputs: { code: secret } }]]);
+    assert.ok(port.calls.some(([name, runId]) => name === "events" && runId === "run-2"), "the run that carries it on is followed");
+    const held = JSON.stringify(root.descendants().map((element) => [element.value, [...element.attributes], element.textContent]));
+    assert.ok(!held.includes(secret));
+    assert.equal(root.byClass("secret-input").length, 0, "it is asked for once");
+  });
+});

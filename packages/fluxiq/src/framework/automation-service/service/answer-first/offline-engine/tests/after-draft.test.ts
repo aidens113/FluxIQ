@@ -59,6 +59,14 @@ describe("the offline engine after the draft", () => {
     expect(checks).toEqual([]);
   });
 
+  it("leaves a Flow whose attempt waits for a client to connect for when it is carried on, and says so", async () => {
+    const { result, notes, checks, repairs } = await staged({ ending: "waiting_for_client" });
+    expect(result).toEqual({ simulation: { verdict: "not_run", flags: 0 } });
+    expect(notes).toEqual(["The task is waiting for a client to connect, so the Flow was not checked against its recordings yet. It is checked once the task is carried on."]);
+    expect(checks).toEqual([]);
+    expect(repairs).toEqual([]);
+  });
+
   it("carries on with a plain note when there is no offline input, and leaves the slot empty", async () => {
     const { result, notes, checks } = await staged({ offline: undefined });
     expect(result).toEqual({});

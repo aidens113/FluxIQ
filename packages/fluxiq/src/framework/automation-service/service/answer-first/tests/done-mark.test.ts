@@ -39,7 +39,7 @@ function attempt() {
   const record = new AutomationStudioAttemptActRecord({ persist: actWrites.persist });
   const run = {
     input: { projectId: "p1", flowId: "f1", caller: { actScope: SCOPE } }, taskId: "t1", attemptId: "a1", ordinal: 1, steps: [], startedWith: [], askedAgain: false,
-    route: { kind: "build" }, completion: { state: {} }, record, actWrites, result: { processingDeclaration: () => undefined }, memory
+    route: { kind: "build" }, completion: { state: {} }, record, actWrites, result: { processingDeclaration: () => undefined }, memory, store: { saveProvenWhole: async () => undefined }
   } as unknown as AutomationStudioAnswerFirstAttemptRun;
   const holdWrites = () => {
     gate.hold = new Promise((resolve) => { gate.open = resolve; });

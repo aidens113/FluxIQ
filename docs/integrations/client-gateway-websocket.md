@@ -555,6 +555,7 @@ const environment = defineEnvironment({
 
 const client = createEnvironmentClient(environment, {
   connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "notes-phone-1", // this device's own name, the same every time
   capture: () => ({
     settled: true,
     nodes: [{ ref: "note-1", attributes: { label: "Groceries" }, actions: ["open"] }]
@@ -568,6 +569,8 @@ const client = createEnvironmentClient(environment, {
 
 await client.start();
 ```
+
+`clientId` is required: a stable name for this installation, kept the same across restarts, so the server keeps recognising the client. Without it a person would approve the client again on every reconnect.
 
 With no credential the client asks to be paired and a person approves it in the
 panel. `ws:` and `http:` addresses are accepted on this machine only. To name

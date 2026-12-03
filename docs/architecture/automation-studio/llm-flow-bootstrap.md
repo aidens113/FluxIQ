@@ -1284,8 +1284,11 @@ it stands, and a client reads the rest back by route:
 
 An outcome is `{ attempt, result?, saved?, comparedTo? }`, each record answered through the
 contract's parser and the pair checked by `checkAutomationStudioTaskAttemptResult`. `saved`
-is what the record says: a saved draft is `partly_works`, `unproven`, and no draft says
-nothing. `comparedTo` is the latest earlier attempt at the same task on this Flow that ended.
+is what the record says: a saved draft is `ready` where the task's memory decided its Flow is
+proven whole (the row's `provenWhole`, written as the memory decides) and `partly_works`,
+`unproven` otherwise, a row with no decision included; steps that made no draft are `notes_only`,
+and no steps say nothing. So a replay that pressed nothing, because the state it asks for already
+held, is never `ready` for a Flow no run has proven, and stays `ready` for one that has been. `comparedTo` is the latest earlier attempt at the same task on this Flow that ended.
 
 Both take `programs.read`, assert the project's domain access because a result holds rows,
 and are on the paired token's allowlist (`packages/fluxiq/src/server/program-route/program-route.ts`, re-exported by `apps/web/src/lib/program-route.ts`). A file that

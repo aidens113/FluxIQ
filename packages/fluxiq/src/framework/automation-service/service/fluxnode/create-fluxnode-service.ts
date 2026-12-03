@@ -52,7 +52,7 @@ import { FluxNodePins } from "./pin/index.ts";
 import { createPipelineDatasets, fluxNodePipelineResult, isRegisteredPipeline, pipelineInputIssues, runFluxNodePipeline, type FluxNodePipelineContext, type FluxNodeRegistered } from "./pipeline/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeContextRefusal } from "./run-context/index.ts";
-import { fluxNodeRunControl } from "./run-control/index.ts";
+import { fluxNodeRecordRunControl, fluxNodeRunControl } from "./run-control/index.ts";
 import { runFluxNode, type FluxNodeRunContext } from "./run-fluxnode.ts";
 import { FluxNodeRunRegistry } from "./run-registry.ts";
 import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, type FluxNodeRunStore } from "./run-store/index.ts";
@@ -374,7 +374,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       const held = runs.visible(caller, runId);
       if (!held) return refuse(NO_RUN);
       if (held.run.result) return refuse({ code: "run_ended", message: "This run has already ended." });
-      // A person's own Stop can be carried on from (`./result-of.ts`); the program's is final.
+      // A person's own Stop can be carried on from (`./result-of.ts`); the program's is final. It is written to the run's trace before it takes effect (`./run-control/trace.ts`).
+      fluxNodeRecordRunControl(held.run, { action: "cancel", reason: request.reason ?? null, byPerson: caller.principal === "person" });
       held.run.stop(request.reason, caller.principal === "person");
       await settledWithin(held.finished, source.stopWaitMs ?? STOP_WAIT_MS);
       return ok(held.run.state());

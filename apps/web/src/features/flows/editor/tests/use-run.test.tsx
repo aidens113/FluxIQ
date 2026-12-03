@@ -39,7 +39,7 @@ function gated(events: Array<Record<string, unknown>>, ended: Record<string, unk
 function Harness(props: { needs?: any[]; onEnded?: () => void; capture?: (run: ReturnType<typeof useRun>) => void }) {
   const run = useRun(flow, props.onEnded ?? (() => undefined));
   props.capture?.(run);
-  return <RunControl run={run.run} needs={props.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} person={run.person} />;
+  return <RunControl run={run.run} needs={props.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} carriedOn={(runId) => void run.follow(runId)} person={run.person} />;
 }
 
 function button(renderer: ReactTestRenderer, label: string) {

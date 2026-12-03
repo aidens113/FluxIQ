@@ -7,6 +7,7 @@ import { clientGatewayMayActUnrecorded, clientGatewayReadDeclaration, type Clien
 import { clientGatewayMemoryArea } from "../storage-area/index.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
 import { EnvironmentCommandMemory, environmentRecordNotKeptResult } from "./command/index.ts";
+import { environmentClientId } from "./client-id.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
@@ -56,6 +57,7 @@ type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error">;
  * as a retryable failure that did nothing.
  */
 export function createEnvironmentClient(environment: Environment, options: EnvironmentClientOptions): EnvironmentClient {
+  const clientId = environmentClientId(options.clientId);
   const initialToken = environmentClientCredentialToken(options.connection);
   const url = environmentClientServerUrl(options.connection, { allowUnencryptedConnection: options.allowUnencryptedConnection });
   const actionTypes = Object.keys(environment.actions).map((name) => `${environment.id}.${name}`);
@@ -71,7 +73,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
   let heldConnected = false;
 
   const hello = (): Omit<ClientGatewayClientHello, "token" | "enrolmentTicket"> => ({
-    ...(options.clientId === undefined ? {} : { clientId: options.clientId }),
+    clientId,
     clientType: "custom",
     name: options.name ?? environment.title,
     capabilities: [{ id: `${environment.id}.actions`, label: environment.title, kind: "action", actionTypes, metadata: { [CLIENT_GATEWAY_RECONCILE_ANSWER_METADATA_KEY]: true } }],
@@ -89,7 +91,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     autoReconnect: () => wanted && (options.autoReconnect ?? true),
     outbox,
     context: () => ({ projectId: null, recordingId: null }),
-    clientId: () => options.clientId,
+    clientId: () => clientId,
     // A connection that leaves `connected` no longer holds its session: a socket that comes back holds a new one.
     emitStatus: () => {
       if (heldConnected && connection.state() !== "connected") endHeldSession();
@@ -142,7 +144,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
 
   const memory = new EnvironmentCommandMemory(environment, {
     area: options.storage ?? clientGatewayMemoryArea(),
-    keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
+    keyPrefix: `fluxiq.environment.${clientId}.`,
     queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
     send: async (result) => await connection.send("client.action_result", result),
     // After everything queued before it: a result still in the queue reaches Core before the acknowledgement that lets Core forget its command.
@@ -282,7 +284,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
             throw new EnvironmentClientError("environment_client.recording_unmapped", `${environment.id} declares no recording mapper for "${event.eventType}".`);
           }
           eventCount += 1;
-          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${options.clientId ?? environment.id}.${Date.now().toString(36)}.${eventCount}` });
+          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${clientId}.${Date.now().toString(36)}.${eventCount}` });
         });
         stopListening = stop ?? (() => undefined);
       }

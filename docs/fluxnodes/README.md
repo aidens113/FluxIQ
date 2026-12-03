@@ -104,7 +104,7 @@ A run keeps going until it has its result or its budget is gone, so a run rarely
 | `achieved` | The outputs passed the type, then your check, then the judge as configured. |
 | `budget_out` | The budget is gone. You get the best partial result and a resume handle. |
 | `stopped` | Your program aborted it, or a person pressed Stop. A person's Stop comes with a resume handle, so they can carry it on. |
-| `waiting_for_person` | Only a person can go on (a sign-in, a robot check, or something to set up first, such as a model key: `waitingReason: "setup"`). You get a resume handle. |
+| `waiting_for_person` | Only a person can go on (a sign-in, a robot check, or something to set up first, such as a model key: `waitingReason: "setup"`; or a client to connect: `waitingReason: "client"`). You get a resume handle. |
 | `failed` | The run could not do what it set out to, and says why in `endingCode` and, in plain words, `endingCause`. There is nothing to resume. |
 
 `failed` is set in only three cases:

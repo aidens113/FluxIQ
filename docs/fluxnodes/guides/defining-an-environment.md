@@ -241,8 +241,8 @@ await client.start();
 
 Things to know:
 
-- Give every device its own `clientId` and never change it. The server ties an approval to it: a client that connects
-  without one, or with another, is asked to pair again after every reconnect. The approval's token is kept in memory
+- Give every device its own `clientId` (it is required) and never change it. The server ties an approval to it: a client that connects
+  with another is asked to pair again after every reconnect. The approval's token is kept in memory
   unless you pass a `tokenStorage`, so a client that restarts needs one to stay approved.
 - With no `credential`, the client asks to be paired and a person approves it in the panel. Give
   it a `{ kind: "paired-client", token }` credential once you have a token. `panel-session` also

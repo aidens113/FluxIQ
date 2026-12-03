@@ -84,8 +84,8 @@ export async function automationStudioCallAcrossBoundary(request: AutomationStud
   for (let attempt = 0; attempt < Math.max(1, request.maxAttempts); attempt += 1) {
     await parentOptions.commandRun?.checkpoint();
     const framed = childFrame = request.frame(childInputs);
-    childTrace = await runAutomationStudioChildWithBounds((signal) => {
-      const ordinary = { ...childOptions, signal, ...(framed ? { invocation: framed } : {}) };
+    childTrace = await runAutomationStudioChildWithBounds((signal, progress) => {
+      const ordinary = { ...childOptions, signal, progress, ...(framed ? { invocation: framed } : {}) };
       if (!parentInputUse) return request.runChild(ordinary);
       return (async () => {
         const childInputUse = await InputUse.child(parentInputUse, inputHandoff, parentOptions.invocation, framed, signal, automationStudioRunSecrets() !== undefined);

@@ -1,10 +1,9 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { runWithAutomationStudioActionAssessments } from "../../action-permission-requests/assessment-observation/index.ts";
-import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "../decision-handlers/index.ts";
+import type { AutomationStudioLlmEvidenceDecisionHandlerContext, automationStudioLlmEvidenceToolAdmission } from "../decision-handlers/index.ts";
 import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEvidenceLoopResult, AutomationStudioLlmEvidenceTool } from "../evidence-loop/index.ts";
 import { automationStudioLlmEvidenceUnusedCallId } from "../evidence-loop/call-id.ts";
 import type { automationStudioLlmEvidenceParseToolExecutionResult } from "../evidence-loop-decision.ts";
-import type { automationStudioLlmEvidenceToolAdmission } from "../prior-nodes/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "../context-window.ts";
 import { automationStudioLlmActionBatchAssessment } from "./assessment.ts";
 import { automationStudioLlmActionBatchGate } from "./gate.ts";

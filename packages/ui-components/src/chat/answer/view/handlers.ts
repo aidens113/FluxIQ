@@ -31,7 +31,8 @@ export function createAnswerHandlers(deps: AnswerHandlersDeps): AnswerHandlers {
     state.busy = undefined;
     state.status = answer.ok ? { text: done(answer.value), tone: "ok" } : { text: `${failed} ${answer.sentence}`, tone: "error" };
     deps.redraw();
-    if (answer.ok) host.onChanged?.();
+    // A refused one is read again too: what it needs may have changed since it was drawn.
+    if (answer.ok || busy === "budget") host.onChanged?.();
   }
   return {
     toggleRows() {
@@ -66,6 +67,21 @@ export function createAnswerHandlers(deps: AnswerHandlersDeps): AnswerHandlers {
       if (model === undefined || go === undefined || results?.addBudgetAndCarryOn === undefined) return;
       const carryOn = results.addBudgetAndCarryOn.bind(results);
       void press("budget", () => carryOn({ projectId: model.projectId, attemptId: model.attemptId, addUsd: go.addUsd }), () => (go.addUsd > 0 ? "Budget added. Carrying on." : "Carrying on."), "I could not carry it on.");
+    },
+    async giveSecrets(inputs) {
+      const model = deps.model();
+      const give = model?.giveSecrets;
+      const results = host.results;
+      if (model === undefined || give === undefined || results?.addBudgetAndCarryOn === undefined) return { ok: false, sentence: "This chat cannot carry that on." };
+      const carryOn = results.addBudgetAndCarryOn.bind(results);
+      // The typed inputs go to the port and nowhere else: not the state a redraw is told by, not a message.
+      const answer = await asked(() => carryOn({ projectId: model.projectId, attemptId: model.attemptId, addUsd: give.addUsd, secretInputs: inputs }));
+      if (answer.ok) {
+        state.status = { text: "Carrying on.", tone: "ok" };
+        deps.redraw();
+      }
+      host.onChanged?.();
+      return answer.ok ? { ok: true } : { ok: false, sentence: `I could not carry it on. ${answer.sentence}` };
     },
     whatIDid: () => host.onWhatIDid?.(deps.model()?.attemptId ?? ""),
     keepGoing() {

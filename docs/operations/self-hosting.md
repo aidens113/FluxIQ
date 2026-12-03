@@ -19,9 +19,9 @@ One container runs Core: the panel and its API on port 3000 and the client
 gateway (the WebSocket that environment clients connect to) on port 4777, in
 one Node process. Caddy runs beside it, terminates TLS on 443, sends `/client`
 to the gateway and everything else to the panel. Only Caddy publishes ports. The
-server never touches the environment itself. A client runs beside it (the
-browser extension in a person's own browser, an Android driver, a desktop agent)
-and does every action there. The extension is one client among several.
+server never touches the environment itself. A client runs beside it (an app
+on a person's own device, an Android driver, a desktop agent)
+and does every action there. Each is one client among several.
 
 ```text
 SDK program, chat, panel --https--> Caddy :443 --other---> fluxiq:3000 (panel, API, /connect)
@@ -197,7 +197,7 @@ const fluxiq = await FluxIQ.connect({
 - In a browser, import `@fluxiq/sdk/client`, which adds none of the Node
   conveniences. A page the panel serves can use
   `{ kind: "panel-session" }` and the panel's own cookie.
-- A client that was paired (the browser extension, an environment client) uses
+- A client that was paired (any client app, an environment client) uses
   `{ kind: "paired-client", token }`. A person approves the pairing in the
   panel.
 

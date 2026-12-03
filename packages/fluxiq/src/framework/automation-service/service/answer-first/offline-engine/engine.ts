@@ -30,6 +30,8 @@ export type AutomationStudioAnswerFirstOfflineCounted = {
   recording: AutomationStudioFlowRecording;
   reference: AutomationStudioStateTrialReference;
   current: boolean;
+  /** It holds only part of its attempt, which waited part way (`./counted.ts`): it cannot vouch for a Flow, so none is run on it. */
+  part?: true | undefined;
 };
 
 export type AutomationStudioAnswerFirstOfflineEngineInput = {
@@ -48,6 +50,8 @@ export type AutomationStudioAnswerFirstOfflineEngineInput = {
   range?: AutomationStudioAnswerFirstOfflineRange | undefined;
 };
 
+const PART = "This recording holds only part of its run, which waited part way and then went on, so it cannot vouch for the whole Flow.";
+
 export async function runAutomationStudioAnswerFirstOfflineEngine(input: AutomationStudioAnswerFirstOfflineEngineInput): Promise<AutomationStudioAnswerFirstOfflineReport> {
   const { value: recordings, providerCalls } = await automationStudioAnswerFirstOfflineZeroCalls(async () => {
     const results: AutomationStudioAnswerFirstOfflineRecordingResult[] = [];
@@ -63,6 +67,7 @@ export async function runAutomationStudioAnswerFirstOfflineEngine(input: Automat
 async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput, counted: AutomationStudioAnswerFirstOfflineCounted): Promise<AutomationStudioAnswerFirstOfflineRecordingResult> {
   const { recording } = counted;
   const base = { recordingId: recording.recordingId, place: recording.place, route: recording.route, at: recording.at, current: counted.current, steps: [] };
+  if (counted.part) return { ...base, status: "not_covered", why: PART };
   let source: AutomationStudioOfflineTrialSource | { why: string };
   try {
     source = await input.sourceOf(recording);

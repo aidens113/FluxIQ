@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const PREFIX = "fluxiq.environment.kiosk.";
+const PREFIX = "fluxiq.environment.kiosk-1.";
 
 /** Session storage as a browser has it: outlives the background worker, emptied when the browser closes. Older hosts marked it as outliving the client. */
 function browserSessionStorage(): ClientGatewayStorageArea {

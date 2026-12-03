@@ -1,0 +1,5 @@
+/* A run that can be carried on, on the Flow's Run view, in the Flow editor and on the Runs page. */
+.waiting-runs { display: grid; gap: 12px; min-width: 0; }
+.waiting-run { display: grid; gap: 10px; justify-items: start; min-width: 0; padding: 12px; border: 1px solid var(--warning); border-radius: 8px; overflow-wrap: anywhere; }
+.waiting-run p { margin: 0; }
+.waiting-run > div { width: 100%; }

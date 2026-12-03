@@ -9,7 +9,9 @@
 // with what it has. A Stop that comes before the attempt has registered is tried again until it
 // lands or the attempt is over. `timeoutMs` is a Stop on a clock. An attempt that could not start
 // because something needs setting up first (a missing model key: `../answer-first/setup/`) ends the run
-// waiting for a person, in the setup step's own words (`waitingReason: "setup"`).
+// waiting for a person, in the setup step's own words (`waitingReason: "setup"`). One with no client to act through,
+// at its start or part way, ends waiting for the person to connect one (`waitingReason: "client"`,
+// `../answer-first/client-wait/`), and resuming it carries the same attempt on.
 //
 // **A Flow whose recordings the offline engine cannot run fails the run with that cause** (Core `AGENTS.md`, "the
 // offline engine is never left out"; `./offline/engine-failed.ts`). The attempt raises it once its answer is stored, so
@@ -54,6 +56,7 @@ import type { FluxNodeRun } from "./fluxnode-run.ts";
 import type { FluxNodeHomes } from "./homes/index.ts";
 import type { FluxNodeRegisteredSpec } from "./owner-flows.ts";
 import { AutomationStudioOfflineSettingsCallerLayers, automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
+import { automationStudioAnswerFirstConnectOfAnswer } from "../answer-first/client-to-connect/index.ts";
 import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers, type FluxNodeOfflineRows } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
@@ -190,7 +193,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
     if (timer !== undefined) clearTimeout(timer);
   }
   if (engineFailed) return await offlineEngineFailed({ context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest: resolved.judgeDigest });
-  const ended = await fluxNodeResultOf({ run, spec, inputs, answered, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup });
+  const ended = await fluxNodeResultOf({ run, spec, inputs, answered, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup, connect: automationStudioAnswerFirstConnectOfAnswer(answered) });
   const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
