@@ -13,15 +13,19 @@ export type DevArguments = {
   hostModule?: string;
   headless?: boolean;
   profileName?: string;
+  /** The settings file `--settings` named, as given; it wins over FLUXIQ_SETTINGS_FILE. */
+  settingsFile?: string;
 };
 
 export const DEV_USAGE = [
-  "Usage: fluxiq dev [--data-dir <dir>] [--port <port>] [--gateway-port <port>]",
+  "Usage: fluxiq dev [--data-dir <dir>] [--port <port>] [--gateway-port <port>] [--settings <file>]",
   "",
   "Serves FluxIQ on 127.0.0.1 without the web panel: the program API and the client gateway.",
   "  --data-dir      Where FluxIQ keeps its data. Default: ~/.fluxiq/data",
   "  --port          The program API's port. Default: 3000",
   "  --gateway-port  The client gateway's port. Default: 4777",
+  "  --settings      A fluxiq.settings.json with this server's global values, read once",
+  "                  at start. Default: the file FLUXIQ_SETTINGS_FILE names, if any",
   "  --browsers      Managed browser hosts to start (0-16). Default: 0",
   "  --browser-host Launcher module (or FLUXIQ_BROWSER_HOST)",
   "  --headless      Run managed browsers without a visible window",
@@ -29,7 +33,7 @@ export const DEV_USAGE = [
   "The domain host module is loaded from FLUXIQ_HOST_MODULE, as the web panel loads it."
 ].join("\n");
 
-const FLAGS = new Set(["--data-dir", "--port", "--gateway-port", "--browsers", "--browser-host", "--browser-profile"]);
+const FLAGS = new Set(["--data-dir", "--port", "--gateway-port", "--browsers", "--browser-host", "--browser-profile", "--settings"]);
 
 /** Reads `fluxiq dev`'s flags, `--flag value` or `--flag=value`; a refusal names what was wrong. */
 export function parseDevArguments(argv: readonly string[], homeDir: string = os.homedir()): { ok: true; value: DevArguments } | { ok: false; error: string } {
@@ -59,6 +63,7 @@ export function parseDevArguments(argv: readonly string[], homeDir: string = os.
     ...(hostCountValue === undefined ? {} : { hosts: Number(hostCountValue) }),
     ...(values.has("--browser-host") ? { hostModule: values.get("--browser-host")! } : {}),
     ...(values.has("--browser-profile") ? { profileName: values.get("--browser-profile")! } : {}),
+    ...(values.has("--settings") ? { settingsFile: values.get("--settings")! } : {}),
     ...(headless ? { headless } : {})
   } };
 }

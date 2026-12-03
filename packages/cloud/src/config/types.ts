@@ -90,6 +90,8 @@ export type CloudConfigFile = {
   /** Required on a service, absent on a self-hosted server. */
   payments?: { apiBase: string; secretKeyFile?: string; webhookSecretFile?: string };
   billing?: CloudBillingFile;
+  /** Core's global settings, by setting name. */
+  settings?: Record<string, unknown>;
   sinks?: { mail?: boolean; payments?: boolean; mailUiPort?: number };
   secrets?: { dir?: string };
   /** Dedicated browsers on a local rehearsal: a service on the local profile with a dedicated grant. */
@@ -128,6 +130,8 @@ export type CloudConfig = {
   payments: { apiBase: string; secretKeyFile: string | null; webhookSecretFile: string | null } | null;
   /** Null when the deployment bills nothing: no commerce configuration is rendered. */
   billing: CloudBilling | null;
+  /** Core's global settings as written; null renders no settings file. */
+  settings: Record<string, unknown> | null;
   sinks: { mail: boolean; payments: boolean; mailUiPort: number };
   secretsDir: string;
   /** Null when the deployment runs no dedicated browsers. */

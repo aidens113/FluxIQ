@@ -97,6 +97,26 @@ describe("buildCloudPlan", () => {
     expect((plan.files["env/service.env"] as { content: string }).content).not.toContain("FLUXIQ_COMMERCE_CONFIG_FILE");
   });
 
+  it("renders the settings block as the deployment's fluxiq.settings.json and points Core at it", () => {
+    for (const base of [localConfig(), selfHostedConfig(), productionConfig()]) {
+      const plan = buildCloudPlan({ ...base, settings: { budgetUsd: 2, deadlines: { llmCallMs: 30000 } } }, "0.1.0");
+      const content = (plan.files["env/fluxiq.settings.json"] as { content: string }).content;
+      expect(JSON.parse(content)).toEqual({ $schema: "https://getfluxiq.com/schemas/fluxiq.settings.json", version: 1, settings: { budgetUsd: 2, deadlines: { llmCallMs: 30000 } } });
+      expect(plan.renderedFiles).toContainEqual({ name: "fluxiq_settings", bundlePath: "env/fluxiq.settings.json", content });
+      expect((plan.files[`env/${base.mode}.env`] as { content: string }).content).toContain("FLUXIQ_SETTINGS_FILE=/run/secrets/fluxiq_settings" + NL);
+      const deployment = JSON.parse((plan.files["deployment.json"] as { content: string }).content) as { renderedFiles: unknown[] };
+      expect(deployment.renderedFiles).toContainEqual({ name: "fluxiq_settings", file: "env/fluxiq.settings.json" });
+      // The driver's rule for a file name in the volume (`sync-secrets-volume.ts`).
+      for (const file of plan.renderedFiles) expect(file.name).toMatch(/^[a-z][a-z_]*$/u);
+    }
+  });
+
+  it("renders no settings file when the config has no settings block", () => {
+    const plan = buildCloudPlan(selfHostedConfig(), "0.1.0");
+    expect(Object.keys(plan.files)).not.toContain("env/fluxiq.settings.json");
+    expect((plan.files["env/self-hosted.env"] as { content: string }).content).not.toContain("FLUXIQ_SETTINGS_FILE");
+  });
+
   it("leaves apiBaseUrl and the Stripe key out of the fake provider's configuration", () => {
     const base = localConfig();
     const config = { ...base, billing: { ...base.billing!, provider: "fake" as const } };

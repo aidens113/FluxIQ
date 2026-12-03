@@ -13,7 +13,7 @@ export type LoadedHostModule = { path: string; register: FluxIQHostModuleRegistr
  * closed rather than left open. `served` goes only to the instance served, never to the probe, so
  * a managed-host pool is made once, for the domain the instance serves.
  */
-export async function openHostInstance(rootDir: string, host: LoadedHostModule | null, served: Pick<FluxIQOptions, "fluxNodeHosts"> = {}): Promise<FluxIQ> {
+export async function openHostInstance(rootDir: string, host: LoadedHostModule | null, served: Pick<FluxIQOptions, "fluxNodeHosts" | "settingsFile"> = {}): Promise<FluxIQ> {
   if (!host) return FluxIQ.create({ rootDir, ...served });
   const domainId = explicitFluxIQDomainId() ? null : await probeHostDomain(rootDir, host);
   return withHost(FluxIQ.create({ rootDir, ...(domainId ? { domainId } : {}), ...served }), host);

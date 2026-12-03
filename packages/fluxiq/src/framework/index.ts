@@ -15,6 +15,7 @@ import {
 } from "../io/index.ts";
 import { buildProgramDirectory, createGlobalProgramRuntime, registerHostDocumentationGenerators, type HeldKeys, type GlobalProgramRuntime, type GlobalProgramRuntimeOptions, type ProgramDirectory, type ProgramApiIamOptions } from "../programs/index.ts";
 import { programStateConnections } from "./persistence/program-state/state-connections.ts";
+import type { ServerSettingsFile } from "../platform/server-settings/index.ts";
 import { AutomationStudioRuntimeBundles } from "../runtime/automation-runtimes/index.ts";
 import { AutomationStudioIoRecorder, type AutomationStudioNativeNodeRuntime, type AutomationStudioReusableLlmContextHostConfiguration } from "./automation-service/public/index.ts";
 import { initializeFluxIQStorage, inspectFluxIQStorage, type FluxIQStorageInspection } from "./storage-layout.ts";
@@ -24,6 +25,7 @@ export * from "./storage-layout.ts";
 export * from "./layout-v3/index.ts";
 export * from "./storage-migration.ts";
 export * from "./uncommitted-v2-adoption.ts";
+export { loadNamedServerSettings, loadServerSettingsFile, ServerSettingsFileError, serverSettingsFileNamed, serverSettingsStartLine, type ServerSettingsFile, type ServerSettingsFileNamed } from "../platform/server-settings/index.ts";
 
 export type FluxIQHostPaths = {
   root: string;
@@ -91,6 +93,8 @@ export type FluxIQOptions = {
   secretKeySessions?: GlobalProgramRuntimeOptions["secretKeySessions"];
   /** The managed-host pool for the runtime's one FluxNode service, made once its gateway exists (`fluxiq dev --hosts`). */
   fluxNodeHosts?: GlobalProgramRuntimeOptions["fluxNodeHosts"];
+  /** The self-host settings file, loaded once by the host when it started (`loadNamedServerSettings`): this instance's server layer, and the process's. */
+  settingsFile?: ServerSettingsFile;
   envFiles?: string[];
   /**
    * Key custody owned by the host rather than this instance (a workspace
@@ -226,6 +230,7 @@ export class FluxIQ {
       ...(options.secretKeyIdentityAuthority ? { secretKeyIdentityAuthority: options.secretKeyIdentityAuthority } : {}),
       ...(options.secretKeySessions ? { secretKeySessions: options.secretKeySessions } : {}),
       ...(options.fluxNodeHosts ? { fluxNodeHosts: options.fluxNodeHosts } : {}),
+      ...(options.settingsFile ? { serverSettings: options.settingsFile.layer } : {}),
       runtimeBundles: this.runtimeBundles,
       // Always bound, so a FluxNode's environment scope is checked in production. A runtime a registered environment serves is
       // governed by it; the fallback domain (no environment definition registered) is not.
