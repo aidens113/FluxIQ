@@ -8,6 +8,7 @@ import type { AutomationStudioJudgeEvidenceCheckpoint } from "./types.ts";
 import { automationStudioResultFrameworkOutcome } from "../framework-outcome.ts";
 import { automationStudioResultEvidenceScreen } from "../../result-evidence/index.ts";
 import { AutomationStudioJudgeEvidenceRetry } from "../../judge-evidence/index.ts";
+import { AutomationStudioJudgeWitnessPages } from "../../judge-evidence/index.ts";
 import { automationStudioJudgeEvidenceReplacement } from "../../judge-evidence/index.ts";
 import { automationStudioReadJudgeWitnessAssociation, type AutomationStudioJudgeWitnessAssociation } from "../../judge-evidence/index.ts";
 
@@ -34,12 +35,19 @@ export function automationStudioMakeJudgeCheckpoint(steps: readonly AutomationSt
     // checkpoint evidence; only a fresh read supplies the resumed current end.
     const earlier = phase === "before" ? prior?.witnesses?.before : undefined;
     const raw = witnesses[phase];
-    if (earlier !== undefined) kept[phase] = raw === undefined ? read(earlier) : AutomationStudioJudgeEvidenceRetry.finding(raw, read(earlier), options);
-    else if (raw !== undefined) {
+    // The page the side was read with stays in memory beside its finding, never in the checkpoint
+    // (`../../judge-evidence/witness-pages.ts`): a logical before's from the earlier finding only, since this segment's
+    // own reading may come after the acts.
+    if (earlier !== undefined) {
+      const finding = raw === undefined ? read(earlier) : AutomationStudioJudgeEvidenceRetry.finding(raw, read(earlier), options);
+      AutomationStudioJudgeWitnessPages.hold(earlier, finding);
+      kept[phase] = finding;
+    } else if (raw !== undefined) {
       const input = { source: "state" as const, phase, evidence: { evidence: raw } };
       const finding = Object.hasOwn(raw, "judgeEvidence") ? read(raw.judgeEvidence) : { version: 1 as const, ...automationStudioProjectJudgeEvidence(input, options.projectJudgeEvidence, options.deniedEvidenceKeys) };
       if (!Object.hasOwn(raw, "judgeEvidence") && finding.missing.length > 0) AutomationStudioJudgeEvidenceRetry.remember(raw, input);
       AutomationStudioJudgeEvidenceRetry.carry(raw, finding);
+      AutomationStudioJudgeWitnessPages.hold(raw, finding);
       kept[phase] = finding;
     }
   }

@@ -1,7 +1,7 @@
 # Defining an environment
 
-An environment is anything FluxIQ can see and act on through a client: a website, a phone app, a
-desktop program, a kiosk, a terminal. You describe it once with `defineEnvironment`. After that,
+An environment is anything FluxIQ can see and act on through a client: a phone app, a desktop
+program, a kiosk, a terminal, a website. You describe it once with `defineEnvironment`. After that,
 FluxNodes run in it the same way they run anywhere else, and the first run learns a Flow that later
 runs replay with no model calls.
 
@@ -34,7 +34,7 @@ import { z } from "zod";
 export default defineEnvironment({
   id: "kiosk",
   title: "Ticket kiosk",
-  runtime: "kiosk", // the runtime a FluxNode names to run here
+  runtime: "kiosk", // the name a FluxNode uses to say "run me here". You choose it.
 
   // What the client reports for each thing on the screen.
   attributes: {
@@ -215,6 +215,7 @@ const device = {
 
 const client = createEnvironmentClient(environment, {
   connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "kiosk-1", // this device's own id, the same every time, so it stays approved
 
   // The screen as a view. `ref` is your own pointer to each node.
   capture: async () => ({
@@ -240,6 +241,9 @@ await client.start();
 
 Things to know:
 
+- Give every device its own `clientId` and never change it. The server ties an approval to it: a client that connects
+  without one, or with another, is asked to pair again after every reconnect. The approval's token is kept in memory
+  unless you pass a `tokenStorage`, so a client that restarts needs one to stay approved.
 - With no `credential`, the client asks to be paired and a person approves it in the panel. Give
   it a `{ kind: "paired-client", token }` credential once you have a token. `panel-session` also
   works. `createEnvironmentClient` refuses the `api-key` credential today.
@@ -255,7 +259,7 @@ Things to know:
 
 ## 4. Run a FluxNode on it
 
-A FluxNode names the environment's `runtime`. `start` and the scope say where it begins and what it
+A FluxNode names the environment's `runtime`, the name from step 1. `start` and the scope say where it begins and what it
 may do. The environment decides the form of `start` (an app id, a screen, a path).
 
 ```ts
@@ -267,8 +271,7 @@ const buyDayPass = defineFluxNode({
   goal: "Buy {count} day passes for {name}.",
   start: "home",
   inputs: z.object({ count: z.number().int().min(1).max(6), name: z.string() }),
-  outputs: z.object({ receipt: z.string() }),
-  scope: { acts: ["money"] }
+  scope: { acts: ["money"] } // the one lasting act it may take
 });
 
 const fluxiq = await FluxIQ.connect();
@@ -278,6 +281,20 @@ console.log(run.status, run.path);
 
 The first run explores with a model and saves a Flow. Later runs replay it. See
 [replay and offline building](replay-and-offline-building.md).
+
+A scope that only grants acts runs anywhere. A scope that restricts where the run may go (its other lists, such as
+`apps`) needs the environment's own say: give the definition a `scope.allows`. With none, Core refuses that FluxNode
+before it starts.
+
+### What a run can return today
+
+- **What it did.** With no `outputs` type (or `z.any()`), the result holds the lasting acts that landed, in
+  `outputs.acts`.
+- **Its inputs.** An `outputs` property named for an input holds that input. A step that typed an input's value types
+  the new value when a later run replays it.
+- **Not yet: what it read.** An action that `returns: "data"` shows its data to the model. Core does not yet keep that
+  data as the run's rows for an environment made with `defineEnvironment`. So a FluxNode there that declares an
+  `outputs` type made of read values cannot end `achieved` yet.
 
 ## 5. Test it with no device and no model
 

@@ -31,4 +31,10 @@ describe("the web test groups", () => {
     const config = readFileSync(new URL("../vitest.config.ts", import.meta.url), "utf8");
     expect(config).toContain("test: webTestGroupOptions(process.env.FLUXIQ_TEST_GROUP)");
   });
+
+  it("refuse a run that would leave out a marked file its filters matched, as Core's config does", () => {
+    const config = readFileSync(new URL("../vitest.config.ts", import.meta.url), "utf8");
+    expect(config).toContain("refuseUncoveredTestGroups({ env: process.env,");
+    expect(config).toContain("../../packages/fluxiq/tests/refuse-uncovered-test-groups.ts");
+  });
 });

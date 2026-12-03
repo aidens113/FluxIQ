@@ -1,345 +1,402 @@
 # FluxIQ
 
-FluxIQ turns a task you describe in code into a saved, repeatable automation. You declare the task as a
-**FluxNode**: what you want, where to start, and what the answer looks like. The first run works the task out
-with a model and saves what worked as a **Flow**; every later run replays that Flow with no model calls at all.
+FluxIQ turns a task you describe in plain words into an automation you can run again and again. The first time, an
+AI model works the task out, one step at a time. FluxIQ saves the steps that worked. Every time after that it replays
+those steps with no model calls, and repairs them if something changes.
 
-FluxNodes are the only way into FluxIQ. Every client wraps them:
+It can automate anything your program can look at and act on: a website, a phone app, a desktop program, a kiosk.
 
-- **`@fluxiq/sdk`** connects to any FluxIQ server: the local engine on your computer, the hosted service, a
-  self-hosted server or a cloud server. `@fluxiq/sdk/client` is the browser-safe entry; `@fluxiq/sdk` adds the
-  Node conveniences (the key chain, profiles, signing keys and the `fluxiq` command).
-- **An environment** is where the work happens: a website, a phone app, a desktop, a kiosk, anything. It plugs in
-  through `defineEnvironment`. FluxIQ ships no environment of its own; the web one lives in the
-  [FluxIQ web extension](https://github.com/aidens113/FluxIQWebExtension) repository.
-- **The chat** (`@fluxiq/ui-components`) is a wrapper over FluxNode runs that every client mounts.
-- **The panel** owns configuration: model keys, settings and projects. Clients show what is happening.
+## How it fits together
+
+You connect FluxIQ to the thing you want to automate. Your program, the **client**, shows FluxIQ what is there and
+carries out the actions FluxIQ chooses. FluxIQ does the rest.
+
+```text
+  your device or program          your client                       FluxIQ
+ ┌──────────────────────┐   ┌──────────────────────┐   ┌───────────────────────────────┐
+ │                      │──►│ "this is what I see" │──►│ chooses the next action       │
+ │  a kiosk, an app ... │   │  (environment nodes) │   │ learns the task once          │
+ │                      │◄──│ does the action      │◄──│ replays it from then on       │
+ └──────────────────────┘   └──────────────────────┘   └───────────────────────────────┘
+```
+
+| Word | What it means |
+| --- | --- |
+| **Environment** | The place a task happens. You describe it once, in code. |
+| **Environment node** | One thing in that place: a button, a row, a field. |
+| **Client** | Your program beside the device. It reports the nodes and does the actions. |
+| **FluxNode** | A task you declare in code: what you want, and where to run it. |
+| **Flow** | The steps FluxIQ learned for a FluxNode. |
+| **Run** | One go at a FluxNode. The first one explores. Later ones replay the Flow. |
+
+FluxNodes are the only way to have FluxIQ do work. The same code runs against a server on your computer, a hosted one
+or your own.
 
 ## Quick start
 
+You will automate a small ticket kiosk. The kiosk is pretend and lives in memory, so you need no device and nobody
+else's client. Put every file in one folder called `kiosk`.
+
 ### 1. Install
 
-You need Node 22 or newer.
+You need Node 22 or newer, and pnpm. The packages are not on npm yet, so build them from this repository, then add
+them to a project of your own:
 
 ```bash
-pnpm add @fluxiq/sdk
-pnpm add -D fluxiq
+git clone https://github.com/aidens113/FluxIQ.git
+cd FluxIQ && pnpm install && pnpm build
+
+mkdir ../kiosk && cd ../kiosk && pnpm init
+pnpm add ../FluxIQ/packages/fluxiq ../FluxIQ/packages/sdk
+pnpm add ../FluxIQ/packages/contracts ../FluxIQ/packages/client-gateway-websocket
 ```
 
-### 2. Start an engine, or point at one
+### 2. Describe the environment
 
-To run everything on your computer, create your owner key and start the local engine:
+This says what the things on the kiosk are like and what can be done to them. Start with `id` and `runtime`. You
+choose both names, and nothing else has to exist for them to work.
 
-```bash
-npx fluxiq init     # makes ~/.fluxiq and an owner key; writes nothing into your project
-npx fluxiq dev      # starts the local engine on http://127.0.0.1:3000
+```js
+// kiosk.mjs
+import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
+
+export default defineEnvironment({
+  // The environment's id. Its actions are named after it: kiosk.press, kiosk.pay.
+  id: "kiosk",
+  // The name a FluxNode uses to say "run me here" (step 6). You choose it.
+  runtime: "kiosk",
+  // What people see it called.
+  title: "Ticket kiosk",
+
+  // What your client reports about each environment node (each thing on the screen).
+  // `weight`: how much this counts when FluxIQ looks for the same node again later.
+  // `showToModel`: the model may read it. Leave it out and the model never sees it.
+  attributes: {
+    role: { weight: 10, showToModel: true },
+    label: { weight: 60, showToModel: true },
+    slot: { weight: 30 }
+  },
+
+  // The attributes that identify a node. FluxIQ makes each node's id from them.
+  identity: { idFrom: ["role", "slot"] },
+
+  // What your client can do. `target` is the node to do it to.
+  actions: {
+    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) },
+    // `lasting: "money"` says this one spends money, so a FluxNode needs permission to use it.
+    pay: { description: "Pay with the card on file.", params: z.object({ target: environmentNodeId() }), lasting: "money" }
+  },
+
+  // What to tell the model about this place.
+  guidance: { instructions: "You are using a ticket kiosk. Each line is one thing on its screen. Press a ticket to choose it." }
+});
 ```
 
-`fluxiq dev` serves the environment named by `FLUXIQ_HOST_MODULE` and listens for that environment's client on
-port 4777 (`--port` and `--gateway-port` change the two ports, `--data-dir` where it keeps its data).
+### 3. Write the client
 
-To use a hosted, self-hosted or cloud server instead, skip `fluxiq dev` and pass its address and a credential
-to `FluxIQ.connect` (see [connecting to a server](#connecting-to-a-server)).
+The client does two things. It says what the kiosk shows, and it does the action FluxIQ asks for.
 
-### 3. Add a model key in the panel
+```js
+// kiosk-client.mjs
+import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
+import kiosk from "./kiosk.mjs";
 
-The first run of a task explores, and exploring calls a model. Add a model key (Anthropic Claude or DeepSeek)
-in the panel under **Settings > AI keys**. Never put a key in your program. For the local engine, the
-[FluxNodes guide](docs/fluxnodes/README.md) explains which data directory the key goes into. For how to get a
-FluxIQ credential (an API key, a paired client or a panel session) for a local, self-hosted or hosted server, and
-what each may do, see [keys and access](docs/fluxnodes/guides/keys-and-access.md).
+// A pretend kiosk, held in memory. Yours is a real device or program.
+// `ref` is your own name for a node. FluxIQ hands it back to you and never shows it to the model.
+const screens = new Map([
+  ["menu", [
+    { ref: "day", attributes: { role: "button", label: "Day pass, 12.50", slot: "1" }, actions: ["press"] },
+    { ref: "week", attributes: { role: "button", label: "Week pass, 40.00", slot: "2" }, actions: ["press"] }
+  ]],
+  ["day-checkout", [{ ref: "pay", attributes: { role: "button", label: "Pay 12.50", slot: "3" }, actions: ["pay"] }]],
+  ["week-checkout", [{ ref: "pay", attributes: { role: "button", label: "Pay 40.00", slot: "3" }, actions: ["pay"] }]],
+  ["printed", [{ ref: "back", attributes: { role: "button", label: "Ticket printed. Back to menu", slot: "4" }, actions: ["press"] }]]
+]);
+// Which screen each node leads to.
+const leadsTo = new Map([["day", "day-checkout"], ["week", "week-checkout"], ["pay", "printed"], ["back", "menu"]]);
+let screen = "menu";
 
-With no key, a run that needs a model does not fail: it waits with `waitingReason: "setup"` and carries on once
-the key is added. A run that only replays needs no key.
+const client = createEnvironmentClient(kiosk, {
+  // Where the engine listens for clients.
+  connection: { url: "ws://127.0.0.1:4777/client" },
+  // This kiosk's own id. Keep it the same, and a person approves this client only once.
+  clientId: "kiosk-1",
 
-### 4. Write a FluxNode and run it
+  // FluxIQ asks: what does the kiosk show now? `settled: true` means it has stopped changing.
+  capture: () => ({ settled: true, nodes: screens.get(screen) ?? [] }),
 
-This FluxNode uses the web environment, so it needs the FluxIQ web extension connected to the same server. Any
-other environment works the same way; only `runtime`, `start` and `scope` change.
+  // FluxIQ says: do this action. `refs.target` is the `ref` of the node it chose.
+  perform: (action, refs) => {
+    console.log(`${action} ${refs.target}`);
+    screen = leadsTo.get(refs.target ?? "") ?? screen;
+    return {};
+  },
 
-```ts
-import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
-
-const cheapestListings = defineFluxNode({
-  name: "market.cheapest-listings",
-  runtime: "web",
-  goal: "Find the {count} cheapest listings for {query}.",
-  start: "https://market.example/",
-  inputs: z.object({ query: z.string(), count: z.number().int().max(10) }),
-  outputs: z.object({ listings: z.array(z.object({ title: z.string(), price: z.number() })) }),
-  scope: { sites: ["market.example"], acts: [] }
+  // The first time, a person approves this client (step 4).
+  onPairing: (code) => console.log(`Waiting for approval. Code: ${code}`)
 });
 
-const fluxiq = await FluxIQ.connect(); // no address: the local engine
-const run = await fluxiq.run(cheapestListings, { query: "lens hood", count: 3 });
-
-console.log(run.status); // "achieved", "budget_out", "stopped" or "waiting_for_person"
-console.log(run.path); // "explored", "repaired" or "replayed"
-console.log(run.cost); // { calls, tokens, usd }
-if (run.status === "achieved") console.log(run.outputs.listings); // typed by `outputs`
+await client.start();
 ```
 
-### 5. Read the result
+### 4. Set up once, in the panel
 
-- `status` says how the run ended. `achieved` means the outputs passed their type, then your check, then the
-  judge as configured.
-  `budget_out` and `waiting_for_person` come back with a `resumeHandle` for `fluxiq.resume`. A `stopped` run
-  was stopped by your program or a person.
-- `path` says how it got there: `explored` on the first run, `replayed` once a Flow is saved, `repaired` when a
-  saved Flow broke and the run fixed it.
-- `cost` is what the run spent: model calls, tokens and billed dollars.
-- `outputs` holds the answer. Narrow on `status === "achieved"` and it is typed by your zod `outputs`.
+The panel is where a person adds a model key and approves a client. Start it from the `FluxIQ` folder, on the data
+folder the engine will use. Give the full path to your `kiosk.mjs`:
 
-The first run prints `explored` and a cost above zero. Run it again: it prints `replayed` and `calls: 0`.
+```bash
+FLUXIQ_ROOT=~/.fluxiq/data FLUXIQ_HOST_MODULE=/path/to/kiosk/kiosk.mjs pnpm dev
+```
+
+In a second terminal, in the `kiosk` folder, start your client. Leave it running for the rest of the quick start:
+
+```bash
+node kiosk-client.mjs
+```
+
+Open `http://127.0.0.1:3000` and sign in ([how](docs/fluxnodes/guides/keys-and-access.md#where-you-are-connecting)).
+Then:
+
+1. **Settings > AI keys**: add a model key (Anthropic Claude or DeepSeek). Never put a key in your program.
+2. **Security > Devices and apps**: approve the kiosk, when its code matches the one your client printed.
+
+Stop the panel with Ctrl+C. Only one program can use a data folder at a time, and the engine is next.
+
+### 5. Start the engine
+
+In the `kiosk` folder. `FLUXIQ_HOST_MODULE` is the file from step 2:
+
+```bash
+FLUXIQ_HOST_MODULE=./kiosk.mjs npx fluxiq dev
+```
+
+Your client connects to it by itself, within half a minute. (In PowerShell, set the variable first:
+`$env:FLUXIQ_HOST_MODULE = "./kiosk.mjs"; npx fluxiq dev`.)
+
+### 6. Declare the task
+
+A FluxNode says what you want. Its `runtime` comes straight from your environment.
+
+```js
+// buy-day-pass.mjs
+import { defineFluxNode, z } from "@fluxiq/sdk";
+import kiosk from "./kiosk.mjs";
+
+export default defineFluxNode({
+  // The task's name. FluxIQ files what it learns under it.
+  name: "kiosk.buy-day-pass",
+  // Where to run: the environment from step 2, by the `runtime` name you gave it there.
+  runtime: kiosk.runtime,
+  // What you want, in your own words.
+  goal: "Buy one Day pass, then go back to the menu.",
+  // Where the kiosk stands when a run begins, in the kiosk's own terms.
+  start: "menu",
+  // The lasting acts this task may take. It may spend money, and nothing else.
+  scope: { acts: ["money"] },
+  // This task returns no data of its own. FluxIQ still lists what it did, as `acts`.
+  outputs: z.any(),
+  // Your own test of the result: true, or the reason it is wrong.
+  check: ({ outputs }) => outputs.acts?.length === 1 || "there should be exactly one payment"
+});
+```
+
+### 7. Run it
+
+```js
+// run.mjs
+import { FluxIQ } from "@fluxiq/sdk";
+import buyDayPass from "./buy-day-pass.mjs";
+
+const fluxiq = await FluxIQ.connect(); // the engine from step 5
+const run = await fluxiq.run(buyDayPass, {});
+console.log(run.status, run.path, run.cost.calls);
+```
+
+```bash
+node run.mjs
+```
+
+The first run explores. It prints `achieved explored` and how many model calls it made. Your client prints each action
+as it does it. All the model saw of the kiosk was lines like this one:
+
+```text
+[n7hd2] role="button" label="Day pass, 12.50" · press
+```
+
+That is the node's id, the attributes you marked `showToModel`, and its actions. It never saw `ref` or `slot`.
+
+### 8. Run it again
+
+```bash
+node run.mjs
+```
+
+It prints `achieved replayed 0`. The kiosk sold another ticket, and no model was called.
+
+These files are also in [docs/fluxnodes/quick-start](docs/fluxnodes/quick-start). A test in this repository runs them.
 
 ## Replay and the offline engine
 
-This is FluxIQ's core feature. A task costs model calls once, while it is learned, and then costs nothing.
+This is what FluxIQ is for: a task costs model calls once, while it is learned, and nothing after that.
 
-1. **Explore.** The first run has no Flow, so a model works the task out live, step by step. FluxIQ saves the
-   steps that worked as a Flow and records what the model saw and what happened at each step.
-2. **Test offline.** The build plays the Flow back against every recording of how it was learned. Each step
-   gets exactly the inputs the real run got. The engine takes no live actions and makes no model calls of its
-   own. When something fails, the model fixes the Flow and the engine runs again.
-3. **Replay.** Every later run replays the saved Flow with zero model calls.
-4. **Repair.** If the environment changes and a step breaks, the run repairs the Flow, saves the repair, and
-   adds its recording to the Flow's offline tests.
+1. **Explore.** A model works the task out live, as in step 7. FluxIQ saves the steps that worked as a Flow. It also
+   keeps a recording: what the model saw, and what happened at each step.
+2. **Test offline.** FluxIQ plays the Flow against every recording it has. Each step gets exactly what the real run
+   got. Nothing happens on your device, and the engine calls no model. If a step fails, the model fixes the Flow and
+   FluxIQ plays it again.
+3. **Replay.** Later runs follow the saved Flow, as in step 8. Each step finds its node again by its attributes, so a
+   button that moved is still found.
+4. **Repair.** If something changed and a step breaks, the run repairs the Flow and carries on. The repair's recording
+   joins the others, so the next fix is tested against it too.
 
-Recordings and the offline engine are on by default. A person can turn either off in the panel, and a FluxNode
-can set them in its `options` (`recordings`, `offlineEngine`).
+The quick start's own counts, from the test that runs it with a scripted model in place of a real one:
 
-**A worked example.** These counts come from tests in which a scripted model stands in for the real one and
-every call is counted. A web FluxNode that searches a job site and saves the first job listed:
+| Stage | Model calls | What happened on the kiosk |
+| --- | --- | --- |
+| First run, exploring | 5 | Pressed Day pass, paid, pressed Back |
+| Offline test of the Flow | 0 | Nothing |
+| Second run, replayed | 0 | Pressed Day pass, paid, pressed Back |
 
-| Stage | Model calls |
+A real model may take more or fewer calls to explore. A replay takes none.
+
+Recordings and the offline engine are on by default. A person can turn either off in the panel, and a FluxNode can in
+its `options`. More: [replay and offline building](docs/fluxnodes/guides/replay-and-offline-building.md).
+
+## Results
+
+A run ends in one of five ways. `run.status` says which:
+
+| Status | What it means |
 | --- | --- |
-| Exploring run | 4 |
-| Offline engine, between its start and end | 0 |
-| The next run, replayed | 0 |
-| The same Flow exported and imported into a fresh engine, then replayed | 0 |
+| `achieved` | It did the task, and the result passed your type, your check and the judge, as you set them. |
+| `budget_out` | It spent its budget first. You get what it has, and `run.resumeHandle` to carry on. |
+| `waiting_for_person` | Only a person can go on, for example to sign in or to add a model key. Carry on with `run.resumeHandle`. |
+| `stopped` | You or a person stopped it. |
+| `failed` | It could not be carried out. `run.endingCode` and `run.endingCause` say why. This is rare. |
 
-The full story, the settings, the events a client sees and more measured counts are on
-[replay and offline building](docs/fluxnodes/guides/replay-and-offline-building.md).
+Every result also has `run.path` (`explored`, `replayed` or `repaired`) and `run.cost` (`{ calls, tokens, usd }`). An
+achieved run has `run.outputs`.
 
-## Examples
+**What comes back.** Outputs are only ever what FluxIQ really did or read, never a model's own words. A task with
+lasting acts lists them in `outputs.acts`. A FluxNode may also declare typed `inputs` and `outputs` with zod, and a
+`{placeholder}` in its goal names an input ([spec](docs/fluxnodes/reference/spec.md)). One limit today: data an action
+returns reaches the model, but an environment made with `defineEnvironment` cannot yet hand it back as the run's
+`outputs` ([details](docs/fluxnodes/guides/defining-an-environment.md#what-a-run-can-return-today)).
 
-Each example is a complete program. They use a made-up Android task-list app (`runtime: "android"`); a FluxNode
-for any other environment differs only in `runtime`, `start` and `scope`.
+## Permissions
 
-### Inputs, outputs and a check
-
-`inputs` and `outputs` are zod schemas. Each `{placeholder}` in the goal names an input. `check` runs in your
-program when the engine asks: return `true` to pass, or a reason to send the run back to try again.
-
-```ts
-import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
-
-const openTasks = defineFluxNode({
-  name: "tasks.open-for-person",
-  runtime: "android",
-  goal: "List the open tasks assigned to {person}, at most {limit}.",
-  start: "com.example.tasks",
-  inputs: z.object({ person: z.string(), limit: z.number().int().max(50) }),
-  outputs: z.object({ tasks: z.array(z.object({ title: z.string(), due: z.string() })) }),
-  scope: { apps: ["com.example.tasks"], acts: [] },
-  check: ({ outputs, inputs }) => outputs.tasks.length <= inputs.limit || `more than ${inputs.limit} tasks came back`
-});
-
-const fluxiq = await FluxIQ.connect();
-const run = await fluxiq.run(openTasks, { person: "Sam", limit: 5 });
-if (run.status === "achieved") for (const task of run.outputs.tasks) console.log(task.title, task.due);
-```
-
-### Permissions: `acts`
-
-`scope.acts` is a standing grant, given before the run starts. It lists the lasting acts the run may take:
-`change`, `send`, `money` and `delete`. Reading is always allowed, so `acts: []` means read only. An act outside
-the grant is refused and the run looks for another way. Nothing asks for permission in the middle of a run.
-
-```ts
-import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
-
-const addTask = defineFluxNode({
-  name: "tasks.add",
-  runtime: "android",
-  goal: "Add a task called {title}.",
-  start: "com.example.tasks",
-  inputs: z.object({ title: z.string() }),
-  outputs: z.object({ added: z.boolean() }),
-  scope: { apps: ["com.example.tasks"], acts: ["change"] } // may add or edit; may not send or delete
-});
-
-const fluxiq = await FluxIQ.connect();
-const run = await fluxiq.run(addTask, { title: "Water plants" });
-console.log(run.status);
-```
-
-The scope is part of the task's identity. Granting more makes a new task with its own Flow. See
+`scope.acts` lists the lasting acts a task may take: `change`, `send`, `money` and `delete`. You grant them in code,
+before the run starts. Reading is always allowed, so `acts: []` means read only. An act you did not grant is refused,
+and the run looks for another way. Nothing stops to ask in the middle of a run. See
 [safety](docs/fluxnodes/guides/safety.md).
 
-### Connecting to a server
+The scope is part of what the task is. Grant more, and you have a new task with a Flow of its own.
 
-`FluxIQ.connect` reaches every kind of server the same way: a `url` and a `credential`. No `url` means the
-local engine. No credential is open mode, which only a local engine accepts. The address must be `https://`, or
-`http://` on this computer only.
+## Checks
 
-```ts
+A check is your own test of the result. It runs in your program. Return `true` to accept the result, or a reason to
+send the run back to try again. With no check, a model judges the result instead. See
+[judging results](docs/fluxnodes/guides/judging-results.md).
+
+## Connecting to a server
+
+`FluxIQ.connect` reaches any server the same way: an address and a credential. With neither, it is the engine on your
+own computer, as in step 7.
+
+```js
+// connect.mjs
 import { FluxIQ } from "@fluxiq/sdk";
 
-// The local engine on this computer, in open mode.
+// Your own computer: no address, no credential.
 const local = await FluxIQ.connect();
 
-// The hosted service, with a FluxIQ key. A signing key is proven by a key exchange and never sent.
-const hosted = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key: process.env.FLUXIQ_KEY! } });
+// The hosted service, with an API key you made in its panel.
+const hosted = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key: process.env["FLUXIQ_KEY"] ?? "" } });
 
-// A self-hosted or cloud server, from a client a person paired in the panel.
-const selfHosted = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "paired-client", token: process.env.FLUXIQ_PAIRED_TOKEN! } });
+// A self-hosted or cloud server, with the token of a client a person approved.
+const own = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "paired-client", token: process.env["FLUXIQ_TOKEN"] ?? "" } });
 
-// Any server, with this client's own settings sent on every run.
-const withSettings = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "api-key", key: process.env.FLUXIQ_KEY! }, settings: { recordings: true, offlineEngine: true } });
+console.log(local.url, hosted.url, own.url);
 ```
 
-From a page the panel serves, use the browser-safe entry and the panel's own sign-in:
+An address is `https://`, or `http://` on your own computer. The private half of a key is never sent.
+`@fluxiq/sdk/client` is the same SDK for programs that run outside Node. More:
+[connecting to servers](docs/fluxnodes/examples/connecting-to-servers.md) and
+[keys and access](docs/fluxnodes/guides/keys-and-access.md).
 
-```ts
-import { FluxIQ } from "@fluxiq/sdk/client";
+## Learning ahead, and pinning
 
-const fluxiq = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
-```
+Learn a task before you ship it, so its first real run already replays. Pin its Flow, and every run follows exactly
+that version.
 
-In Node, `FluxIQ.connect()` with no credential also looks for a key itself: `FLUXIQ_KEY`, `FLUXIQ_KEY_FILE`,
-`FLUXIQ_KEY_PROFILE`, then the `[default]` profile in `~/.fluxiq/credentials`. Keep tokens out of a start
-address. More: [connecting to servers](docs/fluxnodes/examples/connecting-to-servers.md) and the
-[SDK connection reference](docs/fluxnodes/reference/sdk-connect.md).
-
-### Learning and pinning a Flow
-
-`learn` runs a FluxNode over sample inputs before you deploy it, so the first real run replays. Pinning then
-fixes the version every run replays.
-
-```ts
-import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
-
-const openTasks = defineFluxNode({
-  name: "tasks.open-for-person",
-  runtime: "android",
-  goal: "List the open tasks assigned to {person}.",
-  start: "com.example.tasks",
-  inputs: z.object({ person: z.string() }),
-  outputs: z.object({ tasks: z.array(z.string()) }),
-  scope: { apps: ["com.example.tasks"], acts: [] }
-});
+```js
+// learn.mjs
+import { FluxIQ } from "@fluxiq/sdk";
+import buyDayPass from "./buy-day-pass.mjs";
 
 const fluxiq = await FluxIQ.connect();
 
-// One run per sample. The first explores; the next ones replay or repair.
-const outcomes = await fluxiq.learn(openTasks, [{ person: "Sam" }, { person: "Ana" }]);
-for (const outcome of outcomes) console.log(outcome.status, outcome.path, outcome.cost.calls);
+// One run per set of inputs. This task takes none.
+const runs = await fluxiq.learn(buyDayPass, [{}]);
+for (const run of runs) console.log(run.status, run.path);
 
-// Pin the learned Flow: every run now replays exactly this version.
-const pinned = await fluxiq.exportFlow(openTasks.name, { pin: true });
-console.log(pinned.flowVersion, pinned.stepsDigest);
+// From now on, every run replays this version.
+const pinned = await fluxiq.exportFlow(buyDayPass.name, { pin: true });
+console.log(pinned.flowVersion);
 ```
 
-The command line does the same: `npx fluxiq learn ./node.mjs --samples samples.json` and
-`npx fluxiq pin tasks.open-for-person`, which writes the Flow to `fluxiq/pinned/` for review. A pinned run still
-works on to its result. A change it makes waits as a proposal instead of replacing the pinned Flow. See
-[pinning a Flow](docs/fluxnodes/guides/pinning.md).
+A pinned task still works on to its result if the environment changes. A change to its Flow then waits for you as a
+proposal. See [pinning a Flow](docs/fluxnodes/guides/pinning.md).
 
-### Defining an environment
+## Testing with no device and no model
 
-An environment says what its **environment nodes** are (the things on its screen) and what can be done with
-them. Each attribute has a matching **weight** and an opt-in **`showToModel`**. Core scores the attributes to
-recognise the same node from one view to the next and makes each node's id. The model sees only those ids, the
-attributes marked `showToModel`, and each node's actions.
+`createTestEnvironmentClient` stands in for your client. Give it recorded screens and what moves between them.
 
-```ts
-import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
-
-export const kiosk = defineEnvironment({
-  id: "kiosk",
-  title: "Parking kiosk",
-  runtime: "kiosk",
-  attributes: {
-    role: { weight: 10, showToModel: true },
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
-    slot: { weight: 30, compare: "exact" } // counts toward matching; the model never sees it
-  },
-  identity: { idFrom: ["role", "slot"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
-  actions: {
-    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) },
-    read: { description: "Read a panel's full text.", params: z.object({ target: environmentNodeId() }), returns: "data" },
-    pay: { description: "Pay the amount shown.", params: z.object({}), lasting: "money" }
-  },
-  guidance: { instructions: "You are using a parking kiosk. Each line is one thing on its screen. Press buttons and read panels." }
-});
-```
-
-The engine loads it from a host module (`FLUXIQ_HOST_MODULE`, a module that default-exports the definition) or
-through `registerEnvironment` from the `fluxiq` package. A client beside the device runs
-`createEnvironmentClient` from `@fluxiq/client-gateway-websocket`. Read
-[defining an environment](docs/fluxnodes/guides/defining-an-environment.md) and the worked
-[Android environment](docs/fluxnodes/examples/android-environment.md).
-
-### Testing with no device and no model calls
-
-`createTestEnvironmentClient` stands in for a real client. You give it recorded screens and rules for how actions
-move between them, then hand it the messages the server would send.
-
-```ts
-import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
-import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
+```js
+// check-kiosk.mjs
 import assert from "node:assert/strict";
+import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
+import kiosk from "./kiosk.mjs";
 
-const kiosk = defineEnvironment({
-  id: "kiosk",
-  title: "Parking kiosk",
-  runtime: "kiosk",
-  attributes: { role: { weight: 10, showToModel: true }, label: { weight: 60, showToModel: true }, slot: { weight: 30 } },
-  identity: { idFrom: ["role", "slot"] },
-  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
-  guidance: { instructions: "You are using a parking kiosk." }
-});
-
-const start = { ref: "b1", attributes: { role: "button", label: "Start", slot: "a1" }, actions: ["press"] };
-const done = { ref: "p1", attributes: { role: "panel", label: "Ticket printed", slot: "b1" } };
-
+// Two recorded screens, and what moves the kiosk from one to the other.
+const day = { ref: "day", attributes: { role: "button", label: "Day pass, 12.50", slot: "1" }, actions: ["press"] };
+const pay = { ref: "pay", attributes: { role: "button", label: "Pay 12.50", slot: "3" }, actions: ["pay"] };
 const client = createTestEnvironmentClient(kiosk, {
-  screens: { welcome: { settled: true, nodes: [start] }, printed: { settled: true, nodes: [done] } },
-  on: [{ action: "press", target: "b1", from: "welcome", to: "printed" }]
+  screens: { menu: { settled: true, nodes: [day] }, checkout: { settled: true, nodes: [pay] } },
+  on: [{ action: "press", target: "day", from: "menu", to: "checkout" }]
 });
 
-const sent: Array<{ type: string; payload: unknown }> = [];
-await client.attach({ send: async (type, payload) => { sent.push({ type, payload }); } });
-await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
-
-assert.equal(client.screen(), "printed");
-assert.deepEqual(client.performed().map((action) => action.action), ["press"]);
+// Hand it the message the engine would send, and see what it did.
+await client.attach({ send: async () => {} });
+await client.receive({ type: "server.execute_action", payload: { commandId: "1", actionType: "kiosk.press", parameters: { target: "day" } } });
+assert.equal(client.screen(), "checkout");
+console.log("The kiosk environment works.");
 ```
 
-The test client refuses what a real one would: an undeclared action, parameters that do not fit, a node that is
-not on the screen, and an action the node does not list.
+It refuses what the real one would: an action you did not declare, a node that is not on the screen, or parameters
+that do not fit.
+
+## Where to go next
+
+- [Defining an environment](docs/fluxnodes/guides/defining-an-environment.md): every field, and a longer example.
+- [FluxNodes](docs/fluxnodes/README.md): every guide, example and reference.
+- [All documentation](docs/README.md).
 
 ## Repository shape
 
 ```text
-apps/
-  web/                        The panel: configuration, model keys, projects, and the chat
 packages/
-  sdk/                        @fluxiq/sdk: define and run FluxNodes against any server; the fluxiq command
-  fluxiq/                     The engine: FluxNode runs, the offline engine, environments, `fluxiq dev`
-  contracts/                  Browser-safe wire types (@fluxiq/contracts/fluxnode, /connection, /environment-nodes)
-  client-gateway-websocket/   The transport under the SDK and environment clients: createEnvironmentClient,
-                              createTestEnvironmentClient
-  ui-components/              The chat: a wrapper over FluxNode runs that every client mounts
+  sdk/                        Declare and run FluxNodes, against any server; the fluxiq command
+  fluxiq/                     The engine: runs, the offline engine, environments, `fluxiq dev`
+  contracts/                  The shared types, and defineEnvironment
+  client-gateway-websocket/   createEnvironmentClient and createTestEnvironmentClient
+  ui-components/              The chat a client can mount: a wrapper over FluxNode runs
+apps/
+  web/                        The panel: model keys, settings, projects and the chat
 docs/
-  fluxnodes/                  Developer documentation: start here
-  architecture/               How the engine and panel are built
+  fluxnodes/                  Start here
+  architecture/               How it is built
 ```
-
-The panel's Automation Studio and the client gateway are panel and transport internals: builds and runs go
-through FluxNode runs only, over the [FluxNode HTTP API](docs/fluxnodes/reference/http-api.md) that the SDK
-wraps. The [documentation index](docs/README.md) lists every page.
 
 ## Development
 
@@ -350,8 +407,7 @@ pnpm test
 pnpm build
 ```
 
-Distribution changes also run `pnpm package:validate`, which checks the packed packages in clean Node and
-browser projects. Package ownership and the release gate are in
+Changes to what is published also run `pnpm package:validate`. Package ownership and the release gate are in
 [package boundaries](docs/architecture/package-boundaries.md).
 
 ## License

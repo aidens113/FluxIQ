@@ -8,7 +8,8 @@
 //   with the same request is the run it started; with another request it is refused.
 // - **Resume.** A run that ended `budget_out` or `waiting_for_person`, or that a person stopped, has a handle;
 //   continuing it is a new run with the same FluxNode, spec, inputs and options, so it finds what the first one
-//   kept. A run read back from its record is continued from its registration, found again by name and hash.
+//   kept. A run read back from its record is continued from its registration, found again by name and hash; one
+//   whose record withheld its secret inputs is continued once its resume gives them again (`./target-of.ts`).
 // - **One run at a time per Flow.** An attempt holds its Flow while it builds, so a second run of the
 //   same FluxNode spec waits for the first; runs of other Flows go at once.
 // - **Whose it is.** A person reads, lists and resumes only their own runs (`./callers/`).
@@ -40,8 +41,6 @@ export class FluxNodeRunRegistry {
   private readonly judgedOn = new Map<string, string>();
   private readonly admitting = new Set<Promise<unknown>>();
   private readonly saving = new Set<Promise<void>>();
-  /** Runs read back from records that withheld secret inputs, which a resume would need. */
-  private readonly withheld = new Set<string>();
   private readonly finalizationErrors = new Set<unknown>();
   private loaded: Promise<void> | undefined;
   private closed = false;
@@ -143,11 +142,6 @@ export class FluxNodeRunRegistry {
     return runs.sort((one, other) => one.startedAt - other.startedAt).map((run) => run.segmentRunId!);
   }
 
-  /** Whether the record a run was read back from withheld secret inputs, which a resume would need. */
-  withheldSecrets(runId: string): boolean {
-    return this.withheld.has(runId);
-  }
-
   learned(flowId: string, candidate: { candidateId: string; revision?: number | undefined; digest?: string | undefined }): void {
     const before = this.learnedOn.get(flowId);
     if (before?.candidateId === candidate.candidateId) return;
@@ -198,7 +192,6 @@ export class FluxNodeRunRegistry {
       const held: Held = { run, finished: Promise.resolve(), kept };
       this.runs.set(record.runId, held);
       this.newestFirst.unshift(record.runId);
-      if (record.secretsWithheld) this.withheld.add(record.runId);
       if (record.idempotency && !this.keys.has(record.idempotency.slot)) this.keys.set(record.idempotency.slot, { runId: record.runId, digest: record.idempotency.digest });
       if (!record.result) this.persist(held);
     }

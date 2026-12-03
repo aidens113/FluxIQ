@@ -66,6 +66,12 @@ describe("parseFluxNodeRunRequest", () => {
     expect(codesOf({ name: "a", addBudgetUsd: 0.5 })).toEqual(["/addBudgetUsd run_request.add_budget_without_resume"]);
   });
 
+  it("allows secretInputs only with a resume handle, as an object", () => {
+    expect(codesOf({ resumeHandle: "resume_0123456789abcdef", secretInputs: { code: "card-code-5521" } })).toEqual([]);
+    expect(codesOf({ resumeHandle: "resume_0123456789abcdef", secretInputs: "card-code-5521" })).toHaveLength(1);
+    expect(codesOf({ name: "a", secretInputs: { code: "card-code-5521" } })).toEqual(["/secretInputs run_request.secret_inputs_without_resume"]);
+  });
+
   it("checks inputs against an inline spec, at their pointers", () => {
     expect(codesOf({ spec: SPEC, inputs: { query: 3, count: 11 } })).toEqual(["/inputs/query inputs.type", "/inputs/count inputs.maximum"]);
     expect(codesOf({ spec: SPEC, inputs: { query: "x" } })).toEqual(["/inputs/count inputs.goal_input_missing"]);

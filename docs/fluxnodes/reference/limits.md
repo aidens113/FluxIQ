@@ -26,7 +26,7 @@ Every bound in one place. A value outside its bound is refused with a named code
 | `goal` | 1 to 4000 characters. No control characters. |
 | `start` | 1 to 2048 characters. |
 | `uses` | At most 64 names. |
-| `scope.sites` | For a web environment. At most 64. Each a host name, with an optional port, up to 253 characters. |
+| `scope.sites` | At most 64. Each a host name, with an optional port, up to 253 characters. |
 | `scope.apps` | For an app environment. At most 64. Each 1 to 128 characters. |
 | `scope.acts` | At most 8. |
 

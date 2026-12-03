@@ -53,7 +53,7 @@ export type FollowOptions = Pick<RunOptions, "onPersonNeeded" | "onEvent" | "tra
   node?: AnyFluxNode;
 };
 
-/** A run whose outputs passed: `outputs` is typed by the node's zod outputs. */
+/** A run whose outputs passed: `outputs` is typed by the node's zod outputs, and `null` where the node declares none and the run had no data to give. */
 export type AchievedRun<O> = Omit<FluxNodeRunResult, "status" | "outputs"> & { status: "achieved"; outputs: O };
 
 /**

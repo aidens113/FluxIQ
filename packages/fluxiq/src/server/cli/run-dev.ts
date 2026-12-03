@@ -1,6 +1,6 @@
 import { FLUXNODE_API_BASE_PATH } from "@fluxiq/contracts/fluxnode";
 import { mkdir } from "node:fs/promises";
-import type { FluxIQ } from "../../framework/index.ts";
+import { loadNamedServerSettings, serverSettingsStartLine, type FluxIQ } from "../../framework/index.ts";
 import { claimFluxIQDataRoot } from "../data-root-owner/index.ts";
 import { initializeFluxIQServerStorage, startHeadlessServer, type HeadlessServerHandle } from "../headless/index.ts";
 import { loadFluxIQHostRegistration, resolveFluxIQHostModulePath } from "../host-module/index.ts";
@@ -29,13 +29,16 @@ export type DevServer = { server: HeadlessServerHandle; stop(): Promise<void> };
  * `fluxiq dev`: opens the instance at the data directory with the host module
  * `FLUXIQ_HOST_MODULE` names, readies its storage, and serves it headless on
  * 127.0.0.1. Prints the gateway and API addresses; `stop` closes the listeners
- * and the instance. It first claims the data directory, so it refuses
+ * and the instance. The settings file `--settings` or FLUXIQ_SETTINGS_FILE names is loaded before
+ * anything else, so a wrong one (`ServerSettingsFileError`) starts nothing. It then claims the data directory, so it refuses
  * (`FluxIQDataRootHeldError`) while the web panel or another `fluxiq dev` serves it. It serves the
  * instance's one FluxNode service at the FluxNode API, with the managed-host pool when `--hosts`
  * asks for browsers.
  */
 export async function runDev(args: DevArguments, print: (line: string) => void = console.log, options: RunDevOptions = {}): Promise<DevServer> {
   options.signal?.throwIfAborted();
+  const settingsFile = loadNamedServerSettings({ flag: args.settingsFile, env: process.env });
+  if (settingsFile) print(serverSettingsStartLine(settingsFile));
   await mkdir(args.dataDir, { recursive: true });
   const count = args.hosts ?? 0;
   const launcher = count > 0 ? options.launcher ?? await loadManagedHostLauncher(args.hostModule) : undefined;
@@ -54,7 +57,7 @@ export async function runDev(args: DevArguments, print: (line: string) => void =
     made.pool = new FluxNodeHostPool({ gateway: parts.gateway, domainId: parts.domainId, capacity: count, leaseAuthority: AutomationStudioHostLeaseAuthority.for(parts.automationStudio) }) : undefined;
   let fluxiq: FluxIQ;
   try {
-    fluxiq = await openHostInstance(args.dataDir, host, fluxNodeHosts ? { fluxNodeHosts } : {});
+    fluxiq = await openHostInstance(args.dataDir, host, { ...(fluxNodeHosts ? { fluxNodeHosts } : {}), ...(settingsFile ? { settingsFile } : {}) });
   } catch (error) {
     await claim.release();
     throw error;

@@ -1,0 +1,401 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getfluxiq.com/schemas/fluxiq.settings.json",
+  "title": "fluxiq.settings.json",
+  "description": "The global settings of one FluxIQ server, given with `fluxiq dev --settings <file>` or FLUXIQ_SETTINGS_FILE and read once when it starts. Never holds a secret.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "settings"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The schema this file follows (for editors)."
+    },
+    "version": {
+      "const": 1,
+      "description": "The file's format."
+    },
+    "settings": {
+      "description": "Global values for this server, by setting name. Anything left out keeps Core's default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "description": "How many times a step is tried again after it fails, on top of the first try. At least 3.",
+          "default": 3,
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 100
+        },
+        "judge": {
+          "description": "When a model checks the result: auto (only when there is no check of your own), always, or off.",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "always",
+            "off"
+          ]
+        },
+        "budgetUsd": {
+          "description": "The most a run may spend on model calls, in dollars. 0 means it only replays its saved Flow.",
+          "default": 5,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "model": {
+          "description": "The model a run uses, such as claude-haiku-5-5. Default: The server's default model, else the default of the model key's provider. A task keeps the model it first ran on.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+        },
+        "mode": {
+          "description": "How a run starts: auto replays the saved Flow and repairs it, explore starts fresh.",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "explore"
+          ]
+        },
+        "timeoutMs": {
+          "description": "The longest a run may take, in milliseconds, at most 7 days. Default: None: a run has no clock and ends with its result, its budget or a Stop.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 604800000
+        },
+        "humanness": {
+          "description": "How human a run's input looks, from 0 (fastest) to 100. A level stored on a Flow or task beats a starting value. Default: None: a run nobody set a level for reads 0, the fastest path.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "recordings": {
+          "description": "Keep a recording of every run that explores or repairs, so the Flow can be checked against it later.",
+          "default": true,
+          "type": "boolean"
+        },
+        "offlineEngine": {
+          "description": "Run a drafted Flow offline against its saved recordings before trusting it.",
+          "default": true,
+          "type": "boolean"
+        },
+        "budgetCeilingUsd": {
+          "description": "A limit no run may spend past, in dollars. When several places set one, the lowest holds. Default: None: only budgetUsd holds the purse.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "startingHumanness": {
+          "description": "The humanness a run starts from when no Flow or task has a level of its own. Default: None: humanness stays unset.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "prompts": {
+          "description": "Extra or replacement words for the sections of Core's instructions to the model, by section id.",
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "text"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "append"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "text"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "replace"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000,
+                    "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "default"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "judgeCriteria": {
+          "description": "Extra things the result must meet before the judge passes it, at most 20.",
+          "default": [],
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+          }
+        },
+        "tools": {
+          "description": "Extra or replacement words for how a tool is described to the model, by tool id.",
+          "default": {},
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "text"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "append"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "text"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "replace"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "default"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "models": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "explore": {
+              "description": "The model for exploring and building; absent, the run's model. Default: The run's model.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+            },
+            "judge": {
+              "description": "The model for the judge role. Not read yet: that role uses the run's model. Default: The run's model (this role reads no override today).",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+            },
+            "repair": {
+              "description": "The model for the repair role. Not read yet: that role uses the run's model. Default: The run's model (this role reads no override today).",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+            }
+          }
+        },
+        "deadlines": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "llmCallMs": {
+              "description": "The longest one model call may take, in milliseconds.",
+              "default": 20000,
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 45000
+            },
+            "judgeMs": {
+              "description": "The longest the judge may take to check a result, in milliseconds. Default: At least 2 minutes, and long enough for every call the judge may make at the per-call deadline plus 30 seconds.",
+              "type": "integer",
+              "minimum": 30000,
+              "maximum": 1800000
+            },
+            "personWaitMs": {
+              "description": "How long a run waits for a person's answer, in milliseconds.",
+              "default": 600000,
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 604800000
+            },
+            "modelSilence": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "baseMs": {
+                  "description": "The first wait after a model goes silent, in milliseconds; later waits grow from it.",
+                  "default": 5000,
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 60000
+                },
+                "capMs": {
+                  "description": "The longest wait after a model goes silent, in milliseconds.",
+                  "default": 60000,
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000
+                }
+              }
+            }
+          }
+        },
+        "retryWaits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "backoffMs": {
+              "description": "The waits before each retry of a step, in milliseconds; the last one repeats for any further retry.",
+              "default": [
+                250,
+                1000,
+                2000
+              ],
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 30000
+              }
+            },
+            "perNodeMs": {
+              "description": "The most all the waits between retries at one step may add up to, in milliseconds. Default: 60 seconds, scaled up with retries above 3.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600000
+            },
+            "perRunMs": {
+              "description": "The most all the waits between retries in one run may add up to, in milliseconds. Default: 5 minutes, scaled up with retries above 3.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400000
+            }
+          }
+        },
+        "pace": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minStepGapMs": {
+              "description": "The shortest wait between two steps, in milliseconds. Default: None: steps follow each other with only the pauses humanness adds.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600000
+            }
+          }
+        },
+        "assistant": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowanceUsd": {
+              "description": "The most one message to the panel's assistant may spend on model calls, in dollars.",
+              "default": 0.5,
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "askAtStart": {
+              "description": "Whether every run asks its one permission question when it starts (always), or only when the request asks for it (when-asked).",
+              "default": "when-asked",
+              "enum": [
+                "when-asked",
+                "always"
+              ]
+            }
+          }
+        },
+        "server": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "signup": {
+              "description": "Whether people can sign themselves up (open) or not (off). Only the multi-tenant service profile honours open.",
+              "default": "off",
+              "enum": [
+                "off",
+                "open"
+              ]
+            },
+            "profile": {
+              "description": "How this server is deployed: local (one person on their own machine), self-hosted, or service (multi-tenant).",
+              "default": "local",
+              "enum": [
+                "local",
+                "self-hosted",
+                "service"
+              ]
+            },
+            "modelProvidersEnabled": {
+              "description": "Whether this server may call model providers at all.",
+              "default": true,
+              "type": "boolean"
+            },
+            "gatewayTrace": {
+              "description": "Keep a trace of everything a client and this server say to each other in every build and run, for testing. Off on a server people use.",
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

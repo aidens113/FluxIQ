@@ -9,13 +9,18 @@
 // **A resume** continues the run with the same inputs, key, options, overrides and context, and only a caller who
 // may see that run can continue it. `addBudgetUsd` raises its budget by that much. Where the first run's result names
 // its attempt, the resume carries that same attempt on (`carriesOn`, `./carry-on/`), never a new one. A run read back from its record
-// is found again by its name and hash where it lives, and one whose secret inputs were withheld from its record
-// cannot be continued, since what it would go on with was never written down.
+// is found again by its name and hash where it lives.
+//
+// **A run whose secret inputs were withheld from its record** (read back after Core restarted, `./run-store/`) is
+// carried on the same way once its resume gives them again (`secretInputs`, t1130): every input its record withheld
+// something in, and no other, as it was but for the secret values (`./secrets/resume-inputs.ts`), put back into the inputs
+// it kept, which the start then checks as a new run's (`./create-fluxnode-service.ts`). Without them it is refused in the
+// words it waits with, and stays waiting. A run that still holds its secret inputs takes none.
 
 import { FLUXNODE_PIPELINE_OVERRIDES_MESSAGE, fillFluxNodeGoal, resolveFluxNodeOptions, type FluxNodeRunRequest, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
-import type { FluxNodeRunCarried } from "./fluxnode-run.ts";
+import type { FluxNodeRun, FluxNodeRunCarried } from "./fluxnode-run.ts";
 import { FluxNodeBoundFlowRefused } from "./bound-flow/index.ts";
 import { fluxNodeOfFlow, type FluxNodeOfFlowSource } from "./by-flow/index.ts";
 import type { FluxNodeCaller, FluxNodeServiceRefusal } from "./fluxnode-service.ts";
@@ -23,6 +28,7 @@ import type { FluxNodeHomes } from "./homes/index.ts";
 import { isRegisteredPipeline, type FluxNodeRegistered } from "./pipeline/index.ts";
 import { fluxNodeKnownFlow } from "./run-context/index.ts";
 import type { FluxNodeRunRegistry } from "./run-registry.ts";
+import { FLUXNODE_SECRETS_NEEDED, fluxNodeResumeInputs } from "./secrets/index.ts";
 
 const MOST_BUDGET_USD = 100_000;
 
@@ -93,7 +99,8 @@ function boundRefusal(message: string): FluxNodeTarget {
 async function resumed(given: FluxNodeTargetSource, caller: FluxNodeCaller, request: FluxNodeRunRequest): Promise<FluxNodeTarget> {
   const held = request.resumeHandle === undefined ? undefined : given.runs.resumable(caller, request.resumeHandle);
   if (!held) return { refusal: { code: "unknown_run", message: "That resume handle names no run this engine can continue." } };
-  if (given.runs.withheldSecrets(held.run.runId)) return { refusal: { code: "invalid_request", message: "This run's secret inputs are not kept once Core restarts, so it cannot be continued. Start it again with them." } };
+  const back = givenAgain(held.run, request.secretInputs);
+  if ("refusal" in back) return back;
   const { target } = held.run;
   const again = held.registered ?? await given.homes.of(held.kept.home).find(target.name, target.specHash).then((found) => ("found" in found ? found.found : undefined));
   if (!again) return { refusal: { code: "unknown_run", message: "That run's FluxNode is no longer registered here, so it cannot be continued." } };
@@ -105,9 +112,23 @@ async function resumed(given: FluxNodeTargetSource, caller: FluxNodeCaller, requ
   const attemptId = isRegisteredPipeline(again) ? undefined : held.run.result?.attemptId;
   const carriesOn = attemptId === undefined ? undefined : { projectId: held.run.result?.projectId ?? held.run.target.projectId, attemptId };
   return {
-    registered: again, carried: { ...structuredClone(first), ...(options === undefined ? {} : { options }), ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }) },
+    registered: again, carried: { ...structuredClone(first), inputs: structuredClone(back.inputs),...(options === undefined ? {} : { options }), ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }) },
     ...(held.kept.home === undefined ? {} : { home: held.kept.home }), ...(carriesOn ? { carriesOn } : {})
   };
+}
+
+/** A refusal about a resume's `secretInputs`, at that field. */
+function secretRefusal(message: string, code: string): { refusal: FluxNodeServiceRefusal } {
+  return { refusal: { code: "invalid_request", message, issues: [{ path: "/secretInputs", code, message }] } };
+}
+
+/** The inputs a resumed run goes on with: what the run it resumes carries, with what that run's record withheld given again. */
+function givenAgain(run: FluxNodeRun, secretInputs: JsonObject | undefined): { inputs: JsonObject } | { refusal: FluxNodeServiceRefusal } {
+  const kept = run.carried.inputs;
+  if (!run.inputsWithheld) return secretInputs === undefined ? { inputs: kept } : secretRefusal("This run needs no secret inputs given again, so leave secretInputs out.", "resume.secret_inputs_kept");
+  if (secretInputs === undefined) return secretRefusal(FLUXNODE_SECRETS_NEEDED, "resume.secret_inputs_needed");
+  const back = fluxNodeResumeInputs(kept, secretInputs);
+  return "issues" in back ? { refusal: { code: "invalid_inputs", message: "The secret inputs given do not fit this run.", issues: back.issues } } : back;
 }
 
 /** The first run's options with its budget raised by `add`, or `too_much` past the contract's ceiling. */

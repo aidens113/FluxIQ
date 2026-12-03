@@ -14,6 +14,7 @@ import { FLUXNODE_RUN_ENDING_CODES } from "./ending-codes.ts";
 import { FLUXNODE_RUN_PATH_KINDS } from "./path-kinds.ts";
 import { fluxNodeRunOfflineSchema } from "./offline/index.ts";
 import { fluxNodeRunPinnedSchema } from "./pinned.ts";
+import { fluxNodeRunSettingsSchema } from "./settings.ts";
 import { fluxNodeVerdictSchema } from "./verdict.ts";
 
 /**
@@ -56,7 +57,8 @@ export const fluxNodeRunTimingsSchema = z
  * - `correlationId`: the caller's, echoed;
  * - `overridesDigest`: the digest of the run's resolved overrides, present only when it had any;
  * - `offline`: what the offline engine did and the settings behind it, when the run reports it;
- * - `pinned`: present when the FluxNode is pinned: the version the run replayed, and any change it held.
+ * - `pinned`: present when the FluxNode is pinned: the version the run replayed, and any change it held;
+ * - `settings`: every effective setting of the run, with the layer that set it, when the run reports it.
  *
  * An `achieved` run's verdict is never `refuted`.
  */
@@ -86,7 +88,8 @@ export const fluxNodeRunResultSchema = z
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     overridesDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
     pinned: fluxNodeRunPinnedSchema.optional(),
-    offline: fluxNodeRunOfflineSchema.optional()
+    offline: fluxNodeRunOfflineSchema.optional(),
+    settings: fluxNodeRunSettingsSchema.optional()
   })
   .strict()
   .superRefine((result, context) => {

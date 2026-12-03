@@ -385,6 +385,14 @@ Current-state design lives in `docs/architecture/`; task plans live in
 `docs/working/`. Generated docs under `docs/generated/` are inventory, not a
 substitute for authored intent.
 
+**Docs and READMEs assume any client (user, 2026-12-02):** "THE WEB CLIENT IS ITS OWN
+CLIENT!"; "Fluxiq should assume any client can be used. So dont use terminology related
+to web please. You can use examples but thats it."; "The docs need to be easy to
+understand, especially the readme!" Core's README and `docs/fluxnodes/` never mention the
+web extension and use no web terms outside an example. Every name in a code example is
+introduced before the example that uses it (the user on `runtime`: "just an arbitrary
+string, and its not clear where that even comes from till you scroll down").
+
 ## Build Trials And Site Resets
 
 **Reset as rarely as possible; judge the change, not the absolute state** (user,
