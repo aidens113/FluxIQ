@@ -7,13 +7,26 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import type { JsonObject } from "../core/index.ts";
+import type { AutomationStudioLlmTaskRequest } from "../runtime/llm/index.ts";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const QUICK_START = path.join(ROOT, "docs", "fluxnodes", "quick-start");
 const TOOLS = path.join(ROOT, "packages", "fluxiq", "node_modules");
 
 /** The quick start's files, in the order the README shows them. */
-export const QUICK_START_FILES = ["kiosk.mjs", "kiosk-client.mjs", "buy-day-pass.mjs", "run.mjs", "check-kiosk.mjs"] as const;
+export const QUICK_START_FILES = ["shop.mjs", "shop-client.mjs", "buy-mug.mjs", "run.mjs", "check-shop.mjs"] as const;
+
+/** The id of the README's environment (`shop.mjs`): its actions are library nodes named after it. */
+const SHOP_ID = "shop";
+
+/** One scripted model decision, or one made from what the model was sent. */
+export type ShopDecision = JsonObject | ((request: AutomationStudioLlmTaskRequest) => JsonObject);
+
+/** A model's call of one of the shop's actions through Core's own `core.run_node`. */
+export function shopAction(callId: string, action: string, parameters: JsonObject, consequences: readonly string[] = []): JsonObject {
+  return { kind: "tool_call", callId, toolId: "core.run_node", input: { node: `${SHOP_ID}.${action}`, parameters, consequences: [...consequences] } };
+}
 
 /** One fenced block of a Markdown file: its language, its text and the line its fence opens on. */
 export type ReadmeBlock = { language: string; text: string; line: number };
@@ -33,13 +46,18 @@ export async function readmeBlocks(): Promise<ReadmeBlock[]> {
   return blocks;
 }
 
+/** The whole README as it is written, code and diagrams included. */
+export async function readmeText(): Promise<string> {
+  return (await readFile(path.join(ROOT, "README.md"), "utf8")).replaceAll("\r\n", "\n");
+}
+
 /** The README's own words, line by line: no fenced block, no inline code, and no link's target. */
 export async function readmeProse(): Promise<string[]> {
   const text = (await readFile(path.join(ROOT, "README.md"), "utf8")).replaceAll("\r\n", "\n");
   return text.replace(/^```[\s\S]*?^```$/gmu, "").replace(/`[^`\n]*`/gu, "").replace(/\]\([^)]*\)/gu, "]").split("\n");
 }
 
-/** The file a `js` block says it is, in its first line (`// kiosk.mjs`). */
+/** The file a `js` block says it is, in its first line (`// shop.mjs`). */
 export function fileOfBlock(block: ReadmeBlock): string | undefined {
   return block.language === "js" ? /^\/\/ ([\w.-]+\.mjs)\n/u.exec(block.text)?.[1] : undefined;
 }

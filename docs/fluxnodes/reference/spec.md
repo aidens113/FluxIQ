@@ -5,7 +5,7 @@ uses, so a mistake shows up where you wrote it. It throws an `SdkError` with cod
 `invalid_definition` and one line per issue.
 
 A FluxNode runs in an **environment**: the place its steps happen. An environment is anything a
-client can show to Core as environment nodes and act on, such as a phone app, a desktop program or a kiosk.
+client can show to Core as environment nodes and act on, such as a phone app, a desktop program or a website.
 Its definition (`defineEnvironment`) gives it a `runtime` name, and a FluxNode says where to run by that
 name. This one runs in a made-up shop app:
 
@@ -30,7 +30,7 @@ await node.hash(); // the spec hash
 ```
 
 In any other environment only `runtime`, `start` and `scope` change. Where the definition is in the same project, name
-it rather than write the string again: `runtime: kiosk.runtime`, as the [quick start](../../../README.md#6-declare-the-task)
+it rather than write the string again: `runtime: shop.runtime`, as the [quick start](../../../README.md#6-declare-the-task)
 does.
 
 Unknown keys are refused everywhere in a spec.
@@ -40,7 +40,7 @@ Unknown keys are refused everywhere in a spec.
 | Field | Required | What it is |
 | --- | --- | --- |
 | `name` | yes | The FluxNode's name. 1 to 7 dotted parts of lowercase `a-z`, `0-9`, `_` and `-`, each starting and ending with a letter or digit, at most 64 characters a part and 128 in all. Example: `market.cheapest-listings`. The learned Flow is filed at `nodes/market/cheapest-listings`. |
-| `runtime` | yes | The environment the steps run in: the `runtime` its definition gives in `defineEnvironment`. You choose the name there: 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter, such as `kiosk`. A run on a name no environment serves is refused. |
+| `runtime` | yes | The environment the steps run in: the `runtime` its definition gives in `defineEnvironment`. You choose the name there: 1 to 32 lowercase `a-z`, `0-9` and `-`, starting with a letter, such as `shop`. A run on a name no environment serves is refused. |
 | `goal` | yes | What to achieve, as one sentence or more. 1 to 4000 characters, trimmed, no control characters. A `{placeholder}` names a declared input. `{{` and `}}` write a literal brace. |
 | `start` | yes | Where a run starts, in the environment's own terms: an app id, a screen, a path. 1 to 2048 characters, no control characters. The environment defines what it means and may refuse one (`scope.start` in its definition). Core keeps it as written, with the one exception [below](#a-runtime-named-web). Never put a token or password in it. |
 | `inputs` | no | The input type: a JSON Schema in the supported subset whose `type` is exactly `"object"`. With zod, `z.object({...})`. |

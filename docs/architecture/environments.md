@@ -1,7 +1,7 @@
 # Environments
 
 An environment is something FluxIQ can see and act on through a client: a device, an
-application, a kiosk, a terminal. A programmer describes it once with `defineEnvironment`.
+application, a terminal, a website. A programmer describes it once with `defineEnvironment`.
 Core then runs FluxNodes on it with Core's own engine: it gives the model a short view of
 what is there, runs the model's actions, remembers what worked as a Flow, and replays the
 Flow later without a model.

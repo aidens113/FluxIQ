@@ -1,10 +1,10 @@
 // @fluxiq-test-group real-sql
 // The README's quick start is true: its blocks are the files in `docs/fluxnodes/quick-start/`, every JavaScript and
 // TypeScript block in the README type-checks, and the quick start runs end to end as a reader runs it: the engine
-// `fluxiq dev` starts (`runDev`) with the kiosk as its host module, the client and the program as processes of their
+// `fluxiq dev` starts (`runDev`) with the shop as its host module, the client and the program as processes of their
 // own over the real gateway and the real HTTP API, and a scripted model that counts every call it is asked. The host
-// module this test hands `fluxiq dev` re-exports the README's kiosk and binds that model, and the test approves the
-// kiosk's pairing as a person does in the panel. No provider, no device, no money.
+// module this test hands `fluxiq dev` re-exports the README's shop and binds that model, and the test approves the
+// shop client's pairing as a person does in the panel. No provider, no device, no money.
 
 import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -15,10 +15,10 @@ import type { FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../core/index.ts";
 import type { FluxIQ } from "../framework/index.ts";
-import { kioskAction, kioskComplete, shownId, type KioskDecision } from "../framework/tests/kiosk-fluxnode-lane.ts";
+import { shownId } from "../framework/tests/kiosk-fluxnode-lane.ts";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmTaskRequest } from "../runtime/llm/index.ts";
 import { runDev } from "../server/cli/index.ts";
-import { ended, fileOfBlock, node, QUICK_START_FILES, quickStartFile, readmeBlocks, readmeProse, saidBy, typecheck, writeProject } from "./readme-quick-start-project.ts";
+import { ended, fileOfBlock, node, QUICK_START_FILES, quickStartFile, readmeBlocks, readmeProse, readmeText, saidBy, shopAction, typecheck, writeProject, type ShopDecision } from "./readme-quick-start-project.ts";
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 60_000 });
 
@@ -29,14 +29,19 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-/** What a model decides in the one exploring run: the task asks for no data, then choose the Day pass, pay and go back. */
-const EXPLORE: readonly KioskDecision[] = [
-  { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: null, why: "The task buys a ticket and asks for no data." } },
-  (request) => kioskAction("choose", "press", { target: shownId(request, "Day pass, 12.50") }),
-  (request) => kioskAction("pay", "pay", { target: shownId(request, "Pay 12.50") }, ["move_money"]),
-  (request) => kioskAction("back", "press", { target: shownId(request, "Ticket printed. Back to menu") }),
-  kioskComplete("Bought one Day pass and went back to the menu.")
+/** What a model decides in the one exploring run: the task asks for no data, then open the Coffee mug, buy it and go back. */
+const EXPLORE: readonly ShopDecision[] = [
+  { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: null, why: "The task buys a mug and asks for no data." } },
+  (request) => shopAction("open", "click", { target: shownId(request, "Coffee mug, 12.50") }),
+  (request) => shopAction("buy", "buy", { target: shownId(request, "Buy for 12.50") }, ["move_money"]),
+  (request) => shopAction("back", "click", { target: shownId(request, "Order placed. Back to the shop") }),
+  { kind: "complete", result: { summary: "Bought one Coffee mug and went back to the home page." } }
 ];
+
+/** A word of the web: the example's own, since FluxIQ assumes any client. */
+const WEB_WORD = /\b(?:web\w*|pages?|sites?|tabs?|browsers?|dom|html|css|urls?|selectors?|extensions?)\b/iu;
+/** The README's sections that tell the example: only there may its prose use the web's words. */
+const EXAMPLE_SECTIONS: readonly string[] = ["Quick start"];
 
 describe("the README's quick start", () => {
   it("is the files in docs/fluxnodes/quick-start", async () => {
@@ -44,9 +49,21 @@ describe("the README's quick start", () => {
     for (const name of QUICK_START_FILES) expect(blocks[name], `README.md's ${name} block`).toBe(await quickStartFile(name));
   });
 
-  it("assumes any client: a website is named once, in the list of things FluxIQ can automate", async () => {
-    const named = (await readmeProse()).filter((line) => /\b(?:web\w*|pages?|sites?|tabs?|browsers?|dom|html|css|urls?|selectors?|extensions?)\b/iu.test(line));
-    expect(named).toEqual(["It can automate anything your program can look at and act on: a website, a phone app, a desktop program, a kiosk."]);
+  it("assumes any client: web words are only in the example's own sections and in the list of things FluxIQ can automate", async () => {
+    let section = "";
+    const outside: string[] = [];
+    const inside: string[] = [];
+    for (const line of await readmeProse()) {
+      section = /^## (.+)$/u.exec(line)?.[1] ?? section;
+      if (WEB_WORD.test(line)) (EXAMPLE_SECTIONS.includes(section) ? inside : outside).push(line);
+    }
+    expect(outside).toEqual(["It can automate anything your program can look at and act on: a website, a phone app, a desktop program, a machine with an API."]);
+    // The example is a website, and says so where it begins.
+    expect(inside.some((line) => /\bwebsite\b/u.test(line))).toBe(true);
+    // Nothing anywhere, code and diagrams included, names a web extension or a browser: a client is the reader's own program.
+    expect((await readmeText()).split("\n").filter((line) => /extension|browser|chrome|firefox/iu.test(line))).toEqual([]);
+    // The one diagram names a website only as one thing among others.
+    expect(await readmeText()).toContain("│  a website, an app, ...  │");
   });
 
   it("type-checks, with every other JavaScript and TypeScript block in the README", async () => {
@@ -69,21 +86,21 @@ describe("the README's quick start", () => {
     const served: FluxIQ[] = [];
     const asked: AutomationStudioLlmTaskRequest[] = [];
     bindScriptedModel(served, asked);
-    await writeProject(directory, { "kiosk.mjs": blocks["kiosk.mjs"]! });
+    await writeProject(directory, { "shop.mjs": blocks["shop.mjs"]! });
     await writeFile(path.join(directory, "host.mjs"), [
-      'export { default } from "./kiosk.mjs";',
+      'export { default } from "./shop.mjs";',
       "export function registerFluxIQHost(fluxiq) { globalThis.fluxiqReadmeQuickStart(fluxiq); return fluxiq; }"
     ].join("\n"));
     for (const name of ["FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN", "FLUXIQ_PUBLIC_CLIENT_WS_URL"]) vi.stubEnv(name, "");
     vi.stubEnv("FLUXIQ_HOST_MODULE", path.join(directory, "host.mjs"));
     const dataDir = path.join(directory, "data");
 
-    // Step 4, with the server a person sets up on (the panel, for a reader): the kiosk's client, in its own process, is
+    // Step 4, with the server a person sets up on (the panel, for a reader): the shop's client, in its own process, is
     // approved there, and that server stops.
     const setup = await runDev({ dataDir, apiPort: 0, gatewayPort: 0 }, () => undefined);
     cleanups.push(async () => { await setup.stop(); });
     await writeProject(directory, Object.fromEntries(QUICK_START_FILES.map((name) => [name, blocks[name]!])), setup.server.gatewayUrl);
-    const client = node([path.join(directory, "kiosk-client.mjs")], process.env);
+    const client = node([path.join(directory, "shop-client.mjs")], process.env);
     const clientSaid = saidBy(client);
     cleanups.push(async () => { await stopped(client); });
     await approvePairing(served.at(-1)!, clientSaid);
@@ -95,8 +112,8 @@ describe("the README's quick start", () => {
     await untilConnected(served.at(-1)!, clientSaid);
     const env = { ...process.env, FLUXIQ_ENDPOINT: dev.server.apiUrl, FLUXIQ_CONFIG_DIR: path.join(directory, "config") };
 
-    // The README's check of the kiosk, with no engine and no client.
-    expect(await ended(node([path.join(directory, "check-kiosk.mjs")], env))).toEqual({ code: 0, output: "The kiosk environment works.\n" });
+    // The README's check of the shop, with no engine and no client.
+    expect(await ended(node([path.join(directory, "check-shop.mjs")], env))).toEqual({ code: 0, output: "The shop environment works.\n" });
 
     // Run it.
     const first = await ended(node([path.join(directory, "run.mjs")], env));
@@ -114,9 +131,9 @@ describe("the README's quick start", () => {
     expect(second).toEqual({ code: 0, output: "achieved replayed 0\n" });
     expect(asked).toHaveLength(EXPLORE.length);
 
-    // The kiosk was used twice, the same way: the offline engine touched nothing.
-    const acts = clientSaid.join("").split("\n").filter((line) => /^(?:press|pay) /u.test(line));
-    expect(acts).toEqual(["press day", "pay pay", "press back", "press day", "pay pay", "press back"]);
+    // The shop was used twice, the same way: the offline engine touched nothing.
+    const acts = clientSaid.join("").split("\n").filter((line) => /^(?:click|buy) /u.test(line));
+    expect(acts).toEqual(["click mug-link", "buy buy-button", "click home-link", "click mug-link", "buy buy-button", "click home-link"]);
     // It was asked to be approved once, before the first run, and never again.
     expect(clientSaid.join("").match(/Waiting for approval./gu)).toHaveLength(1);
   });
@@ -134,7 +151,7 @@ async function quickStartBlocks(): Promise<Record<string, string>> {
 function bindScriptedModel(served: FluxIQ[], asked: AutomationStudioLlmTaskRequest[]): void {
   let decided = 0;
   const provider: AutomationStudioLlmProvider = {
-    metadata: { provider: "scripted", model: "scripted-kiosk" },
+    metadata: { provider: "scripted", model: "scripted-shop" },
     estimateCostUsd: () => USAGE.estimatedCostUsd,
     runTask: async (request: AutomationStudioLlmTaskRequest) => {
       asked.push(request);
@@ -152,16 +169,16 @@ function bindScriptedModel(served: FluxIQ[], asked: AutomationStudioLlmTaskReque
   cleanups.push(() => { delete bridge.fluxiqReadmeQuickStart; });
 }
 
-/** Approves the kiosk's pairing once its client has printed the code a person compares, and waits until the kiosk is connected. */
+/** Approves the shop client's pairing once it has printed the code a person compares, and waits until it is connected. */
 async function approvePairing(fluxiq: FluxIQ, said: readonly string[]): Promise<void> {
   const gateway = fluxiq.programs.clientGateway;
-  const pairing = await until("the kiosk asked to be paired", said, () => said.join("").includes("Waiting for approval.") ? gateway.snapshot().pairings[0] : undefined);
-  await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.owner" });
+  const pairing = await until("the shop's client asked to be paired", said, () => said.join("").includes("Waiting for approval.") ? gateway.snapshot().pairings[0] : undefined);
+  await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "shop.owner" });
   await untilConnected(fluxiq, said);
 }
 
 async function untilConnected(fluxiq: FluxIQ, said: readonly string[]): Promise<void> {
-  await until("the kiosk connected", said, () => fluxiq.programs.clientGateway.snapshot().sessions.find((each) => each.status === "ready"));
+  await until("the shop's client connected", said, () => fluxiq.programs.clientGateway.snapshot().sessions.find((each) => each.status === "ready"));
 }
 
 async function until<T>(what: string, said: readonly string[], read: () => T | undefined): Promise<T> {
