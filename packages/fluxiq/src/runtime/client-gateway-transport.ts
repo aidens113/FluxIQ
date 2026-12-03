@@ -45,6 +45,11 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
     return ACTING.run(acting, work);
   }
 
+  /** Which sessions the work in progress may act in, when a caller said so (`actingFor`). */
+  static acting(): ClientGatewayActingClient | undefined {
+    return ACTING.getStore();
+  }
+
   readonly transportId: string;
   readonly label: string;
   readonly kind = "websocket" as const;

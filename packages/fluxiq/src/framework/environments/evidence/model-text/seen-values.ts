@@ -6,7 +6,10 @@ import type { EnvironmentModelLens } from "./lens.ts";
 /**
  * The values of every view a connected client sent, apart by whether the model
  * is shown them: a node's ref and its attributes the environment does not show
- * are hidden, its shown attributes and its actions are shown. A session's
+ * are hidden (a ref another node's attribute holds among them), its shown
+ * attributes and its actions are shown, and so is every fact of the view's
+ * `context`, which the model reads whole, so a hidden value the context repeats
+ * never withholds the view that says it. A session's
  * values go when it leaves (`EnvironmentViewStore.onLeft`); nothing else ends
  * them, and nothing is counted or timed.
  */
@@ -59,6 +62,7 @@ export class EnvironmentSeenValues {
       into.show(node.actions ?? []);
       for (const child of node.children ?? []) visit(child);
     };
+    into.show(Object.entries(view.context ?? {}));
     for (const node of view.nodes) visit(node);
   }
 }

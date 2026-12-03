@@ -13,8 +13,14 @@ import { automationStudioActivityPersonWords } from "./person-words.ts";
 // Names the model was shown and the person never is (U4, live run
 // `run-musp39u8-9ac026ab`, moments 6, 33 and 35: "extraction.4", "extract_list",
 // "the search step (step 7)" beside the panel's own "Step 5 of 5").
-/** A handle: an element's (`t12`, `d7`, `e3`) or a numbered one (`extraction.4`, `explored.2:…`), with quotes around it. */
-const HANDLE = /[`'"]?\b(?:[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6})\b[`'"]?/gu;
+/**
+ * A handle, with quotes around it: an element's (`t12`, `d7`, `e3`), a numbered one (`extraction.4`, `explored.2:…`), or an
+ * environment node's id as Core mints it (`n` and four or more base32 characters,
+ * `../../environment-nodes/identity/ids/mint.ts`), in the brackets a view line prints it in (`[nq3vx]`), or bare when it
+ * holds a digit: a bare id of letters alone (`nabcd`) cannot be told from a word ("notes", "never"), so it is left.
+ * The web's `[tde]N` spelling goes at the phase 2 cutover, when the web prints environment ids.
+ */
+const HANDLE = /[`'"]?(?:\b(?:[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6}|n(?=[a-z]*[2-7])[a-z2-7]{4,52})\b|\[n[a-z2-7]{4,52}\])[`'"]?/gu;
 /** A namespaced node or tool id (`web.output.dom-extract`, `core.run_node`, `builtin.control.merge`). */
 const NODE_ID = /\b(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]/gu;
 /**
@@ -34,8 +40,11 @@ const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gu;
 const STEP_REF = /\s*\(\s*steps?\s+\d+(?:\s*(?:,|and|to|-)\s*\d+)*\s*\)/giu;
 /** Parentheses a screened name left empty. */
 const EMPTY_PARENS = /\s*\(\s*[,;]?\s*\)/gu;
-/** One id, handle or snake_case name, whole: what an aside of ids is made of ("(web.output.dom-extract_list)"). */
-const ID_WORD = /^(?:(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]|[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/u;
+/**
+ * One id, handle or snake_case name, whole: what an aside of ids is made of ("(web.output.dom-extract_list)"), an
+ * environment node's id read as `HANDLE` reads it. The web's `[tde]N` spelling goes at the phase 2 cutover.
+ */
+const ID_WORD = /^(?:(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]|[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6}|n(?=[a-z]*[2-7])[a-z2-7]{4,52}|\[n[a-z2-7]{4,52}\]|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/u;
 
 /** Whether `word`, quotes aside, is an id, a handle, a snake_case name or a dotted failure code. */
 function isIdWord(word: string): boolean {

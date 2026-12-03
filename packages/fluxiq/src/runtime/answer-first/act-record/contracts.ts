@@ -9,6 +9,7 @@
 
 import type { AutomationStudioAttemptAct, AutomationStudioAttemptActClass, AutomationStudioAttemptActState } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../core/index.ts";
+import type { AutomationStudioAttemptActTargetForm } from "./targets/index.ts";
 
 export type AutomationStudioAttemptActStage = "exploration" | "forward" | "trial" | "run";
 
@@ -93,6 +94,8 @@ export type AutomationStudioAttemptActEntry = AutomationStudioAttemptAct & {
   keys: string[];
   /** Digests of the handle form alone, kept apart because a handle names one control whichever row a call carries. */
   handleKeys: string[];
+  /** The saved nodes of an environment it was on, under each form it was seen in (`./targets/`). */
+  targets?: AutomationStudioAttemptActTargetForm[];
   /** Every row it may be on. More than one only where a sentence could not tell them apart. */
   rows: string[];
   /** The rows of the newest read when it was made, where it is on a row of a list and nothing says which: the next read says, by what it changed (`../record.ts`). */

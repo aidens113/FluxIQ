@@ -17,13 +17,24 @@ import type { ClientGatewayActionResult, ClientGatewayReportedActionResult, Clie
 // record that parses and states `unacted` makes the act a failure, and anything
 // else -- `ambiguous`, no record, a record that does not parse -- is held
 // uncertain, because a missing acknowledgement is never "did not happen".
+//
+// A client that met what only a person can get past says `person_needed`. Core
+// reads it as `failed` whose record is of category `user_intervention_required`,
+// which every path already takes to the person: the client's own record when it
+// is one, and otherwise a record made here that keeps what it said of the act.
 
 /** The client's word for a command it lost in flight. */
 export const CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS = "interrupted";
 
+/** The client's word for a command that met what only a person can get past. */
+export const CLIENT_GATEWAY_PERSON_NEEDED_ACTION_STATUS = "person_needed";
+
+/** The category every path reads as a person's to clear. */
+const PERSON_NEEDED_CATEGORY = "user_intervention_required";
+
 /** A client's action result as Core reads it. */
 export type ClientGatewayActionResultReading = {
-  /** The result every caller is handed: `interrupted` already read into `unknown` or `failed`. */
+  /** The result every caller is handed: `interrupted` already read into `unknown` or `failed`, `person_needed` into `failed`. */
   result: ClientGatewayActionResult;
   /** The status the client sent. */
   reportedStatus: ClientGatewayReportedActionStatus;
@@ -34,6 +45,7 @@ export type ClientGatewayActionResultReading = {
 };
 
 export function readClientGatewayActionResult(input: ClientGatewayReportedActionResult): ClientGatewayActionResultReading {
+  if (input.status === CLIENT_GATEWAY_PERSON_NEEDED_ACTION_STATUS) return personNeededReading(input);
   const payloadStatus = isRecord(input.payload) ? input.payload.status : undefined;
   const interrupted = input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS || payloadStatus === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS;
   const stated = parseAutomationStudioFailureRecord(input.failure)?.effect;
@@ -43,6 +55,12 @@ export function readClientGatewayActionResult(input: ClientGatewayReportedAction
   const result: ClientGatewayActionResult = status === input.status ? input as ClientGatewayActionResult : { ...input, status };
   const effect = stated ?? (status === "unknown" ? "ambiguous" : undefined);
   return { result, reportedStatus: input.status, interrupted, ...(effect ? { effect } : {}) };
+}
+
+function personNeededReading(input: ClientGatewayReportedActionResult): ClientGatewayActionResultReading {
+  const said = parseAutomationStudioFailureRecord(input.failure);
+  const failure = said?.category === PERSON_NEEDED_CATEGORY ? said : { category: PERSON_NEEDED_CATEGORY, code: "client.person_needed", retryable: false, ...(said?.effect === undefined ? {} : { effect: said.effect }) } as const;
+  return { result: { ...input, status: "failed", failure }, reportedStatus: input.status, interrupted: false, ...(failure.effect === undefined ? {} : { effect: failure.effect }) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

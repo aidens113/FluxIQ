@@ -59,22 +59,49 @@ export type ClientGatewayTraceStateNormalisation = {
  *   that an act landed when it did not;
  * - `computeRead`: a read the recording holds no answer for, computed from recorded
  *   reads of the state it stands in, or `null` when the page would be needed. It is also
- *   asked when `recordedAnswerFits` says a same-input answer does not stand as it is.
+ *   asked when `recordedAnswerFits` says a same-input answer does not stand as it is;
+ * - `recordedAnswerFits`: whether a recorded answer to a call with the same canonical key
+ *   stands for this command as it is, asked of reads and acts alike. A read it refuses is
+ *   offered to `computeRead`; an act it refuses is gap `argument_mismatch`, so a recorded
+ *   answer that did not act (a no-op the client reported) never answers a command that
+ *   would act. A domain whose keys already say everything answers `true`;
+ * - `sightOf`: what a message the client sent says it shows, for a domain whose commands
+ *   name things of that view. The recording then says of each call what the client showed
+ *   when it was sent and what it showed by the next one, and those are the call's places;
+ *   every member that reads an operation is given the sight it was sent on. `undefined`
+ *   for a message that says nothing of it: the last sight stands;
+ * - `sameCall`: whether a command, sent on what the run shows, is the call the recording
+ *   holds, sent on what the client showed then. Asked in place of comparing keys, for a
+ *   domain whose handles name the same thing differently from one view to the next.
  */
 export type ClientGatewayTraceStateDomain = {
   readonly normalisations: readonly ClientGatewayTraceStateNormalisation[];
-  labelCall(operation: ClientGatewayTraceOperation): ClientGatewayTraceStateCallKind;
-  pageMoveForm(operation: ClientGatewayTraceOperation): "absolute" | "relative";
-  canonicalKey(operation: ClientGatewayTraceOperation): string;
-  siblingKey(operation: ClientGatewayTraceOperation): string;
-  waitMs(operation: ClientGatewayTraceOperation): number | null;
-  readAnswer(answer: ClientGatewayTraceRecordedPayload | null): ClientGatewayTraceStateAnswerReading;
-  isOneTimeLayerAct(operation: ClientGatewayTraceOperation, readBefore: ClientGatewayTraceRecordedPayload | null): boolean;
+  labelCall(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): ClientGatewayTraceStateCallKind;
+  pageMoveForm(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): "absolute" | "relative";
+  canonicalKey(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): string;
+  siblingKey(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): string;
+  waitMs(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): number | null;
+  readAnswer(answer: ClientGatewayTraceRecordedPayload | null, call?: ClientGatewayTraceStateRecordedCall): ClientGatewayTraceStateAnswerReading;
+  isOneTimeLayerAct(operation: ClientGatewayTraceOperation, readBefore: ClientGatewayTraceRecordedPayload | null, call?: ClientGatewayTraceStateRecordedCall): boolean;
   handleScope(clock?: ClientGatewayTraceStateClockSpan): (operation: ClientGatewayTraceOperation) => ClientGatewayTraceOperation;
-  unansweredCall(operation: ClientGatewayTraceOperation): ClientGatewayTraceRecordedPayload | null;
-  computeRead(operation: ClientGatewayTraceOperation, recorded: readonly ClientGatewayTraceStateRecordedRead[]): ClientGatewayTraceStateComputedRead | null;
-  recordedAnswerFits(operation: ClientGatewayTraceOperation, answer: ClientGatewayTraceRecordedPayload | null): boolean;
+  unansweredCall(operation: ClientGatewayTraceOperation, sight?: ClientGatewayTraceStateSight | null): ClientGatewayTraceRecordedPayload | null;
+  computeRead(operation: ClientGatewayTraceOperation, recorded: readonly ClientGatewayTraceStateRecordedRead[], sight?: ClientGatewayTraceStateSight | null): ClientGatewayTraceStateComputedRead | null;
+  recordedAnswerFits(operation: ClientGatewayTraceOperation, answer: ClientGatewayTraceRecordedPayload | null, between?: ClientGatewayTraceStateBetween): boolean;
+  sightOf?(said: ClientGatewayTraceStateSaid): ClientGatewayTraceStateSight | undefined;
+  sameCall?(command: ClientGatewayTraceStateCommand, recorded: ClientGatewayTraceStateRecordedCall): boolean;
 };
+
+/** What a client said that may carry what it shows: a state update (one Core held when the trace claimed the session reads the same), or an answer to a command. */
+export type ClientGatewayTraceStateSaid = { readonly from: "update" | "answer"; readonly payload: ClientGatewayTraceRecordedPayload };
+
+/** What a client showed at one moment, as the domain reads it: where that is, as an opaque string, and the domain's own state, which Core hands back and never reads. */
+export type ClientGatewayTraceStateSight = { readonly position: string; readonly state: unknown };
+
+/** A command with what the run showed when it was sent; `null` when nothing says. */
+export type ClientGatewayTraceStateCommand = { readonly operation: ClientGatewayTraceOperation; readonly sight: ClientGatewayTraceStateSight | null };
+
+/** What a recorded answer would stand between: the command's own sight, and the recorded call it answered. */
+export type ClientGatewayTraceStateBetween = { readonly sight: ClientGatewayTraceStateSight | null; readonly recorded: ClientGatewayTraceStateRecordedCall };
 
 /** The time a recording spans, on the wall clock it was recorded under: what a simulated run's clock reads. */
 export type ClientGatewayTraceStateClockSpan = { readonly fromMs: number; readonly toMs: number };
@@ -84,6 +111,8 @@ export type ClientGatewayTraceStateRecordedRead = {
   readonly entry: number;
   readonly operation: ClientGatewayTraceOperation;
   readonly answer: ClientGatewayTraceRecordedPayload;
+  /** What the client showed when it was made. */
+  readonly sight?: ClientGatewayTraceStateSight | null;
 };
 
 /** A read's answer computed from recorded reads: the recorded read it came from, the answer in its place, and its rows by identity. */
@@ -107,6 +136,10 @@ export type ClientGatewayTraceStateRecordedCall = {
   readonly latencyMs: number | null;
   /** Whether a field of the command or its answer was withheld at capture. */
   readonly redacted: boolean;
+  /** What the client showed when the command was sent; `null` when nothing says (no domain reads sights, or what it showed was withheld). */
+  readonly before?: ClientGatewayTraceStateSight | null;
+  /** What the client showed when the next command was sent to it, or when the recording ended: what the call led to, with what came of itself after it. */
+  readonly after?: ClientGatewayTraceStateSight | null;
 };
 
 /** A recorded call placed in the recording's states. */
@@ -153,7 +186,9 @@ export type ClientGatewayTraceStateAnsweredRule =
   | "page_move"
   | "page_move_recorded_failure"
   | "act"
-  | "act_recorded_failure";
+  | "act_recorded_failure"
+  /** The same act recorded as a no-op (`no_effect`): answered the same, never used up, and it starts no state. */
+  | "act_recorded_no_effect";
 
 /** A gap's nearest recorded call: where to look and what differed, by path. */
 export type ClientGatewayTraceStateNearest = {

@@ -148,13 +148,15 @@ export class ClientGatewayOutbox {
   /**
    * The first queued `client.action_result` for `commandId` under the lineage
    * `session`, or `undefined`. A client's `interrupted` reads as `unknown`, the
-   * status Core gives a result whose effect is uncertain.
+   * status Core gives a result whose effect is uncertain, and its `person_needed` as
+   * the failure Core takes to a person.
    */
   actionResult(commandId: string, session: string): Promise<ClientGatewayActionResult | undefined> {
     return this.run(async () => {
       for (const { binding, message } of (await this.store.read()).entries) {
         if (binding.session !== session || message.type !== "client.action_result" || message.payload.commandId !== commandId) continue;
         const { status, ...rest } = message.payload;
+        if (status === "person_needed") return { ...rest, status: "failed", failure: rest.failure ?? { category: "user_intervention_required", code: "client.person_needed", retryable: false } };
         return { ...rest, status: status === "interrupted" ? "unknown" : status };
       }
       return undefined;

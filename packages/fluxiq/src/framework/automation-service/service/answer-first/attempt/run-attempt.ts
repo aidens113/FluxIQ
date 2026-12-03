@@ -276,7 +276,7 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   // None lands once the service is closed (header).
   const actWrites = automationStudioAnswerFirstActWrites({ acts, memory: opening.memory, projectId, flowId, taskId: opening.taskId, attemptId, scope: input.caller?.actScope, setAside: opening.setAside, closed: () => automationStudioTaskAttemptsHeldOf(input.owner).closed });
   const { persist } = actWrites;
-  const record = new AutomationStudioAttemptActRecord({ ...(opening.seed ? { seed: opening.seed } : {}), persist, asked: () => asked(run.claim) });
+  const record = new AutomationStudioAttemptActRecord({ ...(opening.seed ? { seed: opening.seed } : {}), persist, asked: () => asked(run.claim), ...(input.binding?.actTargets ? { targets: input.binding.actTargets({ projectId, flowId }) } : {}) });
   input.partActs?.use(record);
   const tried = automationStudioLlmLoopAttemptRecord(carried?.tried);
   const session = await automationStudioAnswerFirstSession({ openSession: stores.openSession, writeSession: stores.writeSession, runId, attemptId, ...(carried ? { processingReferenceTimeMs: carried.processingReferenceTimeMs ?? null } : {}) });

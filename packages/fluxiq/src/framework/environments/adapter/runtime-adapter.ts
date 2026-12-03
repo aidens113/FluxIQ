@@ -1,6 +1,6 @@
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { FluxIQRuntimeAdapter, FluxIQRuntimeCommand, FluxIQRuntimeCommandResult, FluxIQRuntimeExecutionContext } from "../../../runtime/index.ts";
-import type { EnvironmentDispatchOutcome, EnvironmentDispatchRequest } from "../dispatch/index.ts";
+import { environmentDeclaredConsequences, type EnvironmentDispatchOutcome, type EnvironmentDispatchRequest } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 
 /**
@@ -12,7 +12,7 @@ export function environmentRuntimeAdapter(environment: Environment, names: Envir
   const outputIds = Object.keys(environment.actions).map((name) => names.action(name));
   const run = async (command: FluxIQRuntimeCommand, context: FluxIQRuntimeExecutionContext): Promise<FluxIQRuntimeCommandResult> => {
     const outputId = command.outputId ?? command.actionType ?? "";
-    const outcome = await dispatch({ outputId, parameters: command.parameters ?? {}, commandContext: context.commandContext, signal: context.signal, timeoutMs: command.timeoutMs });
+    const outcome = await dispatch({ outputId, parameters: command.parameters ?? {}, commandContext: context.commandContext, signal: context.signal, timeoutMs: command.timeoutMs, consequences: environmentDeclaredConsequences(command.metadata) });
     return {
       commandId: command.commandId ?? outcome.commandId ?? `${outputId}.unsent`,
       status: outcome.status,

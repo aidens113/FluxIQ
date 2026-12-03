@@ -1,5 +1,5 @@
 import { FLOW_INPUT_IDENTIFIER } from "@fluxiq/contracts/fluxnode";
-import { environmentActionNodeParams, type Environment, type EnvironmentNode, type EnvironmentRecordingEvent } from "@fluxiq/contracts/environment-nodes";
+import { environmentNodeParamSites, type Environment, type EnvironmentNode, type EnvironmentRecordingEvent } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import { automationNodeStateBinding } from "../../automation-service/nodes/index.ts";
@@ -11,15 +11,15 @@ export type EnvironmentRecordedAct = { action: string; parameters: JsonObject };
 /**
  * Reads a person's recorded act through the environment's own mapper for its
  * event type. An event with no mapper, a mapper that answers `null`, an action
- * the environment does not declare, or a node parameter that is not a node, is
- * no act at all: nothing is guessed. A mapper that throws is the environment's
+ * the environment does not declare, or a node parameter, at any depth, that is
+ * not a node, is no act at all: nothing is guessed. A mapper that throws is the environment's
  * fault, and its error is not hidden.
  *
  * An act on a secret target (a node that marks any attribute secret) keeps none
- * of what was put into it: every other parameter holding a value (text typed
- * into a PIN field, say) is recorded as withheld, a binding to the run's
- * parameter of the same name with no value behind it, so a replay takes it
- * from the run that replays it and never from the recording.
+ * of what was put into it: every other value of the act (text typed into a PIN
+ * field, say), beside its nodes at any depth too, is recorded as withheld, a
+ * binding to the run's parameter of the same name with no value behind it, so a
+ * replay takes it from the run that replays it and never from the recording.
  */
 export function environmentRecordedAct(environment: Environment, rules: EnvironmentNodeRules, event: EnvironmentRecordingEvent): EnvironmentRecordedAct | null {
   const mapper = Object.hasOwn(environment.recording, event.eventType) ? environment.recording[event.eventType] : undefined;
@@ -28,32 +28,45 @@ export function environmentRecordedAct(environment: Environment, rules: Environm
   if (!mapped || !Object.hasOwn(environment.actions, mapped.action)) return null;
   const action = environment.actions[mapped.action]!;
   const nodes: Record<string, EnvironmentNode> = {};
-  for (const name of environmentActionNodeParams(action)) {
-    const value = mapped.params[name];
-    if (value === undefined) continue;
-    if (!isNode(value)) return null;
-    nodes[name] = value;
+  for (const { path, value, above } of environmentNodeParamSites(action, mapped.params)) {
+    if (above || !isNode(value)) return null;
+    nodes[path] = value;
   }
   const parameters = environmentSavedParameters(rules, action, mapped.params as Record<string, JsonValue | EnvironmentNode>, nodes);
-  return { action: mapped.action, parameters: withheldIntoSecret(parameters, new Set(environmentActionNodeParams(action)), Object.values(nodes)) };
+  return { action: mapped.action, parameters: withheldIntoSecret(parameters, nodes) };
 }
 
 /**
  * The parameters with every value put into a secret target withheld. Each becomes a binding named for what it is: the
  * target's one secret attribute when there is exactly one such value and one such attribute, else the parameter's own
- * name. A flag or nothing says no secret, and is kept.
+ * name (its path, below the top level). A flag or nothing says no secret, and is kept.
  */
-function withheldIntoSecret(parameters: JsonObject, nodeParams: ReadonlySet<string>, targets: readonly EnvironmentNode[]): JsonObject {
+function withheldIntoSecret(parameters: JsonObject, nodes: Readonly<Record<string, EnvironmentNode>>): JsonObject {
   // A `secret` that is not a list still marks the target secret; it names nothing, so the parameter's own name is used.
-  const secret = [...new Set(targets.flatMap((node): string[] => (node.secret === undefined ? [] : Array.isArray(node.secret) ? [...node.secret] : typeof node.secret === "string" ? [node.secret] : [""])))];
+  const secret = [...new Set(Object.values(nodes).flatMap((node): string[] => (node.secret === undefined ? [] : Array.isArray(node.secret) ? [...node.secret] : typeof node.secret === "string" ? [node.secret] : [""])))];
   if (secret.length === 0) return parameters;
-  const typed = Object.keys(parameters).filter((name) => !nodeParams.has(name) && carriesValue(parameters[name]));
-  const withheld: JsonObject = { ...parameters };
-  for (const name of typed) {
-    const named = typed.length === 1 && secret.length === 1 && FLOW_INPUT_IDENTIFIER.test(secret[0]!) ? secret[0]! : inputName(name);
-    withheld[name] = automationNodeStateBinding(named) as unknown as JsonObject;
+  const targets = Object.keys(nodes).map((path) => path.split("."));
+  let typed = 0;
+  withTyped(parameters, targets, [], () => {
+    typed += 1;
+    return null;
+  });
+  const one = typed === 1 && secret.length === 1 && FLOW_INPUT_IDENTIFIER.test(secret[0]!) ? secret[0]! : undefined;
+  return withTyped(parameters, targets, [], (at) => automationNodeStateBinding(one ?? inputName(at.join("."))) as unknown as JsonObject) as JsonObject;
+}
+
+/** A copy with every value that is no node of the act (`targets`, by path) replaced: whole, but looked into wherever a node stands below it. */
+function withTyped(value: JsonValue, targets: readonly (readonly string[])[], at: readonly string[], replace: (at: readonly string[]) => JsonValue): JsonValue {
+  if (targets.some((target) => target.length === at.length && leads(at, target))) return value;
+  if (typeof value === "object" && value !== null && (at.length === 0 || targets.some((target) => leads(at, target)))) {
+    if (Array.isArray(value)) return value.map((item, index) => withTyped(item, targets, [...at, String(index)], replace));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withTyped(item, targets, [...at, key], replace)]));
   }
-  return withheld;
+  return carriesValue(value) ? replace(at) : value;
+}
+
+function leads(at: readonly string[], target: readonly string[]): boolean {
+  return at.every((key, index) => target[index] === key);
 }
 
 function carriesValue(value: JsonValue | undefined): boolean {

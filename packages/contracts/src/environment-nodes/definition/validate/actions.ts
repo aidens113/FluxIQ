@@ -1,10 +1,13 @@
+import type { JsonObject } from "../../../core.ts";
 import { FLUXNODE_ACT_CLASSES } from "../../../fluxnode/spec/index.ts";
+import type { EnvironmentNodeAttributes } from "../../attributes/index.ts";
 import { environmentActionInputSchema, type EnvironmentAction, type EnvironmentActions } from "../action/index.ts";
+import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER } from "../../data/index.ts";
 import { EnvironmentDefinitionError } from "../error/index.ts";
 import { ENVIRONMENT_NAME } from "./name.ts";
 
-/** Checks every action (name, description, params, returns, lasting) and returns a frozen copy. */
-export function validateEnvironmentActions<A extends EnvironmentActions>(actions: A): Readonly<A> {
+/** Checks every action (name, description, params, returns, lasting, what it declares, where it is offered, what it reads) and returns a frozen copy. */
+export function validateEnvironmentActions<A extends EnvironmentActions>(actions: A, attributes: EnvironmentNodeAttributes): Readonly<A> {
   const out: Record<string, EnvironmentAction> = {};
   for (const [name, action] of Object.entries(actions)) {
     if (!ENVIRONMENT_NAME.test(name)) {
@@ -22,8 +25,33 @@ export function validateEnvironmentActions<A extends EnvironmentActions>(actions
     if (action.lasting !== undefined && !(FLUXNODE_ACT_CLASSES as readonly string[]).includes(action.lasting)) {
       throw new EnvironmentDefinitionError("environment.invalid_lasting", `action ${name} lasting ${String(action.lasting)}; use one of ${FLUXNODE_ACT_CLASSES.join(", ")}.`);
     }
-    environmentActionInputSchema(action);
+    const schema = environmentActionInputSchema(action);
+    if (action.returns === "data" && Object.hasOwn(schema.properties as Record<string, JsonObject>, ENVIRONMENT_RECORD_OUTPUT_PARAMETER)) {
+      throw new EnvironmentDefinitionError("environment.invalid_params", `action ${name} returns data, so its saved step keeps "${ENVIRONMENT_RECORD_OUTPUT_PARAMETER}" for where its records go; name the parameter another way.`);
+    }
+    checkDeclaration(name, action, schema);
+    const observes = action.returns === "data" && action.lasting === undefined && action.consequences === undefined;
+    if (action.offeredOn !== undefined && (action.offeredOn !== "shown" || !observes)) {
+      throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} offeredOn ${String(action.offeredOn)}; only "shown", and only on an action that returns data and neither lasts nor declares consequences.`);
+    }
+    if (action.reads !== undefined) {
+      const reads: unknown = action.reads;
+      if (action.returns !== "data" || !Array.isArray(reads) || reads.length === 0 || !reads.every((read) => typeof read === "string" && Object.hasOwn(attributes, read))) {
+        throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} reads must list declared attributes, on an action that returns data.`);
+      }
+    }
     out[name] = Object.freeze({ ...action });
   }
   return Object.freeze(out) as Readonly<A>;
+}
+
+/** What an action declares is always, or when one of its own boolean parameters is true. */
+function checkDeclaration(name: string, action: EnvironmentAction, schema: JsonObject): void {
+  const rule: unknown = action.consequences;
+  if (rule === undefined || rule === "declared") return;
+  const when = typeof rule === "object" && rule !== null && Object.keys(rule).length === 1 ? (rule as { declaredWhen?: unknown }).declaredWhen : undefined;
+  const properties = schema.properties as Record<string, JsonObject>;
+  if (typeof when !== "string" || !Object.hasOwn(properties, when) || properties[when]?.type !== "boolean") {
+    throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} consequences must be "declared", or { declaredWhen } naming one of its boolean parameters.`);
+  }
 }

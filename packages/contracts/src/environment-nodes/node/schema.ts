@@ -18,6 +18,7 @@ export const environmentNodeSchema = z.lazy((): z.ZodType<EnvironmentNode, z.Zod
     attributes: z.record(attributeValue),
     secret: z.array(z.string()).readonly().optional(),
     actions: z.array(z.string()).readonly().optional(),
+    hidden: z.literal(true).optional(),
     children: z.array(environmentNodeSchema).optional()
   }) as unknown as z.ZodType<EnvironmentNode, z.ZodTypeDef, unknown>
 );

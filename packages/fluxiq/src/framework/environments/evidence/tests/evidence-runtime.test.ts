@@ -197,7 +197,9 @@ describe("the environment's evidence runtime", () => {
     expect(ask).not.toHaveBeenCalled();
     expect(context.client.commands).toEqual([]);
     expect((await run("kiosk.type", { target: idOf(view, '"Amount"') }, ask, { write: true })).resultCode).toBe("environment.invalid_params");
-    expect((await run("kiosk.type", { target: { $row: "field" }, text: "1" }, ask, { write: true })).resultCode).toBe("environment.target_unsaved");
+    // The node of the row a repeat is on is the one thing but an id a written step's target may be.
+    expect((await run("kiosk.type", { target: { $row: "field" }, text: "1" }, ask, { write: true })).resultCode).toBe(AUTOMATION_STUDIO_NODE_WRITTEN_CODE);
+    expect((await run("kiosk.type", { target: { $input: "field" }, text: "1" }, ask, { write: true })).resultCode).toBe("environment.target_unsaved");
   });
 
   it("runs a drafted step again by identity through the no-model dispatch when Core's test replays it, and checks one without running it", async () => {

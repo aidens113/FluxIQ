@@ -1,0 +1,25 @@
+import { createHash } from "node:crypto";
+import type { AutomationStudioRecordField, AutomationStudioRecordOutput } from "@fluxiq/contracts/records";
+import type { EnvironmentReadData } from "../../read/index.ts";
+import { environmentRecordSchema } from "../record-schema.ts";
+import { ENVIRONMENT_RECORDS_PATH } from "./records-path.ts";
+
+/**
+ * The record output a step that made this read is saved with, so every later
+ * run of it, which no model watches, writes its rows to the run's dataset as
+ * the exploration did. Undefined for rows no record schema holds.
+ *
+ * It must refuse no row of a later read, whose values this one never saw: a
+ * column is text where this read's values were, and otherwise any value. What a
+ * column means stays (`semanticType`, `mark`, the columns that identify a row).
+ *
+ * The dataset is named from the node, the list and the columns, so the parts of
+ * one list fill one dataset, and reads with other columns never meet in it.
+ */
+export function environmentRecordOutput(node: string, data: EnvironmentReadData): AutomationStudioRecordOutput | undefined {
+  const schema = environmentRecordSchema(data);
+  if (!schema) return undefined;
+  const fields = schema.fields.map((field): AutomationStudioRecordField => ({ ...field, valueType: field.valueType === "string" || field.valueType === "url" || field.valueType === "datetime" ? "string" : "json" }));
+  const digest = createHash("sha256").update(JSON.stringify([data.list?.key ?? null, fields])).digest("hex").slice(0, 16);
+  return { datasetId: `${node.replace(/[^A-Za-z0-9._:-]/gu, "_").slice(0, 180)}.${digest}`, label: node.slice(0, 200), recordsPath: ENVIRONMENT_RECORDS_PATH, schema: { ...schema, fields }, writeMode: "append" };
+}

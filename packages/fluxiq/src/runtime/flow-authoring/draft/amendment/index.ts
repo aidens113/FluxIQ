@@ -60,7 +60,8 @@
 // lifts an argument the step already has and never invents one, so the run that
 // worked stays evidence for the step it now is. What it lifts is a value a step
 // typed, or a read's condition: a press's control or option is never bound
-// (`bind_new_key`, `control`).
+// (`bind_new_key`, `control`), except to the node its row carries
+// (`./held-control.ts`).
 //
 // `place`, beside `keep`, says which places on the route the person named the
 // step is on (`../route-places/`, D phase 2). It is a statement about the plan,

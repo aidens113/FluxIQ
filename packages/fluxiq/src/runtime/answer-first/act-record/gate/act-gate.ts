@@ -40,7 +40,6 @@ import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../llm/index.ts";
 import type { AutomationStudioLlmEvidenceResendInvitation } from "../../../llm/repeat-guard/index.ts";
 import type { AutomationStudioAttemptActCall, AutomationStudioAttemptActForeseen } from "../contracts.ts";
-import { automationStudioAttemptActHasTarget } from "../identity/index.ts";
 import type { AutomationStudioAttemptActRecord } from "../record.ts";
 import { automationStudioAttemptActAnswerRead, type AutomationStudioAttemptActAnswerRead } from "./read-answer.ts";
 import { automationStudioAttemptActCallRead } from "./read-call.ts";
@@ -88,6 +87,8 @@ export function automationStudioAttemptActGate<Call extends AutomationStudioAtte
     if (read.kind === "act") {
       const foreseen = input.foresee?.(call);
       if (foreseen) read.act.foreseen = foreseen;
+      // What the environment says the call lastingly does holds whatever the call declared.
+      read.act.consequences = record.targets.consequencesOf(read.act);
       const admission = record.admit(read.act);
       if (admission.kind === "already_done" && read.act.stage !== "exploration") return refusal(ALREADY_DONE_CODE, ALREADY_DONE_SAID, admission.act);
       if (admission.kind === "already_done") return alreadyDone(read.act.actionId, admission);
@@ -108,11 +109,11 @@ export function automationStudioAttemptActGate<Call extends AutomationStudioAtte
     }
     if (read.kind === "pass") return answer;
     const said = automationStudioAttemptActAnswerRead(answer, input.readRowsKey);
-    if (read.kind === "act" && begunWords && !recordable(read.act, said)) record.withdrawn(read.act);
+    if (read.kind === "act" && begunWords && !recordable(record, read.act, said)) record.withdrawn(read.act);
     for (const rows of said.reads) record.noteReadRows(rows);
     if (read.kind === "look" ? said.looked || !said.applied : said.looked) record.looked();
     if (read.kind === "act") {
-      if (recordable(read.act, said)) settled(call.callId, record.settled(read.act, {
+      if (recordable(record, read.act, said)) settled(call.callId, record.settled(read.act, {
         // A press may only say what it pressed once it has answered, so words still blank are asked for again with the answer in hand.
         effectApplied: said.applied, uncertain: said.uncertain, words: begunWords?.what ? begunWords : wordsFor(input.wordsOf?.(call, answer)),
         ...(said.ranWith ? { ranWith: said.ranWith } : {}), ...(said.actedOn !== undefined ? { actedOn: said.actedOn } : {}), ...(said.card !== undefined ? { card: said.card } : {}), ...(said.changedState ? { changedState: true } : {})
@@ -132,10 +133,10 @@ export function automationStudioAttemptActGate<Call extends AutomationStudioAtte
  * only when it pressed something that took effect, since a move to an address or a press
  * the answer says changed nothing has nothing to disclose.
  */
-function recordable(act: AutomationStudioAttemptActCall, said: AutomationStudioAttemptActAnswerRead): boolean {
+function recordable(record: AutomationStudioAttemptActRecord, act: AutomationStudioAttemptActCall, said: AutomationStudioAttemptActAnswerRead): boolean {
   if (said.observe) return false;
   if (act.consequences.length > 0 || act.instructedAct !== undefined) return true;
-  return said.applied && !said.pageUnchanged && automationStudioAttemptActHasTarget(act.parameters);
+  return said.applied && !said.pageUnchanged && record.targets.hasTarget(act);
 }
 
 function wordsFor(words: Words): { what: string; where: string } {

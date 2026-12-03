@@ -76,7 +76,13 @@ environment nodes. Each environment node has:
 - `secret`: the names of attributes that are secret on this node. The client sends the name and
   leaves the value out, so a secret value never leaves the client (see "Secrets" below).
 - `actions`: the names of the declared actions that apply to this node. Always shown.
+- `hidden`: `true` when this node, with everything inside it, is not in front of a person now (a
+  closed menu, a collapsed section). Core gives it an id and keeps it, but the view the model reads
+  leaves it out until a view of the client no longer marks it.
 - `children`: environment nodes inside this one.
+
+`context` holds facts about the whole view (a title, where it stands, what is loading), each a name
+and a text. The model reads every one of them, so a client puts nothing there it must not see.
 
 `settled` is the client's own report that the environment has stopped changing. Core never waits
 on a timer to guess it: a view that is not settled is shown to the model with a line saying it
@@ -120,8 +126,20 @@ A secret value never leaves the client, and Core never keeps one:
 | `weight` | How much the attribute counts toward "the same node". Absent or 0 means it is not used for matching. |
 | `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. When omitted it is inferred from the value: a string is `text`, a number or flag is `exact`, a list is `set`, a box is `bounds`, any other map is `pairs`. |
 | `showToModel` | The model sees the attribute. Absent or false means never. |
-| `modelFormat` | How a shown attribute is written: `named` (`name="value"`, the default), `value` (the value alone) or `quoted` (`"value"`). |
+| `modelFormat` | How a shown attribute is written: `named` (`name="value"`, the default), `value` (the value alone), `quoted` (`"value"`), `flag` (the bare name when true, nothing when false) or `node` (below). |
 | `separators` | For a `path` comparison: the characters, besides whitespace, that split a path into segments. Absent means `/` and `.`. An environment whose paths use other punctuation lists it here, for example `"/.:"`. |
+
+**An attribute that refers to another node.** With `modelFormat: "node"` the value is the `ref` of
+another node of the same view, or a list of them, such as what covers a control:
+
+```ts
+"covered-by": { showToModel: true, modelFormat: "node" }
+```
+
+The model reads the attribute's name and that node's id (`covered-by [n4f2]`), never the ref. A ref
+no node of the view has writes nothing. The definition is refused when such an attribute carries a
+weight (`environment.invalid_weight`) or is named in `idFrom` (`environment.invalid_attribute`): it
+says how nodes stand to one another, not what this one is.
 
 An attribute that is not declared is kept on the node and given to environment code that gets the
 node's full non-secret attributes (see `EnvironmentActionCall.nodes`), but it is never shown and
@@ -142,13 +160,26 @@ apart by their order.
 the attribute values it was made from, even values with few possible spellings that are never
 shown. The key is 32 random bytes made when `registerEnvironment` registers the environment. It is
 held in memory, in a private field of the environment's run state (`EnvironmentRunViews`), and is
-never written to disk, logged, recorded, sent to a client or shown to a model.
+never logged, recorded, sent to a client or shown to a model. It is written in one place: the copy of
+a run that Core's build state keeps (below).
 
 Its scope is one registration in one running process:
 
-- Every run of that registration uses the same key, so a node gets the same id from one run to
-  the next while the process lives.
-- A restart, or another registration, makes a new key and so new ids for the same nodes.
+- Every run that process starts uses the same key, so a node gets the same id from one run to the
+  next while the process lives.
+- Another registration, or a run a restarted host starts, makes a new key and so new ids for the
+  same nodes.
+
+**A host that restarts mid-run goes on with the run's ids.** A run inside a build keeps a copy in
+Core's durable build state as it changes: its key, every id it gave out, the view its ids were last
+given for, the view last shown, each node with its id, and the ranges of it asked for since, in
+order. A node is kept as the client sent it, without its
+`ref` or a secret value, and an attribute that refers to other nodes keeps their ids in place of
+their refs. The first call of a restarted host reads the copy back, so an id the model holds names
+its own node or is refused as gone; it never names another. A call answers once its copy is kept.
+When one cannot be kept it is removed, the call's diagnostic says why for whoever reads the run, and
+a restarted host then refuses the ids rather than guess. The copy goes when the run ends, and Core
+removes a build's values when the build ends.
 
 What relies on ids repeating, and what does not:
 
@@ -159,8 +190,8 @@ What relies on ids repeating, and what does not:
 | Loop detection across the loops of one attempt | The same call written the same way in each loop | Kept within the process; an attempt carried on after a restart may count a repeat of an older call as new |
 | Tests | Ids read from the rendered view, never written down | Unaffected |
 
-Nothing reads an id after a restart to act on it, which is why the key is not kept beyond the
-process: a key on disk would be one more secret that, once copied, makes every stored id readable.
+Only a run still going reads an id after a restart to act on it, which is why a key is kept with that
+run's copy and no longer.
 
 **Runs.** A run is the outermost evidence loop in progress: a build, a repair, or one round of an
 attempt. A loop started inside another (a trial during a build) joins the run it is in. What the
@@ -202,7 +233,8 @@ it no weight.
 It is never given to another node, and a call that names it is refused as gone.
 
 **An id names only the node it was shown on.** When a call names an id, its node must still read as
-it did when shown: every attribute the model was shown, as the model read it, must be unchanged.
+it did when shown: every attribute the model was shown, as the model read it, must be unchanged, and
+so must the nodes its line named (a new ref for the same node is no change).
 Otherwise the call is refused with `environment.node.changed`, and the answer carries the view as
 it now stands, so the model can name the node it means from it. Core never moves a call to another
 node on its own. A change to an attribute the model was never shown does not refuse the call, with
@@ -240,18 +272,26 @@ The model reads one line for each environment node that has something to show:
 [n7hd2] "Buy milk" checked=false · tap, read
 ```
 
+- The view's `context` comes first, one `name: value` line per fact, after a line saying the
+  environment is still changing when it is.
 - `[id]`, then each shown attribute in the order the attributes are declared, each written in
   its `modelFormat`. An attribute is shown only when it has `showToModel: true`, the node has
   it, and the node has not marked it secret.
 - Then ` · ` and the node's actions, separated by commas, when it has any.
 - Children are indented two spaces under their parent.
-- A node with no shown attribute and no action is left out, and its children are shown in its
-  place.
+- A node with nothing to write (no shown attribute that writes something, and no action) is left
+  out, and its children are shown in its place.
+- A node marked `hidden` is left out with everything inside it.
+- Each shown value and each context fact is screened on its own: a card number in it is replaced
+  where it stands, and a value shaped like a credential is replaced whole, so one such value never
+  withholds the view.
 
-**Folding.** Consecutive siblings with the same shape (the same shown attribute names, the same
-actions, the same child shapes) form a run. A run is shown whole while the view fits the token
-allowance, which is 20,000 estimated tokens by default. Past it, the longest runs fold first, to
-their first members and one line:
+**Folding.** Consecutive siblings of one kind (the first shown `value` attribute, else the same
+shown attribute names) offering the same actions form a run. Siblings that repeat together (a term
+and its meaning, a title row and its details row) are one entry of it. A run is shown whole while
+the view fits the token allowance, which is 20,000 estimated tokens by default. Past it, the runs
+with the most text of their own are cut to one length, what is left of the allowance goes back, and
+each cut run ends with one line:
 
 ```
 [run-n7hd2] 3 of 40 similar entries shown. To see more, call core.show_more with run "run-n7hd2", startIndex 3 and endIndexExclusive up to 40.
@@ -281,11 +321,12 @@ binding's `projectForModel` applies two lines of defence.
   or encoding, is withheld whole too. A withheld record reads as the fixed sentence and
   `(environment.record_withheld)`.
 - **By value.** The hidden values of every record met in the request, and of every view a
-  connected client sent (refs and attributes the model is not shown), are held for the session.
+  connected client sent (refs, those another node's attribute holds included, and attributes the
+  model is not shown), are held for the session.
   Any text, key or number that repeats one as whole words is replaced whole by the sentence and
   `(environment.value_withheld)`. A value with fewer than three letters or digits is not held, and
-  neither is one every word of which the model is shown elsewhere (in a shown attribute, an action
-  name or the environment's own text). Flags and boxes are never held. The values held for a
+  neither is one every word of which the model is shown elsewhere (in a shown attribute, the view's
+  context, an action name or the environment's own text). Flags and boxes are never held. The values held for a
   session are dropped when it leaves.
 
 The fixed sentence (`ENVIRONMENT_TEXT_WITHHELD_SENTENCE` in `@fluxiq/contracts/environment-nodes`)
@@ -301,7 +342,29 @@ becomes the result's own code, so the failure record still reads. Numbers inside
 screened.
 
 The opening view reaches the model before its first decision, and each result brings the newest
-one. There is no tool whose only job is to look.
+one, whole, which every decision carries. There is no tool whose only job is to look.
+
+The binding declares `view` as the member that holds it (`observedStateKeys`). A hidden node is in no
+view the model or a judge reads.
+
+### What else Core asks of the views
+
+Core answers these from the views and the attributes table, so a definition declares none of them
+(`framework/environments/evidence/hooks/`):
+
+- **Core's own look.** The before and after a judge is shown are read by Core, not the model: it calls
+  `core.show_more` with no range as its own move and gets the newest view as text with no ids. It shows
+  the model nothing, so an id the model holds still stands for what the model read.
+- **What a judge is shown.** A state before or after the acts is the whole view. An act is what it
+  answered, without its view; a read is its counts and columns, since the judge has every row beside it.
+  A judge that does not continue the model's conversation is also shown the views the steps landed on,
+  each once.
+- **The words a call names.** The chat and the judge's trail name a target by its shown text (`quoted`
+  attributes, else `value` ones), and an act is known again before it is sent by the parameters it would
+  run with.
+- **An ordered batch.** The next call of a batch runs only while every node it names reads the same
+  in the view the model read and in the one the last call left, and still resolves; otherwise the model
+  decides again.
 
 ## Actions
 
@@ -316,10 +379,11 @@ An action is something the client can do. Core registers each one as the node
 | --- | --- |
 | `description` | What the model reads. |
 | `params` | A zod object. A parameter that names an environment node uses `environmentNodeId()`; wrapping it in `.optional()` or `.describe()` keeps it one. |
-| `returns` | `"view"` (the default: the reply carries the new view) or `"data"`. |
+| `returns` | `"view"` (the default: the reply carries the new view) or `"data"` (below). |
 | `lasting` | One of `change`, `send`, `money`, `delete`: the act is lasting whatever it targets. |
 
-A node parameter takes the id as the view shows it, written as the bare id or as `{ "handle": "<id>" }`.
+A node parameter, at the top level or below it (`next.control`, `columns.0.node`), takes the id as the view
+shows it, written as the bare id or as `{ "handle": "<id>" }`.
 The model names a node only by an id; it cannot name one by attributes. Before anything reaches the
 client, Core refuses the call when:
 
@@ -338,7 +402,10 @@ A saved Flow run without a model goes through the same checks. Replay, and the d
 the Flow's own nodes use, work out the consequences of the call on the targets they found with
 the live path's function, and refuse it when an act class is unknown
 (`environment.invalid_lasting`) or when it would do more than the step was recorded or permitted
-for (`environment.permission_not_recorded`). A target found again after a permission wait must be
+for (`environment.permission_not_recorded`). What that is, for a saved Flow's step, is the
+consequences its node declares (`metadata.declaredConsequences`); a declaration that cannot be read
+permits nothing. A step that declares none (a recorded act) is judged by the target it was saved on,
+and one whose target a row gives by the class its action always has. A target found again after a permission wait must be
 the identity that was approved, in the same client session (`environment.client_changed`,
 `environment.node.changed`). A parameter that still holds a binding the run has not supplied is
 refused as `environment.parameter_unbound` and never sent as it stands.
@@ -347,6 +414,26 @@ Core then sends the client the action with its own ref for each node parameter. 
 took is written into the Flow as the environment node's identity, not its id or its ref, so a later
 run finds the node again by what it is. An identity record in a step stands only where Core wrote
 it, never where the model did.
+
+**Data.** An action with `returns: "data"` answers a data result (`EnvironmentDataResult` in
+`@fluxiq/contracts/environment-nodes`): every column it read, whether asked for or not, every row its
+conditions kept, how complete the read is, and, where it can say them, the list and place it read, the
+names it read as other columns, and the items its conditions turned down. A bare list of rows, values
+or nodes is read too.
+
+- Core keeps every row and column whole. Only what is secret is dropped, and a text that repeats a
+  secret is withheld.
+- The model sees a preview of the rows within an estimated token allowance, with what was captured
+  and shown counted, and reads more with `core.show_more`. It never sees a column the client marks
+  `hidden`, a column the client did not declare, a column read from an attribute the environment does
+  not show, or a ref.
+- A node in a row becomes the row's own node, an identity record Core wrote, which a step of a repeat
+  may be bound to.
+- The node has a `rows` output, which a repeat walks. Data a saved step cannot read whole fails it
+  (`environment.data_malformed`, `environment.data_capture_unread`) rather than handing on a part.
+- A saved read keeps where its rows go in a parameter Core adds, `recordOutput`, which the client never
+  receives and no data action may declare (`environment.invalid_params`). The node's answer is `data`,
+  every row whole, and `records`, the declared columns that are saved.
 
 ## Recording a person's acts
 
@@ -363,8 +450,8 @@ recording: {
 The client reports an act through the `emit` function that `record` hands it
 (`client.recording_event`). It rejects an event type the environment has no mapper for.
 
-When a recorded act targets a node with a secret attribute, every other parameter of the act that
-holds a value is recorded as withheld: a state binding with no fallback, named after the target's
+When a recorded act targets a node with a secret attribute, at the top level of its parameters or
+below it, every other value of the act is recorded as withheld: a state binding with no fallback, named after the target's
 one secret attribute when that is unambiguous and otherwise after the parameter. Text typed into
 such a target is therefore never saved in the Flow, and on replay it is taken only from the run's
 parameters.
@@ -400,6 +487,25 @@ a change to an exact attribute may instead retire the id, which answers
 Consequences are then worked out again from the targets as found. If the call would now do more
 than was permitted, it is refused as `environment.consequences_changed`, with the view as it
 stands. Only an unchanged target is acted on, with its ref as it stands then.
+
+**A lasting act is not made twice.** Core's record of what a task did is told by the environment
+which node an act was on (`actTargets` of its evidence runtime, `framework/environments/evidence/act-targets/`),
+so an act that landed is known again when its node moved:
+
+- A target is known by what the environment weighs of it, but not by where it stands: an attribute
+  compared as `path` or `bounds` is left out, as are states. A node with nothing else is told by
+  where it stands.
+- Two targets are one when the environment's own weights cannot tell them apart: no `exact` or
+  unweighted `idFrom` value on both sides differs, what differs weighs less than `ambiguousWithin`,
+  and what they share reaches `sameNodeAt`. What only one of them holds says nothing.
+- Twins (two "Add" controls no weighted attribute tells apart) are two acts while the run's ids name
+  two nodes of the view, and their items of a list agree, or when the rows they are in are known to
+  be two. Where nothing tells them apart, an act on the second is refused as already done: give such
+  controls an attribute that says which they are, or bind the target to its row.
+- An act the environment says is lasting (above) is on the record before it is sent, whatever the
+  model declared.
+
+Not yet wired: Core's attempt and real runs do not yet pass `actTargets` to the record.
 
 ## Scope
 

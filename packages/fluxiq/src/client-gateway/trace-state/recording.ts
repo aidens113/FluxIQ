@@ -13,6 +13,9 @@
 //   pages without changing its address has one position and several nodes. An absolute
 //   move returns the count to zero, and so does any change of position.
 // - A failed or no-effect call starts no new state.
+// - Where the domain reads sights, they say more than answers do, and they win: a call was
+//   made where the client was when it was sent, whatever it answers, and led to where the
+//   client was by the next command.
 //
 // A successful act enters every later call's `actsBefore`, unless it holds a receipt:
 // a receipt says it changed nothing that a later read could show. `layerActsAreReceipted`
@@ -20,6 +23,7 @@
 // also means a Flow may drop such an act unseen, which is why it is asked for by name.
 
 import type { ClientGatewayTraceRecordedPayload } from "../trace-matcher/index.ts";
+import { clientGatewayTraceStateCallKeys } from "./call-keys.ts";
 import type {
   ClientGatewayTraceStateAnswerReading,
   ClientGatewayTraceStateDomain,
@@ -46,29 +50,34 @@ export function clientGatewayTraceStateRecording(input: {
   const { domain } = input;
   const handles = domain.handleScope();
   const calls = input.calls.map((call) => ({ ...call, operation: handles(call.operation) }));
-  const readings = calls.map((call) => domain.readAnswer(call.answer));
-  const kinds = calls.map((call) => domain.labelCall(call.operation));
+  const readings = calls.map((call) => domain.readAnswer(call.answer, call));
+  const kinds = calls.map((call) => domain.labelCall(call.operation, call.before));
+  const keys = clientGatewayTraceStateCallKeys(calls, kinds, domain);
   const entries: ClientGatewayTraceStateEntry[] = [];
   const acts = new Set<number>();
   const receipts = new Map<number, ClientGatewayTraceStateReceipt>();
-  let position = startPosition(kinds, readings);
+  let position = calls[0]?.before?.position ?? startPosition(kinds, readings);
   let depth = 0;
   let readBefore: ClientGatewayTraceRecordedPayload | null = null;
   const startNode = nodeOf(position, depth);
   for (const [index, call] of calls.entries()) {
     const reading = readings[index]!;
     const kind = kinds[index]!;
-    if (kind === "read" && reading.outcome !== "failed" && reading.position !== null && reading.position !== position) {
+    const shown = call.before?.position;
+    if (shown !== undefined) {
+      if (shown !== position) depth = 0;
+      position = shown;
+    } else if (kind === "read" && reading.outcome !== "failed" && reading.position !== null && reading.position !== position) {
       position = reading.position;
       depth = 0;
     }
     const node = nodeOf(position, depth);
-    const form = kind === "page_move" ? domain.pageMoveForm(call.operation) : null;
+    const form = kind === "page_move" ? domain.pageMoveForm(call.operation, call.before) : null;
     const actsBefore = new Set(acts);
     const started = kind !== "read" && reading.outcome === "succeeded";
-    const oneTimeLayer = kind === "act" && reading.outcome === "succeeded" && domain.isOneTimeLayerAct(call.operation, readBefore);
+    const oneTimeLayer = kind === "act" && reading.outcome === "succeeded" && domain.isOneTimeLayerAct(call.operation, readBefore, call);
     if (started) {
-      const settled = settledPosition(index, kinds, readings) ?? position;
+      const settled = call.after?.position ?? settledPosition(index, kinds, readings) ?? position;
       depth = kind === "page_move" && form === "relative" && settled === position ? depth + 1 : kind === "act" && settled === position ? depth : 0;
       position = settled;
       const receipt = input.receipts?.get(index) ?? (oneTimeLayer && input.layerActsAreReceipted === true ? "one_time_layer" : undefined);
@@ -79,8 +88,8 @@ export function clientGatewayTraceStateRecording(input: {
     }
     entries.push(Object.freeze({
       index, call, kind,
-      key: domain.canonicalKey(call.operation),
-      siblingKey: domain.siblingKey(call.operation),
+      key: keys[index]!,
+      siblingKey: domain.siblingKey(call.operation, call.before),
       form, reading, node,
       nodeAfter: nodeOf(position, depth),
       actsBefore,

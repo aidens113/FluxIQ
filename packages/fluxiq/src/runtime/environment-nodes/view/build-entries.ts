@@ -1,19 +1,24 @@
 import type { EnvironmentNode, EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentViewEntry } from "./entry.ts";
 import { environmentNodeHasContent } from "./has-content.ts";
-import { shownEnvironmentAttributes } from "./shown-attributes.ts";
+import type { EnvironmentNodeIdOfRef } from "./references/index.ts";
+import { environmentNodeShape } from "./shape.ts";
 
-/** Entries for the nodes that have something to show. A node with nothing to show is folded away: its children take its place. */
-export function buildEnvironmentViewEntries(nodes: readonly EnvironmentNode[], attributes: EnvironmentNodeAttributes): EnvironmentViewEntry[] {
+/**
+ * Entries for the nodes that have something to show. A node with nothing to
+ * show is folded away: its children take its place. A node marked hidden is left
+ * out with everything beneath it.
+ */
+export function buildEnvironmentViewEntries(nodes: readonly EnvironmentNode[], attributes: EnvironmentNodeAttributes, idOfRef: EnvironmentNodeIdOfRef): EnvironmentViewEntry[] {
   const out: EnvironmentViewEntry[] = [];
   for (const node of nodes) {
-    const children = buildEnvironmentViewEntries(node.children ?? [], attributes);
-    if (!environmentNodeHasContent(node, attributes)) {
+    if (node.hidden === true) continue;
+    const children = buildEnvironmentViewEntries(node.children ?? [], attributes, idOfRef);
+    if (!environmentNodeHasContent(node, attributes, idOfRef)) {
       out.push(...children);
       continue;
     }
-    const names = shownEnvironmentAttributes(node, attributes).map((a) => a.name).join(",");
-    out.push({ node, children, shape: `${names}|${(node.actions ?? []).join(",")}(${children.map((c) => c.shape).join(",")})` });
+    out.push({ node, children, shape: environmentNodeShape(node, attributes), parts: new Set(children.map((child) => child.shape)) });
   }
   return out;
 }

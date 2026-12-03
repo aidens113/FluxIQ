@@ -58,4 +58,22 @@ describe("environment node schemas", () => {
     expect(ok({ label: { compare: "fuzzy" } })).toBe(false);
     expect(ok({ label: { modelFormat: "bare" } })).toBe(false);
   });
+
+  it("accepts the flag model format", () => {
+    expect(environmentNodeAttributesSchema.safeParse({ checked: { showToModel: true, modelFormat: "flag" } }).success).toBe(true);
+  });
+
+  it("accepts the node model format, and refuses a weight on it", () => {
+    const ok = (declaration: object) => environmentNodeAttributesSchema.safeParse({ coveredBy: declaration }).success;
+    expect(ok({ showToModel: true, modelFormat: "node" })).toBe(true);
+    expect(ok({ showToModel: true, modelFormat: "node", weight: 0 })).toBe(true);
+    expect(ok({ showToModel: true, modelFormat: "node", weight: 2 })).toBe(false);
+  });
+
+  it("accepts a node marked hidden and refuses any other hidden value", () => {
+    const node = { ref: "r1", attributes: { label: "Offers" }, hidden: true, children: [{ ref: "r2", attributes: { label: "Claim" }, actions: ["open"] }] };
+    expect(environmentNodeSchema.parse(node)).toEqual(node);
+    expect(environmentNodeSchema.safeParse({ ref: "r1", attributes: {}, hidden: false }).success).toBe(false);
+    expect(environmentNodeSchema.safeParse({ ref: "r1", attributes: {}, hidden: "yes" }).success).toBe(false);
+  });
 });

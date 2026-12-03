@@ -1,4 +1,4 @@
-import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { isEnvironmentNodeReference, type Environment, type EnvironmentNodeAttributeDeclaration } from "@fluxiq/contracts/environment-nodes";
 import { environmentKeyName } from "./key-name.ts";
 import { environmentValueWords } from "./value-words.ts";
 
@@ -12,7 +12,10 @@ export type EnvironmentKeyInText = { readonly pattern: RegExp; readonly hidden: 
  * environment itself puts before the model.
  */
 export type EnvironmentModelLens = {
-  /** The attributes the model is shown, in the table's declared order. */
+  /**
+   * The attributes whose values the model is shown, in the table's declared order. One that refers to another node is
+   * not one of them: the model reads that node's id, and the value, a ref, is hidden.
+   */
   readonly shown: readonly string[];
   /** Every declared attribute's key, as `environmentKeyName` reads it. */
   readonly declaredKeys: ReadonlySet<string>;
@@ -32,8 +35,8 @@ const RECORD_KEYS = ["attributes", "attrs"];
 /** The lens of one environment, made once when its evidence runtime is. */
 export function environmentModelLens(environment: Environment): EnvironmentModelLens {
   const entries = Object.entries(environment.attributes);
-  const shown = entries.filter(([, declaration]) => declaration.showToModel === true).map(([name]) => name);
-  const hidden = entries.filter(([, declaration]) => declaration.showToModel !== true).map(([name]) => name);
+  const shown = entries.filter(([, declaration]) => valueShown(declaration)).map(([name]) => name);
+  const hidden = entries.filter(([, declaration]) => !valueShown(declaration)).map(([name]) => name);
   const own: string[] = [environment.title, ...Object.values(environment.words).filter((word): word is string => typeof word === "string")];
   for (const [name, action] of Object.entries(environment.actions)) own.push(name, action.description);
   own.push(environment.guidance.instructions, ...(environment.guidance.examples ?? []));
@@ -45,6 +48,10 @@ export function environmentModelLens(environment: Environment): EnvironmentModel
     declaredKeysInText: entries.map(([name]) => ({ pattern: keyInText([name]), hidden: hidden.includes(name) })),
     ownWords: new Set(own.flatMap(environmentValueWords))
   };
+}
+
+function valueShown(declaration: EnvironmentNodeAttributeDeclaration): boolean {
+  return declaration.showToModel === true && !isEnvironmentNodeReference(declaration);
 }
 
 /**

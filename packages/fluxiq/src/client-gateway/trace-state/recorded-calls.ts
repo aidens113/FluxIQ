@@ -5,22 +5,32 @@
 // `firstChild` is where the trace first opened a child episode: a build's first
 // trial. Everything before it is the closest thing a saved build has to one
 // exploration.
+//
+// With what the client showed (`./shown.ts`), each call also says what it showed when the
+// command was sent and what it showed by the next command to that session (or the trace's
+// end). Core's bookkeeping commands count
+// as commands here: what the client showed by then is what the call led to.
 
 import { readClientGatewayTraceOperation, type ClientGatewayTraceRecordedPayload } from "../trace-matcher/index.ts";
 import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import type { ClientGatewayTraceEvent } from "../trace/index.ts";
-import type { ClientGatewayTraceStateRecordedCall } from "./types.ts";
+import type { ClientGatewayTraceStateShown } from "./shown.ts";
+import type { ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateSight } from "./types.ts";
 
 export type ClientGatewayTraceStateRecordedCalls = {
   readonly calls: readonly ClientGatewayTraceStateRecordedCall[];
   readonly firstChild: number | null;
 };
 
-export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGatewayTraceEvent[]): ClientGatewayTraceStateRecordedCalls {
+export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGatewayTraceEvent[], shown?: ClientGatewayTraceStateShown): ClientGatewayTraceStateRecordedCalls {
   const calls: Mutable[] = [];
   const byCommand = new Map<string, Mutable>();
   let firstChild: number | null = null;
+  const sights = new Map<string | undefined, ClientGatewayTraceStateSight | null>();
+  const lastOf = new Map<string | undefined, Mutable>();
   for (const event of events) {
+    const said = shown?.at(event.sequence);
+    if (said !== undefined) sights.set(event.session, said);
     if (event.kind === "control" && event.messageType === "control.child_episode_opened" && firstChild === null) firstChild = event.sequence;
     if (event.kind === "outbound" && event.messageType === "server.execute_action") {
       const message = event.payload.encoding === "json" ? event.payload.value : null;
@@ -29,7 +39,10 @@ export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGate
       const commandId = isRecord(payload) ? payload.commandId : undefined;
       const metadata = isRecord(payload) ? payload.metadata : undefined;
       const callId = isRecord(metadata) && typeof metadata.callId === "string" ? metadata.callId : null;
-      const call: Mutable = { ordinal: calls.length, sequence: event.sequence, operation, callId, answer: null, latencyMs: null, redacted: event.redactions.length > 0, issuedAt: event.time.logicalMs };
+      const call: Mutable = { ordinal: calls.length, sequence: event.sequence, operation, callId, answer: null, latencyMs: null, redacted: event.redactions.length > 0, issuedAt: event.time.logicalMs, ...(shown === undefined ? {} : { before: sights.get(event.session) ?? null, after: null }) };
+      const last = lastOf.get(event.session);
+      if (last?.after !== undefined) last.after = sights.get(event.session) ?? null;
+      lastOf.set(event.session, call);
       calls.push(call);
       if (typeof commandId === "string") byCommand.set(commandId, call);
       continue;
@@ -49,6 +62,7 @@ export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGate
     call.latencyMs = event.time.logicalMs - call.issuedAt;
     if (event.redactions.length > 0) call.redacted = true;
   }
+  for (const [session, last] of lastOf) if (last.after !== undefined) last.after = sights.get(session) ?? null;
   return { calls: calls.map(({ issuedAt: _issuedAt, ...call }) => Object.freeze(call)), firstChild };
 }
 
@@ -61,6 +75,8 @@ type Mutable = {
   latencyMs: number | null;
   redacted: boolean;
   issuedAt: number;
+  before?: ClientGatewayTraceStateSight | null;
+  after?: ClientGatewayTraceStateSight | null;
 };
 
 function answerPayload(text: string): ClientGatewayTraceRecordedPayload | undefined {

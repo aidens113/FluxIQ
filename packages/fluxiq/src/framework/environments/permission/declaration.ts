@@ -1,5 +1,6 @@
-import type { Environment, EnvironmentActionCall, EnvironmentNodeAttributeMap, EnvironmentNodeModelFormat } from "@fluxiq/contracts/environment-nodes";
+import type { Environment, EnvironmentActionCall } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioActionConsequence, AutomationStudioActionDeclaration } from "../../../runtime/action-permission-requests/index.ts";
+import { environmentShownWords } from "../targets/index.ts";
 
 /**
  * The declaration Core's permission gate reads for a lasting call: what it
@@ -11,15 +12,7 @@ import type { AutomationStudioActionConsequence, AutomationStudioActionDeclarati
  */
 export function environmentActionDeclaration(environment: Environment, call: EnvironmentActionCall, consequences: readonly AutomationStudioActionConsequence[]): AutomationStudioActionDeclaration {
   const target = Object.values(call.nodes)[0];
-  const name = target === undefined ? undefined : shownText(environment, target, (format) => format === "quoted") ?? shownText(environment, target, (format) => format !== "value");
-  const kind = target === undefined ? undefined : shownText(environment, target, (format) => format === "value");
+  const name = target === undefined ? undefined : environmentShownWords.name(environment, target)?.slice(0, 200);
+  const kind = target === undefined ? undefined : environmentShownWords.kind(environment, target)?.slice(0, 200);
   return { consequences, control: { name: name ?? environment.words.node, ...(kind === undefined || kind === name ? {} : { kind }) }, verb: call.action, effect: "mutate" };
-}
-
-function shownText(environment: Environment, attributes: EnvironmentNodeAttributeMap, format: (format: EnvironmentNodeModelFormat | undefined) => boolean): string | undefined {
-  for (const [name, declaration] of Object.entries(environment.attributes)) {
-    const value = attributes[name];
-    if (declaration.showToModel === true && format(declaration.modelFormat) && typeof value === "string" && value.trim() !== "") return value.trim().slice(0, 200);
-  }
-  return undefined;
 }

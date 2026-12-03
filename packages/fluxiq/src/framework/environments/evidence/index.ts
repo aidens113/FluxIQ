@@ -1,4 +1,5 @@
 export type * from "./call-context.ts";
+export type * from "./data-captures.ts";
 export * from "./evidence-runtime.ts";
 export * from "./plan-parameters.ts";
 export * from "./refusal.ts";

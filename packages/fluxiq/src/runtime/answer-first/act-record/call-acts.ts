@@ -12,9 +12,11 @@
 
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioAttemptActEntry } from "./contracts.ts";
-import { automationStudioAttemptActTargetKeys } from "./identity/index.ts";
+import type { AutomationStudioAttemptActTargetKeys } from "./identity/index.ts";
 
 type Entry = AutomationStudioAttemptActEntry;
+/** What the record gives it: its acts, the word that one changed, and the keys a call answers to. */
+type Held = { entries: () => readonly Entry[]; changed: () => void; keysOf: (actionId: string, parameters: JsonObject) => AutomationStudioAttemptActTargetKeys };
 
 /** One step's name for the act its call made, with what the step says that call was. */
 export type AutomationStudioAttemptActStepStamp = { callId: string; step: string; forms: ReadonlyArray<{ actionId: string; parameters: JsonObject }> };
@@ -22,9 +24,9 @@ export type AutomationStudioAttemptActStepStamp = { callId: string; step: string
 export class AutomationStudioAttemptActCalls {
   /** The act each call made; `null` where two acts answered to one id (header). */
   private readonly byCall = new Map<string, Entry | null>();
-  private readonly held: { entries: () => readonly Entry[]; changed: () => void };
+  private readonly held: Held;
 
-  constructor(held: { entries: () => readonly Entry[]; changed: () => void }) {
+  constructor(held: Held) {
     this.held = held;
   }
 
@@ -53,7 +55,7 @@ export class AutomationStudioAttemptActCalls {
     const named = new Set<Entry>();
     for (const { callId, step, forms } of made) {
       const entry = this.entryOf(callId);
-      if (!entry || entry.steps?.includes(step) || !forms.some((form) => answersTo(entry, form))) continue;
+      if (!entry || entry.steps?.includes(step) || !forms.some((form) => answersTo(entry, this.held.keysOf(form.actionId, form.parameters)))) continue;
       entry.steps = [...(entry.steps ?? []), step];
       named.add(entry);
     }
@@ -67,8 +69,7 @@ export class AutomationStudioAttemptActCalls {
   }
 }
 
-/** Whether an entry answers to a call sent as `form`, by any key of it: the same call, read as the record read it when it was made. */
-function answersTo(entry: Entry, form: { actionId: string; parameters: JsonObject }): boolean {
-  const target = automationStudioAttemptActTargetKeys(form.actionId, form.parameters);
+/** Whether an entry answers to a call sent with these keys, by any of them: the same call, read as the record read it when it was made. */
+function answersTo(entry: Entry, target: AutomationStudioAttemptActTargetKeys): boolean {
   return [...target.keys, ...target.placeKeys].some((key) => entry.keys.includes(key)) || target.handleKeys.some((key) => entry.handleKeys.includes(key));
 }

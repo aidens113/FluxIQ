@@ -135,7 +135,7 @@ describe("core.run_node on an environment's node", () => {
     expect(evidence.message).toBe("Payment terminal is warming up; the heading stays");
     expect(evidence.code).toBe("terminal.busy");
     expect(evidence.data).toEqual({ note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, title: "Harbour tour" });
-    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, retryable: true });
+    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, retryable: false, effect: "ambiguous" });
   });
 
   it("works out the consequences again from the target found after a permission wait, and refuses more than was permitted", async () => {

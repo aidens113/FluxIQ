@@ -21,7 +21,12 @@
 // 3. An act equals a recorded act not yet used, with its row. Used already: gap
 //    `would_repeat_act`. Order is free only between siblings, the same act on rows
 //    of one list. A recorded failure answers the same, unless the same call also
-//    succeeded.
+//    succeeded, and so does a recorded no-op (`act_recorded_no_effect`): it changed
+//    nothing, so it is not used up and starts no state. Only a recorded answer the domain says stands for this command
+//    answers it (`recordedAnswerFits`), as for a read: one that does not (a recorded
+//    no-op, for a command that would act) is gap `argument_mismatch`, never
+//    a landed act or a recorded failure, and the run is off the recording, since the
+//    act's effect is unknown.
 // 4. An act that was not recorded puts the run off the recording: every later command
 //    is gap `after_unrecorded_act`.
 // 5. The end check is `./end-check.ts`.
@@ -33,11 +38,13 @@
 import { clientGatewayTraceOperationDifferences, type ClientGatewayTraceOperation } from "../trace-matcher/index.ts";
 import type {
   ClientGatewayTraceStateAnswer,
+  ClientGatewayTraceStateCommand,
   ClientGatewayTraceStateDomain,
   ClientGatewayTraceStateEntry,
   ClientGatewayTraceStateGapCode,
   ClientGatewayTraceStateNearest,
   ClientGatewayTraceStateRecording,
+  ClientGatewayTraceStateSight,
   ClientGatewayTraceStateWalkOptions
 } from "./types.ts";
 
@@ -95,29 +102,31 @@ export class ClientGatewayTraceStateWalker {
     return this.offRecording || this.positionLost;
   }
 
-  answer(command: ClientGatewayTraceOperation): ClientGatewayTraceStateAnswer {
-    const operation = this.handles(command);
-    const kind = this.domain.labelCall(operation);
-    const answer = kind === "read" ? this.read(operation) : kind === "page_move" ? this.move(operation) : this.act(operation);
+  /** The answer to `sent`, sent on `sight`: what the run showed then, for a domain that reads it. */
+  answer(sent: ClientGatewayTraceOperation, sight: ClientGatewayTraceStateSight | null = null): ClientGatewayTraceStateAnswer {
+    const command = { operation: this.handles(sent), sight };
+    const kind = this.domain.labelCall(command.operation, sight);
+    const answer = kind === "read" ? this.read(command) : kind === "page_move" ? this.move(command) : this.act(command);
     if (this.rowsChanged && answer.status === "answered" && answer.computed === null && (kind === "act" || (this.recording.entries[answer.entry]!.reading.rows ?? []).length > 0)) this.beyondChangedRows = true;
     return answer;
   }
 
-  private read(operation: ClientGatewayTraceOperation): ClientGatewayTraceStateAnswer {
-    const key = this.domain.canonicalKey(operation);
-    const same = this.recording.entries.filter((entry) => entry.kind === "read" && entry.key === key);
+  private read(command: ClientGatewayTraceStateCommand): ClientGatewayTraceStateAnswer {
+    const { operation, sight } = command;
+    const same = this.recorded("read", command);
+    const key = same[0]?.key ?? this.domain.canonicalKey(operation, sight);
     if (this.offRecording) return gap("after_unrecorded_act", same.at(-1)?.index ?? null, null);
     if (this.positionLost) return gap("after_unrecorded_move", same.at(-1)?.index ?? null, null);
     if (same.length === 0) {
-      const computed = this.computedRead(operation, key, this.readsOfThisState(operation));
+      const computed = this.computedRead(command, key, this.readsOfThisState(operation));
       if (computed !== null) return computed;
-      return gap(this.hasReadOfAction(operation) ? "argument_mismatch" : "missing_transition", null, this.nearest(operation, "read"));
+      return gap(this.hasReadOfAction(operation) ? "argument_mismatch" : "missing_transition", null, this.nearest(command, "read"));
     }
     const later = this.laterInThisState(same);
     if (later !== null) this.noteServed(later.node, key);
     const entry = later ?? this.nextRead(same, key);
     if (entry === null) {
-      const computed = this.computedRead(operation, key, this.readsOfThisState(operation));
+      const computed = this.computedRead(command, key, this.readsOfThisState(operation));
       if (computed !== null) return computed;
       const positioned = same.filter((candidate) => candidate.node === this.node);
       const refused = (positioned.at(-1) ?? same.at(-1))!;
@@ -125,10 +134,10 @@ export class ClientGatewayTraceStateWalker {
     }
     this.node = entry.node;
     this.cursor = entry.index;
-    const blocked = answerGap(entry, this.domain.waitMs(operation), this.domain);
+    const blocked = answerGap(entry, this.domain.waitMs(operation, sight), this.domain);
     if (blocked !== null) return gap(blocked, entry.index, null);
-    if (!this.domain.recordedAnswerFits(operation, entry.call.answer)) {
-      return this.computedRead(operation, key, [entry]) ?? gap("argument_mismatch", entry.index, null);
+    if (!this.domain.recordedAnswerFits(operation, entry.call.answer, { sight, recorded: entry.call })) {
+      return this.computedRead(command, key, [entry]) ?? gap("argument_mismatch", entry.index, null);
     }
     if (entry.reading.outcome === "succeeded" && (entry.reading.rows?.length ?? 0) > 0) this.noteRows(key, entry.reading.rows!);
     return answered("read_same_state", entry, false, this.skippedOf(entry));
@@ -142,10 +151,10 @@ export class ClientGatewayTraceStateWalker {
   }
 
   /** The domain's answer computed from `reads`, or `null` when it would need the page. What was withheld at capture is never read. */
-  private computedRead(operation: ClientGatewayTraceOperation, key: string, reads: readonly ClientGatewayTraceStateEntry[]): ClientGatewayTraceStateAnswer | null {
-    const usable = reads.flatMap((entry) => (entry.call.answer !== null && !entry.call.redacted ? [{ entry: entry.index, operation: entry.call.operation, answer: entry.call.answer }] : []));
+  private computedRead(command: ClientGatewayTraceStateCommand, key: string, reads: readonly ClientGatewayTraceStateEntry[]): ClientGatewayTraceStateAnswer | null {
+    const usable = reads.flatMap((entry) => (entry.call.answer !== null && !entry.call.redacted ? [{ entry: entry.index, operation: entry.call.operation, answer: entry.call.answer, sight: entry.call.before ?? null }] : []));
     if (usable.length === 0) return null;
-    const computed = this.domain.computeRead(operation, usable);
+    const computed = this.domain.computeRead(command.operation, usable, command.sight);
     if (computed === null) return null;
     const source = this.recording.entries[computed.from]!;
     this.node = source.node;
@@ -156,15 +165,15 @@ export class ClientGatewayTraceStateWalker {
     return { status: "answered", rule: "read_computed", entry: source.index, mayBeGoneNextTime: false, skippedActs: this.skippedOf(source), computed };
   }
 
-  private move(operation: ClientGatewayTraceOperation): ClientGatewayTraceStateAnswer {
-    const key = this.domain.canonicalKey(operation);
-    const same = this.recording.entries.filter((entry) => entry.kind === "page_move" && entry.key === key);
+  private move(command: ClientGatewayTraceStateCommand): ClientGatewayTraceStateAnswer {
+    const { operation, sight } = command;
+    const same = this.recorded("page_move", command);
     if (this.offRecording) return gap("after_unrecorded_act", same.at(-1)?.index ?? null, null);
     if (same.length === 0) {
       this.positionLost = true;
-      return gap("missing_transition", null, this.nearest(operation, "page_move"));
+      return gap("missing_transition", null, this.nearest(command, "page_move"));
     }
-    const absolute = this.domain.pageMoveForm(operation) === "absolute";
+    const absolute = this.domain.pageMoveForm(operation, sight) === "absolute";
     if (!absolute && this.positionLost) return gap("after_unrecorded_move", same.at(-1)?.index ?? null, null);
     const nodes = this.placesFromHere();
     const placed = same.filter((entry) => absolute || nodes.includes(entry.node));
@@ -177,7 +186,7 @@ export class ClientGatewayTraceStateWalker {
     const succeeded = fromSameActs.filter((entry) => entry.reading.outcome === "succeeded");
     const pool = succeeded.length > 0 ? succeeded : fromSameActs;
     const entry = pool.find((candidate) => !this.servedMoves.has(candidate.index)) ?? pool.at(-1)!;
-    const blocked = answerGap(entry, this.domain.waitMs(operation), this.domain);
+    const blocked = answerGap(entry, this.domain.waitMs(operation, sight), this.domain);
     if (blocked !== null) {
       this.positionLost = true;
       return gap(blocked, entry.index, null);
@@ -190,10 +199,10 @@ export class ClientGatewayTraceStateWalker {
     return answered("page_move", entry, false, this.skippedOf(entry));
   }
 
-  private act(operation: ClientGatewayTraceOperation): ClientGatewayTraceStateAnswer {
-    const key = this.domain.canonicalKey(operation);
+  private act(command: ClientGatewayTraceStateCommand): ClientGatewayTraceStateAnswer {
+    const { operation, sight } = command;
     const acts = this.recording.entries.filter((entry) => entry.kind === "act");
-    const same = acts.filter((entry) => entry.key === key);
+    const same = this.recorded("act", command);
     if (this.offRecording) return gap("after_unrecorded_act", same.at(-1)?.index ?? null, null);
     if (this.positionLost) {
       this.offRecording = true;
@@ -201,14 +210,19 @@ export class ClientGatewayTraceStateWalker {
     }
     if (same.length === 0) {
       this.offRecording = true;
-      const siblingKey = this.domain.siblingKey(operation);
+      const siblingKey = this.domain.siblingKey(operation, sight);
       const sibling = acts.find((entry) => entry.siblingKey === siblingKey && entry.reading.outcome === "succeeded");
-      return gap(sibling === undefined ? "missing_transition" : "other_row", null, this.nearest(operation, "act"));
+      return gap(sibling === undefined ? "missing_transition" : "other_row", null, this.nearest(command, "act"));
     }
-    const landed = same.filter((entry) => entry.reading.outcome === "succeeded");
+    const fitting = same.filter((entry) => this.domain.recordedAnswerFits(operation, entry.call.answer, { sight, recorded: entry.call }));
+    if (fitting.length === 0) {
+      this.offRecording = true;
+      return gap("argument_mismatch", same.at(-1)!.index, null);
+    }
+    const landed = fitting.filter((entry) => entry.reading.outcome === "succeeded");
     if (landed.length === 0) {
-      const failed = same.at(-1)!;
-      return answered("act_recorded_failure", failed, false, 0);
+      const recorded = fitting.at(-1)!;
+      return answered(recorded.reading.outcome === "no_effect" ? "act_recorded_no_effect" : "act_recorded_failure", recorded, false, 0);
     }
     const unused = landed.filter((entry) => !this.usedActs.has(entry.index));
     if (unused.length === 0) return gap("would_repeat_act", landed.at(-1)!.index, null);
@@ -230,7 +244,7 @@ export class ClientGatewayTraceStateWalker {
       return gap("state_changed_by_act", inOrder[0]!.index, null);
     }
     const entry = inState[0]!;
-    const blocked = answerGap(entry, this.domain.waitMs(operation), this.domain);
+    const blocked = answerGap(entry, this.domain.waitMs(operation, sight), this.domain);
     if (blocked !== null) {
       this.offRecording = true;
       return gap(blocked, entry.index, null);
@@ -242,6 +256,13 @@ export class ClientGatewayTraceStateWalker {
     if (this.lastUsedAct === null || entry.index > this.lastUsedAct) this.lastUsedAct = entry.index;
     this.node = entry.nodeAfter;
     return answered("act", entry, entry.oneTimeLayer, skipped);
+  }
+
+  /** The recorded calls of this kind that this command is: by the domain's own comparison where it has one, else by key. */
+  private recorded(kind: ClientGatewayTraceStateEntry["kind"], command: ClientGatewayTraceStateCommand): readonly ClientGatewayTraceStateEntry[] {
+    const { domain } = this;
+    const key = domain.sameCall === undefined ? domain.canonicalKey(command.operation, command.sight) : undefined;
+    return this.recording.entries.filter((entry) => entry.kind === kind && (key === undefined ? domain.sameCall!(command, entry.call) : entry.key === key));
   }
 
   /** The next read of this input after this run's place in time, within the state it stands in. */
@@ -318,16 +339,16 @@ export class ClientGatewayTraceStateWalker {
   }
 
   /** An operation as the rule compares it, so a difference a normalisation removed is not named as one. */
-  private canonical(operation: ClientGatewayTraceOperation): Pick<ClientGatewayTraceOperation, "compared"> & ClientGatewayTraceOperation {
-    return { ...operation, compared: JSON.parse(this.domain.canonicalKey(operation)) as ClientGatewayTraceOperation["compared"] };
+  private canonical({ operation, sight }: ClientGatewayTraceStateCommand): Pick<ClientGatewayTraceOperation, "compared"> & ClientGatewayTraceOperation {
+    return { ...operation, compared: JSON.parse(this.domain.canonicalKey(operation, sight)) as ClientGatewayTraceOperation["compared"] };
   }
 
   /** The recorded call of this kind and action nearest this command, by how few fields differ. */
-  private nearest(operation: ClientGatewayTraceOperation, kind: ClientGatewayTraceStateEntry["kind"]): ClientGatewayTraceStateNearest | null {
+  private nearest(command: ClientGatewayTraceStateCommand, kind: ClientGatewayTraceStateEntry["kind"]): ClientGatewayTraceStateNearest | null {
     let best: ClientGatewayTraceStateNearest | null = null;
     for (const entry of this.recording.entries) {
-      if (entry.kind !== kind || entry.call.operation.actionType !== operation.actionType) continue;
-      const fields = clientGatewayTraceOperationDifferences(this.canonical(operation), this.canonical(entry.call.operation));
+      if (entry.kind !== kind || entry.call.operation.actionType !== command.operation.actionType) continue;
+      const fields = clientGatewayTraceOperationDifferences(this.canonical(command), this.canonical({ operation: entry.call.operation, sight: entry.call.before ?? null }));
       if (best === null || fields.length < best.fields.length) best = { entry: entry.index, fields };
     }
     return best;
@@ -348,7 +369,7 @@ function answerGap(entry: ClientGatewayTraceStateEntry, waitMs: number | null, d
   const answeredAfter = entry.call.latencyMs;
   if (answeredAfter === null) return null;
   // The recorded call's own wait was as long, and it got this answer: the clock of a look-before-it is not this command's.
-  const recordedWait = domain.waitMs(entry.call.operation);
+  const recordedWait = domain.waitMs(entry.call.operation, entry.call.before);
   if (entry.reading.timedOut) return waitMs > (recordedWait ?? answeredAfter) ? "wait_longer_than_recorded" : null;
   if (recordedWait !== null && waitMs >= recordedWait) return null;
   return answeredAfter > waitMs ? "wait_shorter_than_recorded" : null;

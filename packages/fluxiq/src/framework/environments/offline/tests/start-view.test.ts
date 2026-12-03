@@ -1,7 +1,6 @@
 // The screen a recording began in, read from the recording itself: the view Core already held for the session
-// when the trace claimed it (`session.claimed`), then the newest view the client sent before the first act. A
-// recording with none (made before the trace kept it, or by a client that never sent a view) is said so plainly,
-// and nothing is guessed (`../start-view.ts`, `../no-start-screen.ts`, `../engine-acts.ts`).
+// when the trace claimed it (`session.claimed`), then the newest view the client sent before the first act, as the
+// live store would have kept it. Nothing is guessed (`../start-view.ts`, `../engine-acts.ts`).
 import { describe, expect, it } from "vitest";
 import type { ClientGatewayService, ClientGatewayTraceEvent, ClientGatewayTraceStore } from "../../../../client-gateway/index.ts";
 import type { FluxIQRuntimeCommand, FluxIQRuntimeExecutionContext } from "../../../../runtime/index.ts";
@@ -41,50 +40,55 @@ describe("the screen a recording began in", () => {
   it("is the newest view the client sent before the first act of the environment", async () => {
     const first = paymentScreen();
     const asked = paymentScreen({ payRef: "r-pay-moved", payFirst: false });
-    const started = await environmentRecordingStartView(recording(viewUpdate(first), viewUpdate(asked), act(), viewUpdate(receiptScreen())), names);
+    const started = await environmentRecordingStartView(recording(viewUpdate(first), viewUpdate(asked), act(), viewUpdate(receiptScreen())), kioskEnvironment, names);
     expect(started).toEqual(asked);
   });
 
   it("is the view Core already held for the session when the trace claimed it, which no later message carries", async () => {
     const held = paymentScreen();
-    const started = await environmentRecordingStartView(recording(claimed(heldView(held)), act(), viewUpdate(receiptScreen())), names);
+    const started = await environmentRecordingStartView(recording(claimed(heldView(held)), act(), viewUpdate(receiptScreen())), kioskEnvironment, names);
     expect(started).toEqual(held);
   });
 
   it("is a view sent after the claim in preference to the one held at it", async () => {
     const later = paymentScreen({ payRef: "r-pay-moved", payFirst: false });
-    const started = await environmentRecordingStartView(recording(claimed(heldView(paymentScreen())), viewUpdate(later), act()), names);
+    const started = await environmentRecordingStartView(recording(claimed(heldView(paymentScreen())), viewUpdate(later), act()), kioskEnvironment, names);
     expect(started).toEqual(later);
   });
 
   it("is not a held state for another environment, another input, or no view at all", async () => {
-    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { domainId: "elsewhere" })), act()), names)).toBeUndefined();
-    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { inputId: "kiosk.other" })), act()), names)).toBeUndefined();
-    expect(await environmentRecordingStartView(recording(claimed(heldView({ nodes: "none" })), act()), names)).toBeUndefined();
-    expect(await environmentRecordingStartView(recording(claimed(), act()), names)).toBeUndefined();
-    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { domainId: "elsewhere" }), heldView(receiptScreen())), act()), names)).toEqual(receiptScreen());
+    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { domainId: "elsewhere" })), act()), kioskEnvironment, names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { inputId: "kiosk.other" })), act()), kioskEnvironment, names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(claimed(heldView({ nodes: "none" })), act()), kioskEnvironment, names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(claimed(), act()), kioskEnvironment, names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen(), { domainId: "elsewhere" }), heldView(receiptScreen())), act()), kioskEnvironment, names)).toEqual(receiptScreen());
+  });
+
+  it("is not a view the live store refused: the last good one stands", async () => {
+    const undeclared = { settled: true, nodes: [{ ref: "r-x", attributes: { text: "X" }, actions: ["fly"] }] };
+    expect(await environmentRecordingStartView(recording(claimed(heldView(paymentScreen())), viewUpdate(undeclared), act()), kioskEnvironment, names)).toEqual(paymentScreen());
   });
 
   it("is not a view sent after the first act, whatever follows it", async () => {
-    expect(await environmentRecordingStartView(recording(act(), viewUpdate(paymentScreen())), names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(act(), viewUpdate(paymentScreen())), kioskEnvironment, names)).toBeUndefined();
   });
 
   it("is not a view for another environment, or another input", async () => {
-    const started = await environmentRecordingStartView(recording(viewUpdate(paymentScreen(), { domainId: "elsewhere" }), viewUpdate(paymentScreen(), { inputId: "kiosk.other" }), act()), names);
+    const started = await environmentRecordingStartView(recording(viewUpdate(paymentScreen(), { domainId: "elsewhere" }), viewUpdate(paymentScreen(), { inputId: "kiosk.other" }), act()), kioskEnvironment, names);
     expect(started).toBeUndefined();
   });
 
   it("is not a view that is not a view, and an act of another environment does not end the search", async () => {
-    const started = await environmentRecordingStartView(recording(viewUpdate({ nodes: "none" }), act("elsewhere.tap"), viewUpdate(paymentScreen()), act()), names);
+    const started = await environmentRecordingStartView(recording(viewUpdate({ nodes: "none" }), act("elsewhere.tap"), viewUpdate(paymentScreen()), act()), kioskEnvironment, names);
     expect(started).toEqual(paymentScreen());
   });
 
   it("is none for a recording with no act of the environment", async () => {
-    expect(await environmentRecordingStartView(recording(viewUpdate(paymentScreen())), names)).toBeUndefined();
+    expect(await environmentRecordingStartView(recording(viewUpdate(paymentScreen())), kioskEnvironment, names)).toBeUndefined();
   });
 });
 
-describe("the offline engine's acts on a recording with no starting screen", () => {
+describe("the offline engine's acts on a recording that holds no view", () => {
   const command = { kind: "execute_action", commandId: "c1", outputId: "kiosk.tap", actionType: "kiosk.tap", parameters: { target: { attributes: { text: "Pay" } } } } as unknown as FluxIQRuntimeCommand;
 
   function bound(source: { store: ClientGatewayTraceStore; traceId: string }) {
@@ -98,21 +102,11 @@ describe("the offline engine's acts on a recording with no starting screen", () 
     return { acts: bind({ gateway, source }), sent };
   }
 
-  it("says nothing is wrong before any step has looked for the screen", async () => {
-    const { acts } = bound(recording(act()));
-    expect(acts.notCoveredWhy?.()).toBeUndefined();
-    acts.close();
-  });
-
-  it("says plainly that the recording holds no screen to begin in, and sends nothing", async () => {
+  it("answer a step as a client that sent no view does, and send nothing", async () => {
     const { acts, sent } = bound(recording(act()));
     const result = await acts.adapter.execute(command, {} as FluxIQRuntimeExecutionContext);
-    expect(result).toMatchObject({ status: "rejected", error: "environment.recording_has_no_start_screen", failure: { effect: "unacted", certainNoEffect: true, retryable: false } });
-    expect(result.message).toMatch(/does not hold the screen its first step began on/u);
-    expect(result.message).not.toContain("—");
+    expect(result).toMatchObject({ status: "failed", error: "environment.no_client", failure: { effect: "unacted", certainNoEffect: true } });
     expect(sent).toEqual([]);
-    // The engine is told, so it reports the recording as not covered rather than failed.
-    expect(acts.notCoveredWhy?.()).toBe(result.message);
     acts.close();
   });
 });

@@ -35,6 +35,13 @@ describe("reading a client's action result", () => {
     expect(readClientGatewayActionResult(other).result).toBe(other);
   });
 
+  it("reads `person_needed` as a failure that is a person's, with the client's own record where it is one", () => {
+    const own = { category: "user_intervention_required", code: "kiosk.age_check", retryable: false, effect: "unacted" } as const;
+    expect(readClientGatewayActionResult(result({ status: "person_needed", failure: own }))).toMatchObject({ reportedStatus: "person_needed", interrupted: false, effect: "unacted", result: { status: "failed", failure: own } });
+    expect(readClientGatewayActionResult(result({ status: "person_needed" })).result).toMatchObject({ status: "failed", failure: { category: "user_intervention_required", code: "client.person_needed", retryable: false } });
+    expect(readClientGatewayActionResult(result({ status: "person_needed", failure: unacted })).result.failure).toEqual({ category: "user_intervention_required", code: "client.person_needed", retryable: false, effect: "unacted" });
+  });
+
   it("leaves an ordinary result as it came", () => {
     const succeeded = result({ payload: { status: "done" } });
     const reading = readClientGatewayActionResult(succeeded);

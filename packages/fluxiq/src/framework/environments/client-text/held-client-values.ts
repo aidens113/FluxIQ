@@ -1,4 +1,4 @@
-import { environmentHeldValues, type Environment, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import { environmentHeldValues, isEnvironmentNodeReference, type Environment, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 
 /**
  * What a client's own text is screened against before a model may read it:
@@ -31,7 +31,7 @@ export function environmentClientHeldValues(environment: Environment, seen: read
       const secret: unknown[] = Array.isArray(record.secret) ? record.secret : typeof record.secret === "string" ? [record.secret] : [];
       for (const [name, attribute] of Object.entries(record.attributes)) {
         if (unreadable || secret.includes(name)) always.push(attribute);
-        else if (environment.attributes[name]?.showToModel === true) collect(attribute, (text) => shown.add(spelling(text)));
+        else if (environment.attributes[name]?.showToModel === true && !isEnvironmentNodeReference(environment.attributes[name])) collect(attribute, (text) => shown.add(spelling(text)));
         else hidden.push(attribute);
       }
     }

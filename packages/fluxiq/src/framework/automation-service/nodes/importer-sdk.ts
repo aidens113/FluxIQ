@@ -86,6 +86,8 @@ export type AutomationStudioNativeNodeContext = {
     previousStateRef?: JsonObject;
     sideEffectClass: "none" | "internal" | "external" | "destructive";
     target?: JsonValue;
+    /** The consequences the step was saved with, as the Flow keeps them on its node; absent where it declares none, `[]` where it declared there are none. */
+    declaredConsequences?: readonly string[];
   }>;
   elementMatcher: ElementMatcher;
   resolveTarget(resolverId: string, target: JsonObject): Promise<JsonObject | null>;
