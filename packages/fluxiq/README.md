@@ -9,7 +9,7 @@ npm install --save-dev fluxiq @fluxiq/sdk
 npx fluxiq dev
 ```
 
-`fluxiq dev` serves the FluxNode API on `127.0.0.1:3000` and the client gateway on `127.0.0.1:4777`, with no web
+`fluxiq dev` serves the FluxNode API on `127.0.0.1:3000` and the client gateway on `127.0.0.1:4777`, without the
 panel. Its flags are `--data-dir`, `--port` and `--gateway-port`. Run `fluxiq dev --help` for the rest. Model keys
 live in the panel; the engine never needs them in your code.
 
@@ -20,7 +20,7 @@ import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 const node = defineFluxNode({
   name: "tasks.read-open",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives (below)
   goal: "List the tasks that are not done.",
   start: "com.example.tasks",
   outputs: z.object({ tasks: z.array(z.string()) }),
@@ -37,7 +37,7 @@ to run work.
 
 ## Plugging in an environment
 
-An environment is a place the engine can work: a web browser, a phone, a desktop, a kiosk. You describe it once with
+An environment is a place the engine can work: a phone app, a desktop program, a kiosk, a website. You describe it once with
 `defineEnvironment` (nodes with attributes, each with a matching weight and an opt-in `showToModel`, and the actions
 each node offers). The engine scores attributes, mints the node ids, and shows the model only ids, the attributes you
 marked `showToModel`, and each node's actions.
@@ -53,7 +53,7 @@ import { z } from "@fluxiq/contracts/environment-nodes"; // the zod copy environ
 const environment = defineEnvironment({
   id: "kiosk",
   title: "Ticket kiosk",
-  runtime: "kiosk",
+  runtime: "kiosk", // the name a FluxNode uses to say "run me here". You choose it.
   attributes: {
     role: { weight: 10, showToModel: true },
     label: { weight: 60, showToModel: true }

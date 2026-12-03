@@ -104,7 +104,10 @@ export class FluxIQ {
     return finishRun<OutputOf<O>>(node as unknown as AnyFluxNode, result);
   }
 
-  /** Continues a run that ended `budget_out`, `stopped` or `waiting_for_person`, from its `resumeHandle`; `addBudgetUsd` raises its budget. */
+  /**
+   * Continues a run that ended `budget_out`, `stopped` or `waiting_for_person`, from its `resumeHandle`; `addBudgetUsd` raises its budget.
+   * After the engine restarted, a run with secret inputs goes on once they are given again, as `secretInputs`.
+   */
   async resume<I extends Schemas, O extends Schemas>(node: FluxNode<I, O>, resumeHandle: string, options: ResumeOptions = {}): Promise<RunOutcome<OutputOf<O>>> {
     const events = executeRun(this.#transport, buildResumeRequest(resumeHandle, options), node as unknown as AnyFluxNode, options, this.#settings);
     return finishRun<OutputOf<O>>(node as unknown as AnyFluxNode, await endedResult(events));
@@ -175,7 +178,7 @@ export class FluxIQ {
    * the Flow's goal when it says none. `start` is where to begin when the Flow's task keeps no start of its own; the rest
    * is the run request's (`inputs`, `options`, `context` beside its `home`, `idempotencyKey`, ...).
    */
-  startFlowRun(flowId: string, home: string, request: Omit<FluxNodeRunRequestInput, "spec" | "name" | "specHash" | "resumeHandle" | "pipeline" | "flow" | "addBudgetUsd"> & { start?: string } = {}): Promise<FluxNodeRunStateBody> {
+  startFlowRun(flowId: string, home: string, request: Omit<FluxNodeRunRequestInput, "spec" | "name" | "specHash" | "resumeHandle" | "pipeline" | "flow" | "addBudgetUsd" | "secretInputs"> & { start?: string } = {}): Promise<FluxNodeRunStateBody> {
     const { start, context, ...rest } = request;
     return this.startRun({ ...rest, flow: { flowId, ...(start === undefined ? {} : { start }) }, context: { ...context, home: { projectId: home } } });
   }

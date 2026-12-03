@@ -31,11 +31,11 @@
 // its attempt goes on with its id, its record and a purse of what was left plus what was added, never a new one.
 
 import { createHash, randomUUID } from "node:crypto";
-import { checkFluxNodeRunInputs, fillFluxNodeGoal, fluxNodeApiPath, fluxNodeSecretInputs, resolveFluxNodeOptions, type FluxNodeIssue, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import { checkFluxNodeRunInputs, fillFluxNodeGoal, fluxNodeApiPath, resolveFluxNodeOptions, type FluxNodeIssue, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
-import { FluxNodeIdempotencyKeys, fluxNodeActScope, fluxNodeChildActScope, fluxNodeExecutionOwner, fluxNodeRequestIdentity, fluxNodeSecretBindings, fluxNodeScopedMemoryProblem, fluxNodeExecutionTask, fluxNodeExecutionTargets } from "./act-scope/index.ts";
+import { FluxNodeIdempotencyKeys, fluxNodeActScope, fluxNodeChildActScope, fluxNodeExecutionOwner, fluxNodeRequestIdentity, fluxNodeRunSecrets, fluxNodeSecretBindings, fluxNodeScopedMemoryProblem, fluxNodeExecutionTask, fluxNodeExecutionTargets } from "./act-scope/index.ts";
 import { fluxNodeKeySlot, fluxNodeModelCaller, fluxNodeRunOwner, type FluxNodeRunOwner } from "./callers/index.ts";
 import { FluxNodeCarryOns } from "./carry-on/index.ts";
 import { fluxNodeCallerKey } from "./caller-key.ts";
@@ -110,6 +110,7 @@ const OWNER: AutomationStudioLlmModelCaller = { actorUserId: "fluxnode.owner", a
 const PERSON_WAIT_MS = 10 * 60 * 1000;
 const STOP_WAIT_MS = 30_000;
 const NO_RUN: FluxNodeServiceRefusal = { code: "unknown_run", message: "No run has that id." };
+const KEY_CONFLICT: FluxNodeServiceRefusal = { code: "idempotency_conflict", message: "That idempotency key was used with a different request." };
 const CLOSING: FluxNodeServiceRefusal = { code: "invalid_request", message: "The FluxNode service is closing." };
 
 const ok = <T>(value: T): FluxNodeServiceOutcome<T> => ({ ok: true, value });
@@ -179,8 +180,6 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     if (!runs.accepting) return undefined;
     return await runs.track(async () => {
     const runId = `fnr-${randomUUID()}`;
-    // A secret input's value is withheld from everything the run tells (`./secrets/`); a pipeline declares none.
-    const secrets = isRegisteredPipeline(registered) ? [] : Object.values(fluxNodeSecretInputs(registered.spec.inputs, carried.inputs).values);
     // Whose lasting acts this run's are (`./act-scope/`): a resume's first run's, a key's first run's, else its own.
     const scoped: FluxNodeRunCarried = { ...carried, inputs: structuredClone(carried.inputs), actScope: carried.actScope ?? fluxNodeActScope({ runId, keyScope: key?.scope }) };
     const scope = JSON.stringify([registered.projectId, scoped.actScope]);
@@ -221,7 +220,9 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
         }
         scoped.taskKey = binding.taskKey;
         scoped.targets = binding.targets;
-        const created = new FluxNodeRun(runId, { name: registered.name, specHash: registered.specHash, projectId: registered.projectId, flowId: registered.flowId, flowPath: registered.flowPath }, scoped, fluxNodeApiPath("runEvents", { runId }), now, secrets, { owner: made.owner });
+        // Withheld from everything the run tells and from its record, from the first one written (`./secrets/`).
+        const { texts, inputNames } = await fluxNodeRunSecrets(registered, scoped.inputs, targets.flows);
+        const created = new FluxNodeRun(runId, { name: registered.name, specHash: registered.specHash, projectId: registered.projectId, flowId: registered.flowId, flowPath: registered.flowPath }, scoped, fluxNodeApiPath("runEvents", { runId }), now, texts, { owner: made.owner, inputNames });
         created.payer = made.payer;
         run = created;
         activeScopes.set(scope, created);
@@ -288,6 +289,13 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       }
       const problem = request.resumeHandle === undefined ? await fluxNodeContextRefusal(homeAccess, caller, request.context) : undefined;
       if (problem) return refuse(problem);
+      // A resume asked for again is the run it started, whatever the run it resumed would need to be resumed now (its
+      // secret inputs, once Core has restarted): its request names no inputs, so its identity needs no target.
+      if (request.resumeHandle !== undefined) {
+        const started = runs.keyed(owner, request.idempotencyKey, fluxNodeRequestIdentity(request, []).projection);
+        if (started === "conflict") return refuse(KEY_CONFLICT);
+        if (started) return ok(runs.get(started.runId)!.run.state());
+      }
       const target = await fluxNodeTargetOf({ service: source.service, homes, runs, startLocationOf, ofFlow }, caller, request);
       if ("refusal" in target) return refuse(target.refusal);
       // A resume works on in the first run's home: still only while the person may use it.
@@ -313,15 +321,14 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
       });
       if (bindings.problem) return refuse({ code: "invalid_request", message: bindings.problem });
       const identity = fluxNodeRequestIdentity(request, bindings.pointers);
-      const conflict: FluxNodeServiceRefusal = { code: "idempotency_conflict", message: "That idempotency key was used with a different request." };
       const previous = runs.keyed(owner, request.idempotencyKey, identity.projection);
-      if (previous === "conflict") return refuse(conflict);
+      if (previous === "conflict") return refuse(KEY_CONFLICT);
       if (previous) return ok(runs.get(previous.runId)!.run.state());
       const claim = request.idempotencyKey === undefined ? undefined : await keys.claim(target.registered.projectId, caller, request.idempotencyKey, identity);
-      if (claim === "conflict") return refuse(conflict);
+      if (claim === "conflict") return refuse(KEY_CONFLICT);
       // Recheck after the serialized durable claim: concurrent starts must not both launch an execution.
       const keyed = runs.keyed(owner, request.idempotencyKey, identity.projection);
-      if (keyed) return keyed === "conflict" ? refuse(conflict) : ok(runs.get(keyed.runId)!.run.state());
+      if (keyed) return keyed === "conflict" ? refuse(KEY_CONFLICT) : ok(runs.get(keyed.runId)!.run.state());
       if (claim === "busy") return refuse({ code: "invalid_request", message: "Another live or unverified engine owns this keyed execution. Continue through its owning engine before starting it here." });
       const made: Made = { owner, payer: caller.principal === "person" ? fluxNodeModelCaller(caller, OWNER) : undefined, home: target.home };
       const launching = () => launch(target.registered, target.carried, request.idempotencyKey === undefined || !claim ? undefined : { key: request.idempotencyKey, request: identity.projection, scope: claim.scope }, targets.targets, made);

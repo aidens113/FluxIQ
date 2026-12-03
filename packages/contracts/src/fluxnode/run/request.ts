@@ -35,6 +35,9 @@ import { fluxNodeResumeHandleSchema } from "./result.ts";
  *   pace for this run, each entry replacing the declared one; not allowed with `resumeHandle`;
  * - `context`: where and for whom the run happens (see `fluxNodeRunContextSchema`); not allowed with `pipeline`;
  * - `addBudgetUsd`: dollars added to the budget on resume; only with `resumeHandle`;
+ * - `secretInputs`: a resumed run's secret inputs (`format: "secret"`), given again because Core never keeps them
+ *   once it restarts; only with `resumeHandle`, and only the inputs of that run Core withheld a secret in, each as it
+ *   was but for its secret values. Core checks them as it checks a new run's inputs, and never writes them down;
  * - `correlationId`: ties separate runs together, as plain code calling one FluxNode
  *   after another does (plan, D3);
  * - `idempotencyKey`: the same key with the same request returns the same run.
@@ -52,6 +55,7 @@ export const fluxNodeRunRequestSchema = z
     overrides: fluxNodeOverridesSchema.optional(),
     context: fluxNodeRunContextSchema.optional(),
     addBudgetUsd: fluxNodeFieldSchemas.usd.optional(),
+    secretInputs: jsonObjectSchema.optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     idempotencyKey: fluxNodeFieldSchemas.callerKey.optional()
   })
@@ -74,6 +78,7 @@ export const fluxNodeRunRequestSchema = z
       context.addIssue({ code: z.ZodIssueCode.custom, path: ["context", "flowId"], message: "A Flow is bound in its project: give context.home with context.flowId.", params: { code: "run_request.flow_without_home" } });
     }
     if (request.addBudgetUsd !== undefined && request.resumeHandle === undefined) issue("addBudgetUsd", "add_budget_without_resume", "addBudgetUsd raises the budget of a resumed run; give resumeHandle with it.");
+    if (request.secretInputs !== undefined && request.resumeHandle === undefined) issue("secretInputs", "secret_inputs_without_resume", "secretInputs gives a resumed run its secret inputs again; give resumeHandle with it.");
     if (request.spec !== undefined) {
       for (const problem of checkFluxNodeRunInputs(request.spec, request.inputs ?? {})) {
         const steps = problem.path.split("/").slice(1).map((step) => step.replaceAll("~1", "/").replaceAll("~0", "~"));

@@ -74,4 +74,20 @@ describe("a Flow creation that ended", () => {
     const repair = await automationStudioFlowBootstrapCreationPurse({ store: held, projectId: PROJECT, flowId: FLOW, repair: true, flowPurse: false, interpretationCostUsd: 0.004, ceilingUsd: 1 });
     expect(repair.purse.spentUsd()).toBe(0);
   });
+
+  it("in a Lab-scoped run puts an answer-first attempt's reading in the Flow's record beside its calls, and a carry-on's only once", async () => {
+    const held = await store(0.03);
+    const attempt = { store: held, projectId: PROJECT, flowId: FLOW, repair: true, carryInterpretation: true, flowPurse: true, interpretationCostUsd: 0.004, interpretationCalls: 1, ceilingUsd: 1 };
+    const first = await automationStudioFlowBootstrapCreationPurse(attempt);
+    expect(first.purse.carriedUsd).toBe(0.004);
+    await first.run(async () => {
+      call(0.02);
+    });
+    expect((await held.get(PROJECT, FLOW))?.spentUsd).toBeCloseTo(0.054, 10);
+    const carriedOn = await automationStudioFlowBootstrapCreationPurse({ ...attempt, carriesOn: true });
+    await carriedOn.run(async () => {
+      call(0.02);
+    });
+    expect((await held.get(PROJECT, FLOW))?.spentUsd).toBeCloseTo(0.074, 10);
+  });
 });

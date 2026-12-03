@@ -2,6 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { refuseUncoveredTestGroups } from "../../packages/fluxiq/tests/refuse-uncovered-test-groups.ts";
 import { webTestGroupOptions } from "./vitest-test-groups.ts";
 
 // The web tests import `fluxiq` through its package exports, which resolve to
@@ -59,6 +60,9 @@ function refuseStaleCoreBuild(): void {
 }
 
 refuseStaleCoreBuild();
+// Core's rule for the real-SQL groups: a run that would leave out (or run beside the rest) a marked
+// file its filters matched is refused, naming the grouped command. Reused from Core, not copied.
+refuseUncoveredTestGroups({ env: process.env, root: fileURLToPath(new URL(".", import.meta.url)), argv: process.argv });
 
 export default defineConfig({
   esbuild: { jsx: "automatic" },

@@ -1,32 +1,32 @@
 # A node with custom prompts and criteria
 
-This example runs in the web environment (`runtime: "web"`, with `scope.sites`). The same
-overrides work in any environment. Read the current price of a product, with house rules for the model, extra things the judge
-must hold the result to, a pace that is gentle on the site, and a model for each role.
+Read the current price of a product in a shop app, with house rules for the model, extra things the judge must hold the
+result to, a gentle pace, and a model for each role. The app is a made-up one in an Android environment. The same
+overrides work in any environment.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 export const productPrice = defineFluxNode({
   name: "shop.product-price",
-  runtime: "web",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "Read the current price of the product with SKU {sku}, including its currency.",
-  start: "https://shop.example/",
+  start: "com.example.shop",
   inputs: z.object({ sku: z.string() }),
   outputs: z.object({ price: z.number().min(0), currency: z.string().length(3) }),
-  scope: { sites: ["shop.example"], acts: [] },
+  scope: { apps: ["com.example.shop"], acts: [] },
   options: { judge: "always", budgetUsd: 1 },
   overrides: {
     prompts: {
       // Steer the explorer. Append keeps Core's own wording and adds ours.
       "explorer.role.task": {
         mode: "append",
-        text: "Prices live in the product header. Ignore prices in recommendations and ads."
+        text: "Prices live at the top of the product screen. Ignore prices in recommendations and ads."
       },
       // Replace a section wholesale when Core's wording does not fit.
       "core.efficiency": {
         mode: "replace",
-        text: "Use as few steps as you can. Prefer the site's own search over browsing categories."
+        text: "Use as few steps as you can. Prefer the app's own search over browsing categories."
       },
       // Add care around the judge's verification.
       "judge.verification": {
@@ -58,7 +58,7 @@ console.log(run.overridesDigest);     // the same digest for every run that used
 
 ## Why each part is the way it is
 
-- `explorer.role.task` is open, so we append. A hint that stays true across site redesigns
+- `explorer.role.task` is open, so we append. A hint that stays true across redesigns
   is better than one about layout.
 - `core.efficiency` is open, so replacing it is allowed. You take over the whole section.
 - `judge.verification` is open, and the judge reads it. Editing it changes what the judge
@@ -77,11 +77,11 @@ import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 const productPrice = defineFluxNode({
   name: "shop.product-price",
-  runtime: "web",
+  runtime: "android",
   goal: "Read the current price of the product with SKU {sku}, including its currency.",
-  start: "https://shop.example/",
+  start: "com.example.shop",
   inputs: z.object({ sku: z.string() }),
-  scope: { sites: ["shop.example"], acts: [] }
+  scope: { apps: ["com.example.shop"], acts: [] }
 });
 
 const fluxiq = await FluxIQ.connect();
@@ -105,11 +105,11 @@ import { defineFluxNode, z } from "@fluxiq/sdk";
 
 defineFluxNode({
   name: "shop.product-price",
-  runtime: "web",
+  runtime: "android",
   goal: "Read the current price of the product with SKU {sku}.",
-  start: "https://shop.example/",
+  start: "com.example.shop",
   inputs: z.object({ sku: z.string() }),
-  scope: { sites: ["shop.example"], acts: [] },
+  scope: { apps: ["com.example.shop"], acts: [] },
   overrides: { prompts: { "core.output_rules": { mode: "append", text: "..." } } }
 });
 // SdkError invalid_definition: The section "core.output_rules" is locked ...

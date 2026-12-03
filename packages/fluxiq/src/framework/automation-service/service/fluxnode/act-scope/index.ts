@@ -3,6 +3,7 @@ export { fluxNodeActScope } from "./act-scope.ts";
 export { FluxNodeIdempotencyKeys } from "./idempotency-keys.ts";
 export { fluxNodeRequestIdentity, type FluxNodeRequestIdentity } from "./request-identity.ts";
 export { fluxNodeSecretBindings } from "./secret-bindings.ts";
+export { fluxNodeRunSecrets } from "./run-secrets.ts";
 export { fluxNodeChildActScope } from "./child-scope.ts";
 export { fluxNodeExecutionOwner } from "./execution-owner.ts";
 export { FluxNodePipelineSource } from "./pipeline-source.ts";

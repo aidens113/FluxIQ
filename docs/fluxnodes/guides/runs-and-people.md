@@ -115,12 +115,30 @@ finishes even when a client has gone away, and that call is recorded as one that
 since nothing can say whether it did. The task's row and act record are written before closing
 finishes, and the task waits to be carried on, as above.
 
+A record that cannot be read makes the service answer `internal` until it is repaired, rather than
+leaving a run out. An engine with no data directory keeps run records in memory only.
+
+### Secret inputs after a restart
+
 A secret input's value is never written to the record. A run with secret inputs reads back and
-lists as it was, but cannot be resumed after a restart: it ends `failed`, saying why. It may already
-have done part of its work, and starting it again is a new run that does not carry what the first
-one did, so check what it did before you start it again with its inputs. A record
-that cannot be read makes the service answer `internal` until it is repaired, rather than leaving a
-run out. An engine with no data directory keeps run records in memory only.
+lists as it was, and is carried on like any other once they are given again: resume it with
+`POST /runs` `{ resumeHandle, secretInputs }`, or `fluxiq.resume(node, handle, { secretInputs })` in
+the SDK. A run that waits for a person, one the engine stopped under included, says in `waitingFor`
+that its secret inputs are needed again.
+
+- **Without them** the resume is refused in those same words (`invalid_request`, issue
+  `resume.secret_inputs_needed` at `/secretInputs`), and the run keeps waiting.
+- **What to give.** Every input the record withheld something in, and no other
+  (`resume.secret_input_missing`, `resume.secret_input_unknown`): the secret inputs, any other input
+  that held a secret's text, and the input a pipeline's secrets were read from, such as its rows.
+  Each is given as it was when the run started (`resume.secret_input_changed`); only the secret
+  values themselves may differ. They are then checked as a new run's inputs are.
+- **What it does.** The resume goes on with the same task and act scope, and the same attempt where
+  the run's result names one, so an act that may have landed is not pressed again blind. Its own
+  record withholds the secrets again, so after another restart it waits for them too.
+- **A repeat** with the same `idempotencyKey` is the run the first one started. The key never
+  compares a secret's value.
+- **A run the engine still holds** takes no `secretInputs` (`resume.secret_inputs_kept`).
 
 ## Taking over a run
 

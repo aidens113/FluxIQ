@@ -8,11 +8,11 @@ works the same for every kind of server. Only the address and the credential cha
 | Local engine (`fluxiq dev`) | none, or `http://127.0.0.1:3000` | none, or your own key |
 | Hosted panel | `https://` | `paired-client` token or `api-key` |
 | Self-hosted server | `https://` | `paired-client` token or `api-key` |
-| Cloud server | `https://` | `api-key`, or `panel-session` from a page it serves |
+| Cloud server | `https://` | `api-key`, or `panel-session` from code the panel serves |
 
 There are two entries:
 
-- `@fluxiq/sdk/client` is browser-safe. It reads no environment variable and no file.
+- `@fluxiq/sdk/client` is for programs that run outside Node. It reads no environment variable and no file.
 - `@fluxiq/sdk` is for Node 22 or newer. It adds the key chain, profiles, signing keys and the
   `fluxiq` command line.
 
@@ -23,15 +23,15 @@ option is [connecting the SDK](../reference/sdk-connect.md).
 
 With no `url`, `FluxIQ.connect` reaches the local engine at `http://127.0.0.1:3000`. With no
 credential it is in open mode, which only a local engine accepts. This example declares a FluxNode
-and runs it. The `runtime` names the environment the steps run in. `android` is only the one
-chosen here.
+and runs it. `runtime` names the environment the steps run in: it is the name that environment's definition gives in
+[`defineEnvironment`](../guides/defining-an-environment.md). `android` is only the one chosen here.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
 const openNotes = defineFluxNode({
   name: "notes.read-open",
-  runtime: "android",
+  runtime: "android", // the environment to run in, by the name its definition gives in defineEnvironment
   goal: "List the notes that are not archived.",
   start: "com.example.notes",
   inputs: z.object({}),
@@ -44,7 +44,7 @@ const run = await fluxiq.run(openNotes, {});
 if (run.status === "achieved") console.log(run.outputs.notes);
 ```
 
-The local engine refuses calls that come from a web page. A page uses a credential instead.
+The local engine refuses a call that a browser makes for another origin. Such a program uses a credential instead.
 
 The examples that follow connect to other servers and list the most recent runs, which proves the
 connection and the credential. Once connected, run a FluxNode exactly as above.
@@ -68,7 +68,7 @@ const { runs } = await fluxiq.listRuns({ limit: 5 });
 console.log(runs.map((run) => `${run.name} ${run.state}`));
 ```
 
-The same call works from a browser with `@fluxiq/sdk/client`. Only the import changes.
+The same call works outside Node with `@fluxiq/sdk/client`. Only the import changes.
 
 ```ts
 import { FluxIQ } from "@fluxiq/sdk/client";
@@ -103,14 +103,14 @@ const { runs } = await fluxiq.listRuns({ limit: 5 });
 console.log(runs.map((run) => `${run.name} ${run.state}`));
 ```
 
-A key that is sent as it is, a plain bearer key, works in both entries. In a browser it is the only
-`api-key` that works, because `@fluxiq/sdk/client` refuses a private key and never signs. A browser
-page rarely should hold any key. Prefer a paired-client token or the panel session there.
+A key that is sent as it is, a plain bearer key, works in both entries. Outside Node it is the only
+`api-key` that works, because `@fluxiq/sdk/client` refuses a private key and never signs. Code that
+people download should rarely hold any key. Prefer a paired-client token or the panel session there.
 
-## A cloud server, from a page it serves
+## A cloud server, from code its panel serves
 
-A page served by the panel can use the person's sign-in. The `panel-session` credential carries no
-token. The browser sends the panel's cookie by itself, and the call is made with credentials included.
+Code the panel serves can use the person's sign-in. The `panel-session` credential carries no
+token. The panel's cookie goes by itself, and the call is made with credentials included.
 
 ```ts
 import { FluxIQ } from "@fluxiq/sdk/client";
@@ -125,7 +125,7 @@ export async function recentRunsFromThePanelPage(): Promise<string[]> {
 }
 ```
 
-Use `panel-session` only from a page the panel itself serves, with `url` set to the panel's address.
+Use `panel-session` only from code the panel itself serves, with `url` set to the panel's address.
 
 ## Choosing recording and offline settings
 
@@ -181,7 +181,7 @@ noted. See [errors](../reference/errors.md#connection-issue-codes).
 | `allowUnencryptedConnection: true` together with `credential: { kind: "api-key", ... }` (or an API key from the Node chain) | The key would cross the network in clear, so it is never allowed. Use a `paired-client` token. |
 | `url: "https://user:secret@fluxiq.example.org"` or a `#fragment` | A user name, password or fragment in the address is refused. Put the credential in `credential`. |
 | A token in a start address, such as `start: "https://app.example/?token=..."` | Not a connection error, but never do it. A start address is stored with the FluxNode's spec and its learned Flow, so a token in it would be saved. Pass a secret as a secret input instead (see [the spec](../reference/spec.md#secret-inputs)). |
-| `credential: { kind: "api-key", key: "-----BEGIN PRIVATE KEY-----..." }` from `@fluxiq/sdk/client` | The browser-safe entry never signs, and a private key must never be put in a web page (`key_unreadable`). Use `@fluxiq/sdk` in Node, or a paired-client token. |
+| `credential: { kind: "api-key", key: "-----BEGIN PRIVATE KEY-----..." }` from `@fluxiq/sdk/client` | This entry never signs, and a private key must never be put in code people download (`key_unreadable`). Use `@fluxiq/sdk` in Node, or a paired-client token. |
 | `credential` together with `apiKey`, `keyFile` or `profile` | Two ways to name the key. Give one. |
 | `apiKey`, `keyFile`, `profile`, `env` or `cwd` from `@fluxiq/sdk/client` | Those are Node conveniences. Pass `credential` instead. |
 | A key in `fluxiq.config.json` | A project never holds a key (`key_insecure`). Name a profile instead. |
@@ -213,7 +213,7 @@ user name, password or fragment in it is refused.
 ## The environment client and plain addresses
 
 `@fluxiq/sdk` runs FluxNodes. A different program, an **environment client**, attaches an
-environment (a browser, a device, an app) to a server so a FluxNode has something to act on. It comes
+environment (a device, an app, a website) to a server so a FluxNode has something to act on. It comes
 from `@fluxiq/client-gateway-websocket` and is made with `createEnvironmentClient`. It takes the
 same connection shape as the SDK, as `connection`.
 
@@ -236,6 +236,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const client = createEnvironmentClient(notes, {
   connection: { url: "wss://fluxiq.internal.example.org/client", credential: { kind: "paired-client", token } },
+  clientId: "notes-phone-1", // the id this client was approved with
   capture: () => ({ settled: true, nodes: [] }),
   perform: () => ({})
 });
@@ -280,6 +281,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 // A trusted bench network with no TLS. The token crosses it in clear.
 const client = createEnvironmentClient(bench, {
   connection: { url: "ws://192.168.1.20:4777/client", credential: { kind: "paired-client", token } },
+  clientId: "bench-1", // the id this client was approved with
   allowUnencryptedConnection: true,
   capture: () => ({ settled: true, nodes: [] }),
   perform: () => ({})

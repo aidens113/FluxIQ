@@ -1,10 +1,11 @@
 // A FluxNode run as the run store keeps it (t1114 I-2): enough to read it back after Core restarts, to resume
 // or carry it on, and to answer a repeated idempotency key with it.
 //
-// **No secret input value is ever kept.** The run's inputs are stored with each secret value withheld, and
-// `secretsWithheld` says so: such a run reads back and lists as it was, but cannot be resumed from the record,
-// because what it would continue with was never written down. Events and the result were already withheld
-// as they were told (`../fluxnode-run.ts`).
+// **No secret input value is ever kept.** The run's inputs are stored with each secret value withheld
+// (`../secrets/withheld-carried.ts`), and `secretsWithheld` says that an input holds one: such a run reads back and
+// lists as it was, and its resume must give those inputs again (`secretInputs`, `../target-of.ts`), because what it
+// would continue with was never written down. A record written from a run read back says so too, however often it is.
+// Events and the result were already withheld as they were told (`../fluxnode-run.ts`).
 
 import type { FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import type { FluxNodeRunOwner } from "../callers/index.ts";
@@ -21,6 +22,7 @@ export type FluxNodeRunRecord = {
   /** The home project the run's Flow lives in (`context.home`); absent, the owner project. */
   home?: string | undefined;
   carried: FluxNodeRunCarried;
+  /** An input in `carried` had a secret withheld from it, so a resume must give it again. */
   secretsWithheld: boolean;
   startedAt: number;
   eventsPath: string;
