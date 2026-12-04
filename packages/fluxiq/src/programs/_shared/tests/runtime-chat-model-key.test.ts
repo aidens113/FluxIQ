@@ -46,7 +46,7 @@ async function chat(runtime: GlobalProgramRuntime, caller: { userId: string; ses
   const conversation = await runtime.automationStudio.conversations.openConversation({ projectId: project.id, subject: { kind: "project", id: project.id }, title: null });
   const answer = await runtime.automationStudio.conversations.respondToPersonTurn({
     projectId: project.id, conversationId: conversation.conversationId, text,
-    capabilities: [], flows: [], onScreen: {}, caller, limits: { attempts: 1, backoffMs: 0 }
+    capabilities: [], flows: [], onScreen: {}, caller, limits: { backoffMs: 0 }
   });
   const decision = answer.response?.decision;
   return { answer, reply: decision?.kind === "reply" ? decision.text : undefined };

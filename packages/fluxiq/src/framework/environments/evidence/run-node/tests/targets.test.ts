@@ -1,7 +1,7 @@
 // Which node a core.run_node call reaches: only the one the model was shown
 // under the id it named, checked again after a permission wait, and named only
-// by an id; and what the model reads back from the client holds no ref and no
-// value it was never shown.
+// by an id; and what the model reads back from the client is its own words, with
+// a secret in them replaced alone.
 
 import { describe, expect, it } from "vitest";
 import { type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -104,7 +104,7 @@ describe("core.run_node on an environment's node", () => {
     }
   });
 
-  it("withholds every ref and every value the model was not shown from what the client's answer says", async () => {
+  it("withholds a secret from what the client's answer says, and nothing else", async () => {
     const { context, run, open } = setup();
     context.client.sendView(payment());
     const send = idOf(await open(), '"Send"');
@@ -117,14 +117,12 @@ describe("core.run_node on an environment's node", () => {
     });
     const result = await run("kiosk.tap", { target: send });
     const evidence = result.evidence as JsonObject;
-    const said = `${String(evidence.code)} ${String(evidence.message)}`;
-    for (const hidden of ["r-send", "r-pay", "4321", "screen/actions/send", "r-twice-7"]) expect(said).not.toContain(hidden);
-    // Only what was matched is replaced: the rest of what the client said stands, a handle spelled as the model reads the control included.
-    expect(evidence.message).toBe("Could not finish on [withheld] or [withheld]: field PIN holds [withheld], Amount has handle amount, path [withheld], row [withheld] appears twice.");
-    expect(evidence.code).toBe("kiosk.tap.failed");
+    expect(evidence.message).toBe("Could not finish on r-send or r-pay: field PIN holds [withheld], Amount has handle amount, path screen/actions/send, row r-twice-7 appears twice.");
+    expect(evidence.code).toBe("failed.r-send");
+    expect(JSON.stringify(evidence)).not.toContain("4321");
   });
 
-  it("leaves a client's text whole when it holds no held value, and screens its data strings and failure record", async () => {
+  it("leaves a client's text, data and failure record whole when they hold no secret", async () => {
     const { context, run, open } = setup();
     context.client.sendView(payment());
     const send = idOf(await open(), '"Send"');
@@ -133,9 +131,8 @@ describe("core.run_node on an environment's node", () => {
     const evidence = result.evidence as JsonObject;
     expect(evidence.message).toBe("Payment terminal is warming up; the heading stays");
     expect(evidence.code).toBe("terminal.busy");
-    expect((evidence.data as JsonObject).title).toBe("Harbour tour");
-    expect(JSON.stringify(evidence.data)).not.toContain("screen/heading");
-    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: "[withheld] went away", retryable: false, effect: "ambiguous" });
+    expect(evidence.data).toEqual({ note: "kept at screen/heading", title: "Harbour tour" });
+    expect(result.failure).toMatchObject({ code: "r-send.gone", actual: "r-send went away", retryable: false, effect: "ambiguous" });
   });
 
   it("works out the consequences again from the target found after a permission wait, and refuses more than was permitted", async () => {

@@ -28,10 +28,10 @@ import { CLIENT_GATEWAY_PROTOCOL_VERSIONS, parseClientGatewayRunContext } from "
 describe("client gateway host lease contract", () => {
   it("keeps a command without a lease valid and carries one when stamped", () => {
     const lease: ClientGatewayHostLease = { resourceKey: "resource-1", epoch: 1, holder: { role: "builder", briefId: "brief.a" } };
-    const plain: ClientGatewayActionCommand = { actionType: "synthetic.act" };
+    const plain: ClientGatewayActionCommand = { actionType: "synthetic.act", lasting: false };
     const leased: ClientGatewayActionCommand = { ...plain, lease };
     expect(Object.hasOwn(plain, "lease")).toBe(false);
-    expect(JSON.parse(JSON.stringify(leased))).toEqual({ actionType: "synthetic.act", lease });
+    expect(JSON.parse(JSON.stringify(leased))).toEqual({ actionType: "synthetic.act", lasting: false, lease });
   });
 
   it("names three frozen refusal codes", () => {
@@ -52,7 +52,7 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
     const messages: ClientGatewayServerMessage[] = [
       { ...envelope, type: "server.pairing_required", payload: { referenceCode: "ABCDEFGH", reason: "approve in the panel" } },
       { ...envelope, type: "server.session_ready", payload: { sessionId: "s1", token: "t1", projectId: null } },
-      { ...envelope, type: "server.execute_action", payload: { commandId: "c1", actionType: "synthetic.act" } }
+      { ...envelope, type: "server.execute_action", payload: { commandId: "c1", actionType: "synthetic.act", lasting: true } }
     ];
     expect(messages.map((message) => message.type)).toEqual(["server.pairing_required", "server.session_ready", "server.execute_action"]);
   });
@@ -69,7 +69,12 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
     type PairingRequired = Extract<ClientGatewayServerMessage, { type: "server.pairing_required" }>["payload"];
     expectTypeOf<{ sessionId: string; token: string }>().toMatchTypeOf<SessionReady>();
     expectTypeOf<{ reason: string }>().toMatchTypeOf<PairingRequired>();
-    expectTypeOf<{ actionType: string }>().toMatchTypeOf<ClientGatewayActionCommand>();
+    expectTypeOf<{ actionType: string; lasting: boolean }>().toMatchTypeOf<ClientGatewayActionCommand>();
+  });
+
+  it("requires every action command to say whether its act can last", () => {
+    expectTypeOf<{ actionType: string }>().not.toMatchTypeOf<ClientGatewayActionCommand>();
+    expectTypeOf<ClientGatewayActionCommand["lasting"]>().toEqualTypeOf<boolean>();
   });
 
   it("adds server.revoked and server.going_away as new message types", () => {
@@ -78,11 +83,11 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
     expect([revoked.type, goingAway.type]).toEqual(["server.revoked", "server.going_away"]);
   });
 
-  it("keeps a bare reconcile question valid, adds what a client needs to answer it, and adds server.retire_commands", () => {
+  it("keeps a bare reconcile question valid, adds the session it went on, and adds server.retire_commands", () => {
     const bare: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1" } };
-    const full: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1", sessionId: "s1", actionType: "synthetic.act", parameters: { slot: 2 } } };
+    const full: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1", sessionId: "s1" } };
     const retire: ClientGatewayServerMessage = { ...envelope, type: "server.retire_commands", payload: { commandIds: ["c1", "c2"] } };
-    const answer: ClientGatewayClientMessage = { ...envelope, type: "client.reconcile_result", payload: { commandId: "c1", state: "unknown", lasting: false } };
+    const answer: ClientGatewayClientMessage = { ...envelope, type: "client.reconcile_result", payload: { commandId: "c1", state: "unknown" } };
     expect([bare.type, full.type, retire.type, answer.type]).toEqual(["server.reconcile_command", "server.reconcile_command", "server.retire_commands", "client.reconcile_result"]);
     expectTypeOf<Extract<ClientGatewayServerMessage, { type: "server.retire_commands" }>["payload"]>().toEqualTypeOf<{ commandIds: string[] }>();
   });
@@ -106,9 +111,9 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
 
   it("carries a run context a client can check, without breaking a command that has none", () => {
     const runContext = { runId: "run-1", actorUserId: "u1", workspaceId: "ws-1", origin: "panel" as const, startedFromSessionId: "a".repeat(64) };
-    const command: ClientGatewayActionCommand = { actionType: "synthetic.act", runContext };
+    const command: ClientGatewayActionCommand = { actionType: "synthetic.act", lasting: true, runContext };
     expect(parseClientGatewayRunContext(JSON.parse(JSON.stringify(command)).runContext)).toEqual(runContext);
-    expect(parseClientGatewayRunContext(({ actionType: "synthetic.act" } as ClientGatewayActionCommand).runContext)).toBeNull();
+    expect(parseClientGatewayRunContext(({ actionType: "synthetic.act", lasting: true } as ClientGatewayActionCommand).runContext)).toBeNull();
   });
 
   it("stamps a version the contract describes, under the same major as 0.2", () => {

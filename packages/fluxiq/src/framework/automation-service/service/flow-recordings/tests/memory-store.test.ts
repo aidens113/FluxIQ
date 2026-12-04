@@ -23,7 +23,7 @@ describe("AutomationStudioMemoryFlowRecordings", () => {
       const recordings = new AutomationStudioGatewayTraceAttemptRecordings();
       await automationStudioFlowRecordingAttempt({ owner, projectId: "project.m", flowId: "flow.m", buildId: `build.${attemptId}`, place: "start", traceStateDomain: undefined, recordings, now: () => ++clock }, async () => {
         await scriptedGatewayRun({ steps: 2, trace: recordings.gatewaySource(undefined) });
-        return { attempt: { attemptId, path: "explore" as const } };
+        return { attempt: { attemptId, path: "explore" as const, status: "achieved" as const } };
       });
     }
     const [first, second] = await store.list("project.m", "flow.m");
@@ -33,6 +33,8 @@ describe("AutomationStudioMemoryFlowRecordings", () => {
     expect((await admitClientGatewayTraceForMatching({ store: source!.store, traceId: source!.traceId, contractVersions: CONTRACTS })).refusal).toBeNull();
     await store.save("project.m", "flow.m", first!);
     expect(await store.list("project.m", "flow.m")).toHaveLength(2);
+    await store.mark("project.m", "flow.m", first!.recordingId, "cut");
+    expect((await store.ofAttempt("project.m", "flow.m", "attempt.1"))?.way).toBe("whole");
     await store.replace("project.m", "flow.m", first!.recordingId, second!.recordingId, "older run");
     expect((await store.list("project.m", "flow.m")).map((recording) => recording.recordingId)).toEqual([second!.recordingId]);
     expect(await store.notes("project.m", "flow.m")).toEqual([{ recordingId: first!.recordingId, replacedBy: second!.recordingId, reason: "older run", at: expect.any(Number) }]);

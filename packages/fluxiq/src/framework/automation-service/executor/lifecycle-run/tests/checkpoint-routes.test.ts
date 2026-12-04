@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioFlowNode } from "../../../../../flows/executable/graph/index.ts";
 import { checkpoint, factHost, failingFirst, framedRun, lasting, recoveryRows, withRows } from "./recovery-paths-fixtures.ts";
+import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT } from "../../../../../engine/automation/index.ts";
 import { closer, fact, landedCounts, line, page, pageOptions, press } from "../../../../../engine/automation/lifecycle-run/tests/wiring-fixtures.ts";
 
 const stop = { onFailure: "stop" };
@@ -34,26 +35,26 @@ describe("routes to a checkpoint", () => {
 
   // t411 changed this case: it was refused before any route (`routesForRun` 0, one `unhandled` row). The guard no longer
   // refuses a route back past a completed act; the completed-act ledger skips the confirm as already done instead.
-  it("goes back across the completed confirm act without repeating it until the route budget is spent, and refuses one whose checkpoint does not hold before charging or saying it worked", async () => {
+  // t1131: no count of routes ends it. Routes back to one checkpoint with nothing done in between are held to the state-route
+  // guard's tolerance (user, 2026-10-02: "if it keeps looping back to the same step and not progressing ENOUGH TIMES, it should
+  // count as failed"): the first route and three returns are taken, and the fourth return fails the step for repair.
+  it("goes back across the completed confirm act without repeating it, allows three returns with nothing done since and refuses the fourth, and refuses one whose checkpoint does not hold before charging or saying it worked", async () => {
     const across = page({ failing: { s3: { retryable: false } } });
     const { result, rows } = await withRows(() => framedRun(confirmFlow("cp.start"), pageOptions(across)));
+    const taken = AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT + 1;
+    const times = <T>(value: T): T[] => Array.from({ length: taken }, () => value);
+    expect(taken).toBe(4);
     expect(result.trace.status).toBe("failed");
     expect(landedCounts(across).confirm).toBe(1);
-    expect(across.landed).toEqual(["s1", "confirm", "cp", "dismiss", "s1", "cp", "dismiss", "s1", "cp", "dismiss"]);
-    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "confirm").map((attempt) => attempt.skipped?.reason ?? attempt.status)).toEqual(["succeeded", "already_done", "already_done"]);
-    expect(result.invocation.run.lifecycle.ledger.routesForRun).toBe(2);
-    expect(result.trace.handlerExecutions?.map((record) => [record.outcome, record.disposition])).toEqual([
-      ["succeeded", { kind: "route", checkpointId: "cp.start" }],
-      ["succeeded", { kind: "route", checkpointId: "cp.start" }],
-      ["succeeded", { kind: "unhandled", reason: "budget_spent" }]
-    ]);
-    // The third run of the handler was not taken: the run's two routes were spent, which its record keeps.
-    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "s3").map((attempt) => attempt.lifecycle?.disposition)).toEqual([
-      { kind: "route", checkpointId: "cp.start" },
-      { kind: "route", checkpointId: "cp.start" },
-      { kind: "unhandled", reason: "budget_spent" }
-    ]);
-    expect(recoveryRows(rows)).toEqual([["handler", "succeeded", "cp.start"], ["handler", "succeeded", "cp.start"], ["handler", "failed", undefined]]);
+    expect(across.landed).toEqual(["s1", "confirm", "cp", "dismiss", ...times(["s1", "cp", "dismiss"]).flat()]);
+    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "confirm").map((attempt) => attempt.skipped?.reason ?? attempt.status)).toEqual(["succeeded", ...times("already_done")]);
+    expect(result.invocation.run.lifecycle.ledger.routesForRun).toBe(taken);
+    const route = { kind: "route", checkpointId: "cp.start" };
+    const refused = { kind: "unhandled", reason: "route_refused", guard: "unreachable" };
+    expect(result.trace.handlerExecutions?.map((record) => [record.outcome, record.disposition])).toEqual([...times(["succeeded", route]), ["succeeded", refused]]);
+    // The handler's last run was not taken: the run had done nothing across three returns, which its record keeps.
+    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "s3").map((attempt) => attempt.lifecycle?.disposition)).toEqual([...times(route), refused]);
+    expect(recoveryRows(rows)).toEqual([...times(["handler", "succeeded", "cp.start"]), ["handler", "failed", undefined]]);
     expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "s3").at(-1)?.failureClass).toBe("true_failure");
 
     // The checkpoint after the confirmation, but its facts do not hold.
@@ -102,12 +103,15 @@ describe("routes to a checkpoint", () => {
 
     expect(result.trace.status).toBe("failed");
     expect(landedCounts(current).buy).toBe(1);
-    expect(current.landed).toEqual(["p1", "buy", "dismiss", "p1", "dismiss", "p1", "dismiss"]);
-    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "buy").map((attempt) => attempt.skipped?.reason ?? attempt.status)).toEqual(["succeeded", "already_done", "already_done"]);
-    expect(result.invocation.run.lifecycle.ledger.routesForRun).toBe(2);
+    // t1131: as in the same frame, the first route and three returns with nothing done in the calling frame are taken, and the fourth is refused.
+    const taken = AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT + 1;
+    const times = <T>(value: T): T[] => Array.from({ length: taken }, () => value);
+    expect(current.landed).toEqual(["p1", "buy", "dismiss", ...times(["p1", "dismiss"]).flat()]);
+    expect(result.trace.attempts.filter((attempt) => attempt.nodeId === "buy").map((attempt) => attempt.skipped?.reason ?? attempt.status)).toEqual(["succeeded", ...times("already_done")]);
+    expect(result.invocation.run.lifecycle.ledger.routesForRun).toBe(taken);
     // The parent's refusal is kept on the trace, and only the runs that happened are said in the chat.
-    expect(result.trace.handlerExecutions?.map((record) => [record.nodeId, record.outcome])).toEqual([["c1", "succeeded"], ["c1", "succeeded"], ["c1", "succeeded"], ["call", "refused"]]);
-    expect(recoveryRows(rows)).toEqual([["handler", "succeeded", "cp.p1"], ["handler", "succeeded", "cp.p1"], ["handler", "failed", undefined]]);
-    expect(result.trace.incidents?.map((incident) => incident.ending)).toEqual(["planned_fail", "planned_fail", "true_failure"]);
+    expect(result.trace.handlerExecutions?.map((record) => [record.nodeId, record.outcome])).toEqual([...times(["c1", "succeeded"]), ["c1", "succeeded"], ["call", "refused"]]);
+    expect(recoveryRows(rows)).toEqual([...times(["handler", "succeeded", "cp.p1"]), ["handler", "failed", undefined]]);
+    expect(result.trace.incidents?.map((incident) => incident.ending)).toEqual([...times("planned_fail"), "true_failure"]);
   });
 });

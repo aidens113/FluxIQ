@@ -38,10 +38,12 @@ describe("a dispatched read", () => {
     expect(JSON.stringify(payload.extraction)).not.toMatch(/staff|gate-mark|SECRET-/u);
   });
 
-  it("withholds a text that repeats a secret, and leaves a hidden attribute's value in the row it was captured in", async () => {
-    const rows = [ticketRow(0, { seats: "the code is SECRET-0" }), ticketRow(1, { seats: "pin PIN-7F3Q" }), ticketRow(2, { seats: "by screen/list/2" })];
-    const { payload } = await read(ticketResult(0, { rows }));
-    expect((payload.data as JsonObject[]).map((row) => row.seats)).toEqual([expect.stringContaining("(environment.value_withheld)"), expect.stringContaining("(environment.value_withheld)"), "by screen/list/2"]);
+  it("drops a secret where it stands, and hands every other cell on as it was read, whatever the cell or the screen repeats", async () => {
+    // 10, 80 and 400 are numbers of the Pay control's unshown area; `pay` is its unshown handle.
+    const said = ["pay at 10 of 400", "by screen/list/2", "80"];
+    const { payload } = await read(ticketResult(0, { rows: said.map((seats, index) => ticketRow(index, { seats, price: 80 })) }));
+    expect((payload.data as JsonObject[]).map((row) => [row.seats, row.price])).toEqual(said.map((seats) => [seats, 80]));
+    expect(JSON.stringify(payload)).not.toMatch(/SECRET-|PIN-7F3Q|withheld/u);
   });
 
   it("fails on data shaped as rows and not readable as them, and on rows streamed and not there to read back, handing on none", async () => {
@@ -52,11 +54,13 @@ describe("a dispatched read", () => {
     expect(await read({ ...without, recordsCapture: { version: 1, captureId: "c", datasetId: "d" } })).toMatchObject({ status: "failed", payload: {}, error: "environment.data_capture_unread" });
   });
 
-  it("hands on data that is no rows, its nodes as row nodes and its text screened as any client text is", async () => {
-    const node = { ref: "r-9", attributes: { role: "row", text: "Deck", path: "screen/deck" } };
-    const { payload, read: rows } = await read({ total: 4, note: "it stands at screen/deck", best: node });
+  it("hands on data that is no rows as it was answered, its nodes as row nodes and their secrets dropped", async () => {
+    const node = { ref: "r-9", attributes: { role: "row", text: "Deck", path: "screen/deck", pin: "PIN-7F3Q" }, secret: ["pin"] };
+    // 30, 400 and 80 are numbers of the Pay control's unshown area, and `pay` its unshown handle.
+    const answered = { total: 30, left: 400, note: "30 seats left of 400, pay at screen/deck", rate: 80, pay: "ref r-pay" };
+    const { payload, read: rows } = await read({ ...answered, best: node });
     expect(rows).toBeUndefined();
-    expect(payload).toEqual({ data: { total: 4, note: "it stands at [withheld]", best: { rowNode: { attributes: { role: "row", text: "Deck", path: "screen/deck" } } } } });
+    expect(payload).toEqual({ data: { ...answered, best: { rowNode: { attributes: { role: "row", text: "Deck", path: "screen/deck" } } } } });
   });
 });
 

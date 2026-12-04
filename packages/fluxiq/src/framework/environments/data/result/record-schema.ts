@@ -1,11 +1,7 @@
-import { environmentHeldValues, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 import { AUTOMATION_STUDIO_RECORD_SCHEMA_LIMITS, parseAutomationStudioRecordSchema, validateAutomationStudioRecords, type AutomationStudioRecordField, type AutomationStudioRecordSchema, type AutomationStudioRecordValueType } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../core/index.ts";
 import { environmentColumnLabel } from "../model/index.ts";
 import type { EnvironmentReadColumn, EnvironmentReadData } from "../read/index.ts";
-
-/** Nothing held: what a label is screened by beside the values the answer's own read withheld (`environmentReadColumns`). */
-const NONE = environmentHeldValues([]);
 
 /**
  * The record schema of a read's rows. It holds every column the model is shown,
@@ -14,8 +10,7 @@ const NONE = environmentHeldValues([]);
  * too, for rows a Flow's loop acts on; without them, so that where an item stood
  * does not make two readings of one row different rows.
  *
- * A column is called by its label (`environmentColumnLabel`, against `held`)
- * where no other column of the read is called or named so, whatever the case,
+ * A column is called by its label (`environmentColumnLabel`) where no other column of the read is called or named so, whatever the case,
  * and by its id otherwise: never by which of them came first.
  *
  * A column's type is its declared one only where every value has it, else what
@@ -23,10 +18,10 @@ const NONE = environmentHeldValues([]);
  * Undefined for rows with no column to hold; null when the columns fit no record
  * schema (more of them than one holds), which the result path reports.
  */
-export function environmentRecordSchema(data: EnvironmentReadData, options: { items?: boolean; held?: EnvironmentHeldValues } = {}): AutomationStudioRecordSchema | null | undefined {
+export function environmentRecordSchema(data: EnvironmentReadData, options: { items?: boolean } = {}): AutomationStudioRecordSchema | null | undefined {
   const columns = data.columns.filter((column) => column.kind === "value" || (options.items === true && column.kind === "node"));
   if (columns.length === 0) return undefined;
-  const called = columns.map((column) => environmentColumnLabel(column, options.held ?? NONE));
+  const called = columns.map((column) => environmentColumnLabel(column));
   const names = columns.map((column, at) => new Set([folded(column.id), folded(called[at]!)]));
   const holders = new Map<string, number>();
   for (const own of names) for (const name of own) holders.set(name, (holders.get(name) ?? 0) + 1);

@@ -1,4 +1,3 @@
-export * from "./allowance.ts";
 export * from "./cell.ts";
 export * from "./condition-name.ts";
 export * from "./estimate.ts";

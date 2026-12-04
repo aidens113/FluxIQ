@@ -127,7 +127,7 @@ export function normalizeAutomationHierarchyUiState(
 }
 
 function uniqueStrings(values: readonly string[]): string[] {
-  return values.length < 2 ? [...values] : [...new Set(values.filter(Boolean))].slice(0, 500);
+  return values.length < 2 ? [...values] : [...new Set(values.filter(Boolean))];
 }
 
 function toggleString(values: readonly string[], value: string): string[] {

@@ -1,6 +1,6 @@
 // What really reached the target as a run went, told from outside the trace. A trace a deadline
-// overtook holds no attempts (`engine/automation/composite/child-bounds.ts`), so this is what still
-// says how far the run got, and it alone can tell a step the run gate passed over from one it sent.
+// overtook holds only the attempts that had ended (`engine/automation/composite/child-bounds.ts`), so this is
+// what still says whether one was under way, and it alone can tell a step the run gate passed over from one it sent.
 
 import type { AutomationStudioGraphExecutionOptions } from "../../../executor/index.ts";
 

@@ -62,7 +62,7 @@ describe("a node run outside a graph run, under the run's attempts", () => {
     // Ten attempts thirty seconds apart: the per-node allowance scales to 60 s x 9 / 3.
     const { dispatched, waits } = await under({ nodeAttempts: 10, retryWaits: { backoffMs: [30_000] } }, neverFound);
     expect(dispatched).toBe(10);
-    // Six full waits spend the 180 s; the last three attempts are not waited on.
-    expect(waits).toEqual(Array.from({ length: 6 }, () => 30_000));
+    // Past the 180 s the last wait repeats (t1131 finding 8): no attempt is made at once.
+    expect(waits).toEqual(Array.from({ length: 9 }, () => 30_000));
   });
 });

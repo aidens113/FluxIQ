@@ -17,7 +17,9 @@ import { runAutomationStudioLlmHarness, type AutomationStudioJudgeEvidenceProjec
 import type { AutomationStudioResultTrailStep } from "../../../../../../runtime/result-verification/contracts/index.ts";
 import { automationStudioFlowLessJudge, type AutomationStudioFlowLessSummary } from "../../../../../../runtime/result-verification/flow-less/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../../trail/index.ts";
-import { automationStudioAnswerFirstWitnesses } from "../index.ts";
+import { AutomationStudioAnswerFirstHeldEvidence } from "../../held-evidence/index.ts";
+import { automationStudioAnswerFirstLiveAttemptsOf } from "../../interrupted/index.ts";
+import { automationStudioAnswerFirstBeforeReadingsOf, automationStudioAnswerFirstWitnesses } from "../index.ts";
 
 const ADDRESS = "https://recipes.example/list";
 const page = (lines: string[]): JsonObject => ({ key: ADDRESS, lines: [{ key: "PAGE", text: 'PAGE "Recipes"' }, ...lines.map((text, at) => ({ key: `r${at + 1}`, text }))] });
@@ -97,6 +99,30 @@ describe("the judge of a lasting act, asked on its own request", () => {
     await witnesses.atEnd(true);
     const pages = await judgePages(summaryOf(journal.witnesses(trail, witnesses.readings()), trail));
     expect(pages["witnesses.before"]?.split("\n")).toEqual(['PAGE "Recipes"', 'r1 button "Keep recipe"', 'r2 button "Keep recipe"']);
+  });
+
+  it("t1131 finding 10: still is after the attempt waited, holding no memory, and then carried on, and so is a later attempt's judge", async () => {
+    const owner = {};
+    const live = automationStudioAnswerFirstLiveAttemptsOf(owner);
+    live.claim("attempt-4");
+    const first = await attempt(owner, "attempt-4");
+    automationStudioAnswerFirstBeforeReadingsOf(owner).keep("attempt-4", first.witnesses.readings().before!);
+    live.release("attempt-4");
+    await AutomationStudioAnswerFirstHeldEvidence.of(owner).settled();
+    expect(AutomationStudioAnswerFirstHeldEvidence.of(owner).inMemory()).toEqual({ trail: 0, before: 0 });
+    live.claim("attempt-4");
+    const trail = first.journal.of("attempt-4", { carriedOn: true, askedAgain: false, judgeEvidence: structuredClone(first.checkpoint!) });
+    expect(trail).toEqual(first.trail);
+    const restored = first.journal.witnesses(trail, {});
+    const witnesses = automationStudioAnswerFirstWitnesses({ read: async () => structuredClone(AFTER), earlier: { before: restored.before }, keep: (before) => automationStudioAnswerFirstBeforeReadingsOf(owner).keep("attempt-4", before) });
+    await witnesses.atEnd(true);
+    const pages = await judgePages(summaryOf(first.journal.witnesses(trail, witnesses.readings()), trail));
+    expect(pages["witnesses.before"]?.split("\n")).toEqual(['PAGE "Recipes"', 'r1 button "Keep recipe"', 'r2 button "Keep recipe"']);
+    live.release("attempt-4");
+    await AutomationStudioAnswerFirstHeldEvidence.of(owner).settled();
+    const before = automationStudioAnswerFirstBeforeReadingsOf(owner).get("attempt-4");
+    const later = await judgePages(summaryOf({ before, after: structuredClone(AFTER) } as AutomationStudioFlowLessSummary["witnesses"], trail));
+    expect(later["witnesses.before"]?.split("\n")).toEqual(['PAGE "Recipes"', 'r1 button "Keep recipe"', 'r2 button "Keep recipe"']);
   });
 
   it("is shown no before page that only a saved journal could hold: a saved journal holds none", async () => {

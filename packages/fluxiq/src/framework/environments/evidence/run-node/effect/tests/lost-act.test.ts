@@ -78,6 +78,12 @@ describe("an act that does not last, whose answer was lost", () => {
     expect(lost("r-release", false, tickingScreen(), tickingScreen({ held: 3, settled: false }))).toBe("unknown");
   });
 
+  it("is not known where only what changes by itself did, wherever it stands", () => {
+    expect(lost("r-release", false, tickingScreen(), tickingScreen({ seconds: 41 }), ticks("r-clock", "label"))).toBe("unknown");
+    expect(lost("r-release", false, tickingScreen(), tickingScreen({ seconds: 41, held: 3 }), ticks("r-clock", "label"))).toBe("landed");
+    expect(lost("r-release", false, tickingScreen(), tickingScreen(), ticks("r-clock", "label"))).toBe("not_landed");
+  });
+
   it("is not known where nothing changed and its node changes by itself", () => {
     expect(lost("r-vote", false, tickingScreen(), tickingScreen(), ticks("r-vote", "label"))).toBe("unknown");
     expect(lost("r-vote", false, tickingScreen(), tickingScreen({ votes: 13 }), ticks("r-vote", "label"))).toBe("landed");

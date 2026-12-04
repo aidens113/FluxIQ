@@ -264,10 +264,15 @@ export class SQLiteRepository<T extends JsonObject = JsonObject> implements Repo
     const normalizedScope = normalizeScope(scope);
     const filePath = this.databasePath(normalizedScope);
     return enqueueDatabaseOperation(filePath, async () => {
-      return withSqlPerformanceContext({ repositoryKind: this.kind, databaseName: path.basename(filePath) }, async () => {
+      return withSqlPerformanceContext(this.performanceContext(normalizedScope), async () => {
         return await this.connected(normalizedScope, filePath, (db) => operation(db, normalizedScope));
       });
     });
+  }
+
+  /** A statement is measured by the kind of database it ran on, so its totals are one for every domain. */
+  private performanceContext(normalized: RepositoryScope): { repositoryKind: string; databaseName: string } {
+    return { repositoryKind: this.kind, databaseName: normalized.domainId ? "domain.sqlite" : "global.sqlite" };
   }
 
   private databasePath(scope: RepositoryScope): string {
@@ -283,7 +288,7 @@ export class SQLiteRepository<T extends JsonObject = JsonObject> implements Repo
   async transaction<TResult>(scope: RepositoryScope, operation: (transaction: SQLiteTransaction) => Promise<TResult>): Promise<TResult> {
     const filePath = this.databasePath(scope);
     return enqueueDatabaseOperation(filePath, async () => {
-      return withSqlPerformanceContext({ repositoryKind: this.kind, databaseName: path.basename(filePath) }, async () => {
+      return withSqlPerformanceContext(this.performanceContext(normalizeScope(scope)), async () => {
         return await this.connected(scope, filePath, async (db) => {
           await run(db, "begin immediate");
           const transaction: SQLiteTransaction = {

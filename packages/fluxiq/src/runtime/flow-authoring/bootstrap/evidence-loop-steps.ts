@@ -37,12 +37,7 @@ import type {
   AutomationStudioLlmEvidenceLoopTrace,
   AutomationStudioLlmUsageSummary
 } from "../../llm/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX } from "../../loop-limits/index.ts";
 import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_DECISION_STEP_IDS } from "./decision-step-ids.ts";
-import { automationStudioFlowBootstrapLargestSizeLimits } from "./plan/index.ts";
-
-// No count of a loop's turns or calls has a ceiling (t1056), so a count a record carries is bounded by nothing but being a whole number.
-const UNCOUNTED = Number.POSITIVE_INFINITY;
 
 /**
  * A trace row as a reader of the loop's record sees one.
@@ -216,12 +211,6 @@ const EVIDENCE_STEP_AMENDMENT_REFUSAL_REASONS: {
   not_a_read: true
 });
 /**
- * The most refusals one step may report: the most amendments one decision may
- * carry (`llm/evidence-loop-decision.ts`'s `MAX_AMENDMENTS_PER_DECISION`).
- * Written out rather than read from there, like every other bound here.
- */
-const MAX_EVIDENCE_STEP_AMENDMENT_REFUSALS = 16;
-/**
  * The largest draft position a refusal may name. The number is the model's own
  * -- a refusal reading `no_such_step` is precisely the case where it named one
  * that is not there -- so it is bounded rather than trusted. No draft comes near
@@ -302,7 +291,6 @@ function stepAmendmentRefusals(
   if (!refusals?.length) return undefined;
   const kept = refusals
     .filter((refusal) => isAmendmentRefusalStep(refusal.step) && Object.hasOwn(EVIDENCE_STEP_AMENDMENT_REFUSAL_REASONS, refusal.reason))
-    .slice(0, MAX_EVIDENCE_STEP_AMENDMENT_REFUSALS)
     .map((refusal) => ({ step: refusal.step, reason: refusal.reason, ...(refusal.nodeId && EVIDENCE_STEP_ID.test(refusal.nodeId) ? { nodeId: refusal.nodeId } : {}) }));
   return kept.length ? kept : undefined;
 }
@@ -350,14 +338,14 @@ export function parseAutomationStudioFlowBootstrapEvidenceSteps(value: readonly 
     if (!isStepRecord(step) || !hasExactFields(step, EVIDENCE_STEP_FIELDS)
       || typeof step.toolId !== "string" || !EVIDENCE_STEP_ID.test(step.toolId)
       // A build that could not finish numbers its decisions across every live round it ran (`./unfinished-build/phases.ts`).
-      || (step.iteration !== undefined && !boundedInteger(step.iteration, UNCOUNTED))
+      || (step.iteration !== undefined && !wholeNumber(step.iteration))
       || (step.callId !== undefined && (typeof step.callId !== "string" || !EVIDENCE_STEP_ID.test(step.callId)))
       || (step.effectApplied !== undefined && typeof step.effectApplied !== "boolean")
       || (step.resultCode !== undefined && (typeof step.resultCode !== "string" || !EVIDENCE_STEP_CODE.test(step.resultCode)))
       || (step.resultReason !== undefined && (typeof step.resultReason !== "string" || !EVIDENCE_STEP_CODE.test(step.resultReason)))
       || (step.nodeId !== undefined && (typeof step.nodeId !== "string" || !EVIDENCE_STEP_ID.test(step.nodeId)))
-      || (step.evidenceBytes !== undefined && !boundedInteger(step.evidenceBytes, AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX))
-      || (step.amended !== undefined && !boundedInteger(step.amended, UNCOUNTED))
+      || (step.evidenceBytes !== undefined && !wholeNumber(step.evidenceBytes))
+      || (step.amended !== undefined && !wholeNumber(step.amended))
       || (step.at !== undefined && !boundedInteger(step.at, EVIDENCE_STEP_MAX_TIMESTAMP_MS))) return null;
     const usage = parseStepUsage(step.usage);
     const diagnostic = automationStudioLlmEvidenceDiagnostic(step.diagnostic);
@@ -407,23 +395,6 @@ const PROGRESS_FIELDS = ["draftRevisionBefore", "draftRevisionAfter", "pageState
 const DRAFT_CHANGE_FIELDS = ["targetedStepIds", "appliedCount", "refusedCount", "keptStepCount", "rerunStepId"] as const;
 const DRAFT_FIELDS = ["bytes", "budget", "steps", "instructionBytes", "unlisted", "withoutInput", "inputTooLarge", "overBudget", "budgetBelowFloor"] as const;
 const ANSWERABILITY_FIELDS = ["recordsRequested", "recordProducerPresent", "recordStorePresent", "issueCode"] as const;
-const MAX_DRAFT_CHANGE_TARGETS = 16;
-// One decision may withdraw a rerun target and then append its replacement,
-// producing two legitimate draft revisions inside one iteration.
-const MAX_DRAFT_REVISIONS = UNCOUNTED;
-// A seeded extend build may retain the full supported Flow, append one action
-// in every loop iteration, and also carry the deterministic iteration-zero
-// observation. This bounds represented draft positions, not revisions or the
-// amendments allowed in one decision.
-//
-// **At the Flow size setting's largest value, not a Flow's own.** These readers
-// read a trace row or a published step back, and no caller has the Flow in
-// hand (the loop's own rows, the service's evidence trace, a stored failure
-// diagnostic). A record written while a Flow's setting was higher must still
-// read after it is lowered, so the bound is whatever any Flow could have held.
-const MAX_REPRESENTED_DRAFT_STEPS = automationStudioFlowBootstrapLargestSizeLimits().maxTotalNodes
-  + UNCOUNTED;
-
 /**
  * A withdrawn step the completion check put back, as a row or a published step
  * carries it: a draft position and a closed word, or nothing when it is not
@@ -444,8 +415,8 @@ export function evidenceStepRestoredStep(value: unknown): AutomationStudioLlmEvi
  */
 export function evidenceStepProgress(value: unknown): AutomationStudioLlmEvidenceLoopProgress | undefined {
   if (!isStepRecord(value) || !hasExactFields(value, PROGRESS_FIELDS)
-    || !boundedInteger(value.draftRevisionBefore, MAX_DRAFT_REVISIONS)
-    || !boundedInteger(value.draftRevisionAfter, MAX_DRAFT_REVISIONS)
+    || !wholeNumber(value.draftRevisionBefore)
+    || !wholeNumber(value.draftRevisionAfter)
     || !["changed", "unchanged", "unobserved"].includes(value.pageState as string)
     || !["changed", "unchanged"].includes(value.draftState as string)
     || !["first_observed", "changed", "unchanged", "unobserved"].includes(value.answerabilityState as string)) return undefined;
@@ -460,12 +431,12 @@ export function evidenceStepProgress(value: unknown): AutomationStudioLlmEvidenc
 
 export function evidenceStepDraftChange(value: unknown): AutomationStudioLlmEvidenceLoopDraftChange | undefined {
   if (!isStepRecord(value) || !hasExactFields(value, DRAFT_CHANGE_FIELDS)
-    || !Array.isArray(value.targetedStepIds) || value.targetedStepIds.length > MAX_DRAFT_CHANGE_TARGETS
+    || !Array.isArray(value.targetedStepIds)
     || !value.targetedStepIds.every((id) => typeof id === "string" && EVIDENCE_STEP_ID.test(id))
     || new Set(value.targetedStepIds).size !== value.targetedStepIds.length
-    || !boundedInteger(value.appliedCount, UNCOUNTED)
-    || !boundedInteger(value.refusedCount, UNCOUNTED)
-    || !boundedInteger(value.keptStepCount, MAX_REPRESENTED_DRAFT_STEPS)
+    || !wholeNumber(value.appliedCount)
+    || !wholeNumber(value.refusedCount)
+    || !wholeNumber(value.keptStepCount)
     || (value.rerunStepId !== undefined && (typeof value.rerunStepId !== "string" || !EVIDENCE_STEP_ID.test(value.rerunStepId)))) return undefined;
   return {
     targetedStepIds: [...value.targetedStepIds] as string[],
@@ -478,14 +449,13 @@ export function evidenceStepDraftChange(value: unknown): AutomationStudioLlmEvid
 
 export function evidenceStepDraft(value: unknown): AutomationStudioLlmEvidenceLoopDraftShown | undefined {
   if (!isStepRecord(value) || !hasExactFields(value, DRAFT_FIELDS)
-    || !boundedInteger(value.bytes, AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX)
-    || !boundedInteger(value.budget, AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX)
-    || !boundedInteger(value.steps, MAX_REPRESENTED_DRAFT_STEPS)
-    || !boundedInteger(value.instructionBytes, AUTOMATION_STUDIO_LLM_EVIDENCE_ACCOUNTED_BYTES_MAX)
-    || (value.unlisted !== undefined && !boundedInteger(value.unlisted, MAX_REPRESENTED_DRAFT_STEPS))
+    || !wholeNumber(value.bytes)
+    || !wholeNumber(value.budget)
+    || !wholeNumber(value.steps)
+    || !wholeNumber(value.instructionBytes)
+    || (value.unlisted !== undefined && !wholeNumber(value.unlisted))
     || (value.withoutInput !== undefined && !boundedInteger(value.withoutInput, value.steps as number))
     || (value.inputTooLarge !== undefined && !boundedInteger(value.inputTooLarge, value.steps as number))
-    || (value.steps as number) + (value.unlisted as number | undefined ?? 0) > MAX_REPRESENTED_DRAFT_STEPS
     || (value.overBudget !== undefined && value.overBudget !== true)
     || (value.budgetBelowFloor !== undefined && value.budgetBelowFloor !== true)) return undefined;
   return {
@@ -524,7 +494,7 @@ function parseStepUsage(value: unknown): AutomationStudioLlmUsageSummary | null 
   if (value === undefined) return null;
   if (!isStepRecord(value) || !hasExactFields(value, [...EVIDENCE_STEP_USAGE_TOKEN_FIELDS, "estimatedCostUsd"])) return null;
   for (const field of EVIDENCE_STEP_USAGE_TOKEN_FIELDS) {
-    if (value[field] !== undefined && !boundedInteger(value[field], UNCOUNTED)) return null;
+    if (value[field] !== undefined && !wholeNumber(value[field])) return null;
   }
   if (value.estimatedCostUsd !== undefined && (typeof value.estimatedCostUsd !== "number" || !Number.isFinite(value.estimatedCostUsd) || value.estimatedCostUsd < 0 || value.estimatedCostUsd > 10)) return null;
   const usage: AutomationStudioLlmUsageSummary = {};
@@ -542,7 +512,7 @@ function parseStepUsage(value: unknown): AutomationStudioLlmUsageSummary | null 
  * did not write, and a list this long or this shaped is not one it published.
  */
 function parseStepAmendmentRefusals(value: unknown): StepAmendmentRefusal[] | null {
-  if (!Array.isArray(value) || !value.length || value.length > MAX_EVIDENCE_STEP_AMENDMENT_REFUSALS) return null;
+  if (!Array.isArray(value) || !value.length) return null;
   const refusals: StepAmendmentRefusal[] = [];
   for (const refusal of value) {
     if (!isStepRecord(refusal) || !hasExactFields(refusal, ["step", "reason", "nodeId"])
@@ -556,7 +526,7 @@ function parseStepAmendmentRefusals(value: unknown): StepAmendmentRefusal[] | nu
 
 /** The flat refusal codes, read back: `null` for anything that is not a short list of them. */
 function parseStepAmendmentRefusalCodes(value: unknown): string[] | null {
-  if (!Array.isArray(value) || !value.length || value.length > MAX_EVIDENCE_STEP_AMENDMENT_REFUSALS) return null;
+  if (!Array.isArray(value) || !value.length) return null;
   return value.every((code) => typeof code === "string" && EVIDENCE_STEP_AMENDMENT_REFUSAL_CODE.test(code)) ? [...value] as string[] : null;
 }
 
@@ -569,6 +539,11 @@ function hasExactFields(value: Record<string, unknown>, allowed: readonly string
   return Object.keys(value).every((key) => fields.has(key));
 }
 
+
+/** A count a record carries: a whole number, safe to hold; no ceiling on how large (t1056). */
+function wholeNumber(value: unknown): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
 
 function boundedInteger(value: unknown, maximum: number): boolean {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= maximum;

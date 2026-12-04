@@ -1,16 +1,25 @@
 import type { ClientGatewayService } from "../../../../../client-gateway/index.ts";
 import { AutomationStudioHostLeaseScope, AutomationStudioHostResourceScheduler, type AutomationStudioHostLeaseAuthority } from "../../../../../runtime/project-agents/host-resources/index.ts";
+import { AutomationStudioHeldRunAllowance } from "../../../run-control/index.ts";
+import { FLUXNODE_HELD_RUN_ALLOWANCE_MS } from "./held-allowance.ts";
 import { createFluxNodeManagedHostPort } from "./managed-host-port.ts";
 
-/** The run owns one managed browser until all its work has finished. */
+/**
+ * The run owns one managed browser until all its work has finished. A run a person holds keeps it for `heldAllowanceMs`
+ * (`./held-allowance.ts`): its work then ends with the run parked, and the browser goes to the next run waiting.
+ */
 export class FluxNodeHostPool {
+  /** How long a held run keeps its browser (`FluxNodeServiceSource.hosts`). */
+  readonly heldAllowanceMs: number;
   private readonly scope: AutomationStudioHostLeaseScope;
   private readonly unsubscribe: () => void;
   private readonly stopping = new AbortController();
   private readonly running = new Set<Promise<unknown>>();
   private closing: Promise<void> | undefined;
 
-  constructor(private readonly options: { gateway: ClientGatewayService; domainId: string; capacity: number; leaseAuthority?: AutomationStudioHostLeaseAuthority }) {
+  constructor(private readonly options: { gateway: ClientGatewayService; domainId: string; capacity: number; leaseAuthority?: AutomationStudioHostLeaseAuthority; heldAllowanceMs?: number | undefined }) {
+    // Refused here where it is no allowance, rather than at the first hold.
+    this.heldAllowanceMs = new AutomationStudioHeldRunAllowance(options.heldAllowanceMs ?? FLUXNODE_HELD_RUN_ALLOWANCE_MS, () => undefined).ms;
     const scheduler = new AutomationStudioHostResourceScheduler(createFluxNodeManagedHostPort({ sessions: () => options.gateway.snapshot().sessions, domainId: options.domainId, capacity: options.capacity }));
     this.scope = new AutomationStudioHostLeaseScope(scheduler, options.leaseAuthority ? { binding: options.leaseAuthority.forDomain(options.domainId) } : {});
     this.unsubscribe = options.gateway.onEvent(() => scheduler.retryWaiting());

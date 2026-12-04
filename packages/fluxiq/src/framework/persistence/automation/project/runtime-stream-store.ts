@@ -21,6 +21,7 @@ import { AutomationStudioProjectEventChunkStore, type AutomationStudioChunkEvent
 import { AutomationStudioRecordingStreamStore, AutomationStudioRecordingStreamSummary, AutomationStudioRecordingStreamProjection } from "./recording-stream/index.ts";
 import { runDatasetSummariesForRun } from "./run-dataset-store.ts";
 import { automationStudioRuntimeActionRowFrame } from "./action-rows/index.ts";
+import { automationStudioRuntimeRunListingSql } from "./runtime-run-listing/index.ts";
 import { automationStudioFilterHash, automationStudioPageLimit, decodeAutomationStudioPageCursor, encodeAutomationStudioPageCursor } from "../paging.ts";
 import { AUTOMATION_STUDIO_WITHHELD_VALUE } from "../../../automation-service/executor/index.ts";
 
@@ -256,25 +257,22 @@ export class AutomationStudioProjectRuntimeStreamStore {
     return row ? runtimeSummaryFromRow(this.lease.projectId, row) : null;
   }
 
-  async listRunSummaries(input: { flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; limit?: unknown; offset?: unknown } = {}): Promise<AutomationStudioProjectRuntimeRunSummaryPage> {
+  /** A page of the project's runs; with `onePerFlow`, of each Flow's matching runs only the one the order puts first, and `total` counts Flows. */
+  async listRunSummaries(input: { flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; onePerFlow?: boolean; limit?: unknown; offset?: unknown } = {}): Promise<AutomationStudioProjectRuntimeRunSummaryPage> {
     const limit = clampInteger(input.limit, 1, 100, 25);
     const offset = clampInteger(input.offset, 0, 10_000_000, 0);
-    const clauses: string[] = [];
-    const params: unknown[] = [];
-    if (input.flowId) { clauses.push("flow_id = ?"); params.push(requiredId(input.flowId, "flow")); }
-    if (input.status) { clauses.push("status = ?"); params.push(sqlRuntimeStatus(input.status as AutomationStudioFlowRunStatus)); }
-    if (input.search?.trim()) { clauses.push("(lower(run_id) like ? or lower(flow_id) like ?)"); params.push("%" + input.search.trim().toLowerCase() + "%", "%" + input.search.trim().toLowerCase() + "%"); }
-    const where = clauses.length ? "where " + clauses.join(" and ") : "";
-    const sort = input.sort ?? "updated";
-    const direction = input.direction === "asc" ? "asc" : "desc";
-    const orderBy = sort === "started" ? "coalesce(started_at_ms, queued_at_ms)"
-      : sort === "duration" ? "coalesce(finished_at_ms, updated_at_ms) - coalesce(started_at_ms, queued_at_ms)"
-        : sort === "actions" ? "action_count"
-          : sort === "status" ? "status"
-            : "updated_at_ms";
+    const search = input.search?.trim().toLowerCase();
+    const listing = automationStudioRuntimeRunListingSql({
+      ...(input.flowId ? { flowId: requiredId(input.flowId, "flow") } : {}),
+      ...(input.status ? { status: sqlRuntimeStatus(input.status as AutomationStudioFlowRunStatus) } : {}),
+      ...(search ? { search } : {}),
+      sort: input.sort ?? "updated",
+      direction: input.direction === "asc" ? "asc" : "desc",
+      onePerFlow: input.onePerFlow === true
+    });
     const result = await this.lease.database.transaction(async (sql) => {
-      const total = await sql.get<{ total: number }>("select count(*) as total from runtime_runs " + where, params);
-      const rows = await sql.all<RuntimeRunRow>("select * from runtime_runs " + where + " order by " + orderBy + " " + direction + ", run_id " + direction + " limit ? offset ?", [...params, limit, offset]);
+      const total = await sql.get<{ total: number }>(listing.total, listing.params);
+      const rows = await sql.all<RuntimeRunRow>(listing.rows, [...listing.params, limit, offset]);
       return { total: total?.total ?? 0, rows };
     });
     return { runs: result.rows.map((row) => runtimeSummaryFromRow(this.lease.projectId, row)), total: result.total, limit, offset };

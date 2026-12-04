@@ -104,7 +104,7 @@ export function InstructionsViewContent(props: InstructionsViewProps & { command
     setScopeTargetsError("");
     const result = kind === "router"
       ? await props.commands.loadScopeRouter({ projectId: props.projectId, flowId })
-      : await props.commands.listScopeSubflows({ projectId: props.projectId, flowId, limit: 100, offset: 0, sort: "name", direction: "asc" });
+      : await props.commands.listScopeSubflows({ projectId: props.projectId, flowId, sort: "name", direction: "asc" });
     if (requestId !== scopeRequestRef.current) return;
     setScopeTargetsLoading(false);
     if (!result.ok) { setScopeTargetsError(result.error ?? "Instruction targets could not be loaded."); return; }

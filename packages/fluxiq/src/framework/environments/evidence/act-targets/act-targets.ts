@@ -1,4 +1,4 @@
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import { environmentNodeParamSites, environmentParamsWith, type EnvironmentAction, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioAttemptActNodeEvidence, AutomationStudioAttemptActTargets } from "../../../../runtime/answer-first/act-record/index.ts";

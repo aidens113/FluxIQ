@@ -74,7 +74,7 @@ async function fixture(operation: (h: H) => Promise<void>) {
     expect(() => controller.captureOwner(structuredClone(context))).toThrow("foreign_context");
     const deadline = new AbortController();
     deadlines.push(deadline);
-    return await gateway.executeAction(session.sessionId, { actionType: "synthetic.action", parameters }, { context, signal: deadline.signal }).result;
+    return await gateway.executeAction(session.sessionId, { lasting: true, actionType: "synthetic.action", parameters }, { context, signal: deadline.signal }).result;
   };
   try {
     io.registerOutput("synthetic.domain", defineOutput({ definition: { id: "synthetic.action", title: "Synthetic" }, mode: "request", dispatch: legacy, dispatchWithCommandContext: async (request) => {

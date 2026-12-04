@@ -2,8 +2,7 @@
 export {
   readAutomationStudioResolvedActionEffect,
   resolveAutomationStudioNodeActionEffect,
-  combineAutomationStudioResolvedActionEffects,
-  automationStudioResolvedActionEffectRepeatSafe
+  combineAutomationStudioResolvedActionEffects
 } from "../../../../components/automation/action-effect/index.ts";
 export type {
   AutomationStudioNodeActionEffect,

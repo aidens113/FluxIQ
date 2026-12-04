@@ -61,6 +61,8 @@ export type AutomationStudioProjectTask = {
   taskId: string;
   flowId: string;
   title?: string;
+  /** The FluxNode that is this task, which a client starts to run it again (a chat task is `chat.<hex>`, a task a FluxNode drove is that FluxNode). Absent where the task is neither. */
+  fluxNodeName?: string;
   /** The thread that holds the task's Flow now, for "open in chat". Absent where none is noted. */
   conversationId?: string;
   /** The task's own humanness level, 0-100, where it has one (`update-task-settings`). Absent: its runs take the Flow's level or the person's starting value. */

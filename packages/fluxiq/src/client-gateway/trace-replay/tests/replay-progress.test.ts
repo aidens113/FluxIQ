@@ -19,7 +19,7 @@ describe("replaying a recorded session with progress on its commands", () => {
     const client = await pairClient(gateway, "client.progress");
     const say = (message: unknown) => gateway.receiveRaw(client.sessionId, JSON.stringify(message));
 
-    const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press", timeoutMs: 60_000 }));
+    const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", timeoutMs: 60_000 }));
     await say(clientMessage("client.action_progress", { commandId: press.commandId, kind: "retrying", reason: "page_changed", seconds: 1 }));
     await say(clientMessage("client.action_progress", { commandId: press.commandId, kind: "acting" }));
     await say(clientMessage("client.action_result", { commandId: press.commandId, status: "succeeded" }));
@@ -27,7 +27,7 @@ describe("replaying a recorded session with progress on its commands", () => {
     // Late: its command is answered, so it is dropped, and dropped again on replay.
     await say(clientMessage("client.action_progress", { commandId: press.commandId, kind: "humanness" }));
 
-    const durable = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.save", timeoutMs: 60_000 }, { context: ClientGatewayCommandContext.issue(BINDING) }));
+    const durable = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.save", timeoutMs: 60_000 }, { context: ClientGatewayCommandContext.issue(BINDING) }));
     await waitFor(() => client.sent.some((item) => item.type === "server.execute_action" && item.payload.commandId === durable.commandId));
     await say(clientMessage("client.action_progress", { commandId: durable.commandId, kind: "page_loading", reason: "navigation" }));
     await say(clientMessage("client.action_result", { commandId: durable.commandId, status: "succeeded" }));

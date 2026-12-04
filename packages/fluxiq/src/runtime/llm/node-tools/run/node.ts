@@ -75,7 +75,7 @@ const DESCRIPTION = [
   // A check is not a failure to try again. "Run again. A failure ends nothing"
   // is what a build read as permission to knock on a robot check until the
   // site locked it out (`run-munp80f5-c31ea417`); a page that needs a person
-  // is now handed to one (`../../flow-bootstrap/person-needed.ts`), so the
+  // is now handed to one (`../../../automation-parking/person-needed-tool-calls.ts`), so the
   // model is told never to act on a check at all.
   "A failed node says what went wrong and how things now stand. A page that needs a person goes to the person: never press, type into or reload a check.",
   // A step may also be written, not run (t252): said on `write` itself, since

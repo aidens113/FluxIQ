@@ -162,6 +162,15 @@ export async function stepFlow(params: {
   return { result, previousNodeId, nextNodeId: edge.to, terminal: false };
 }
 
+/** The steps in a row `runFlow` takes without reaching a node it had not, before it fails as a loop: not a length a Flow may have. */
+const RUN_FLOW_STEPS_WITHOUT_A_NEW_NODE = 1_000;
+
+/**
+ * Steps a session until it ends or waits. A caller's `maxSteps` is its own
+ * figure and stands. Without one a Flow of any length runs whole, and one that
+ * only goes round nodes it has already run fails after
+ * `RUN_FLOW_STEPS_WITHOUT_A_NEW_NODE` such steps in a row.
+ */
 export async function runFlow(params: {
   session: RuntimeSession;
   components: ComponentRegistry;
@@ -170,9 +179,14 @@ export async function runFlow(params: {
   domainId?: string | null;
   maxSteps?: number;
 }): Promise<RuntimeSession> {
-  const maxSteps = Math.max(1, params.maxSteps ?? 1000);
+  const ran = new Set<string>();
+  let maxSteps = Math.max(1, params.maxSteps ?? RUN_FLOW_STEPS_WITHOUT_A_NEW_NODE);
   for (let step = 0; step < maxSteps; step += 1) {
     const result = await stepFlow(params);
+    if (params.maxSteps === undefined && !ran.has(result.previousNodeId)) {
+      ran.add(result.previousNodeId);
+      maxSteps = step + 1 + RUN_FLOW_STEPS_WITHOUT_A_NEW_NODE;
+    }
     if (result.terminal || result.result.state === "running") {
       return params.session;
     }

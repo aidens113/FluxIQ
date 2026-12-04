@@ -31,6 +31,22 @@ describe("the explored toggles record", () => {
     expect(toggles.list()).toEqual([{ callId: "c1", node: "domain.demo.press", handles: ["t1"], target: { selector: "#setting" }, signature: { state: "s.on" }, idempotentWith: "domain.demo.set_state" }]);
   });
 
+  it("keeps every press of the build and every restored one, past the 256 it once kept", () => {
+    const toggles = new AutomationStudioExploredToggles();
+    for (let index = 0; index < 300; index += 1) toggles.explored({ callId: `c${index}`, toolId: "core.run_node", value: PRESS }, answer({ toggle: { signature: { state: `s.${index}` } } }));
+    const kept = toggles.list();
+    expect(kept).toHaveLength(300);
+    expect(kept[0]).toMatchObject({ callId: "c0" });
+    expect(new AutomationStudioExploredToggles(kept).list()).toHaveLength(300);
+  });
+
+  it("ties a trial press to its step however long its parameters are, past the 16,384 characters that once tied none", () => {
+    const toggles = new AutomationStudioExploredToggles();
+    const parameterValues = { target: { selector: "#setting", path: "p".repeat(20_000) } };
+    toggles.trial([{ attemptId: "a1", nodeId: "n1", definitionId: "domain.demo.press", startedAt: 1, status: "succeeded", inputs: {}, outputs: { toggle: { signature: { state: "s.on" } } }, effects: [] }], { nodes: [{ id: "n1", parameterValues }] });
+    expect(toggles.list()).toEqual([expect.objectContaining({ trialNodes: ["n1"], trialParameters: parameterValues })]);
+  });
+
   it("reads the toggle the web domain writes on the press's own answer", () => {
     const toggles = new AutomationStudioExploredToggles();
     toggles.explored({ toolId: "core.run_node", value: PRESS }, answer(undefined, { evidence: { ok: true, toggle: { signature: { state: "s.on" } } } }));

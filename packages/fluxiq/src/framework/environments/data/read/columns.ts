@@ -12,19 +12,17 @@ import { environmentUnshownKey } from "./unshown-key.ts";
  * does not show. A column is a reading of the attribute it names, and of the
  * declared attribute its key or its label is spelled as.
  *
- * `text` is the screen the rows' own text goes through. A column whose key does
- * not pass it, or is shaped like a credential, has no name anyone may be shown:
- * it is no column, and its values stay with the captured rows as an undeclared
- * key's do. A label that does not pass is replaced by the column's id.
+ * A column whose key is shaped like a credential has no name anyone may be
+ * shown: it is no column, and its values stay with the captured rows as an
+ * undeclared key's do.
  */
-export function environmentReadColumns(environment: Environment, declared: readonly EnvironmentDataColumn[], text: (value: string) => string): EnvironmentReadColumn[] {
+export function environmentReadColumns(environment: Environment, declared: readonly EnvironmentDataColumn[]): EnvironmentReadColumn[] {
   return declared.flatMap((column): EnvironmentReadColumn[] => {
-    if (column.secret === true || text(column.key) !== column.key || screenedEnvironmentViewText(column.key) !== column.key) return [];
+    if (column.secret === true || screenedEnvironmentViewText(column.key) !== column.key) return [];
     const id = environmentColumnId(column.key);
-    const given = column.label ?? column.key;
-    const label = text(given) === given ? given : id;
+    const label = column.label ?? column.key;
     const attributeShown = column.attribute === undefined || environmentDataAttributeShown(environment, column.attribute);
-    const shown = column.hidden !== true && attributeShown && !environmentUnshownKey(environment, column.key) && !environmentUnshownKey(environment, given);
+    const shown = column.hidden !== true && attributeShown && !environmentUnshownKey(environment, column.key) && !environmentUnshownKey(environment, label);
     const kind = column.node === true ? "node" : shown ? "value" : "kept";
     return [{ id, key: column.key, label, kind, shown, declared: column }];
   });

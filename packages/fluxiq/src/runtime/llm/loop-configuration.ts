@@ -64,6 +64,13 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    */
   loopSignal?: ((signal: AutomationStudioLlmLoopSignal) => AutomationStudioLlmLoopSignalAnswer) | undefined;
   /**
+   * How the loop waits before asking again a provider that did not answer
+   * (`../models/failures/unanswered.ts`), or a model whose decisions in a row could not be used
+   * (`./evidence-loop/unusable-pacing.ts`). Absent, as the run around it waits
+   * (`../models/retry/wait.ts`); a test passes one that spends no time. It resolves early when the signal aborts.
+   */
+  waitForProvider?: ((milliseconds: number, signal?: AbortSignal) => Promise<void>) | undefined;
+  /**
    * Whether the model's loop decision may ask a person (`ask_person`). Absent, it may wherever a `loopSignal` is
    * given. A build ends its round on loop detection's signal but has nobody to ask mid-build, so it says `false`
    * (t1056, `framework/.../flow-bootstrap-commands/loop-signal.ts`).
@@ -98,8 +105,6 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    * of the target a newer one replaced (`context-window.ts`).
    */
   executeTool(input: { callId: string; toolId: string; value: JsonObject; signal?: AbortSignal; referenceNow?: number }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
-  /** Host-only canonical registry/permission scope. No port means prior-call batching is unavailable. */
-  rerunAuthority?: import("./prior-nodes/index.ts").AutomationStudioLlmPriorNodesAuthority | undefined;
   /**
    * The top-level keys of a tool result that are a view of the target -- a
    * page, for the web domain -- as the bound domain declared them

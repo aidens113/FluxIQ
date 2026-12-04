@@ -117,7 +117,9 @@ describe("conversation reachability", () => {
 
     const dismissed = Array.from({ length: 25 }, (_, index) => `ask.${index}`)
       .reduce((current, askId) => withDismissedAsk(current, askId), [] as string[]);
-    expect(dismissed).toHaveLength(20);
+    // t1131 finding 16: no count drops an old dismissal, so its question does not come back.
+    expect(dismissed).toHaveLength(25);
+    expect(promptableConversationTurn(turns, dismissed.slice(0, 1))?.ask?.askId).toBe("ask.2");
     expect(withDismissedAsk(["ask.a", "ask.b"], "ask.a")).toEqual(["ask.b", "ask.a"]);
   });
 

@@ -20,7 +20,7 @@ import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationNodeExecutionRes
 import { AutomationStudioService } from "../../../service.ts";
 import { caller as modelCaller, mockProvider } from "../../../tests/service-bootstrap/tests/fixtures.ts";
 import { automationStudioAnswerFirstAttemptPorts } from "../../answer-first/index.ts";
-import { fakeLibrary, fakeLibraryBinding, judgedYes, LOOK_TOOL, RENEW_CARD, runNode, toolCall, type FakeLibrary } from "../../answer-first/tests/fake-library.ts";
+import { fakeLibrary, fakeLibraryBinding, judgedYes, LOOK_TOOL, RENEW_CARD, runNode, toolCall, type FakeLibrary, type FakeLibraryFault } from "../../answer-first/tests/fake-library.ts";
 import { LOANS_OUTPUT } from "../../answer-first/tests/fake-library-engine.ts";
 import { createFluxNodeService, createMemoryFluxNodeRunStore, type FluxNodeCaller, type FluxNodeService } from "../index.ts";
 import { fluxNodePricedModels } from "./priced-models.ts";
@@ -109,19 +109,23 @@ export type FluxNodeLane = Awaited<ReturnType<typeof fluxNodeLane>>;
 
 /** One service on one library, with the FluxNode service over it. */
 export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
-  personWaitMs?: number; hosts?: Parameters<typeof createFluxNodeService>[0]["hosts"]; /** Models the host resolves, each at its price per token (`./priced-models.ts`); absent, one model for everything. */ models?: Readonly<Record<string, number>>;
+  personWaitMs?: number; /** How long the server keeps its place for a held run; absent, as a local one, it keeps holding. */ heldRunAllowanceMs?: number; hosts?: Parameters<typeof createFluxNodeService>[0]["hosts"]; /** Models the host resolves, each at its price per token (`./priced-models.ts`); absent, one model for everything. */ models?: Readonly<Record<string, number>>;
   /** The process's runtime registry the FluxNode service selects from (t1114 I-2); absent, the bound environment. */
   runtimes?: Parameters<typeof createFluxNodeService>[0]["runtimes"];
   /** The environment's scope checks the FluxNode service admits by (t1113's, bound by a host); absent, none. */
   environmentScope?: Parameters<typeof createFluxNodeService>[0]["environmentScope"];
   /** Whether a person may use a project they name as a home, as a host that serves people binds it; absent, a named home need only exist. */
   projectAccess?: Parameters<typeof createFluxNodeService>[0]["projectAccess"];
+  /** The model shows that its reply is on its way before it answers or fails, as Core's own adapters do; absent, it gives no sign, as a provider Core does not know may. A function takes as long over it as it likes. */
+  arriving?: boolean | ((progress: () => void) => Promise<void>);
   /** While `on`, the host resolves no model, as a Core with no model key configured. */
   noModel?: { on: boolean };
   /** Each FluxNode service keeps its run records in memory only, so a restart forgets them, as a Core whose records were lost: a retried key is then guarded by its durable claim alone. */
   forgetRuns?: boolean;
   /** The domain bundle's wording hook for a step's control (`nodes/importer-sdk.ts`): absent, the bundle has none. `engineSeen` is what the engine's press of "Renew card" read of it. */
   activityControlReader?: AutomationStudioActivityControlReader | undefined;
+  /** What a call by hand answers instead, before anything else is asked of the library: a site that is in the way. */
+  fault?: FakeLibraryFault | undefined;
   /** Awaited inside the engine's press of "Renew card" before it lands, so a test can hold two runs in flight together. */
   cardHold?: (() => Promise<void>) | undefined;
 } = {}) {
@@ -161,9 +165,14 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
   // it is then charged. A model that priced nothing used to be held at the most a call had reported, nothing before the
   // first; it is now held at Core's default model's rates for the request it sends (`runtime/llm/build-purse/priced.ts`,
   // t1056), which would tie these purses' boundaries to the size of each request rather than to the calls they pay for.
-  const provider: ReturnType<typeof mockProvider> = { ...mockProvider(answer), estimateCostUsd: () => USAGE.estimatedCostUsd };
+  const provider: ReturnType<typeof mockProvider> = { ...mockProvider(), estimateCostUsd: () => USAGE.estimatedCostUsd, runTask: async (request, execution) => {
+    const progress = (): void => execution?.progress?.();
+    if (options.arriving === true) progress();
+    else if (options.arriving) await options.arriving(progress);
+    return await answer(request);
+  } };
   const priced = options.models ? fluxNodePricedModels(options.models, answer) : undefined;
-  const byHand = fakeLibraryBinding(library, ({ value }) => (value.node === FIND_LOANS ? foundByHand(library, value) : undefined));
+  const byHand = fakeLibraryBinding(library, (call) => options.fault?.(call, library) ?? (call.value.node === FIND_LOANS ? foundByHand(library, call.value) : undefined));
   const makeService = () => {
     const service = new AutomationStudioService({
       dataDir, llmEvidenceRuntime: byHand,
@@ -200,7 +209,7 @@ export async function fluxNodeLane(cleanups: (() => Promise<void>)[], options: {
     return service;
   };
   let service = makeService();
-  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, runtimes: options.runtimes, environmentScope: options.environmentScope, projectAccess: options.projectAccess, ...(options.forgetRuns ? { runStore: createMemoryFluxNodeRunStore() } : {}), modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
+  const made = () => createFluxNodeService({ service, domainId: "library", hosts: options.hosts, heldRunAllowanceMs: options.heldRunAllowanceMs, runtimes: options.runtimes, environmentScope: options.environmentScope, projectAccess: options.projectAccess, ...(options.forgetRuns ? { runStore: createMemoryFluxNodeRunStore() } : {}), modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: options.personWaitMs ?? 60_000 });
   fluxNodes = made();
   cleanups.push(async () => {
     await service.close();

@@ -47,7 +47,6 @@ export {
 // function, or for the parse to stop importing the barrel at module scope;
 // neither module is this one's to change.
 export {
-  AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL,
   automationStudioExploredEvidenceHandle,
   automationStudioExploredEvidenceLabel,
   isAutomationStudioExploredEvidenceLabel

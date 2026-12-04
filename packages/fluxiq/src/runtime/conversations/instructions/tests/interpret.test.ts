@@ -6,7 +6,7 @@
 // person must come from Core's own gated consequence set, not from whatever the
 // browser claimed.
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { parseAutomationStudioPanelCapabilities } from "../../../../framework/automation-service/panel-capabilities/index.ts";
 import {
   interpretAutomationStudioConversationTurn,
@@ -98,7 +98,14 @@ function scripted(...answers: unknown[]): AutomationStudioConversationModel & { 
   };
 }
 
-const INSTANT = { now: () => 0, wait: async () => undefined };
+/** A clock that never really waits: each reading is a tenth of a second on, and a wait moves it on by what was asked, so a turn's deadline still comes. */
+function instant() {
+  let at = 0;
+  return { now: () => (at += 100), wait: async (ms: number) => { at += ms; } };
+}
+const INSTANT = { get now() { return instantClock.now; }, get wait() { return instantClock.wait; } };
+let instantClock = instant();
+beforeEach(() => { instantClock = instant(); });
 
 it("declares the task's lasting classes in its existing interpretation call", async () => {
   const model = scripted({ intent: "task", do: "flow.create", with: { name: "Requests" }, acts: ["delete", "send_or_publish"] });
@@ -216,12 +223,19 @@ describe("reading a person's message as an instruction", () => {
     });
   });
 
-  it("gives up after three failed attempts and still answers", async () => {
-    const model = scripted(providerError("llm.provider_network_error", true), providerError("llm.provider_network_error", true), providerError("llm.provider_network_error", true));
-    const result = await interpret(model, "good morning");
-    expect(model.requests).toHaveLength(3);
+  it("keeps trying past three failed attempts while the turn's deadline lasts (t1131)", async () => {
+    const unreachable = Array.from({ length: 5 }, () => providerError("llm.provider_network_error", true));
+    const model = scripted(...unreachable, '{"do": "flow.create", "with": {"name": "Weather"}}');
+    const result = await interpret(model, "make a weather flow");
+    expect(model.requests).toHaveLength(6);
+    expect(result).toMatchObject({ source: "model", attempts: 6, decision: { kind: "invoke" } });
+  });
+
+  it("still answers, from the words, when the model cannot be reached before the deadline", async () => {
+    const failing: AutomationStudioConversationModel = { name: "unreachable", decide: async () => { throw providerError("llm.provider_network_error", true); } };
+    const result = await interpret(failing, "good morning");
+    expect(result.attempts).toBeGreaterThan(3);
     expect(result.source).toBe("closest_match");
-    expect(result.modelProblem).toBe("the model could not be reached");
     expect(result.decision.kind).toBe("reply");
   });
 
@@ -239,12 +253,52 @@ describe("reading a person's message as an instruction", () => {
     const started = Date.now();
     const result = await interpretAutomationStudioConversationTurn({
       model: deaf, message: "good morning", transcript: [], transcriptWithheld: false, context: context(), clock: INSTANT,
-      limits: { attempts: 2, attemptTimeoutMs: 60, deadlineMs: 10_000, backoffMs: 0 }
+      limits: { attemptTimeoutMs: 60, deadlineMs: 2_000, backoffMs: 0 }
     });
-    expect(Date.now() - started).toBeLessThan(2_000);
-    expect(result).toMatchObject({ source: "closest_match", attempts: 2, modelProblem: "the model did not answer in time" });
-    // The model was still told to stop.
-    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(result).toMatchObject({ source: "closest_match", modelProblem: "the model did not answer in time" });
+    // Every attempt was still told to stop.
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+
+  // t1131 finding 18: each is a paid call, and distinct ones were asked again as fast as they came until the deadline.
+  it("t1131 finding 18: unreadable answers in a row are asked again at the decision loop's pace", async () => {
+    const waits: number[] = [];
+    let now = 0;
+    let asked = 0;
+    const garbled: AutomationStudioConversationModel = {
+      name: "garbled",
+      decide: async () => {
+        asked += 1;
+        return `{"do": ${asked}`;
+      }
+    };
+    const clock = {
+      now: () => now,
+      wait: async (ms: number) => {
+        waits.push(ms);
+        now += ms;
+      }
+    };
+    const result = await interpretAutomationStudioConversationTurn({ model: garbled, message: "good morning", transcript: [], transcriptWithheld: false, context: context(), clock });
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 9_000]);
+    expect(asked).toBe(6);
+    expect(result).toMatchObject({ source: "closest_match", attempts: 6 });
+  });
+
+  it("t1131 finding 14: a provider that says to come back past the turn's deadline is asked once", async () => {
+    let asked = 0;
+    const busy: AutomationStudioConversationModel = {
+      name: "busy",
+      decide: async () => {
+        asked += 1;
+        throw Object.assign(new Error("busy"), { code: "llm.provider_rate_limited", retryable: true, retryAfterMs: 3_600_000 });
+      }
+    };
+    const result = await interpretAutomationStudioConversationTurn({ model: busy, message: "good morning", transcript: [], transcriptWithheld: false, context: context(), clock: INSTANT });
+    expect(asked).toBe(1);
+    expect(result).toMatchObject({ source: "closest_match", modelProblem: "the model was too busy to answer" });
   });
 
   it("acts on the words with no model connected at all", async () => {
@@ -283,9 +337,9 @@ describe("reading a person's message as an instruction", () => {
       }
     };
     const fellBack = await interpret(failing, "run my kettle flow");
-    expect(fellBack).toMatchObject({ source: "closest_match", attempts: 3 });
-    expect(fellBack.costUsd).toBeCloseTo(0.0003, 12);
-    expect(fellBack.pricedCalls).toBe(3);
+    expect(fellBack).toMatchObject({ source: "closest_match" });
+    expect(fellBack.costUsd).toBeCloseTo(0.0001 * fellBack.attempts, 12);
+    expect(fellBack.pricedCalls).toBe(fellBack.attempts);
 
     expect(await interpret(scripted('{"do": "run.execute", "with": {"flowId": "kettle"}}'), "run my kettle flow")).not.toHaveProperty("costUsd");
     expect(await interpret(null, "run my kettle flow")).not.toHaveProperty("costUsd");
@@ -374,7 +428,8 @@ describe("a message when the model cannot be reached for an access reason (t924)
     const access = { status: "provider_unreachable", message: "Anthropic (Claude) could not be reached, so check this server's internet connection and try again.", key, lastCall: { outcome: "provider_unreachable", atMs: 1 } };
     const model = failing(access, true);
     const result = await interpret(model, "hello there");
-    expect(model.calls).toBe(3);
+    // Tried again for as long as the turn's deadline lasts, not three times (t1131).
+    expect(model.calls).toBeGreaterThan(3);
     expect(result.decision).toEqual({ kind: "reply", text: access.message });
   });
 

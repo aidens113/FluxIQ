@@ -65,6 +65,11 @@ export type AutomationStudioGraphExecutionOptions = {
   ) => AutomationStudioTargetRefreshResolution;
   signal?: AbortSignal;
   /**
+   * Set by the bounds a graph runs under (`../composite/child-bounds.ts`) and answered by the graph itself: its attempts
+   * that have ended so far, as its saved trace would hold them. It is this graph's alone and is not handed on to anything it runs.
+   */
+  progress?: { attempts?: () => AutomationStudioGraphExecutionTrace["attempts"] };
+  /**
    * How the run waits between retry attempts. A real timer by default; a test
    * or a simulator supplies its own so a backoff costs no wall clock.
    */
@@ -77,10 +82,10 @@ export type AutomationStudioGraphExecutionOptions = {
   startTimer?: (wait: { readonly kind: "region_timeout" | "run_deadline" }, delayMs: number, fire: () => void) => { cancel(): void };
   /**
    * The retry policy every node of this run starts from, overriding Core's
-   * default of three attempts at 250 ms, 1 s and 2 s. A Flow's own metadata and
+   * default of four attempts, 250 ms, 1 s and 2 s apart. A Flow's own metadata and
    * a node's own declaration both outrank it, and `maxRetriesPerAction` caps it.
    */
-  retryPolicy?: { maxAttempts: number; backoffMs: readonly number[] };
+  retryPolicy?: { maxAttempts: number; backoffMs: readonly number[]; growth?: "linear" | "exponential" };
   /** Absolute parent deadline inherited by nested Call Flow executions. */
   deadlineAt?: number;
   /**
@@ -91,9 +96,12 @@ export type AutomationStudioGraphExecutionOptions = {
    * for the dispatcher to put on the command it sends. `humannessMisclick` is set
    * only above humanness 0 on a node Core knows is not lasting: it declared an
    * empty consequence list and nothing marks it as acting on the world
-   * (`node-execution/attempt.ts`). Absent, the client never misclicks.
+   * (`node-execution/attempt.ts`). Absent, the client never misclicks. `lasting`
+   * is set on every dispatch the run makes: false only on a node Core knows is
+   * not lasting, by the same reading, and true otherwise, for the dispatcher to
+   * put on the command it sends (`ClientGatewayActionCommand.lasting`).
    */
-  effectDispatcher?: (effect: { type: string; payload?: JsonValue }, context?: { signal?: AbortSignal; referenceNow?: number; withheldValues?: FluxIQRuntimeWithheldValues; humanness?: number; humannessMisclick?: true; commandContext?: import("../../../client-gateway/service/command-ledger/index.ts").ClientGatewayCommandContext }) => Promise<AutomationNodeExecutionResult | undefined> | AutomationNodeExecutionResult | undefined;
+  effectDispatcher?: (effect: { type: string; payload?: JsonValue }, context?: { signal?: AbortSignal; referenceNow?: number; withheldValues?: FluxIQRuntimeWithheldValues; humanness?: number; humannessMisclick?: true; lasting?: boolean; commandContext?: import("../../../client-gateway/service/command-ledger/index.ts").ClientGatewayCommandContext }) => Promise<AutomationNodeExecutionResult | undefined> | AutomationNodeExecutionResult | undefined;
   /**
    * Stores the rows a record output captured. Called once per capture, after
    * the dispatch succeeded and before the attempt is returned. A throw fails the

@@ -1,12 +1,13 @@
 import type { AssistantToolEntry } from "@fluxiq/contracts/program-api-inputs";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewFirst, modelViewTokens } from "../../../model-presentation/index.ts";
 import type { PanelAssistantContext } from "../types.ts";
 
 /**
- * How many of the page's tools a request lists in full. A prompt choice, not a
- * limit on what the assistant can do: `find_tools` reaches every tool, and
- * `call_tool` calls any of them.
+ * The page's tools a request lists in full are the leading ones (best fit first) that fit the model-view
+ * allowance; no count of tools decides it. It is a prompt choice, not a limit on what the assistant can do:
+ * `find_tools` reaches every tool, and `call_tool` calls any of them.
  */
-const SHOWN = 15;
+const LISTED_TOKENS = MODEL_VIEW_ALLOWANCE_TOKENS - MODEL_VIEW_LEFT_OUT_SAID_TOKENS;
 
 /**
  * The tools that fit where the person is: those whose page-filled inputs
@@ -27,5 +28,5 @@ export function panelAssistantPageTools(tools: readonly AssistantToolEntry[], co
     .map((entry) => entry.tool);
   const shown = new Map(fitting.map((tool) => [tool.name, tool]));
   if (context.page) for (const tool of find(context.page)) if (!shown.has(tool.name)) shown.set(tool.name, tool);
-  return [...shown.values()].slice(0, SHOWN);
+  return modelViewFirst([...shown.values()], LISTED_TOKENS, (tool) => modelViewTokens(tool)).shown;
 }

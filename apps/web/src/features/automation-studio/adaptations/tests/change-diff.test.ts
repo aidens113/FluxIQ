@@ -113,6 +113,21 @@ describe("Flow Bootstrap change diff", () => {
     expect(post.mock.calls.filter(([endpoint, payload]) => endpoint === "get-graph-viewport" && (payload as any).flowId === "graph.skip")).toHaveLength(0);
   });
 
+  it("t1131 finding 16: reads a graph of any number of pages to its last, and fails a cursor that does not move on", async () => {
+    const pages = 40;
+    const post = vi.fn(async (endpoint: string, payload: any) => {
+      if (endpoint === "get-flow-router-summary") return { ok: true, payload: { router: { routerId: "router.one", ruleCount: 1 } } };
+      if (endpoint === "list-flow-subflows") return { ok: true, payload: { subflows: [{ subflowId: "subflow.long", name: "Long", graphFlowId: "graph.long" }, { subflowId: "subflow.stuck", name: "Stuck", graphFlowId: "graph.stuck" }] } };
+      if (payload.flowId === "graph.stuck") return { ok: true, payload: { page: { nodes: [{ nodeId: "s" }], edges: [], hasMore: true, nextCursor: "same" } } };
+      const index = payload.cursor ? Number(payload.cursor) : 0;
+      return { ok: true, payload: { page: { nodes: [{ nodeId: `n${index}` }], edges: [], hasMore: index + 1 < pages, nextCursor: index + 1 < pages ? String(index + 1) : null } } };
+    });
+    const result = await loadFlowChangeTopology({ post } as any, { projectId: "p", flowId: "f", subflowIds: ["subflow.long", "subflow.stuck"] });
+    const subflows = (result as any).payload.topology.subflows;
+    expect(subflows[0].nodes).toHaveLength(pages);
+    expect(subflows[1].nodes).toBeUndefined();
+  });
+
   it("fails the topology load when the Router or Subflows cannot be read", async () => {
     const post = vi.fn(async (endpoint: string) => endpoint === "list-flow-subflows" ? { ok: false, error: "denied" } : { ok: true, payload: { router: null } });
     await expect(loadFlowChangeTopology({ post } as any, { projectId: "p", flowId: "f" })).resolves.toEqual({ ok: false, error: "denied" });

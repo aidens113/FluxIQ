@@ -40,7 +40,7 @@
 // `not_seen` is answered only for a command sent on a session that area
 // recorded: every id received on it was marked there, so no mark means it
 // never came. For any other command, and on an area the browser emptied or
-// that is new, the answer is `unknown`, with whether its act can be lasting.
+// that is new, the answer is `unknown`.
 //
 // Retention. The answers kept to send again, the ids received and the ids
 // answered `not_seen` are kept until Core retires them or declares it will
@@ -53,10 +53,10 @@
 // came, so neither undoes the other and a record left in flight is reported
 // once.
 //
-// Which acts commit is what Core sent with the command, or the domain's own
-// rule; what an interrupted or never-received command is reported as is the
-// domain's. Both are handed in as dependencies, and what was decided is kept
-// with the command, so every later answer is read from it.
+// Whether an act can last is what was sent with the command
+// (`ClientGatewayActionCommand.lasting`, which every command carries), kept
+// with it, and never decided here; what an interrupted or never-received
+// command is reported as is the domain's, handed in as a dependency.
 
 import type {
   ClientGatewayActionResult,
@@ -80,13 +80,6 @@ export type ClientGatewayCommandReconciliationDeps = {
   readonly queuedResult: (commandId: string) => Promise<ClientGatewayActionResult | undefined>;
   /** Sends a result as `client.action_result`, or queues it while the socket is down. */
   readonly send: (result: ClientGatewayActionResult) => Promise<void>;
-  /**
-   * Whether making this action is a committing act: what Core sent with it
-   * (`lasting`), or, for a client whose commands do not carry it, the domain's
-   * own rule. Undefined when neither says: the act is then recorded as one that
-   * can last, and Core's question about it is answered without saying.
-   */
-  readonly commits: (actionType: string, parameters: JsonObject | undefined, lasting: boolean | undefined) => boolean | undefined;
   /** The result reported for a command lost in flight, from its record. */
   readonly interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number) => ClientGatewayActionResult;
   /** The result a late copy of a command answered `not_seen` is refused with: it did not run, and never will. */
@@ -144,15 +137,15 @@ export class ClientGatewayCommandReconciliation {
    * its in-flight record. Once the mark is kept, no later failure can make it
    * read as never received. Either write failing throws
    * `ClientGatewayRecordNotKeptError`, and the host then carries the command
-   * out only when its act cannot last. What it was sent with decides
-   * committing, which is kept; its parameters never are.
+   * out only when its act cannot last. Whether it can is what it was sent
+   * with (`lasting`), which is kept; its parameters never are.
    */
-  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; lasting?: boolean | undefined; sessionId?: string | undefined }, place?: ClientGatewayCommandPlace): Promise<void> {
+  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; lasting: boolean; sessionId?: string | undefined }, place?: ClientGatewayCommandPlace): Promise<void> {
     this.running.add(command.commandId);
     const record: ClientGatewayInFlightRecord = {
       commandId: command.commandId,
       actionType: command.actionType,
-      committing: this.deps.commits(command.actionType, command.parameters, command.lasting) ?? true,
+      committing: command.lasting,
       startedAt: this.now()
     };
     if (place !== undefined) record.place = { ...place };
@@ -161,7 +154,7 @@ export class ClientGatewayCommandReconciliation {
       this.sessionOf.set(command.commandId, command.sessionId);
     }
     try {
-      await this.deps.seen?.mark(command.commandId, record.startedAt, record.committing, command.sessionId);
+      await this.deps.seen?.mark(command.commandId, record.startedAt, command.sessionId);
       await this.deps.store.write(record);
     } catch (error) {
       // Defence in depth: a host may still carry out an act that cannot last, so its session is no longer vouched for.
@@ -237,7 +230,7 @@ export class ClientGatewayCommandReconciliation {
    * What became of a command, for Core (`server.reconcile_command`), from what
    * this client kept and never by running anything. A `not_seen` id is refused
    * from then on. `question` is what Core said of the command: the session it
-   * went to and the act, for a client that kept nothing of it.
+   * went to, for a client that kept nothing of it.
    */
   async reconcile(commandId: string, question: ClientGatewayReconcileQuestion = {}): Promise<ClientGatewayReconcileAnswer> {
     if (this.disowned.has(commandId)) return clientGatewayReconcileAnswer(commandId, { running: false, recordLeft: false, seen: false });
@@ -245,7 +238,6 @@ export class ClientGatewayCommandReconciliation {
     const kept = running ? undefined : this.recent.get(commandId)?.result ?? await this.deps.queuedResult(commandId);
     const record = running || kept !== undefined ? undefined : await this.deps.store.read(commandId);
     const seen = running || kept !== undefined || record !== undefined ? undefined : await this.deps.seen?.read(commandId);
-    const lasting = record?.committing ?? seen?.committing ?? (record === undefined && seen === undefined ? this.lastingOf(question) : undefined);
     const reachesBack = await this.sessions.reachesBack(question.sessionId);
     // A command that arrived during the reads above is running now, and is answered so.
     const answer = clientGatewayReconcileAnswer(commandId, {
@@ -253,8 +245,7 @@ export class ClientGatewayCommandReconciliation {
       result: kept,
       recordLeft: record !== undefined,
       seen: running || kept !== undefined || seen !== undefined,
-      reachesBack,
-      lasting
+      reachesBack
     });
     if (answer.state === "not_seen") this.disowned.set(commandId, question.sessionId);
     return answer;
@@ -408,11 +399,6 @@ export class ClientGatewayCommandReconciliation {
     return referenced;
   }
 
-  /** Whether the act Core names can be lasting, as the command would have been recorded; unknown when Core named no act. */
-  private lastingOf(question: ClientGatewayReconcileQuestion): boolean | undefined {
-    if (typeof question.actionType !== "string") return undefined;
-    return this.deps.commits(question.actionType, question.parameters, typeof question.lasting === "boolean" ? question.lasting : undefined);
-  }
 
   private async reportInterrupted(record: ClientGatewayInFlightRecord): Promise<void> {
     const result = this.deps.interruptedResult(record, this.now());

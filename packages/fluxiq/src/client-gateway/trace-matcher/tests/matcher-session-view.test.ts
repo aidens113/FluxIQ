@@ -10,7 +10,7 @@ import { copiedTraceStore, isClaimRecord, recordedTraceEvents, renumberedEvents 
 import { ACTIONS, recordEpisode, succeeded, type Script } from "./episode-recording.ts";
 import { openTrial, PROTOCOL, TRIAL_SCOPE } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps" } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps" } };
 
 const PLAIN: Script = (command) => [{ delayMs: 1, act: (client, commandId) => client.say(succeeded(commandId, { answered: command.actionType })) }];
 

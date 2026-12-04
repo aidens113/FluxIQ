@@ -1,4 +1,4 @@
-import type { Environment, EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { EnvironmentReadData } from "../read/index.ts";
 import { environmentCellForModel } from "./cell.ts";
@@ -22,11 +22,11 @@ type Text = (value: JsonValue | undefined) => string;
  * As many rows as fit `allowance` are named, and each group says how many more
  * it has; every left-out row stays captured and in reach of `core.show_more`.
  */
-export function environmentLeftOutRows(environment: Environment, data: EnvironmentReadData, held: EnvironmentHeldValues, allowance: number): { readRows?: JsonObject; estimatedTokens: number } {
+export function environmentLeftOutRows(environment: Environment, data: EnvironmentReadData, allowance: number): { readRows?: JsonObject; estimatedTokens: number } {
   const conditions = data.conditions;
   if (!conditions || conditions.leftOut.length === 0) return { estimatedTokens: 0 };
   const name = (place: number): string => environmentConditionName(conditions, place);
-  const text: Text = (value) => String(environmentCellForModel(environment, value, held) ?? "").trim();
+  const text: Text = (value) => String(environmentCellForModel(environment, value) ?? "").trim();
   const shown = new Map(data.columns.filter((column) => column.kind === "value").map((column, place) => [column.id, place]));
   const groups = new Map<string, Group>();
   let estimatedTokens = 0;

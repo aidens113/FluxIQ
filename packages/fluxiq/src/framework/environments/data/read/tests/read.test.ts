@@ -95,11 +95,12 @@ describe("a data result as Core holds it", () => {
     expect(declared).toMatchObject({ data: { columns: [{ key: "over", shown: false }, { key: "coveredBy", shown: false }] } });
   });
 
-  it("withholds a text that repeats a secret attribute of any node, or its own row's secret column, and no other", () => {
+  it("drops a secret attribute's value and a secret column's where they stand, and changes no cell that says the same", () => {
     const rows = [ticketRow(0, { seats: "PIN-7F3Q at SECRET-1", gate: ["code SECRET-0"] }), ticketRow(1, { seats: "code SECRET-0", item: null })];
     const [first, second] = ticketData(ticketResult(0, { rows })).rows;
-    expect(first!.seats).toContain("(environment.value_withheld)");
-    expect(JSON.stringify(first!.not_shown)).not.toContain("SECRET-0");
+    expect(first).toMatchObject({ seats: "PIN-7F3Q at SECRET-1", item: { rowNode: { attributes: { role: "row", text: "Harbour tour 0", path: "screen/list/0" } } }, not_shown: { attributes: { gate: ["code SECRET-0"] } } });
+    expect(JSON.stringify(first!.item)).not.toContain("PIN-7F3Q");
+    expect(Object.keys(first!)).not.toContain("code");
     expect(second!.seats).toBe("code SECRET-0");
   });
 

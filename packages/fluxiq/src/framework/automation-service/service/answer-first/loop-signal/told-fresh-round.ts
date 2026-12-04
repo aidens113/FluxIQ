@@ -10,27 +10,31 @@
 
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID } from "../../../../../runtime/llm/index.ts";
+import { modelViewLast, modelViewLeftOutSaid } from "../../../../../runtime/model-presentation/index.ts";
 import { automationStudioLlmLoopRepeatedWords, type AutomationStudioLlmLoopAttemptRecordData, type AutomationStudioLlmLoopStoppedOn } from "../../../../../runtime/llm/repeat-guard/index.ts";
 
 const RULE = "These were already tried in this task and did not get there. Try another way: another control, another page or another reading of what the page shows.";
-/** The newest kept: a model needs the shape of what failed, not a ledger of it. */
-const MOST_TOLD = 40;
 const DIFFERENT = "That way does not work here, so the last round was stopped there. Take a different approach: another control, another page, another reading of what the page shows, or another kind of step.";
 
 export function automationStudioAnswerFirstToldTried(data: AutomationStudioLlmLoopAttemptRecordData): JsonObject {
-  const unhelpful = data.tried.filter((entry) => entry.outcome !== "applied" || entry.pattern !== undefined).slice(-MOST_TOLD);
-  return {
-    rule: RULE,
-    ...(data.stoppedOn ? { loopStopped: stoppedWords(data.stoppedOn) } : {}),
-    freshStarts: data.approaches,
-    tried: unhelpful.map((entry) => ({
+  const told = data.tried
+    .filter((entry) => entry.outcome !== "applied" || entry.pattern !== undefined)
+    .map((entry) => ({
       kind: entry.kind,
       toolId: entry.toolId,
       outcome: entry.outcome,
       times: entry.times,
       ...(entry.pattern ? { caughtAs: entry.pattern } : {}),
       ...(entry.changes ? { changes: entry.changes.map((change) => ({ step: change.step, change: change.change })) } : {})
-    }))
+    }));
+  // Every way that failed while they fit the model-view allowance; past it the newest stay, and the note says how many earlier ones were left out.
+  const fit = modelViewLast(told);
+  return {
+    rule: RULE,
+    ...(data.stoppedOn ? { loopStopped: stoppedWords(data.stoppedOn) } : {}),
+    freshStarts: data.approaches,
+    tried: fit.shown,
+    ...(fit.leftOut ? { earlierLeftOut: modelViewLeftOutSaid(fit.leftOut, "earlier ways that did not work") } : {})
   };
 }
 

@@ -24,7 +24,7 @@
 // `closed` (or reads as closed when a new trace claims) loses its claims.
 
 import type { ClientGatewayClientMessage, ClientGatewayServerMessage } from "@fluxiq/contracts/client-gateway";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { JsonObject } from "../../../core/index.ts";
 import {
   clientGatewayTraceArtifactDigest,

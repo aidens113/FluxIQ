@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { automationStudioActivityHub } from "../../../../../../runtime/activity/index.ts";
 import { automationStudioFlowRecordingsOf } from "../../../flow-recordings/index.ts";
 import { automationStudioAnswerFirstAttemptStoreOf } from "../../index.ts";
+import { kioskAction, kioskComplete, kioskLane, kioskSpec, shownId } from "../../../../../tests/kiosk-fluxnode-lane.ts";
+import { TICKET_TRANSITIONS, ticketScreens } from "../../../../../tests/kiosk-ticket-screens.ts";
 import { complete, READ_LOANS, runNode, scriptedAttempt } from "../../tests/fake-library.ts";
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -47,8 +49,24 @@ describe("an engine that cannot run on the Flow's recordings", () => {
     const stored = await automationStudioAnswerFirstAttemptStoreOf(owned, { paths: owned.projectPaths, flows: owned.flowPaths, projects: owned.projects }).latest(ids!.projectId, ids!.flowId);
     expect(stored?.attempt).toMatchObject({ status: "achieved", path: "explore", simulation: { verdict: "not_run", flags: 0 } });
     expect(stored?.result?.rows?.totalRows).toBe(3);
-    // And its recording is kept with the Flow, under the attempt and the route it explored.
-    const kept = await automationStudioFlowRecordingsOf(service!).list(ids!.projectId, ids!.flowId);
-    expect(kept.map((recording) => [recording.attemptId, recording.route])).toEqual([[stored!.attempt.attemptId, "explore"]]);
+    // The library is read in this process: nothing was sent to a client, so there is nothing to keep of it.
+    expect(await automationStudioFlowRecordingsOf(service!).list(ids!.projectId, ids!.flowId)).toEqual([]);
+  });
+
+  it("keeps the attempt's recording with the Flow, whole where the attempt reached its result", async () => {
+    const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
+    const recordings = automationStudioFlowRecordingsOf(lane.fluxiq.programs.automationStudio);
+    const list = vi.spyOn(recordings, "list").mockRejectedValue(new Error("recording store unreadable"));
+    const run = await lane.run({ spec: kioskSpec() }, { script: [
+      { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: null, why: "The task buys a ticket and asks for no data." } },
+      (request) => kioskAction("open", "tap", { target: shownId(request, "Night ferry") }),
+      (request) => kioskAction("pay", "pay", { target: shownId(request, "Pay"), amount: 18 }, ["move_money"]),
+      (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }),
+      kioskComplete("Bought one Night ferry ticket.")
+    ] });
+    list.mockRestore();
+    expect(run.result).toMatchObject({ endingCode: "offline_engine_failed" });
+    const kept = await recordings.list(run.result.projectId!, run.result.flowId!);
+    expect(kept.map((recording) => [recording.attemptId, recording.route, recording.way])).toEqual([[run.result.attemptId, "explore", "whole"]]);
   });
 });

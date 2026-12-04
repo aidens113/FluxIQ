@@ -17,7 +17,7 @@ async function recordConcurrentUpdates(traceId: string): Promise<OpenTrace> {
   const trace = openTrace(traceId);
   const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, trace: scope.source, commandOwner: () => OWNER });
   const client = await pairClient(gateway, "client.order");
-  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press", timeoutMs: 60_000 }));
+  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", timeoutMs: 60_000 }));
   await waitFor(() => client.sent.some((item) => item.type === "server.execute_action"));
   const first = JSON.stringify(clientMessage("client.state_update", { state: { step: "first" } }));
   const second = JSON.stringify(clientMessage("client.state_update", { state: { step: "second" } }));

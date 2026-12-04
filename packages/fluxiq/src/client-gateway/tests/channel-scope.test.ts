@@ -92,7 +92,7 @@ describe("ClientGatewayService channel scopes", () => {
     const scoped = attachScoped(gateway, "scope.a");
     scope.enter("scope.a");
 
-    const response = gateway.executeAction(scoped.session.sessionId, { actionType: "synthetic.act", parameters: { n: 1 } });
+    const response = gateway.executeAction(scoped.session.sessionId, { lasting: true, actionType: "synthetic.act", parameters: { n: 1 } });
     await Promise.resolve();
     expect(scoped.actions()).toHaveLength(1);
     await gateway.receive(scoped.session.sessionId, message("client.action_result", { commandId: response.commandId, status: "succeeded", payload: { n: 2 } }));
@@ -106,8 +106,8 @@ describe("ClientGatewayService channel scopes", () => {
     const other = attachScoped(gateway, "scope.b");
     scope.enter("scope.a");
 
-    const toLive = await gateway.executeAction(live.sessionId, { actionType: "synthetic.act" }).result;
-    const toOther = await gateway.executeAction(other.session.sessionId, { actionType: "synthetic.act" }).result;
+    const toLive = await gateway.executeAction(live.sessionId, { lasting: true, actionType: "synthetic.act" }).result;
+    const toOther = await gateway.executeAction(other.session.sessionId, { lasting: true, actionType: "synthetic.act" }).result;
 
     for (const result of [toLive, toOther]) {
       expect(result).toMatchObject({ status: "failed", failure: { category: "blocked_by_capability_or_policy", code: "channel_scope.outside_scope", retryable: false, stage: "dispatch", effect: "unacted" } });
@@ -121,7 +121,7 @@ describe("ClientGatewayService channel scopes", () => {
     const { gateway } = gatewayWith();
     const scoped = attachScoped(gateway, "scope.a");
 
-    const result = await gateway.executeAction(scoped.session.sessionId, { actionType: "synthetic.act" }).result;
+    const result = await gateway.executeAction(scoped.session.sessionId, { lasting: true, actionType: "synthetic.act" }).result;
 
     expect(result).toMatchObject({ status: "failed", failure: { code: "channel_scope.scoped_session", effect: "unacted" } });
     expect(scoped.actions()).toEqual([]);
@@ -148,7 +148,7 @@ describe("ClientGatewayService channel scopes", () => {
     const context = ClientGatewayCommandContext.issue({ projectId: "project.1", runId: "run.1", flowId: "flow.1", invocationId: "invoke.1", attemptId: "attempt.1", effectOrdinal: 0 });
 
     let thrown: unknown;
-    try { gateway.executeAction(live.sessionId, { actionType: "synthetic.act" }, { context }); } catch (error) { thrown = error; }
+    try { gateway.executeAction(live.sessionId, { lasting: true, actionType: "synthetic.act" }, { context }); } catch (error) { thrown = error; }
 
     expect(thrown).toBeInstanceOf(ClientGatewayChannelScopeRefusedError);
     expect(thrown).toMatchObject({ code: "channel_scope.outside_scope", message: "durable_command.channel_scope.outside_scope" });
@@ -162,6 +162,6 @@ describe("ClientGatewayService channel scopes", () => {
     const scoped = attachScoped(gateway, "scope.a");
 
     expect(gateway.snapshot().sessions.map((item) => item.sessionId)).toEqual([live.sessionId]);
-    await expect(gateway.executeAction(scoped.session.sessionId, { actionType: "synthetic.act" }).result).resolves.toMatchObject({ failure: { code: "channel_scope.scoped_session" } });
+    await expect(gateway.executeAction(scoped.session.sessionId, { lasting: true, actionType: "synthetic.act" }).result).resolves.toMatchObject({ failure: { code: "channel_scope.scoped_session" } });
   });
 });

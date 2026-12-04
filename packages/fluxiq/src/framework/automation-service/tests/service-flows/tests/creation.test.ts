@@ -86,7 +86,6 @@ describe("AutomationStudioService recording persistence", () => {
         allowExternalSideEffects: true,
         requireApprovalForDestructiveChanges: false,
         requireApprovalForExternalSideEffects: false,
-        maxInterventionsPerRun: 3,
         maxEstimatedCostUsdPerRun: 0.25
       },
       trainingModeSettings: {
@@ -99,7 +98,6 @@ describe("AutomationStudioService recording persistence", () => {
         proposalApprovalMode: "auto",
         allowPromotion: true,
         budgets: {
-          maxInterventionsPerRun: 2,
           maxCostUsdPerTrainingWindow: 5,
           exhaustedBehavior: "ask"
         }

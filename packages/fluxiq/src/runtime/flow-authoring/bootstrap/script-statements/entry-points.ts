@@ -25,6 +25,7 @@ import type { AutomationStudioFlowBootstrapIssue, AutomationStudioFlowBootstrapN
 import type { AutomationStudioFlowScriptBlock, AutomationStudioFlowScriptStep } from "../authoring/index.ts";
 import { automationStudioFlowScriptFacts } from "./fact-condition.ts";
 import { automationStudioFlowScriptSpans } from "./script-spans.ts";
+import { scriptStatementQuoted } from "./quoted-words.ts";
 import { scriptStatementRefusal } from "./statement-refusal.ts";
 
 const YES = new Set(["", "yes", "true", "y"]);
@@ -60,7 +61,7 @@ export function automationStudioFlowScriptEntryPoints(input: {
     if (NO.has(answer)) continue;
     const at = `The step at line ${step.line} says checkpoint`;
     if (!YES.has(answer)) {
-      issues.push(scriptStatementRefusal("flow_script.checkpoint_invalid", `${at}: ${JSON.stringify(written.text.slice(0, 40))}. Write \`checkpoint: yes\` on a step a handler may bring the run back to, or leave the line out.`, written.line));
+      issues.push(scriptStatementRefusal("flow_script.checkpoint_invalid", `${at}: ${scriptStatementQuoted(written.text)}. Write \`checkpoint: yes\` on a step a handler may bring the run back to, or leave the line out.`, written.line));
       continue;
     }
     if (block.handler) {
@@ -81,7 +82,7 @@ export function automationStudioFlowScriptEntryPoints(input: {
   }
   let facts = false;
   for (const [order, entry] of (block.entries ?? []).entries()) {
-    const at = `The \`start at:\` at line ${entry.line} names "${entry.step.slice(0, 60)}"`;
+    const at = `The \`start at:\` at line ${entry.line} names ${scriptStatementQuoted(entry.step)}`;
     const refuse = (message: string): void => {
       issues.push(scriptStatementRefusal("flow_script.entry_invalid", message, entry.line));
     };

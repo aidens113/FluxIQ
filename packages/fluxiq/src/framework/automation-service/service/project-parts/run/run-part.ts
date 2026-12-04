@@ -200,9 +200,14 @@ async function rowsOf(datasets: Pick<AutomationStudioRunDatasets, "processEndedR
   }
 }
 
-/** Only the graph's own written `on failed:` routes, each once, with no model or patch allowance, as a trial runs one (`detached/execution.ts`). */
+/**
+ * Only the graph's own written `on failed:` routes, each once, as a trial runs
+ * one (`detached/execution.ts`). No model is asked: the run says so with
+ * `allowLlmDiagnosis: false` where it is started, not with a count of zero
+ * model attempts (t1131).
+ */
 function failedRouteBudget(graph: Pick<ExecutableGraph, "nodes" | "edges">) {
   const optionalWayOns = new Set(graph.nodes.map((node) => automationStudioOptionalStepWayOn(graph, node)?.id).filter((id) => id !== undefined));
   const written = graph.edges.filter((edge) => edge.sourcePortId === "failed" && !optionalWayOns.has(edge.id)).length;
-  return { maxRecoveryAttemptsPerSubflow: written, maxReroutesPerRun: written, maxAdaptationOrLlmAttemptsPerRun: 0 };
+  return { maxRecoveryAttemptsPerSubflow: written, maxReroutesPerRun: written };
 }

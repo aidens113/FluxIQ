@@ -6,6 +6,7 @@ export * from "./cleared-layers.ts";
 export * from "./execution.ts";
 export * from "./failure.ts";
 export * from "./layer-kind.ts";
+export * from "./layers-report/index.ts";
 export * from "./obstruction/index.ts";
 export * from "./opaque-ref.ts";
 export * from "./recorded-effect.ts";

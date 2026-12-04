@@ -1,7 +1,7 @@
 import { projectAutomationStudioFailureControlRecord } from "@fluxiq/contracts/automation";
-import { clientGatewayLostAnswerMarker } from "@fluxiq/contracts/client-gateway";
 import type { EnvironmentActionResult } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentClientOutcome } from "../client/index.ts";
+import { environmentAnswerLost } from "./answer-lost.ts";
 
 /** What a call did: it was made, it did nothing, or nobody can say. */
 export type EnvironmentCallDid = "acted" | "nothing" | "unknown";
@@ -32,11 +32,11 @@ export type EnvironmentCallOutcome = {
  *   made and saw refused.
  * - `unknown`: everything else. A failure with no record, or with one that does
  *   not state the effect, is a client that did not say. An answer it lost
- *   (`clientGatewayLostAnswerMarker`) is a client that cannot say: the record
- *   beside it is its word on making the call again, so it counts only for a call
- *   that cannot last, where making it again cannot do anything twice.
+ *   (`environmentAnswerLost`) is a client that cannot say, whatever record it
+ *   put beside it, and whether the call can last or not: that a call cannot last
+ *   says what a second one would cost, never what the first one did.
  */
-export function environmentCallDid({ consequences, outcome, result }: EnvironmentCallOutcome): EnvironmentCallDid {
+export function environmentCallDid({ outcome, result }: EnvironmentCallOutcome): EnvironmentCallDid {
   if (outcome.status === "refused_unsent") return "nothing";
   if (outcome.status === "unanswered") return "unknown";
   const answer = outcome.result;
@@ -44,6 +44,6 @@ export function environmentCallDid({ consequences, outcome, result }: Environmen
   if (status === "succeeded") return "acted";
   // Done by its client's word, and not by the environment's: neither can be taken alone.
   if (answer.status === "succeeded") return "unknown";
-  if (consequences.length > 0 && (answer.status === "unknown" || answer.status === "timed_out" || clientGatewayLostAnswerMarker(answer.payload) !== undefined)) return "unknown";
+  if (environmentAnswerLost(answer, status)) return "unknown";
   return projectAutomationStudioFailureControlRecord(answer.failure)?.effect === "unacted" ? "nothing" : "unknown";
 }

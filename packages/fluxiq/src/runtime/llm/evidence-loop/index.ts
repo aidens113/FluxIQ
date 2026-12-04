@@ -39,3 +39,4 @@ export * from "./tool.ts";
 export * from "./tool-execution.ts";
 export * from "./trace.ts";
 export * from "./unreadable-reply.ts";
+export * from "./unusable-pacing.ts";

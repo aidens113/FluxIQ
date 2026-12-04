@@ -11,9 +11,9 @@ import { recordedTraceEvents } from "../../trace-replay/tests/trace-copy.ts";
 import { message, recordEpisode, succeeded, type Script } from "./episode-recording.ts";
 import { openTrial, typesOf, withoutCommandId } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps", page: 1 } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps", page: 1 } };
 const CHANGED = { ...SEARCH, parameters: { query: "chairs", page: 1 } };
-const OPEN = { actionType: "example.open", parameters: { index: 0 } };
+const OPEN = { actionType: "example.open", lasting: false, parameters: { index: 0 } };
 
 /** Each command says it waits on a new tab, then that it acts, then answers. */
 const SCRIPT: Script = (command) => [

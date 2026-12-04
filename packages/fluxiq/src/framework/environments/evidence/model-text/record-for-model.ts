@@ -1,4 +1,4 @@
-import type { DeepFoldStep } from "@fluxiq/contracts/core";
+import type { DeepFoldStep } from "@fluxiq/contracts/json";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { EnvironmentModelLens } from "./lens.ts";
 

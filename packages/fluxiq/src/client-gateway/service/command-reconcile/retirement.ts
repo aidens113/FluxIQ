@@ -2,6 +2,7 @@ import type { ClientGatewayAuditLog } from "../audit-log.ts";
 import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
 import type { InternalSession } from "../types.ts";
+import { clientGatewayCommandClient } from "./command-client.ts";
 import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 
 // Telling a client which of the commands it was sent are settled for good
@@ -44,10 +45,10 @@ export class ClientGatewayCommandRetirement {
 
   constructor(private readonly deps: Deps) {}
 
-  /** `commandId`, sent to `clientId`, is settled for good: a live ready session of the client is told now, or nobody is. */
-  retire(clientId: string, commandId: string): void {
+  /** `commandId`, sent to `client` (`clientGatewayCommandClient`), is settled for good: a live ready session of the client is told now, or nobody is. */
+  retire(client: string, commandId: string): void {
     if (this.closed) return;
-    const session = this.readySession(clientId);
+    const session = this.readySession(client);
     if (session === undefined) return;
     void this.send(session, [commandId]);
   }
@@ -70,7 +71,7 @@ export class ClientGatewayCommandRetirement {
     this.deps.audit.record("command.retired", "The client was told which commands are settled for good, so it may forget them.", { sessionId: session.sessionId, count: commandIds.length });
   }
 
-  private readySession(clientId: string): InternalSession | undefined {
-    return this.deps.sessions.list().find((session) => session.status === "ready" && session.disconnectedAt === undefined && session.clientId === clientId && clientGatewaySessionAnswersReconcile(session));
+  private readySession(client: string): InternalSession | undefined {
+    return this.deps.sessions.list().find((session) => session.status === "ready" && session.disconnectedAt === undefined && clientGatewayCommandClient(session) === client && clientGatewaySessionAnswersReconcile(session));
   }
 }

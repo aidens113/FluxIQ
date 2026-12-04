@@ -8,6 +8,7 @@ import type { AutomationStudioRunState } from "../index.ts";
 import type { AutomationStudioParameterRefreshOverlay } from "../parameter-refresh/index.ts";
 import type { automationStudioStateRouteGuard } from "../state-routing/index.ts";
 import type { AutomationStudioTraceWithholding } from "../trace/index.ts";
+import type { AutomationStudioIterationAllowance } from "../iteration-allowance.ts";
 import type { AutomationStudioStepLifecycleFrame } from "./lifecycle/index.ts";
 import type { automationStudioRuntimeRepeatGuard } from "../repeat/index.ts";
 
@@ -50,6 +51,8 @@ export type AutomationStudioStepLoopContext = {
   readonly lifecycle: AutomationStudioStepLifecycleFrame;
   /** Private frame evidence; never spread to child options or source rereads. */
   readonly runtimeRepeat: ReturnType<typeof automationStudioRuntimeRepeatGuard>;
+  /** What gives the frame its steps, and takes back a pass's own (`../iteration-allowance.ts`): it assigns `maxSteps` after each attempt. */
+  readonly allowance: AutomationStudioIterationAllowance;
   maxSteps: number;
   /** The loop's step index now, which a handler body's steps are counted from. */
   step: number;

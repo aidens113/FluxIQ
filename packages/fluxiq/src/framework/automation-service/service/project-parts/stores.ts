@@ -53,7 +53,7 @@ async function openStores(pool: AutomationStudioProjectDatabasePool, projectId: 
 function storesOf(parts: AutomationStudioProjectPartStore, judgements: AutomationStudioProjectFlowGraphJudgementStore): AutomationStudioProjectPartStores {
   const judged = new Map<string, Promise<AutomationStudioFlowGraphJudgementRecord[]>>();
   const judgementsOf = (flowId: string) => {
-    if (!judged.has(flowId)) judged.set(flowId, judgements.listForFlow({ flowId, limit: 500 }));
+    if (!judged.has(flowId)) judged.set(flowId, judgements.listForFlow({ flowId }));
     return judged.get(flowId)!;
   };
   const evidenceOf = async (version: AutomationStudioProjectPartVersionRecord): Promise<AutomationStudioPartTrustEvidence[]> => {

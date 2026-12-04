@@ -55,7 +55,7 @@ second way.
 
 **Make one on your computer and add its public half.**
 
-1. Run `npx fluxiq init` ([if it answers `Unknown command`](../README.md#the-command-line)). It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only) and
+1. Run `npx fluxiq init` ([the command line](../README.md#the-command-line)). It creates `~/.fluxiq/keys/owner.pem` (private, readable by you only) and
    `~/.fluxiq/keys/owner.pub` (public), and a `[default]` profile in `~/.fluxiq/credentials`. It prints the key's
    id. Nothing is written into your project and nothing secret is printed. Running it again changes nothing that
    exists.

@@ -1,4 +1,4 @@
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 
 /** A program route's answer, written: the HTTP status and the JSON text of its body. */
 export type ProgramJsonText = { status: number; text: string };

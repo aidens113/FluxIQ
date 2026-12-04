@@ -48,7 +48,8 @@ export type AutomationStudioLifecycleChargeResult =
 const NO_SPEND: AutomationStudioIncidentSpend = Object.freeze({ handlerRuns: 0, alternatives: 0, occurrences: Object.freeze({}) });
 
 /**
- * Spends one charge, or refuses it:
+ * Spends one charge, or refuses it (an allowance the budget does not state is
+ * never spent, `./budget.ts`):
  * - a handler run is refused when its occurrence key has already run
  *   `maxRuns` times (the same handler never runs twice for the same
  *   occurrence by default), when the incident has spent its handler runs, or
@@ -69,8 +70,8 @@ export function chargeAutomationStudioLifecycleBudget(
       const spend = ledger.incidents[charge.incidentId] ?? NO_SPEND;
       const runs = spend.occurrences[charge.occurrenceKey] ?? 0;
       if (runs >= Math.max(1, charge.maxRuns)) return refused(ledger, `This handler has already run for this occurrence (${charge.occurrenceKey}).`);
-      if (spend.handlerRuns >= budget.maxHandlerRunsPerIncident) return refused(ledger, `The incident has used its ${budget.maxHandlerRunsPerIncident} handler runs.`);
-      if (ledger.handlerRunsForRun >= budget.maxHandlerRunsPerRun) return refused(ledger, `The run has used its ${budget.maxHandlerRunsPerRun} handler runs.`);
+      if (budget.maxHandlerRunsPerIncident !== undefined && spend.handlerRuns >= budget.maxHandlerRunsPerIncident) return refused(ledger, `The incident has used its ${budget.maxHandlerRunsPerIncident} handler runs.`);
+      if (budget.maxHandlerRunsPerRun !== undefined && ledger.handlerRunsForRun >= budget.maxHandlerRunsPerRun) return refused(ledger, `The run has used its ${budget.maxHandlerRunsPerRun} handler runs.`);
       return {
         allowed: true,
         ledger: withIncident({ ...ledger, handlerRunsForRun: ledger.handlerRunsForRun + 1 }, charge.incidentId, {
@@ -81,11 +82,11 @@ export function chargeAutomationStudioLifecycleBudget(
       };
     }
     case "route":
-      if (ledger.routesForRun >= budget.maxRoutesPerRun) return refused(ledger, `The run has used its ${budget.maxRoutesPerRun} routes.`);
+      if (budget.maxRoutesPerRun !== undefined && ledger.routesForRun >= budget.maxRoutesPerRun) return refused(ledger, `The run has used its ${budget.maxRoutesPerRun} routes.`);
       return { allowed: true, ledger: { ...ledger, routesForRun: ledger.routesForRun + 1 } };
     case "alternative": {
       const spend = ledger.incidents[charge.incidentId] ?? NO_SPEND;
-      if (spend.alternatives >= budget.maxAlternativesPerIncident) return refused(ledger, `The incident has tried its ${budget.maxAlternativesPerIncident} alternatives.`);
+      if (budget.maxAlternativesPerIncident !== undefined && spend.alternatives >= budget.maxAlternativesPerIncident) return refused(ledger, `The incident has tried its ${budget.maxAlternativesPerIncident} alternatives.`);
       return { allowed: true, ledger: withIncident(ledger, charge.incidentId, { ...spend, alternatives: spend.alternatives + 1 }) };
     }
   }

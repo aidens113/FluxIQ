@@ -6,7 +6,7 @@ import { packAutomationStudioLlmContext, type AutomationStudioLlmHarnessInput } 
 
 const INSTRUCTION = { schemaVersion: "0.1", instructionId: "task", title: "Task", body: "Export the March report as a CSV file.", scope: { kind: "flow", projectId: "p", flowId: "f" }, priority: 50, status: "active", requirement: "required" };
 // A recording whose steps do something other than the written task.
-const CONFLICTING: JsonObject = { recordingId: "r", authority: "untrusted_supplementary_demonstration", description: "Shows opening the April summary.", steps: [{ kind: "clicked", label: "April summary", role: "link" }, { kind: "clicked", label: "Print", role: "button", undone: true }], stepsTruncated: false, withheldSteps: 1 };
+const CONFLICTING: JsonObject = { recordingId: "r", authority: "untrusted_supplementary_demonstration", description: "Shows opening the April summary.", steps: [{ kind: "clicked", label: "April summary", role: "link" }, { kind: "clicked", label: "Print", role: "button", undone: true }], withheldSteps: 1 };
 
 function input(): AutomationStudioLlmHarnessInput {
   return { taskKind: "flow_bootstrap", projectId: "p", flowId: "f", instructions: [INSTRUCTION], deniedEvidenceKeys: [], supplementaryRecordings: [CONFLICTING] } as unknown as AutomationStudioLlmHarnessInput;

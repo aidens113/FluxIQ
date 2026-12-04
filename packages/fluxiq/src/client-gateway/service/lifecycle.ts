@@ -132,9 +132,9 @@ export class ClientGatewayLifecycle {
     return this.sessions.get(sessionId)?.trustedClientId;
   }
 
-  /** Whether `sessionId` was attached under a channel scope; false for a live or unknown session. */
+  /** Whether `sessionId` was attached under a channel scope, its ended session dropped since or not; false for a live or unknown session. */
   isScoped(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.channelScope !== undefined;
+    return this.sessions.isScoped(sessionId);
   }
 
   disconnect(sessionId: string, reason = "disconnected"): ClientGatewaySession | null {
@@ -259,7 +259,7 @@ export class ClientGatewayLifecycle {
   }
 
   private applyHello(session: InternalSession, hello: ClientGatewayClientHello): void {
-    this.sessions.setClientId(session, hello.clientId ?? session.clientId);
+    session.clientId = hello.clientId ?? session.clientId;
     session.clientType = hello.clientType;
     session.name = hello.name ?? session.name;
     if (hello.version !== undefined) session.version = hello.version;

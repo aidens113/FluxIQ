@@ -57,4 +57,11 @@ describe("the row a part declares", () => {
     const missing = automationStudioFlowScriptCallStep({ ...step, entries: [entry("note", "x", 4)] }, part, "renewal");
     expect(missing.issues.map((issue) => issue.code)).toEqual(["flow_script.call_input_missing"]);
   });
+
+  it("t1131 finding 16: quotes an input line it names none of whole, however long the model wrote it", () => {
+    const long = `extra${"x".repeat(200)}`;
+    const refused = automationStudioFlowScriptCallStep({ ...step, entries: [entry(long, "x", 3), entry("row", "$row", 4)] }, part, "renewal");
+    const message = refused.issues.find((issue) => issue.code === "flow_script.call_unknown_input")?.message ?? "";
+    expect(message).toContain(JSON.stringify(long));
+  });
 });

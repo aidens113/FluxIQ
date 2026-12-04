@@ -68,3 +68,27 @@ test("an attachment does not follow the chat into another project", async () => 
     assert.equal(fake(attachment.chip).hidden, true);
   });
 });
+
+test("t1131 finding 16: the menu shows the newest ten, offers the older ones, and reads every page of the list", async () => {
+  await withFakeDocument(async () => {
+    const pages: number[] = [];
+    const all = Array.from({ length: 130 }, (_, index) => summary(`r${index + 1}`, `Task ${index + 1}`, index + 1));
+    const port = recordingsOver(async (message) => {
+      const { page, pageSize } = message as unknown as { page: number; pageSize: number };
+      pages.push(page);
+      return { ok: true, value: { recordings: { items: all.slice((page - 1) * pageSize, page * pageSize) } } };
+    });
+    const attachment = createRecordingAttachment(port, () => "p1");
+    fake(attachment.button).dispatch("click");
+    await flush();
+    const menu = fake(attachment.menu);
+    assert.deepEqual(pages, [1, 2]);
+    const shown = menu.querySelectorAll("button").map((node) => node.textContent);
+    assert.equal(shown.length, 11);
+    assert.equal(shown[0], "Task 130");
+    assert.equal(shown[10], "Show 120 older recordings");
+    menu.querySelectorAll("button")[10]!.dispatch("click");
+    assert.equal(menu.querySelectorAll("button").length, 130);
+    assert.equal(menu.querySelectorAll("button").at(-1)?.textContent, "Task 1");
+  });
+});

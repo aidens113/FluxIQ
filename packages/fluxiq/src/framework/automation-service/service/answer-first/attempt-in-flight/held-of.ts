@@ -1,23 +1,10 @@
-// The task attempts one service is running, each with its whole build (`./track.ts`), reached by the service object itself (as `../attempt-store/store-of.ts`):
-// `service.ts` has a line limit, so it keeps no field for this.
-//
-// `closing` is aborted when the service starts to close (`./close.ts`): every attempt hears it through its own
-// cancellation (`./closing-cancellation.ts`) and stops where it stands. `closed` is set once every attempt that was
-// running has stopped, and from then on nothing an attempt of this service writes may land (`../run-acts/act-writes.ts`).
+// The service's task attempts as whoever asks reads them. Asked from inside one of its attempts, `closing` is that
+// attempt's own: aborted when the service closes, and when the attempt's host takes its place back (`./place.ts`,
+// t1131 H-3). Asked from anywhere else, it is the service's (`./service-attempts.ts`).
 
-export type AutomationStudioTaskAttemptsHeld = {
-  running: Set<Promise<unknown>>;
-  closing: AbortController;
-  closed: boolean;
-};
+import { AutomationStudioTaskAttemptPlace } from "./place.ts";
+import { automationStudioServiceTaskAttemptsOf, type AutomationStudioTaskAttemptsHeld } from "./service-attempts.ts";
 
-const HELD = new WeakMap<object, AutomationStudioTaskAttemptsHeld>();
-
-/** The service's attempts, made on first ask. */
 export function automationStudioTaskAttemptsHeldOf(owner: object): AutomationStudioTaskAttemptsHeld {
-  const known = HELD.get(owner);
-  if (known) return known;
-  const made: AutomationStudioTaskAttemptsHeld = { running: new Set(), closing: new AbortController(), closed: false };
-  HELD.set(owner, made);
-  return made;
+  return AutomationStudioTaskAttemptPlace.of(owner)?.held() ?? automationStudioServiceTaskAttemptsOf(owner);
 }

@@ -18,10 +18,6 @@ export const AUTOMATION_STUDIO_TASK_ATTEMPT_LIMITS = Object.freeze({
   previewMaxBytes: 256 * 1024,
   /** Nesting depth of a preview cell. */
   previewCellMaxDepth: 32,
-  /** Entries of a list on a record. */
-  listMaxEntries: 1_000,
-  /** Things an attempt's tried record holds. */
-  triedMaxEntries: 10_000,
   /** Zero-model runs since the last failure that earn `established` (Core's default for a change: `AUTOMATION_STUDIO_CHANGE_CONFIDENCE_DEFAULT_REPLAYS`). */
   establishedZeroModelRuns: 2
 });

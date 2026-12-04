@@ -39,8 +39,8 @@ const ENVIRONMENT_NODE_CHANGED_CODE = "environment.node.changed";
  * gives a call) keeps a copy in Core's durable build state as it changes
  * (`./run-views/store.ts`): the key its ids are minted under, every id it gave
  * out, the view its ids were last assigned to and the view last shown with
- * their ids, and the ranges of it shown since, in order
- * (`./run-views/encode.ts`).
+ * their ids, the ranges of it shown since, in order, and how many reads' rows it
+ * gave ids for (`./run-views/encode.ts`).
  * The key is written there and nowhere else: Core's build state holds values
  * it never reads or logs, and removes them when the build ends. A restarted
  * host reads the copy back (`restore`, before a call) when it holds no run
@@ -77,7 +77,9 @@ export class EnvironmentRunViews {
     const stored = await this.stored.read(build);
     if (stored === undefined || this.runs.has(key)) return;
     const decoded = decodeEnvironmentRun(stored);
-    if (decoded !== undefined) this.runs.set(key, this.resumed(decoded, build));
+    if (decoded === undefined) return;
+    this.runs.set(key, this.resumed(decoded, build));
+    this.rows.resume(scope, decoded.rowsGiven);
   }
 
   /** Resolves once the stored copy of every run has caught up with it, with each write that failed since (its build and code). */
@@ -180,7 +182,7 @@ export class EnvironmentRunViews {
     const build = buildOf(scope);
     if (this.stored === undefined || build === undefined) return;
     run.builds.add(build.buildId);
-    this.stored.write(build, () => encodeEnvironmentRun(run, this.rules.attributes));
+    this.stored.write(build, () => encodeEnvironmentRun(run, this.rules.attributes, this.rows.given(scope)));
   }
 
   private sync(scope: FlowScope, view: EnvironmentView): EnvironmentRunState {

@@ -117,7 +117,7 @@ export class AutomationStudioProjectAdaptationStore {
   async getAdaptation(adaptationId: string): Promise<AutomationStudioStoredAdaptationDetail | null> {
     const row = await this.lease.database.get<AdaptationRow>("select * from adaptations where adaptation_id = ?", [requiredId(adaptationId, "adaptation")]);
     if (!row) return null;
-    const artifacts = (await this.listArtifacts({ adaptationId, limit: 100, offset: 0 })).artifacts;
+    const artifacts = (await this.lease.database.all<ArtifactRow>("select * from adaptation_artifacts where adaptation_id = ? order by artifact_kind, sequence, artifact_id", [requiredId(adaptationId, "adaptation")])).map(artifactFromRow);
     return { ...summaryFromRow(this.lease.projectId, row), adaptation: await this.adaptationFromRow(row), revisions: revisionsFromRow(row), artifacts };
   }
 
@@ -139,7 +139,7 @@ export class AutomationStudioProjectAdaptationStore {
 
   async getDetailSection(input: { adaptationId: string; section: AutomationStudioAdaptationDetailSection["section"]; limit?: number; offset?: number }): Promise<AutomationStudioAdaptationDetailSection> {
     const detail = await this.mustGetAdaptation(input.adaptationId);
-    const allItems = input.section === "audit" ? (await this.listAuditEvents({ adaptationId: input.adaptationId, limit: 100, offset: 0 })).events as unknown as JsonValue[] : sectionItems(detail, input.section);
+    const allItems = input.section === "audit" ? (await this.lease.database.all<AuditRow>("select * from adaptation_audit_events where adaptation_id = ? order by created_at_ms, event_id", [requiredId(input.adaptationId, "adaptation")])).map(auditFromRow) as unknown as JsonValue[] : sectionItems(detail, input.section);
     const limit = clamp(input.limit, 1, 100, 25);
     const offset = clamp(input.offset, 0, 10_000_000, 0);
     return { adaptationId: input.adaptationId, section: input.section, items: allItems.slice(offset, offset + limit), total: allItems.length, limit, offset };

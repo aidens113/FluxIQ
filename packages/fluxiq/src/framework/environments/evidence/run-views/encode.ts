@@ -8,8 +8,8 @@ import type { EnvironmentRunState, EnvironmentStoredNode, EnvironmentStoredView 
  * What a run keeps in Core's build state so a restarted host goes on with its
  * ids (`../run-views.ts`): the key its ids are minted under, every id it gave
  * out, the view its ids were last assigned to and, when another, the view
- * last shown, each node with its id; and the ranges of it shown since, in
- * order. A node is kept as the client sent it, all but its `ref`, the attributes
+ * last shown, each node with its id; the ranges of it shown since, in
+ * order; and for how many reads' rows it gave out ids (`rowsGiven`). A node is kept as the client sent it, all but its `ref`, the attributes
  * it marks secret, and the refs an attribute that refers to other nodes holds
  * (`attributes` says which do), which are kept as those nodes' ids; so a view
  * read back renders as it rendered. Nothing until the run has assigned a view.
@@ -17,13 +17,14 @@ import type { EnvironmentRunState, EnvironmentStoredNode, EnvironmentStoredView 
  * `presented` is `"assigned"` when the view last shown is the one last
  * assigned, so a large view is written once.
  */
-export function encodeEnvironmentRun(run: EnvironmentRunState, attributes: EnvironmentNodeAttributes): JsonValue | undefined {
+export function encodeEnvironmentRun(run: EnvironmentRunState, attributes: EnvironmentNodeAttributes, rowsGiven: number): JsonValue | undefined {
   if (run.assigned === undefined) return undefined;
   const stored: { [key: string]: JsonValue } = {
     key: Buffer.from(run.ids.storedKey()).toString("base64"),
     given: run.ids.given(),
     assigned: storedView(run.assigned, run.idMap, attributes),
-    showings: run.showings.map((showing) => ({ run: showing.run, startIndex: showing.startIndex, endIndexExclusive: showing.endIndexExclusive }))
+    showings: run.showings.map((showing) => ({ run: showing.run, startIndex: showing.startIndex, endIndexExclusive: showing.endIndexExclusive })),
+    rowsGiven
   };
   if (run.presented !== undefined && run.presentedIds !== undefined) stored.presented = run.presented === run.assigned ? "assigned" : storedView(run.presented, run.presentedIds, attributes);
   return stored;

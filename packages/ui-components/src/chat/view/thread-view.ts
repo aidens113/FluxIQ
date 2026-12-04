@@ -40,6 +40,8 @@ export type ThreadView = {
   render(stream: ChatStream, controls: (turn: CoreTurn) => TurnControls, working?: string | null): boolean;
   /** Forgets every turn and step message, for a thread that replaces this one. */
   clear(): void;
+  /** Forgets what a person typed into an answer turn's secret fields, for a list that leaves the screen. */
+  clearTyped(): void;
   /** The element of the turn `turnId`, once it has one: where a "Show me" scrolls to. */
   turnElement(turnId: string): HTMLElement | undefined;
 };
@@ -90,14 +92,22 @@ export function createThreadView(options: ThreadViewOptions = {}): ThreadView {
       placeChildren(element, nodes);
       for (const key of [...turns.keys()]) if (!seen.has(key)) turns.delete(key);
       for (const key of [...steps.keys()]) if (!seen.has(key)) steps.delete(key);
-      for (const key of [...answers.keys()]) if (!seen.has(key)) answers.delete(key);
+      for (const [key, view] of [...answers]) {
+        if (seen.has(key)) continue;
+        view.clear();
+        answers.delete(key);
+      }
       return nodes.length > 0;
     },
     clear() {
       turns.clear();
       steps.clear();
+      for (const view of answers.values()) view.clear();
       answers.clear();
       placeChildren(element, []);
+    },
+    clearTyped() {
+      for (const view of answers.values()) view.clear();
     },
     turnElement: (turnId) => turns.get(`turn:${turnId}`)?.element
   };

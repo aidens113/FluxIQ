@@ -73,8 +73,7 @@ between one call and the next (`runtime/llm/evidence-moves/evidence-that-moves.t
 and a new Core entry that is rewritten, replaced or taken away belongs there:
 
 - written afresh for every decision: `core.current_view`, `core.current_flow`,
-  `core.evidence_history`, `core.flow_draft`, `core.budget`, and the list of calls
-  `core.run_nodes` may run again;
+  `core.evidence_history`, `core.flow_draft`, `core.budget`;
 - Core's passing notes, which a newer one or a later call takes away and whose call
   ids renumber: `core.decision_check`, `core.no_progress`, `core.completion_check`,
   `core.amendment_check`, `core.request_check`, `core.repeat_check`, `core.loop_check`,
@@ -114,13 +113,11 @@ DeepSeek reads the same request and caches its longest shared prefix itself.
   something the provider holds it to.
 
 What still changes the head, each once: completion first being offered, on a loop with
-no opening call; `core.run_flow` first offered once the draft has a step to run; `core.run_nodes` first
-offered; a new stage's `promptVersion`; and the draft's guide below first appearing,
-on a loop that opens with no draft to show.
+no opening call; `core.run_flow` first offered once the draft has a step to run; and a new stage's `promptVersion`.
 
 **What the model reads of its draft.** The whole list of steps on every decision, in
 `core.flow_draft` after the marker, as ever. Its long constant guidance goes in the
-head once, under `evidenceLoop.flowDraftGuide`, in the same words; the entry keeps
+head once, under `evidenceLoop.flowDraftGuide`, in the same words and from the first decision of a loop that drafts (before there is a step to show); the entry keeps
 only what is said conditionally (`runtime/llm/provider-task/draft-guide.ts`). The
 loop's own entry is unchanged: only the wire differs.
 

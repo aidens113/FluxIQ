@@ -40,9 +40,7 @@ export type ClientGatewayServiceOptions = {
    * `setPairingLimits`.
    */
   pairingLimits?: Partial<import("./security/index.ts").ClientGatewayPairingLimits>;
-  /** How many ended sessions are kept before the oldest-disconnected is dropped (`./sessions.ts`). 1,000. */
-  endedSessionLimit?: number;
-  /** How long an ended session is kept; `null` keeps it while `endedSessionLimit` allows. Default `null`. */
+  /** How long an ended session is kept at most (`./sessions.ts`); `null` keeps it for as long as its client owns it. Default `null`. */
   endedSessionMaxAgeMs?: number | null;
   /** How many audit entries the ring keeps before the oldest is overwritten (`./audit-log.ts`). 10,000. */
   auditLimit?: number;

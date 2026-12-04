@@ -95,7 +95,7 @@ export async function automationStudioStepAfterPersonCleared(
   // The attempt's own comparison read the page the check covered, before it was cleared, so the page is read afresh.
   const asCleared: AutomationStudioNodeAttemptTrace = { ...attempt };
   delete asCleared.transitionComparison;
-  const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(node, ctx.options, lasting ? actionEffect : undefined), asCleared, ctx.arrival.attempts);
+  const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(node, ctx.options, lasting ? actionEffect : undefined), asCleared, ctx.arrival.attempts, attempt.failure);
   ctx.attempts[attemptIndex] = { ...ctx.attempts[attemptIndex]!, effectCheck: { result, checkedAt: ctx.now() } };
   if (result === "landed") {
     record({ kind: "effect_landed" });

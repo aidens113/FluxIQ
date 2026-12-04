@@ -76,6 +76,17 @@ describe("AutomationStudioProjectUnitOfWork", () => {
     await pool.closeAll();
   });
 
+  it("t1131 finding 16: a long failure message is stored as a record that still parses", async () => {
+    const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+    const unit = await AutomationStudioProjectUnitOfWork.open({ pool, projectId: "project.failure.long" });
+    const message = `boom ${"x".repeat(9_000)}`;
+    await expect(unit.runIdempotent({ mutationId: "mutation.fail.long", operationKind: "noop", ownerKind: "flow", ownerId: "flow.long", request: { flowId: "flow.long" }, changedAt: 1 }, async () => { throw new Error(message); })).rejects.toThrow(/boom/);
+    const stored = await unit.getMutation("mutation.fail.long");
+    expect(JSON.parse(stored?.errorJson ?? "")).toEqual({ message: message.slice(0, 4_000) });
+    await unit.close();
+    await pool.closeAll();
+  });
+
   it("rolls back failed work and persists a bounded failure record", async () => {
     const pool = new AutomationStudioProjectDatabasePool({ rootDir });
     const unit = await AutomationStudioProjectUnitOfWork.open({ pool, projectId: "project.failure" });

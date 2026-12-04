@@ -3,7 +3,7 @@
 // a resume handle (plan, N5-N6), or it failed, and then says its code and its cause.
 
 import { z } from "zod";
-import { datasetRefSchema, dataLineageSchema } from "../data/index.ts";
+import { DATA_PIPELINE_MAX_STEPS, datasetRefSchema, dataLineageSchema } from "../data/index.ts";
 import { fluxNodeFieldSchemas } from "../fields/index.ts";
 import { flowPathSchema, fluxNodeNameSchema } from "../flow/index.ts";
 import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
@@ -35,6 +35,11 @@ export type FluxNodeRunStatus = (typeof FLUXNODE_RUN_STATUSES)[number];
 /** An opaque handle that continues a waiting or budget-out run: 16 to 512 of `A-Z a-z 0-9 . _ ~ -`. */
 export const fluxNodeResumeHandleSchema = z.string().regex(/^[A-Za-z0-9._~-]{16,512}$/u, "An opaque resume handle, as Core gave it.");
 
+/** An input to give again as a run is carried on: its name, and whether it is written as text or as JSON. */
+export const fluxNodeSecretInputNeededSchema = z.object({ name: z.string(), takes: z.enum(["text", "json"]) }).strict();
+
+export type FluxNodeSecretInputNeeded = z.infer<typeof fluxNodeSecretInputNeededSchema>;
+
 /** When the run started and ended, in epoch milliseconds, and how long it ran. */
 export const fluxNodeRunTimingsSchema = z
   .object({ startedAt: fluxNodeFieldSchemas.epochMs, endedAt: fluxNodeFieldSchemas.epochMs, durationMs: fluxNodeFieldSchemas.count })
@@ -49,11 +54,14 @@ export const fluxNodeRunTimingsSchema = z
  * - `verdict`, `path`, `cost`, `timings`: see their schemas;
  * - `resumeHandle`: present for `budget_out` and `waiting_for_person`, optional for `stopped` (a Stop can be carried on), never otherwise;
  * - `waitingFor`: what a person must do, only for `waiting_for_person`;
- * - `waitingReason`: `person` or `setup` (a missing model key or similar), only for `waiting_for_person`;
+ * - `waitingReason`: `person`, `setup` (a missing model key or similar) or `client` (no client for its runtime is connected), only for `waiting_for_person`;
+ * - `secretInputsNeeded`: the inputs a person must give again (`secretInputs`) to carry the run on, because Core never keeps
+ *   a secret and has restarted since the run started, and how each is written: `text` is text as it is, `json` a JSON value.
+ *   A name is whatever the run's input was called, so it has no bound of its own. Only where there is a `resumeHandle`;
  * - `endingCode`, `endingCause`: why the run failed, in a code and in plain words; present exactly when the run is `failed`;
  * - `projectId`, `attemptId`: the project and attempt the run happened in;
  * - `lineage`: where output values came from, at most 1000 entries; `datasets`: the
- *   datasets the run stored;
+ *   datasets the run stored, one per step of a pipeline at most;
  * - `correlationId`: the caller's, echoed;
  * - `overridesDigest`: the digest of the run's resolved overrides, present only when it had any;
  * - `offline`: what the offline engine did and the settings behind it, when the run reports it;
@@ -78,13 +86,14 @@ export const fluxNodeRunResultSchema = z
     timings: fluxNodeRunTimingsSchema,
     resumeHandle: fluxNodeResumeHandleSchema.optional(),
     waitingFor: fluxNodeFieldSchemas.personText.optional(),
-    waitingReason: z.enum(["person", "setup"]).optional(),
+    waitingReason: z.enum(["person", "setup", "client"]).optional(),
+    secretInputsNeeded: z.array(fluxNodeSecretInputNeededSchema).min(1).optional(),
     endingCode: z.enum(FLUXNODE_RUN_ENDING_CODES).optional(),
     endingCause: fluxNodeFieldSchemas.personText.optional(),
     projectId: fluxNodeFieldSchemas.id.optional(),
     attemptId: fluxNodeFieldSchemas.id.optional(),
     lineage: z.array(dataLineageSchema).max(1000).optional(),
-    datasets: z.array(datasetRefSchema).max(64).optional(),
+    datasets: z.array(datasetRefSchema).max(DATA_PIPELINE_MAX_STEPS).optional(),
     correlationId: fluxNodeFieldSchemas.callerKey.optional(),
     overridesDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
     pinned: fluxNodeRunPinnedSchema.optional(),
@@ -102,6 +111,7 @@ export const fluxNodeRunResultSchema = z
     if (!resumable && result.status !== "stopped" && result.resumeHandle !== undefined) issue("resumeHandle", "resume_unexpected", `A ${result.status} run has nothing to resume.`);
     if ((result.status === "waiting_for_person") !== (result.waitingFor !== undefined)) issue("waitingFor", "waiting_for", "waitingFor is present exactly when the run waits for a person.");
     if (result.waitingReason !== undefined && result.status !== "waiting_for_person") issue("waitingReason", "waiting_reason", "waitingReason is only for a run that waits for a person.");
+    if (result.secretInputsNeeded !== undefined && result.resumeHandle === undefined) issue("secretInputsNeeded", "secret_inputs_needed", "secretInputsNeeded is only for a run that can be carried on, so it comes with a resumeHandle.");
     const failed = result.status === "failed";
     if (failed !== (result.endingCode !== undefined)) issue("endingCode", "ending", "endingCode is present exactly when the run failed.");
     if (failed !== (result.endingCause !== undefined)) issue("endingCause", "ending", "endingCause is present exactly when the run failed.");

@@ -2,8 +2,8 @@
 // records: for a command sent on a session its storage area recorded. An area
 // the browser emptied on restart, or a new one, records no earlier session, so
 // it never answers `not_seen` for a command sent before it; it answers
-// `unknown`, with whether the act can be lasting, and Core never makes a
-// lasting act again blindly.
+// `unknown`, and Core never makes the act again blindly: it settles it by
+// looking.
 
 import { describe, expect, it } from "vitest";
 import { clientGatewayMemoryArea } from "../../storage-area/index.ts";
@@ -23,8 +23,8 @@ describe("ClientGatewayCommandReconciliation reaches back only as far as its own
 
     const after = reconcileClient(browserSessionStorage(), { legacyDurable: true });
     await after.reconciliation.sessionReady("wire.2");
-    expect(await after.reconciliation.reconcile("cmd-press", { sessionId: "wire.1", actionType: "demo.press", parameters: {} })).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
-    expect(await after.reconciliation.reconcile("cmd-quiet", { sessionId: "wire.1" }), "an act Core does not name: unknown, lasting unknown").toEqual({ commandId: "cmd-quiet", state: "unknown" });
+    expect(await after.reconciliation.reconcile("cmd-press", { sessionId: "wire.1" })).toEqual({ commandId: "cmd-press", state: "unknown" });
+    expect(await after.reconciliation.reconcile("cmd-quiet", { sessionId: "wire.1" }), "a command it never received: unknown all the same").toEqual({ commandId: "cmd-quiet", state: "unknown" });
     expect(await after.reconciliation.answerRepeat("cmd-press"), "an unknown answer refuses nothing").toBeUndefined();
   });
 
@@ -43,13 +43,13 @@ describe("ClientGatewayCommandReconciliation reaches back only as far as its own
     await c.reconciliation.sessionReady("wire.2");
     await c.reconciliation.begin({ ...press, sessionId: "wire.2" });
     expect(Object.keys(await area.get(null)).sort()).toEqual(["fluxiq.commandSeen.cmd-press", "fluxiq.inFlight.cmd-press", "fluxiq.sessionHeld.wire.1", "fluxiq.sessionHeld.wire.2"]);
-    expect(await c.seen?.read("cmd-press")).toEqual({ at: 500, committing: true, sessionId: "wire.2" });
+    expect(await c.seen?.read("cmd-press")).toEqual({ at: 500, sessionId: "wire.2" });
     expect((await c.store.read("cmd-press"))?.sessionId).toBe("wire.2");
   });
 
   it("vouches for nothing before its first recorded session, nor for a question that names no session", async () => {
     const c = reconcileClient(clientGatewayMemoryArea());
-    expect(await c.reconciliation.reconcile("cmd-a", { sessionId: "wire.1", actionType: "demo.type" })).toEqual({ commandId: "cmd-a", state: "unknown", lasting: false });
+    expect(await c.reconciliation.reconcile("cmd-a", { sessionId: "wire.1" })).toEqual({ commandId: "cmd-a", state: "unknown" });
     await c.reconciliation.sessionReady("wire.1");
     expect(await c.reconciliation.reconcile("cmd-b")).toEqual({ commandId: "cmd-b", state: "unknown" });
   });
@@ -73,12 +73,12 @@ describe("ClientGatewayCommandReconciliation reaches back only as far as its own
     await expect(c.reconciliation.begin({ ...press, sessionId: "wire.1" })).rejects.toThrow("storage full");
     // The host carried the act out anyway, and its result was lost with the worker.
     c.reconciliation.release("cmd-press");
-    const question = { sessionId: "wire.1", actionType: "demo.press", parameters: {} };
-    expect(await c.reconciliation.reconcile("cmd-press", question)).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    const question = { sessionId: "wire.1" };
+    expect(await c.reconciliation.reconcile("cmd-press", question)).toEqual({ commandId: "cmd-press", state: "unknown" });
     await c.reconciliation.sessionReady("wire.1");
-    expect(await c.reconciliation.reconcile("cmd-press", question), "a later ready call does not vouch again").toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    expect(await c.reconciliation.reconcile("cmd-press", question), "a later ready call does not vouch again").toEqual({ commandId: "cmd-press", state: "unknown" });
     const after = reconcileClient(area);
-    expect(await after.reconciliation.reconcile("cmd-press", question)).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    expect(await after.reconciliation.reconcile("cmd-press", question)).toEqual({ commandId: "cmd-press", state: "unknown" });
   });
 
   it("stops vouching for every recorded session when a command that names no session could not be recorded", async () => {
@@ -96,7 +96,7 @@ describe("ClientGatewayCommandReconciliation reaches back only as far as its own
     c.reconciliation.release("cmd-press");
     const after = reconcileClient(area);
     for (const sessionId of ["wire.1", "wire.2"]) {
-      expect(await after.reconciliation.reconcile("cmd-press", { sessionId, actionType: "demo.press", parameters: {} }), sessionId).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+      expect(await after.reconciliation.reconcile("cmd-press", { sessionId }), sessionId).toEqual({ commandId: "cmd-press", state: "unknown" });
     }
   });
 

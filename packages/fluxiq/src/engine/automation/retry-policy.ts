@@ -4,6 +4,7 @@ import type { AutomationStudioFlowNode } from "../../flows/executable/graph/inde
 import type { AutomationStudioResolvedActionEffect } from "../../components/automation/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "./contracts.ts";
 import { AUTOMATION_STUDIO_CALL_SUBFLOW_DEFINITION_ID } from "../../components/automation/control-flow/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../components/automation/timing/index.ts";
 import { AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, automationStudioAttemptFaultIsAbsorbed } from "./defensive/index.ts";
 import { automationStudioRunOverrides } from "../../runtime/run-overrides/index.ts";
 
@@ -15,10 +16,16 @@ import { automationStudioRunOverrides } from "../../runtime/run-overrides/index.
  * attempt and three retries. `backoffMs` is read by attempt number: the wait
  * before attempt two is `backoffMs[0]`, before attempt three `backoffMs[1]`,
  * and a policy with fewer entries than attempts repeats its last one.
+ *
+ * `growth` makes one wait a rule instead: the wait before each attempt is worked
+ * out from `backoffMs[0]` and the attempt's own number when it is needed. A
+ * policy never holds an entry per attempt, so what it costs does not depend on
+ * how many attempts it declares (t1131 H-1).
  */
 export type AutomationStudioNodeRetryPolicy = {
   maxAttempts: number;
   backoffMs: readonly number[];
+  growth?: "linear" | "exponential";
 };
 
 /**
@@ -32,8 +39,7 @@ export type AutomationStudioNodeRetryPolicy = {
  * reads it below; a node run outside a graph run -- a domain running one node
  * against a live page while a build explores or tests its draft -- goes
  * through `automationStudioDispatchWithNodeRetries` (`./outside-graph/retries.ts`),
- * which reads it too; and the Flow settings' `maxRetriesPerAction` default is
- * derived from it (`model/flows.ts`).
+ * which reads it too. A new Flow's settings store no retry count (t1131).
  *
  * It is a floor. A Flow, a node, a Retry node or a run may ask for more
  * attempts, and the run's `maxRetriesPerAction` caps what they ask for, but
@@ -59,9 +65,8 @@ export const AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY: AutomationStudioNodeRe
  *
  * A run's overrides frame (`runWithAutomationStudioRunOverrides`) may raise the
  * attempts every node gets and give the waits between them. Its attempts are a
- * floor, never fewer than the default's, and are not held to
- * `MAX_DECLARED_ATTEMPTS`: that bound keeps a malformed document from pinning a
- * run, and a frame is a caller's validated setting, not a document. Without a
+ * floor, never fewer than the default's, and held to the bound every
+ * declaration is (`AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS`). Without a
  * frame, or for what a frame leaves out, this is the default above, the very
  * object. The frame lives in the run's own async chain, so two runs in one
  * process each read their own.
@@ -71,8 +76,8 @@ export function automationStudioRunNodeRetryPolicy(): AutomationStudioNodeRetryP
   if (!frame) return AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY;
   const asked = frame.nodeAttempts;
   const fallback = AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY;
-  const maxAttempts = typeof asked === "number" && Number.isFinite(asked) ? Math.max(fallback.maxAttempts, Math.floor(asked)) : fallback.maxAttempts;
-  const waits = (frame.retryWaits?.backoffMs ?? []).filter((entry) => Number.isFinite(entry) && entry >= 0);
+  const maxAttempts = typeof asked === "number" && Number.isFinite(asked) ? Math.min(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, Math.max(fallback.maxAttempts, Math.floor(asked))) : fallback.maxAttempts;
+  const waits = writtenWaits(frame.retryWaits?.backoffMs ?? []);
   if (maxAttempts === fallback.maxAttempts && !waits.length) return fallback;
   return { maxAttempts, backoffMs: waits.length ? waits : fallback.backoffMs };
 }
@@ -86,9 +91,6 @@ const CONTAINER_RETRY_POLICY: AutomationStudioNodeRetryPolicy = Object.freeze({ 
 
 /** The node that declares a retry policy for the branch its `success` port feeds. */
 const RETRY_NODE_DEFINITION_ID = "builtin.timing.retry";
-
-/** The most attempts any declaration may ask for, so a malformed document cannot pin a run to one node. */
-const MAX_DECLARED_ATTEMPTS = 25;
 
 /**
  * The policy this node runs under -- a Call Subflow container excepted, which
@@ -119,11 +121,11 @@ export function automationStudioNodeRetryPolicy(
     ?? boundedPolicy(options.retryPolicy, runDefault.backoffMs)
     ?? runDefault;
   const floor = runDefault.maxAttempts;
-  const declared = asked.maxAttempts >= floor ? asked : { maxAttempts: floor, backoffMs: asked.backoffMs };
+  const declared = asked.maxAttempts >= floor ? asked : { ...asked, maxAttempts: floor };
   const allowance = options.recoveryBudget?.maxRetriesPerAction;
   if (allowance === undefined || !Number.isFinite(allowance)) return declared;
   const capped = Math.max(floor, Math.floor(allowance) + 1);
-  return capped >= declared.maxAttempts ? declared : { maxAttempts: capped, backoffMs: declared.backoffMs };
+  return capped >= declared.maxAttempts ? declared : { ...declared, maxAttempts: capped };
 }
 
 /**
@@ -132,14 +134,16 @@ export function automationStudioNodeRetryPolicy(
  *
  * Bounded by `AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS`, because a document decides
  * this number and a document asking for an hour between attempts is asking for a
- * hang. The whole-node and whole-run bounds are applied where the wait is taken,
+ * hang. The node's and the run's allowances are applied where the wait is taken,
  * by `automationStudioBoundedRetryWaitMs`, which also honours a delay the failing
  * source asked for.
  */
 export function automationStudioRetryBackoffMs(policy: AutomationStudioNodeRetryPolicy, attemptNumber: number): number {
   if (attemptNumber <= 1 || !policy.backoffMs.length) return 0;
-  const index = Math.min(attemptNumber - 2, policy.backoffMs.length - 1);
-  return Math.min(AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, Math.max(0, policy.backoffMs[index] ?? 0));
+  const retry = attemptNumber - 1;
+  const base = Math.max(0, policy.backoffMs[policy.growth ? 0 : Math.min(retry, policy.backoffMs.length) - 1] ?? 0);
+  const waitMs = policy.growth === "linear" ? base * retry : policy.growth === "exponential" ? base * 2 ** (retry - 1) : base;
+  return Math.min(AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, waitMs);
 }
 
 /**
@@ -200,50 +204,62 @@ function retryNodeGovernsNode(flow: AutomationStudioFlowDocument, retryNode: Aut
 /** The Retry node's own parameters, read as a policy: `attempts`, `delayMs` and `backoff` become attempts and waits. */
 function retryNodeRetryPolicy(retryNode: AutomationStudioFlowNode): AutomationStudioNodeRetryPolicy | undefined {
   const parameters = retryNode.parameterValues ?? {};
-  const attempts = boundedAttempts(parameters.attempts);
+  const attempts = declaredAttempts(parameters.attempts);
   const delayMs = finiteNonNegative(parameters.delayMs) ?? 500;
   if (attempts === undefined) return undefined;
-  const backoff = typeof parameters.backoff === "string" ? parameters.backoff : "fixed";
-  const waits: number[] = [];
-  for (let index = 0; index < Math.max(1, attempts - 1); index += 1) {
-    waits.push(backoff === "exponential" ? delayMs * 2 ** index : backoff === "linear" ? delayMs * (index + 1) : delayMs);
-  }
-  return { maxAttempts: attempts, backoffMs: waits };
+  const growth = parameters.backoff === "linear" || parameters.backoff === "exponential" ? parameters.backoff : undefined;
+  return { maxAttempts: attempts, backoffMs: [delayMs], ...(growth ? { growth } : {}) };
 }
 
 /** A declared policy, in either the `{maxAttempts, backoffMs}` shape or the Retry node's `{attempts, delayMs}` one. */
 function declaredRetryPolicy(value: JsonValue | undefined, defaultBackoffMs: readonly number[]): AutomationStudioNodeRetryPolicy | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const declared = value as JsonObject;
-  const attempts = boundedAttempts(declared.maxAttempts ?? declared.attempts);
+  const attempts = declaredAttempts(declared.maxAttempts ?? declared.attempts);
   if (attempts === undefined) return undefined;
-  const backoffMs = declaredBackoff(declared.backoffMs ?? declared.delayMs, attempts);
+  const backoffMs = declaredBackoff(declared.backoffMs ?? declared.delayMs);
   return { maxAttempts: attempts, backoffMs: backoffMs ?? defaultBackoffMs };
 }
 
-function declaredBackoff(value: JsonValue | undefined, attempts: number): readonly number[] | undefined {
+/** The waits a declaration writes: its own list, or its one wait, which repeats for every retry. */
+function declaredBackoff(value: JsonValue | undefined): readonly number[] | undefined {
   if (Array.isArray(value)) {
-    const waits = value.map((entry) => finiteNonNegative(entry)).filter((entry): entry is number => entry !== undefined);
+    const waits = writtenWaits(value);
     return waits.length ? waits : undefined;
   }
   const single = finiteNonNegative(value);
-  if (single === undefined) return undefined;
-  return Array.from({ length: Math.max(1, attempts - 1) }, () => single);
+  return single === undefined ? undefined : [single];
+}
+
+/** The usable waits of a written list, no more of them than a policy has retries to wait before. */
+function writtenWaits(written: readonly (JsonValue | undefined)[]): number[] {
+  const waits: number[] = [];
+  for (const entry of written) {
+    if (waits.length >= AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS - 1) break;
+    const wait = finiteNonNegative(entry);
+    if (wait !== undefined) waits.push(wait);
+  }
+  return waits;
 }
 
 /** A policy the caller supplied directly, held to the same bounds as a declared one. */
 function boundedPolicy(policy: AutomationStudioNodeRetryPolicy | undefined, defaultBackoffMs: readonly number[]): AutomationStudioNodeRetryPolicy | undefined {
   if (!policy) return undefined;
-  const attempts = boundedAttempts(policy.maxAttempts);
+  const attempts = declaredAttempts(policy.maxAttempts);
   if (attempts === undefined) return undefined;
-  const waits = policy.backoffMs.filter((entry) => Number.isFinite(entry) && entry >= 0);
-  return { maxAttempts: attempts, backoffMs: waits.length ? waits : defaultBackoffMs };
+  const waits = writtenWaits(policy.backoffMs);
+  return { maxAttempts: attempts, backoffMs: waits.length ? waits : defaultBackoffMs, ...(waits.length && policy.growth ? { growth: policy.growth } : {}) };
 }
 
-function boundedAttempts(value: JsonValue | undefined): number | undefined {
+/**
+ * A declaration's attempts, held to `AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS`
+ * here as well as refused past it where a Flow is saved, so no stored document
+ * can ask a run for more (t1131 H-1). A value below one is not a declaration and
+ * is read as none. A Stop ends a node between its attempts and in its wait.
+ */
+function declaredAttempts(value: JsonValue | undefined): number | undefined {
   const attempts = finiteNonNegative(value);
-  if (attempts === undefined || attempts < 1) return undefined;
-  return Math.min(MAX_DECLARED_ATTEMPTS, Math.floor(attempts));
+  return attempts === undefined || attempts < 1 ? undefined : Math.min(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, Math.floor(attempts));
 }
 
 function finiteNonNegative(value: JsonValue | undefined): number | undefined {

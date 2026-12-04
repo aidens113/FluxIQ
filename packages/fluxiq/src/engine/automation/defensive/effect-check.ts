@@ -24,7 +24,10 @@
 // (asked again after one bounded wait) and `unknown`, or a client that does not
 // answer such questions, leave it `timed_out` as before -- and that is what
 // arrives here, to be judged by the node's expected state or stop as Outcome
-// uncertain. Core never presses again on `unknown`.
+// uncertain. Core never presses again on `unknown`. A command its client says is
+// still running is never `not_landed` here, whatever its check answered: what
+// has not ended shows nothing yet, so the check can only find it `landed` or
+// leave it `unknown` (`./command-running.ts`).
 //
 // **An expected state may be page facts (t413).** A candidate script's step
 // says what the page shows once it worked with its own `done when:` lines
@@ -45,6 +48,7 @@
 // nothing lasting is simply tried again.
 
 import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/runtime";
+import { automationStudioCommandStillRunning } from "./command-running.ts";
 
 /** The key of a node's expected state that holds page facts (C9) rather than the host's expectation conditions. */
 export const AUTOMATION_STUDIO_EXPECTED_STATE_FACTS_KEY = "facts";
@@ -74,12 +78,16 @@ export type AutomationStudioLastingActCheck<T> = (result: T, attempt: number) =>
 /**
  * Asks the check, with `unknown` for no check and for a check that threw: a
  * check that broke says nothing about the page, and reading it as `not_landed`
- * would make the act a second time.
+ * would make the act a second time. `failure` is the attempt's own record, which
+ * every caller passes (absent only where the attempt has none): one
+ * that says its client is still running the command is never `not_landed`
+ * (header), so nothing makes it again while it runs.
  */
-export async function automationStudioRunEffectCheck<T>(check: AutomationStudioLastingActCheck<T> | undefined, result: T, attempt: number): Promise<AutomationStudioEffectCheckResult> {
+export async function automationStudioRunEffectCheck<T>(check: AutomationStudioLastingActCheck<T> | undefined, result: T, attempt: number, failure: Pick<AutomationStudioFailureRecord, "code"> | undefined): Promise<AutomationStudioEffectCheckResult> {
   if (!check) return "unknown";
   try {
     const answer = await check(result, attempt);
+    if (answer === "not_landed" && automationStudioCommandStillRunning(failure)) return "unknown";
     return answer === "landed" || answer === "not_landed" ? answer : "unknown";
   } catch {
     return "unknown";

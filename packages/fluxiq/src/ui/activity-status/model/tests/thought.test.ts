@@ -28,7 +28,7 @@ test("Core's own deciding row is status, even when it carries Core's sentence; s
 test("Core's asking-again row is status, whether the provider gave no answer or an unusable one", () => {
   for (const [label, text] of [
     ["The AI model's answer couldn't be used", "The AI model's answer didn't make sense, so FluxIQ is asking it again. If that keeps happening, the build stops."],
-    ["The AI model provider did not answer", "The AI model provider didn't answer, so FluxIQ is asking it again. If it keeps not answering, the build stops."]
+    ["The AI model provider did not answer", "The AI model provider didn't answer, so FluxIQ is asking it again. It keeps asking until the provider answers or you press Stop."]
   ] as const) {
     expect(isModelThought(event({ kind: "thought", title: "Asking the AI model again", status: "failed", text }, label)), label).toBe(false);
   }

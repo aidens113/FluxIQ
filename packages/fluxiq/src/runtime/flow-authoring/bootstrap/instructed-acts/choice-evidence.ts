@@ -21,30 +21,20 @@
 import type { AutomationStudioFlowDraftStep } from "../../draft/index.ts";
 import type { AutomationStudioInstructedChoice } from "./contracts.ts";
 import { automationStudioInstructedQuantity } from "./instruction-choices.ts";
-
-const MAX_DEPTH = 6;
-const MAX_VALUES = 200;
+import { automationStudioInstructedStepStrings } from "./step-strings.ts";
 
 /** Whether the step's own input sets the choice. Nothing here calls a provider. */
 export function automationStudioInstructedChoiceSetBy(step: AutomationStudioFlowDraftStep, choice: AutomationStudioInstructedChoice): boolean {
-  const values: string[] = [];
-  collect(step.ranWith, 0, values);
-  collect(step.input, 0, values);
-  const folded = values.map(fold).filter(Boolean);
-  if (choice.choice === "quantity") {
-    const amount = automationStudioInstructedQuantity(choice.value);
-    const wanted = new Set([fold(choice.value), ...(amount === undefined ? [] : [`${amount}`])]);
-    return folded.some((value) => wanted.has(value));
-  }
   const wanted = fold(choice.value);
-  return wanted.length > 0 && folded.some((value) => ` ${value} `.includes(` ${wanted} `));
-}
-
-function collect(value: unknown, depth: number, into: string[]): void {
-  if (into.length >= MAX_VALUES || depth > MAX_DEPTH) return;
-  if (typeof value === "string") into.push(value);
-  else if (Array.isArray(value)) for (const item of value) collect(item, depth + 1, into);
-  else if (typeof value === "object" && value !== null) for (const item of Object.values(value)) collect(item, depth + 1, into);
+  const amount = choice.choice === "quantity" ? automationStudioInstructedQuantity(choice.value) : undefined;
+  const amounts = new Set([wanted, ...(amount === undefined ? [] : [`${amount}`])]);
+  // Every value is looked at, up to the first that sets the choice.
+  for (const value of automationStudioInstructedStepStrings(step.ranWith, step.input)) {
+    const folded = fold(value);
+    if (!folded) continue;
+    if (choice.choice === "quantity" ? amounts.has(folded) : wanted.length > 0 && ` ${folded} `.includes(` ${wanted} `)) return true;
+  }
+  return false;
 }
 
 /** Lowercased, with every run of punctuation or space as one space. */

@@ -8,9 +8,16 @@
 // tool result, failure class `user_intervention_required` on a run's node), and
 // Core puts this question in the Flow's thread: the build or the run waits
 // where it stands, the person completes the check in the browser and presses
-// Continue, and the work resumes with a fresh look at the page. Nobody
-// answering, or the person pressing Stop, ends the work with a person-needed
-// code instead of a loop that keeps knocking on the check.
+// Continue, and the work resumes with a fresh look at the page. The person
+// pressing Stop ends the work with a person-needed code instead of a loop that
+// keeps knocking on the check.
+//
+// **It has no clock (t1131 finding 16).** Only a person can get past a check, so
+// nobody having come yet decides nothing about the work: the question waits for
+// its answer, for Stop, or for as long as whoever the person is reached through
+// says it will wait. Where that ends first, the work ends waiting for the person
+// (`timed_out` below; `engine/automation/step-loop/ask-or-park.ts`), to go on
+// from there, and never fails over it.
 //
 // **Why a choice and not a confirm.** The person reads two plain buttons,
 // "Continue" and "Stop", instead of "Yes" and "No" under a sentence that is not
@@ -34,32 +41,20 @@ export const AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION = "person_stop";
 export const AUTOMATION_STUDIO_PERSON_NEEDED_TEXT = "FluxIQ needs you: complete the check on this page, then press Continue.";
 
 /**
- * How long the work waits for a person, at most.
- *
- * Longer than a permission question's two minutes: a permission is read and
- * answered, a check has to be found in the browser and completed first.
- */
-export const AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS = 300_000;
-
-/**
  * The ask, as a raiser writes it. The run's routes are the ask's defaults:
- * Continue resumes down `success`, Stop and nobody answering go down `failed`.
+ * Continue resumes down `success`, Stop goes down `failed`.
  */
 export function automationStudioPersonNeededAskDraft(input: {
   askId?: string | undefined;
-  timeoutMs?: number | undefined;
   /** What the check is, as the person would recognise it, when the domain said. */
   controlName?: string | null | undefined;
 }): AutomationStudioAskDraft {
-  const timeoutMs = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0
-    ? Math.min(Math.round(input.timeoutMs), AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS)
-    : AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS;
   return {
     ...(input.askId ? { askId: input.askId } : {}),
     kind: "choice",
     parks: true,
-    timeoutMs,
-    onTimeout: "deny",
+    timeoutMs: null,
+    onTimeout: null,
     options: [
       { id: AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, label: "Continue", route: null },
       { id: AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, label: "Stop", route: "failed" }
@@ -79,12 +74,12 @@ export function automationStudioPersonNeededAnswerIsDone(answer: AutomationStudi
 /**
  * How one person-needed question came out, for a caller that waited on it.
  *
- * `done` is the only outcome the work goes on from. The others each end it
- * with a person-needed code, and are told apart only so the ending can say
- * which: the person pressed Stop (`stopped`), nobody answered in time
- * (`timed_out`), the question could not be put or waited on at all
- * (`unreachable`), or the caller's own work was cancelled while it waited
- * (`cancelled`).
+ * `done` is the only outcome the work goes on from. The others each end it,
+ * told apart so the ending can say which: the person pressed Stop (`stopped`),
+ * whoever the person is reached through stopped waiting (`timed_out`), the
+ * question could not be put or waited on at all (`unreachable`), or the
+ * caller's own work was cancelled while it waited (`cancelled`). `timed_out`
+ * and `unreachable` decide nothing about the work: it waits for a person.
  */
 export type AutomationStudioPersonNeededOutcome = "done" | "stopped" | "timed_out" | "unreachable" | "cancelled";
 
@@ -112,21 +107,21 @@ export function automationStudioPersonNeededAsk(draft: AutomationStudioAskDraft 
  * reason to stop -- and a port that cannot wait is `unreachable` rather than a
  * question opened and walked away from.
  *
- * The wait is the ask's own `timeoutMs`, which `automationStudioPersonNeededAskDraft`
- * has already capped, so no caller holds work open longer than Core allows.
+ * `standing` is how many Continues in a row left the check where it was, which
+ * the port is told (`./port.ts`).
+ *
+ * The wait has no clock of Core's (header): the port answers, or the caller's
+ * own signal ends it.
  */
 export async function automationStudioAskedPersonNeeded(
-  ask: Pick<AutomationStudioPermissionAsk, "port" | "signal" | "now">,
-  raised: AutomationStudioAsk
+  ask: Pick<AutomationStudioPermissionAsk, "port" | "signal">,
+  raised: AutomationStudioAsk,
+  standing = 0
 ): Promise<AutomationStudioPersonNeededOutcome> {
-  const now = ask.now ?? Date.now;
-  const waitMs = typeof raised.timeoutMs === "number" && raised.timeoutMs > 0
-    ? Math.min(raised.timeoutMs, AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS)
-    : AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS;
   try {
     if (!ask.port.awaitAnswer) return "unreachable";
     await ask.port.open(raised);
-    const answer = await ask.port.awaitAnswer(raised, { expiresAtMs: now() + waitMs, ...(ask.signal ? { signal: ask.signal } : {}) });
+    const answer = await ask.port.awaitAnswer(raised, { ...(ask.signal ? { signal: ask.signal } : {}), ...(standing > 0 ? { standing } : {}) });
     if (ask.signal?.aborted) return "cancelled";
     if (!answer) return "timed_out";
     return automationStudioPersonNeededAnswerIsDone(answer) ? "done" : "stopped";

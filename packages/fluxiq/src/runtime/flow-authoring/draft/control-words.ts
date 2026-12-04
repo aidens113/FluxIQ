@@ -12,8 +12,10 @@
 // permission gate lets a control's name cross it
 // (`../action-permissions/gate.ts`): carried only when the model was already
 // shown them -- here, in the very call's own evidence -- plain, with nothing
-// markup could hide in, and bounded. Anything else is withheld rather than
-// refused: the call happened either way, and losing its result over the words
+// markup could hide in, and kept whole: no length of its own cuts them. What the model is shown
+// of them is held to the one model-view allowance the draft section draws on
+// (`../../model-presentation/view-allowance.ts`, printed in `./entry.ts`).
+// Anything else is withheld rather than refused: the call happened either way, and losing its result over the words
 // that describe it would throw away the step they were meant to name.
 //
 // They are a description of the step and never a parameter of it: the Flow is
@@ -21,8 +23,6 @@
 
 import type { JsonValue } from "../../../core/index.ts";
 
-/** The longest the words may be, as the gate bounds a control's name. Past it they are cut, never widened. */
-const MAX_WORDS = 120;
 /** How deep the call's evidence is searched for them; deeper strings are not looked at. */
 const MAX_DEPTH = 32;
 
@@ -35,9 +35,9 @@ export function automationStudioFlowDraftControlWords(value: unknown, evidence: 
   if (typeof value !== "string") return undefined;
   const words = normalised(value);
   if (!words || /[\u0000-\u001f\u007f<>]/u.test(words)) return undefined;
-  // Found whole before it is cut: a long name only partly shown is no proof the rest was.
+  // Found whole: a long name only partly shown is no proof the rest was. The words are kept whole; what the model is shown is held to the draft section's one allowance where the entry prints them (`./entry.ts`).
   if (!shownIn(evidence, words)) return undefined;
-  return words.length > MAX_WORDS ? `${words.slice(0, MAX_WORDS - 3).trimEnd()}...` : words;
+  return words;
 }
 
 /** Whether any string of the evidence holds the words, whitespace collapsed on both sides. */

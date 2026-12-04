@@ -6,7 +6,8 @@ import {
   type ClientGatewaySnapshot,
   type ClientGatewayStateUpdate
 } from "@fluxiq/contracts/client-gateway";
-import { jsonCopy, jsonText, type JsonObject } from "@fluxiq/contracts/core";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonCopy, jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayCredentialWriteMetadata } from "./credential-write-metadata.ts";
 import { FluxIQClientGatewayCredentialPersistenceError } from "./credential-persistence-error.ts";
 import { parseServerMessage } from "./messages.ts";

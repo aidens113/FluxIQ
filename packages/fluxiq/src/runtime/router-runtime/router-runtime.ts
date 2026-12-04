@@ -25,8 +25,6 @@ export type AutomationStudioRouterExecutionInput = {
   now?: () => number;
 };
 
-/** How many rule verdicts a decision record keeps. A router holds at most this many rules in practice. */
-const MAX_RECORDED_EVALUATIONS = 16;
 const MAX_RECORDED_REASON_LENGTH = 300;
 
 export type AutomationStudioCompiledRouteRule = {
@@ -239,10 +237,10 @@ function routeDecisionMetadata(
 ): JsonObject {
   return {
     evaluationCount: evaluations.length,
-    // Each rule's verdict and the matcher's reason, which names the path and
+    // Every rule's verdict, however many the router holds, and the matcher's reason, which names the path and
     // the test and never a value it read, so a later repair can be told which
     // route a run took and why without the state it was taken on.
-    evaluations: evaluations.slice(0, MAX_RECORDED_EVALUATIONS).map((evaluation) => ({
+    evaluations: evaluations.map((evaluation) => ({
       ruleId: evaluation.ruleId,
       matched: evaluation.matched,
       reason: evaluation.reason.slice(0, MAX_RECORDED_REASON_LENGTH),
@@ -251,7 +249,7 @@ function routeDecisionMetadata(
     ...(input.stateSource ? {
       routeState: {
         observed: input.stateSource.observed,
-        paths: input.stateSource.paths.slice(0, MAX_RECORDED_EVALUATIONS),
+        paths: [...input.stateSource.paths],
         ...(input.stateSource.unavailable ? { unavailable: input.stateSource.unavailable.slice(0, MAX_RECORDED_REASON_LENGTH) } : {})
       }
     } : {}),

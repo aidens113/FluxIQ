@@ -291,10 +291,10 @@ export class AutomationStudioProjectMigrationCutoverStore {
   }
 }
 
-export async function inventoryAutomationStudioLegacyProject(input: { rootDir: string; projectId: string; includeContentDigests?: boolean; now?: number; maxFiles?: number }): Promise<AutomationStudioLegacyInventoryManifest> {
+export async function inventoryAutomationStudioLegacyProject(input: { rootDir: string; projectId: string; includeContentDigests?: boolean; now?: number }): Promise<AutomationStudioLegacyInventoryManifest> {
   const rootDir = path.resolve(input.rootDir);
   const projectId = requiredId(input.projectId, "project");
-  const files = await collectLegacyFiles(rootDir, projectId, input.maxFiles ?? 50_000);
+  const files = await collectLegacyFiles(rootDir, projectId);
   const resources: AutomationStudioLegacyResourceInventoryItem[] = [];
   for (const file of files) {
     const absolutePath = path.join(rootDir, file);
@@ -589,7 +589,8 @@ type ManifestRow = { manifest_id: string; manifest_kind: AutomationStudioMigrati
 type ImportProgressRow = { resource_kind: AutomationStudioLegacyResourceKind; resource_id: string; cursor_json: string; status: AutomationStudioLegacyImportProgress["status"]; imported_count: number; skipped_count: number; error_json: string | null; updated_at_ms: number };
 type CutoverStateRow = { feature_name: string; state: AutomationStudioV2CutoverState; default_enabled: number; previous_state_json: string | null; reason: string; updated_at_ms: number };
 
-async function collectLegacyFiles(rootDir: string, projectId: string, maxFiles: number): Promise<string[]> {
+/** Every file of the project's legacy tree, however many there are: a backup and a cutover must cover the whole of it. */
+async function collectLegacyFiles(rootDir: string, projectId: string): Promise<string[]> {
   const roots = [path.join("projects", "index.json"), path.join("projects", projectId)];
   const files: string[] = [];
   for (const relativeRoot of roots) {
@@ -597,18 +598,16 @@ async function collectLegacyFiles(rootDir: string, projectId: string, maxFiles: 
     const stats = await stat(absolute).catch(() => null);
     if (!stats) continue;
     if (stats.isFile()) files.push(relativeRoot);
-    else await collectRecursive(rootDir, relativeRoot, files, maxFiles);
+    else await collectRecursive(rootDir, relativeRoot, files);
   }
-  return files.slice(0, maxFiles).sort((left, right) => left.localeCompare(right));
+  return files.sort((left, right) => left.localeCompare(right));
 }
 
-async function collectRecursive(rootDir: string, relativeDir: string, files: string[], maxFiles: number): Promise<void> {
-  if (files.length >= maxFiles) return;
+async function collectRecursive(rootDir: string, relativeDir: string, files: string[]): Promise<void> {
   const entries = await readdir(path.join(rootDir, relativeDir), { withFileTypes: true }).catch(() => []);
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    if (files.length >= maxFiles) break;
     const relativePath = path.join(relativeDir, entry.name);
-    if (entry.isDirectory()) await collectRecursive(rootDir, relativePath, files, maxFiles);
+    if (entry.isDirectory()) await collectRecursive(rootDir, relativePath, files);
     else if (entry.isFile() && !relativePath.replaceAll(path.sep, "/").includes("/backups/")) files.push(relativePath);
   }
 }

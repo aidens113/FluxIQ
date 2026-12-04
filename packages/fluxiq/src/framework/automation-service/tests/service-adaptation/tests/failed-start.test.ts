@@ -9,7 +9,7 @@
 //   durable claim, not read from the session listing (`../../../service/fluxnode/tests/idempotency.test.ts`);
 // - a cancellation recorded before the start threw being kept (`cancellation` metadata, no `runFailure`): a run is stopped as the
 //   program's Stop does and its reason kept on the session (`../../service-flows/tests/runs.test.ts`, the stopped run), and a stopped run is
-//   never marked failed after it (`../../../service/fluxnode/tests/run-registry-shutdown.test.ts`).
+//   never marked failed after it (`../../../service/fluxnode/tests/run-registry/tests/run-registry-shutdown.test.ts`).
 // What remains of the claim is asserted here on a real FluxNode run: it ends, its session is left ended, and every project database lease it
 // took is handed back, whether the program stops it or the host has no model for it.
 import { afterEach, describe, expect, it, vi } from "vitest";

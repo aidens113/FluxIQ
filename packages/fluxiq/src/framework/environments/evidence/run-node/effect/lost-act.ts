@@ -15,7 +15,7 @@ import { environmentViewsEffect } from "./views-effect.ts";
  *   otherwise, however much, may have changed for another reason, and one that
  *   did not proves nothing, since what it did may show nowhere. It is then never
  *   made again and never taken as done.
- * - An act that does not last has `landed` where the view changed at all, and is
+ * - An act that does not last, and that is over, has `landed` where the view changed at all, and is
  *   `not_landed` where the client has settled since and nothing did. Where that
  *   cannot be told (`environmentViewsEffect`), it is `unknown`.
  */

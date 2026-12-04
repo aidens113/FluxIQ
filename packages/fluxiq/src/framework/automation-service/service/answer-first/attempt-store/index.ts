@@ -2,6 +2,7 @@
 export { AutomationStudioAnswerFirstAttemptLocator, type AutomationStudioAnswerFirstThreadFlow } from "./locator.ts";
 export { AutomationStudioAnswerFirstAttemptLocatorUnreadable } from "./locator-unreadable.ts";
 export type { AutomationStudioAnswerFirstOutcomeSource } from "./outcome-source.ts";
+export { automationStudioAnswerFirstKeepProven } from "./keep-proven.ts";
 export { automationStudioAnswerFirstOutcomeOfAttempt } from "./outcome-of-attempt.ts";
 export { automationStudioAnswerFirstOutcomeOfRecord } from "./outcome-of-record.ts";
 export { automationStudioAnswerFirstOutcomesOfConversation } from "./outcomes-of-conversation.ts";

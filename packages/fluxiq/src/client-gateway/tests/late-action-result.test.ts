@@ -6,10 +6,12 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayClientMessage, type ClientGatewayLateActionResult, type ClientGatewayReportedActionResult } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 import { ClientGatewayCommandContext, ClientGatewayCommandLedgerController, ClientGatewayCommandUnsentRefusal, type ClientGatewayCommandLedgerPort, type ClientGatewayCommandRecord } from "../service/index.ts";
 
 const ambiguous = { category: "ambiguous_or_unknown", code: "web.action.unknown", retryable: false, effect: "ambiguous" } as const;
 const unacted = { category: "action_failed", code: "web.transport.transient", retryable: true, effect: "unacted" } as const;
+const lost = { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, effect: "ambiguous" } as const;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe("a result for a command Core no longer awaits", () => {
@@ -18,10 +20,10 @@ describe("a result for a command Core no longer awaits", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 20, commandOwner: () => ({ projectId: "project.1", runId }) });
     const sessionId = await pair(gateway, "extension.1");
     const lates = listen(gateway);
-    const timedOut = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const timedOut = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await expect(timedOut.result).resolves.toMatchObject({ status: "timed_out" });
     runId = "run.2";
-    const waiting = gateway.executeAction(sessionId, { actionType: "example.press", timeoutMs: 1_000 });
+    const waiting = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press", timeoutMs: 1_000 });
     const tracked = settledValue(waiting.result);
 
     await gateway.receive(sessionId, actionResult({ commandId: timedOut.commandId, status: "interrupted", failure: ambiguous, message: "The browser lost it.", payload: { status: "interrupted", effect: "unknown", actionType: "example.press" } }));
@@ -39,7 +41,7 @@ describe("a result for a command Core no longer awaits", () => {
       reportedStatus: "interrupted",
       interrupted: true,
       effect: "ambiguous",
-      failureCode: "web.action.unknown",
+      failureCode: "client_gateway.answer_lost",
       sameSession: true
     }]);
     await expect(timedOut.result).resolves.toMatchObject({ status: "timed_out" });
@@ -56,7 +58,7 @@ describe("a result for a command Core no longer awaits", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000 });
     const sessionId = await pair(gateway, "extension.repeat");
     const lates = listen(gateway);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await gateway.receive(sessionId, actionResult({ commandId: response.commandId, status: "succeeded", message: "pressed" }));
     await gateway.receive(sessionId, actionResult({ commandId: response.commandId, status: "unknown", failure: ambiguous, payload: { status: "interrupted", effect: "unknown" } }));
 
@@ -71,7 +73,7 @@ describe("a result for a command Core no longer awaits", () => {
     const owner = await pair(gateway, "extension.owner");
     const other = await pair(gateway, "extension.other");
     const lates = listen(gateway);
-    const response = gateway.executeAction(owner, { actionType: "example.press" });
+    const response = gateway.executeAction(owner, { lasting: true, actionType: "example.press" });
     await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     await gateway.receive(other, actionResult({ commandId: response.commandId, status: "succeeded" }));
     expect(lates).toEqual([]);
@@ -82,11 +84,26 @@ describe("a result for a command Core no longer awaits", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 20 });
     const first = await pair(gateway, "extension.reconnects");
     const lates = listen(gateway);
-    const response = gateway.executeAction(first, { actionType: "example.press" });
+    const response = gateway.executeAction(first, { lasting: false, actionType: "example.press" });
     await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     const second = await pair(gateway, "extension.reconnects");
     await gateway.receive(second, actionResult({ commandId: response.commandId, status: "interrupted", failure: unacted }));
-    expect(lates).toEqual([expect.objectContaining({ commandId: response.commandId, status: "failed", reportedStatus: "interrupted", effect: "unacted", sameSession: false })]);
+    expect(lates).toEqual([expect.objectContaining({ commandId: response.commandId, status: "unknown", reportedStatus: "interrupted", effect: "ambiguous", sameSession: false })]);
+    await gateway.close();
+  });
+
+  it("from another paired client that says the same client id, does not count", async () => {
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 20 });
+    const first = await pair(gateway, "extension.said-twice");
+    const lates = listen(gateway);
+    const response = gateway.executeAction(first, { lasting: true, actionType: "example.press" });
+    await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
+    const other = gateway.connect({ socket: { send: () => undefined } }).sessionId;
+    await gateway.receive(other, message("client.hello", { clientId: "extension.said-twice", clientType: "extension", name: "other" }));
+    const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === other);
+    await gateway.approvePairing(pairing!.pairingCode, { approvedByUserId: "user.other" });
+    await gateway.receive(other, actionResult({ commandId: response.commandId, status: "succeeded" }));
+    expect(lates).toEqual([]);
     await gateway.close();
   });
 
@@ -94,7 +111,7 @@ describe("a result for a command Core no longer awaits", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000 });
     const sessionId = await pair(gateway, "extension.closing");
     const lates = listen(gateway);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await gateway.close();
     await gateway.receive(sessionId, actionResult({ commandId: response.commandId, status: "succeeded" }));
     await expect(response.result).resolves.toMatchObject({ status: "unknown" });
@@ -106,7 +123,7 @@ describe("a result for a command Core no longer awaits", () => {
     const sessionId = await pair(gateway, "extension.listener");
     gateway.onLateActionResult(() => { throw new Error("could not record"); });
     const lates = listen(gateway);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     await gateway.receive(sessionId, actionResult({ commandId: response.commandId, status: "succeeded" }));
     expect(lates).toHaveLength(1);
@@ -116,35 +133,36 @@ describe("a result for a command Core no longer awaits", () => {
 });
 
 describe("a client's `interrupted` on a command Core awaits", () => {
-  it("settles a waiting command as the domain says: a committing act uncertain, any other a failure that did nothing", async () => {
+  it("settles a waiting command as one whose outcome is unknown, whether its act can last or not and whatever record its client sent", async () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000 });
     const sessionId = await pair(gateway, "extension.interrupted");
-    const committing = gateway.executeAction(sessionId, { actionType: "example.press" });
-    const other = gateway.executeAction(sessionId, { actionType: "example.type" });
+    const committing = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
+    const other = gateway.executeAction(sessionId, { lasting: false, actionType: "example.type" });
     const events: string[] = [];
     gateway.onEvent((event) => { if (event.type === "client.action_result") events.push(event.message.payload.status); });
     await gateway.receive(sessionId, actionResult({ commandId: committing.commandId, status: "interrupted", failure: ambiguous }));
     await gateway.receive(sessionId, actionResult({ commandId: other.commandId, status: "interrupted", failure: unacted }));
-    await expect(committing.result).resolves.toMatchObject({ status: "unknown", failure: ambiguous });
-    await expect(other.result).resolves.toMatchObject({ status: "failed", failure: unacted });
-    expect(events, "no listener meets `interrupted`").toEqual(["unknown", "failed"]);
+    await expect(committing.result).resolves.toMatchObject({ status: "unknown", failure: lost });
+    await expect(other.result).resolves.toMatchObject({ status: "unknown", failure: lost });
+    expect(events, "no listener meets `interrupted`").toEqual(["unknown", "unknown"]);
     await gateway.close();
   });
 
-  it("on a durable command, a committing act is held uncertain with its ledger record unknown, and any other act is a committed failure", async () => {
+  it("on a durable command, an act is held uncertain with its ledger record unknown, whether it can last or not", async () => {
     const ledger = memoryLedger();
     // A long wait, so only the interrupted answer can end these commands within the test's time.
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, resolveCommandLedger: async () => ({ ledger, close: async () => undefined }) });
     const sessionId = await pair(gateway, "extension.durable");
     const lates = listen(gateway);
-    const committing = gateway.executeAction(sessionId, { actionType: "example.press" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.1")) });
-    const other = gateway.executeAction(sessionId, { actionType: "example.type" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.2")) });
+    const committing = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.1")) });
+    const other = gateway.executeAction(sessionId, { lasting: false, actionType: "example.type" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.2")) });
     await sleep(0);
     await gateway.receive(sessionId, actionResult({ commandId: committing.commandId, status: "interrupted", failure: ambiguous }));
     await gateway.receive(sessionId, actionResult({ commandId: other.commandId, status: "interrupted", failure: unacted }));
     await expect(committing.result).resolves.toEqual({ status: "outcome_unknown" });
     expect(ledger.saved(committing.commandId)?.state).toBe("unknown");
-    await expect(other.result).resolves.toMatchObject({ status: "completed", result: { status: "failed", failure: unacted }, receipt: { status: "failed", failureClass: "action_failed" } });
+    await expect(other.result).resolves.toEqual({ status: "outcome_unknown" });
+    expect(ledger.saved(other.commandId)?.state).toBe("unknown");
     expect(lates, "both answered commands Core awaited, so neither is late").toEqual([]);
     await gateway.close();
   });
@@ -154,7 +172,7 @@ describe("a client's `interrupted` on a command Core awaits", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 20, resolveCommandLedger: async () => ({ ledger, close: async () => undefined }) });
     const sessionId = await pair(gateway, "extension.durable-late");
     const lates = listen(gateway);
-    const timedOut = gateway.executeAction(sessionId, { actionType: "example.press" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.1")) });
+    const timedOut = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" }, { context: ClientGatewayCommandContext.issue(durableOwner("attempt.1")) });
     await expect(timedOut.result).resolves.toEqual({ status: "outcome_unknown" });
     await gateway.receive(sessionId, actionResult({ commandId: timedOut.commandId, status: "succeeded" }));
     expect(ledger.saved(timedOut.commandId)?.state, "a late success is never committed as the outcome").toBe("unknown");
@@ -177,8 +195,8 @@ function listen(gateway: ClientGatewayService): ClientGatewayLateActionResult[] 
 
 async function pair(gateway: ClientGatewayService, clientId: string): Promise<string> {
   // A socket, so a durable command's send is delivered rather than refused as unsendable.
-  const session = gateway.connect({ socket: { send: () => undefined } });
-  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId }));
+  const session = gateway.connect({ socket: { send: (raw: string) => pairedCredentials.keep(gateway, clientId, JSON.parse(raw) as { type: string; payload: unknown }) } });
+  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, ...pairedCredentials.hello(gateway, clientId) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === session.sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.late" });
   gateway.clearOutbound(session.sessionId);

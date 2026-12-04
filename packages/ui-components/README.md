@@ -49,9 +49,15 @@ export async function mountChat(container: HTMLElement) {
   Don't allow to confirm something). The answer goes to `fluxNodes.answer`.
 - Stop goes to `fluxNodes.stop(runId)`. Take over and Hand back go to `fluxNodes.control`.
 - The ending is an answer turn (`fluxNodeOutcome`): rows, the verdict, what it cost, and the offline check. A run that
-  achieved with no confirmed verdict is shown as found and not confirmed. A wait on setup, such as a missing model
-  key, shows its own words. Run again starts the FluxNode by name (`start({ name })`). Carry on starts from the run's
+  achieved with no confirmed verdict is shown as found and not confirmed. A wait shows the run's own words
+  (`waitingFor`) and Carry on. Run again starts the FluxNode by name (`start({ name })`). Carry on starts from the run's
   resume handle, with the budget to add (`start({ resumeHandle, addBudgetUsd })`).
+- A run that names `secretInputsNeeded` (the engine restarted, and never keeps a secret) shows one masked field per input
+  in place of every other way to carry it on, and one button that sends them once (`start({ resumeHandle,
+  secretInputs })`). The fields are emptied as they are sent and as the chat leaves the screen. Nothing the chat draws,
+  stores or tells holds what was typed, and a client's port must hold it nowhere either. A refusal says what Core found
+  wrong and leaves the fields empty. The form is `createSecretInputsForm`, with `styles/secret-inputs.css`, for a screen
+  of your own.
 - Without `fluxNodes` nothing is followed and every press goes to the client's own ports.
 
 **Following a run a screen started.** Screens beside the chat (an automations list, a tasks screen) start FluxNode

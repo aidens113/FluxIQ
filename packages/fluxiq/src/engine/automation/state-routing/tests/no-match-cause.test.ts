@@ -33,7 +33,7 @@ const host = (page: string, effectOnPage = false): Host => ({
 
 async function cause(flow: AutomationStudioFlowDocument, failingId: string, hostRuntime: Host, attempts: AutomationStudioNodeAttemptTrace[] = []) {
   const failing = flow.nodes.find((each) => each.id === failingId)!;
-  const decision = await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime }, guard: automationStudioStateRouteGuard() });
+  const decision = await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
   if (decision.kind !== "none") throw new Error(`expected no way on, got ${decision.kind}`);
   return decision.record;
 }

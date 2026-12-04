@@ -30,10 +30,18 @@ export type AutomationStudioLifecycleRouteTarget = {
  * as it runs), which refuses the route before any budget is spent or any row
  * says it succeeded.
  */
-export type AutomationStudioLifecycleRouteGuard = (target: AutomationStudioLifecycleRouteTarget) => {
+export type AutomationStudioLifecycleRouteGuard = ((target: AutomationStudioLifecycleRouteTarget) => {
   unreachable?: string;
   passesUncertainAct: boolean;
   repeatsUnrecordedAct?: boolean;
+}) & {
+  /**
+   * Told when a route to `target` was taken, so routes back to it again and
+   * again with nothing done in between are refused as `unreachable` (the step
+   * loop's no-progress rule, `../../step-loop/lifecycle/route-guard.ts`); no
+   * count of routes that get somewhere ends a run (t1131).
+   */
+  taken?: (target: AutomationStudioLifecycleRouteTarget) => void;
 };
 
 /**

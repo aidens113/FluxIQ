@@ -1,6 +1,6 @@
-// What an environment client reports for a command it cannot answer from a result it holds: an act that cannot make a
-// lasting change is a retryable failure that did nothing, so Core's ordinary retry follows; one that can is unknown,
-// and Core never makes it again blindly. The web client reports the same.
+// What an environment client reports for a command it cannot answer from a result it holds: whether its act can make a
+// lasting change or not, nobody knows what it did, so it is unknown, never retried blindly, and Core settles it by
+// looking at what the environment shows after it. The web client reports the same.
 
 import { describe, expect, it } from "vitest";
 import { environmentAnswerNotKeptResult, environmentInterruptedResult } from "../index.ts";
@@ -8,26 +8,22 @@ import { environmentAnswerNotKeptResult, environmentInterruptedResult } from "..
 const record = { commandId: "command.1", actionType: "kiosk.tap", startedAt: 10 };
 
 describe("environment client interrupted and answer-not-kept results", () => {
-  it("reports an interrupted act that cannot last as a retryable failure that did nothing", () => {
-    expect(environmentInterruptedResult({ ...record, committing: false }, 20)).toMatchObject({
+  it.each([true, false])("reports an interrupted act as unknown, whether it can last or not (committing: %s)", (committing) => {
+    expect(environmentInterruptedResult({ ...record, committing }, 20)).toMatchObject({
       commandId: "command.1",
-      status: "failed",
+      status: "unknown",
       error: "environment_client.interrupted",
-      failure: { code: "environment_client.interrupted", retryable: true, effect: "unacted" },
+      failure: { category: "ambiguous_or_unknown", code: "environment_client.interrupted", retryable: false, effect: "ambiguous" },
       payload: { status: "interrupted", effect: "unknown" }
     });
   });
 
-  it("reports an interrupted act that can last as unknown, never retried", () => {
-    expect(environmentInterruptedResult({ ...record, committing: true }, 20)).toMatchObject({
+  it("reports an answer no longer held as unknown the same way", () => {
+    expect(environmentAnswerNotKeptResult("command.2", 30)).toMatchObject({
+      commandId: "command.2",
       status: "unknown",
-      failure: { code: "environment_client.interrupted", retryable: false, effect: "ambiguous" }
+      failure: { category: "ambiguous_or_unknown", retryable: false, effect: "ambiguous" },
+      payload: { commandId: "command.2", status: "answer_not_kept", effect: "unknown" }
     });
-  });
-
-  it("reports an answer no longer held the same way, and as unknown when it is not known whether the act can last", () => {
-    expect(environmentAnswerNotKeptResult("command.2", 30, false)).toMatchObject({ status: "failed", failure: { retryable: true, effect: "unacted" } });
-    expect(environmentAnswerNotKeptResult("command.2", 30, true)).toMatchObject({ status: "unknown", failure: { retryable: false, effect: "ambiguous" } });
-    expect(environmentAnswerNotKeptResult("command.2", 30, undefined)).toMatchObject({ status: "unknown", failure: { retryable: false, effect: "ambiguous" } });
   });
 });

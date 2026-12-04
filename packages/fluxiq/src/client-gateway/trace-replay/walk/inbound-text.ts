@@ -10,7 +10,7 @@
 // - otherwise a gap: a withheld credential that Core's handling depended on, a
 //   message that could not be written down, or no message at all.
 
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceEvent } from "../../trace/index.ts";
 
 /** Text that fails to parse as JSON, as any unparsed message does. */

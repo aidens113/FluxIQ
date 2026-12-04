@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TimelineEntry } from "../../../../../flows/authoring/model/index.ts";
 import { createRecordingSession } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioRecordedStepReader, AutomationStudioRecordedStepReading } from "../../../nodes/index.ts";
-import { RECORDING_STEPS_MAX, supportingAutomationRecordings, supportingRecordingSteps } from "../index.ts";
+import { supportingAutomationRecordings, supportingRecordingSteps } from "../index.ts";
 
 // Core's half: what it does with a domain's reading, and what it does with none.
 // A real domain's reading of its own recorded entries is tested in that domain.
@@ -105,11 +105,12 @@ describe("the steps a recording shows the build model", () => {
     ]);
   });
 
-  it("caps the list and says so", () => {
-    const many = Array.from({ length: RECORDING_STEPS_MAX + 5 }, (_, index) => step("acme.pressed", { label: `Item ${index}`, role: "button" }));
+  it("reads every step, past the hundred it once cut at", () => {
+    const many = Array.from({ length: 105 }, (_, index) => step("acme.pressed", { label: `Item ${index}`, role: "button" }));
     const result = supportingRecordingSteps(many, read);
-    expect(result.steps).toHaveLength(RECORDING_STEPS_MAX);
-    expect(result.stepsTruncated).toBe(true);
+    expect(result.steps).toHaveLength(105);
+    expect(result.steps.at(-1)).toMatchObject({ label: "Item 104" });
+    expect(result).not.toHaveProperty("stepsTruncated");
   });
 
   it("rides in the supporting projection beside the description, read by the recording's own domain", async () => {
@@ -122,7 +123,7 @@ describe("the steps a recording shows the build model", () => {
       return read;
     });
     expect(asked).toEqual(["acme"]);
-    expect(projected).toMatchObject({ description: "Adds an item.", authority: "untrusted_supplementary_demonstration", steps: [{ kind: "pressed", label: "Add", role: "button" }], stepsTruncated: false, withheldSteps: 0 });
+    expect(projected).toMatchObject({ description: "Adds an item.", authority: "untrusted_supplementary_demonstration", steps: [{ kind: "pressed", label: "Add", role: "button" }], withheldSteps: 0 });
   });
 
   it("withholds the projection's steps when the recording's domain has no reader, or the recording names no domain", async () => {

@@ -31,6 +31,16 @@ describe("parseAutomationStudioTriedRecord", () => {
     expect(parsed.record.tried[1]?.changes).not.toBe(VALID.tried[1]?.changes);
   });
 
+  it("takes a record however much it holds, past the 10,000 tried entries and 1,000 changes it once refused", () => {
+    const tried = Array.from({ length: 10_001 }, (_, index) => ({ kind: "call" as const, key: index.toString(16).padStart(24, "0"), toolId: "core.read_page", outcome: "changed_nothing" as const, times: 1 }));
+    const changes = Array.from({ length: 1_001 }, (_, index) => ({ step: index, change: "replace" }));
+    const parsed = parseAutomationStudioTriedRecord({ version: 1, tried: [...tried, { ...VALID.tried[1], changes }], approaches: 1 });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error("expected a valid record");
+    expect(parsed.record.tried).toHaveLength(10_002);
+    expect(parsed.record.tried.at(-1)?.changes).toHaveLength(1_001);
+  });
+
   it("takes an empty record", () => {
     expect(issuesOf({ version: 1, tried: [], approaches: 0 })).toEqual([]);
   });

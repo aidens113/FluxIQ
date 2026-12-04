@@ -23,6 +23,20 @@ describe("clientGatewayMemoryArea", () => {
     expect(await area.get(null)).toEqual({ lease: { epoch: 1 } });
   });
 
+  it("answers only the items under the keys asked for, and nothing for a key that holds none", async () => {
+    const area = clientGatewayMemoryArea();
+    await area.set({ a: 1, b: 2, c: 3 });
+    expect(await area.get(["a", "c", "missing"])).toEqual({ a: 1, c: 3 });
+    expect(await area.get([])).toEqual({});
+  });
+
+  it("removes several keys at once", async () => {
+    const area = clientGatewayMemoryArea();
+    await area.set({ a: 1, b: 2, c: 3 });
+    await area.remove(["a", "c", "missing"]);
+    expect(await area.get(null)).toEqual({ b: 2 });
+  });
+
   it("overwrites an item set again under the same key", async () => {
     const area = clientGatewayMemoryArea();
     await area.set({ a: 1 });

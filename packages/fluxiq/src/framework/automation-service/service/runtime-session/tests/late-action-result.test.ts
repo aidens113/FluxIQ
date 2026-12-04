@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClientGatewayLateActionResult } from "../../../../../client-gateway/index.ts";
 import type { AutomationStudioFlowRunDetail } from "../../../../../flows/authoring/model/index.ts";
-import { AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT, AutomationStudioLateActionResults, type AutomationStudioLateActionResultPorts } from "../late-action-result.ts";
+import { AutomationStudioLateActionResults, type AutomationStudioLateActionResultPorts } from "../late-action-result.ts";
 
 const owner = { projectId: "project.late", runId: "run.late" };
 
@@ -84,15 +84,16 @@ describe("a late action result on its run's evidence", () => {
     });
   });
 
-  it("records the same answer once, and keeps only the newest past its bound", async () => {
+  it("records the same answer once, and keeps every late result, past the twenty it once kept", async () => {
     const { results, current, ports } = harness(detail());
     await results.record(late());
     await results.record(late());
     expect(ports.saveFlowRunDetail).toHaveBeenCalledTimes(1);
-    for (let index = 0; index < AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT + 2; index += 1) await results.record(late({ commandId: `command.extra.${index}` }));
+    for (let index = 0; index < 22; index += 1) await results.record(late({ commandId: `command.extra.${index}` }));
     const kept = current()?.metadata?.lateActionResults as Array<{ commandId: string }>;
-    expect(kept).toHaveLength(AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT);
-    expect(kept.at(-1)?.commandId).toBe(`command.extra.${AUTOMATION_STUDIO_LATE_ACTION_RESULTS_LIMIT + 1}`);
+    expect(kept).toHaveLength(23);
+    expect(kept[1]?.commandId).toBe("command.extra.0");
+    expect(kept.at(-1)?.commandId).toBe("command.extra.21");
   });
 
   it("is not recorded when its command named no run, or its run has no stored detail", async () => {

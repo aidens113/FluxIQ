@@ -1,6 +1,6 @@
 import type { AutomationStudioRuntimeRunSummaryPage } from "../../../persistence/automation/index.ts";
 import type { AutomationStudioBootstrapAdaptationStore } from "../bootstrap-adaptations.ts";
-import { compareFlowAdaptationSummaries, compareFlowRunSummaries } from "./ordering.ts";
+import { compareFlowAdaptationSummaries, compareFlowRunSummaries, firstRunOfEachFlow } from "./ordering.ts";
 import { bootstrapAdaptationSummary } from "./conversions.ts";
 import { adaptationSummaryFromTypedStore } from "./sql-conversions.ts";
 import type { AutomationStudioSqlInstructionSummary, AutomationStudioSqlSubflow } from "../../../persistence/automation/index.ts";
@@ -282,7 +282,7 @@ export class AutomationStudioSummaryStore {
 
   async listSqlFlowRunSummaryPage(
     repository: SQLiteRepository<JsonObject>,
-    input: { flowId?: string; status?: string; search?: string; sort: "updated" | "started" | "duration" | "actions" | "status"; direction: "asc" | "desc"; limit: number; offset: number }
+    input: { flowId?: string; status?: string; search?: string; sort: "updated" | "started" | "duration" | "actions" | "status"; direction: "asc" | "desc"; onePerFlow?: boolean; limit: number; offset: number }
   ): Promise<AutomationStudioFlowRunSummaryPage> {
     const clauses: string[] = [];
     const params: unknown[] = [];
@@ -306,13 +306,16 @@ export class AutomationStudioSummaryStore {
       status: "lower(coalesce(json_extract(data, '$.status'), ''))"
     } as const;
     const where = clauses.length ? `where ${clauses.join(" and ")}` : "";
-    const orderBy = sortExpressions[input.sort];
+    const order = `${sortExpressions[input.sort]} ${input.direction}, id ${input.direction}`;
+    const flowOf = "json_extract(data, '$.flowId')";
+    // One run of each Flow: the first the order gives it, chosen in the query so no Flow costs a read of its own.
+    const counted = input.onePerFlow ? `count(distinct ${flowOf})` : "count(*)";
+    const listed = input.onePerFlow
+      ? `(select data, id, updated_at_ms, row_number() over (partition by ${flowOf} order by ${order}) as flow_position from ${repository.tableName} ${where}) where flow_position = 1`
+      : `${repository.tableName} ${where}`;
     const result = await repository.transaction({}, async (transaction) => {
-      const totalRow = await transaction.get<{ total: number }>(`select count(*) as total from ${repository.tableName} ${where}`, params);
-      const rows = await transaction.all<{ data: string }>(
-        `select data from ${repository.tableName} ${where} order by ${orderBy} ${input.direction}, id ${input.direction} limit ? offset ?`,
-        [...params, input.limit, input.offset]
-      );
+      const totalRow = await transaction.get<{ total: number }>(`select ${counted} as total from ${repository.tableName} ${where}`, params);
+      const rows = await transaction.all<{ data: string }>(`select data from ${listed} order by ${order} limit ? offset ?`, [...params, input.limit, input.offset]);
       return { total: totalRow?.total ?? 0, runs: rows.map((row) => JSON.parse(row.data) as unknown as AutomationStudioFlowRunSummary) };
     });
     return { runs: result.runs, total: result.total, limit: input.limit, offset: input.offset };
@@ -568,19 +571,25 @@ export class AutomationStudioSummaryStore {
     return await listAutomationStudioRuntimeSummarySqlPage(this.runtimeSummaryRepository(projectId), filter);
   }
 
-  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
+  /**
+   * A page of the project's runs. With `onePerFlow`, of each Flow's matching runs only the one the order puts first
+   * (its newest, ordered by `updated` descending), and `total` counts Flows: every Flow's newest run in one read.
+   */
+  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; onePerFlow?: boolean; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
     const limit = clampInteger(input.limit, 1, 100, 25);
     const offset = clampInteger(input.offset, 0, 1_000_000, 0);
     const search = input.search?.trim().toLowerCase();
     const direction = input.direction === "asc" ? "asc" : "desc";
     const sort = input.sort ?? "updated";
+    const onePerFlow = input.onePerFlow === true;
     if (!this.paths.root) {
       const index = await this.indexes.readFlowRunIndex(input.projectId);
-      const scoped = (index.runs ?? []).filter((item) =>
+      const matching = (index.runs ?? []).filter((item) =>
         (!input.flowId || item.flowId === input.flowId)
         && (!input.status || item.status === input.status)
         && (!search || item.runId.toLowerCase().includes(search) || item.flowId.toLowerCase().includes(search))
       ).sort((left, right) => compareFlowRunSummaries(left, right, sort, direction));
+      const scoped = onePerFlow ? firstRunOfEachFlow(matching) : matching;
       return { runs: scoped.slice(offset, offset + limit), total: scoped.length, limit, offset };
     }
     const typed = await this.tryWithRuntimeStreamStore(input.projectId, async (store) => {
@@ -590,6 +599,7 @@ export class AutomationStudioSummaryStore {
         ...(search ? { search } : {}),
         sort,
         direction,
+        onePerFlow,
         limit,
         offset
       });
@@ -607,6 +617,7 @@ export class AutomationStudioSummaryStore {
       ...(search ? { search } : {}),
       sort,
       direction,
+      onePerFlow,
       limit,
       offset
     });

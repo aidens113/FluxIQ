@@ -24,11 +24,12 @@ import type { AutomationStudioFlowBootstrapPermissionHeard } from "../../../../.
 import { ProgramJsonStore } from "../../../../persistence/program-state/storage.ts";
 import type { AutomationStudioFlowPaths, AutomationStudioProjectPaths } from "../../paths/index.ts";
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
+import { automationStudioAnswerFirstKeptNewest } from "../kept-newest/index.ts";
 import type { AutomationStudioAnswerFirstChatPermission } from "./chat.ts";
 
 const STORE_FILE = "chat-permission.json";
 const KIND = "answer_first_chat_permission";
-/** How many instructions' classes one chat keeps, newest last. */
+/** How many instructions' classes one chat keeps, newest last, besides those the person has not answered yet, which stay (t1131 finding 16). */
 const KEPT_NEEDS = 20;
 
 type Stored = { kind: typeof KIND; schemaVersion: 1; projectId: string; flowId: string; chat: AutomationStudioAnswerFirstChatPermission };
@@ -61,7 +62,9 @@ export class AutomationStudioAnswerFirstChatPermissionStore {
     await this.update(projectId, flowId, (chat) => {
       const known = chat.needs.find((entry) => entry.instruction === instruction);
       const others = chat.needs.filter((entry) => entry !== known);
-      return { ...chat, needs: [...others, { instruction, classes: gated([...(known?.classes ?? []), ...classes]) }].slice(-KEPT_NEEDS) };
+      const needs = [...others, { instruction, classes: gated([...(known?.classes ?? []), ...classes]) }];
+      const answered = new Set<string>([...chat.granted, ...chat.declined]);
+      return { ...chat, needs: automationStudioAnswerFirstKeptNewest(needs, KEPT_NEEDS, (entry) => entry.classes.some((consequence) => !answered.has(consequence))) };
     });
   }
 

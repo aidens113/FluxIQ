@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLIENT_GATEWAY_COMMAND_RUNNING_CODE } from "../../lost-answer/index.ts";
 import { clientGatewayReconciledResult } from "../reconciled-result.ts";
 import { readClientGatewayReconcileAnswer } from "../answer-reading.ts";
 import { clientGatewaySessionAnswersReconcile } from "../session-answers.ts";
@@ -22,11 +23,11 @@ describe("reading a client's reconcile answer", () => {
     expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "landed", result: { commandId: "command.1", status: "done" } })).toEqual({ commandId: "command.1", state: "unknown" });
   });
 
-  it("keeps whether an unknown act can last only when it is said as true or false, and only on unknown", () => {
-    expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "unknown", lasting: false })).toEqual({ commandId: "command.1", state: "unknown", lasting: false });
-    expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "unknown", lasting: true })).toEqual({ commandId: "command.1", state: "unknown", lasting: true });
-    expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "unknown", lasting: "no" })).toEqual({ commandId: "command.1", state: "unknown" });
-    expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "running", lasting: false })).toEqual({ commandId: "command.1", state: "running" });
+  it("reads nothing else an answer carries, such as a word on whether its act can last", () => {
+    for (const lasting of [false, true, "no"]) {
+      expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "unknown", lasting })).toEqual({ commandId: "command.1", state: "unknown" });
+      expect(readClientGatewayReconcileAnswer("command.1", { commandId: "command.1", state: "running", lasting })).toEqual({ commandId: "command.1", state: "running" });
+    }
   });
 });
 
@@ -36,42 +37,20 @@ describe("the result a reconciled command settles with", () => {
     expect(result).toMatchObject({ commandId: "command.1", status: "unknown", metadata: { reconciled: "landed" } });
   });
 
-  it("is a retryable failure that did nothing for an unknown act that cannot last, and timed_out for any other unknown", () => {
-    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "unknown", lasting: false }, 100)).toMatchObject({
-      status: "failed",
-      failure: { category: "timeout", code: "client_gateway.command_unknown_not_lasting", retryable: true, stage: "dispatch", effect: "unacted" },
-      payload: { status: "unknown_not_lasting" },
-      metadata: { reconciled: "unknown" }
-    });
-    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "unknown", lasting: true }, 100)).toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
-    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "unknown" }, 100)).toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
+  it("is timed_out with what it did unknown, whatever its client says of the act, and its kept lost answer is unknown", () => {
+    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "unknown" }, 100)).toMatchObject({ status: "timed_out", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, effect: "ambiguous" }, metadata: { reconciled: "unknown" } });
+    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "running" }, 100)).toMatchObject({ status: "timed_out", failure: { code: CLIENT_GATEWAY_COMMAND_RUNNING_CODE, retryable: false, effect: "ambiguous" }, metadata: { reconciled: "running" } });
+    const kept = { commandId: "command.1", status: "interrupted", failure: { category: "timeout", code: "kiosk.lost", retryable: true, effect: "unacted" } } as const;
+    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "landed", result: kept }, 100)).toMatchObject({ status: "unknown", failure: { effect: "ambiguous" }, metadata: { reconciled: "landed" } });
   });
 
-  it("is timed_out for a command sent as lasting, whatever its client says of the act, and its kept lost answer is unknown", () => {
-    for (const answer of [{ state: "unknown" }, { state: "unknown", lasting: false }, { state: "running" }] as const) {
-      expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", ...answer }, 100, true)).toMatchObject({ status: "timed_out", metadata: { reconciled: answer.state } });
-    }
-    const kept = { commandId: "command.1", status: "failed", failure: { category: "timeout", code: "kiosk.lost", retryable: true, effect: "unacted" }, payload: { status: "answer_not_kept" } } as const;
-    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "landed", result: kept }, 100, true)).toMatchObject({ status: "unknown", failure: { effect: "ambiguous" }, metadata: { reconciled: "landed" } });
-    expect(clientGatewayReconciledResult("command.1", undefined, 100, true)).toMatchObject({ status: "timed_out" });
+  it("is made again where the client never received it, and is what it kept where it landed", () => {
+    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "not_seen" }, 100)).toMatchObject({ status: "failed", failure: { code: "client_gateway.command_not_seen", retryable: true, effect: "unacted" } });
+    expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "landed", result: { commandId: "command.1", status: "succeeded" } }, 100)).toMatchObject({ status: "succeeded", metadata: { reconciled: "landed" } });
   });
 
-  it("is a retryable failure that did nothing for a command sent as one that cannot last, whatever else is said", () => {
-    for (const answer of [{ state: "unknown" }, { state: "unknown", lasting: true }, { state: "running" }] as const) {
-      expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", ...answer }, 100, false)).toMatchObject({ status: "failed", failure: { retryable: true, effect: "unacted" }, payload: { status: "unknown_not_lasting" }, metadata: { reconciled: answer.state } });
-    }
-    expect(clientGatewayReconciledResult("command.1", undefined, 100, false)).toMatchObject({ status: "failed", failure: { retryable: true, effect: "unacted" } });
-  });
-
-  it("is made again where the client never received it, and is what it kept where it landed, lasting or not", () => {
-    for (const lasting of [true, false]) {
-      expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "not_seen" }, 100, lasting)).toMatchObject({ status: "failed", failure: { code: "client_gateway.command_not_seen", retryable: true, effect: "unacted" } });
-      expect(clientGatewayReconciledResult("command.1", { commandId: "command.1", state: "landed", result: { commandId: "command.1", status: "succeeded" } }, 100, lasting)).toMatchObject({ status: "succeeded", metadata: { reconciled: "landed" } });
-    }
-  });
-
-  it("is today's timed_out, unmarked, when nobody was asked", () => {
-    expect(clientGatewayReconciledResult("command.1", undefined, 100)).toEqual({ commandId: "command.1", status: "timed_out", message: "Client action timed out after 100ms." });
+  it("is timed_out with what it did unknown, and no reconcile mark, when nobody was asked", () => {
+    expect(clientGatewayReconciledResult("command.1", undefined, 100)).toEqual({ commandId: "command.1", status: "timed_out", message: "Client action timed out after 100ms.", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
   });
 });
 

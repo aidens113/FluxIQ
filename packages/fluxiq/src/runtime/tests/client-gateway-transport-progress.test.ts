@@ -30,7 +30,7 @@ async function dispatchFromBuild(): Promise<Harness> {
   const transport = new ClientGatewayRuntimeTransport({ gateway });
   const settled = runWithAutomationStudioActivity(BUILD, () => {
     emitAutomationStudioActivity({ phase: "exploring", label: "Pressing “Next page”", detail: { kind: "tool", title: "Pressing “Next page”", status: "started" } });
-    return transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    return transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
   });
   const commandId = await sentCommandId(gateway, sessionId);
   expect(commandId).not.toBe("");
@@ -101,7 +101,7 @@ describe("a client's progress on a running command (t1099)", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 5_000 });
     const sessionId = await pair(gateway, "extension.unscoped");
     const transport = new ClientGatewayRuntimeTransport({ gateway });
-    const settled = transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    const settled = transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
     const commandId = await sentCommandId(gateway, sessionId);
     expect(commandId).not.toBe("");
     await gateway.receive(sessionId, message("client.action_progress", { commandId, kind: "humanness" }));

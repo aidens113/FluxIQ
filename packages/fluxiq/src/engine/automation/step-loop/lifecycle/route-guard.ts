@@ -2,11 +2,18 @@ import type { AutomationStudioFlowDocument } from "../../../../flows/executable/
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "../../index.ts";
 import { automationStudioNodeActLasts } from "../../defensive/index.ts";
 import type { AutomationStudioCompletedAct, AutomationStudioLifecycleRouteGuard } from "../../lifecycle-run/index.ts";
-import { automationStudioStateRouteSpan } from "../../state-routing/index.ts";
+import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT, automationStudioReturnsWithoutProgress, automationStudioStateRouteSpan, type AutomationStudioRouteTaken } from "../../state-routing/index.ts";
 import type { AutomationStudioStepLoopContext } from "../loop-context.ts";
 
 /** One frame's path as the guard judges it: its graph, its attempts, where the run is in it, and where the route leads. */
 type JudgedPath = { flow: AutomationStudioFlowDocument; attempts: readonly AutomationStudioNodeAttemptTrace[]; fromNodeId: string; toNodeId: string };
+
+/**
+ * The routes back each run has taken to its checkpoints, kept for the whole run
+ * (every frame of it: a child frame called again is a new frame, and the loop it
+ * makes runs through the frame that holds the checkpoint) and let go with the run.
+ */
+const checkpointReturns = new WeakMap<object, Map<string, AutomationStudioRouteTaken>>();
 
 /**
  * What a handler's `route` would pass, which only the step loop
@@ -22,7 +29,13 @@ type JudgedPath = { flow: AutomationStudioFlowDocument; attempts: readonly Autom
  *   record shows. For a checkpoint in a calling frame, the failing node in
  *   this frame counts too.
  * - `unreachable`: the checkpoint's node is not in that frame's graph as it
- *   runs, or that frame is not one the run is executing.
+ *   runs, or that frame is not one the run is executing, or the run has gone
+ *   back to it `AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT` times with nothing
+ *   done in between: the state-route guard's own rule
+ *   (`../../state-routing/progress-guard.ts`; user, 2026-10-02), so the step
+ *   fails and the Flow goes to repair. That is what ends a handler's route
+ *   loop; no count of routes that get somewhere does (t1131,
+ *   `../../lifecycle/budget.ts`).
  *
  * - `repeatsUnrecordedAct`: a node on the way back from the checkpoint (that
  *   node included) completed a lasting act in this run that the run's
@@ -39,6 +52,33 @@ type JudgedPath = { flow: AutomationStudioFlowDocument; attempts: readonly Autom
  * below it on the stack. The judgement is made before anything unwinds.
  */
 export function automationStudioStepLifecycleRouteGuard(ctx: AutomationStudioStepLoopContext, fromNodeId: string): AutomationStudioLifecycleRouteGuard {
+  const judged = routeJudgement(ctx, fromNodeId);
+  const invocation = ctx.options.invocation;
+  const owner: object = invocation?.run ?? ctx;
+  const taken = checkpointReturns.get(owner) ?? new Map<string, AutomationStudioRouteTaken>();
+  checkpointReturns.set(owner, taken);
+  const key = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]) => `${target.invocationId}:${target.nodeId}`;
+  // Progress is read in the frame that holds the checkpoint: that frame goes on across every route back to it.
+  const progressOf = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]) => (invocation && target.invocationId !== invocation.frame.invocationId ? invocation.run.lifecycle.frames.get(target.invocationId)?.progress : undefined) ?? ctx.runState.progress;
+  const route = (target: Parameters<AutomationStudioLifecycleRouteGuard>[0]): AutomationStudioRouteTaken => {
+    const mark = progressOf(target).mark();
+    return { mark, returns: automationStudioReturnsWithoutProgress(taken.get(key(target)), mark) };
+  };
+  const guard: AutomationStudioLifecycleRouteGuard = (target) => {
+    const verdict = judged(target);
+    if (verdict.unreachable) return verdict;
+    const { returns } = route(target);
+    if (returns <= AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT) return verdict;
+    return { ...verdict, unreachable: `The run went back to checkpoint "${target.checkpointId}" ${returns - 1} times with nothing done in between, past the limit of ${AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT}, so going back again would loop.` };
+  };
+  guard.taken = (target) => {
+    taken.set(key(target), route(target));
+    progressOf(target).routed();
+  };
+  return guard;
+}
+
+function routeJudgement(ctx: AutomationStudioStepLoopContext, fromNodeId: string): AutomationStudioLifecycleRouteGuard {
   return (target) => {
     const invocation = ctx.options.invocation;
     const own = { flow: ctx.flow, attempts: ctx.attempts, fromNodeId, toNodeId: target.nodeId };

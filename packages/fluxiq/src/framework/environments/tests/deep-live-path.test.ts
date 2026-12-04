@@ -1,7 +1,8 @@
 // A screen a thousand levels deep, and one of ten thousand nodes, go the whole way a live call goes: the client's wire
 // text in, kept, shown, named, acted on, answered with the screen after it, its effect read from the two, and recorded.
 import { describe, expect, it, vi } from "vitest";
-import { jsonText, type JsonObject, type JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayServerMessage } from "../../../client-gateway/index.ts";
 import { ofKind, openTrace, pairClient, traceScope } from "../../../client-gateway/tests/trace-tap-support.ts";

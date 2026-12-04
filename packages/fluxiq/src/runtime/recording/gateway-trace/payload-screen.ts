@@ -19,7 +19,7 @@
 // `secret` redaction at its JSON pointer. The raw text of such an event is
 // never kept.
 
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { ClientGatewayTracePayloadInput, ClientGatewayTraceRedaction } from "../../../client-gateway/index.ts";
 import { automationStudioWithoutCardNumbers, screenAutomationStudioLlmEvidence } from "../../llm/index.ts";
 

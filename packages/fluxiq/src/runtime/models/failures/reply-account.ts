@@ -83,7 +83,7 @@ export type AutomationStudioLlmProviderReplyAccount = {
   contentChars?: number;
   /** What the provider reported the call cost, where its usage was well formed. The call was paid for either way. */
   usage?: AutomationStudioLlmUsageSummary;
-  /** On `content_off_shape`: each place the reply parts from the schema, by path and rule, and never a word of what it said. */
+  /** On `content_off_shape`: every place the reply parts from the schema, by path and rule, and never a word of what it said. What the model is told of them fits the model-view allowance where it is said. */
   misses?: Array<{ path: string; rule: string }>;
 };
 
@@ -91,7 +91,6 @@ const FINISH_REASON = /^[a-z0-9_.:-]{1,40}$/i;
 /** A path of keys and places, and a rule in the schema's words: what `misses` may hold, whatever built it. */
 const MISS_PATH = /^[\w$.[\]?-]{1,200}$/u;
 const MISS_RULE = /^(?:must|is|does|fits) [\w ,"'.:-]{1,200}$/u;
-const MOST_MISSES = 8;
 const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const;
 
 /**
@@ -120,7 +119,7 @@ function boundedMisses(value: unknown): Array<{ path: string; rule: string }> {
   return value.flatMap((miss: unknown) => {
     const { path, rule } = (miss ?? {}) as { path?: unknown; rule?: unknown };
     return typeof path === "string" && typeof rule === "string" && MISS_PATH.test(path) && MISS_RULE.test(rule) ? [{ path, rule }] : [];
-  }).slice(0, MOST_MISSES);
+  });
 }
 
 function boundedUsage(value: unknown): AutomationStudioLlmUsageSummary | undefined {

@@ -3,8 +3,6 @@
 // contains are the same node with the same parameters.
 export * from "./run/node.ts";
 export * from "./run/part.ts";
-// Safe prior-call list primitive; offering/accounting is owned by the loop, never installed here.
-export * from "../node-reruns/index.ts";
 export * from "./draft-step.ts";
 export * from "./replay/replay.ts";
 export * from "./replay/draft.ts";

@@ -64,7 +64,7 @@ async function consumedFixture(operation: (h: { controller: Controller; scope: A
     };
     const sent = async (count: number): Promise<void> => { for (let i = 0; i < 100 && sends.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
     const finish = async (context: ClientGatewayCommandContext) => {
-      const response = gateway.executeAction(session.sessionId, { actionType: "synthetic.action", parameters: { items: [1, 2] } }, { context });
+      const response = gateway.executeAction(session.sessionId, { lasting: true, actionType: "synthetic.action", parameters: { items: [1, 2] } }, { context });
       await sent(1);
       const lease = await controller.resolve(context);
       const command = sends.map((raw) => JSON.parse(raw)).find((item) => item.payload.commandId === response.commandId);
@@ -87,7 +87,7 @@ describe("private consumed outcomes with the FluxNode run's SQLite and gateway",
   it.each(["succeeded", "failed"] as const)("accepts a full large %s result through the actual receipt observer and consumption gate", async (status) => consumedFixture(async (h) => {
     const first = h.issue(0), context = await h.controller.issueEffect(h.scope, first.capability);
     const committed = vi.spyOn(Store.prototype, "commitReceipt");
-    const response = h.gateway.executeAction(h.sessionId, { actionType: "synthetic.action" }, { context });
+    const response = h.gateway.executeAction(h.sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     await waitSends(h.sends);
     const result = { commandId: response.commandId, status, payload: { snapshot: { text: "actual observer evidence ".repeat(16_000) } }, ...(status === "failed" ? { failure: { category: "target_not_found" as const, code: "example.target.not_found", retryable: true, stage: "target_resolution" as const } } : {}) };
     expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(Rules.HASH_LIMIT_BYTES);
@@ -114,11 +114,11 @@ describe("private consumed outcomes with the FluxNode run's SQLite and gateway",
       await gate;
       return result;
     });
-    const response = h.gateway.executeAction(h.sessionId, { actionType: "synthetic.action" }, { context });
+    const response = h.gateway.executeAction(h.sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     await waitSends(h.sends);
     const parsed = { commandId: response.commandId, status: "succeeded" as const, payload: { records: ["synthetic"] } }, receive = h.gateway.receive(h.sessionId, { id: "held.ack", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.action_result", payload: parsed });
     await ready;
-    const exact = { binding: { schemaVersion: "gateway_command.v1" as const, ...ClientGatewayCommandContext.owner(context), commandId: response.commandId, clientId: "synthetic.client", sessionId: h.sessionId }, requestDigest: Rules.digest({ actionType: "synthetic.action" }) }, record = await h.controller.read(h.scope, exact);
+    const exact = { binding: { schemaVersion: "gateway_command.v1" as const, ...ClientGatewayCommandContext.owner(context), commandId: response.commandId, clientId: "synthetic.client", sessionId: h.sessionId }, requestDigest: Rules.digest({ lasting: true, actionType: "synthetic.action" }) }, record = await h.controller.read(h.scope, exact);
     expect(record?.state).toBe("committed");
     try {
       await expect(Outcome.observer(context)!.completed({ context, claim: exact, receipt: structuredClone(record!.receipt), result: structuredClone(parsed) })).rejects.toThrow("foreign_completion_proof");
@@ -140,7 +140,7 @@ describe("private consumed outcomes with the FluxNode run's SQLite and gateway",
     await h.controller.consume(first.consumer, context);
     await h.controller.checkpoint(h.scope);
     const second = h.issue(1), next = await h.controller.issueEffect(h.scope, second.capability);
-    const response = h.gateway.executeAction(h.sessionId, { actionType: "synthetic.action" }, { context: next });
+    const response = h.gateway.executeAction(h.sessionId, { lasting: true, actionType: "synthetic.action" }, { context: next });
     await waitSends(h.sends, 2);
     await h.gateway.receive(h.sessionId, { id: "second.ack", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.action_result", payload: { commandId: response.commandId, status: "succeeded" } });
     expect((await response.result).status).toBe("completed");
@@ -156,11 +156,11 @@ describe("private consumed outcomes with the FluxNode run's SQLite and gateway",
     const first = h.issue(0), context = await h.controller.issueEffect(h.scope, first.capability);
     await h.finish(context);
     if (kind === "counterfeit_completion") {
-      const observer = Outcome.observer(context)!, original = { binding: { schemaVersion: "gateway_command.v1" as const, ...ClientGatewayCommandContext.owner(context), commandId: Rules.commandId(ClientGatewayCommandContext.owner(context)), clientId: "synthetic.client", sessionId: h.sessionId }, requestDigest: Rules.digest({ actionType: "synthetic.action", parameters: { items: [1, 2] } }) }, record = await h.controller.read(h.scope, original);
+      const observer = Outcome.observer(context)!, original = { binding: { schemaVersion: "gateway_command.v1" as const, ...ClientGatewayCommandContext.owner(context), commandId: Rules.commandId(ClientGatewayCommandContext.owner(context)), clientId: "synthetic.client", sessionId: h.sessionId }, requestDigest: Rules.digest({ lasting: true, actionType: "synthetic.action", parameters: { items: [1, 2] } }) }, record = await h.controller.read(h.scope, original);
       expect(record?.state).toBe("committed");
       await expect(observer.completed({ claim: original, receipt: structuredClone(record!.receipt), result: { commandId: original.binding.commandId, status: "succeeded", payload: { records: ["synthetic"] } } })).rejects.toThrow("foreign_completion_proof");
     } else if (kind === "receipt_only_replay") {
-      const replay = h.gateway.executeAction(h.sessionId, { actionType: "synthetic.action", parameters: { items: [1, 2] } }, { context });
+      const replay = h.gateway.executeAction(h.sessionId, { lasting: true, actionType: "synthetic.action", parameters: { items: [1, 2] } }, { context });
       expect(await replay.result).toEqual({ status: "outcome_unknown" });
       h.handled(first.capability, context);
       await expect(h.controller.consume(first.consumer, context)).rejects.toThrow();

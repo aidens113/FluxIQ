@@ -207,6 +207,24 @@ Actual capture failures remain errors with sanitized diagnostics. A host that de
 the explicit unsupported result rather than throwing. Execution preserves the original
 host object and its method receivers; classification is a separate per-run option.
 
+### The run a host is asked about
+
+Everything an attempt asks the host about its state carries the run and the invocation of a graph it
+belongs to (`AutomationStudioHostRunScope`, `runtime/automation-host/run-scope.ts`): the action context,
+the state capture, the state diff, the repeat observation, and both requests to find a target again.
+`runId` is one execution's own, shared by every invocation nested in it and by no other execution,
+so a host never has to tell two runs of one Flow apart by their attempts' ids, which are the same.
+The attempts of one invocation follow one another.
+
+When the run has ended Core calls `runEnded({ runId })`, once, as the root frame leaves
+(`engine/automation/frames/host-run.ts`): finished, failed, stopped, parked on a question, or thrown.
+A nested invocation ends with its root run. A resumed run is a new execution with its own id. After
+the end Core asks the host nothing about that run: what a run left running behind it, such as a child
+whose time ran out, is captured no more. Core captures host state only inside a run. A build that
+explores observes through its model tools, which keep nothing here, and each test it makes of a Flow
+is a run of its own. So a host may hold what it keeps for a run strongly, with no clock, no count and
+no reliance on the collector, and let it all go at that call.
+
 ## Web boundary
 
 Core owns matching interfaces and generic confidence policy. The web domain owns selector/XPath/tag/class/attribute comparisons, browser URL interpretation, DOM candidates and calibrated web weights. The extension executes browser actions and supplies live candidates; the domain provides web adapters and recording mappings. Core never imports downstream modules.

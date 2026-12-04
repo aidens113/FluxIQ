@@ -57,7 +57,7 @@ import {
   type AutomationStudioLlmEvidenceTool,
   type AutomationStudioLlmEvidenceToolExecutionResult
 } from "../../index.ts";
-import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../../../loop-limits/index.ts";
+import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../../flow-execution-limits/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 
 export type RecordedRunName = "bigbox-run6" | "crossborder" | "everything-store-run4";
@@ -732,6 +732,8 @@ export async function replayRecordedRun(name: RecordedRunName, options: Recorded
     budget: { ...limits.loop.budget, now: () => fixedClock },
     decide,
     executeTool,
+    // The recordings hold no cost of a decision, and only one that was paid for is asked again with no wait: none is taken here.
+    waitForProvider: async () => {},
     signal: controller.signal
   });
 

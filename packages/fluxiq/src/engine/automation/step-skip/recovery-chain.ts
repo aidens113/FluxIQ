@@ -15,20 +15,14 @@ import { chooseAutomationStudioEdge } from "../graph-navigation/edge.ts";
 const MERGE_DEFINITION_ID = "builtin.control.merge";
 
 /**
- * The most steps a recovery chain may run before it reaches the join. A
- * recovery is a step or two; the bound keeps the walk finite on any graph, a
- * cycle or a long chain included. The same bound as a guarded group's.
- */
-const MAX_RECOVERY_STEPS = 32;
-
-/**
  * The node's join and the steps its failure path runs before it, in order, or
  * nothing when the node has not the recovery shape: a `success` edge straight
  * into a Merge, and a `failed` edge into at least one step, which reaches that
  * same Merge through steps that do not branch -- each has a `success` way on
- * and no `failed` route of its own -- within `MAX_RECOVERY_STEPS` steps, none
- * revisited. A `failed` edge straight into the Merge is the optional shape,
- * not a recovery, and is nothing here.
+ * and no `failed` route of its own -- however many, none revisited: the walk
+ * never visits a step twice, so it ends on any graph. It once also stopped at
+ * 32 steps (t1131). A `failed` edge straight into the Merge is the optional
+ * shape, not a recovery, and is nothing here.
  */
 export function automationStudioStepRecoveryChain(flow: Pick<AutomationStudioFlowDocument, "nodes" | "edges">, node: AutomationStudioFlowNode): { join: string; steps: string[] } | undefined {
   const success = chooseAutomationStudioEdge(flow, node.id, "success", node.definitionId);
@@ -36,10 +30,12 @@ export function automationStudioStepRecoveryChain(flow: Pick<AutomationStudioFlo
   if (!failed || !success || flow.nodes.find((candidate) => candidate.id === success.targetNodeId)?.definitionId !== MERGE_DEFINITION_ID) return undefined;
   const join = success.targetNodeId;
   const steps: string[] = [];
+  const visited = new Set<string>([node.id]);
   let at = failed.targetNodeId;
-  for (let count = 0; count <= MAX_RECOVERY_STEPS; count += 1) {
+  for (;;) {
     if (at === join) return steps.length ? { join, steps } : undefined;
-    if (at === node.id || steps.includes(at)) return undefined;
+    if (visited.has(at)) return undefined;
+    visited.add(at);
     const step = flow.nodes.find((candidate) => candidate.id === at);
     if (!step || flow.edges.some((edge) => edge.sourceNodeId === at && edge.sourcePortId === "failed")) return undefined;
     steps.push(at);
@@ -47,5 +43,4 @@ export function automationStudioStepRecoveryChain(flow: Pick<AutomationStudioFlo
     if (!next) return undefined;
     at = next.targetNodeId;
   }
-  return undefined;
 }

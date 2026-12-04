@@ -1,3 +1,4 @@
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "./max-declared-attempts.ts";
 import { durationMs } from "./shared.ts";
 import { defineBuiltinNode, emptyResult } from "../shared/index.ts";
 
@@ -27,7 +28,7 @@ export const retryNode = defineBuiltinNode({
     { id: "failed", label: "Failed", valueType: "any" }
   ],
   parameters: [
-    { id: "attempts", label: "Maximum tries", description: "How many times this branch may be attempted.", valueType: "number", defaultValue: 3 },
+    { id: "attempts", label: "Maximum tries", description: "How many times this branch may be attempted.", valueType: "number", defaultValue: 3, constraints: { minimum: 1, maximum: AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } },
     { id: "delayMs", label: "Wait between tries", description: "Base delay in milliseconds before another attempt.", valueType: "number", defaultValue: 500 },
     {
       id: "backoff",

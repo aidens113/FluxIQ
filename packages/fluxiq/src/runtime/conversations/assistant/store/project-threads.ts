@@ -24,6 +24,7 @@ export type PanelAssistantProjectConversations = {
   appendTurn(input: { projectId: string; conversationId: string; text: string; actorId?: string | undefined; attachment?: AutomationStudioConversationAttachment | undefined }): Promise<AutomationStudioConversationTurn>;
   appendAutomationTurn(input: { projectId: string; conversationId: string; text: string; ask: AutomationStudioConversationAskInput | null; attachment: AutomationStudioConversationAttachment | null }): Promise<AutomationStudioConversationTurn>;
   recentTurns(input: { projectId: string; conversationId: string; count: number }): Promise<AutomationStudioConversationTurn[]>;
+  personTurnBefore(input: { projectId: string; conversationId: string; turnId: string }): Promise<AutomationStudioConversationTurn | null>;
   getAsk(input: { projectId: string; askId: string }): Promise<AutomationStudioConversationAsk | null>;
   answerAsk(input: { projectId: string; askId: string; kind: "grant" | "deny"; actorId?: string | undefined }): Promise<AutomationStudioConversationAsk>;
 };

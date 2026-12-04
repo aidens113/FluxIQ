@@ -19,7 +19,6 @@ describe("the recovery ladder's end, by what happens next", () => {
   it("says the run stops here when nothing takes it on and no fix comes", () => {
     expect(stop({ attempts: 2, test: true, next: "stop" })).toEqual({ title: "Trying again didn't help", text: "FluxIQ tried the step again and it still didn't work, so the test stops here at this step." });
     expect(stop({ attempts: 1, retryable: false, next: "stop" }).text).toBe("Another try wouldn't change what happened, so the run stops here at this step.");
-    expect(stop({ attempts: 1, mayAbsorb: false, next: "stop" }).text).toBe("The run has already waited as long as it may, so it stops here at this step.");
     expect(stop({ attempts: 1, actUncertain: true, next: "stop" }).text).toBe("FluxIQ can't tell whether the step went through, and repeating it could do it twice, so the run stops here at this step.");
   });
 
@@ -38,7 +37,7 @@ describe("the recovery ladder's end, by what happens next", () => {
 
   it("uses plain words, with no codes or graph terms", () => {
     for (const next of ["on_fail", "goes_on", "repair", "stop"] as const) {
-      for (const run of [{ attempts: 1 }, { attempts: 2 }, { attempts: 1, actUncertain: true }, { attempts: 1, mayAbsorb: false }, { attempts: 1, retryable: false }]) {
+      for (const run of [{ attempts: 1 }, { attempts: 2 }, { attempts: 1, actUncertain: true }, { attempts: 1, retryable: false }]) {
         const said = stop({ ...run, next });
         expect(`${said.title} ${said.text}`).not.toMatch(/\b(handle|handler|node|port|resubmit)\b|\{|_/iu);
       }

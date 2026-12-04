@@ -1,5 +1,5 @@
 import { parseAutomationStudioLlmProviderRefusal, type AutomationStudioLlmProviderRefusal } from "./refusal/index.ts";
-import { automationStudioLlmProviderThrowRead, type AutomationStudioLlmProviderThrowRead } from "./throw/index.ts";
+import { automationStudioLlmProviderThrowNetwork, automationStudioLlmProviderThrowRead, type AutomationStudioLlmProviderThrowRead } from "./throw/index.ts";
 import { automationStudioLlmProviderReplyAccount, type AutomationStudioLlmProviderReplyAccount } from "./reply-account.ts";
 import type { AutomationStudioLlmUsageSummary } from "../contracts/index.ts";
 
@@ -64,6 +64,18 @@ export const AUTOMATION_STUDIO_LLM_PROVIDER_CALL_ERROR_CODES = Object.freeze([
   // Not a rate limit and not a credential fault, and no retry fixes it.
   "llm.provider_balance_exhausted",
   "llm.provider_rate_limited",
+  // The provider said when to come back, and that is longer than Core ever
+  // sleeps between two asks: the run waits for the person instead of on a timer
+  // (`../retry/call.ts`), told when.
+  "llm.provider_asked_to_wait",
+  // The call threw the same thing several times in a row and nothing shows any
+  // of it was sent: a fault on this side of the provider, which asking again
+  // cannot pass (`../retry/call.ts`).
+  "llm.provider_threw_the_same",
+  // The run's asks of one kind ran out of time several times in a row with no
+  // sign that a reply was on its way: the reply takes longer than it is given,
+  // so asking the same way again cannot get it (`../retry/call.ts`).
+  "llm.provider_timed_out_the_same",
   "llm.provider_timeout",
   "llm.provider_aborted",
   "llm.provider_redirect_rejected",
@@ -112,6 +124,12 @@ export type AutomationStudioLlmProviderInputSize = {
   contextWindowTokens: number;
 };
 
+/**
+ * How long a model service may be silent before a call to it ends, and the most a
+ * caller may allow. A reply that keeps arriving has no end set on it; a provider
+ * that gives no sign of its progress gets this long for the whole call
+ * (`../retry/call.ts`).
+ */
 export const AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS = 20_000;
 export const AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS = 45_000;
 
@@ -170,15 +188,27 @@ export class AutomationStudioLlmProviderError extends Error {
     /** The refused request's size, on `llm.provider_input_budget_exceeded` only. */
     readonly inputSize?: AutomationStudioLlmProviderInputSize,
     /**
-     * What the provider reported the call cost, on any refusal of a reply that
-     * arrived with well-formed usage -- output Core would not take, a reply cut
-     * off at its limit, usage over the request's limits -- not only the
-     * malformed cases `reply` describes. The call was paid for either way, and
-     * without this the run's ledger and the build's purse charged it at its
-     * hold: `run-muqiojz4-04a7a8fc` step 0108 cost $0.0041 and was charged
-     * $0.0144.
+     * What the call cost. On any refusal of a reply that arrived with
+     * well-formed usage -- output Core would not take, a reply cut off at its
+     * limit, usage over the request's limits -- it is what the provider
+     * reported, not only for the malformed cases `reply` describes: the call was
+     * paid for either way, and without this the run's ledger and the build's
+     * purse charged it at its hold (`run-muqiojz4-04a7a8fc` step 0108 cost
+     * $0.0041 and was charged $0.0144).
+     *
+     * On a call that was sent and then failed before its reply ended -- a
+     * dropped stream, a timeout, an abort -- it is what the adapter measured:
+     * the input as the provider counted it or, before it said, as Core measured
+     * what was sent, and the output that had arrived. Numbers only. A call the
+     * provider refused before generating, and one that was never sent, carry
+     * none (`./charge.ts` says what each is charged).
      */
-    readonly paid?: AutomationStudioLlmUsageSummary
+    readonly paid?: AutomationStudioLlmUsageSummary,
+    /**
+     * How long the provider itself asked to be left alone, in milliseconds
+     * (`Retry-After` on its answer), read by `../retry/hint.ts` and waited in full.
+     */
+    readonly retryAfterMs?: number
   ) {
     super(message);
   }
@@ -206,7 +236,7 @@ export function normalizedAutomationStudioLlmProviderFailure(error: unknown): {
   reply?: AutomationStudioLlmProviderReplyAccount;
   /** The refused request's size, when the adapter refused it as too large. */
   inputSize?: AutomationStudioLlmProviderInputSize;
-  /** What the provider reported a refused reply cost, numbers only. Bounded again here. */
+  /** What the call cost, reported or measured, numbers only. Bounded again here. */
   paid?: AutomationStudioLlmUsageSummary;
   /**
    * What an untyped throw was, as read (`throw-account/`). Only on
@@ -239,15 +269,29 @@ export function normalizedAutomationStudioLlmProviderFailure(error: unknown): {
       ...(paid ? { paid } : {})
     };
   }
+  // A saved key that cannot be opened throws its own error, so that a chat can say
+  // which (`../secrets/`): nothing was sent, and only a person can put the key right.
+  if (savedKeyUnopenable(error)) {
+    const code = "llm.provider_secret_unavailable";
+    return { code, message: safeProviderFailureMessage(code), retryable: false, provenance: defaultProviderFailureProvenance(code) };
+  }
   // The code says only that something threw. What threw is the one thing that
   // can tell a reset socket from a failed name lookup from a bug in an adapter,
-  // and `run-mun5e1ie-5aeefbbd` was stored without it.
+  // and `run-mun5e1ie-5aeefbbd` was stored without it. It is asked again as a
+  // typed 5xx is, after a wait that grows: nothing says it cannot pass, and until
+  // t1131 "not retryable" meant it was never waited for at all -- a scripted model
+  // that only threw was asked over 900 times in minutes (t1136).
+  // Until it answers, its call is charged what it was held at, since nothing
+  // says it was not sent (`./charge.ts`), and the same throw several times in a
+  // row is not the service and waits for a person (`../retry/call.ts`). A throw
+  // whose own code says no connection was ever made was not sent.
   const thrown = automationStudioLlmProviderThrowRead(error);
+  const neverConnected = automationStudioLlmProviderThrowNetwork(error) === "never_connected";
   return {
     code: "llm.provider_request_failed",
     message: "The LLM provider request failed before a valid response was returned.",
-    retryable: false,
-    provenance: { providerInvocation: "unknown", providerResponse: "unknown" },
+    retryable: true,
+    provenance: neverConnected ? { providerInvocation: "not_attempted", providerResponse: "not_received" } : { providerInvocation: "unknown", providerResponse: "unknown" },
     ...(thrown ? { thrown } : {})
   };
 }
@@ -322,6 +366,15 @@ function sizedInputBudgetMessage(size: AutomationStudioLlmProviderInputSize): st
   return `The LLM provider refused the request before sending it: an estimated ${size.estimatedInputTokens} input tokens (${size.estimatedInputBytes} bytes) plus ${size.maxOutputTokens} reserved for the reply, over its ${size.maxInputTokens}-token input or ${size.maxTotalTokens}-token total limit; the model's context window is ${size.contextWindowTokens} tokens. Nothing was trimmed to fit.`;
 }
 
+/** The codes a saved key that cannot be opened throws under (`../secrets/session-key.ts`). */
+const UNOPENABLE_KEY_CODES: ReadonlySet<string> = new Set(["legacy_recovery_required", "host_protection_unavailable", "ciphertext_invalid"]);
+
+function savedKeyUnopenable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as Error & { code?: unknown };
+  return typeof code === "string" && UNOPENABLE_KEY_CODES.has(code);
+}
+
 function structurallyTypedProviderError(error: unknown): {
   code: AutomationStudioLlmProviderErrorCode;
   retryable: boolean;
@@ -349,6 +402,7 @@ function defaultProviderFailureProvenance(code: AutomationStudioLlmProviderError
     case "llm.provider_auth_failed":
     case "llm.provider_balance_exhausted":
     case "llm.provider_rate_limited":
+    case "llm.provider_asked_to_wait":
     case "llm.provider_redirect_rejected":
     case "llm.provider_response_oversize":
     case "llm.provider_output_padding_truncated":
@@ -361,9 +415,12 @@ function defaultProviderFailureProvenance(code: AutomationStudioLlmProviderError
       return { providerInvocation: "attempted", providerResponse: "received" };
     case "llm.provider_network_error":
       return { providerInvocation: "attempted", providerResponse: "unknown" };
+    case "llm.provider_threw_the_same":
+      return { providerInvocation: "unknown", providerResponse: "unknown" };
     case "llm.provider_secret_unavailable":
       return { providerInvocation: "not_attempted", providerResponse: "not_received" };
     case "llm.provider_timeout":
+    case "llm.provider_timed_out_the_same":
     case "llm.provider_aborted":
       return { providerInvocation: "unknown", providerResponse: "not_received" };
     default: {
@@ -383,6 +440,9 @@ function safeProviderFailureMessage(code: AutomationStudioLlmProviderErrorCode):
     "llm.provider_auth_failed": "The LLM provider rejected the configured credential.",
     "llm.provider_balance_exhausted": "The LLM provider refused the request because the account's balance is exhausted.",
     "llm.provider_rate_limited": "The LLM provider rate limited the request.",
+    "llm.provider_asked_to_wait": "The LLM provider said to come back later than Core waits between asks.",
+    "llm.provider_threw_the_same": "The LLM provider call threw the same thing several times in a row, with nothing to show it was sent.",
+    "llm.provider_timed_out_the_same": "The LLM provider request ran out of time several times in a row, with no sign of a reply.",
     "llm.provider_timeout": "The LLM provider request timed out.",
     "llm.provider_aborted": "The LLM provider request was cancelled.",
     "llm.provider_redirect_rejected": "The LLM provider attempted a forbidden redirect.",

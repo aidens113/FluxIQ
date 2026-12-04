@@ -78,7 +78,7 @@ describe("AutomationStudioClientGatewayBridge and secret values", () => {
       return { ...response, result: response.result.then((result) => ({ ...result, payload: { view: viewWithSecret() } })) };
     };
     vi.spyOn(gateway, "executeAction").mockImplementationOnce(leaky as unknown as typeof gateway.executeAction);
-    const acting = bridge.executeAction(session.sessionId, { actionType: "kiosk.type" });
+    const acting = bridge.executeAction(session.sessionId, { lasting: true, actionType: "kiosk.type" });
     await gateway.receive(session.sessionId, message("client.action_result", { commandId, status: "succeeded" }));
     await acting;
 

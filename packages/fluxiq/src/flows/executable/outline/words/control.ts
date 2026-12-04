@@ -25,7 +25,9 @@ export function outlineControlWords(node: AutomationStudioFlowNode, fedBy: Autom
     case "builtin.control.loop":
       return `Repeat while ${lowerFirst(own ?? fed ?? bound(params.condition) ?? "the check passes")}:`;
     default:
-      return `Repeat, at most ${typeof params.most === "number" ? params.most : outlineValueWords(params.most ?? 50)} times:`;
+      // No count unless its author wrote one (`components/automation/control-flow/repeat.ts`).
+      if (params.most === undefined || params.most === null) return "Repeat until there is nothing more:";
+      return `Repeat, at most ${typeof params.most === "number" ? params.most : outlineValueWords(params.most)} times:`;
   }
 }
 

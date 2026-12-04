@@ -58,13 +58,13 @@ describe("automationStudioClearedLayersOf", () => {
     expect(automationStudioClearedLayersOf({ clearedLayers: [{ kind: "other", control }] })).toEqual([{ kind: "other", control }]);
   });
 
-  it("collapses whitespace, hides token-shaped runs and holds the words to 40 characters", () => {
+  it("collapses whitespace, hides token-shaped runs and keeps the words whole", () => {
     const [spaced] = automationStudioClearedLayersOf({ clearedLayers: [{ kind: "other", control: "  Not \n\t now " }] });
     expect(spaced).toEqual({ kind: "other", control: "Not now" });
     const [token] = automationStudioClearedLayersOf({ clearedLayers: [{ kind: "other", control: "Close a1b2c3d4e5f6g7h8i9j0k1" }] });
     expect(token?.control).not.toMatch(/a1b2c3d4e5f6/u);
     const [long] = automationStudioClearedLayersOf({ clearedLayers: [{ kind: "other", control: "Close this window and never show me this again please" }] });
-    expect(long!.control.length).toBeLessThanOrEqual(40);
+    expect(long!.control).toBe("Close this window and never show me this again please");
   });
 
   it("drops an entry with an unknown kind or unreadable words, and keeps the rest", () => {
@@ -91,7 +91,7 @@ describe("automationStudioClearedLayersOf", () => {
   // t516: the layer's own name and the pressed control's own name ride beside the closed words, bounded the way the
   // activity stream bounds text, so the run can learn the interruption as a handler that waits for that layer by its
   // words and presses that control.
-  it("keeps the layer's name and the pressed control's name, bounded, and drops an unreadable one", () => {
+  it("keeps the layer's name and the pressed control's name whole, and drops an unreadable one", () => {
     const payload = { clearedLayers: [
       { kind: "other", control: "Maybe later", name: "  Join the reading club\n for free holds ",controlName: "Maybe later, I will browse first" },
       { kind: "other", control: "Close", name: 4, controlName: "   " },
@@ -100,7 +100,7 @@ describe("automationStudioClearedLayersOf", () => {
     const [named, unnamed, bounded] = automationStudioClearedLayersOf(payload);
     expect(named).toEqual({ kind: "other", control: "Maybe later", name: "Join the reading club for free holds", controlName: "Maybe later, I will browse first" });
     expect(unnamed).toEqual({ kind: "other", control: "Close" });
-    expect(bounded!.name!.length).toBeLessThanOrEqual(120);
+    expect(bounded!.name).toBe("A notice ".repeat(30).trim());
     expect(bounded!.controlName).not.toMatch(/a1b2c3d4e5f6/u);
   });
 
@@ -118,9 +118,9 @@ describe("automationStudioClearedLayersOf", () => {
     ]);
   });
 
-  it("keeps at most twelve layers", () => {
+  it("reads every layer the client reported, past the twelve it once stopped at", () => {
     const clearedLayers = Array.from({ length: 20 }, () => ({ kind: "rate_limit", control: "OK" }));
-    expect(automationStudioClearedLayersOf({ clearedLayers })).toHaveLength(12);
+    expect(automationStudioClearedLayersOf({ clearedLayers })).toHaveLength(20);
   });
 
   it.each<[string, unknown]>([

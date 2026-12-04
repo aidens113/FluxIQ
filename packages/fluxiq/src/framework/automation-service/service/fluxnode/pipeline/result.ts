@@ -2,11 +2,9 @@ import type { DataLineage, DatasetRef, FluxNodeCost, FluxNodeRunEndingCode, Flux
 import type { JsonValue } from "../../../../../core/index.ts";
 import type { PipelineRecord } from "../../pipelines/index.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
-import { fluxNodeInferredType } from "../outputs/index.ts";
+import { fluxNodeInferredType, fluxNodeResultLineage } from "../outputs/index.ts";
 import type { FluxNodeRegisteredPipeline } from "./registered-pipeline.ts";
 
-const MOST_LINEAGE = 1000;
-const MOST_DATASETS = 64;
 
 export type PipelineResultInput = {
   run: FluxNodeRun;
@@ -35,8 +33,8 @@ export function fluxNodePipelineResult(input: PipelineResultInput): FluxNodeRunR
   const { run, registered } = input;
   const status: FluxNodeRunStatus = input.failed ? "failed" : input.status;
   const outputs: JsonValue | undefined = input.records === undefined ? undefined : input.records.map((record) => record.data);
-  const lineage: DataLineage[] = (input.records ?? []).flatMap((record, index) => record.lineage.map((entry) => ({ ...entry, pointer: `/${index}${entry.pointer}` }))).slice(0, MOST_LINEAGE);
-  const datasets = (input.datasets ?? []).slice(0, MOST_DATASETS);
+  const lineage: DataLineage[] = fluxNodeResultLineage((input.records ?? []).flatMap((record, index) => record.lineage.map((entry) => ({ ...entry, pointer: `/${index}${entry.pointer}` }))));
+  const datasets = [...(input.datasets ?? [])];
   return {
     runId: run.runId, name: run.target.name, specHash: registered.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
     ...(outputs === undefined ? {} : { outputs }),
@@ -46,7 +44,7 @@ export function fluxNodePipelineResult(input: PipelineResultInput): FluxNodeRunR
     cost: input.cost,
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
     ...(status === "budget_out" || status === "waiting_for_person" ? { resumeHandle: input.resumeHandle } : {}),
-    ...(status === "waiting_for_person" ? { waitingFor: input.waitingFor ?? "A person needs to act before the run can go on." } : {}),
+    ...(status === "waiting_for_person" ? { waitingFor: input.waitingFor ?? "It needs something from you before it can go on." } : {}),
     ...(input.failed ? { endingCode: input.failed.code, endingCause: input.failed.cause } : {}),
     ...(lineage.length ? { lineage } : {}),
     ...(datasets.length ? { datasets } : {}),

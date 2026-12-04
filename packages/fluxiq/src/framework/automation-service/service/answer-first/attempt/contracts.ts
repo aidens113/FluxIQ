@@ -2,7 +2,7 @@
 // path has already made (binding, provider, permission ground, routing, harness options,
 // instruction authority, the purse), and the service's own stores by what they do.
 
-import type { AutomationStudioTaskAttemptPath } from "@fluxiq/contracts/automation";
+import type { AutomationStudioTaskAttempt } from "@fluxiq/contracts/automation";
 import type { AutomationStudioRuntimeSession } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioRunControlRegistry } from "../../../run-control/index.ts";
 import type { AutomationStudioAnswerFirstFlowWriter } from "../apply-proven/index.ts";
@@ -19,13 +19,13 @@ import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResoluti
 import type { AutomationStudioCandidateOriginalSourceBinding } from "../../../../../runtime/flow-authoring/bootstrap/candidate/index.ts";
 import type { AutomationStudioFlowBootstrapSizeLimits, automationStudioFlowBootstrapActionPermissions } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { automationStudioFlowBootstrapDraftActs, AutomationStudioHarnessOptionLoopBinding, AutomationStudioLlmEvidenceLoopInput, AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioLlmHarnessInput, AutomationStudioLlmNodeDescriptions, AutomationStudioLlmProvider, AutomationStudioLlmTaskResult } from "../../../../../runtime/llm/index.ts";
-import type { AutomationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../../runtime/loop-limits/index.ts";
+import type { AutomationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioAnswerFirstOfflineInput } from "../../flow-recordings/index.ts";
 
 export type AutomationStudioAnswerFirstAttemptInput = {
-  /** The generate call's own input: what the answer is held under for a Stop (`./stop-answer.ts`). */
+  /** The generate call's own input: what the answer is held under for a Stop (`../stop/answer.ts`). */
   request: object;
   /**
    * The person's starting value for how human the run acts, 0-100, as the generate request said it (validated by its reader).
@@ -100,10 +100,10 @@ export type AutomationStudioAnswerFirstAttemptInput = {
   offline?: AutomationStudioAnswerFirstOfflineInput | undefined;
   /**
    * Where the attempt says who it is to its recording (`../../flow-recordings/attempt.ts`), so one that throws after
-   * exploring or repairing still keeps it: a reader of its id and path, set once it has opened, and taken back
-   * (`undefined`) where it tried nothing. Absent, nothing is told.
+   * exploring or repairing still keeps it: a reader of its id, path and status, set once it has opened and again once
+   * its ending is stored, and taken back (`undefined`) where it tried nothing. Absent, nothing is told.
    */
-  recording?: { identify(current: (() => { attemptId: string; path: AutomationStudioTaskAttemptPath }) | undefined): void } | undefined;
+  recording?: { identify(current: (() => Pick<AutomationStudioTaskAttempt, "attemptId" | "path" | "status">) | undefined): void } | undefined;
   /**
    * The service's run control (`../../../run-control/`): the attempt opens its session's run there while it works, so a
    * person's take over holds it before its next call to the target and hand back lets it go on (`../run-control/`).

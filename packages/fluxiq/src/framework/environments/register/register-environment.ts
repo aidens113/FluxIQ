@@ -8,7 +8,7 @@ import { environmentClientPort } from "../client/index.ts";
 import type { EnvironmentDataCaptures } from "../data/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import { environmentDomainIo, environmentDomainRegistration } from "../domain/index.ts";
-import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
+import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions, settledEnvironmentDispatch } from "../evidence/index.ts";
 import { createEnvironmentHostRuntime, EnvironmentRunViewStore } from "../host-runtime/index.ts";
 import type { JsonObject } from "../../../core/index.ts";
 import { ClientGatewayRuntimeTransport } from "../../../runtime/index.ts";
@@ -56,6 +56,7 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
     open: (scope) => fluxiq.programs.automationStudio.runDatasets.datasetCaptureWriters.open(scope)
   };
   const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port, captures });
+  const settled = settledEnvironmentDispatch({ environment, rules, names, store, dispatch });
   const nodes = environmentNodeRuntime(environment, rules, names);
   const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, captures, views: new EnvironmentRunViews(rules, () => automationStudioDomainBuildState(fluxiq, names.domainId)) }, environmentSystemInstructions(environment));
   const host = createEnvironmentHostRuntime({ environment, rules, names, store });
@@ -65,11 +66,11 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names, captures));
   fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, host, nodes, nodesIdentity: null, environment });
   fluxiq.registerDomain(environmentDomainRegistration(environment, names));
-  fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch }));
+  fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch: settled }));
   if (recording) fluxiq.programs.automationStudio.registerRecordingDomain(recording);
   if (fluxiq.activeDomainId === null) fluxiq.programs.automationStudio.bindIoRuntime(fluxiq.io, names.domainId);
   fluxiq.bindAutomationStudioNativeNodeRuntime(nodes);
-  fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, dispatch));
+  fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, settled));
   fluxiq.programs.automationStudio.bindLlmEvidenceRuntime(evidence);
   fluxiq.programs.automationStudio.bindHostRuntime(host);
   store.listen();

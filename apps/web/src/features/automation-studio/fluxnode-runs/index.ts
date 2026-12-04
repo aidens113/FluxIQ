@@ -1,4 +1,5 @@
 export { authorFlowByRun, type FlowAuthoringAnswer, type FlowAuthoringKind, type FlowAuthoringRequest } from "./author-flow-by-run";
+export { WaitingRunCard, WaitingRuns } from "./carry-on";
 export { runEndingLine } from "./ending-line";
 export { followFlowRun, type FollowFlowRunOptions } from "./follow-flow-run";
 export { flowRunSummary, type FlowRunSummary } from "./flow-run-summary";

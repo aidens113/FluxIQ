@@ -23,7 +23,7 @@ async function recordSession(traceId: string, options: { unanswered?: boolean } 
   const trace = openTrace(traceId);
   const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, trace: scope.source });
   const client = await pairClient(gateway, "client.legacy");
-  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000 }));
+  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000 }));
   await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.state_update", { state: { step: "one" } })));
   const bytes = new TextEncoder().encode("<doc>legacy</doc>");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -32,7 +32,7 @@ async function recordSession(traceId: string, options: { unanswered?: boolean } 
   await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", { commandId: press.commandId, status: "succeeded", payload: { count: 1 }, metadata: { trace: references } })));
   await expect(press.result).resolves.toMatchObject({ status: "succeeded" });
   if (options.unanswered === true) {
-    const waited = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.wait", timeoutMs: 20 }));
+    const waited = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.wait", timeoutMs: 20 }));
     await expect(waited.result).resolves.toMatchObject({ status: "timed_out" });
   }
   gateway.disconnect(client.sessionId, "socket closed");

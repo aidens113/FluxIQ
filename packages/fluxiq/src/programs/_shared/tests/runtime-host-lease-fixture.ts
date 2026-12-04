@@ -35,7 +35,7 @@ export async function runtimeHostLeaseFixture(label: string) {
   runtime.automationStudio.bindHostRuntime({ capabilities: ["action-dispatch"], hostResources: port });
   return {
     runtime, gateway, sessionId, actions, port,
-    act: (actionType: string) => gateway.executeAction(sessionId, { actionType }).result,
+    act: (actionType: string) => gateway.executeAction(sessionId, { lasting: true, actionType }).result,
     async close() {
       runtime.detach();
       await gateway.close();

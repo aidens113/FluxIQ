@@ -16,8 +16,8 @@ export type AutomationStudioKnownPart = {
   trust: AutomationStudioSubflowCard["trust"]["tier"];
 };
 
-/** The shortlist as evidence: Core's one-line note, and the parts. */
-export type AutomationStudioKnownParts = { note: string; parts: AutomationStudioKnownPart[] };
+/** The shortlist as evidence: Core's one-line note, the parts, and when the model-view allowance left some out, how many and Core's sentence saying so. */
+export type AutomationStudioKnownParts = { note: string; parts: AutomationStudioKnownPart[]; leftOut?: number; leftOutSaid?: string };
 
 /** A part that may fit, in the order the library found it: where its words ranked, when they did. */
 export type AutomationStudioKnownPartCandidate = { card: AutomationStudioSubflowCard; textRank?: number | undefined };

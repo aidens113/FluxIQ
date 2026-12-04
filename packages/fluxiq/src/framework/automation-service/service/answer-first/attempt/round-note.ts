@@ -11,6 +11,7 @@
 // words and counts. A carried-on attempt is told so, and what stands (`../carry-on/`).
 
 import type { JsonObject } from "../../../../../core/index.ts";
+import { modelViewAllowance } from "../../../../../runtime/model-presentation/index.ts";
 import { automationStudioAnswerFirstToldTried } from "../loop-signal/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 
@@ -53,7 +54,9 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
 
 function broughtWith(run: AutomationStudioAnswerFirstAttemptRun): JsonObject {
   const flowRun = flowRunTold(run);
-  const notes = run.route.notes.map(({ worked, failed, quirks }) => ({ ...(worked ? { worked } : {}), ...(failed ? { failed } : {}), ...(quirks ? { quirks } : {}) }));
+  // One allowance across the notes, the newest first: each is whole while it fits, and once it is spent a note says in one sentence that its words were left out.
+  const allowance = modelViewAllowance();
+  const notes = [...run.route.notes].reverse().map(({ worked, failed, quirks }) => ({ ...(worked ? { worked: allowance.text(worked) } : {}), ...(failed ? { failed: allowance.text(failed) } : {}), ...(quirks ? { quirks: allowance.text(quirks) } : {}) })).reverse();
   return {
     ...(run.prior ? { carriedOn: true, standing: CARRIED_ON } : {}),
     ...(run.record.data().acts.some((act) => act.carried) ? { earlierActs: EARLIER_ACTS } : {}),

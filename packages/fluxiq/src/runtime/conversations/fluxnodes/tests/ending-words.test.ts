@@ -27,6 +27,11 @@ describe("how a chat's run ended, in one line", () => {
     expect(said).not.toMatch(/stopped/u);
   });
 
+  it("says which client to connect, in the environment's own words, and that what was found is kept", () => {
+    const said = automationStudioConversationRunEndingWords(result({ status: "waiting_for_person", waitingReason: "client", waitingFor: "Connect a Kiosk client, then carry this on." }));
+    expect(said).toBe("Connect a Kiosk client, then carry this on. What I found so far is kept.");
+  });
+
   it("says a setup step in Core's words, and what a person must do otherwise", () => {
     expect(automationStudioConversationRunEndingWords(result({ status: "waiting_for_person", waitingReason: "setup", waitingFor: "Add a model key in settings." }))).toBe("Add a model key in settings.");
     expect(automationStudioConversationRunEndingWords(result({ status: "waiting_for_person", waitingReason: "person", waitingFor: "Sign in to the site." }))).toBe("This needs you before it can go on: Sign in to the site. What I found so far is kept.");

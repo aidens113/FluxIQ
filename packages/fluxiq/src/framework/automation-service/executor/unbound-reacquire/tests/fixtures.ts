@@ -7,6 +7,7 @@ import { AutomationStudioNativeNodeRuntime } from "../../../index.ts";
 import { automationStudioRunGraphOptions } from "../../../service/runtime-session/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "../../../../../engine/automation/index.ts";
 import type { AutomationStudioStepLoopContext } from "../../../../../engine/automation/step-loop/index.ts";
+import { runningInvocation } from "../../../../../engine/automation/frames/tests/running-invocation.ts";
 import { automationStudioRunState } from "../../../../../engine/automation/state/index.ts";
 import type { AutomationStudioUnboundTargetReacquireRequest } from "../../../../../runtime/automation-host/contracts/index.ts";
 import type { AutomationStudioUnboundTargetReacquireAnswer } from "../../../../../runtime/automation-host/contracts/index.ts";
@@ -62,7 +63,7 @@ export function setup(kind: "native" | "output" = "native", answer: (request: Au
 export function context(options: Partial<AutomationStudioGraphExecutionOptions> = {}) {
   const node: AutomationStudioFlowNode = { id: "act", definitionId: "example.activate", parameterValues: { selector: "old", element: { identity: "specimen-17" } } };
   const previous: AutomationStudioNodeAttemptTrace = { attemptId: "act.attempt.3", nodeId: "act", definitionId: node.definitionId, startedAt: 1, finishedAt: 1, status: "failed", inputs: {}, outputs: {}, effects: [], failure: { ...stale } };
-  const configured: AutomationStudioGraphExecutionOptions = { resolveTargetRefresh: () => ({ kind: "declared", refresh }), hostRuntime: { capabilities: [], reacquireUnboundTarget: () => found }, ...options };
+  const configured: AutomationStudioGraphExecutionOptions = { resolveTargetRefresh: () => ({ kind: "declared", refresh }), hostRuntime: { capabilities: [], reacquireUnboundTarget: () => found }, invocation: runningInvocation(), ...options };
   const ctx = { flow: graph(node), options: configured, now: () => 5, attempts: [previous], values: {}, nodesById: new Map([[node.id, node]]), runState: automationStudioRunState(configured), lifecycle: {}, arrival: { nodeId: node.id, attempts: 4, ordinal: 1, consumed: new Set() }, pendingRetry: { previousAttemptId: previous.attemptId }, nextAttemptNumber: () => 4 } as unknown as AutomationStudioStepLoopContext;
   return { ctx, node, previous };
 }

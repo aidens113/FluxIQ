@@ -200,31 +200,17 @@ describe("what a request may carry out to a person", () => {
     expect(run.request?.control.name?.endsWith("...")).toBe(true);
   });
 
-  // t195-w19b #7: the gate stopped recording at its budget, so on a long build
-  // "Place order", shown last, was asked about unnamed and the person said no.
-  it("names a control shown after the budget was spent, by forgetting the oldest text instead", async () => {
+  // t195-w19b #7 and t1131: a budget once stopped the gate recording, then made it forget the oldest, so on a long
+  // build a control the model had been shown was asked about unnamed and the person said no.
+  it.each(["first", "last"])("names a control shown %s on a build that showed far more than four million characters", async (when) => {
     const run = new AutomationStudioActionPermissionGate({ stage: "authoring" });
-    const filler = Array.from({ length: 40_001 }, (_, index) => `filler line ${String(index).padStart(6, "0")} `.padEnd(100, "x"));
-    expect(filler.reduce((total, text) => total + text.length, 0)).toBeGreaterThan(4_000_000);
-    run.observe(filler);
-    run.observe({ controls: [{ handle: "c9", name: "Place order" }] });
+    const filler = Array.from({ length: 60_000 }, (_, index) => `filler line ${String(index).padStart(6, "0")} `.padEnd(100, "x"));
+    expect(filler.reduce((total, text) => total + text.length, 0)).toBeGreaterThan(5_000_000);
+    const place = { controls: [{ handle: "c9", name: "Place order" }] };
+    for (const packet of when === "first" ? [place, filler] : [filler, place]) run.observe(packet);
     await run.checkFor(STEP)({ consequences: ["move_money"], control: { name: "Place order", kind: "button" }, verb: "press" });
 
     expect(run.request?.control.name).toBe("Place order");
-  });
-
-  it("counts a string shown again once, so a header on every page does not spend the budget", async () => {
-    // Three million characters: twice over the budget if counted twice, once under it.
-    const header = "Carden Falls Supercenter ".repeat(120_000);
-    const place = { controls: [{ handle: "c9", name: "Place order" }] };
-    // Shown after the header twice, and shown before it: either way the name is kept.
-    for (const order of [[[header], [header], place], [place, [header], [header]]]) {
-      const run = new AutomationStudioActionPermissionGate({ stage: "authoring" });
-      for (const packet of order) run.observe(packet);
-      await run.checkFor(STEP)({ consequences: ["move_money"], control: { name: "Place order", kind: "button" }, verb: "press" });
-
-      expect(run.request?.control.name).toBe("Place order");
-    }
   });
 
   it("round-trips through the strict parser, and the parser refuses a request it did not build", async () => {

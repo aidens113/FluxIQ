@@ -147,6 +147,7 @@ import type {
 import { automationStudioAttemptActRowSaysOnlyControl, automationStudioAttemptActId, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
 import { automationStudioLlmStepLogNote } from "../../llm/step-log/index.ts";
 import { parseAutomationStudioAttemptActRecordData } from "./record-data.ts";
+import { AutomationStudioAttemptActRecordWrites as RecordWrites } from "./writes.ts";
 import { AutomationStudioAttemptActRowTies as RowTies } from "./row-ties.ts";
 import { AutomationStudioAttemptActRowsLeftOut as RowsLeftOut } from "./rows-left-out.ts";
 import { AutomationStudioAttemptActItems as ActItems } from "./item-names.ts";
@@ -172,11 +173,8 @@ export class AutomationStudioAttemptActRecord {
   private readonly entries: AutomationStudioAttemptActEntry[];
   private readonly ties: RowTies;
   private place: AutomationStudioAttemptActRecordData["place"];
-  private readonly persist: ((data: AutomationStudioAttemptActRecordData) => Promise<void>) | undefined;
+  private readonly writes: RecordWrites;
   private readonly now: () => number;
-  private writing: Promise<void> = Promise.resolve();
-  private failure: { error: unknown; revision: number } | undefined;
-  private writeRevision = 0;
   private readonly asked: ((call: AutomationStudioAttemptActCall) => number | undefined) | undefined;
   /** Keyed by the call itself: only the answer to that call may replace what it began. */
   private readonly open = new Map<AutomationStudioAttemptActCall, Begun>();
@@ -199,9 +197,9 @@ export class AutomationStudioAttemptActRecord {
     const seed = options.seed === undefined ? undefined : parseAutomationStudioAttemptActRecordData(options.seed);
     if (seed && !seed.ok) throw new TypeError(`An act record's seed was not readable: ${seed.issues.join(", ")}.`);
     this.entries = seed?.ok ? seed.data.acts : [];
-    this.ties = new RowTies(seed?.ok ? seed.data.rows : []);
+    this.ties = new RowTies(seed?.ok ? seed.data : undefined);
     this.place = seed?.ok ? seed.data.place : undefined;
-    this.persist = options.persist;
+    this.writes = new RecordWrites(options.persist, () => this.data(), () => this.entries.length === 0);
     this.now = options.now ?? Date.now;
     this.asked = options.asked;
     this.targets = new AutomationStudioAttemptActKnownTargets(options.targets, () => this.entries);
@@ -402,7 +400,7 @@ export class AutomationStudioAttemptActRecord {
     const rows = given.map((row) => this.targets.row(row));
     this.targets.noteRows(given);
     for (const row of rows) this.items.noteRow(row);
-    const read = this.ties.note(rows, this.actedRows());
+    const read = this.ties.note(rows);
     this.leftOut.noteList(read);
     // An act made before the read that lists its row, however that read writes it (header of `./row-ties.ts`).
     for (const entry of this.entries) {
@@ -456,13 +454,13 @@ export class AutomationStudioAttemptActRecord {
   }
 
   data(): AutomationStudioAttemptActRecordData {
-    return structuredClone({ kind: "attempt_act_record", schemaVersion: 1, acts: this.entries, rows: this.ties.data(), ...(this.place ? { place: this.place } : {}) });
+    // The rows are handed out themselves: a row held is replaced, never changed in place (`./held-rows.ts`).
+    return { kind: "attempt_act_record", schemaVersion: 1, acts: structuredClone(this.entries), ...this.ties.data(), ...(this.place ? { place: structuredClone(this.place) } : {}) };
   }
 
   /** Waits for every write asked so far; throws an unsuperseded failure. A later committed whole snapshot repairs it. */
   async flushed(): Promise<void> {
-    await this.writing;
-    if (this.failure) throw this.failure.error;
+    await this.writes.flushed();
   }
 
   private identityOf(actionId: string, parameters: JsonObject, given: JsonObject | undefined): Identity {
@@ -484,7 +482,7 @@ export class AutomationStudioAttemptActRecord {
   private noteActedRow(given: JsonObject): void {
     const row = this.targets.row(given);
     this.items.noteRow(row);
-    this.ties.noteActed(row, this.actedRows());
+    this.ties.noteActed(row);
   }
 
   /** The record as it stood before this call began: the entry gone, or as it was. Says whether there was anything to put back. */
@@ -675,25 +673,9 @@ export class AutomationStudioAttemptActRecord {
     if (rows.length === 1) entry.rowIdentity = rows[0]!;
   }
 
-  /** Written one at a time, in the order asked; each holds the whole record, so a later write still runs after a failed one. Resolves when this write is done, with whether it was. */
+  /** Writes the whole record, after any write under way (`./writes.ts`). Resolves with whether a write that holds this change was done. */
   private changed(): Promise<boolean> {
-    const persist = this.persist;
-    if (!persist) return Promise.resolve(true);
-    const snapshot = this.data();
-    const revision = ++this.writeRevision;
-    const written = this.writing.then(async () => {
-      try {
-        await persist(snapshot);
-        // Writes are serial and each replaces the whole record. Only this commit, never an earlier completion, repairs an older gap.
-        if (this.failure && this.failure.revision <= revision) this.failure = undefined;
-        return true;
-      } catch (error) {
-        this.failure ??= { error, revision };
-        return false;
-      }
-    });
-    this.writing = written.then(() => undefined);
-    return written;
+    return this.writes.changed();
   }
 }
 

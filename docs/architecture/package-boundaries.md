@@ -33,7 +33,11 @@ The neutral browser-safe contract entry points `@fluxiq/contracts/runtime`,
 `@fluxiq/contracts/records` and `@fluxiq/contracts/recording-capture` own
 result control, record processing/datasets and capture policy.
 `@fluxiq/contracts/automation` is the shared automation contract and
-reexports the same authorities.
+reexports the same authorities. `@fluxiq/contracts/core` is the three JSON
+types alone (`JsonPrimitive`, `JsonValue`, `JsonObject`), with no runtime code,
+so any consumer can read them; `@fluxiq/contracts/json` holds the helpers that
+read and write JSON however deep it nests (`jsonText`, `jsonCopy`, `deepFold`,
+`isStackExhausted`).
 
 ### FluxNode contracts
 
@@ -779,7 +783,8 @@ draft routing, or registers a node that should end a loop.
   `run_dataset_answer_rows`, and `run_datasets.process_json`,
   `processing_json`, `processed_at_ms`.
 - The node `builtin.control.repeat` (outputs `body`, `done`, `pass`;
-  parameters `most`, default 50, at most 500, and `maxStepsPerIteration`).
+  parameters `most`, only an author's count with no default or ceiling, and
+  `maxStepsPerIteration`, at most `AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS`).
 - The routing shape `{kind: "repeat", through, while, most?}`
   (`AutomationStudioFlowDraftRepeatWhileRouting`,
   `automationStudioFlowDraftRepeatIsWhile`), and `while?`/`most?` on

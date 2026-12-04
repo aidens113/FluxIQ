@@ -60,7 +60,7 @@ import { combineAutomationStudioRouteConditions, readAutomationStudioRouteCondit
 import type { AutomationStudioFlowBootstrapIssueLocator, AutomationStudioFlowScript, AutomationStudioFlowScriptBlock, AutomationStudioFlowScriptStep } from "./contracts.ts";
 import { isAuthoringConsequenceKey, readAuthoringConsequences } from "./consequences.ts";
 import { authoringError, authoringWarning } from "./issue.ts";
-import { authoringCoreDerivedKey, authoringKey, authoringSymbol } from "./keys.ts";
+import { authoringCoreDerivedKey, authoringKey, authoringSymbol, authoringUniqueKeys } from "./keys.ts";
 import { automationStudioFlowBootstrapWordInstead } from "../parameter-words/index.ts";
 import { matchAuthoringDefinition, matchAuthoringParameter, matchAuthoringParameterContaining } from "./matching.ts";
 import { normaliseAuthoringNodeParameters } from "./normalise.ts";
@@ -68,6 +68,7 @@ import { automationStudioFlowScriptWire } from "../script-wiring/index.ts";
 import type { AuthoringPartOfStep } from "../record-defaults/index.ts";
 import { authoringNestedValue, authoringParameterValue, authoringSetAtPath, authoringWrittenValue, isJsonObject } from "./values.ts";
 import { routeAutomationStudioFlowScriptRepeats } from "./draft-routing.ts";
+import { scriptStatementQuoted } from "../script-statements/index.ts";
 import {
   automationStudioFlowBootstrapSubflowRequires, automationStudioFlowPlanRepeatOrder, automationStudioFlowPlanRepeatRowFields,
   automationStudioFlowScriptAdjacentListRepeats, automationStudioFlowScriptCalledParts,
@@ -334,7 +335,7 @@ function attachHandlers(input: {
     input.issues.push(...lowered.issues);
     if (!lowered.steps.length) continue;
     if (lowered.automation && !recovery) {
-      const key = uniqueKeys([...input.subflowKeys.filter(Boolean), "recovery"]).at(-1)!;
+      const key = authoringUniqueKeys([...input.subflowKeys.filter(Boolean), "recovery"]).at(-1)!;
       const subflow: AutomationStudioFlowBootstrapSubflow = { key, name: "Recovery", role: "recovery", nodes: [], edges: [] };
       recovery = { subflow, index: input.subflows.length, located: { blockIndex, steps: [], nodeKeys: [], edges: subflow.edges }, keyByLabel: new Map(), partInputs: undefined, handlers: 0 };
       input.subflows.push(subflow);
@@ -384,7 +385,7 @@ function partInterface(
   const outputs = part.outputs.flatMap((output) => {
     const bound = output.binding.startsWith("$step.")
       ? automationStudioScriptBinding(output.binding, undefined, { labelKeys, elsewhere: (label) => stepLabels.has(label) && stepLabels.get(label) !== blockIndex })
-      : { refused: `"${output.binding.slice(0, 60)}" is not an output of one of this part's steps; write \`$step.<label>.<output>\`.` };
+      : { refused: `${scriptStatementQuoted(output.binding)} is not an output of one of this part's steps; write \`$step.<label>.<output>\`.` };
     if (!bound || "refused" in bound) {
       issues.push(authoringError("flow_script.part_interface_invalid", `The output "${output.name}" at line ${output.line} could not be read: ${bound ? bound.refused : "it names no binding."} A part hands back only what one of its own steps gave.`, `flow.line.${output.line}`));
       return [];
@@ -397,7 +398,7 @@ function partInterface(
 /** Each block's Subflow key: `main` for the first, the block's own label or name otherwise; none for a handler's block, which is no Subflow. */
 function blockSubflowKeys(blocks: readonly AutomationStudioFlowScriptBlock[]): string[] {
   const own = blocks.flatMap((block, index) => block.handler ? [] : [index]);
-  const keys = uniqueKeys(own.map((index) => index === 0 ? "main" : authoringSymbol(blocks[index]!.label ?? blocks[index]!.name) ?? `subflow${index}`));
+  const keys = authoringUniqueKeys(own.map((index) => index === 0 ? "main" : authoringSymbol(blocks[index]!.label ?? blocks[index]!.name) ?? `subflow${index}`));
   const byBlock = blocks.map(() => "");
   own.forEach((index, at) => { byBlock[index] = keys[at]!; });
   return byBlock;
@@ -677,16 +678,6 @@ export function derivedOutputActionId(definition: AutomationStudioNodeDefinition
   if (!contract) return undefined;
   if (contract.fixedOutputId) return contract.fixedOutputId;
   return contract.allowedOutputIds?.length === 1 ? contract.allowedOutputIds[0] : undefined;
-}
-
-function uniqueKeys(candidates: string[]): string[] {
-  const seen = new Set<string>();
-  return candidates.map((candidate, index) => {
-    let key = candidate;
-    while (seen.has(key)) key = `${candidate}-${index}`.slice(0, 64);
-    seen.add(key);
-    return key;
-  });
 }
 
 function bounded(text: string, limit: number): string {

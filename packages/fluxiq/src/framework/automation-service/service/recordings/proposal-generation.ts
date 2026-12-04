@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { IoRegistry } from "../../../../io/index.ts";
 import { safeSegment } from "../../../persistence/program-state/storage.ts";
@@ -18,6 +19,16 @@ import { recordingCandidateGapTracker, recordingFlowActionCandidate, recordingMa
 // This is the service's own loop, lifted out of it. It is one responsibility --
 // run a mapper and build its proposal -- and the service had no part in it
 // beyond holding the registries it needs.
+//
+// The loop gives the event loop a turn between two entries, so the process
+// goes on serving its timers, its sockets and its other runs while a long
+// recording is mapped. The turn is the loop's own: a mapper may answer at once,
+// and awaiting an answer that is already there yields only to other promises.
+// What the mapper is shown is built before the first entry and is its own
+// (`recordingMapperCalls`), so nothing served in a turn changes what the pass
+// reads. The proposal is dated from before the first entry for the same reason:
+// an entry recorded while the pass runs is later than the proposal made without
+// it, so the proposal is not taken for one made from the recording as it now is.
 
 /** A mapper as the importer runtime binds it. */
 export type RecordingMapperBinding = {
@@ -53,6 +64,7 @@ export type RecordingProposalForMapperInput = {
  */
 export async function recordingProposalForMapper(input: RecordingProposalForMapperInput): Promise<{ proposal?: RecordingFlowProposalArtifact; issues: string[] }> {
   const { mapper, recording, mapperTimeline } = input;
+  const generatedAt = Date.now();
   const issues: string[] = [];
   const controller = new AbortController();
   const candidates: RecordingFlowActionCandidate[] = [];
@@ -63,6 +75,7 @@ export async function recordingProposalForMapper(input: RecordingProposalForMapp
   // place the recording's clock and the candidates meet.
   const gapBeforeCandidate = recordingCandidateGapTracker();
   for (const [index, entry] of mapperTimeline.entries()) {
+    if (index > 0) await nextTurn();
     const { observation, following } = calls[index]!;
     try {
       const mapped = await mapper.implementation(observation, { signal: controller.signal, elementMatcher: input.elementMatcher, following });
@@ -103,7 +116,6 @@ export async function recordingProposalForMapper(input: RecordingProposalForMapp
     issues.push(`Mapper ${mapper.definition.id} emitted no valid action candidates for recording ${recording.recordingId}. It ${seen}, matched ${mappedEntryCount}, emitted ${emittedCandidateCount} raw candidates, and accepted 0 valid candidates.`);
     return { issues };
   }
-  const now = Date.now();
   return {
     issues,
     proposal: {
@@ -115,8 +127,8 @@ export async function recordingProposalForMapper(input: RecordingProposalForMapp
       mapper: { id: mapper.definition.id, version: mapper.definition.version, packageId: mapper.packageId, packageVersion: mapper.packageVersion },
       status: "proposed",
       candidates,
-      generatedAt: now,
-      updatedAt: now,
+      generatedAt,
+      updatedAt: generatedAt,
       metadata: { rawEvidenceImmutable: true, ...input.noticeMetadata }
     }
   };

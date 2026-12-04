@@ -1,15 +1,14 @@
-// The endings of a build that reached its exploration and stopped for a person:
-// a permission it needed, or a check only a person could get past. The loop's
-// own endings, a refused completed plan and unusable decisions went with the
-// older evidence-guided build (t1114 B8b).
+// The ending of a build that reached its exploration and stopped for a person:
+// a permission it needed. The loop's own endings, a refused completed plan and
+// unusable decisions went with the older evidence-guided build (t1114 B8b).
 //
-// Each carries the loop's progress at the moment it stopped, because that is
+// It carries the loop's progress at the moment it stopped, because that is
 // what says how much of the build's cost bought what.
 
 import type { AutomationStudioLlmEvidenceLoopAccounting, AutomationStudioLlmEvidenceLoopExhaustion, AutomationStudioLlmEvidenceLoopTrace } from "../../../llm/index.ts";
 import type { AutomationStudioActionPermissionRequest } from "../../../action-permission-requests/index.ts";
 import { automationStudioFlowBootstrapEvidenceSteps } from "../evidence-loop-steps.ts";
-import { flowBootstrapDiagnosticIssueCodes, type AutomationStudioFlowBootstrapFailureDiagnostic } from "./diagnostic.ts";
+import type { AutomationStudioFlowBootstrapFailureDiagnostic } from "./diagnostic.ts";
 import { AutomationStudioFlowBootstrapGenerationError } from "./error.ts";
 
 type EvidenceAccounting = NonNullable<AutomationStudioFlowBootstrapFailureDiagnostic["accounting"]>;
@@ -38,34 +37,6 @@ export function flowBootstrapPermissionRequiredFailure(
     ...(accounting ? { accounting } : {}),
     evidenceLoop: evidenceLoopDiagnostic(progress),
     permissionRequest: request
-  });
-}
-
-/**
- * The build stopped because only a person could get past what it met, and the
- * person did not.
- *
- * Built like the permission ending, from the loop's progress when the build
- * was stopped. Not retryable as it stands: the same check would stand in front
- * of the next build, and FluxIQ never answers one itself. The one issue code
- * says why the person did not get it past, from the closed list
- * `../person-needed.ts` writes.
- */
-export function flowBootstrapUserInterventionRequiredFailure(
-  reason: string,
-  progress: EvidenceLoopProgress,
-  accounting?: EvidenceAccounting
-): AutomationStudioFlowBootstrapGenerationError {
-  const issueCodes = flowBootstrapDiagnosticIssueCodes([reason]);
-  return new AutomationStudioFlowBootstrapGenerationError({
-    code: "flow_bootstrap.user_intervention_required",
-    stage: "provider_output_validation",
-    retryable: false,
-    providerInvocation: "attempted",
-    providerResponse: "received",
-    ...(accounting ? { accounting } : {}),
-    evidenceLoop: evidenceLoopDiagnostic(progress),
-    ...(issueCodes.length ? { issueCodes } : {})
   });
 }
 

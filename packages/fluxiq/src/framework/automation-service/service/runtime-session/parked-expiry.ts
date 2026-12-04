@@ -1,5 +1,4 @@
 import type { AutomationStudioRuntimeSession } from "../../../../flows/authoring/model/index.ts";
-import { isTerminalRuntimeSessionStatus } from "./terminal-status.ts";
 import { settleAutomationStudioParkedRunWait } from "./parked-wait.ts";
 
 type Ports = {
@@ -70,20 +69,6 @@ export class AutomationStudioParkedRunExpiry {
       };
       await this.persistSettlement(projectId, { before: session, after: expired, resolution: "timed_out" });
       return expired;
-    });
-  }
-
-  /** Cancellation shares the deadline lock, so a parked ask is settled at most once. */
-  async cancel(projectId: string, runId: string, reason: string, abort: () => void): Promise<AutomationStudioRuntimeSession | null> {
-    return await this.withRun(projectId, runId, async () => {
-      const stored = await this.ports.read(projectId, runId);
-      const session = await this.retrySettlement(projectId, runId, stored);
-      if (!session || isTerminalRuntimeSessionStatus(session.status)) return session;
-      abort();
-      const now = Date.now();
-      const cancelled = this.cancelledSession(session, reason, now);
-      await this.persistSettlement(projectId, { before: session, after: cancelled, resolution: "cancelled" });
-      return cancelled;
     });
   }
 

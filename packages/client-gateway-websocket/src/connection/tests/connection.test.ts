@@ -281,8 +281,8 @@ describe("FluxIQClientGatewayConnection lineage", () => {
     const inner = clientGatewayMemoryOutboxStore();
     let failReads = false;
     const store: ClientGatewayOutboxStore = {
-      read: () => (failReads ? Promise.reject(new Error("store offline")) : inner.read()),
-      write: (state) => inner.write(state)
+      ...inner,
+      head: () => (failReads ? Promise.reject(new Error("store offline")) : inner.head())
     };
     const h = harness({ token: SYNTHETIC_TOKEN, store, onSessionReady: (connection) => connection.markSessionReady() });
     await h.outbox.setLineage("lineage.stored");
@@ -312,7 +312,7 @@ describe("FluxIQClientGatewayConnection offline queue", () => {
     await h.outbox.setLineage("lineage.stored");
     h.context.recordingId = "recording.1";
     await h.connection.send("client.state_update", { state: { step: 1 } });
-    const { entries } = await h.store.read();
+    const entries = (await h.store.entries()).map((stored) => stored.entry);
     expect(entries).toHaveLength(1);
     expect(entries[0]!.binding).toEqual({ session: "lineage.stored", projectId: "project.1", recordingId: "recording.1" });
     expect(entries[0]!.message).toMatchObject({ type: "client.state_update", clientId: "client.1" });

@@ -12,7 +12,7 @@ const ID = /^n[a-z2-7]{4,52}$/u;
 export type EnvironmentDecodedView = { view: EnvironmentView; ids: Map<EnvironmentNode, string> };
 
 /** A run read back from its stored copy (`./encode.ts`). `presented` is `assigned` itself when the view last shown was the one last assigned. */
-export type EnvironmentDecodedRun = { key: Uint8Array; given: string[]; assigned: EnvironmentDecodedView; presented?: EnvironmentDecodedView; showings: CoreShowMoreParams[] };
+export type EnvironmentDecodedRun = { key: Uint8Array; given: string[]; assigned: EnvironmentDecodedView; presented?: EnvironmentDecodedView; showings: CoreShowMoreParams[]; rowsGiven: number };
 
 /**
  * The run a stored copy holds, or nothing when it is not one: a copy that
@@ -32,13 +32,15 @@ export function decodeEnvironmentRun(stored: JsonValue): EnvironmentDecodedRun |
     if (!parsed.success) return undefined;
     showings.push(parsed.data);
   }
+  const { rowsGiven } = value;
+  if (typeof rowsGiven !== "number" || !Number.isSafeInteger(rowsGiven) || rowsGiven < 0) return undefined;
   const assigned = decodedView(value.assigned);
   if (assigned === undefined) return undefined;
   const presented = value.presented === undefined ? undefined : value.presented === "assigned" ? assigned : decodedView(value.presented);
   if (value.presented !== undefined && presented === undefined) return undefined;
   const known = new Set(given);
   for (const view of presented === undefined ? [assigned] : [assigned, presented]) for (const id of view.ids.values()) if (!known.has(id)) return undefined;
-  return { key, given, assigned, ...(presented !== undefined ? { presented } : {}), showings };
+  return { key, given, assigned, ...(presented !== undefined ? { presented } : {}), showings, rowsGiven };
 }
 
 /** A stored view, every node with its id, and the whole of it a view as the contract shapes one (`environmentViewSchema`). */

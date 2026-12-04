@@ -16,7 +16,7 @@
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { AUTOMATION_NODE_OUTPUT_REFERENCE_ROOT, isAutomationNodeParameterStateBinding, type AutomationNodeParameter } from "../../../../framework/automation-service/nodes/index.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME, AUTOMATION_STUDIO_FLOW_DRAFT_ROW_FIELD } from "../../draft/index.ts";
-import { AUTOMATION_STUDIO_FLOW_SCRIPT_ROW_INPUT } from "../script-statements/index.ts";
+import { AUTOMATION_STUDIO_FLOW_SCRIPT_ROW_INPUT, scriptStatementQuoted } from "../script-statements/index.ts";
 import { authoringNestedValue, authoringParameterValue } from "./values.ts";
 
 /** What a value written as a binding can name: this block's labelled steps by node key, whether a label is another block's, and a part's inputs. */
@@ -78,7 +78,7 @@ function wholeBinding(written: string, parameter: AutomationNodeParameter | unde
     const field = row[1] ?? "";
     return AUTOMATION_STUDIO_FLOW_DRAFT_ROW_FIELD.test(field)
       ? { value: automationStudioStateBinding(`${ROW_NAME}.${field}`) }
-      : { refused: `"$row.${field.slice(0, 64)}" names no field: a row's field is one name with no dot or space, \`$row.<field>\`, one of the fields the listing reads.` };
+      : { refused: `${scriptStatementQuoted(`$row.${field}`)} names no field: a row's field is one name with no dot or space, \`$row.<field>\`, one of the fields the listing reads.` };
   }
   const input = INPUT_FORM.exec(written);
   if (input) {
@@ -104,11 +104,11 @@ function wholeBinding(written: string, parameter: AutomationNodeParameter | unde
     const other = lowered.split(".")[0] ?? "";
     return { refused: scope.elsewhere(other)
       ? `"$step.${other}" names a step in another block; a step reads the output of an earlier step in its own block.`
-      : `"$step.${rest.slice(0, 64)}" names no labelled step of this block: write \`$step.<label>.<output>\`, with the label of an earlier step and an output its node declares.` };
+      : `${scriptStatementQuoted(`$step.${rest}`)} names no labelled step of this block: write \`$step.<label>.<output>\`, with the label of an earlier step and an output its node declares.` };
   }
   const [output, ...fields] = rest.slice(label.length + 1).split(".");
   if (!output || !OUTPUT_ID.test(output) || fields.some((field) => !field)) {
-    return { refused: `"$step.${rest.slice(0, 64)}" names no output: write \`$step.${label}.<output>\`, or \`$step.${label}.<output>.<field>\`, with an output that step's node declares.` };
+    return { refused: `${scriptStatementQuoted(`$step.${rest}`)} names no output: write \`$step.${label}.<output>\`, or \`$step.${label}.<output>.<field>\`, with an output that step's node declares.` };
   }
   return { value: automationStudioStateBinding([AUTOMATION_NODE_OUTPUT_REFERENCE_ROOT, scope.labelKeys.get(label)!, output, ...fields].join(".")) };
 }

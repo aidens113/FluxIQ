@@ -22,6 +22,13 @@ describe("which kind a result is", () => {
     expect(automationStudioAnswerFirstResult({ ...confirmed, rows: rows(), acts: [LANDED], answerText: "Two." })).toMatchObject({ kind: "rows", acts: [LANDED], answerText: { text: "Two.", author: "model" }, rows: { runId: "run.1", datasetId: "bookings" } });
   });
 
+  it("carries every act, past the 1,000 it once listed, and the result reads back whole", () => {
+    const acts = Array.from({ length: 1_001 }, (_, index) => ({ ...LANDED, id: `act.${index}` }));
+    const result = automationStudioAnswerFirstResult({ ...confirmed, acts, answerText: "Done." });
+    expect(result.acts).toHaveLength(1_001);
+    expect(parseAutomationStudioTaskResult(result).ok).toBe(true);
+  });
+
   it("is done_on_site with an act that happened, and no rows", () => {
     expect(automationStudioAnswerFirstResult({ ...confirmed, acts: [LANDED], answerText: "Done." }).kind).toBe("done_on_site");
     expect(automationStudioAnswerFirstResult({ ...confirmed, acts: [{ ...LANDED, state: "may_have_landed" }] }).kind).toBe("done_on_site");

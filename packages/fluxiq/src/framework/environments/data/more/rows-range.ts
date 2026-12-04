@@ -1,6 +1,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import { CORE_SHOW_MORE_TOOL_ID, coreShowMoreParamsSchema } from "../../../../runtime/environment-nodes/index.ts";
-import { ENVIRONMENT_DATA_TOKEN_ALLOWANCE, environmentRowsThatFit } from "../model/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS } from "../../../../runtime/model-presentation/index.ts";
+import { environmentRowsThatFit } from "../model/index.ts";
 import type { EnvironmentRunData } from "./run-data.ts";
 
 /** A range of rows as the model reads it, or why there is none. */
@@ -12,7 +13,7 @@ export type EnvironmentRowsRange = { ok: true; evidence: JsonObject } | { ok: fa
  * first, with the counts and where to go on from. Undefined when the call names
  * no rows, so the caller answers it as a range of the view.
  */
-export function environmentRowsRange(runData: EnvironmentRunData, scope: { projectId: string; flowId: string }, params: unknown, allowance: number = ENVIRONMENT_DATA_TOKEN_ALLOWANCE): EnvironmentRowsRange | undefined {
+export function environmentRowsRange(runData: EnvironmentRunData, scope: { projectId: string; flowId: string }, params: unknown, allowance: number = MODEL_VIEW_ALLOWANCE_TOKENS): EnvironmentRowsRange | undefined {
   const named: unknown = typeof params === "object" && params !== null && !Array.isArray(params) ? (params as JsonObject).run : undefined;
   if (typeof named !== "string" || !/^rows-\d+(?:-left-out)?$/u.test(named)) return undefined;
   const parsed = coreShowMoreParamsSchema.safeParse(params);

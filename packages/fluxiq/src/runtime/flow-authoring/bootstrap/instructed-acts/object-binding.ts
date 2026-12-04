@@ -40,11 +40,10 @@
 import type { AutomationStudioFlowDraftStep } from "../../draft/index.ts";
 import { automationStudioInstructedActObject, automationStudioInstructedObjectWords } from "./act/object.ts";
 import type { AutomationStudioInstructedAct } from "./contracts.ts";
+import { automationStudioInstructedStepStrings } from "./step-strings.ts";
 
 type Step = AutomationStudioFlowDraftStep;
 
-const MAX_DEPTH = 6;
-const MAX_VALUES = 400;
 /** How many of another object's own words a source must name to say the step acted on it. */
 const RIVAL_WORDS = 2;
 
@@ -68,8 +67,12 @@ export function automationStudioInstructedActStepActsOn(
   const rivals = acts.filter((other) => other !== act).map((other) => ({ act: other, words: ownWords(other) })).filter((rival) => rival.words.length);
   if (!rivals.length) return undefined;
   for (const source of sources(step, steps)) {
-    const said = new Set(source.flatMap(automationStudioInstructedObjectWords));
-    if (own.some((word) => said.has(word))) return undefined;
+    // Every value of the source is read, up to the first that names this act's own object.
+    const said = new Set<string>();
+    for (const value of automationStudioInstructedStepStrings(...source)) {
+      for (const word of automationStudioInstructedObjectWords(value)) said.add(word);
+      if (own.some((word) => said.has(word))) return undefined;
+    }
     const named = rivals
       .map((rival) => ({ act: rival.act, hits: rival.words.filter((word) => said.has(word)).length }))
       .filter((rival) => rival.hits >= RIVAL_WORDS)
@@ -97,23 +100,8 @@ export function automationStudioInstructedActsOnSaid(input: { id: string; of: st
     + `name step ${input.step} for ${input.actsOn} if it does that, and name ${input.id} on a step that acts on ${own}, running that step first if none does.`;
 }
 
-/** The step's record as the three sources the header names, each its string values. */
-function sources(step: Step, steps: readonly Step[]): string[][] {
-  const itself: string[] = [];
-  collect(step.ranWith, 0, itself);
-  collect(step.input, 0, itself);
-  collect(step.replay?.produced, 0, itself);
-  const actedOn: string[] = [];
-  collect(step.replay?.from, 0, actedOn);
+/** The step's record as the three sources the header names, each the values its strings are read from. */
+function sources(step: Step, steps: readonly Step[]): unknown[][] {
   const next = steps.find((each) => each.position === step.position + 1 && each.iteration >= step.iteration);
-  const left: string[] = [];
-  collect(next?.replay?.from, 0, left);
-  return [itself, actedOn, left];
-}
-
-function collect(value: unknown, depth: number, into: string[]): void {
-  if (into.length >= MAX_VALUES || depth > MAX_DEPTH) return;
-  if (typeof value === "string") into.push(value);
-  else if (Array.isArray(value)) for (const item of value) collect(item, depth + 1, into);
-  else if (typeof value === "object" && value !== null) for (const item of Object.values(value)) collect(item, depth + 1, into);
+  return [[step.ranWith, step.input, step.replay?.produced], [step.replay?.from], [next?.replay?.from]];
 }

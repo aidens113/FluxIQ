@@ -56,7 +56,7 @@ export class ClientGatewayChangeFeed implements ClientGatewayChangesPort {
     });
     collaborators.events.subscribe((event) => {
       if (event.type !== "session.ready" && event.type !== "session.disconnected") return;
-      if (this.sessions.get(event.session.sessionId)?.channelScope !== undefined) return;
+      if (this.sessions.isScoped(event.session.sessionId)) return;
       this.signal(event.type === "session.ready" ? "client.connected" : "client.disconnected");
     });
   }

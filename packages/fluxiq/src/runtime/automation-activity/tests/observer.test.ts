@@ -192,8 +192,8 @@ describe("observeAutomationStudioEvidenceLoop", () => {
     // read or used": a reply asked for again says what FluxIQ does about it, in plain words. The row keeps
     // the decision row's own title, which is what closes that row (provider-unavailable.test.ts).
     for (const [thrown, label, title, said] of [
-      [new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"]), "The AI model provider did not answer", "Deciding the next step", "The AI model provider didn't answer, so FluxIQ is asking it again. If it keeps not answering, the build stops."],
-      [new AutomationStudioLlmUnusableDecisionError(["llm.provider_malformed_response"]), "The AI model's answer couldn't be used", "Deciding the next step", "The AI model's answer didn't make sense, so FluxIQ is asking it again. If that keeps happening, the build stops."],
+      [new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"]), "The AI model provider did not answer", "Deciding the next step", "The AI model provider didn't answer, so FluxIQ is asking it again. It keeps asking until the provider answers, its budget is spent or you press Stop."],
+      [new AutomationStudioLlmUnusableDecisionError(["llm.provider_malformed_response"]), "The AI model's answer couldn't be used", "Deciding the next step", "The AI model's answer didn't make sense, so FluxIQ is asking it again, waiting a little longer each time. It keeps asking until it gets an answer it can use, its budget is spent or you press Stop."],
       [new Error("anything else"), "Deciding the next step: stopped", "Deciding the next step", undefined]
     ] as const) {
       seen = [];

@@ -73,7 +73,6 @@ export {
 // A provider that stopped answering: what ends a loop on it, and what the
 // build's ending is told (`unanswered-calls.ts`).
 export {
-  AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_MAX_PROVIDER_UNANSWERED_IN_A_ROW,
   automationStudioLlmProviderUnanswered,
   type AutomationStudioLlmEvidenceLoopProviderUnavailable
 } from "../models/failures/index.ts";

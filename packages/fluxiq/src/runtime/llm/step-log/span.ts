@@ -13,8 +13,6 @@ type RecordedSpan = { name: string; startedAt: number; finishedAt: number; detai
 
 /** The longest span name and detail kept: they are labels, and a longer string is not one. */
 const LABEL_MAX = 64;
-/** At most this many spans per step, so a loop that records on every pass cannot grow `meta.json` without bound. */
-const SPANS_MAX = 200;
 
 /**
  * One store per process, whatever copy of this module a caller loaded. The web
@@ -37,7 +35,8 @@ const storage: AsyncLocalStorage<RecordedSpan[]> = ((globalThis as Record<symbol
  * (`record`). Outside a step -- the step log off, or work no tool step
  * wraps -- `record` does nothing, so a caller times its work unconditionally
  * and never asks whether anyone is listening. Best-effort like every step-log
- * write: a span that cannot be kept never changes or fails the call.
+ * write: a span that cannot be kept never changes or fails the call. Every
+ * span is kept: the collector is the step's own, and goes when the step ends.
  */
 export const automationStudioLlmStepLogSpans = {
   /** `fn` with a fresh collector current, and the spans recorded inside it. */
@@ -53,7 +52,7 @@ export const automationStudioLlmStepLogSpans = {
   /** One timed part of the current step; nothing outside a step, and nothing for a span that is not one. */
   record(name: string, startedAt: number, finishedAt: number, detail?: string): void {
     const spans = storage.getStore();
-    if (!spans || spans.length >= SPANS_MAX) return;
+    if (!spans) return;
     if (typeof name !== "string" || name === "" || !Number.isFinite(startedAt) || !Number.isFinite(finishedAt) || finishedAt < startedAt) return;
     spans.push({ name: name.slice(0, LABEL_MAX), startedAt, finishedAt, ...(typeof detail === "string" && detail !== "" ? { detail: detail.slice(0, LABEL_MAX) } : {}) });
   },

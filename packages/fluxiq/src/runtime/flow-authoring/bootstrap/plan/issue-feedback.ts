@@ -17,7 +17,11 @@
 // is given for it.
 //
 // Whole: every issue, each path printable, each authored message whole, and a
-// parameter's shape given once however many issues it has. Until 2026-09-30 it
+// parameter's shape given once however many issues it has. Two lists a value or
+// a domain writes are fitted to the model-view allowance
+// (`../../../model-presentation/view-allowance.ts`), and say how many they left
+// out: one plan's schema misfits (a list of any length can misfit at every
+// item), and the names one field can use. Until 2026-09-30 it
 // was at most sixteen issues, paths cut at 300 characters, messages at 400, and
 // the shapes held to 3,000 bytes (user: "Remove ANY AND ALL LIMITS ON THE
 // NUMBER OF ELEMENTS PASSED TO MODEL. DO NOT HIDE INFORMATION").
@@ -86,6 +90,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import { AUTOMATION_STUDIO_ACTION_CONSEQUENCES } from "../../../action-permission-requests/index.ts";
 import type { AutomationStudioNodeDefinition, AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelViewAllowance, modelViewFirst, modelViewLeftOutSaid, type ModelViewAllowance } from "../../../model-presentation/index.ts";
 import type { AutomationStudioFlowBootstrapIssue, AutomationStudioFlowBootstrapIssueDetail } from "./contracts.ts";
 import { automationStudioFlowBootstrapParameterText } from "./parameter-text.ts";
 import { automationStudioFlowBootstrapWordInstead } from "../parameter-words/index.ts";
@@ -340,9 +345,10 @@ const DETAIL_NAME = /^[A-Za-z0-9_.:-]{1,200}$/u;
  * and the names it can use (t489, lane D round 13). Only the code and those
  * identifiers are inserted; the domain's own words never are.
  */
-export function automationStudioFlowBootstrapIssueDetailSentence(code: string, detail: AutomationStudioFlowBootstrapIssueDetail): string {
+export function automationStudioFlowBootstrapIssueDetailSentence(code: string, detail: AutomationStudioFlowBootstrapIssueDetail, listed: { shown: string[]; leftOut: number } = namesShown(detail.valid ?? [], modelViewAllowance(MODEL_VIEW_ALLOWANCE_TOKENS / 2))): string {
   const field = detail.field !== undefined ? `It names ${JSON.stringify(detail.field)}, which the step cannot use there.` : "It names something the step cannot use there.";
-  const valid = detail.valid?.length ? ` The names it can use there are ${detail.valid.map((name) => JSON.stringify(name)).join(", ")}: write one of those instead.` : "";
+  const { shown, leftOut } = listed;
+  const valid = shown.length ? ` The names it can use there are ${shown.map((name) => JSON.stringify(name)).join(", ")}${leftOut ? `, and ${leftOut} more not listed here` : ""}: write one of those instead.` : "";
   return `The domain that runs this step refused it (${code}). ${field}${valid}`;
 }
 
@@ -352,6 +358,17 @@ function detailOf(detail: AutomationStudioFlowBootstrapIssueDetail | undefined):
   const field = typeof detail.field === "string" && DETAIL_NAME.test(detail.field) ? detail.field : undefined;
   const valid = Array.isArray(detail.valid) ? [...new Set(detail.valid.filter((name) => typeof name === "string" && DETAIL_NAME.test(name)))] : [];
   return field !== undefined || valid.length ? { ...(field !== undefined ? { field } : {}), ...(valid.length ? { valid } : {}) } : undefined;
+}
+
+/** A field's valid names as one issue lists them: every one while they fit what is left of the feedback's names allowance, which is the half of the one allowance (the names are said twice, in the entry and in its sentence). */
+function namesShown(valid: readonly string[], names: ModelViewAllowance): { shown: string[]; leftOut: number } {
+  return names.first(valid);
+}
+
+/** What an issue's entry carries of its detail: its names as its sentence lists them. */
+function detailShown(detail: AutomationStudioFlowBootstrapIssueDetail, listed: { shown: string[]; leftOut: number }): JsonObject {
+  const { shown, leftOut } = listed;
+  return { ...(detail.field !== undefined ? { field: detail.field } : {}), ...(shown.length ? { valid: shown } : {}), ...(leftOut ? { validLeftOut: leftOut } : {}) };
 }
 
 /** The issues a refused plan is fed back with, each with the shape it accepts where one applies. */
@@ -364,15 +381,18 @@ export function automationStudioFlowBootstrapIssueFeedback(input: {
 }): JsonObject[] {
   const described = new Set<string>();
   const instructed = new Set<string>();
-  return input.issues.map((issue) => {
+  // The valid names of every issue draw on one allowance (half of the one, since each is said twice), not one each.
+  const names = modelViewAllowance(MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+  return withinAllowance(input.issues.map((issue) => {
     const detail = detailOf(issue.detail);
+    const listed = detail ? namesShown(detail.valid ?? [], names) : undefined;
     const entry: JsonObject = {
       code: issue.code,
       ...(issue.path ? { path: printablePath(issue.path) } : {}),
       // Core's own sentence is kept, with any detail beside it (t510); a domain's refusal that named a
       // field is said in Core's sentence, rebuilt here from the detail alone (t489).
-      ...(AUTHORED_CODES.has(issue.code) && issue.message ? { message: issue.message, ...(detail ?? {}) }
-        : detail ? { message: automationStudioFlowBootstrapIssueDetailSentence(issue.code, detail), ...detail } : {})
+      ...(AUTHORED_CODES.has(issue.code) && issue.message ? { message: issue.message, ...(detail && listed ? detailShown(detail, listed) : {}) }
+        : detail && listed ? { message: automationStudioFlowBootstrapIssueDetailSentence(issue.code, detail, listed), ...detailShown(detail, listed) } : {})
     };
     const target = issue.path ? parameterTarget(issue.path, issue.code) : undefined;
     const definition = target ? definitionAt(input, target) : undefined;
@@ -394,7 +414,18 @@ export function automationStudioFlowBootstrapIssueFeedback(input: {
     if (!accepted) return entry;
     described.add(target.key);
     return { ...entry, accepted };
-  });
+  }));
+}
+
+/** A field that does not fit the schema its node publishes (`../parameter-schema/fit.ts`). */
+const SCHEMA_MISFIT_CODE = "bootstrap.parameter_schema_mismatch";
+
+/** Every entry, the schema misfits among them while those fit the one model-view allowance beside the sentence that may say what was left out; past it their first that fit, and an entry saying how many more misfit. The names an issue lists draw on their own shared allowance (`names`, t1131 finding 11). */
+function withinAllowance(entries: JsonObject[]): JsonObject[] {
+  const { shown, leftOut } = modelViewFirst(entries.filter((entry) => entry.code === SCHEMA_MISFIT_CODE), MODEL_VIEW_ALLOWANCE_TOKENS - MODEL_VIEW_LEFT_OUT_SAID_TOKENS);
+  if (!leftOut) return entries;
+  const kept = new Set(shown);
+  return [...entries.filter((entry) => entry.code !== SCHEMA_MISFIT_CODE || kept.has(entry)), { code: "bootstrap.issues_left_out", leftOut, message: modelViewLeftOutSaid(leftOut, "fields that do not fit their schema", "They are refused with what is left once these are fixed.") }];
 }
 
 /** The issues about one of a node's parameters that name the node, for `core.describe_nodes` (header, t514). */

@@ -3,7 +3,7 @@
 // one of its calls, each with the act record it is kept on.
 
 import { defineEnvironment, environmentNodeId, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
-import type { ClientGatewayReconcileAnswer, ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionCommand, ClientGatewayReconcileAnswer, ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
 import { z } from "@fluxiq/sdk";
 import { readClientGatewayActionResult } from "../../../client-gateway/service/index.ts";
 import { clientGatewayReconciledResult } from "../../../client-gateway/service/command-reconcile/index.ts";
@@ -17,10 +17,10 @@ import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, type AutomationStudioLlmActAdmi
 import { createIoPolicyEffectDispatcher, createRuntimePolicyEffectDispatcher } from "../../automation-service/index.ts";
 import { automationStudioAnswerFirstRunActGate } from "../../automation-service/service/answer-first/run-acts/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
-import type { EnvironmentClientCommand, EnvironmentClientOutcome } from "../client/index.ts";
+import type { EnvironmentClientOutcome } from "../client/index.ts";
 import { createEnvironmentDispatcher, environmentStepMetadata, type EnvironmentDispatchOutcome } from "../dispatch/index.ts";
 import { environmentDomainIo } from "../domain/index.ts";
-import { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions, type EnvironmentCallContext } from "../evidence/index.ts";
+import { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions, settledEnvironmentDispatch, type EnvironmentCallContext } from "../evidence/index.ts";
 import { environmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
 import { EnvironmentViewStore } from "../views/index.ts";
@@ -41,17 +41,17 @@ const plainKiosk = defineEnvironment({
   guidance: { instructions: "Press a control by its id." }
 });
 
-/** What the client's answer to a command comes to. */
-export type PlainKioskAnswer = (command: EnvironmentClientCommand) => EnvironmentClientOutcome;
+/** What the client's answer to a command comes to; `show` is its screen, sent before the answer. */
+export type PlainKioskAnswer = (command: ClientGatewayActionCommand, show: (view: EnvironmentView) => void) => EnvironmentClientOutcome;
 
 /** A client's answer as Core's gateway hands it on. */
 export function reported(answer: Omit<ClientGatewayReportedActionResult, "commandId">): PlainKioskAnswer {
-  return (command) => ({ status: "answered", result: readClientGatewayActionResult({ commandId: "command", ...answer }, command.lasting).result });
+  return () => ({ status: "answered", result: readClientGatewayActionResult({ commandId: "command", ...answer }).result });
 }
 
 /** A command whose answer never came, as Core's gateway settles it by what its client said when asked. */
 export function asked(answer: Omit<ClientGatewayReconcileAnswer, "commandId"> | undefined): PlainKioskAnswer {
-  return (command) => ({ status: "answered", result: clientGatewayReconciledResult("command", answer && { commandId: "command", ...answer }, 1_000, command.lasting) });
+  return () => ({ status: "answered", result: clientGatewayReconciledResult("command", answer && { commandId: "command", ...answer }, 1_000) });
 }
 
 /** A client that did it, and whose screen says so. */
@@ -62,16 +62,16 @@ export function plainScreen(says = "Ready"): EnvironmentView {
 }
 
 /** One way Core makes a call: what it came to, how often it was sent, and what is on the record of it. */
-export type PlainKioskCall = { sent: readonly EnvironmentClientCommand[]; states: readonly string[]; said: string; live?: AutomationStudioLlmEvidenceToolExecutionResult; outcome?: EnvironmentDispatchOutcome };
+export type PlainKioskCall = { sent: readonly ClientGatewayActionCommand[]; states: readonly string[]; said: string; live?: AutomationStudioLlmEvidenceToolExecutionResult; outcome?: EnvironmentDispatchOutcome };
 export type PlainKioskPath = "live" | "replay" | "io" | "runtime";
 
 /** The kiosk over a client that answers with these, in order, then with the last of them. */
 export function plainKioskContext(answers: readonly PlainKioskAnswer[], extra: Partial<EnvironmentCallContext> = {}) {
   const client = fakeKioskClient();
-  const sent: EnvironmentClientCommand[] = [];
+  const sent: ClientGatewayActionCommand[] = [];
   client.execute = async (_sessionId, command) => {
     sent.push(structuredClone(command));
-    return answers[Math.min(sent.length, answers.length) - 1]!(command);
+    return answers[Math.min(sent.length, answers.length) - 1]!(command, (view) => client.sendView(view));
   };
   const names = environmentNames(plainKiosk);
   const rules = environmentNodeRules(plainKiosk);
@@ -109,9 +109,10 @@ export async function makeCall(path: PlainKioskPath, action: "press" | "list", d
   }
   const nodes = environmentNodeRuntime(context.environment, context.rules, context.names);
   const io = new IoRegistry();
-  io.register(environmentDomainIo({ environment: context.environment, rules: context.rules, names: context.names, store: context.store, dispatch: context.dispatch }));
+  const dispatch = settledEnvironmentDispatch(context);
+  io.register(environmentDomainIo({ environment: context.environment, rules: context.rules, names: context.names, store: context.store, dispatch }));
   const service = new RuntimeService();
-  service.registerAdapter(environmentRuntimeAdapter(context.environment, context.names, context.dispatch));
+  service.registerAdapter(environmentRuntimeAdapter(context.environment, context.names, dispatch));
   const effectDispatcher = path === "io" ? createIoPolicyEffectDispatcher(io, "kiosk") : createRuntimePolicyEffectDispatcher(io, "kiosk", service);
   const edge = (id: string, sourceNodeId: string, sourcePortId: string, targetNodeId: string) => ({ id, sourceNodeId, sourcePortId, targetNodeId, targetPortId: "in" });
   const metadata = { ...environmentStepMetadata([...declared]), declaredConsequences: [...declared] as JsonValue } as JsonObject;

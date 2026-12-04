@@ -25,7 +25,7 @@ describe("the framework's model-visible processing mode", () => {
           throw CAPTURED;
         }
       } } as unknown as AutomationStudioAnswerFirstAttemptRun;
-      const decide = automationStudioAnswerFirstDecide(run, { ordinal: 1, note: undefined, provider: run.input.provider.provider, startLocation: undefined });
+      const decide = automationStudioAnswerFirstDecide(run, { ordinal: 1, note: undefined, clientHere: () => undefined, provider: run.input.provider.provider, startLocation: undefined });
       await expect(decide({ iteration: 1, tools: offerProcessing ? [{ toolId: "core.set_result_processing", description: "Processing", inputSchema: { type: "object" } }] : [], evidence: [{ callId: "source", toolId: "fixture.read", value: { rows: [{ processingMode: kind === "legacy" ? "automatic" : "legacy" }] } }], decisionSchema: {}, canComplete: true })).rejects.toBe(CAPTURED);
       const emitted = request?.evidenceLoop?.evidence.find((entry) => entry.toolId === "core.result");
       expect(emitted).toEqual({ callId: "core.result", toolId: "core.result", value: { result: slot.mock.results[0]!.value, processingMode: kind === "legacy" ? "legacy" : "automatic" } });

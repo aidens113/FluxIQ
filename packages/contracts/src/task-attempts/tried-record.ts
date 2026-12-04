@@ -104,7 +104,7 @@ function readRecord(value: unknown, issues: Set<string>): AutomationStudioTriedR
   const { version, tried, approaches } = value;
   if (version !== 1) issues.add("tried_record.invalid_version");
   if (!isCount(approaches)) issues.add("tried_record.invalid_approaches");
-  if (!Array.isArray(tried) || tried.length > LIMITS.triedMaxEntries) issues.add("tried_record.invalid_tried");
+  if (!Array.isArray(tried)) issues.add("tried_record.invalid_tried");
   const entries = Array.isArray(tried) ? tried.map((item) => readEntry(item, issues)) : [];
   const ladder = value.ladder === undefined ? undefined : readLadder(value.ladder);
   if (ladder === null) issues.add("tried_record.invalid_ladder");
@@ -117,7 +117,7 @@ function readRecord(value: unknown, issues: Set<string>): AutomationStudioTriedR
 function readLadder(value: unknown): AutomationStudioTriedLadder | null {
   if (!isPlainRecord(value) || !hasOnlyKeys(value, LADDER_KEYS) || !isCode(value.base)) return null;
   const { escalations } = value;
-  if (!Array.isArray(escalations) || escalations.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(escalations)) return null;
   const read: AutomationStudioTriedEscalation[] = [];
   for (const item of escalations) {
     if (!isPlainRecord(item) || !hasOnlyKeys(item, ESCALATION_KEYS)) return null;
@@ -130,7 +130,7 @@ function readLadder(value: unknown): AutomationStudioTriedLadder | null {
 }
 
 function readDecisions(value: unknown): AutomationStudioTriedLoopDecision[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const read: AutomationStudioTriedLoopDecision[] = [];
   for (const item of value) {
     if (!isPlainRecord(item) || !hasOnlyKeys(item, DECISION_KEYS)) return null;
@@ -166,7 +166,7 @@ function readEntry(value: unknown, issues: Set<string>): AutomationStudioTriedEn
 }
 
 function readChanges(value: unknown): Array<{ step: number; change: string }> | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const changes: Array<{ step: number; change: string }> = [];
   for (const item of value) {
     if (!isPlainRecord(item) || !hasOnlyKeys(item, CHANGE_KEYS)) return null;

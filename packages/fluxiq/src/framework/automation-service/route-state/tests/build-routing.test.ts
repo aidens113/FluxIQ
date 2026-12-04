@@ -21,7 +21,7 @@ import {
   type AutomationStudioLlmEvidenceToolExecutionResult
 } from "../../../../runtime/llm/index.ts";
 import { replayRecordedRun, type RecordedRunName } from "../../../../runtime/llm/decision-context/tests/recorded-runs.ts";
-import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../runtime/loop-limits/index.ts";
+import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../runtime/llm/index.ts";
 import { buildAutomationStudioFlowBootstrapRoutingContext, type AutomationStudioFlowBootstrapRoutingContext } from "../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioHostRuntimeBoundary } from "../../../../runtime/native-nodes/index.ts";
 import { describe, expect, it } from "vitest";

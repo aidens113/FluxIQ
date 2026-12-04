@@ -40,8 +40,3 @@ export function adaptationEvidenceForStore(adaptation: AutomationStudioFlowAdapt
   const evidence = compactJsonObject({ observedState: adaptation.observedState, expectedState: adaptation.expectedState, failedAction: adaptation.failedAction, diagnosis: adaptation.diagnosis });
   return Object.keys(evidence).length ? evidence : undefined;
 }
-
-export function approvalDecisionHistory(metadata: JsonObject | undefined): JsonObject[] {
-  const history = metadata?.approvalDecisions;
-  return Array.isArray(history) ? history.filter(isJsonRecord).slice(-20) : [];
-}

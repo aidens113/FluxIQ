@@ -25,7 +25,7 @@ import { resolveServerSettings } from "../../platform/server-settings/index.ts";
 import { bindAutomationStudioServerSettings } from "../../runtime/run-settings/index.ts";
 import { AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
 import type { AutomationStudioOfflineSettingsResolved } from "../../framework/automation-service/service/flow-recordings/index.ts";
-import { createFluxNodeService, fluxNodeEnvironmentScopeOf, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
+import { createFluxNodeService, FLUXNODE_HELD_RUN_ALLOWANCE_MS, fluxNodeEnvironmentScopeOf, type FluxNodeService, type FluxNodeServiceSource } from "../../framework/automation-service/service/fluxnode/index.ts";
 import { environmentScopeAllows } from "../../framework/environments/scope/index.ts";
 import { AutomationStudioRuntimeBundles } from "../../runtime/automation-runtimes/index.ts";
 import { automationStudioConversationEnvironmentsOf } from "../../runtime/conversations/fluxnodes/index.ts";
@@ -424,6 +424,9 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     // A person names as a run's or a Flow's home only a project the panel's own decision lets them read.
     projectAccess: fluxNodeProjectAccess({ api, identity: options.secretKeyIdentityAuthority ?? (async () => identityAccess) }),
     ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}),
+    // A server several people share takes its place back from a run held past its allowance, and the run parks (t1131 H-3).
+    // A local one keeps holding: the browser is the person's own, and nobody else waits for the place.
+    ...(iamProfile === "local" ? {} : { heldRunAllowanceMs: FLUXNODE_HELD_RUN_ALLOWANCE_MS }),
     ...(options.runtimeBundles ? { runtimes: options.runtimeBundles } : {}),
     ...(options.fluxNodeEnvironments ? { environmentScope: fluxNodeEnvironmentScopeOf<Environment>(options.fluxNodeEnvironments, environmentScopeAllows) } : {})
   });

@@ -1,9 +1,9 @@
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNodeRules } from "../../../../../runtime/environment-nodes/index.ts";
 import { environmentMaskBesides, type EnvironmentSelfChangeMask } from "./mask.ts";
 import { environmentNodeReading } from "./reading.ts";
-import { environmentViewsUnchanged } from "./unchanged.ts";
+import { environmentViewsDiffer } from "./views-differ.ts";
 
 /** What the views show an act did. `unknown`: they read the same, and that proves nothing. */
 export type EnvironmentActEffect = "changed" | "nothing" | "unknown";
@@ -13,13 +13,16 @@ type Rules = Pick<EnvironmentNodeRules, "attributes">;
 /**
  * What two settled views show of an act on the nodes with these refs. The views
  * differ: `changed`, the acted-on node and what is inside it counting whole,
- * whatever of it also changes by itself. They read the same: `nothing`, unless
- * the act could have shown only where the environment changes things by itself,
- * which is `unknown`: on the acted-on node or inside it, or where no other place
- * of the view stays as it is until something is done.
+ * whatever of it also changes by itself. They differ only where the environment
+ * also changes things by itself: `unknown`, since the act may be what changed
+ * there this time. They read the same: `nothing`, unless the act could have shown
+ * only where the environment changes things by itself, which is `unknown`: on the
+ * acted-on node or inside it, or where no other place of the view stays as it is
+ * until something is done.
  */
 export function environmentViewsEffect(rules: Rules, mask: EnvironmentSelfChangeMask, before: EnvironmentView, after: EnvironmentView, actedOn: ReadonlySet<string>): EnvironmentActEffect {
-  if (!environmentViewsUnchanged(rules, mask, before, after, actedOn)) return "changed";
+  const differ = environmentViewsDiffer(rules, mask, before, after, actedOn);
+  if (differ !== "same") return differ === "changed" ? "changed" : "unknown";
   return tellsNothingHappened(rules, mask, before, actedOn) ? "nothing" : "unknown";
 }
 

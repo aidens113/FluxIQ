@@ -22,11 +22,11 @@ function holdableStore() {
   let held: Promise<void> | undefined;
   let release: () => void = () => undefined;
   const store: ClientGatewayOutboxStore = {
-    read: async () => {
+    ...inner,
+    head: async () => {
       if (held) await held;
-      return await inner.read();
-    },
-    write: async (state) => await inner.write(state)
+      return await inner.head();
+    }
   };
   return {
     store,
@@ -84,7 +84,7 @@ describe("FluxIQClientGatewayConnection ordered send", () => {
     socket.refusedTypes.add("client.action_result");
     await expect(h.connection.sendAfterQueued("client.commands_forgotten", ack)).rejects.toThrow("The fake socket refused the send.");
     expect(socket.sentTypes()).toEqual(["client.hello"]);
-    expect((await h.store.read()).entries.map((entry) => entry.message.type)).toEqual(["client.action_result", "client.commands_forgotten"]);
+    expect((await h.store.entries()).map(({ entry }) => entry.message.type)).toEqual(["client.action_result", "client.commands_forgotten"]);
 
     socket.refusedTypes.clear();
     await h.connection.flushQueue();

@@ -52,7 +52,7 @@ describe("a command sent as one that can last, of an action whose definition nam
     expect(results(second.socket())).toMatchObject([{ commandId: "command.a", status: "unknown", payload: { status: "answer_not_kept" }, failure: { retryable: false, effect: "ambiguous" } }]);
   });
 
-  it("is answered as one that can last when Core asks what became of it", async () => {
+  it("is answered as unknown when Core asks what became of it, by its command alone", async () => {
     const storage = clientGatewayMemoryArea();
     const first = await ready({ storage });
     command(first.socket(), "command.b", "kiosk.tap", { target: "r-start" }, true);
@@ -61,11 +61,11 @@ describe("a command sent as one that can last, of an action whose definition nam
     FakeSocket.reset();
     const second = await ready({ storage });
     second.socket().serverSays("server.reconcile_command", { commandId: "command.b", sessionId: "wire.1" });
-    second.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0", actionType: "kiosk.tap", parameters: {}, lasting: true });
+    second.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0" });
     await settle();
     expect(sentOf(second.socket(), "client.reconcile_result").map((message) => message.payload)).toEqual([
-      { commandId: "command.b", state: "unknown", lasting: true },
-      { commandId: "command.before", state: "unknown", lasting: true }
+      { commandId: "command.b", state: "unknown" },
+      { commandId: "command.before", state: "unknown" }
     ]);
   });
 
@@ -84,7 +84,7 @@ describe("a command sent as one that can last, of an action whose definition nam
 });
 
 describe("a command sent as one that cannot last, of an action whose definition names a lasting change", () => {
-  it("is reported as a retryable failure that did nothing when it was lost in flight", async () => {
+  it("is reported as unknown when it was lost in flight, as one that can last is", async () => {
     const storage = clientGatewayMemoryArea();
     const first = await ready({ storage, perform: () => new Promise(() => undefined) }, { environment: payingKioskEnvironment });
     command(first.socket(), "command.d", "kiosk.pay", { target: "r-start" }, false);
@@ -92,7 +92,7 @@ describe("a command sent as one that cannot last, of an action whose definition 
     await first.client.stop();
     FakeSocket.reset();
     const second = await ready({ storage }, { environment: payingKioskEnvironment });
-    expect(results(second.socket())).toMatchObject([{ commandId: "command.d", status: "failed", payload: { status: "interrupted" }, failure: { retryable: true, effect: "unacted" } }]);
+    expect(results(second.socket())).toMatchObject([{ commandId: "command.d", status: "unknown", payload: { status: "interrupted" }, failure: { retryable: false, effect: "ambiguous" } }]);
   });
 });
 
@@ -100,7 +100,7 @@ describe("a command that does not say whether its act can last", () => {
   it.each([["absent", {}], ["a word", { lasting: "no" }]])("is refused before anything acts, and refused again when it comes again: %s", async (_name, said) => {
     const lane = await ready();
     for (let sent = 0; sent < 2; sent += 1) {
-      lane.socket().serverSays("server.execute_action", { commandId: "command.e", actionType: "kiosk.tap", parameters: { target: "r-start" }, ...(said as { lasting?: never }) });
+      lane.socket().serverSays("server.execute_action", { commandId: "command.e", actionType: "kiosk.tap", parameters: { target: "r-start" }, ...(said as unknown as { lasting: boolean }) });
       await settle();
     }
     expect(lane.performed).toHaveLength(0);
