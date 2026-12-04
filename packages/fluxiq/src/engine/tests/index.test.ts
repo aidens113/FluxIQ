@@ -156,6 +156,26 @@ describe("flow engine", () => {
   });
 });
 
+describe("t1131 finding 4: how long a Flow may run", () => {
+  it("is as long as it is: a line of 2,500 nodes runs whole", async () => {
+    const ids = Array.from({ length: 2_500 }, (_, index) => `node.${index}`);
+    const flow: FlowDocument = { id: "long", start: ids[0]!, nodes: ids.map((id) => ({ id, type: "test.success" })), edges: ids.slice(1).map((id, index) => ({ from: ids[index]!, to: id, when: "success" })) };
+    const session = createRuntimeSession({ sessionId: "long", flow });
+    await runFlow({ session, components: testRegistry() });
+    expect(session.mode).toBe("completed");
+  });
+
+  it("ends one that only goes round nodes it has run, and keeps a caller's own figure", async () => {
+    const flow: FlowDocument = { ...twoNodeFlow(), edges: [{ from: "start", to: "done", when: "success" }, { from: "done", to: "start", when: "success" }] };
+    const round = createRuntimeSession({ sessionId: "round", flow });
+    await runFlow({ session: round, components: testRegistry() });
+    expect(round.mode).toBe("failed");
+    const stated = createRuntimeSession({ sessionId: "stated", flow });
+    await runFlow({ session: stated, components: testRegistry(), maxSteps: 3 });
+    expect(stated.message).toBe("max steps exceeded: 3");
+  });
+});
+
 function testRegistry(): ComponentRegistry {
   const registry = new ComponentRegistry();
   registry.register({

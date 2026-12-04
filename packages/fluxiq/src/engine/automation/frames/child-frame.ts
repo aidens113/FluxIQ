@@ -5,15 +5,14 @@
 // after a route back mints new handles while it stays the same row: an act on it must not
 // read as a new one. So the frame keeps what a loop's own identity keeps of a row.
 
-import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioFlowDocument } from "../../../flows/executable/graph/index.ts";
 import { chooseAutomationStudioStartNode } from "../graph-navigation/index.ts";
+import { automationStudioRowOwnFields } from "../progress/index.ts";
 import type { AutomationStudioInvocationOptions } from "./invocation-options.ts";
 
 /** The name a pass's row goes by in run state; a call hands one over under this input. */
 const ROW = "item";
-/** A row field minted per read rather than part of the row, as `../lifecycle-run/act-identity.ts` reads one. */
-const MINTED_FIELD = /^\$|handle|evidence/iu;
 
 /**
  * A new frame for a graph the node `callNodeId` of the parent frame calls: a
@@ -52,11 +51,5 @@ export function automationStudioChildInvocation(
 
 function inputsOf(inputs: JsonObject): JsonObject {
   const row = inputs[ROW];
-  return row === undefined ? { ...inputs } : { ...inputs, [ROW]: ownFields(row) };
-}
-
-function ownFields(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) return value.map(ownFields);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !MINTED_FIELD.test(key)).map(([key, field]) => [key, ownFields(field)]));
+  return row === undefined ? { ...inputs } : { ...inputs, [ROW]: automationStudioRowOwnFields(row) };
 }

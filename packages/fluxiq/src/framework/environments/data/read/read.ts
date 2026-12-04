@@ -33,7 +33,7 @@ export function readEnvironmentData(environment: Environment, rules: Environment
   if (typeof answered !== "object" || answered === null || Array.isArray(answered)) return { status: "other" };
   if (!Array.isArray(answered.columns) || !(Object.hasOwn(answered, "rows") || Object.hasOwn(answered, "recordsCapture"))) return { status: "other" };
   const parsed = environmentDataResultSchema.safeParse(answered);
-  if (!parsed.success) return { status: "malformed", issues: parsed.error.issues.map((issue) => `${issue.path.slice(0, 4).join(".") || "data"}: ${issue.code}`) };
+  if (!parsed.success) return { status: "malformed", issues: parsed.error.issues.map((issue) => `${issue.path.join(".") || "data"}: ${issue.code}`) };
   // Read as it was sent: the schema's copy is only its check.
   const result = answered as unknown as EnvironmentDataResult;
   const rows = result.rows ?? captured;

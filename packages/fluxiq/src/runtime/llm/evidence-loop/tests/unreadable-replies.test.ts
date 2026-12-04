@@ -26,7 +26,7 @@ describe("an unreadable reply", () => {
     const explicit = { inputTokens: 100, outputTokens: 10, totalTokens: 110, estimatedCostUsd: 0.001 };
     const error = new AutomationStudioLlmUnusableDecisionError(["llm.provider_malformed_response"], { case: "content_mismatched", finishReason: "stop", contentChars: 2100, usage }, undefined, explicit);
     const decide = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce(complete);
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: async () => ({}), unusableDecisions: { stalled: () => new Error("stalled") } });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: async () => ({}), unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {} });
     expect(result.ok).toBe(true);
     expect(result.accounting).toMatchObject({ inputTokens: 100, outputTokens: 10, totalTokens: 110, estimatedCostUsd: 0.001 });
     expect(result.trace[0]).toMatchObject({ decision: "unusable", resultReason: "content_mismatched", usage: explicit });
@@ -41,7 +41,7 @@ describe("an unreadable reply", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, result: { done: true } });
@@ -73,7 +73,7 @@ describe("an unreadable reply", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true });
@@ -91,7 +91,7 @@ describe("an unreadable reply", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled: () => stalledError }
+      unusableDecisions: { stalled: () => stalledError }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true });
@@ -115,7 +115,7 @@ describe("unreadable replies that keep coming", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true,
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, result: { done: true } });
@@ -135,20 +135,22 @@ describe("unreadable replies that keep coming", () => {
   it("take no limit from a caller: a figure an old caller passes neither refuses the loop nor bounds it", async () => {
     let asked = 0;
     const decide = vi.fn(async () => (asked += 1) <= 10 ? Promise.reject(malformed()) : complete);
-    const input = { tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, maxIterations: 8, unusableDecisions: { maxUnreadableInARow: 2, stalled: () => stalledError } };
+    const input = { tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, maxIterations: 8, unusableDecisions: { maxUnreadableInARow: 2, stalled: () => stalledError }, waitForProvider: async () => {} };
     await expect(runAutomationStudioLlmEvidenceLoop(input as unknown as Parameters<typeof runAutomationStudioLlmEvidenceLoop>[0])).resolves.toMatchObject({ ok: true });
     expect(decide).toHaveBeenCalledTimes(11);
   });
 
   it("are not counted as unreadable when nothing arrived: a timeout is the provider not answering", async () => {
     // Its own path since live run `run-muq05kas-058193f0` (`./provider-unavailable.test.ts`).
-    const decide = vi.fn().mockRejectedValue(new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"]));
+    const decide = vi.fn();
+    for (let index = 0; index < 12; index += 1) decide.mockRejectedValueOnce(new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"]));
+    decide.mockResolvedValueOnce(complete);
     const stalled = vi.fn(() => stalledError);
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled }
-    })).resolves.toMatchObject({ ok: false, code: "llm_evidence_loop.provider_unavailable" });
-    expect(decide).toHaveBeenCalledTimes(3);
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
+    })).resolves.toMatchObject({ ok: true, result: { done: true } });
+    expect(decide).toHaveBeenCalledTimes(13);
     expect(stalled).not.toHaveBeenCalled();
   });
 });
@@ -163,7 +165,7 @@ describe("a reply that was read and is no decision this iteration offered", () =
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled: () => stalledError }
+      unusableDecisions: { stalled: () => stalledError }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, accounting: { outputTokens: 560 } });
@@ -182,7 +184,7 @@ describe("a reply that was read and is no decision this iteration offered", () =
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, minToolCalls: 1,
-      unusableDecisions: { stalled: () => stalledError }
+      unusableDecisions: { stalled: () => stalledError }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, result: { done: true } });
@@ -207,7 +209,7 @@ describe("a reply that was read and is no decision this iteration offered", () =
     const decide = vi.fn(async () => (asked += 1) <= 20 ? { kind: "finish" } : complete);
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled: () => stalledError }
+      unusableDecisions: { stalled: () => stalledError }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: true });
     expect(decide).toHaveBeenCalledTimes(21);
   });

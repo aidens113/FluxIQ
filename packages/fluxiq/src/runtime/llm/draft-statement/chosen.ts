@@ -4,24 +4,22 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { automationStudioFlowDraftControlWords, type AutomationStudioFlowDraftStepChosen } from "../../flow-authoring/draft/index.ts";
 
-/** The most options one statement of what stood chosen may hold, as the host bounds it. */
-const MOST_CHOSEN = 16;
 /** The longest `at` one option may carry, as JSON text: an address and an identity, never a page. */
 const MOST_AT_LENGTH = 8_000;
 
 /**
  * The options that stood chosen as a press found it, or nothing when there are
- * none to carry: a list of at most sixteen, each with `key` and `words` and,
+ * none to carry: a list of any length, each with `key` and `words` and,
  * where the host says it, `at`. The key is a code (`isCode`, the statement's
  * own rule) Core compares and never reads; the words are plain and shown in the
  * call's own evidence (`../../flow-authoring/draft/control-words.ts`); `at` is
  * a non-empty plain object of bounded size, carried unread (t1030: what finds
  * the control again, which a saved act's precondition needs). A bad entry,
- * a bad `at` included, is withheld and the rest kept; a list past sixteen is
- * no statement this reads, and is withheld whole.
+ * a bad `at` included, is withheld and the rest kept; every option the
+ * host states is carried whole.
  */
 export function automationStudioLlmDraftStatementChosen(value: unknown, evidence: JsonValue, isCode: (value: unknown) => value is string): AutomationStudioFlowDraftStepChosen[] | undefined {
-  if (!Array.isArray(value) || value.length > MOST_CHOSEN) return undefined;
+  if (!Array.isArray(value)) return undefined;
   const options: AutomationStudioFlowDraftStepChosen[] = [];
   for (const option of value) {
     if (typeof option !== "object" || option === null || Array.isArray(option)) continue;

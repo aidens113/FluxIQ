@@ -60,6 +60,7 @@ import type { AutomationStudioFlowDraftStepRouting } from "./routing.ts";
 import type { AutomationStudioFlowDraftRoute } from "./route-places/index.ts";
 import { automationStudioFlowDraftRepeatIsWhile, automationStudioFlowDraftStepById, automationStudioFlowDraftStepId } from "./routing.ts";
 import { automationStudioFlowDraftReplayOutcomeWord } from "./verify-only.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewAllowance, type ModelViewAllowance } from "../../model-presentation/index.ts";
 
 // The sentence about a replaced attempt is said only where one is listed, like
 // the checked candidate's, so a draft that has none pays nothing for it.
@@ -125,7 +126,9 @@ export function automationStudioFlowDraftEntry(input: {
   // from the first decision. Looks alone and no checklist are still nothing
   // to show: nothing in them is an edit the model could make.
   if (!listed.some(automationStudioFlowDraftStepIsAction) && acts === undefined) return undefined;
-  const steps = listed.map((step) => stepLine(step, listed));
+  // The words the draft shows for its steps (`does`, `control`) draw in order on one allowance for the whole section, whatever the request's other sections spend.
+  const words: WordsDraw = { allowance: modelViewAllowance(), leftOut: 0 };
+  const steps = listed.map((step) => stepLine(step, listed, words));
   const route = input.route;
   const value: JsonObject = {
     code: DRAFT_CODE,
@@ -134,6 +137,8 @@ export function automationStudioFlowDraftEntry(input: {
     // whose read never ran pays nothing for it (D phase 2).
     ...(route ? { route: shownRoute(route) } : {}),
     steps,
+    // Once the allowance is spent, the words of later steps are left out whole, and this says how many, once.
+    ...(words.leftOut ? { wordsLeftOutSaid: `The words of ${words.leftOut} steps did not fit the allowance for this view (an estimated ${MODEL_VIEW_ALLOWANCE_TOKENS} tokens) and are left out.` } : {}),
     // The Flow's inputs, declared by the bindings its steps carry (`./flow-inputs.ts`).
     ...(inputs.length ? { inputs: inputs.map((entry) => ({ name: entry.name, test: entry.test, steps: entry.steps })) } : {}),
     instruction: FRAMEWORK_INSTRUCTION
@@ -169,7 +174,7 @@ function shownBindable(step: AutomationStudioFlowDraftStep): string[] | undefine
   return offered.length === automationStudioFlowDraftBindablePaths({ input: step.input }).length ? undefined : offered;
 }
 
-function stepLine(step: AutomationStudioFlowDraftStep, all: readonly AutomationStudioFlowDraftStep[]): JsonObject {
+function stepLine(step: AutomationStudioFlowDraftStep, all: readonly AutomationStudioFlowDraftStep[], words: WordsDraw): JsonObject {
   // Stable call bookkeeping only; a check or prior execution never supplies this step's identity.
   const call = Object.hasOwn(step, "callId") && typeof step.callId === "string" && step.callId ? { callId: step.callId } : {};
   // The attempt a rerun replaced: which step stands in its place now, and not the argument it ran with (header).
@@ -193,10 +198,10 @@ function stepLine(step: AutomationStudioFlowDraftStep, all: readonly AutomationS
     // `words`). A handle is a name for a control on one page, so without this
     // every press read alike and run `run-muqiojz4-04a7a8fc` named a "×" as
     // its add-to-cart act.
-    ...(step.words ? { does: { ...step.words } } : {}),
+    ...(step.words ? shownWords(step.words, words) : {}),
     // The same control in the words the call's own result showed, only when the
     // domain gave no `does` for it: the two name one control (header).
-    ...(step.control && !step.words ? { control: step.control } : {}),
+    ...(step.control && !step.words ? shownControl(step.control, words) : {}),
     ...(bindable ? { bindable } : {}),
     ...(step.resultCode ? { resultCode: step.resultCode } : {}),
     changed: step.effectApplied === undefined ? "unknown" : step.effectApplied ? "yes" : "no",
@@ -244,6 +249,28 @@ function stepLine(step: AutomationStudioFlowDraftStep, all: readonly AutomationS
     ...(step.settings ? { settings: step.settings } : {}),
     ...call
   };
+}
+
+/** What the draft section's words draw on: its one allowance, and how many steps' words it left out whole once spent. */
+type WordsDraw = { allowance: ModelViewAllowance; leftOut: number };
+
+/** A step's `does` as the section's allowance lets the model see it: whole while it lasts, then left out (counted in `draw`). */
+function shownWords(stepWords: NonNullable<AutomationStudioFlowDraftStep["words"]>, draw: WordsDraw): JsonObject {
+  if (draw.allowance.left <= 0) {
+    draw.leftOut += 1;
+    return {};
+  }
+  const { allowance } = draw;
+  return { does: { ...(stepWords.target === undefined ? {} : { target: allowance.text(stepWords.target) }), ...(stepWords.text === undefined ? {} : { text: allowance.text(stepWords.text) }) } };
+}
+
+/** A step's `control` as the section's allowance lets the model see it, as `shownWords` does. */
+function shownControl(control: string, draw: WordsDraw): JsonObject {
+  if (draw.allowance.left <= 0) {
+    draw.leftOut += 1;
+    return {};
+  }
+  return { control: draw.allowance.text(control) };
 }
 
 /**

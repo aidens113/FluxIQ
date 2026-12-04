@@ -14,6 +14,8 @@
 //   skipped, and the attempt is exactly what it was (`explored: false`).
 // - No offline input, the engine turned off, nothing to run on, or a person's Stop: the attempt
 //   carries on, and a plain note says which (the setting and who set it, or why).
+// - A person's Stop while the engine is on a recording: that check says nothing of the Flow, whatever it answers or throws, and
+//   the note says it did not finish. Carrying the task on checks the Flow whole.
 // - Recordings exist and the engine cannot run the Flow on them: the attempt fails with the cause
 //   (`failure`), once its answer is safe (`../attempt/run-attempt.ts`).
 //
@@ -62,6 +64,8 @@ const NOT_RUN: AutomationStudioTaskAttemptSimulation = Object.freeze({ verdict: 
 const REPAIRABLE: ReadonlySet<AutomationStudioAnswerFirstRoundsEnding> = new Set(["achieved", "taken_unverified"]);
 
 const REPAIR_SAID = "The Flow you drafted was run in the offline engine against every recording kept for it, and it failed on some. Each failed step says why. Edit the draft to fix them, then call core.run_offline to check the fix before you finish. Act on the target again only if no recording holds what the fix needs.";
+const STOPPED_CHECKING = "You stopped the task while the Flow was being checked against its recordings, so that check did not finish.";
+const STOPPED_REPAIRING = "You stopped the task, so what the offline check found was not repaired.";
 const STEER_SAID = "This is the same draft failing the same way as before your last turn: take a different way to fix it.";
 
 export async function automationStudioAnswerFirstOfflineAfterDraft(input: AutomationStudioAnswerFirstOfflineStageInput): Promise<AutomationStudioAnswerFirstOfflineStageResult> {
@@ -70,10 +74,20 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
   if (!offline) return notRun("The offline engine was not run: this attempt was given no offline input.", false);
   if (!offline.settings.offlineEngine.value) return notRun(`The offline engine is turned off (set by ${offline.settings.offlineEngine.setBy}), so the Flow was not checked against its recordings.`);
   if (input.stopped() || input.ending === "stopped_by_person") return notRun("You stopped the task, so the Flow was not checked against its recordings.");
+  // The attempt is not over: the Flow it ends with is checked when it is carried on (`../client-wait/`).
+  if (input.ending === "waiting_for_client") return notRun("The task is waiting for a client to connect, so the Flow was not checked against its recordings yet. It is checked once the task is carried on.");
   const seen = new Set<string>();
   const steered = new Set<string>();
   for (;;) {
-    const checked = await input.check(() => automationStudioAnswerFirstOfflineActivity({ phase: "started", scope: "after_draft" }));
+    let checked: AutomationStudioAnswerFirstOfflineChecked;
+    try {
+      checked = await input.check(() => automationStudioAnswerFirstOfflineActivity({ phase: "started", scope: "after_draft" }));
+    } catch (error) {
+      if (!input.stopped()) throw error;
+      return notRun(STOPPED_CHECKING);
+    }
+    // Cut short by the Stop, so whatever it answered is of a run that did not finish (header).
+    if (input.stopped()) return notRun(STOPPED_CHECKING);
     if (checked.kind === "nothing") return notRun(checked.note);
     if (checked.kind === "failed") return failed(checked.cause);
     const { report } = checked;
@@ -81,20 +95,25 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
     automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "after_draft", report });
     const simulation = { verdict: report.verdict, flags: report.flags };
     if (report.failed === 0) return { simulation, report };
-    const stop = stopReason(input);
-    if (stop) return said({ simulation, report }, stop);
+    const left = leftReason(input);
+    if (left) return said({ simulation, report }, left);
     const key = `${input.draftKey()}\u0000${failures(report)}`;
     const steer = seen.has(key);
     if (steer && steered.has(key)) return said({ simulation, report }, "The same Flow kept failing the same way, even after a different way was asked for, so the offline repair stopped. The result stands as it was found.");
     if (steer) steered.add(key);
     seen.add(key);
-    await input.repair({ offlineCheck: { said: REPAIR_SAID, result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars), ...(steer ? { repeated: STEER_SAID } : {}) } });
+    try {
+      await input.repair({ offlineCheck: { said: REPAIR_SAID, result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars), ...(steer ? { repeated: STEER_SAID } : {}) } });
+    } catch (error) {
+      if (!input.stopped()) throw error;
+    }
+    // Stopped as it was repaired: what the last whole check found is what is known of the Flow, and it is not checked again.
+    if (input.stopped()) return said({ simulation, report }, STOPPED_REPAIRING);
   }
 }
 
 /** Why a failure is not repaired now, or nothing where a repair turn may run. */
-function stopReason(input: AutomationStudioAnswerFirstOfflineStageInput): string | undefined {
-  if (input.stopped()) return "You stopped the task, so what the offline check found was not repaired.";
+function leftReason(input: AutomationStudioAnswerFirstOfflineStageInput): string | undefined {
   if (!REPAIRABLE.has(input.ending)) return "The task did not reach its result, so what the offline check found was not repaired.";
   if (input.purseOut()) return "The money for this task is spent, so what the offline check found was not repaired.";
   return undefined;

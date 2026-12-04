@@ -1,6 +1,6 @@
 import type { JsonObject } from "../../core/index.ts";
 import type { LearnedTaskModel } from "../../framework/automation-service/learning/index.ts";
-import type { SignalMiningResult } from "../../framework/automation-service/mining/index.ts";
+import type { EvidenceClaim, SignalMiningResult } from "../../framework/automation-service/mining/index.ts";
 import type { AutomationStudioFlowDocument, PolicyGraph, PolicyNode } from "../../flows/authoring/model/index.ts";
 import { safeSegment } from "../../framework/persistence/program-state/storage.ts";
 
@@ -207,6 +207,20 @@ export function createTaskProposalModelFromMiningRun(miningRun: SignalMiningResu
   );
   const factsById = new Map((miningRun.facts ?? []).map((fact) => [fact.factId, fact]));
   const windows = miningRun.windows.filter((window) => window.actionEntryId);
+  const ordinalOf = new Map(windows.map((window, ordinal) => [window.actionEntryId!, ordinal]));
+  const actionClaimsOf = groupedBy(actionClaims, (claim) => String(claim.statement.subject.entryId));
+  const effectsOf = groupedBy(miningRun.actionEffects, (effect) => effect.actionOccurrenceId);
+  // A value that held through several actions is one claim, with the span of actions it was true before; the most telling first.
+  const conditionClaims = (miningRun.claims ?? [])
+    .filter((claim) => claim.claimType === "candidate_condition")
+    .map((claim) => ({ claim, priority: Number(claim.metadata?.priority ?? 0), path: String(claim.statement.object?.signalPath ?? claim.statement.subject.signalPath ?? "") }))
+    .sort((left, right) => right.priority - left.priority || left.path.localeCompare(right.path));
+  const heldBefore = (claim: EvidenceClaim, actionEntryId: string | undefined): boolean => {
+    const { entryId, fromAction, throughAction } = claim.statement.subject;
+    const ordinal = actionEntryId === undefined ? undefined : ordinalOf.get(actionEntryId);
+    if (typeof fromAction !== "number" || typeof throughAction !== "number" || ordinal === undefined) return entryId === actionEntryId;
+    return fromAction <= ordinal && ordinal <= throughAction;
+  };
   const actionClusters = actionObservations.map((observation, index) => {
     const observationSourceEntryId = factsById.get(observation.factIds[0] ?? "")?.source.entryId;
     const window = windows[index];
@@ -215,8 +229,8 @@ export function createTaskProposalModelFromMiningRun(miningRun: SignalMiningResu
         : typeof observation.metadata?.entryId === "string"
           ? observation.metadata.entryId
           : window?.actionEntryId;
-    const matchingEffects = uniqueBy(miningRun.actionEffects.filter((effect) => effect.actionOccurrenceId === actionEntryId), (effect) => `${effect.signalPath}:${effect.relationship}`);
-    const matchingActionClaims = actionClaims.filter((candidate) => candidate.statement.subject.entryId === actionEntryId);
+    const matchingEffects = uniqueBy(effectsOf.get(String(actionEntryId)) ?? [], (effect) => `${effect.signalPath}:${effect.relationship}`);
+    const matchingActionClaims = actionClaimsOf.get(String(actionEntryId)) ?? [];
     const primaryEvidence = [{ layer: "evidence_observation" as const, artifactId: observation.observationId, relationship: observation.kind }];
     const claimEvidence = uniqueBy([
       ...matchingActionClaims.map((candidate) => ({ layer: "evidence_claim" as const, artifactId: candidate.claimId, relationship: candidate.claimType })),
@@ -235,16 +249,13 @@ export function createTaskProposalModelFromMiningRun(miningRun: SignalMiningResu
         parameters: observation.subject?.parameters ?? {},
         sourceEvidence: claimEvidence
       },
-      positiveRequirements: uniqueBy((miningRun.claims ?? [])
-        .filter((candidate) => candidate.claimType === "candidate_condition" && candidate.statement.subject.entryId === actionEntryId)
-        .map((candidate) => ({ signalPath: String(candidate.statement.object?.signalPath ?? candidate.statement.subject.signalPath ?? ""), operator: "exists" as const, weight: candidate.confidence.score }))
-        .filter((condition) => condition.signalPath)
-        .slice(0, 3), (condition) => condition.signalPath),
+      positiveRequirements: uniqueBy(firstFew(conditionClaims, ({ claim, path }) => path !== "" && heldBefore(claim, actionEntryId))
+        .map(({ claim, path }) => ({ signalPath: path, operator: "exists" as const, weight: claim.confidence.score })), (condition) => condition.signalPath),
       negativeRequirements: [],
       expectedEffects: matchingEffects.map((effect) => ({
         signalPath: effect.signalPath,
         condition: { signalPath: effect.signalPath, operator: "changed" as const },
-        probability: actionClaims.find((candidate) => candidate.statement.object?.signalPath === effect.signalPath && candidate.statement.subject.entryId === actionEntryId)?.confidence.score ?? effect.probability,
+        probability: matchingActionClaims.find((candidate) => candidate.statement.object?.signalPath === effect.signalPath)?.confidence.score ?? effect.probability,
         evidence: uniqueBy([
           ...effect.evidence,
           ...matchingActionClaims
@@ -279,6 +290,27 @@ export function createTaskProposalModelFromMiningRun(miningRun: SignalMiningResu
     generatedAt: Date.now(),
     metadata: { source: "mined_evidence" }
   };
+}
+
+/** The three most telling conditions an action's cluster requires: `candidates` come most telling first. */
+function firstFew<T>(candidates: readonly T[], wanted: (candidate: T) => boolean): T[] {
+  const found: T[] = [];
+  for (const candidate of candidates) {
+    if (!wanted(candidate)) continue;
+    found.push(candidate);
+    if (found.length === 3) break;
+  }
+  return found;
+}
+
+function groupedBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(keyOf(item));
+    if (group) group.push(item);
+    else groups.set(keyOf(item), [item]);
+  }
+  return groups;
 }
 
 export function humanTaskName(taskId: string): string {

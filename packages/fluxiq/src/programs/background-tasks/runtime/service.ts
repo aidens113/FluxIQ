@@ -13,10 +13,13 @@ type BackgroundTasksState = {
   };
 };
 
+const RUN_PREVIEW_ROWS = 20;
+
 export class BackgroundTasksService {
   private readonly tasks = new Map<string, BackgroundTaskDefinition>();
   private readonly handlers = new Map<string, BackgroundTaskHandler>();
   private readonly runs = new Map<string, BackgroundTaskRun>();
+  private readonly writtenRuns = new WeakSet<BackgroundTaskRun>();
   private readonly repository: Repository | undefined;
   private loaded = false;
   private loading: Promise<void> | null = null;
@@ -243,7 +246,9 @@ export class BackgroundTasksService {
     if (this.schedulerStartedAtMs !== undefined) scheduler.startedAtMs = this.schedulerStartedAtMs;
     return {
       tasks: [...this.tasks.values()].sort((left, right) => left.name.localeCompare(right.name)),
-      runs: [...this.runs.values()].sort((left, right) => right.queuedAtMs - left.queuedAtMs).slice(0, 20),
+      // A preview of the newest runs; every run is kept in the store and counted here, and `detail` pages them.
+      runs: [...this.runs.values()].sort((left, right) => right.queuedAtMs - left.queuedAtMs).slice(0, RUN_PREVIEW_ROWS),
+      runsTotal: this.runs.size,
       scheduler
     };
   }
@@ -292,7 +297,10 @@ export class BackgroundTasksService {
       const registered = this.tasks.get(task.id);
       this.tasks.set(task.id, { ...registered, ...task });
     }
-    for (const run of state.runs) this.runs.set(run.id, run);
+    for (const run of state.runs) {
+      this.runs.set(run.id, run);
+      this.writtenRuns.add(run);
+    }
     if (this.schedulerRunning) this.startTimer();
     if (shouldPersistRegisteredTasks || !state.scheduler) {
       await this.persist();
@@ -341,7 +349,9 @@ export class BackgroundTasksService {
   private async persistState(): Promise<void> {
     const now = Date.now();
     const tasks = [...this.tasks.values()];
-    const runs = [...this.runs.values()].sort((left, right) => right.queuedAtMs - left.queuedAtMs).slice(0, 500);
+    // Only a run that changed since it was last written: a run is replaced, never edited, so a run still
+    // the object last written is already stored, and no history is ever dropped for being old.
+    const runs = [...this.runs.values()].filter((run) => !this.writtenRuns.has(run));
     const schedulerRunning = this.schedulerRunning;
     await this.repository!.put(record("scheduler", "scheduler", { recordType: "scheduler", running: schedulerRunning }, now));
     for (const task of tasks) {
@@ -349,6 +359,7 @@ export class BackgroundTasksService {
     }
     for (const run of runs) {
       await this.repository!.put(record(`run:${run.id}`, "run", { recordType: "run", run: run as unknown as JsonObject }, now));
+      this.writtenRuns.add(run);
     }
   }
 

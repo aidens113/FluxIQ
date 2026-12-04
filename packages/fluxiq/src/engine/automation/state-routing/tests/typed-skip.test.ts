@@ -33,7 +33,7 @@ function flowOf(node: AutomationStudioFlowNode): AutomationStudioFlowDocument {
 }
 
 function decide(node: AutomationStudioFlowNode, options: Options, attempt = automationStudioNotShownAttempt(node, "same.attempt", 1)) {
-  return decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt, attempts: [], options, guard: automationStudioStateRouteGuard() });
+  return decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt, attempts: [], options, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 }
 
 describe("typed optional skip truth at the routing boundary", () => {

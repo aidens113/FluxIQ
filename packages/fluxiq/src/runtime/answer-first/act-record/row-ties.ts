@@ -27,8 +27,9 @@
 // **Whether two rows are one row is `./same-row.ts`'s.** This file holds what that rule reads:
 // a row's hashed fields, which reads it was in, and which of its fields those reads shared. A value
 // that is one number is held as that number's own writing, since `1,299.00` read back from text
-// is `1299`. The newest rows are kept past `MOST_ROWS`, and a row an act is on always, since that
-// row is what stops the act happening twice.
+// is `1299`. Every row any read returned is kept, with every read it was in, for as long as the
+// record is (`./held-rows.ts`, each stored once): a row dropped by count was a row whose act could
+// happen twice, and a read forgotten was two rows of it compared as any two are.
 //
 // **Nothing here is kept in the clear.** A row's words and addresses are hashed, so what
 // is persisted beside a Flow holds no page text, and one read can still be matched
@@ -41,12 +42,11 @@
 // a press on every other.
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import type { AutomationStudioAttemptActNotedRow } from "./contracts.ts";
+import type { AutomationStudioAttemptActNotedRow, AutomationStudioAttemptActRecordData } from "./contracts.ts";
+import { AutomationStudioAttemptActHeldRows } from "./held-rows.ts";
 import { automationStudioAttemptActDigest, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
 import { automationStudioAttemptActSameRows, automationStudioAttemptActSameValues } from "./same-row.ts";
 
-/** The most rows held: far past any read, and short of a record that outgrows its file. */
-const MOST_ROWS = 5_000;
 /** How much of a field's words must be in a sentence: an item's words may be cut short (`structure/item-row.ts`). */
 const FIELD_WORDS_NEEDED = 0.6;
 const HASH_LENGTH = 16;
@@ -59,16 +59,16 @@ const ADDRESS_OR_PATH = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)/iu;
 const WORD = /[\p{L}\p{N}]+/gu;
 /** A number this long is an id a person tells a row by: too long to be a count or a place on a page. */
 const ID_NUMBER = /^\p{N}{6,}$/u;
-/** How many reads a row remembers: two rows of a read further back than this are compared as any two are. */
-const MOST_READS_KEPT = 8;
 
 const hashed = (text: string) => automationStudioAttemptActDigest(text).slice(0, HASH_LENGTH);
 
 export class AutomationStudioAttemptActRowTies {
-  private rows: AutomationStudioAttemptActNotedRow[];
+  private readonly held: AutomationStudioAttemptActHeldRows;
+  /** A row as it was last read, by a digest of it whole: the same row read again is not hashed word by word again. None for a row that can be told from no other. */
+  private readonly readings = new Map<string, AutomationStudioAttemptActNotedRow | undefined>();
 
-  constructor(rows: readonly AutomationStudioAttemptActNotedRow[] = []) {
-    this.rows = [...rows];
+  constructor(seed: Pick<AutomationStudioAttemptActRecordData, "rows" | "reads"> = { rows: [] }) {
+    this.held = new AutomationStudioAttemptActHeldRows(seed.rows, seed.reads ?? []);
   }
 
   /** The hashed words of a sentence, for comparing with a row's. */
@@ -83,73 +83,64 @@ export class AutomationStudioAttemptActRowTies {
     return hashed(trimmed.replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]+/iu, "").replace(/#.*$/u, "").replace(/\/+$/u, "") || "/");
   }
 
-  /** Holds `rows`, the rows of one read, the newest kept where they run past the bound (`MOST_ROWS`), and `acted` kept always: a row an act is on is what stops it happening twice. Answers the digests of the rows it read. */
-  note(rows: readonly JsonObject[], acted: ReadonlySet<string> = new Set()): string[] {
-    const read = this.rows.reduce((newest, row) => Math.max(newest, ...(row.reads ?? [])), 0) + 1;
-    const batch = rows.flatMap((row) => notedRow(row) ?? []);
-    markCommon(batch);
-    this.hold(batch, acted, read);
-    return batch.map((row) => row.row);
+  /** Holds `rows`, the rows of one read, beside every row held before. Answers the digests of the rows it read. */
+  note(rows: readonly JsonObject[]): string[] {
+    const batch = markedCommon(rows.flatMap((row) => this.read(row) ?? []));
+    for (const noted of batch) this.held.hold(noted, mergedRow);
+    const read = batch.map((row) => row.row);
+    this.held.noteRead(read);
+    return read;
   }
 
   /** Holds one row an act is on. It is no read, so it counts in none (`./same-row.ts`). */
-  noteActed(row: JsonObject, acted: ReadonlySet<string>): void {
-    const noted = notedRow(row);
-    if (noted) this.hold([noted], acted);
+  noteActed(row: JsonObject): void {
+    const noted = this.read(row);
+    if (noted) this.held.hold(noted, mergedRow);
   }
 
-  private hold(batch: readonly AutomationStudioAttemptActNotedRow[], acted: ReadonlySet<string>, read?: number): void {
-    const merged = new Map(this.rows.map((row) => [row.row, row]));
-    for (const noted of batch) {
-      const known = merged.get(noted.row);
-      const row = known ? mergedRow(known, noted) : noted;
-      merged.set(noted.row, read === undefined ? row : withRead(row, read));
-    }
-    let over = merged.size - MOST_ROWS;
-    this.rows = [...merged.values()].filter((row) => {
-      if (over <= 0 || acted.has(row.row)) return true;
-      over -= 1;
-      return false;
-    });
+  private read(row: JsonObject): AutomationStudioAttemptActNotedRow | undefined {
+    const key = automationStudioAttemptActDigest(JSON.stringify(row));
+    if (!this.readings.has(key)) this.readings.set(key, notedRow(row));
+    return this.readings.get(key);
   }
 
   /** The digests `row` answers to: its own, and those of the rows held that are the same row (`./same-row.ts`). None for a row that can be told from no other. */
   sameAs(row: JsonObject): string[] {
-    const carried = notedRow(row);
+    const carried = this.read(row);
     if (!carried) return [];
-    return this.sameOf(this.rows.find((known) => known.row === carried.row) ?? carried);
+    return this.sameOf(this.held.row(carried.row) ?? carried);
   }
 
   /** Which of `among` are these held rows in another shape (`./same-row.ts`). */
   sameAsHeld(rows: readonly string[], among: ReadonlySet<string>): string[] {
     if (among.size === 0 || rows.length === 0) return [];
-    return [...new Set(this.rows.filter((held) => rows.includes(held.row)).flatMap((held) => this.sameOf(held)))].filter((row) => among.has(row));
+    return [...new Set(this.held.among(rows).flatMap((held) => this.sameOf(held)))].filter((row) => among.has(row));
   }
 
   /** `sameAsHeld`, for a handle a read printed: that names one row exactly, so a row no read has shown is read by its values alone, and a word the two happen to share does not make a press on it a repeat. */
   sameAsPrinted(rows: readonly string[], among: ReadonlySet<string>): string[] {
-    const printed = this.rows.filter((held) => rows.includes(held.row));
+    const printed = this.held.among(rows);
     return this.sameAsHeld(rows, among).filter((row) => {
-      const held = this.rows.find((each) => each.row === row);
-      return held?.reads !== undefined || (held !== undefined && printed.some((named) => automationStudioAttemptActSameValues(named, held)));
+      const held = this.held.row(row);
+      return held !== undefined && (this.held.readIn(row).length > 0 || printed.some((named) => automationStudioAttemptActSameValues(named, held)));
     });
   }
 
   /** Whether two held rows are known to be two: each is held, and neither is the other (`./same-row.ts`). One not held cannot be said to differ. */
   toldApart(one: string, other: string): boolean {
-    const [first, second] = [one, other].map((row) => this.rows.find((held) => held.row === row));
+    const [first, second] = [one, other].map((row) => this.held.row(row));
     return first !== undefined && second !== undefined && !this.sameOf(first).includes(second.row) && !this.sameOf(second).includes(first.row);
   }
 
   /** Every held row `row` may be, itself among them, in any shape (`./same-row.ts`). */
   fitsOf(row: string): string[] {
-    const held = this.rows.find((each) => each.row === row);
+    const held = this.held.row(row);
     return held ? this.sameOf(held) : [row];
   }
 
   /** How many rows these are, one row in several shapes counted once (`./same-row.ts`), the row that may be fewest of them first: one that may be either of two others, which stay two, is neither alone. A row not held counts as its own. */
   distinct(rows: ReadonlySet<string>): number {
-    const held = this.rows.filter((row) => rows.has(row.row));
+    const held = this.held.among(rows);
     const ties = new Map(held.map((row) => [row.row, new Set<string>()]));
     for (const row of held) {
       for (const same of this.sameOf(row)) {
@@ -163,36 +154,34 @@ export class AutomationStudioAttemptActRowTies {
     return kept.length + rows.size - held.length;
   }
 
-  /** The digests a held row answers to, its own first: every question of sameness here goes through this one rule. */
+  /** The digests a held row answers to, its own first: every question of sameness here goes through this one rule, worked out once until a row or a read changes. */
   private sameOf(held: AutomationStudioAttemptActNotedRow): string[] {
-    return [held.row, ...automationStudioAttemptActSameRows(held, this.rows)];
+    const same = () => [held.row, ...automationStudioAttemptActSameRows(held, this.held)];
+    return this.held.row(held.row) === held ? this.held.working(`same:${held.row}`, same, true) : same();
   }
 
   /** The rows of the newest read. */
   newestRead(): string[] {
-    const newest = this.rows.reduce((most, row) => Math.max(most, ...(row.reads ?? [])), 0);
-    return this.rows.filter((row) => row.reads?.includes(newest)).map((row) => row.row);
+    return this.held.newestRead();
   }
 
   /** The rows that printed `handle`. */
   ofHandle(handle: string): string[] {
-    return this.rows.filter((row) => row.handles.includes(handle)).map((row) => row.row);
+    return this.held.ofHandle(handle);
   }
 
   /** The rows whose address is this hashed path. */
   ofPath(path: string): string[] {
-    return this.rows.filter((row) => row.paths.includes(path)).map((row) => row.row);
+    return this.held.ofPath(path);
   }
 
   /** Every row whose own words best fit a sentence's hashed words, none where no row's fit (header). `among`: only those of one read, by what tells its rows apart. */
   ofWords(sentence: readonly string[], among?: readonly string[]): string[] {
     const words = new Set(sentence);
-    const within = among === undefined ? undefined : new Set(among);
     let best = 0;
     let found: string[] = [];
-    for (const row of this.rows) {
-      if (within && !within.has(row.row)) continue;
-      const score = fitOf(row, words, within !== undefined);
+    for (const row of among === undefined ? this.held.rows() : this.held.among(among)) {
+      const score = fitOf(row, words, among !== undefined);
       if (score === 0 || score < best) continue;
       if (score > best) {
         best = score;
@@ -206,13 +195,16 @@ export class AutomationStudioAttemptActRowTies {
   /** `ofWords`, for words about a control: none where they fit every row and there is more than one row to tell apart (header). */
   ofControlWords(sentence: readonly string[]): string[] {
     const found = this.ofWords(sentence);
-    if (found.length < 2 || found.length < this.rows.length) return found;
-    const first = this.sameOf(this.rows[0]!);
-    return this.rows.every((row) => first.includes(row.row)) ? found : [];
+    if (found.length < 2 || found.length < this.held.size) return found;
+    const [oldest] = this.held.rows();
+    const first = new Set(this.sameOf(oldest!));
+    return [...this.held.rows()].every((row) => first.has(row.row)) ? found : [];
   }
 
-  data(): AutomationStudioAttemptActNotedRow[] {
-    return structuredClone(this.rows);
+  /** The rows and the reads as the record persists them: the rows themselves, which are never changed in place. */
+  data(): Pick<AutomationStudioAttemptActRecordData, "rows" | "reads"> {
+    const { rows, reads } = this.held.data();
+    return { rows, ...(reads.length > 0 ? { reads } : {}) };
   }
 }
 
@@ -258,33 +250,33 @@ function noteValue(noted: AutomationStudioAttemptActNotedRow, key: string, value
 
 const fieldKey = (field: { words: readonly string[] }) => field.words.join(" ");
 
-/** Marks what more than one row of a read holds (`./same-row.ts`). A read of one row can say nothing of it. */
-function markCommon(batch: AutomationStudioAttemptActNotedRow[]): void {
+/** The rows of one read, each marked with what more than one of them holds (`./same-row.ts`). A read of one row can say nothing of it. */
+function markedCommon(batch: readonly AutomationStudioAttemptActNotedRow[]): AutomationStudioAttemptActNotedRow[] {
   const seen = new Map<string, number>();
   for (const row of batch) {
     for (const key of new Set([...row.fields.map(fieldKey), ...row.paths])) seen.set(key, (seen.get(key) ?? 0) + 1);
   }
-  for (const row of batch) {
-    for (const field of row.fields) if ((seen.get(fieldKey(field)) ?? 0) > 1) field.common = true;
-    const commonPaths = row.paths.filter((path) => (seen.get(path) ?? 0) > 1);
-    if (commonPaths.length > 0) row.commonPaths = commonPaths;
-  }
+  const shared = (key: string): boolean => (seen.get(key) ?? 0) > 1;
+  return batch.map((row) => {
+    const commonPaths = row.paths.filter(shared);
+    if (commonPaths.length === 0 && !row.fields.some((field) => shared(fieldKey(field)))) return row;
+    return { ...row, fields: row.fields.map((field) => shared(fieldKey(field)) ? { ...field, common: true as const } : field), ...(commonPaths.length > 0 ? { commonPaths } : {}) };
+  });
 }
 
-/** A row seen again: what either read said of it. A field common in any read tells no row from another. */
+/** A row seen again: what either read said of it, or the row known where the new one says nothing more. A field common in any read tells no row from another. */
 function mergedRow(known: AutomationStudioAttemptActNotedRow, noted: AutomationStudioAttemptActNotedRow): AutomationStudioAttemptActNotedRow {
   const common = new Set(noted.fields.filter((field) => field.common).map(fieldKey));
   const commonPaths = [...new Set([...(known.commonPaths ?? []), ...(noted.commonPaths ?? [])])];
+  const handles = [...new Set([...known.handles, ...noted.handles])];
+  const toldLess = known.fields.some((field) => field.common !== true && common.has(fieldKey(field)));
+  if (handles.length === known.handles.length && commonPaths.length === (known.commonPaths ?? []).length && !toldLess) return known;
   return {
     ...known,
-    handles: [...new Set([...known.handles, ...noted.handles])],
+    handles,
     fields: known.fields.map((field) => common.has(fieldKey(field)) ? { ...field, common: true as const } : field),
     ...(commonPaths.length > 0 ? { commonPaths } : {})
   };
-}
-
-function withRead(row: AutomationStudioAttemptActNotedRow, read: number): AutomationStudioAttemptActNotedRow {
-  return { ...row, reads: [...(row.reads ?? []), read].slice(-MOST_READS_KEPT) };
 }
 
 /** A value that is one number as that number's own writing (`ONE_NUMBER`); anything else, or one too long to read exactly, as it stands. */

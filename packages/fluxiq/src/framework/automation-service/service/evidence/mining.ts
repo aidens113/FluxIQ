@@ -2,12 +2,13 @@ import type { JsonObject } from "../../../../core/index.ts";
 import { safeSegment } from "../../../persistence/program-state/storage.ts";
 import type { RecordingDomainRegistry } from "../../../../flows/authoring/model/index.ts";
 import type { EvidenceObservation, SignalMiningResult } from "../../mining/index.ts";
+import type { NormalizedTimeline } from "../../../../runtime/recording/normalization/index.ts";
 import type { CanonicalAutomationStudioRepositories } from "../../../persistence/automation/index.ts";
 import type { AutomationStudioStateElementKindReader } from "../../nodes/index.ts";
 import type { AutomationStudioFacadePorts } from "../facade-ports.ts";
 import type { AutomationStudioRecordingStore } from "../recordings/index.ts";
 import { createEvidenceFact, createEvidenceObservations } from "./facts.ts";
-import { confidenceForCorrelation, createCorrelationClaim, createStateActionCorrelations, createTransitionClaims } from "./correlations.ts";
+import { confidenceForCorrelation, correlationObservations, createCorrelationClaim, createStateActionCorrelations, createTransitionClaims } from "./correlations.ts";
 import { stateElementDescriptorsForTimeline, stateElementKindReaderForTimeline } from "./state-elements.ts";
 import { formatStatePath } from "./text.ts";
 
@@ -21,6 +22,18 @@ function uniqueBy<T>(values: T[], keyFor: (value: T) => string): T[] {
     output.push(value);
   }
   return output;
+}
+
+/** The first three deltas at or after `offsetMs`: the ones nearest an action, where its window saw none. Deltas are in time order. */
+function firstDeltasFrom(deltas: NormalizedTimeline["timeline"], offsetMs: number): NormalizedTimeline["timeline"] {
+  let low = 0;
+  let high = deltas.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (deltas[middle]!.monotonicOffsetMs < offsetMs) low = middle + 1;
+    else high = middle;
+  }
+  return deltas.slice(low, low + 3);
 }
 
 // Signal mining over one normalized timeline: facts, observations, state to
@@ -42,14 +55,16 @@ export class AutomationStudioEvidenceMining {
     if (!timeline) throw new Error("Normalized timeline is required before mining.");
     const miningRunId = `mining.${safeSegment(timeline.normalizedTimelineId)}.${Date.now()}`;
     const actions = timeline.timeline.filter((entry) => entry.type === "action" || entry.type === "domain_event");
-    const deltas = timeline.timeline.filter((entry) => entry.type === "state_delta");
+    const deltas = timeline.timeline.filter((entry) => entry.type === "state_delta").sort((left, right) => left.monotonicOffsetMs - right.monotonicOffsetMs);
     const facts = timeline.timeline.map((entry) => createEvidenceFact(miningRunId, timeline, entry, this.recordingDomains.get(String(entry.metadata?.domainId ?? ""))));
     const factsByEntryId = new Map(facts.map((fact) => [String(fact.source.entryId ?? ""), fact]));
     const observations = facts.flatMap((fact) => createEvidenceObservations(fact));
     const observationsByFactId = new Map<string, EvidenceObservation[]>();
     for (const observation of observations) {
       for (const factId of observation.factIds) {
-        observationsByFactId.set(factId, [...(observationsByFactId.get(factId) ?? []), observation]);
+        const seen = observationsByFactId.get(factId);
+        if (seen) seen.push(observation);
+        else observationsByFactId.set(factId, [observation]);
       }
     }
     const readKind = stateElementKindReaderForTimeline(timeline, this.recordingDomains.list(), this.stateElementKindReaderOf);
@@ -77,9 +92,7 @@ export class AutomationStudioEvidenceMining {
         },
         evidence: [{ layer: "state_action_correlation" as const, artifactId: correlation.correlationId, signalPath: correlation.statePath, relationship: correlation.relation }]
       }));
-    const rawDeltaEffects = actions.flatMap((action) => deltas
-      .filter((delta) => delta.monotonicOffsetMs >= action.monotonicOffsetMs)
-      .slice(0, 3)
+    const rawDeltaEffects = actions.flatMap((action) => firstDeltasFrom(deltas, action.monotonicOffsetMs)
       .flatMap((delta) => (delta as any).deltas?.map((stateDelta: any) => ({
         actionOccurrenceId: action.id,
         signalPath: formatStatePath(stateDelta.namespace, stateDelta.path),
@@ -96,10 +109,11 @@ export class AutomationStudioEvidenceMining {
         role: correlation.relation === "became_enabled_before_action" ? "eligibility_signal" as const : "context_signal" as const,
         probability: confidenceForCorrelation(correlation),
         evidence: [{ layer: "state_action_correlation" as const, artifactId: correlation.correlationId, signalPath: correlation.statePath, relationship: correlation.relation }],
-        metadata: { actionEntryId: correlation.actionEntryId, relation: correlation.relation }
+        metadata: { actionEntryId: correlation.actionEntryId, throughActionEntryId: correlation.metadata?.throughActionEntryId ?? correlation.actionEntryId, relation: correlation.relation }
       }));
+    const observationsOf = correlationObservations(facts, observations);
     const claims = [
-      ...correlations.map((correlation, index) => createCorrelationClaim(miningRunId, timeline, correlation, index, observations)),
+      ...correlations.map((correlation, index) => createCorrelationClaim(miningRunId, timeline, correlation, index, observationsOf)),
       ...createTransitionClaims(miningRunId, timeline, actions, factsByEntryId, observationsByFactId)
     ];
     const result: SignalMiningResult = {

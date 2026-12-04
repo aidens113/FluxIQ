@@ -147,14 +147,14 @@ describe("native Anthropic task provider", () => {
     await expect(provider(() => stalled).runTask(request({ timeoutMs: 20 }))).rejects.toMatchObject({ code: "llm.provider_timeout" });
   });
 
-  it("keeps the bill unknown for an interrupted stream before final usage so the ledger retains its conservative hold", async () => {
+  it("t1131 finding 5: measures an interrupted stream's bill before its final usage, so it is charged and never at its provisional count alone", async () => {
     let cancelled = false;
     const start = { type: "message_start", message: envelope("", { content: [], stop_reason: null, usage: { ...USAGE, output_tokens: 1 } }) };
     const partial = new Response(new ReadableStream<Uint8Array>({
       start(controller) { controller.enqueue(new TextEncoder().encode(`event: message_start\ndata: ${JSON.stringify(start)}\n\n`)); },
       cancel() { cancelled = true; }
     }), { headers: { "content-type": "text/event-stream" } });
-    await expect(provider(() => partial).runTask(request({ timeoutMs: 30 }))).rejects.toMatchObject({ code: "llm.provider_timeout", paid: undefined });
+    await expect(provider(() => partial).runTask(request({ timeoutMs: 30 }))).rejects.toMatchObject({ code: "llm.provider_timeout", paid: { inputTokens: 170, outputTokens: 1, cacheHitInputTokens: 50, estimatedCostUsd: expect.any(Number) } });
     expect(cancelled).toBe(true);
   });
 

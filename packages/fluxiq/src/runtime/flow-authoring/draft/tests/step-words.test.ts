@@ -27,10 +27,9 @@ describe("the domain's words for a step's call", () => {
     expect(() => automationStudioFlowDraftStepWordsOf(() => { throw new Error("no page for that handle"); }, call)).toThrow("no page for that handle");
   });
 
-  it("keeps only the known fields, folds whitespace, and bounds a control's words to a name", () => {
+  it("keeps only the known fields, folds whitespace, and keeps a control's words whole while they fit the allowance", () => {
     expect(automationStudioFlowDraftStepWordsOf(() => ({ target: "  Add\n to\tcart ", page: "<html>" }), call)).toEqual({ target: "Add to cart" });
     const long = automationStudioFlowDraftStepWordsOf(() => ({ target: "word ".repeat(100) }), call);
-    expect(long?.target?.length).toBeLessThanOrEqual(160);
-    expect(long?.target?.endsWith("...")).toBe(true);
+    expect(long?.target).toBe("word ".repeat(100).trim());
   });
 });

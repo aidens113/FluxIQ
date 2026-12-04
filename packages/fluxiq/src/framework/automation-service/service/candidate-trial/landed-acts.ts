@@ -54,9 +54,9 @@
 // carries `resource`, `place` and `state`, and the diff `controls`: `{ page,
 // location?, before, after }`, the state counts the page showed at the
 // control's place just before and just after the step, so the ledger can see a
-// toggle come back. Every token is opaque, every count a positive safe integer,
-// at most 2,000 states a side; anything else drops `controls` and keeps the
-// act. `location` is the page's own address, as a read carries it beside its
+// toggle come back. Every token is opaque and every count a positive safe
+// integer, however many states a side shows; anything else drops `controls` and
+// keeps the act. `location` is the page's own address, as a read carries it beside its
 // `scope`: in a single-subflow plan the trial's act lands in a ledger that has
 // read no page yet, which then knows where to look for that toggle (L1 d7). A
 // location that is not a bounded single-line string is dropped, and the counts
@@ -225,8 +225,6 @@ function noEffectSeen(attempt: AutomationStudioNodeAttemptTrace): boolean {
 const CORE_NODE_PREFIX = "builtin.";
 /** An opaque place token, in the form a declaration's `control.item` takes (`../../action-permissions/declaration.ts`): a digest, so short. */
 const PLACE_TOKEN = /^[A-Za-z0-9:_-]{1,128}$/u;
-/** More items than any page lists is no list of a page's items. */
-const MAX_ITEMS = 2_000;
 
 /** The diff's `spot`, where it gave a token for the item or the dialog the step's control sat in, for what it and its page are about (t719), or for the control's own place and state (L1, header). */
 function spotOf(attempt: AutomationStudioNodeAttemptTrace): AutomationStudioSiteResetSpot | undefined {
@@ -265,9 +263,9 @@ function token(value: JsonValue | undefined): string | undefined {
   return typeof value === "string" && PLACE_TOKEN.test(value) ? value : undefined;
 }
 
-/** Every entry an opaque token, or no list at all: a list with one malformed entry is not read (header). */
+/** Every entry an opaque token, however many the page listed, or no list at all: a list with one malformed entry is not read (header). */
 function tokens(value: JsonValue | undefined): string[] | undefined {
-  if (!Array.isArray(value) || value.length > MAX_ITEMS) return undefined;
+  if (!Array.isArray(value)) return undefined;
   const read = value.map(token);
   return read.every((entry): entry is string => entry !== undefined) ? [...new Set(read)] : undefined;
 }
@@ -295,7 +293,7 @@ function collectionsOf(attempt: AutomationStudioNodeAttemptTrace): AutomationStu
   const witness = attempt.stateRefs?.stateDiff?.collections;
   if (!isObject(witness)) return undefined;
   const read = (value: JsonValue | undefined): NonNullable<AutomationStudioSiteResetTrialActPlace["collections"]>["before"] | undefined => {
-    if (!Array.isArray(value) || value.length > MAX_ITEMS) return undefined;
+    if (!Array.isArray(value)) return undefined;
     const found: NonNullable<AutomationStudioSiteResetTrialActPlace["collections"]>["before"] = [];
     const scopes = new Set<string>();
     for (const entry of value) {
@@ -348,7 +346,6 @@ function locationOf(value: JsonValue | undefined): string | undefined {
 function countsOf(value: JsonValue | undefined): Record<string, number> | undefined {
   if (!isObject(value)) return undefined;
   const entries = Object.entries(value);
-  if (entries.length > MAX_ITEMS) return undefined;
   const counts: Record<string, number> = {};
   for (const [state, count] of entries) {
     if (!token(state) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) return undefined;

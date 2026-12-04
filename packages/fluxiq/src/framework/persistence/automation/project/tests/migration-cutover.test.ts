@@ -52,6 +52,18 @@ describe("Automation Studio Phase 11 migration cutover", () => {
     expect(changed.changed.map((item) => item.relativePath)).toContain("projects/project.cutover/flows/flow.one/flow.json");
   });
 
+  it("t1131 finding 16: the inventory lists every file of a project, past any old file count", async () => {
+    const files = 51_000;
+    const dir = path.join(rootDir, "projects", "project.cutover", "flows", "flow.many");
+    await mkdir(dir, { recursive: true });
+    for (let start = 0; start < files; start += 1_000) {
+      await Promise.all(Array.from({ length: 1_000 }, (_, offset) => writeFile(path.join(dir, `f${start + offset}.json`), "", "utf8")));
+    }
+    const inventory = await inventoryAutomationStudioLegacyProject({ rootDir, projectId: "project.cutover", now: 10 });
+    expect(inventory.fileCount).toBe(files);
+    expect(inventory.resources).toHaveLength(files);
+  }, 240_000);
+
   it("persists resumable importer cursors and v2 cutover state", async () => {
     const pool = new AutomationStudioProjectDatabasePool({ rootDir });
     const store = await AutomationStudioProjectMigrationCutoverStore.open({ pool, projectId: "project.cutover" });

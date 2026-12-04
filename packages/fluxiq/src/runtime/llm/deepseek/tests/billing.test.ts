@@ -9,7 +9,6 @@
 import { describe, expect, it } from "vitest";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmHarnessInput } from "../../harness/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../provider-retry/index.ts";
 import { automationStudioDeepSeekOffPeakAt, createAutomationStudioDeepSeekProvider, estimateAutomationStudioDeepSeekCostUsd } from "../index.ts";
 
 /** Wednesday 2026-09-30, 02:00 UTC: inside the 01:00-04:00 peak window. */
@@ -36,7 +35,7 @@ function call(provider: NonNullable<AutomationStudioLlmHarnessInput["provider"]>
   return runAutomationStudioLlmHarness({
     taskKind, projectId: "project.llm", flowId: "flow.checkout", runId: "run.billing", instructions: [], provider,
     ...(taskKind === "evidence_tool_decision" ? { evidenceLoop: { iteration: 1, tools: [], evidence: [], decisionSchema: buildAutomationStudioLlmEvidenceLoopDecisionSchema([], { type: "object" }, true), completionSchema: { type: "object" }, canComplete: true } } : {}),
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger(), maxAttempts: 1 }
+    providerRetry: { wait: async () => {}, maxAttempts: 1 }
   });
 }
 

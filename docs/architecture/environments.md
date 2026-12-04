@@ -602,12 +602,14 @@ refused.
 ```ts
 const client = createEnvironmentClient(environment, {
   connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "kiosk-1", // this device's own name, the same every time
   capture: () => device.view(),
   perform: async (action, refs, params) => ({ view: await device.do(action, refs, params) })
 });
 await client.start();
 ```
 
+- `clientId` is required: a stable name for this installation, kept the same across restarts, 1 to 128 characters with no space at either end. The server ties a person's approval to it, so a client without one would be asked again on every reconnect. A missing or malformed one throws `environment_client.client_id_required` at once, and the error never shows the value.
 - `connection` is `{ url?, credential? }`. Without `url`, the client uses the local engine at
   `ws://127.0.0.1:4777/client`. A `wss:` or `https:` address may name any machine (`https:` is
   opened as `wss:`). A `ws:` or `http:` address (`http:` is opened as `ws:`) may only name this

@@ -32,4 +32,9 @@ export type AutomationStudioAnswerFirstAttemptRecord = {
   draftKept?: "not_assembled" | "not_saved";
   /** How the replay of the saved Flow was checked: stood on its record, or judged for a named deviation (`./replay-verdict.ts`). Absent where no replay was closed. */
   replay?: AutomationStudioAnswerFirstReplayVerdict;
+  /**
+   * Whether the task's memory holds the Flow this attempt left as proven by a whole run, written when it decided (`./keep-proven.ts`).
+   * Absent until then: nothing has decided it is proven, so it is never read as `ready` (`./outcome-of-record.ts`).
+   */
+  provenWhole?: boolean;
 };

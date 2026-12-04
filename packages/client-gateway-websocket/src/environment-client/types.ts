@@ -32,8 +32,8 @@ export type EnvironmentClientOptions = {
    * person's own act. May return a function that stops listening.
    */
   record?(emit: EnvironmentRecordEmit): void | (() => void);
-  /** A stable id for this client, so the server recognises it after a restart. */
-  clientId?: string;
+  /** Required. A stable name for this installation, kept the same across restarts, so the server recognises the client and does not ask a person to approve it again each time it reconnects. 1 to 128 characters, no space at either end. */
+  clientId: string;
   /** What a person sees this client called. */
   name?: string;
   /** Where the server's token is kept between connections; memory only when omitted. */

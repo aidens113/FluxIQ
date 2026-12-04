@@ -50,8 +50,14 @@ export function automationStudioSustainablePaceMs(input: { letThrough: readonly 
   return widest;
 }
 
-/** Whether every start let through had fewer than `k` others let through in the `windowMs` before it. */
+/**
+ * Whether every start let through had fewer than `k` others let through in the
+ * `windowMs` before it. The starts are sorted, so that holds exactly when each
+ * start is at least the reach after the start `k` places before it: one pass,
+ * so a run's every start can be weighed (`./pace-keeper.ts` keeps them all).
+ */
 function holds(starts: readonly number[], k: number, windowMs: number): boolean {
   const reach = windowMs * (1 - EDGE_SLACK);
-  return starts.every((at, index) => starts.slice(0, index).filter((earlier) => at - earlier < reach).length < k);
+  for (let index = k; index < starts.length; index += 1) if (starts[index]! - starts[index - k]! < reach) return false;
+  return true;
 }

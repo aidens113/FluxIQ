@@ -22,11 +22,12 @@
 //             (`resolveAutomationNodeParameterValues`), so an input takes its
 //             test value and a row field the pass's row. A repeat with
 //             `most` takes only the first that many rows, as the For Each's
-//             `stopAfter` does (F5). More rows than a For Each takes fail the
-//             span, as the For Each fails the Flow.
+//             `stopAfter` does (F5).
 //   while  -- the check has just been asked, on its own line, and held. While
 //             it replays, the body runs once and the check is asked again.
-//             Past the same bound the span fails. A check whose own ask did
+//             No count of passes ends it (t1131; it was 100): passes in a row
+//             that made no progress while the check still held fail the span's
+//             last member, exactly as a do-while's do. A check whose own ask did
 //             not hold runs the span zero times in the Flow, so no loop is
 //             planned on it; the walker excuses that check (`./replay-draft.ts`).
 //
@@ -38,10 +39,22 @@
 // passing and the loop ending, as the next page's `ended` route leaves the
 // Flow's loop; `replayed` runs another pass; anything else is that member's
 // pass failing, as a list's pass fails, and the loop goes no further, since
-// the Flow stops there. The bound is the routing's `most`, else the Repeat
-// node's own default, and reaching it ends the loop: not a failure, unlike a
-// list's bound, because the Repeat node leaves on `done` and the Flow carries
-// on. `ended` from any other member, or outside a do-while, reads as `failed`,
+// the Flow stops there. Only an author's `most` bounds it, and reaching it ends
+// the loop: not a failure, unlike a list's bound, because the Repeat node leaves
+// on `done` and the Flow carries on. With no `most` there is no count at all
+// (t1131; it took the Repeat node's old default of 50): what a pass's progress
+// is is the engine's own rule, kept by its own tracker
+// (`engine/automation/progress/`): a row no earlier pass of the span stored, or
+// a state digest the loop has not been in. Once
+// `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` passes in a row made none the
+// last member's pass fails `core.replay.no_progress` and the loop goes no
+// further, as the Flow's Repeat would (`engine/automation/repeat-progress/`,
+// whose tolerance this is), and the build repairs it. A pass with neither a row
+// nor a digest is no progress: a loop the test cannot see move is ended, never
+// left to spin. Under an author's `most` a pass no state was seen in is not
+// counted, since that number ends the loop, for as many of them as
+// `AUTOMATION_STUDIO_MAX_UNSEEN_PASSES`.
+// `ended` from any other member, or outside a do-while, reads as `failed`,
 // and ends the loop too: the list that member moves has no more pages, so a
 // later pass would only send it again to hear the same (t688, live run
 // `run-mvblov2i-abb7d82e`: a next page repeated over a read's 8 rows answered
@@ -86,6 +99,8 @@
 // members before it produced on this pass. Each pass starts with none of the
 // last pass's, so a stale value from an earlier row is never sent.
 
+import { AutomationStudioLoopProgress } from "../../../../engine/automation/progress/index.ts";
+import { AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT } from "../../../../engine/automation/repeat-progress/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { automationStudioFlowDraftReplayObservation as observeReplay, type AutomationStudioFlowDraftReplayObservation as ReplayObservation } from "./observation.ts";
 import type { AuthoringPartOfStep } from "../../../flow-authoring/bootstrap/authoring/index.ts";
@@ -121,8 +136,8 @@ import {
   type AutomationStudioNodeReplayPass
 } from "./replay.ts";
 
-/** A span whose list held more rows than a For Each takes: the Flow would fail there too. */
-export const AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE = "core.replay.loop_bound";
+/** A do-while or a while over a check whose passes, `AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT` in a row, made no progress (header). */
+export const AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE = "core.replay.no_progress";
 
 /** A step whose state binding had nothing to take its value from: nothing was sent. */
 export const AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_UNRESOLVED_BINDING_CODE = "core.replay.unresolved_binding";
@@ -143,11 +158,6 @@ const WITHHELD_LABEL = "(withheld)";
 
 /** The For Each node the assembler builds a list loop from, whose bound the test applies. */
 
-/** The Repeat node the assembler builds a do-while from, whose default bound the test applies. */
-const REPEAT_NODE_ID = "builtin.control.repeat";
-
-/** The Repeat node's own default, should its definition not be found: the read's old page ceiling. */
-const REPEAT_DEFAULT_MOST = 50;
 
 /**
  * What the test needs to know of a step's node: its ports. Structurally the
@@ -193,28 +203,17 @@ export type { AutomationStudioFlowDraftReplayObservation } from "./observation.t
 /**
  * A repeat the test runs as the Flow would: over the list's rows, while its
  * check holds, or pass by pass until its last member ends it (`do-while`, at
- * most `most` passes). A list's `labels` are its read's screened
+ * most `most` passes when its author set one). A list's `labels` are its read's screened
  * `readRows.rows`, when it answered them: label n names row n.
  */
 export type AutomationStudioFlowDraftReplaySpanPlan =
   | { kind: "list"; members: AutomationStudioFlowDraftStep[]; over: AutomationStudioFlowDraftStep; rows: JsonObject[]; labels?: readonly string[] }
   | { kind: "while"; members: AutomationStudioFlowDraftStep[]; over: AutomationStudioFlowDraftStep }
-  | { kind: "do-while"; members: AutomationStudioFlowDraftStep[]; most: number };
+  | { kind: "do-while"; members: AutomationStudioFlowDraftStep[]; most?: number };
 
-/** Existing allowance for an open-ended while check. Finite list spans do not use it. */
-export function automationStudioFlowDraftReplayLoopBound(): number {
-  return 100;
-}
-
-/**
- * How many passes a do-while takes: its routing's `most`, else the bound the
- * Repeat node applies when the assembler writes none, read from its definition
- * as the For Each's is above.
- */
-function repeatBound(most?: number): number {
-  if (typeof most === "number" && Number.isInteger(most) && most > 0) return most;
-  const bound = getAutomationNodeDefinition(REPEAT_NODE_ID)?.parameters.find((parameter) => parameter.id === "most")?.defaultValue;
-  return typeof bound === "number" && Number.isInteger(bound) && bound > 0 ? bound : REPEAT_DEFAULT_MOST;
+/** The passes an author's `most` allows a do-while, or nothing when none was written (header). */
+function repeatBound(most?: number): number | undefined {
+  return typeof most === "number" && Number.isInteger(most) && most > 0 ? most : undefined;
 }
 
 /**
@@ -238,7 +237,8 @@ export function automationStudioFlowDraftReplaySpanPlan(input: {
     // A run that stops before the span's last step -- the steps a rerun's put-back does again before that very step --
     // has nothing that could end the loop: it is not run as one (see the header).
     if (automationStudioFlowDraftStepId(members.at(-1)!) !== routing.through) return undefined;
-    return { kind: "do-while", members, most: repeatBound(routing.most) };
+    const most = repeatBound(routing.most);
+    return { kind: "do-while", members, ...(most === undefined ? {} : { most }) };
   }
   if (!input.nodeOf) return undefined;
   const over = input.run.slice(0, input.index).find((candidate) => automationStudioFlowDraftStepId(candidate) === routing.over);
@@ -414,12 +414,10 @@ export type AutomationStudioFlowDraftReplaySpanRunResult = {
 /** Run a planned span, pass by pass (see the header). */
 export async function automationStudioFlowDraftReplaySpanRun(input: AutomationStudioFlowDraftReplaySpanRunInput): Promise<AutomationStudioFlowDraftReplaySpanRunResult> {
   const { plan } = input;
-  const bound = automationStudioFlowDraftReplayLoopBound();
   const passes = new Map<AutomationStudioFlowDraftStep, AutomationStudioFlowDraftReplayPass[]>(plan.members.map((member) => [member, []]));
   const observations: ReplayObservation[] = [];
   let evidence: AutomationStudioFlowDraftReplaySpanRunResult["evidence"];
   let stopped = false;
-  let overBound = false;
   let count = 0;
   let rowsDone = 0;
   let skipped = 0;
@@ -443,6 +441,15 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
   };
   // The member whose `ended` answer ends a do-while (see the header).
   const ender = plan.kind === "do-while" ? plan.members.at(-1) : undefined;
+  // What each pass got done, by the engine's own rule (header).
+  const progress = new AutomationStudioLoopProgress();
+  let stoodStill = false;
+  const weigh = (answer: AutomationStudioFlowDraftReplayAnswer, mode: AutomationStudioFlowDraftReplayMode): void => {
+    if (!answer.readable) return;
+    const digests = answer.result.stateDigests;
+    progress.step({ rows: automationStudioFlowDraftReplayStoredRecords(answer, mode), before: digests?.before, after: digests?.after, unchanged: answer.result.targetsUnchanged === true });
+  };
+  const gotNowhere = (bounded: boolean): boolean => progress.end(bounded) >= AUTOMATION_STUDIO_REPEAT_NO_PROGRESS_LIMIT;
   // One pass of every member, on `row` for a list: `stopped` when the walk
   // stops, `ended` when a do-while's last member ended the loop, `failed` when
   // a member did not pass, else `passed`.
@@ -505,6 +512,7 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
         const status = rowMissing ? "failed" : ends || heldDone ? "replayed" : answer.readable ? automationStudioNodeReplayStatus(answer.result.resultCode, mode) : "failed";
         answered = { pass, status, ...(answer.readable && answer.result.resultCode ? { resultCode: answer.result.resultCode } : {}) };
         observe(member, callId, answer, status, pass, mode);
+        weigh(answer, mode);
         if (answer.readable) input.forward?.passed?.(member, row, answer.result);
         const outputs = automationStudioFlowDraftReplayProduced(answer, mode);
         if (outputs) produced.set(automationStudioFlowDraftStepId(member), outputs);
@@ -560,13 +568,19 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
   } else if (plan.kind === "do-while") {
     // A last member the test only checks never moves on, so the span runs once.
     const once = ender !== undefined && input.modeOf(ender) === "verify";
-    // Reaching `most` ends the loop as the Repeat node's `done` does: no failure (see the header).
-    while (count < plan.most) {
+    // Reaching an author's `most` ends the loop as the Repeat node's `done` does: no failure (see the header).
+    while (plan.most === undefined || count < plan.most) {
       count += 1;
+      progress.begin();
       const ran = await runPass(count);
       if (ran === "stopped") { stopped = true; break; }
       // Ended, or a pass that did not pass, which would stop the Flow there.
       if (ran !== "passed" || once) break;
+      // An author's last pass ends the loop whatever it did, as the Repeat's `done` does.
+      if (plan.most !== undefined && count >= plan.most) break;
+      // Passes in a row that made no progress, past the Repeat's own tolerance: the last member fails the last of them (see the header).
+      stoodStill = gotNowhere(plan.most !== undefined);
+      if (stoodStill) break;
     }
   } else {
     // The check was asked on its own line just before this, and holds: the walker planned this span only on its answer.
@@ -575,8 +589,8 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     const once = plan.members.some((member) => input.modeOf(member) === "verify");
     let holds = true;
     while (holds) {
-      if (count >= bound) { overBound = true; break; }
       count += 1;
+      progress.begin();
       const ran = await runPass(count);
       if (ran === "stopped") { stopped = true; break; }
       if (once || ran === "no_more") break;
@@ -587,6 +601,10 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
       holds = answer.readable && automationStudioNodeReplayStatus(answer.result.resultCode, checkMode) === "replayed";
       // The answer that ends the loop is the loop ending, not a step failing.
       observe(plan.over, callId, answer, "replayed", count + 1, checkMode);
+      weigh(answer, checkMode);
+      // The check still holds: passes in a row that made no progress will not end it, past the Repeat's own tolerance (see the header).
+      stoodStill = gotNowhere(false) && holds;
+      if (stoodStill) break;
     }
   }
   for (const observation of observations) observation.of = count;
@@ -595,7 +613,7 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     const list = passes.get(member)!;
     // A walk that stopped before a member ran leaves it without an outcome, as a straight step after a stop has none.
     if ((stopped || rowsNotDone.length > 0) && !list.length) continue;
-    outcomes.push(memberOutcome(member, list, input.modeOf(member), overBound, input.withheldBy));
+    outcomes.push(memberOutcome(member, list, input.modeOf(member), input.withheldBy, stoodStill && member === (ender ?? plan.members.at(-1))));
   }
   return { outcomes, observations, ...(evidence ? { evidence } : {}), stopped, ...(input.forward && plan.kind === "list" ? { rows: { done: rowsDone, skipped, failed: rowsFailed } } : {}), ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}), ...(rowsStepFailed.length > 0 ? { rowsStepFailed } : {}) };
 }
@@ -611,12 +629,12 @@ function memberOutcome(
   step: AutomationStudioFlowDraftStep,
   passes: AutomationStudioFlowDraftReplayPass[],
   mode: AutomationStudioFlowDraftReplayMode,
-  overBound: boolean,
-  withheldBy: number | undefined
+  withheldBy: number | undefined,
+  stoodStill = false
 ): AutomationStudioFlowDraftReplayOutcome {
   const blocking = passes.find((pass) => pass.status !== "replayed");
-  const status = overBound ? "failed" : blocking?.status ?? "replayed";
-  const resultCode = overBound ? AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_LOOP_BOUND_CODE : (blocking ?? passes[0])?.resultCode;
+  const status = stoodStill ? "failed" : blocking?.status ?? "replayed";
+  const resultCode = stoodStill ? AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_PROGRESS_CODE : (blocking ?? passes[0])?.resultCode;
   return {
     step: step.position,
     stepId: automationStudioFlowDraftStepId(step),

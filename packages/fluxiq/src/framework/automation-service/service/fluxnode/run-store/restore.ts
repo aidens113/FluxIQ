@@ -12,10 +12,14 @@
 // same task on in the same act scope as any other resume. A resume without them leaves it waiting, told the same
 // words. A task never ends here without its result (t1130): such a run used to end `failed`. One that was already
 // waiting when Core went down says so beside what it waits for, once however often it is read back.
+//
+// **Every ending that can be carried on names those inputs** (`secretInputsNeeded`, t1138), one whose budget ran out or
+// that a person stopped included, since its resume needs them just the same: a client asks for exactly those. The
+// `ended` event it tells again says what the result says, so a client that reads the run by its events is asked too.
 
-import type { FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
+import type { FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { FluxNodeRun } from "../fluxnode-run.ts";
-import { FLUXNODE_SECRETS_NEEDED } from "../secrets/index.ts";
+import { FLUXNODE_SECRETS_NEEDED, fluxNodeSecretInputsNeeded } from "../secrets/index.ts";
 import { FLUXNODE_INTERRUPTED } from "./interrupted-words.ts";
 import type { FluxNodeRunRecord } from "./record.ts";
 
@@ -24,15 +28,16 @@ const MOST_WORDS = 4000;
 
 export function fluxNodeRunRestored(record: FluxNodeRunRecord, resumeHandle: string, now: () => number): FluxNodeRun {
   const run = new FluxNodeRun(record.runId, record.target, structuredClone(record.carried), record.eventsPath, now, [], { owner: record.owner, startedAt: record.startedAt, inputsWithheld: record.secretsWithheld });
-  run.restore(record.events, asRead(record), record.budgetUsd);
+  const result = asRead(record);
+  run.restore(record.events.map((event) => asTold(event, result)), result, record.budgetUsd);
   run.segmentRunId = typeof record.segmentRunId === "string" ? record.segmentRunId : undefined;
   if (!record.result) run.end(interrupted(record, resumeHandle, now()));
   return run;
 }
 
-/** The kept result, asking for what its record withheld where the run waits for a person. */
+/** The kept result, asking for what its record withheld where the run can be carried on, in words where it waits for a person. */
 function asRead(record: FluxNodeRunRecord): FluxNodeRunResult | undefined {
-  const { result } = record;
+  const result = record.result === undefined ? undefined : asking(record, record.result);
   if (!record.secretsWithheld || result?.waitingFor === undefined || result.waitingFor.includes(FLUXNODE_SECRETS_NEEDED)) return result;
   if (result.waitingFor === FLUXNODE_INTERRUPTED) return { ...result, waitingFor: FLUXNODE_SECRETS_NEEDED };
   // Counted in the units the contract counts, and never cut inside a character.
@@ -40,14 +45,25 @@ function asRead(record: FluxNodeRunRecord): FluxNodeRunResult | undefined {
   return { ...result, waitingFor: `${before} ${FLUXNODE_SECRETS_NEEDED}` };
 }
 
+/** `result` naming the inputs its resume must give again, where its record withheld any and it can be carried on. */
+function asking(record: FluxNodeRunRecord, result: FluxNodeRunResult): FluxNodeRunResult {
+  const needed = record.secretsWithheld && result.resumeHandle !== undefined ? fluxNodeSecretInputsNeeded(record.carried.inputs) : undefined;
+  return needed === undefined ? result : { ...result, secretInputsNeeded: needed };
+}
+
+/** An event as it is told again: the ending says what the run's result says now. */
+function asTold(event: FluxNodeRunEvent, result: FluxNodeRunResult | undefined): FluxNodeRunEvent {
+  return event.type === "ended" && result !== undefined ? { ...event, result } : event;
+}
+
 function interrupted(record: FluxNodeRunRecord, resumeHandle: string, at: number): FluxNodeRunResult {
   const { target } = record;
   const endedAt = Math.max(record.startedAt, at);
-  return {
+  return asking(record, {
     runId: record.runId, name: target.name, specHash: target.specHash, flowId: target.flowId, flowPath: target.flowPath,
     status: "waiting_for_person", resumeHandle, waitingFor: record.secretsWithheld ? FLUXNODE_SECRETS_NEEDED : FLUXNODE_INTERRUPTED, waitingReason: "person",
     verdict: { label: "unverified" }, path: "explored", cost: { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: record.startedAt, endedAt, durationMs: endedAt - record.startedAt }, projectId: target.projectId,
     ...(record.carried.correlationId === undefined ? {} : { correlationId: record.carried.correlationId })
-  };
+  });
 }

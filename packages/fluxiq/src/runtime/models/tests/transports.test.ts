@@ -55,6 +55,18 @@ describe("canonical provider transports with program policy injected", () => {
     expect(events).toEqual([`sent:${body}`, "reply", "succeeded"]);
   });
 
+  // t1131: what the provider itself asked to be left alone for travels with the failure (`../retry/hint.ts`), and is what its call waits for, or hands to the person (`../retry/decision.ts`).
+  it.each([[429, "llm.provider_rate_limited"], [529, "llm.provider_http_error"]] as const)("carries how long a %s asked to be left alone", async (status, code) => {
+    const fetchImpl = async () => new Response(JSON.stringify({ error: { message: "busy", type: "busy" } }), { status, headers: { "content-type": "application/json", "retry-after": "90" } });
+    const asked = { body: "{}", timeoutMs: 1000, maxResponseBytes: 10_000, taskKind: "record_review", resolveKey: async () => secret, screenMessage: (value: string) => value, fetchImpl };
+    const anthropic = automationStudioAnthropicMessage({ ...asked, model, readAnswer: (text) => text });
+    const deepSeek = automationStudioDeepSeekCompletion({
+      ...asked, model: "deepseek-flash", now: () => 0, requestId: "record.request", idempotencyKey: "record.request", requestShape: () => ({ bodyBytes: 2 }),
+      readEnvelope: (value, sentAtMs) => parseAutomationStudioDeepSeekEnvelope(value, { tokenLimits: { maxInputTokens: 1000, maxOutputTokens: 100, maxTotalTokens: 1100 } }, "deepseek-flash", sentAtMs, { readResponse: (result) => result })
+    });
+    for (const call of [anthropic, deepSeek]) await expect(call).rejects.toMatchObject({ code, retryable: true, retryAfterMs: 90_000 });
+  });
+
   it("uses the injected refusal screen while retaining the typed refusal and paid-failure boundary", async () => {
     await expect(automationStudioAnthropicMessage({
       body: "{}", model, timeoutMs: 1000, maxResponseBytes: 10_000, taskKind: "record_review", resolveKey: async () => secret,

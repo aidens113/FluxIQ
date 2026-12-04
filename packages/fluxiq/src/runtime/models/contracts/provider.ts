@@ -4,7 +4,14 @@ import type { ModelRequest } from "./request.ts";
 
 export type ModelProvider<Request extends ModelRequest = ModelRequest> = {
   metadata: AutomationStudioLlmProviderMetadata;
-  runTask(request: Request, execution?: { signal?: AbortSignal }): Promise<unknown>;
+  /**
+   * `progress` is told as the request goes out and at each piece of the reply as it
+   * arrives, a keep-alive included once the reply has begun. A call that tells it is bounded by how long nothing
+   * arrives (`request.timeoutMs` of silence); one that never does is bounded as a
+   * whole by the same figure, since nothing else can tell a slow reply from none
+   * (`../retry/call.ts`). A provider that streams should say so.
+   */
+  runTask(request: Request, execution?: { signal?: AbortSignal; progress?: () => void }): Promise<unknown>;
   /**
    * Waits until this provider can make the call, before an attempt starts its
    * deadline (`../retry/call.ts`): a person's locked key waits for them here, with

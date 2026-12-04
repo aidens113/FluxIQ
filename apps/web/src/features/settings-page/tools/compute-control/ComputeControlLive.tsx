@@ -12,6 +12,9 @@ import { OperationalFreshness, useOperationalSnapshot } from "../operational/ref
 
 type HealthFilter = "all" | "healthy" | "degraded" | "offline";
 
+/** The commands the Activity list draws before a person asks for the older ones (t1131 finding 16). */
+const RECENT_COMMANDS = 50;
+
 export function ComputeControlLive() {
   const api = useProgramApi("compute-control");
   const [selectedId, setSelectedId] = useState("");
@@ -19,6 +22,7 @@ export function ComputeControlLive() {
   const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
   const [capability, setCapability] = useState("all");
   const [status, setStatus] = useState("");
+  const [allCommands, setAllCommands] = useState(false);
   const read = useCallback((signal: AbortSignal) => api.get<ComputeControlSnapshotResponse>("snapshot", { signal }), [api]);
   const operational = useOperationalSnapshot({ owner: api, read, validate: validateComputeSnapshot, clockMs: 10_000 });
   const { data: snapshot, refresh, nowMs } = operational;
@@ -39,7 +43,8 @@ export function ComputeControlLive() {
   useEffect(() => {
     if (selectedId !== visibleSelectedId) setSelectedId(visibleSelectedId);
   }, [selectedId, visibleSelectedId]);
-  const nodeCommands = commands.filter((command) => command.targetComputeId === selected?.id).slice(0, 50);
+  const nodeCommandsAll = commands.filter((command) => command.targetComputeId === selected?.id);
+  const nodeCommands = allCommands ? nodeCommandsAll : nodeCommandsAll.slice(0, RECENT_COMMANDS);
   const nodeLeases = leases.filter((lease) => lease.computeId === selected?.id);
 
   if (!snapshot) return <><OperationalFreshness {...operational} />{operational.loading ? <LoadingState label="Loading compute nodes" detail="Reading node health and capabilities." /> : <EmptyState title="Compute Control unavailable" description={operational.error || "No current compute snapshot has been confirmed."} action={<button className="button" onClick={() => void refresh()} type="button">Retry</button>} />}</>;
@@ -56,7 +61,7 @@ export function ComputeControlLive() {
       }} type="button"><Server aria-hidden size={16} /><span><strong>{node.label || node.id}</strong><small>{node.host ?? node.id}</small></span><StatusBadge value={health} /></button>;
     })}{!filtered.length ? <EmptyState compact title={nodes.length ? "No matching nodes" : "No compute connected"} description={nodes.length ? "Change the search or filters." : "Connected compute nodes will appear here after registration and heartbeat."} /> : null}</aside>
     <section className="compute-node-detail">{selected ? <><header className="compute-detail-heading"><div><h2>{selected.label || selected.id}</h2><p>{selected.host ?? "Host not reported"}</p></div><StatusBadge value={computeNodeHealth(selected, nowMs)} /></header>{computeNodeHealth(selected, nowMs) === "degraded" ? <p className="inline-notice warning" role="status">Heartbeat is stale or the node reports a transitional/error state.</p> : null}<KeyValue rows={[["Node ID", selected.id], ["Reported status", selected.status], ["Last heartbeat", formatTime(selected.lastHeartbeatMs)], ["Heartbeat age", heartbeatAge(selected.lastHeartbeatMs, nowMs)], ["Domains", selected.domainIds.join(", ") || "None"], ["Active leases", String(nodeLeases.length)]]} /><section className="compute-detail-section"><h3>Capabilities</h3><div className="compute-token-list">{selected.capabilities.length ? selected.capabilities.map((item) => <span key={item}>{item}</span>) : <small>No capabilities reported.</small>}</div></section><section className="compute-detail-section"><h3>Node Metadata</h3><div className="compute-metadata-grid">{Object.entries(selected.metadata ?? {}).map(([key, value]) => <div key={key}><strong>{key}</strong><span>{shortJson(value)}</span></div>)}{!Object.keys(selected.metadata ?? {}).length ? <small>No metadata reported.</small> : null}</div></section></> : <EmptyState title="No node selected" description="Choose a compute node to inspect health and capabilities." />}</section>
-    <aside className="compute-activity-panel"><div className="db-sidebar-heading"><strong>Activity</strong><span>{nodeCommands.length}</span></div>{nodeCommands.map((command) => <ComputeCommandRow command={command} key={command.id} />)}{selected && !nodeCommands.length ? <EmptyState compact title="No recent commands" description="Commands sent to this node will appear here." /> : null}{nodeLeases.length ? <section className="compute-detail-section"><h3>Active Leases</h3>{nodeLeases.map((lease) => <div className="compute-lease-row" key={lease.id}><strong>{lease.purpose}</strong><small>{lease.holder} / expires {formatTime(lease.expiresAtMs)}</small></div>)}</section> : null}<StatusText value={status} /></aside>
+    <aside className="compute-activity-panel"><div className="db-sidebar-heading"><strong>Activity</strong><span>{nodeCommands.length}</span></div>{nodeCommands.map((command) => <ComputeCommandRow command={command} key={command.id} />)}{nodeCommandsAll.length > nodeCommands.length ? <button className="button" onClick={() => setAllCommands(true)} type="button">Show {nodeCommandsAll.length - nodeCommands.length} older commands</button> : null}{selected && !nodeCommands.length ? <EmptyState compact title="No recent commands" description="Commands sent to this node will appear here." /> : null}{nodeLeases.length ? <section className="compute-detail-section"><h3>Active Leases</h3>{nodeLeases.map((lease) => <div className="compute-lease-row" key={lease.id}><strong>{lease.purpose}</strong><small>{lease.holder} / expires {formatTime(lease.expiresAtMs)}</small></div>)}</section> : null}<StatusText value={status} /></aside>
   </section></>;
 }
 

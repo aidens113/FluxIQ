@@ -185,7 +185,8 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | `startedAt` | Epoch milliseconds. |
 | `eventsPath` | Where the events stream from. |
 | `cost` | What it has spent so far. |
-| `waitingEventIds` | Events that wait for your answer. |
+| `waitingEventIds` | The oldest events that wait for your answer, at most 64. |
+| `waitingCount` | How many events wait in all; more than the ids listed when more than 64 do. |
 | `correlationId` | Echoed. |
 | `result` | Present exactly when the run has ended. |
 
@@ -204,13 +205,14 @@ The run's state. Once it has ended, `result` is present, and `state` equals `res
 | `timings` | `{ startedAt, endedAt, durationMs }`. |
 | `resumeHandle` | Present for `budget_out` and `waiting_for_person`, and for a `stopped` run a person stopped; never otherwise. |
 | `waitingFor` | What a person must do. Present exactly when the run waits for a person. |
-| `waitingReason` | With `waiting_for_person`: `setup` when something must be set up before the run can start (such as a model key), `person` otherwise. |
+| `waitingReason` | With `waiting_for_person`: `setup` when something must be set up before the run can start (such as a model key), `client` when no client for its runtime is connected, `person` otherwise. |
+| `secretInputsNeeded` | The inputs to give again as `secretInputs` to carry the run on, as a list of `{ name, takes }`. `takes` is `text` (the text as it is) or `json` (a JSON value). Present only with a `resumeHandle`, on a run the engine read back after a restart. See [secret inputs after a restart](../guides/runs-and-people.md#secret-inputs-after-a-restart). |
 | `endingCode` | Present exactly when the run is `failed`, and says why: `offline_engine_failed` (the Flow has recordings and the offline engine could not run it on them), `pipeline_failed` (a pipeline step could not go on) or `run_failed` (Core could not carry the run out). |
 | `endingCause` | Present exactly when the run is `failed`: the cause in plain words, for a person to read. A `failed` run has nothing to resume. |
 | `projectId`, `attemptId` | The project the run's Flow lives in, and the attempt it ran as when it ran one. |
 | `offline` | What the offline engine did: `ran`, `verdict`, `passed`, `failed`, `notCovered`, a `note` when it did not run, and `settings` (`recordings`, `offlineEngine`, each `{ value, setBy }`). See [the offline engine](../guides/runs-and-people.md#the-offline-engine). |
 | `lineage` | Where output values came from. At most 1000 entries. |
-| `datasets` | Datasets the run stored. At most 64. |
+| `datasets` | Datasets the run stored. At most 200, one per step of a pipeline. |
 | `correlationId` | Echoed. |
 | `overridesDigest` | The digest of the run's overrides. Present only when it had any. |
 | `pinned` | Present when the FluxNode is pinned: `flowVersion` and `stepsDigest` of the version replayed, and `held` (`code`, `message`, `proposal`) when the run's change was held as a proposal. |
@@ -246,7 +248,8 @@ Every event has `runId`, `seq` and `at` (epoch milliseconds).
 A step that is `failed` is retried or worked around. A failed step does not end the run. A run ends `failed` only for the three reasons its `endingCode` names (see [the result](#the-result)).
 
 If a `person_needed` event is not answered by `waitUntil`, the run ends `waiting_for_person`
-with a resume handle. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
+with a resume handle. That holds while it explores and while it runs its saved Flow: nobody answering
+fails no step, and a permission question nobody answers allows nothing. The default wait is 10 minutes. Set `deadlines.personWaitMs` to change it.
 
 ### POST /runs/{runId}/answers
 
@@ -274,7 +277,7 @@ pass `onPersonNeeded`.
 ### POST /runs/{runId}/stop
 
 Body: `{}` or `{ "reason": "..." }` (an empty body is `{}`). The run ends `stopped` with what it
-has. The answer waits up to 30 seconds for the run to end, then returns its state. A run that
+has: its attempt, what that cost, and the verdict of a result already confirmed. The answer waits up to 30 seconds for the run to end, then returns its state. A run that
 already ended answers `run_ended`. A run a person stopped carries a `resumeHandle`, so it can be
 carried on; a program's Stop leaves none.
 
@@ -307,7 +310,7 @@ Each attempt:
 | `trail` | Every call its rounds sent and every step a saved Flow's run made, in order, each with what it did and its outcome, as the attempt keeps them for its judge. Empty where the environment keeps none. |
 | `steps`, `tried`, `taskResult` | The steps it wrote, what it tried, and its result as the attempt keeps it (rows reference and lasting acts). |
 | `runDetail`, `actions`, `runtimeEvents` | The session's run detail (summary, action attempts, recovery attempts, interventions, route decisions), every action record, and every runtime event. |
-| `flowRuns` | The saved Flow's runs inside the attempt, oldest first; empty where it ran none. Each: `sessionRunId` (its own session: the run id of the attempt's segment that made it, with `.flow-run`), `segmentRunId` (that segment's run id), `runDetail`, `actions` and `runtimeEvents`. They are found whichever segment the attempt is on now: a carry-on opens a new segment, while the saved Flow runs in the segment that opened the attempt. The engine records each run as a run of the Flow, its trace included, so each action record names its node (`nodeId`), its action (`definitionId`), its outcome and route, and, where the engine traced them, the rung a retry or a held state took, its readiness, how its target was found and what recovery did; the run detail holds the recovery attempts and interventions. |
+| `flowRuns` | The saved Flow's runs inside the attempt, oldest first; empty where it ran none. Each: `sessionRunId` (its own session: the run id of the attempt's segment that made it, with `.flow-run`), `segmentRunId` (that segment's run id), `runDetail`, `actions` and `runtimeEvents`. They are found whichever segment the attempt is on now: a carry-on opens a new segment, while the saved Flow runs in the segment that opened the attempt. The engine records each run as a run of the Flow, its trace included, so each action record names its node (`nodeId`), its action (`definitionId`), its outcome and route, and, where the engine traced them, the rung a retry or a held state took, its readiness, how its target was found and what recovery did; the run detail holds the recovery attempts and interventions. A press that failed is there exactly as one that succeeded, each retry included, and stays there when the attempt goes on to repair the Flow: the session of a run that stopped at it is `failed` although the attempt is achieved. The attempt's own `runDetail` holds no presses: what the model did by hand is in `steps`, `tried` and `trail`. |
 | `datasets` | Every dataset the session stored: `datasetId`, `runId`, `recordCount`, `summary`, its stored `schema` (every field it declares, so a field no row holds can still be restored), and `rows`, all of them, read page by page in the reader's view (the answer's rows once the dataset is processed, else the collected rows). Evidence is a read, like `GET /runs/{runId}`: it writes no `exported` audit event. |
 
 The records the engine keeps (`steps`, `tried`, `taskResult`, `trail`, `runDetail`, `actions`, `runtimeEvents`, each of

@@ -83,6 +83,22 @@ explicitly name that runtime; an absent or different runtime is refused before a
 host is acquired. A pipeline leases only for each mapped FluxNode, so one host
 can serve a pipeline whose children wait for it.
 
+A run a person holds keeps its host for the pool's `heldAllowanceMs` (15 minutes by
+default), because other runs wait for it. The pool ends no run: once a hold has lasted
+the allowance, the run control gives the attempt's place back
+(`answer-first/attempt-in-flight/place.ts`), the attempt stops where it stands and keeps
+its row, act record and recording, as a closing Core's does, and the FluxNode ends
+`waiting_for_person` with its resume handle. The lease is released as for any run that
+has ended. A resume leases a host again and carries the attempt on from how things stand
+there. A server with no pool does the same under its own `heldRunAllowanceMs`, which the
+program runtime sets on every profile but `local`.
+
+A run that waits for a person's answer is held for the same allowance, whatever
+`deadlines.personWaitMs` its program set: `hosts/unanswered-wait.ts` adds up the time
+its questions went unanswered, a person's answer starts it again, and when the allowance
+is spent the question gives the attempt's place back by the same call a hold does. A
+`local` host has no allowance, so there the program's own time stands.
+
 Startup waits for each launched host and its gateway enrolment. A partial startup
 closes the hosts already started. A fresh host that closes unexpectedly is
 replaced with fresh state and a new ticket. Named state is retained and a closed

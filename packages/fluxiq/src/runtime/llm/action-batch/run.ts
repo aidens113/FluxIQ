@@ -1,10 +1,9 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { runWithAutomationStudioActionAssessments } from "../../action-permission-requests/assessment-observation/index.ts";
-import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "../decision-handlers/index.ts";
+import type { AutomationStudioLlmEvidenceDecisionHandlerContext, automationStudioLlmEvidenceToolAdmission } from "../decision-handlers/index.ts";
 import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEvidenceLoopResult, AutomationStudioLlmEvidenceTool } from "../evidence-loop/index.ts";
 import { automationStudioLlmEvidenceUnusedCallId } from "../evidence-loop/call-id.ts";
 import type { automationStudioLlmEvidenceParseToolExecutionResult } from "../evidence-loop-decision.ts";
-import type { automationStudioLlmEvidenceToolAdmission } from "../prior-nodes/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "../context-window.ts";
 import { automationStudioLlmActionBatchAssessment } from "./assessment.ts";
 import { automationStudioLlmActionBatchGate } from "./gate.ts";
@@ -14,7 +13,7 @@ type Call = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call"
 type Receipt = ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult>;
 type Stop = "action_not_executable" | "not_offered" | "repeat_refused" | "dispatch_failed" | "permission_required" | "permission_unavailable" | "person_needed" | "observation_unavailable" | "observation_failed" | "continuation_unavailable" | "source_unavailable" | "target_changed" | "target_unavailable" | "cancelled" | "loop_stopped" | "budget_exhausted";
 
-/** New calls share the ordinary settlement door, never the prior-call replay transport. */
+/** New calls share the ordinary settlement door. */
 export async function automationStudioLlmActionBatchRun(input: {
   context: AutomationStudioLlmEvidenceDecisionHandlerContext;
   iteration: number;

@@ -12,7 +12,7 @@ export function registerRuntimeIdentityEndpoint({ registry, service, clientGatew
     resource: endpointResource.workspace(),
     handler: async request => {
       const inputs = (request.payload as { reachedInputs?: unknown } | undefined)?.reachedInputs;
-      if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 5_000 || inputs.some(input => typeof input !== "string" || !/^packages\/(fluxiq|contracts)\/dist\/[a-zA-Z0-9_./-]+\.js$/.test(input) || input.includes(".."))) throw new Error("Runtime identity needs bounded reached artifact paths.");
+      if (!Array.isArray(inputs) || inputs.length < 1 || inputs.some(input => typeof input !== "string" || !/^packages\/(fluxiq|contracts)\/dist\/[a-zA-Z0-9_./-]+\.js$/.test(input) || input.includes(".."))) throw new Error("Runtime identity needs bounded reached artifact paths.");
       const identity = service.coreRuntimeBuildIdentity;
       if (!identity) return { ok: false, error: "Executing Core runtime build identity is unavailable." };
       const keys = [...new Set(inputs as string[])].sort();

@@ -53,6 +53,11 @@ function projectConversations() {
     appendTurn: async (input) => add({ conversationId: input.conversationId, author: "person", text: input.text, actorId: input.actorId ?? null, ask: null, attachment: input.attachment ?? null }),
     appendAutomationTurn: async (input) => add({ conversationId: input.conversationId, author: "automation", text: input.text, actorId: null, attachment: input.attachment, ask: input.ask ? ({ ...input.ask, conversationId: input.conversationId, status: "pending" } as unknown as AutomationStudioConversationAsk) : null }),
     recentTurns: async (input) => turns.filter((turn) => turn.conversationId === input.conversationId).slice(-input.count),
+    personTurnBefore: async (input) => {
+      const thread = turns.filter((turn) => turn.conversationId === input.conversationId);
+      const at = thread.findIndex((turn) => turn.turnId === input.turnId);
+      return at < 0 ? null : thread.slice(0, at).reverse().find((turn) => turn.author === "person") ?? null;
+    },
     getAsk: async (input) => askOf(input.askId),
     answerAsk: async (input) => {
       const ask = askOf(input.askId) as (AutomationStudioConversationAsk & { status: string; answer?: string }) | null;

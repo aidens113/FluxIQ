@@ -27,7 +27,6 @@ import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_CHAT_COMPLETIONS_URL, createAutomationStudioDeepSeekProvider } from "../../deepseek/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../index.ts";
 import { automationStudioLlmProviderCall } from "../../../models/retry/index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../../models/retry/index.ts";
 
 const DEADLINE_MS = 1_500;
 const FAKE_SECRET = "local-test-only-secret-0000";
@@ -113,7 +112,7 @@ async function expectEndedAtDeadline(fetchImpl: typeof fetch): Promise<void> {
     fetchImpl
   });
   const started = Date.now();
-  const outcome = await automationStudioLlmProviderCall({ provider, request: decisionRequest(), now: Date.now, ledger: new AutomationStudioLlmProviderRetryLedger() });
+  const outcome = await automationStudioLlmProviderCall({ provider, request: decisionRequest(), now: Date.now });
   const elapsedMs = Date.now() - started;
 
   expect(elapsedMs).toBeLessThan(DEADLINE_MS + 1_000);
@@ -125,12 +124,15 @@ async function expectEndedAtDeadline(fetchImpl: typeof fetch): Promise<void> {
 
   // The adapter itself ended, not only the race above it: its step is complete, with the code.
   // The race above can settle a turn of the event loop before the adapter's own
-  // catch writes the step, so the step is waited for -- but only until the
-  // deadline's margin, which a body read that outlives the call never meets.
+  // catch writes the step, so the step is waited for. The adapter's own clock
+  // (`meta.ms`) is what is judged: the test's wall clock also counts the turns
+  // a busy test process takes to come back, which is not the adapter's time. A
+  // body read that outlives the call never writes the step, and the test's own
+  // timeout fails it.
   const steps = readdirSync(stepDirectory).filter((name) => /^\d{4}-/u.test(name));
   expect(steps).toHaveLength(1);
   const metaPath = path.join(stepDirectory, steps[0]!, "meta.json");
-  while (!existsSync(metaPath) && Date.now() - started < DEADLINE_MS + 1_000) await new Promise((resolve) => setTimeout(resolve, 10));
+  while (!existsSync(metaPath)) await new Promise((resolve) => setTimeout(resolve, 10));
   const meta = JSON.parse(readFileSync(metaPath, "utf8")) as { ms: number; status: string; error: { code: string } | null };
   expect(meta).toMatchObject({ status: "error", error: { code: "llm.provider_timeout" } });
   expect(meta.ms).toBeLessThan(DEADLINE_MS + 1_000);

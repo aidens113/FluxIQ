@@ -158,6 +158,7 @@ import { automationStudioInheritedPlanNodeRefs } from "./inherited-plan-nodes.ts
 import { assertAutomationStudioFlowBootstrapPlanHandlesResolved, resolveAutomationStudioFlowBootstrapPlanParameters, type AutomationStudioFlowBootstrapPlanHandleView, type AutomationStudioFlowBootstrapPlanParameterResolution } from "./plan/index.ts";
 import { automationStudioFlowPlanListingOrderInRepeatIssues, automationStudioFlowPlanRecordReplaceInRepeatIssues } from "../../flow-authoring/bootstrap/script-statements/index.ts";
 import { automationStudioFlowPlanRepeatWhereInProcessIssues } from "../../flow-authoring/bootstrap/repeat-where/index.ts";
+import { modelViewAllowance } from "../../model-presentation/index.ts";
 import { automationStudioFlowBootstrapCompletionIssueFeedback } from "./completion-issue-feedback.ts";
 
 // `evidence_completion_cannot_answer` is still produced, by the two act rules
@@ -544,7 +545,7 @@ function composedElements(plan: AutomationStudioFlowBootstrapPlan): AutomationSt
     assertAutomationStudioFlowBootstrapPlanHandlesResolved(plan);
   } catch (error) {
     const said = error instanceof Error ? error.message : String(error);
-    return { ok: false, issues: [issue("bootstrap.composed_handle_unresolved", "plan", `A composed Flow names no handle: every element was resolved when its proposal was accepted. ${said.slice(0, 400)}`)] };
+    return { ok: false, issues: [issue("bootstrap.composed_handle_unresolved", "plan", `A composed Flow names no handle: every element was resolved when its proposal was accepted. ${modelViewAllowance().text(said)}`)] };
   }
   return { ok: true, plan: structuredClone(plan), resolvedNodeKeys: [] };
 }

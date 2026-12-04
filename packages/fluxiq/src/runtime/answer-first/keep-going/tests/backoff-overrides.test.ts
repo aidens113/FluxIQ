@@ -12,7 +12,7 @@ describe("backoff under a run's modelSilence", () => {
   });
 
   it("takes the other default when only one of the two is given", () => {
-    expect(runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { capMs: 7_000 } } }, () => waits([0, 1, 2]))).toEqual([5_000, 7_000, 7_000]);
+    expect(runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { capMs: 7_000 } } }, () => waits([0, 1, 2]))).toEqual([1_000, 2_000, 4_000]);
     expect(runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { baseMs: 2_000 } } }, () => waits([0, 1, 5, 6]))).toEqual([2_000, 4_000, 60_000, 60_000]);
   });
 
@@ -21,9 +21,9 @@ describe("backoff under a run's modelSilence", () => {
     expect(say).toContain("waiting 3 seconds");
   });
 
-  it("is 5, 10, 20, 40, 60 s without a frame or without modelSilence", () => {
-    expect(waits([0, 1, 2, 3, 4, 9])).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000]);
-    expect(runWithAutomationStudioRunOverrides({ deadlines: { llmCallMs: 9_000 } }, () => waits([0, 4]))).toEqual([5_000, 60_000]);
+  it("is 1, 2, 4, 8, 16, 32, 60 s without a frame or without modelSilence", () => {
+    expect(waits([0, 1, 2, 3, 4, 5, 6, 9])).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    expect(runWithAutomationStudioRunOverrides({ deadlines: { llmCallMs: 9_000 } }, () => waits([0, 6]))).toEqual([1_000, 60_000]);
   });
 
   it("gives two concurrent runs their own schedule", async () => {

@@ -36,6 +36,7 @@
 import type { AutomationStudioNodeDefinition, AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
 import type { AutomationStudioFlowBootstrapIssue } from "../plan/index.ts";
 import type { AutomationStudioFlowScriptStep } from "../authoring/index.ts";
+import { scriptStatementQuoted } from "./quoted-words.ts";
 import { scriptStatementRefusal } from "./statement-refusal.ts";
 import { automationStudioFlowScriptSpans, type AutomationStudioFlowScriptSpan } from "./script-spans.ts";
 
@@ -191,10 +192,10 @@ function readOptional(input: {
   const answer = answerKey(optional.text);
   if (OPTIONAL_NO.has(answer)) return "plain";
   if (!OPTIONAL_YES.has(answer)) {
-    return refuse("flow_script.optional_invalid", `${at} says optional: ${JSON.stringify(optional.text.slice(0, 40))}. Write \`optional: yes\` on a step that is only sometimes needed, or leave the line out.`);
+    return refuse("flow_script.optional_invalid", `${at} says optional: ${scriptStatementQuoted(optional.text)}. Write \`optional: yes\` on a step that is only sometimes needed, or leave the line out.`);
   }
   if (step.onlyAfter) {
-    return refuse(ONLY_AFTER_MISPLACED, `${at} says optional and, at line ${step.onlyAfter.line}, only after "${step.onlyAfter.label.slice(0, 60)}". A step that runs only after another is already gone past with it, so it is not optional itself: take one of the two lines off.`);
+    return refuse(ONLY_AFTER_MISPLACED, `${at} says optional and, at line ${step.onlyAfter.line}, only after ${scriptStatementQuoted(step.onlyAfter.label)}. A step that runs only after another is already gone past with it, so it is not optional itself: take one of the two lines off.`);
   }
   if (step.runsBlock) {
     return refuse("flow_script.optional_misplaced", `${at} runs a block and says optional. Only a step that runs a node can be optional; a block runs by its \`when:\` line.`);
@@ -264,7 +265,7 @@ function strayRefusal(input: {
 }): string | null {
   const step = input.steps[input.index]!;
   const label = step.onlyAfter!.label;
-  const quoted = JSON.stringify(label.slice(0, 60));
+  const quoted = scriptStatementQuoted(label);
   const at = `The step at line ${step.line} runs only after ${quoted}`;
   const named = input.steps.findIndex((candidate) => candidate.label === label);
   if (named < 0) {

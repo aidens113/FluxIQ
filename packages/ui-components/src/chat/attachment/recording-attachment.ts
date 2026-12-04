@@ -4,15 +4,17 @@
 // `recordings.list` each time it opens; nothing is cached.
 
 import { createElement } from "../../dom/index.ts";
-import type { ChatRecordingsPort } from "../ports/index.ts";
+import type { ChatRecordingsPort, ChatRecordingSummary } from "../ports/index.ts";
 import { attachableRecordings, type AttachableRecording } from "./attachable-recordings.ts";
 
 export const ATTACH_LABEL = "Attach a recording";
 export const REMOVE_LABEL = "Remove attached recording";
 export const NO_RECORDINGS = "No recordings yet. Show FluxIQ how to do the task, and it will be here.";
 const LIST_FAILED = "Couldn't read your recordings. Try again.";
-/** Core lists the whole domain newest first; this many covers a project's ten after the others are dropped. */
+/** One read of Core's list; the whole list is read page after page (t1131 finding 16). */
 const LIST_SIZE = 100;
+/** The newest recordings the menu shows before the person asks for the older ones. */
+const FIRST_SHOWN = 10;
 
 export type RecordingAttachment = {
   /** The paperclip button beside Send. */
@@ -65,11 +67,26 @@ export function createRecordingAttachment(recordings: ChatRecordingsPort, projec
     button.setAttribute("aria-expanded", "false");
   }
   async function read(): Promise<{ list: AttachableRecording[] } | { failed: true }> {
-    const result = await recordings.list({ page: 1, pageSize: LIST_SIZE });
-    if (!result.ok) {
-      return { failed: true };
+    const everything: ChatRecordingSummary[] = [];
+    const seen = new Set<string>();
+    for (let page = 1; ; page += 1) {
+      const result = await recordings.list({ page, pageSize: LIST_SIZE });
+      if (!result.ok) {
+        return { failed: true };
+      }
+      const items = result.value.items ?? [];
+      const fresh = items.filter((item) => !seen.has(item.id));
+      for (const item of fresh) seen.add(item.id);
+      everything.push(...fresh);
+      // A short page is the last; a page that adds nothing new means the list is not moving on.
+      if (items.length < LIST_SIZE || fresh.length === 0) break;
     }
-    return { list: attachableRecordings(result.value.items ?? [], projectId()) };
+    return { list: attachableRecordings(everything, projectId()) };
+  }
+  function entry(recording: AttachableRecording): HTMLElement {
+    const item = createElement("button", { className: "composer-attach-item", text: recording.label, attrs: { type: "button" } });
+    item.addEventListener("click", () => attach(recording));
+    return item;
   }
 
   button.addEventListener("click", () => {
@@ -89,11 +106,11 @@ export function createRecordingAttachment(recordings: ChatRecordingsPort, projec
         menu.replaceChildren(heading, note(failed ? LIST_FAILED : NO_RECORDINGS));
         return;
       }
-      menu.replaceChildren(heading, ...outcome.list.map((recording) => {
-        const item = createElement("button", { className: "composer-attach-item", text: recording.label, attrs: { type: "button" } });
-        item.addEventListener("click", () => attach(recording));
-        return item;
-      }));
+      const older = outcome.list.length - FIRST_SHOWN;
+      const more = createElement("button", { className: "composer-attach-more", text: `Show ${older} older recording${older === 1 ? "" : "s"}`, attrs: { type: "button" } });
+      const draw = (count: number) => menu.replaceChildren(heading, ...outcome.list.slice(0, count).map(entry), ...(outcome.list.length > count ? [more] : []));
+      more.addEventListener("click", () => draw(outcome.list.length));
+      draw(FIRST_SHOWN);
     });
   });
   function drop(): void {

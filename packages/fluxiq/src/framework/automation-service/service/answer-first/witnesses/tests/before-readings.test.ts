@@ -10,17 +10,12 @@ describe("automationStudioAnswerFirstBeforeReadingsOf", () => {
     expect(automationStudioAnswerFirstBeforeReadingsOf(other).get("attempt.1")).toBeUndefined();
   });
 
-  it("holds a bounded number, the oldest going first, and one kept again is the newest", () => {
+  it("t1131 finding 10: holds every attempt's, and one kept again is the latest", () => {
     const readings = automationStudioAnswerFirstBeforeReadingsOf({});
-    for (let at = 0; at < 40; at += 1) {
-      readings.keep(`attempt.${at}`, { at });
-      if (at === 30) readings.keep("attempt.0", { at: 0 });
-    }
-    expect(readings.get("attempt.0")).toEqual({ at: 0 });
-    expect(readings.get("attempt.1")).toBeUndefined();
-    expect(readings.get("attempt.8")).toBeUndefined();
-    expect(readings.get("attempt.9")).toEqual({ at: 9 });
-    expect(readings.get("attempt.39")).toEqual({ at: 39 });
+    for (let at = 0; at < 400; at += 1) readings.keep(`attempt.${at}`, { at });
+    readings.keep("attempt.0", { at: "again" });
+    expect(readings.get("attempt.0")).toEqual({ at: "again" });
+    for (let at = 1; at < 400; at += 1) expect(readings.get(`attempt.${at}`)).toEqual({ at });
   });
 });
 

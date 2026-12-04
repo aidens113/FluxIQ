@@ -7,10 +7,6 @@ import { z } from "zod";
 import { findNonJsonPart, isPlainObject } from "../json-portable/index.ts";
 import type { JsonObject, JsonValue } from "../../core.ts";
 
-/** @deprecated JSON validation is iterative and no longer refuses source data by depth. */
-export const JSON_VALUE_MAX_DEPTH = 256;
-
-
 /** True when `value` is JSON throughout (see the file header). */
 export function isJsonValue(value: unknown): value is JsonValue {
   return findNonJsonPart(value) === null;

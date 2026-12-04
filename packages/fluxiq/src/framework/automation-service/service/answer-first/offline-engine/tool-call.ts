@@ -7,8 +7,9 @@
 //   asked: the engine makes no model call (`./zero-calls.ts`).
 // - **Replace.** A recording a newer one of the same place makes out of date is deleted, and the
 //   reason kept beside the Flow (`recordings.replace`). The old one must be a saved recording of
-//   this Flow; the new one a counted recording of the same place, made later. The attempt's own
-//   recording counts as new: it is saved with the Flow when the attempt ends.
+//   this Flow, and not what is kept so far of the attempt's own; the new one a counted recording of the
+//   same place, made later, that holds its run's whole way. The attempt's own recording counts as new:
+//   it is saved with the Flow when the attempt ends.
 //
 // What it answers carries the draft and its recordings as its state, so a call after the draft
 // changed is a new call to the loop's repeat guard, and the same call on the same draft is not.
@@ -58,13 +59,14 @@ async function answered(run: Run, value: JsonObject): Promise<AutomationStudioLl
 async function replaced(run: Run, offline: AutomationStudioAnswerFirstOfflineInput, replace: unknown): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
   const { projectId, flowId } = run.input;
   if (!isObject(replace) || typeof replace.old !== "string" || typeof replace.new !== "string" || typeof replace.why !== "string" || !replace.why.trim()) return refused(run, offline, "offline_engine.invalid_replace", "replace needs old, new and why, each as text.");
-  const stored = await offline.recordings.list(projectId, flowId);
   const current = offline.currentRecording();
+  const stored = (await offline.recordings.list(projectId, flowId)).filter((each) => each.recordingId !== current?.recordingId);
   const counted: readonly AutomationStudioFlowRecording[] = [...stored, ...(current ? [current] : [])];
   const old = stored.find((each) => each.recordingId === replace.old);
   const newer = counted.find((each) => each.recordingId === replace.new);
   if (!old) return refused(run, offline, "offline_engine.unknown_recording", `${replace.old} is not a saved recording of this Flow.`);
   if (!newer || newer.recordingId === old.recordingId) return refused(run, offline, "offline_engine.unknown_recording", `${replace.new} is not another recording of this Flow.`);
+  if (newer.way === "cut" || (newer !== current && newer.way !== "whole")) return refused(run, offline, "offline_engine.part_recording", "A recording can only be replaced by one that holds its run's whole way.");
   if (newer.place !== old.place) return refused(run, offline, "offline_engine.other_place", "A recording can only be replaced by a recording of the same place.");
   if (newer.at < old.at) return refused(run, offline, "offline_engine.not_newer", "A recording can only be replaced by a newer one.");
   const before = await stateOf(run, offline);

@@ -16,7 +16,7 @@ function lane() {
   const context = kioskContext();
   const places = new EnvironmentSourcePlaces(context.store);
   const ask = (source = read, sourceAttempt: typeof attempt | undefined = attempt, environment = context.environment): AutomationStudioSourcePlaceAnswer =>
-    returnToEnvironmentSourcePlace({ ...context, environment, places }, { node: tap, source, ...(sourceAttempt ? { sourceAttempt } : {}) });
+    returnToEnvironmentSourcePlace({ ...context, environment, places }, { runId: "run.1", invocationId: "main", node: tap, source, ...(sourceAttempt ? { sourceAttempt } : {}) });
   const keep = (at = 11) => places.keep("read", attempt.attemptId, environmentPlace(context.rules, "session.kiosk", context.store.latest("session.kiosk")!), at);
   return { context, places, ask, keep };
 }

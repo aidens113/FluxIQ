@@ -193,13 +193,13 @@ describe("the steps before a candidate's node", () => {
     expect(asked.some((input) => Object.hasOwn(input, "precedingSteps"))).toBe(false);
   });
 
-  it("sends at most 200 steps, and none past them", async () => {
+  it("sends every step before a node, past the 200 a longer plan's nodes were once told none of", async () => {
     const asked: Asked[] = [];
-    const presses = Array.from({ length: 202 }, (_, index) => node(`p${index}`, definition.id, { target: { handle: `t${index + 1}` } }));
+    const presses = Array.from({ length: 302 }, (_, index) => node(`p${index}`, definition.id, { target: { handle: `t${index + 1}` } }));
     const long = { ...steps(), subflows: [subflow("primary", "primary", presses)] } as AutomationStudioFlowBootstrapPlan;
     await run(asked, long, "view_history");
-    expect(asked.length).toBe(202);
+    expect(asked.length).toBe(302);
     expect(asked[200]!.precedingSteps?.length).toBe(200);
-    expect(Object.hasOwn(asked[201]!, "precedingSteps")).toBe(false);
+    expect(asked[301]!.precedingSteps?.length).toBe(301);
   });
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowArtifact, AutomationStudioFlowEdge, AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
+import { validateDeclaredRetries, validateDeclaredStepsPerPass, type AutomationStudioValidationIssue } from "../../../../flows/executable/validation/index.ts";
 import { AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS } from "./administration.ts";
 import { AutomationStudioProjectContentStore } from "./content-store.ts";
 import type { AutomationStudioProjectDatabaseLease, AutomationStudioProjectDatabasePool, AutomationStudioSqlExecutor } from "./database.ts";
@@ -283,6 +284,7 @@ type GraphOperationEffect = { primary: GraphOperationRecord; cascaded: GraphOper
 
 async function applyGraphOperation(sql: AutomationStudioSqlExecutor, store: AutomationStudioProjectGraphRepository, flowId: string, operation: AutomationStudioGraphPatchOperation, revision: number, changedAt: number): Promise<GraphOperationEffect> {
   if (operation.op === "add_node") {
+    refuseDeclaredPastBound({ ...operation.node, id: operation.node.nodeId });
     const replaced = await liveNode(store, sql, operation.node.nodeId);
     const saved = await store.upsertNode({ ...operation.node, flowId }, changedAt, sql);
     return {
@@ -304,6 +306,7 @@ async function applyGraphOperation(sql: AutomationStudioSqlExecutor, store: Auto
   }
   if (operation.op === "set_node_parameters") {
     const before = await requiredNode(store, sql, operation.nodeId, flowId);
+    refuseDeclaredPastBound({ id: before.nodeId, definitionId: before.definitionId, label: before.label, parameterValues: operation.values });
     const saved = await store.upsertNode({ ...stripNode(before), parameterValues: operation.values }, changedAt, sql);
     return {
       primary: nodeRecord(operation.op, saved.nodeId, before, saved, null, revision),
@@ -316,6 +319,7 @@ async function applyGraphOperation(sql: AutomationStudioSqlExecutor, store: Auto
     // A rollback artifact is read back from JSON, so the shape is checked here rather than trusted.
     const metadata = jsonObjectValue(operation.metadata, "Node metadata");
     const before = await requiredNode(store, sql, operation.nodeId, flowId);
+    refuseDeclaredPastBound({ id: before.nodeId, definitionId: before.definitionId, label: before.label, metadata });
     const saved = await store.upsertNode({ ...stripNode(before), metadata }, changedAt, sql);
     return {
       primary: nodeRecord(operation.op, saved.nodeId, before, saved, null, revision),
@@ -425,6 +429,14 @@ async function insertRevision(sql: AutomationStudioSqlExecutor, input: { flowId:
 
 async function insertOperation(sql: AutomationStudioSqlExecutor, input: Omit<AutomationStudioGraphOperationRecord, "operationId">): Promise<void> {
   await sql.run("insert into graph_operations (operation_id, revision_id, ordinal, operation_kind, entity_kind, entity_id, before_json, after_json) values (?, ?, ?, ?, ?, ?, ?, ?)", [`${input.revisionId}:op:${input.ordinal}`, input.revisionId, input.ordinal, input.operationKind, input.entityKind, input.entityId, input.before === null ? null : JSON.stringify(input.before), input.after === null ? null : JSON.stringify(input.after)]);
+}
+
+/** Refuses a patch that writes more attempts on a step than one may declare, or more steps for a pass than one may be given, in the words a save refuses them with (t1131 H-1, N1). */
+function refuseDeclaredPastBound(node: Parameters<typeof validateDeclaredRetries>[0]["nodes"][number]): void {
+  const issues: AutomationStudioValidationIssue[] = [];
+  validateDeclaredRetries({ nodes: [node] }, issues);
+  validateDeclaredStepsPerPass({ nodes: [node] }, issues);
+  if (issues[0]) throw new Error(issues[0].message);
 }
 
 async function scheduleValidation(sql: AutomationStudioSqlExecutor, flowId: string, revisionNumber: number, changedAt: number): Promise<string> { const jobId = `graph.validation:${flowId}:${revisionNumber}`; await sql.run("insert into background_jobs (job_id, kind, owner_kind, owner_id, status, priority, attempts, available_at_ms, created_at_ms, updated_at_ms) values (?, 'graph.validation.incremental', 'flow_graph', ?, 'pending', 50, 0, ?, ?, ?)", [jobId, flowId, changedAt, changedAt, changedAt]); return jobId; }

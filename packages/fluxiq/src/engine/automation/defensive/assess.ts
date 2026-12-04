@@ -3,6 +3,7 @@ import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/i
 import type { AutomationStudioResolvedActionEffect } from "../../../components/automation/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
 import type { AutomationStudioFaultAssessment, AutomationStudioFaultEffect } from "./contracts.ts";
+import { automationStudioCommandStillRunning } from "./command-running.ts";
 import { automationStudioNodeActLasts } from "./lasting-act.ts";
 import { automationStudioNodeMutates, automationStudioNodeRepeatCannotAct, automationStudioNodeRepeatIsSafe } from "./node-side-effect.ts";
 import { automationStudioFaultNotLanded } from "./not-landed.ts";
@@ -90,6 +91,17 @@ export function automationStudioAssessAttemptFault(
     ?? (attempt.failure ? automationStudioRetryHintMs(attempt.failure, now) : undefined)
     ?? automationStudioRetryHintMs(attempt.outputs, now);
   const fault: AutomationStudioFaultAssessment = { ...base, ...(hinted === undefined ? {} : { hintedWaitMs: hinted }) };
+  // A command its client says is still running is never made again, whatever the node is and whatever a look showed: a second
+  // one could do it twice, and what has not ended shows nothing yet (`./command-running.ts`). It is settled as an uncertain act.
+  if (automationStudioCommandStillRunning(attempt.failure)) {
+    return {
+      ...fault,
+      disposition: "refuse",
+      effect: "ambiguous",
+      actUncertain: true,
+      reason: `${node ? `${node.id}'s command` : "The command"} lost its answer, and its client says it is still running: it may yet take effect, so it is not made again.`
+    };
+  }
   // The effect check already showed this act did not happen (C6 step 4), so it is unacted, whatever the gates below would say.
   if (attempt.effectCheck?.result === "not_landed") return automationStudioFaultNotLanded(fault);
   // Confirmed no-effect attempts keep the ordinary first attempt plus three

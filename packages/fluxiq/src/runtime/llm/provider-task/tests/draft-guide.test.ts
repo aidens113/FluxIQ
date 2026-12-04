@@ -5,6 +5,7 @@ import type { JsonObject } from "../../../../core/index.ts";
 import { automationStudioFlowDraftEntry, type AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import { decisionRequest } from "../../anthropic/tests/fixtures.ts";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
+import { buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../evidence-loop-decision.ts";
 import { automationStudioLlmLiftDraftGuide } from "../draft-guide.ts";
 import { automationStudioLlmTaskMessages } from "../request-messages.ts";
 
@@ -47,6 +48,23 @@ describe("the draft's guidance", () => {
     const { flowDraftGuide, evidence } = payload([withMore]).context.evidenceLoop;
     expect(flowDraftGuide).toContain(whole);
     expect(evidence[0]!.value.instruction).toBe("Something said only sometimes.");
+  });
+
+  it("is in front of a drafting loop's first decision, before there is a draft, and the same as once there is one", () => {
+    const drafting = (entries: Entries) => {
+      const task = request(entries);
+      // A domain's own tool: a call of it can become a step, so a drafting loop's schema carries the draft's properties on it.
+      const tools = [{ toolId: "domain.press", description: "Press.", effect: "mutate" as const, inputSchema: { type: "object" } }];
+      task.context.evidenceLoop!.tools = tools;
+      task.context.evidenceLoop!.decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools, { type: "object" }, false, false, true);
+      return JSON.parse(automationStudioLlmTaskMessages(task)[1]!.content) as { context: { evidenceLoop: { flowDraftGuide?: string; evidence: unknown[] } } };
+    };
+    const first = drafting([]).context.evidenceLoop;
+    expect(first.flowDraftGuide).toContain("core.flow_draft");
+    expect(first.flowDraftGuide).toContain((draft([step(1)]).value as Value).instruction);
+    expect(drafting([draft([step(1), step(2)])]).context.evidenceLoop.flowDraftGuide).toBe(first.flowDraftGuide);
+    // A loop that drafts nothing has no guide to read until a draft entry says it.
+    expect(payload([]).context.evidenceLoop.flowDraftGuide).toBeUndefined();
   });
 
   it("leaves anything else as it was: another tool's instruction, or no draft at all", () => {

@@ -104,16 +104,16 @@ export type ConversationAnswer =
   | { askId: string; kind: "choice"; optionId: string }
   | { askId: string; kind: "text"; text: string };
 
-/** The longest turn or answer text the panel will render or send. */
-export const CONVERSATION_TEXT_MAX = 8_000;
+/** The longest turn or answer text Core accepts (`AUTOMATION_STUDIO_CONVERSATION_TEXT_MAX`); a bound below it would hide a turn Core stored (t1131 finding 16). */
+export const CONVERSATION_TEXT_MAX = 16_000;
 
 const ID = /^[A-Za-z0-9._:-]{1,200}$/u;
 const ATTACHMENT_KIND = /^[a-z][a-z0-9-]{0,39}$/u;
 const CONTROL_KIND = /^[a-z][a-z -]{0,31}$/u;
 const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
-const MAX_OPTIONS = 12;
+/** The most options Core lets one choice offer (`MAX_OPTIONS` in its conversation inputs). */
+const MAX_OPTIONS = 20;
 const MAX_LABEL = 200;
-const MAX_DESCRIPTION = 600;
 const CONSEQUENCES: ReadonlySet<string> = new Set(Object.keys(AUTOMATION_STUDIO_ACTION_CONSEQUENCE_PHRASES));
 
 export function parseConversation(value: unknown): Conversation | null {
@@ -221,8 +221,8 @@ function parseOptions(value: unknown, destructive: boolean): ConversationAskOpti
   for (const entry of value) {
     if (!isRecord(entry)) return null;
     const optionId = isId(entry.id) ? entry.id : isId(entry.optionId) ? entry.optionId : null;
-    if (!optionId || !isSafeText(entry.label, MAX_LABEL) || !entry.label.trim()) return null;
-    if (!isAbsent(entry.description) && !isSafeText(entry.description, MAX_DESCRIPTION)) return null;
+    if (!optionId || !isSafeText(entry.label, CONVERSATION_TEXT_MAX) || !entry.label.trim()) return null;
+    if (!isAbsent(entry.description) && !isSafeText(entry.description, CONVERSATION_TEXT_MAX)) return null;
     if (entry.destructive !== undefined && typeof entry.destructive !== "boolean") return null;
     options.push({
       optionId,

@@ -13,6 +13,7 @@
 import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/runtime";
 import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
+import type { AutomationStudioHostRunScope } from "../run-scope.ts";
 import type { AutomationStudioIdentityReacquireRecord } from "./identity-record.ts";
 
 /**
@@ -60,10 +61,10 @@ export type AutomationStudioTargetReacquireAnswer =
   | { outcome: "unmatched"; reason: "ambiguous" | "unidentifiable" };
 
 /** Asked before the source is re-run: whether the page is still where the source ran, and to go back there if it moved. */
-export type AutomationStudioSourcePlaceRequest = {
+export type AutomationStudioSourcePlaceRequest = AutomationStudioHostRunScope & {
   node: AutomationStudioFlowNode;
   source: AutomationStudioFlowNode;
-  /** The source's own attempt in this run, when the run has one (its outputs and stamps). */
+  /** The source's own attempt in this invocation, when the run has one (its outputs and stamps). */
   sourceAttempt?: { attemptId: string; outputs: Readonly<Record<string, JsonValue>>; startedAt: number };
   signal?: AbortSignal;
 };

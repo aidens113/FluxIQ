@@ -7,13 +7,15 @@
 import { describe, expect, it } from "vitest";
 
 import { AutomationStudioLlmProviderError, normalizedAutomationStudioLlmProviderFailure } from "../../index.ts";
-import { automationStudioLlmProviderThrowRead } from "../index.ts";
+import { automationStudioLlmProviderThrowRead, automationStudioLlmProviderThrowWords } from "../index.ts";
 
 describe("an untyped provider throw, as read", () => {
   it("names the class and the cause's code of a failed fetch, and holds the message apart", () => {
     const failure = normalizedAutomationStudioLlmProviderFailure(new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }));
 
     expect(failure.code).toBe("llm.provider_request_failed");
+    // Nothing says it cannot pass, so it is asked again after a growing wait (t1131).
+    expect(failure.retryable).toBe(true);
     expect(failure.thrown).toEqual({ account: { errorClass: "TypeError", causeCode: "ECONNRESET" }, unscreenedMessage: "fetch failed" });
   });
 
@@ -28,7 +30,25 @@ describe("an untyped provider throw, as read", () => {
   it("keeps a Node system error's own code, and no class or code that is a sentence", () => {
     const error = Object.assign(new Error("getaddrinfo ENOTFOUND api.deepseek.com"), { code: "ENOTFOUND" });
     expect(automationStudioLlmProviderThrowRead(error)?.account).toEqual({ errorClass: "Error", errorCode: "ENOTFOUND" });
-    expect(automationStudioLlmProviderThrowRead({ name: "not a class", code: "not a code", message: "m" })).toEqual({ account: {}, unscreenedMessage: "m" });
+    expect(automationStudioLlmProviderThrowRead({ name: "not a class", code: "not a code", message: "m" })).toEqual({ account: {}, unscreenedMessage: "m", signature: expect.stringMatching(/^[0-9a-f]{64}$/u) });
+  });
+
+  it("t1131 finding 12: knows the same throw again by its class, message and line, and carries none of them in what it knows it by", () => {
+    const thrownHere = (message: string): unknown => automationStudioLlmProviderThrowRead(new Error(message))?.signature;
+    expect(thrownHere("sk-secret broke")).toBe(thrownHere("sk-secret broke"));
+    expect(thrownHere("sk-secret broke")).not.toBe(thrownHere("sk-secret broke again"));
+    expect(automationStudioLlmProviderThrowRead(new Error("a"))?.signature).not.toBe(automationStudioLlmProviderThrowRead(new TypeError("a"))?.signature);
+    expect(thrownHere("sk-secret broke")).not.toContain("secret");
+    // A network failure is the service, however alike its throws are.
+    expect(automationStudioLlmProviderThrowRead(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }))).not.toHaveProperty("signature");
+  });
+
+  it("t1131 finding 12: says what was thrown as one clause, from a screened account alone", () => {
+    expect(automationStudioLlmProviderThrowWords({ errorClass: "TypeError", message: "x is not a function." })).toBe("TypeError: x is not a function");
+    expect(automationStudioLlmProviderThrowWords({ errorClass: "TypeError", causeCode: "ECONNRESET" })).toBe("TypeError, ECONNRESET");
+    expect(automationStudioLlmProviderThrowWords({ message: "one \u2014 two" })).toBe("one, two");
+    expect(automationStudioLlmProviderThrowWords({ withheld: ["message_credential_shaped"] })).toBeUndefined();
+    expect(automationStudioLlmProviderThrowWords(undefined)).toBeUndefined();
   });
 
   it("says a throw could not be read rather than failing the report of it", () => {

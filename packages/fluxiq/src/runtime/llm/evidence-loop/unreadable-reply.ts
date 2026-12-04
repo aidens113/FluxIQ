@@ -35,7 +35,7 @@ export function automationStudioLlmEvidenceUnreadableReplies<Overdue>(options: {
   streak(): AutomationStudioLlmEvidenceLoopUnreadable | undefined;
 } {
   // Counted for the note alone: it never reaches an end.
-  const count = automationStudioLlmUnreadableReplies(Number.POSITIVE_INFINITY);
+  const count = automationStudioLlmUnreadableReplies();
   const again = automationStudioLlmLoopUnreadableRepeat();
   return {
     readable() {

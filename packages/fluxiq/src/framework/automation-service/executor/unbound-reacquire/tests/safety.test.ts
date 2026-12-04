@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { automationStudioStepReacquire } from "../../../../../engine/automation/target-reacquire/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../../../../../engine/automation/index.ts";
 import type { AutomationStudioUnboundTargetReacquireAnswer } from "../../../../../runtime/automation-host/contracts/index.ts";
-import { automationStudioRootInvocation } from "../../../../../engine/automation/frames/index.ts";
+import { runningInvocation } from "../../../../../engine/automation/frames/tests/running-invocation.ts";
 import { context, found, stale } from "./fixtures.ts";
 
 const policy = (maxAttempts = 4) => ({ maxAttempts, backoffMs: [] });
@@ -38,7 +38,7 @@ describe("source-less trigger and closed host boundary", () => {
 
   it("does not install a target when the act completes during observation", async () => {
     const { ctx, node } = context();
-    const invocation = automationStudioRootInvocation(ctx.flow, ctx.options);
+    const invocation = runningInvocation();
     const completed = invocation.run.lifecycle.completedActs;
     ctx.lifecycle.pendingAct = { nodeId: node.id, key: "act-key" };
     ctx.options.invocation = invocation;

@@ -48,6 +48,17 @@ describe("AutomationStudioProjectFlowGraphJudgementStore", () => {
     await pool.closeAll();
   });
 
+  it("reads every judgement on a Flow, past the 500 it once stopped at", async () => {
+    const { pool, store } = await openStore("project.many");
+    const versions = Array.from({ length: 520 }, (_, index) => ({ graphFlowId: "flow.many", revision: index + 1 }));
+    await store.record({ runId: "run.many", status: "confirmed", code: "core.result.answers", instructionDigest: null, decidedAtMs: 1_000, versions });
+    const rows = await store.listForFlow({ flowId: "flow.many" });
+    expect(rows).toHaveLength(520);
+    expect(rows.at(-1)?.revisionNumber).toBe(1);
+    await store.close();
+    await pool.closeAll();
+  });
+
   // The judgement is what a later rollback compares against, so a confirmed
   // predecessor and a refuted successor have to stand side by side on the same
   // graph rather than one overwriting the other.

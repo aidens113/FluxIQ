@@ -846,9 +846,13 @@ Node API, used by the extension's background and by `apps/web` alike.
   `SupervisorEnding` track one unit of work; `FanOutGate` limits sends to one per
   `ACTIVITY_FAN_OUT_INTERVAL_MS` (250 ms); `activityAgent` and `projectCard`
   read a project build's authors and cards.
-- **History**: `UnitHistory` with `ACTIVITY_HISTORY_LIMITS` keeps the last 10
-  units and 500 events of each for the chat's step messages; a build in progress
-  is held to 5,000 events instead and is never the unit dropped.
+- **History**: `UnitHistory` keeps every event of the work each thread shows, for
+  the chat's step messages; no count trims it. A unit owns its story: once the
+  unit has sent its final event Core's conversation holds it, and its story is
+  released when newer work begins in a thread where no work goes on. A thread is
+  a conversation, or for work that speaks through none its automation, else its
+  project. Every kept event has a number never used again, so a holder tells
+  others only what came after the last it told (`after`).
 - **Clock**: `systemActivityClock` (`ActivityClock`, `ActivityTimer`); tests
   pass a fake.
 
@@ -1382,17 +1386,29 @@ lineage and project are the current ones and whose recording is none, the
 current one, or one whose own `client.stop_recording` is queued under the same
 lineage and project. Every other entry is dropped, because sending it would
 file it under the wrong owner (`clientGatewayOutboxDeliverable`). A send that
-fails mid-flush keeps only the undelivered matching tail. The queue is bounded
-by a count (1,000 by default) and an optional byte budget
-(`clientGatewayOutboxKeep`, newest kept). Every drop, including the entries a
-refused store write costs, is counted by reason (`count_limit`, `byte_budget`,
-`write_failed`) in a loss record rather than lost silently. The next flush
-sends the gateway one `client.error` with code `client.outbox.entries_lost`
-(`clientGatewayOutboxLossMarker`) before the surviving entries, carrying only
-the counts. A refused write never makes `enqueue` throw: it halves what it
-keeps until a write fits, and holds the loss until one does. The host supplies
-the store (`ClientGatewayOutboxStore`) and so the queue's lifetime; a browser
-keeps it for the browser session only.
+fails mid-flush keeps only the undelivered matching tail.
+
+The store (`ClientGatewayOutboxStore`) holds each entry on its own under a
+rising number, beside a small head: the lineage, the loss record, and the
+count, bytes and number range of what is held. Queueing a message reads the
+head and writes the head and that one entry, whatever the queue already holds,
+so a message costs the same after a long time offline as after a short one.
+Only a flush, a removal by event id and a lookup by command id read every
+entry. A change that lets entries go writes the head first and removes them
+after, so an entry still stored under a number below the head's `first` was
+already delivered or counted lost; the next flush removes it unsent and counts
+what is stored again.
+
+The queue is bounded by a byte budget (16 MiB unless the host passes its own),
+and by a count only when the host asks for one; the oldest entries go first.
+Every drop, including the entries a refused store write costs, is counted by
+reason (`count_limit`, `byte_budget`, `write_failed`) in a loss record rather
+than lost silently. The next flush sends the gateway one `client.error` with
+code `client.outbox.entries_lost` (`clientGatewayOutboxLossMarker`) before the
+surviving entries, carrying only the counts. A refused write never makes
+`enqueue` throw: it lets the oldest half of what is queued go until a write
+fits, and holds the loss until one does. The host supplies the store and so the
+queue's lifetime; a browser keeps it for the browser session only.
 
 **In-flight command reconciliation** (`src/reconcile/`).
 `ClientGatewayCommandReconciliation` is the client's half of the interrupted
@@ -1574,7 +1590,9 @@ was sent on, nothing else, and is asked only about a command still open. Any
 answer but `landed` and `not_seen` stays `timed_out`: what the command did is
 not known, whatever it was sent as, and nothing else its client says beside it
 is read. One its client says is still running
-says so (`client_gateway.command_running`).
+says so (`client_gateway.command_running`), and the engine never makes it again
+while it runs: its effect check never reads it as `not_landed`
+(`engine/automation/defensive/command-running.ts`, `../automation-studio.md`).
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, or closed with the gateway -- is late

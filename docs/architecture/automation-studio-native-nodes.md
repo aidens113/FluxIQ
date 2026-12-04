@@ -290,13 +290,23 @@ destination.
 A mapper is called once for each mapper-visible timeline entry: the recorded
 timeline without state checkpoints or client state snapshots and updates. Its
 `AutomationStudioRecordingMapperContext` carries `signal`, `elementMatcher`, and
-`following`: the mapper-visible entries after this one, in timeline order and at
-most 32, in the same observation shape. `following` is where a mapper reads what
-an action led to, such as the navigation a click caused, without Core knowing
-what either is. Core builds the observations once for each mapper, so one
-mapper's changes to what it was handed never reach another; within one mapper's
-calls, an observation in `following` is the object that mapper is later handed
-for that entry.
+`following`: every mapper-visible entry after this one, in timeline order, in
+the same observation shape. `following` is where a mapper reads what an action
+led to, such as the navigation a click caused, without Core knowing what either
+is. Core builds the observations once for each mapper, so one mapper's changes
+to what it was handed never reach another; within one mapper's calls, an
+observation in `following` is the object that mapper is later handed for that
+entry, and each call's `following` is the rest of the one list, read in place
+and never copied. A mapper that needs what follows an entry therefore reads the
+list once, at its first call, and finds each later call's place in what it
+read: one reading, however long the recording is.
+
+Core gives the event loop a turn between two entries of a pass, so the process
+goes on serving its other work while a long recording is mapped, even when the
+mapper answers at once. What the mapper is shown is built before the first
+entry, so nothing served in a turn changes what the pass reads, and the
+proposal is dated from before the first entry, so an entry recorded while the
+pass ran makes that proposal stale.
 
 A candidate may carry `expectedState`: what should hold after the action, in
 whatever condition shape the host's `expectationEvaluator` reads. Core keeps it

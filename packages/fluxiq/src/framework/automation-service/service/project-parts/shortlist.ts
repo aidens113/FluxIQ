@@ -7,8 +7,8 @@ import { automationStudioLlmBuildTrace } from "../../../../runtime/llm/index.ts"
 import type { AutomationStudioProjectDatabasePool, AutomationStudioProjectPartQuery } from "../../../persistence/automation/index.ts";
 import { withProjectPartStores } from "./stores.ts";
 
+/** Parts read per query; the library is paged to its end, however many parts it holds. */
 const PAGE = 50;
-const MAX_PAGES = 3;
 
 export type AutomationStudioProjectPartsShortlistInput = {
   projectId: string;
@@ -31,7 +31,7 @@ export async function shortlistProjectParts(pool: AutomationStudioProjectDatabas
         const keep = async (query: AutomationStudioProjectPartQuery, ranked: boolean): Promise<void> => {
           let order = 0;
           let cursor: string | null = null;
-          for (let page = 0; page < MAX_PAGES; page += 1) {
+          for (;;) {
             const answer = await stores.parts.query({ ...query, limit: PAGE, ...(cursor ? { cursor } : {}) });
             for (const item of answer.items) {
               const rank = ranked ? order : undefined;
@@ -44,7 +44,8 @@ export async function shortlistProjectParts(pool: AutomationStudioProjectDatabas
               const card = await stores.cardOf(item.version);
               if (card) found.set(card.partId, { card, textRank: rank });
             }
-            if (!answer.hasMore) return;
+            // A page that says more follow but names no cursor is the end of what can be read.
+            if (!answer.hasMore || !answer.nextCursor) return;
             cursor = answer.nextCursor;
           }
         };

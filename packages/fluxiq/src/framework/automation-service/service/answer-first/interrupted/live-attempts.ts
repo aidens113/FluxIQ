@@ -6,6 +6,10 @@
 // **A press claims an attempt before it reads anything**, so two presses at once cannot both
 // start it. `releases` is how a reader tells that an attempt ended while it was reading
 // (`./attempts-read.ts`).
+//
+// Whoever started the work is told which attempt it claimed (`./opened-attempt.ts`).
+
+import { AutomationStudioAnswerFirstOpenedAttempt } from "./opened-attempt.ts";
 
 export type AutomationStudioAnswerFirstLiveAttempts = {
   /** Marks it live. False where it already was. */
@@ -13,6 +17,8 @@ export type AutomationStudioAnswerFirstLiveAttempts = {
   /** It is over, however it ended. */
   release(attemptId: string): void;
   has(attemptId: string): boolean;
+  /** `told` hears of every attempt that stops being live, as it does. */
+  whenReleased(told: (attemptId: string) => void): void;
   /** How many attempts have stopped being live so far. */
   releases(): number;
 };
@@ -24,17 +30,22 @@ export function automationStudioAnswerFirstLiveAttemptsOf(owner: object): Automa
   const known = LIVE.get(owner);
   if (known) return known;
   const attempts = new Set<string>();
+  const tellers: ((attemptId: string) => void)[] = [];
   let released = 0;
   const made: AutomationStudioAnswerFirstLiveAttempts = {
     claim(attemptId) {
+      AutomationStudioAnswerFirstOpenedAttempt.named(attemptId);
       if (attempts.has(attemptId)) return false;
       attempts.add(attemptId);
       return true;
     },
     release(attemptId) {
-      if (attempts.delete(attemptId)) released += 1;
+      if (!attempts.delete(attemptId)) return;
+      released += 1;
+      for (const told of tellers) told(attemptId);
     },
     has: (attemptId) => attempts.has(attemptId),
+    whenReleased: (told) => { tellers.push(told); },
     releases: () => released
   };
   LIVE.set(owner, made);

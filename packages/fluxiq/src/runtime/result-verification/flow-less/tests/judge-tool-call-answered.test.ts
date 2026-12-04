@@ -19,6 +19,7 @@ import { decisionCall, decisionRequest, streamReply, toolUseStreamReply, useFixt
 import { automationStudioFlowLessJudge } from "../judge.ts";
 import type { AutomationStudioFlowLessJudgeInput, AutomationStudioFlowLessSummary } from "../types.ts";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../../../llm/build-purse/index.ts";
+import { AutomationStudioLlmModelPacing } from "../../../models/retry/index.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const ANSWER_TOOL = "core_check_answer";
@@ -191,7 +192,8 @@ describe("a continuing judge that never answers readably", () => {
 
   it("ends on the purse, not judged and saying so, every ask after the first in its conversation and held at its sent size", async () => {
     const purse = new AutomationStudioLlmBuildPurse({ ceilingUsd: 0.5 });
-    const { judgement, sent, continuations } = await judged(() => prose(), {}, purse);
+    // Its waits are the pace's own (`../../unreadable-asks/pace.ts`), taken here without waiting.
+    const { judgement, sent, continuations } = await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: async () => {} }), () => judged(() => prose(), {}, purse));
     expect(judgement).toMatchObject({ verdict: "not_judged", refusedByPurse: true });
     const asks = sent.length - 1;
     expect(asks).toBeGreaterThan(2);

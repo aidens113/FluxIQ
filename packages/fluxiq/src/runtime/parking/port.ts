@@ -20,11 +20,16 @@ export type AutomationStudioParkingPort = {
   /**
    * Waits for the answer without returning from the run, for a host that can
    * hold one open. Resolving with nothing means nobody answered in time, and
-   * the run takes the ask's expired route.
+   * the run takes the ask's expired route; on an ask with no deadline of its own
+   * it means the port stopped waiting, and the run parks on the question.
    *
    * A port that leaves this out parks the run durably instead: the run returns
    * `waiting` with everything it needs to be resumed later, which is the shape
    * that survives a restart.
+   *
+   * `standing` is how many answers in a row have left what this ask is about
+   * exactly as it was (a check still there after each Continue). A port whose
+   * answers come from a program paces them by it; a person's are not paced.
    */
-  awaitAnswer?(ask: AutomationStudioAsk, wait: { expiresAtMs?: number; signal?: AbortSignal }): Promise<AutomationStudioAskAnswer | undefined>;
+  awaitAnswer?(ask: AutomationStudioAsk, wait: { expiresAtMs?: number; signal?: AbortSignal; standing?: number }): Promise<AutomationStudioAskAnswer | undefined>;
 };

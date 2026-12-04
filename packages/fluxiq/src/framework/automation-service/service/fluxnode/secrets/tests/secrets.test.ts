@@ -35,4 +35,14 @@ describe("a FluxNode's secret inputs on the run's side", () => {
     expect(fluxNodeWithoutSecretDefaults(saved, ["password"])).toEqual({ steps: [{ parameters: { password: { $state: { path: "password" } }, user: { $state: { path: "user", fallback: "ada" } } } }] });
     expect(fluxNodeWithoutSecretDefaults(saved, ["pin"])).toBe(saved);
   });
+
+  it("t1131 finding 16: leaves no default on a binding to a secret however deep it sits in the export", () => {
+    const deepest = { password: { $state: { path: "password", fallback: "hunter2" } } };
+    let saved: JsonValue = deepest;
+    for (let level = 0; level < 500; level += 1) saved = level % 2 === 0 ? { next: saved } : [saved];
+    const out = JSON.stringify(fluxNodeWithoutSecretDefaults(saved, ["password"]));
+    expect(out).not.toContain("hunter2");
+    expect(out).toContain("password");
+    expect(fluxNodeWithoutSecretDefaults(saved, ["pin"])).toBe(saved);
+  });
 });

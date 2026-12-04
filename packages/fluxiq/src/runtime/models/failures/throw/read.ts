@@ -22,6 +22,9 @@
 // screens it (`../harness/throw-screen.ts`) on the one path that publishes it, the
 // way `responseBody` stays on the throw until an adapter has screened it.
 
+import { createHash } from "node:crypto";
+import { automationStudioLlmProviderThrowNetwork } from "./network.ts";
+
 /** Why part of a throw was not carried, one word per reason. */
 export type AutomationStudioLlmProviderThrowWithheld =
   | "message_credential_shaped"
@@ -60,6 +63,13 @@ export type AutomationStudioLlmProviderThrow = {
 export type AutomationStudioLlmProviderThrowRead = {
   account: Omit<AutomationStudioLlmProviderThrow, "message">;
   unscreenedMessage?: string;
+  /**
+   * A digest of the throw's class, its message and the line it was thrown from:
+   * the same for the same throw again and for nothing else, and nothing of the
+   * message can be read back from it (`../../retry/call.ts` counts them). Absent
+   * where the throw could not be read, and where its code says the network failed.
+   */
+  signature?: string;
 };
 
 /** The bounds a published throw is held to, written out again by the flow-bootstrap reader. */
@@ -90,7 +100,7 @@ export function automationStudioLlmProviderThrowRead(error: unknown): Automation
 function readOf(error: unknown): AutomationStudioLlmProviderThrowRead | undefined {
   if (typeof error === "string") {
     const unscreenedMessage = joinedMessage([error]);
-    return { account: { errorClass: "string" }, ...(unscreenedMessage ? { unscreenedMessage } : {}) };
+    return { account: { errorClass: "string" }, ...(unscreenedMessage ? { unscreenedMessage } : {}), signature: digest(["string", error]) };
   }
   if (!error || typeof error !== "object") return undefined;
   const record = error as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
@@ -107,7 +117,17 @@ function readOf(error: unknown): AutomationStudioLlmProviderThrowRead | undefine
     ...(causeCode ? { causeCode } : {})
   };
   if (!Object.keys(account).length && !unscreenedMessage) return undefined;
-  return { account, ...(unscreenedMessage ? { unscreenedMessage } : {}) };
+  const signature = automationStudioLlmProviderThrowNetwork(error) === undefined ? digest([errorClass, record.message, stackTop((error as { stack?: unknown }).stack)]) : undefined;
+  return { account, ...(unscreenedMessage ? { unscreenedMessage } : {}), ...(signature ? { signature } : {}) };
+}
+
+/** The line an error was thrown from: its stack's first frame. */
+function stackTop(stack: unknown): string | undefined {
+  return typeof stack === "string" ? stack.split("\n").map((line) => line.trim()).find((line) => line.startsWith("at ")) : undefined;
+}
+
+function digest(parts: readonly unknown[]): string {
+  return createHash("sha256").update(JSON.stringify(parts.map((part) => (typeof part === "string" ? part : null)))).digest("hex");
 }
 
 /** A class name that says something: a plain object's `Object` does not. */

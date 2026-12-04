@@ -287,6 +287,12 @@ describe("a domain refusal that names the field and the names it can use", () =>
     expect(JSON.stringify(result)).not.toContain("Overdue");
   });
 
+  it("keeps every name a refusal says the field can use, past the 64 it once kept", async () => {
+    const valid = Array.from({ length: 150 }, (_, index) => `column_${index}`);
+    const result = await resolve(plan({ maxItems: 3 }, {}), refusing({ status: "refused", issueCodes: ["ledger.column_unknown"], issues: [{ code: "ledger.column_unknown", field: "state", valid }] }));
+    expect((result.ok ? [] : result.issues)[0]?.detail).toEqual({ field: "state", valid });
+  });
+
   it("still refuses an answer whose issues are not a list", async () => {
     const result = await resolve(plan({ maxItems: 3 }, {}), refusing({ status: "refused", issueCodes: ["ledger.column_unknown"], issues: "status" }));
     expect(result).toMatchObject({ ok: false, issues: [{ code: CODES.invalid }] });

@@ -1,4 +1,4 @@
-import { automationStudioTaskAttemptsHeldOf } from "./held-of.ts";
+import { automationStudioServiceTaskAttemptsOf } from "./service-attempts.ts";
 
 /**
  * How many task attempts this service has entered and not left (`./track.ts`). Read without
@@ -6,5 +6,5 @@ import { automationStudioTaskAttemptsHeldOf } from "./held-of.ts";
  * workspace manager may ask at any time (`programs/_shared/runtime.ts`).
  */
 export function automationStudioTaskAttemptsInFlight(owner: object): number {
-  return automationStudioTaskAttemptsHeldOf(owner).running.size;
+  return automationStudioServiceTaskAttemptsOf(owner).running.size;
 }

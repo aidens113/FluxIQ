@@ -1,7 +1,7 @@
 // Whether a call or step the trail names by its definition is Core's own, answered by Core and never by the host
 // (t1032): one of Core's tools, or a node of Core's own control flow or timing.
 //
-// - **Core's tools** are named in its `core.` namespace; the four that run the host's nodes are the host's to answer,
+// - **Core's tools** are named in its `core.` namespace; the three that run the host's nodes are the host's to answer,
 //   and a call of them names its node as its definition anyway (`../run-trail/of/call.ts`). Run-mwv5m906-5e999159
 //   handed `core.set_result_processing` and `core.recall_result` answers to the web domain's projector, which named
 //   them gaps (`action_invalid`, `evidence_unrecognized`).
@@ -16,13 +16,12 @@ import { getAutomationNodeDefinition } from "../../../components/automation/inde
 import {
   AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID,
   AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
-  AUTOMATION_STUDIO_LLM_RUN_NODES_TOOL_ID,
   AUTOMATION_STUDIO_LLM_RUN_PART_TOOL_ID
 } from "../../llm/index.ts";
 
 const CORE_NAMESPACE = "core.";
 /** Core's tools that run the host's nodes: what they answer is the host's. */
-const HOST_RUNS: ReadonlySet<string> = new Set([AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_NODES_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_PART_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID]);
+const HOST_RUNS: ReadonlySet<string> = new Set([AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_PART_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID]);
 /** Core's node classes whose outputs are its own routing and timing bookkeeping. */
 const BOOKKEEPING_CLASSES: ReadonlySet<string> = new Set(["control-flow", "timing"]);
 

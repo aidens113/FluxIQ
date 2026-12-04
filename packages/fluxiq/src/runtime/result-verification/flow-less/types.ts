@@ -113,4 +113,6 @@ export type AutomationStudioFlowLessJudgement = {
   /** The model service said the account has no balance: an ending of the attempt, never a check that was merely not answered. */
   emptyBalance?: boolean;
   unanswered?: boolean;
+  /** On a check that was not judged: its last call as the harness returned it, for the attempt to tell a refusal only a person can get past from one that may pass. */
+  failedCall?: AutomationStudioLlmTaskResult;
 };

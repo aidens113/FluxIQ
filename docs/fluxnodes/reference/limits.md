@@ -106,9 +106,9 @@ counts as not judged.
 | What | Bound |
 | --- | --- |
 | `lineage` entries in a result | At most 1000 |
-| `datasets` in a result | At most 64 |
+| `datasets` in a result | At most 200, one per step of a pipeline |
 | `records` in a `transform_needed` event or its answer | At most 1000 |
-| `waitingEventIds` on a run | At most 64 |
+| `waitingEventIds` on a run | The oldest 64 that wait; `waitingCount` says how many wait in all |
 | `issues` in an error body | At most 200 |
 
 ## HTTP
@@ -119,7 +119,8 @@ counts as not judged.
 | `GET /runs` `limit` | 1 to 200, default 50 |
 | Event stream keep-alive | Every 15 seconds |
 | `stop` waits for the run to end | Up to 30 seconds |
-| `person_needed` waits for your answer | 10 minutes by default |
+| `person_needed` waits for your answer | 10 minutes by default (`deadlines.personWaitMs`); where others wait for the place, never longer than a held run keeps it |
+| A run a person holds (`take_over`), or that waits for a person's answer, keeps its place | Until handed back or answered on a local engine; 15 minutes by default where others wait for the place, then it waits to be resumed |
 
 ## Connections
 

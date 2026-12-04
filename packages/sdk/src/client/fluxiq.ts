@@ -62,7 +62,7 @@ async function endedResult(events: AsyncGenerator<FluxNodeRunEvent>): Promise<Ex
   for await (const event of events) {
     if (event.type === "ended") return event.result;
   }
-  throw new SdkError("stream_lost", "The event stream closed without the run's ended event.");
+  throw new SdkError("protocol", "The run's events ended without its ended event.");
 }
 
 function refusedBody(what: string, issues: Array<{ path: string; message: string }>): string {
@@ -263,15 +263,15 @@ export class FluxIQ {
 
   /**
    * Follows a run's events (server-sent events) from its first event, or after `after`, until `ended` or `signal` aborts,
-   * which stops following and never the run. Given handlers (`FollowOptions`: a `node` whose check answers `check_needed`,
+   * which stops following and never the run, and ends an answer this process was working out or sending. Given handlers (`FollowOptions`: a `node` whose check answers `check_needed`,
    * `onPersonNeeded`, `transforms`), it answers the events it has a handler for before yielding them, as `run` does, so a
    * run started with `startRun` (or elsewhere) is followed and answered in one loop; an event it has no handler for waits
    * for whoever can answer it. `follow(runId, after, signal)` still reads without answering.
    */
   follow(runId: string, after: number | FollowOptions = 0, signal?: AbortSignal): AsyncGenerator<FluxNodeRunEvent> {
     const options: FollowOptions = typeof after === "number" ? { after, ...(signal === undefined ? {} : { signal }) } : after;
-    const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, ...(options.signal === undefined ? {} : { signal: options.signal }) });
-    return answeringEvents(this.#transport, runId, events, { answer: followAnswer(options), onEvent: options.onEvent });
+    const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, onUnreachable: options.onUnreachable, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+    return answeringEvents(this.#transport, runId, events, { answer: followAnswer(options), onEvent: options.onEvent, signal: options.signal });
   }
 }
 

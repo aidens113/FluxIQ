@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
-import { AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS } from "../../../llm/view-channel/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS } from "../../../model-presentation/index.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioJudgeEvidenceProjector, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../llm/index.ts";
 import type { AutomationStudioResultTrailStep } from "../../contracts/index.ts";
 import { automationStudioFlowLessJudge, automationStudioFlowLessJudgedSummary, type AutomationStudioFlowLessSummary } from "../../flow-less/index.ts";
@@ -94,7 +94,7 @@ const judged = async (continuesDecider: boolean): Promise<JsonObject> => {
 };
 
 describe("the replay judge of run-mwz29d50-c3a32a9c, asked on its own request", () => {
-  it("is shown the product page's rating and pickup line, from the carried act's own answer, within the page budget", async () => {
+  it("is shown the product page's rating and pickup line, from the carried act's own answer, within the model-view allowance", async () => {
     const sent = await judged(false);
     const pages = sent.pageViews as JsonObject;
     expect(Object.keys(sent).at(-1)).toBe("pageViews");
@@ -104,7 +104,7 @@ describe("the replay judge of run-mwz29d50-c3a32a9c, asked on its own request", 
     const product = texts.find(([name]) => name === "trail.3")![1];
     expect(product.split("\n")).toContain(RATING);
     expect(product.split("\n")).toContain(PICKUP_TODAY);
-    expect(texts.reduce((size, [, text]) => size + text.length, 0)).toBeLessThanOrEqual(AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS);
+    expect(Math.ceil(texts.reduce((size, [, text]) => size + Buffer.byteLength(text, "utf8"), 0) / 3)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
     // Whole lines only, and what did not fit is said.
     for (const [, view] of Object.entries(pages).filter(([name]) => name !== "note")) {
       const shown = view as JsonObject;

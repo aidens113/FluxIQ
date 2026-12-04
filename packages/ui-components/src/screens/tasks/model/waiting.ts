@@ -1,7 +1,8 @@
 // What a wait is for, where the answer turn has no words of its own: an attempt a restart
-// cut off, historical model access unavailability, and any reason this screen does not know. The three
-// reasons the answer turn knows (a permission, a check only the person can do, a loop) are
-// its to say, so `ownWaitingWords` answers nothing for them.
+// cut off, historical model access unavailability, and any reason this screen does not know. The
+// reasons the answer turn knows (a permission, a check only the person can do, a loop, a client that
+// is not connected) are its to say, so `ownWaitingWords` answers nothing for them. A wait that needs
+// secret inputs given again is the answer turn's too, whatever its reason: it draws their fields.
 //
 // `waitingFor` is read as a string: `interrupted` and `model_key_locked` join the type in
 // other lanes, and a reason added later must still read as a plain wait, never a failure.
@@ -16,7 +17,13 @@ export function waitingReason(attempt: ChatTaskOutcome["attempt"]): string | und
   return typeof reason === "string" ? reason : "";
 }
 
-const KNOWN = new Set(["permission", "person_only_check", "stuck_in_a_loop"]);
+const KNOWN = new Set(["permission", "person_only_check", "stuck_in_a_loop", "client_not_connected"]);
+
+/** The words of `outcome`'s wait where this screen says them, and not the answer turn. */
+export function ownWaitOf(outcome: ChatTaskOutcome): { headline: string; lead: string } | undefined {
+  const reason = waitingReason(outcome.attempt);
+  return reason === undefined || outcome.secretInputsNeeded !== undefined ? undefined : ownWaitingWords(reason);
+}
 
 /** The headline and the sentence that follows, for a wait the answer turn does not word. */
 export function ownWaitingWords(reason: string): { headline: string; lead: string } | undefined {

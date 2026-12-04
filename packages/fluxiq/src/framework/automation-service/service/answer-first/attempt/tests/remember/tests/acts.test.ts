@@ -11,6 +11,8 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "../../../state.ts";
 const NO_PROCESSING = { processingDeclaration: () => undefined };
 // The record's own writer is tested with the record it writes (`../../../../tests/done-mark.test.ts`); here the ending's mark alone is.
 const NO_WRITES = { endedAchieved: () => undefined, persist: async () => undefined };
+/** The attempt's row takes what the memory decided of its Flow (`../../../../attempt-store/keep-proven.ts`); which, is tested there. */
+const ROW = { saveProvenWhole: async () => undefined };
 const landed = { effectApplied: true, words: { what: "Added", where: "On the page" } };
 
 async function acts(ending: AutomationStudioAnswerFirstRoundsEnding, attemptId: string, scope?: string) {
@@ -25,7 +27,7 @@ async function acts(ending: AutomationStudioAnswerFirstRoundsEnding, attemptId: 
   const run = {
     input: { projectId: "p1", flowId: "f1", ...(scope ? { caller: { actScope: scope } } : {}) }, taskId: "t1", attemptId, ordinal: 1, steps: [], startedWith: [], askedAgain: false,
     route: { kind: "build" }, completion: { state: {} }, record, actWrites: NO_WRITES, result: NO_PROCESSING,
-    memory: { update: updateMemory }
+    memory: { update: updateMemory }, store: ROW
   } as unknown as AutomationStudioAnswerFirstAttemptRun;
   const done = await automationStudioAnswerFirstRemember(run, ending, { label: "unverified", candidateId: undefined, stated: [], spend: { calls: 0, usd: 0 }, atMs: 1 });
   expect(done.ok).toBe(true);
@@ -53,7 +55,7 @@ describe("the ending's write of the act record", () => {
     expect((await acts("achieved", "a1"))[0]?.doneInAchieved).toBe(true);
   });
 
-  it.each(["budget_out", "stopped_by_person", "waiting_for_check"] as const)("leaves them unmarked when it ended %s", async (ending) => {
+  it.each(["budget_out", "stopped_by_person", "waiting_for_check", "waiting_for_client"] as const)("leaves them unmarked when it ended %s", async (ending) => {
     expect((await acts(ending, "a1"))[0]?.doneInAchieved).toBeUndefined();
   });
 

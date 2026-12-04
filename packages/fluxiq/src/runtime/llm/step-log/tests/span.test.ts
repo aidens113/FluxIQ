@@ -52,6 +52,15 @@ describe("a tool step's spans", () => {
     expect(meta("0002-tool-core.run_node")).not.toHaveProperty("spans");
   });
 
+  it("keeps every span a step records, past the 200 it once kept, and lets them go with the step", async () => {
+    const collected = automationStudioLlmStepLogSpans.collect(async () => {
+      for (let index = 0; index < 250; index += 1) automationStudioLlmStepLogSpans.record(`pass.${index}`, 10 + index, 11 + index);
+    });
+    await collected.done;
+    expect(collected.spans()).toHaveLength(250);
+    expect(automationStudioLlmStepLogSpans.active()).toBe(false);
+  });
+
   it("keeps the spans of two calls running at once apart", async () => {
     const run = automationStudioLlmStepLogTool(async (request: { callId: string; toolId: string }) => {
       await new Promise((resolve) => setTimeout(resolve, request.callId === "a" ? 10 : 1));

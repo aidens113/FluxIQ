@@ -19,7 +19,7 @@ import { environmentRefusal } from "../refusal.ts";
 import type { EnvironmentNodeCall } from "./call-input.ts";
 import type { EnvironmentNodeCallScope } from "./call-scope.ts";
 import { environmentChangedRefusal } from "./changed-refusal.ts";
-import { environmentActedOnItem, environmentDraftFactsLeftOut } from "./draft-facts/index.ts";
+import { environmentActedOnItem } from "./draft-facts/index.ts";
 import { environmentCallRows } from "./data-evidence.ts";
 import { environmentActEffect, environmentActLanded, environmentMaskBesides, EnvironmentSelfChanges, environmentStateDigest, environmentViewsDiffer, environmentViewWithoutSelfChanges, type EnvironmentMadeAct } from "./effect/index.ts";
 import { environmentNeedsPerson, environmentPersonCall } from "./person/index.ts";
@@ -278,7 +278,6 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
       ...(rows === undefined ? {} : { data: rows.draft }),
       views, environment, nodes: came.nodes
     });
-    const leftOut = environmentDraftFactsLeftOut({ environment, nodes: came.nodes, views, effect: statement.effect });
     const item = environmentActedOnItem(environment, before, Object.values(came.nodes)[0], call.actionName);
     const message = came.message ?? said.message;
     const note = noteOf(came, ran, uncertain);
@@ -289,7 +288,6 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
         view: rendering.text,
         settled: rendering.settled,
         ...(item === undefined ? {} : { actedOnItem: item }),
-        ...(leftOut === undefined ? {} : { leftOut }),
         ...(rows?.evidence ?? (other === undefined ? {} : { data: other as JsonValue })),
         ...(succeeded && came.unread !== undefined ? { unread: { ...came.unread } } : {}),
         ...(succeeded ? {} : { ok: false, code: came.code ?? said.error ?? result?.status ?? "unknown", ...(message === undefined ? {} : { message }), ...(ran.attempts > 1 ? { attempts: ran.attempts } : {}) }),

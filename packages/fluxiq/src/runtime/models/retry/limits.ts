@@ -1,57 +1,60 @@
-// What a retried provider call may cost, and every bound that holds it there.
+// How a failing model is waited for, whichever call met the failure: the one
+// schedule of waits Core keeps (`./schedule.ts`).
 //
-// **Why every number here is a ceiling and not a setting.** A rate limit is the
-// one fault whose honest answer is "wait", and waiting is the one answer that
-// can turn a failed call into a hung run. Two live runs took 167 and 194 seconds
-// and made one provider call each; a reader measuring wall clock had nothing to
-// attribute the gap to. So the retry loop states what it may add before it adds
-// it, and a bound cuts a wait rather than a wait discovering a bound.
+// **No count of attempts and no clock gives up (t1131).** A fault that may pass
+// -- a 429, a 5xx, a timeout, a dropped connection, a throw nobody named -- is
+// asked again until the provider answers, the caller's signal stops it (a
+// person's Stop, the run cancelled, Core closing), or the provider answers with
+// something that is not temporary (a refused credential, an empty balance: the
+// budget gone). "A build never gives up on a recoverable failure" and "a task
+// ends only with its final result or with its budget gone" (user, 2026-10-07 and
+// 2026-11-03).
 //
-// The worst case, stated:
+// **And nothing hammers.** Asking for ever after a short fixed wait is a tight
+// loop by another name: a scripted model that only threw was asked over 900
+// times in minutes (t1136). So the waits double from `baseWaitMs` up to
+// `longestWaitMs`, and an answer puts them back to the start. A wait never stops
+// anything; it paces the next ask.
 //
-// - **Per provider call**, `maxCallMs`. The loop starts another attempt only
-//   when the wait plus that attempt's own deadline still fit inside it, so the
-//   figure is the whole call's ceiling and not a budget the last attempt
-//   overruns. With the Lab's 25 000 ms per-attempt deadline that is one retry
-//   for a slow fault (25 s + 1 s + 25 s = 51 s, and a second would be 79 s), and
-//   the full three attempts for a fast one -- which is the shape that matters,
-//   because a 429 arrives in milliseconds.
-// - **Per run**, `maxRunAddedMs`, counting every wait and every failed retry
-//   attempt across all of the run's calls. Checked the same projected way, so
-//   two minutes is the ceiling rather than the point past which one more
-//   unbounded attempt starts. A live run takes 300 to 950 seconds; this is what
-//   retrying may add to that, in total, however many calls it makes.
+// **And nothing pays without end.** Every attempt that was sent and may have been
+// billed is charged before the next one is admitted (`call.ts`), so the purse ends
+// a call that keeps paying; an attempt the provider refused costs nothing.
 //
-// A retry never buys another call against the run's call backstop, its token
-// budget or its cost ceiling: one question asked of the model is one call, and
-// the attempts are how many times Core had to ask it before the provider
-// answered. `call.ts` says why at the reservation.
+// **Three things are not waited out on a timer.** A provider that says to come back
+// later than `longestWaitMs`, a call that throws the same thing `identicalThrows`
+// times in a row with nothing to show it was sent, and asks of one kind that run
+// out of time `timeoutsInARow` times in a row with no sign of a reply: each waits
+// for the person, who is told why, and a resume asks again (`decision.ts`).
 export const AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS = Object.freeze({
-  /** Provider requests one call may make: the first, and two retries. */
-  maxAttempts: 3,
+  /** The wait after the first failure in a row: what a rate limit or a blip usually needs. It doubles with each one after. */
+  baseWaitMs: 1_000,
   /**
-   * The wait before attempt 2 and attempt 3 when the provider asked for none.
-   *
-   * A second is what a rate limit usually needs, and the second step is a
-   * multiple rather than a repeat so a busy provider gets a widening gap.
+   * The most one wait may be. A wait, never an ending: at this length the
+   * provider is polled gently for as long as it takes. A provider that itself
+   * asks for longer (`Retry-After`) is not slept on: the run waits for the person.
    */
-  backoffMs: Object.freeze([1_000, 3_000]),
+  longestWaitMs: 60_000,
   /**
-   * How far a backoff is spread when other calls share the endpoint (t534):
-   * up to this fraction of it, added. One loop against one endpoint has no
-   * herd to spread and waits the table exactly. Concurrent builders do: two
-   * loops that met one rate limit together would otherwise ask again together
-   * and meet it again. The spread is drawn before the wait is decided, so the
-   * bounds below still hold on the wait actually taken: a backoff of 1 s waits
-   * 1 s to 1.5 s, one of 3 s waits 3 s to 4.5 s, never past `maxWaitMs`.
+   * How many times in a row a call may throw the identical thing (its class, its
+   * message and the line it was thrown from), with nothing to show it was sent,
+   * before it is a fault of this side rather than of the service, and waits for
+   * the person with its cause. It ends no task: a resume asks again.
    */
-  jitterRatio: 0.5,
-  /** The most one wait may be, however long a provider's own hint asks for. */
-  maxWaitMs: 5_000,
-  /** The most wall clock one provider call may take, attempts and waits together. */
-  maxCallMs: 60_000,
-  /** The most wall clock retrying may add across one whole run. */
-  maxRunAddedMs: 120_000,
-  /** How many runs the process-wide allowance remembers before evicting the oldest. */
-  ledgerRuns: 64
+  identicalThrows: 5,
+  /**
+   * How many times in a row one run's asks of one kind may run out of time with
+   * no sign that a reply was on its way (a provider that gives none), before they
+   * wait for the person: the reply takes longer than it is given, and each ask is
+   * paid for. It ends no task: a resume asks again (`./timeouts-in-a-row.ts`).
+   */
+  timeoutsInARow: 5,
+  /**
+   * How far a wait is spread when other calls share the endpoint (t534): up to
+   * this fraction of it, added while the result stays within `longestWaitMs` and
+   * taken off once it would not. One loop against one endpoint has no herd to
+   * spread and waits the schedule exactly. Concurrent builders do: two loops that
+   * met one rate limit together would otherwise ask again together and meet it
+   * again.
+   */
+  jitterRatio: 0.5
 });

@@ -7,6 +7,7 @@ import {
   clientGatewayOutboxLossMarker
 } from "../index.ts";
 import { binding, stateUpdate } from "./messages.ts";
+import { stored } from "./stored.ts";
 
 const own = binding("lineage.1", "project.1");
 const current = binding("lineage.1", "project.1", null);
@@ -46,7 +47,7 @@ describe("ClientGatewayOutbox loss reporting", () => {
     expect(sent.slice(1).map((message) => message.id)).toEqual(kept.map((message) => message.id));
     expect(sent[0]!.payload).toMatchObject({ code: "client.outbox.entries_lost", metadata: { count: 1, byReason: { count_limit: 1 } } });
     expect(outcome).toEqual({ delivered: 2, dropped: 0, lost: { count: 1, byReason: { count_limit: 1 } } });
-    expect((await store.read()).lost).toBeUndefined();
+    expect((await stored(store)).lost).toBeUndefined();
     expect(await outbox.lost()).toBeUndefined();
   });
 
@@ -61,7 +62,7 @@ describe("ClientGatewayOutbox loss reporting", () => {
     });
     expect(sent).toEqual(["client.error"]);
     expect(outcome).toEqual({ delivered: 0, dropped: 1, lost: { count: 1, byReason: { count_limit: 1 } } });
-    expect(await store.read()).toEqual({ entries: [] });
+    expect(await stored(store)).toEqual({ entries: [] });
   });
 
   it("clears the loss once the marker is sent, even when a later entry fails to send", async () => {
@@ -69,7 +70,7 @@ describe("ClientGatewayOutbox loss reporting", () => {
     await expect(outbox.flush(current, async (message) => {
       if (message.id === kept[0]!.id) throw new Error("socket closed");
     })).rejects.toThrow("socket closed");
-    const state = await store.read();
+    const state = await stored(store);
     expect(state.lost).toBeUndefined();
     expect(state.entries.map((queued) => queued.message.id)).toEqual(kept.map((message) => message.id));
   });
@@ -78,7 +79,7 @@ describe("ClientGatewayOutbox loss reporting", () => {
     const { store, outbox, kept } = await outboxWithLoss();
     const failure = new Error("socket closed");
     await expect(outbox.flush(current, async () => { throw failure; })).rejects.toBe(failure);
-    const state = await store.read();
+    const state = await stored(store);
     expect(state.lost).toEqual({ count: 1, byReason: { count_limit: 1 } });
     expect(state.entries.map((queued) => queued.message.id)).toEqual(kept.map((message) => message.id));
   });
@@ -98,10 +99,10 @@ describe("ClientGatewayOutbox loss reporting", () => {
     const inner = clientGatewayMemoryOutboxStore();
     let broken = true;
     const outbox = new ClientGatewayOutbox({
-      read: () => inner.read(),
-      write: async (state) => {
+      ...inner,
+      write: async (head, added) => {
         if (broken) throw new Error("The storage area is full.");
-        await inner.write(state);
+        await inner.write(head, added);
       }
     });
     await outbox.enqueue(stateUpdate(), own);
@@ -113,6 +114,6 @@ describe("ClientGatewayOutbox loss reporting", () => {
     expect(sent).toEqual(["client.error"]);
     expect(outcome.lost).toEqual({ count: 1, byReason: { write_failed: 1 } });
     expect(await outbox.lost()).toBeUndefined();
-    expect((await inner.read()).lost).toBeUndefined();
+    expect((await stored(inner)).lost).toBeUndefined();
   });
 });

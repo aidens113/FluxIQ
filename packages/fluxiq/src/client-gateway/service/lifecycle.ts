@@ -132,9 +132,9 @@ export class ClientGatewayLifecycle {
     return this.sessions.get(sessionId)?.trustedClientId;
   }
 
-  /** Whether `sessionId` was attached under a channel scope; false for a live or unknown session. */
+  /** Whether `sessionId` was attached under a channel scope, its ended session dropped since or not; false for a live or unknown session. */
   isScoped(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.channelScope !== undefined;
+    return this.sessions.isScoped(sessionId);
   }
 
   disconnect(sessionId: string, reason = "disconnected"): ClientGatewaySession | null {

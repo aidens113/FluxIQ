@@ -107,6 +107,13 @@ describe("automation hierarchy store", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
+  it("t1131 finding 16: keeps every collapsed folder id a person has, with no count", () => {
+    const store = createAutomationHierarchyStore();
+    const ids = Array.from({ length: 800 }, (_unused, index) => `folder-${index}`);
+    store.hydrate({ collapsedFolderIds: ids, expandedDefaultCollapsedIds: [], focusedTreeNodeId: "flow-a", primaryTreeNodeId: router.id });
+    expect(store.getSnapshot().collapsedFolderIds).toHaveLength(800);
+  });
+
   it("preserves ordinary folder and default-collapsed subflow semantics", () => {
     const store = createAutomationHierarchyStore();
 

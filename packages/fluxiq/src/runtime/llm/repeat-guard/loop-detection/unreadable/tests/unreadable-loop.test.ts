@@ -37,7 +37,7 @@ function round(decide: ReturnType<typeof vi.fn>, extra: Partial<AutomationStudio
   const ran = runAutomationStudioLlmEvidenceLoop({
     tools, decide, executeTool: async () => ({ seen: true }),
     maxIterations: 8, maxToolCalls: 8, dryRun: false, propagateDecisionErrors: true, attemptRecord: record,
-    unusableDecisions: { stalled: () => stalledError },
+    unusableDecisions: { stalled: () => stalledError }, waitForProvider: async () => {},
     loopSignal: (signal: AutomationStudioLlmLoopSignal) => {
       signals.push(signal);
       return "end";

@@ -20,7 +20,7 @@
 // this module once held -- the most a caller could configure, 64 of each -- are
 // gone, with every reader (user, 2026-11-24: "THERE SHOULDNT BE ANY ARBITRARY
 // FUCKING CALL LIMIT THAT RANDOMLY JUST RESETS EVERYTHING"). The bound readers
-// of a recorded trace hold an accounted byte count to is `./evidence-bytes.ts`.
+// of a recorded trace hold its counts and byte figures to being whole numbers and nothing more.
 
 // Steps in a row that give a loop nothing new, after which it **changes what it
 // is asking for**.

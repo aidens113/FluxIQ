@@ -11,17 +11,19 @@ describe("ProductionRunnerLive contract", () => {
     expect(productionParameterFields(null)).toEqual([]);
   });
 
-  it("removes raw JSON input and bounds visible logs", () => {
+  it("t1131 finding 16: removes raw JSON input, and shows the newest logs first, with the older ones a press away", () => {
     const source = readFileSync(new URL("../ProductionRunnerLive.tsx", import.meta.url), "utf8");
     expect(source).not.toContain("Parameters JSON");
     expect(source).not.toContain("parametersText");
-    expect(source).toContain("allLogRows.slice(0, 500)");
+    expect(source).toContain("allLogRows.slice(0, logLimit)");
+    // Every older entry can still be asked for (t1131 finding 16).
+    expect(source).toContain("older entries</button>");
     expect(source).toContain("Selected Run");
     expect(source).toContain("onCancel");
     expect(source).toContain("onAdvance");
   });
 
-  it("sorts deterministically newest-first before applying the 500-row cap", () => {
+  it("sorts deterministically newest-first so the first 500 are the newest", () => {
     const runs = Array.from({ length: 510 }, (_, index) => ({
       id: `run-${String(index).padStart(3, "0")}`,
       name: `Run ${index}`,

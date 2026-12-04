@@ -3,7 +3,7 @@
 The optional `AutomationStudioHostRuntimeBoundary.observeRuntimeRepeat` port
 lets an executor stop a repeated unchanged action before dispatching it again.
 It is independent of the existing Repeat no-progress check, state-routing
-return limits and whole-run maxSteps ceiling.
+return limits and the steps a run may take without progress.
 
 A first successful logical visit establishes one unchanged observation. A
 second identical successful visit is allowed and must also finish unchanged.
@@ -25,7 +25,8 @@ contains every earlier command ID and capture timestamp.
 
 ## The optional host contract
 
-The input extends the existing host action context with `point` before_action
+The input extends the existing host action context (the run and the invocation
+the attempt belongs to included) with `point` before_action
 or after_action, the required accepted `stateRef`, and optional cancellation
 signal. The host derives its answer from that existing capture. Observation
 adds no browser captures or actions, and may use the capture's existing reuse
@@ -91,7 +92,7 @@ without reconstructing evidence from stored traces.
 Completed-act skips remain ahead of the dispatch gate. Lasting-act uncertainty,
 required receipts, permissions, cancellation and admitted effect floors keep
 their existing authority. Pure-only and skip-only cycles are intentionally
-left to existing guards/maxSteps. A visible tuple cannot prove general future
+left to the steps a run may take without progress. A visible tuple cannot prove general future
 termination: hidden state, timers, randomness and unsupported external facts
 must remain unproven rather than being called unchanged.
 

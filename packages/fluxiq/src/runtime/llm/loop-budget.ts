@@ -74,7 +74,8 @@
 // the old build modes (t1114 B16): only answer-first runs the loop, and it drafts.
 
 import type { JsonObject } from "../../core/index.ts";
-import type { AutomationStudioLlmEvidenceLoopBudgetBound } from "./evidence-loop/index.ts";
+import type { AutomationStudioLlmEvidenceLoopBudgetBound, AutomationStudioLlmEvidenceLoopDecision } from "./evidence-loop/index.ts";
+import { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID } from "./loop-decision/index.ts";
 
 /**
  * Decisions left from which the loop offers only completion and amendments:
@@ -169,16 +170,19 @@ const WRAP_UP_INSTRUCTION = "Only a few decisions are left, so no tool runs now:
  * call to a tool is one the wrap-up withholds. Outside the wrap-up every
  * eligible tool is offered. In it too, so the head of the request is unchanged
  * (header, t869), and every call is withheld. The purse and hard bounds still
- * decide whether another decision can run.
+ * decide whether another decision can run. `answersUnrun` is whether a decision
+ * is one of those calls: the model's own decision about a caught repeat is not
+ * withheld, and neither is a rerun an amendment asks for.
  */
 export function automationStudioLlmEvidenceLoopWrapUp<Tool extends { toolId: string }>(input: {
   remaining: AutomationStudioLlmEvidenceLoopRemaining | undefined | false;
   canComplete: boolean;
   tools: readonly Tool[];
-}): { wrappingUp: boolean; offered: Tool[]; withholds: (toolId: string, input?: unknown) => boolean } {
+}): { wrappingUp: boolean; offered: Tool[]; withholds: (toolId: string, input?: unknown) => boolean; answersUnrun: (decision: AutomationStudioLlmEvidenceLoopDecision) => boolean } {
   const left = input.remaining ? input.remaining.decisionsLeft : undefined;
   const wrappingUp = left !== undefined && left <= AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_WRAP_UP_DECISIONS && input.canComplete;
-  return { wrappingUp, offered: [...input.tools], withholds: () => wrappingUp };
+  const calls = (decision: AutomationStudioLlmEvidenceLoopDecision) => decision.kind === "action_batch" || (decision.kind === "tool_call" && decision.toolId !== AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID);
+  return { wrappingUp, offered: [...input.tools], withholds: () => wrappingUp, answersUnrun: (decision) => wrappingUp && calls(decision) };
 }
 
 /**

@@ -9,4 +9,4 @@ export { whereItGotTo } from "./progress.ts";
 export { taskRow, type TaskRow, type TaskRowOptions } from "./row.ts";
 export { taskState, type TaskState, type TaskStateKey } from "./state.ts";
 export { FROM_SAVED, quietWords, stepRuns, WORKED_OUT, type StepEntry, type StepRun } from "./steps.ts";
-export { ownWaitingWords, waitingReason } from "./waiting.ts";
+export { ownWaitingWords, ownWaitOf, waitingReason } from "./waiting.ts";

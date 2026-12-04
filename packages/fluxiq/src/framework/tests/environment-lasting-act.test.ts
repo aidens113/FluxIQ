@@ -9,6 +9,7 @@ import { kioskAction, kioskComplete, kioskLane, kioskSpec, shownId, type KioskDe
 import { TICKET_TRANSITIONS, ticketScreens } from "./kiosk-ticket-screens.ts";
 import { kioskNode } from "../environments/tests/made-up-environment.ts";
 import { AutomationStudioAnswerFirstRunActStore } from "../automation-service/service/answer-first/run-acts/index.ts";
+import { kioskClientPresence } from "../automation-service/service/fluxnode/tests/no-client/tests/kiosk-client.ts";
 
 vi.setConfig({ testTimeout: 300_000 });
 const cleanups: (() => Promise<void>)[] = [];
@@ -87,31 +88,37 @@ describe("a lasting act of an environment, in a real attempt", () => {
     expect(pays(kept.at(-1))).toEqual(["landed move_money"]);
   });
 
-  it("whose client is away when it is called goes on the record once the client is back, and is known again", async () => {
+  it("whose client is away when it is called is neither sent nor put on the record; carried on once the client is back, it goes on the record before it is sent, and is known again", async () => {
     const kept = keptRecords();
     const asked: string[][] = [];
-    const whileAway: string[][] = [];
     const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
+    const client = kioskClientPresence(lane);
     whenAsked(lane, "pay", () => {
       asked.push(pays(kept.at(-1)));
       return "answer";
     });
-    let told = "";
-    await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
+    // The client is gone by the time the payment is called: the run waits for one (t1138), and nothing of it is sent or kept.
+    const first = await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
       NO_DATA, open, (request) => {
+        client.leave();
         const pay = payWith("pay", []);
-        lane.away();
-        setTimeout(() => {
-          whileAway.push(pays(kept.at(-1)));
-          void lane.back();
-        }, 400);
         return typeof pay === "function" ? pay(request) : pay;
-      }, (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }), open, payWith("pay-again", []), (request) => {
-        told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
-        return SPEND[0] as JsonObject;
-      }, ...SPEND.slice(1)
+      }, ...SPEND
     ] });
-    expect(whileAway).toEqual([[]]);
+    expect(first.result).toMatchObject({ status: "waiting_for_person", waitingReason: "client", resumeHandle: expect.any(String) });
+    expect(asked).toEqual([]);
+    expect(pays(kept.at(-1))).toEqual([]);
+    expect(paid(lane)).toEqual([]);
+
+    await client.comeBack();
+    let told = "";
+    await lane.run({ resumeHandle: first.result.resumeHandle!, addBudgetUsd: 1 }, { script: [
+      payWith("pay", []), (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }), open, payWith("pay-again", []), (request) => {
+        told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+        return kioskComplete("The ticket was already paid.");
+      }
+    ] });
+    // What the store held as the client was asked to pay: written before anything was sent, by the environment's own word.
     expect(asked).toEqual([["may_have_landed move_money"]]);
     expect(pays(kept.at(-1))).toEqual(["landed move_money"]);
     expect(lane.client.screen()).toBe("checkout-moved");

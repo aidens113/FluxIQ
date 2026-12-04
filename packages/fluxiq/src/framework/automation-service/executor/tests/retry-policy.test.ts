@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { defaultAutomationStudioFlowSettingsMetadata } from "../../../../flows/authoring/model/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../../../components/automation/timing/index.ts";
 import type { AutomationStudioFlowDocument } from "../../../../engine/automation/tests/fixture-contracts.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/executable/graph/index.ts";
-import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY, AUTOMATION_STUDIO_READINESS_CAP_MS, AUTOMATION_STUDIO_READINESS_FLOOR_MS, automationStudioAttemptIsRetryable, automationStudioNodeReadinessState, automationStudioNodeRetryPolicy, automationStudioReadinessCeilingMs, automationStudioRecordedState, automationStudioRetryBackoffMs, type AutomationStudioNodeAttemptTrace } from "../../../../engine/automation/index.ts";
+import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, AUTOMATION_STUDIO_READINESS_CAP_MS, AUTOMATION_STUDIO_READINESS_FLOOR_MS, automationStudioAttemptIsRetryable, automationStudioNodeReadinessState, automationStudioNodeRetryPolicy, automationStudioReadinessCeilingMs, automationStudioRecordedState, automationStudioRetryBackoffMs, type AutomationStudioNodeAttemptTrace } from "../../../../engine/automation/index.ts";
 
 const node: AutomationStudioFlowNode = { id: "act", definitionId: "builtin.policy.action" };
 
@@ -21,9 +22,42 @@ describe("the retry policy a node runs under", () => {
     expect([...AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.backoffMs]).toEqual([250, 1_000, 2_000]);
   });
 
-  it("is what a new Flow's settings default to, so the two numbers cannot drift apart", () => {
-    const training = defaultAutomationStudioFlowSettingsMetadata().trainingModeSettings as { recoveryBudget: { maxRetriesPerAction: number } };
-    expect(training.recoveryBudget.maxRetriesPerAction).toBe(AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.maxAttempts - 1);
+  it("is not capped by a new Flow's settings: they carry no retry count above the default (t1131)", () => {
+    const training = defaultAutomationStudioFlowSettingsMetadata().trainingModeSettings as { recoveryBudget?: { maxRetriesPerAction?: number } };
+    expect(training.recoveryBudget?.maxRetriesPerAction).toBeUndefined();
+  });
+
+  it("takes a declaration's attempts as declared, past the old ceiling of 25 (t1131)", () => {
+    const many: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: 40, backoffMs: [10] } } };
+    expect(automationStudioNodeRetryPolicy(flowOf([many]), many, {}).maxAttempts).toBe(40);
+    // What is not a number of attempts is no declaration at all.
+    const nonsense: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: -3, backoffMs: [10] } } };
+    expect(automationStudioNodeRetryPolicy(flowOf([nonsense]), nonsense, {})).toEqual(AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY);
+  });
+
+  it("t1131 H-1: holds every stored declaration to the attempts a step may have, and never keeps an entry per attempt", () => {
+    const wait = { backoffMs: 100 };
+    for (const asked of [Number.MAX_SAFE_INTEGER, Number.MAX_VALUE]) {
+      const inParameters: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: asked, ...wait } } };
+      const inMetadata: AutomationStudioFlowNode = { ...node, metadata: { retry: { attempts: asked, delayMs: 100 } } };
+      const held = { maxAttempts: AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, backoffMs: [100] };
+      expect(automationStudioNodeRetryPolicy(flowOf([inParameters]), inParameters, {})).toEqual(held);
+      expect(automationStudioNodeRetryPolicy(flowOf([inMetadata]), inMetadata, {})).toEqual(held);
+      expect(automationStudioNodeRetryPolicy(flowOf([node], [], { retry: { maxAttempts: asked, ...wait } }), node, {})).toEqual(held);
+      expect(automationStudioNodeRetryPolicy(flowOf([node]), node, { retryPolicy: { maxAttempts: asked, backoffMs: [100] } })).toEqual(held);
+      for (const backoff of ["fixed", "linear", "exponential"]) {
+        const retry: AutomationStudioFlowNode = { id: "guard", definitionId: "builtin.timing.retry", parameterValues: { attempts: asked, delayMs: 100, backoff } };
+        const policy = automationStudioNodeRetryPolicy(flowOf([retry, node], [{ id: "e1", sourceNodeId: "guard", targetNodeId: "act", sourcePortId: "success" }]), node, {});
+        expect(policy.maxAttempts).toBe(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS);
+        expect(policy.backoffMs).toEqual([100]);
+        expect(automationStudioRetryBackoffMs(policy, asked)).toBe(backoff === "fixed" ? 100 : AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS);
+      }
+    }
+  });
+
+  it("t1131 H-1: keeps no more of a written list of waits than a step has retries", () => {
+    const listed: AutomationStudioFlowNode = { ...node, parameterValues: { retry: { maxAttempts: 6, backoffMs: Array.from({ length: 5_000 }, () => 10) } } };
+    expect(automationStudioNodeRetryPolicy(flowOf([listed]), listed, {}).backoffMs).toHaveLength(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS - 1);
   });
 
   it("takes the node's own declaration over the Flow's, and the Flow's over the run's, above the default", () => {
@@ -31,7 +65,7 @@ describe("the retry policy a node runs under", () => {
     const flow = flowOf([declared], [], { retry: { maxAttempts: 5, backoffMs: 99 } });
 
     expect(automationStudioNodeRetryPolicy(flow, declared, { retryPolicy: { maxAttempts: 7, backoffMs: [1] } })).toEqual({ maxAttempts: 6, backoffMs: [10, 20] });
-    expect(automationStudioNodeRetryPolicy(flow, node, { retryPolicy: { maxAttempts: 7, backoffMs: [1] } })).toEqual({ maxAttempts: 5, backoffMs: [99, 99, 99, 99] });
+    expect(automationStudioNodeRetryPolicy(flow, node, { retryPolicy: { maxAttempts: 7, backoffMs: [1] } })).toEqual({ maxAttempts: 5, backoffMs: [99] });
     expect(automationStudioNodeRetryPolicy(flowOf([node]), node, { retryPolicy: { maxAttempts: 7, backoffMs: [1] } })).toEqual({ maxAttempts: 7, backoffMs: [1] });
   });
 
@@ -65,8 +99,11 @@ describe("the retry policy a node runs under", () => {
       { id: "e4", sourceNodeId: "guard", targetNodeId: "outside", sourcePortId: "failed" }
     ]);
 
-    expect(automationStudioNodeRetryPolicy(flow, node, {})).toEqual({ maxAttempts: 4, backoffMs: [100, 200, 400] });
-    expect(automationStudioNodeRetryPolicy(flow, second, {})).toEqual({ maxAttempts: 4, backoffMs: [100, 200, 400] });
+    const policy = automationStudioNodeRetryPolicy(flow, node, {});
+    expect(policy).toEqual({ maxAttempts: 4, backoffMs: [100], growth: "exponential" });
+    expect([2, 3, 4].map((attempt) => automationStudioRetryBackoffMs(policy, attempt))).toEqual([100, 200, 400]);
+    expect([2, 3, 4].map((attempt) => automationStudioRetryBackoffMs({ ...policy, growth: "linear" }, attempt))).toEqual([100, 200, 300]);
+    expect(automationStudioNodeRetryPolicy(flow, second, {})).toEqual(policy);
     expect(automationStudioNodeRetryPolicy(flow, outside, {})).toEqual(AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY);
   });
 

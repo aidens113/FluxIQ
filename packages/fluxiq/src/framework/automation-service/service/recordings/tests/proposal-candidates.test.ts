@@ -231,7 +231,7 @@ describe("a recording mapper's timeout", () => {
 });
 
 describe("what a recording mapper is shown after each observation", () => {
-  it("is the mapper-visible entries that follow it, in timeline order, at most 32", async () => {
+  it("is every mapper-visible entry that follows it, in timeline order, while they fit the model-view allowance (past the old 32)", async () => {
     const calls: Array<{ observation: AutomationStudioRecordingMapperObservation; following: readonly AutomationStudioRecordingMapperObservation[] }> = [];
     const { service, projectId } = await projectWithMappers({
       "click-mapper": (observation, context) => {
@@ -248,9 +248,9 @@ describe("what a recording mapper is shown after each observation", () => {
     expect(calls.map((item) => (item.observation.payload.payload as JsonObject).step)).toEqual(Array.from({ length: 40 }, (_, step) => step));
     const ids = calls.map((item) => item.observation.observationId);
     calls.forEach((item, index) => {
-      expect(item.following.map((next) => next.observationId), `following of call ${index}`).toEqual(ids.slice(index + 1, index + 33));
+      expect(item.following.map((next) => next.observationId), `following of call ${index}`).toEqual(ids.slice(index + 1));
     });
-    expect(calls[0]?.following).toHaveLength(32);
+    expect(calls[0]?.following).toHaveLength(39);
     expect(calls[calls.length - 1]?.following).toEqual([]);
     // An entry is shown after an observation exactly as the mapper is later handed it.
     expect(calls[0]?.following[0]).toEqual(calls[1]?.observation);

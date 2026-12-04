@@ -3,7 +3,6 @@ import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../..
 import { environmentChangedLines } from "./changed-lines.ts";
 import { environmentChosen } from "./chosen.ts";
 import { environmentLine } from "./line.ts";
-import { ENVIRONMENT_MOST_DRAFT_FACTS } from "./most.ts";
 import type { EnvironmentDraftFactsCall } from "./of-call.ts";
 
 /** What a call's two views say of it, as Core's draft statement carries it. */
@@ -14,8 +13,8 @@ export type EnvironmentDraftFacts = Pick<NonNullable<AutomationStudioLlmEvidence
  * without what changes by itself, and the nodes it was on. Everything is in the
  * words the view shows, screened as the view's are; Core carries each only where
  * the call's own evidence shows it. A call that only observes says which node it
- * was on, and nothing else. What a statement does not keep is said beside the view
- * (`./left-out.ts`).
+ * was on, and nothing else. Every line it changed and every option that stood
+ * chosen is kept: Core's statement reads them all (`runtime/llm/draft-statement/`).
  */
 export function environmentDraftFacts(input: EnvironmentDraftFactsCall): EnvironmentDraftFacts {
   const { environment, views, nodes } = input;
@@ -24,8 +23,8 @@ export function environmentDraftFacts(input: EnvironmentDraftFactsCall): Environ
   const control = target === undefined ? undefined : environmentLine.label(environment, target);
   const said: EnvironmentDraftFacts = control === undefined ? {} : { control };
   if (input.effect === "observe") return said;
-  const changed = environmentChangedLines(environment, views, Object.values(nodes))?.slice(0, ENVIRONMENT_MOST_DRAFT_FACTS);
+  const changed = environmentChangedLines(environment, views, Object.values(nodes));
   const toggle = environmentChosen.toggle(environment, views, target, typeof first?.value === "string" ? first.value : undefined);
-  const chosen = environmentChosen.standing(environment, views.before)?.slice(0, ENVIRONMENT_MOST_DRAFT_FACTS);
+  const chosen = environmentChosen.standing(environment, views.before);
   return { ...said, ...(changed === undefined ? {} : { changed }), ...(toggle === undefined ? {} : { toggle }), ...(chosen === undefined ? {} : { chosen }) };
 }

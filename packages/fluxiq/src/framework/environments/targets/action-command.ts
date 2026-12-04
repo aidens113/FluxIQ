@@ -1,5 +1,5 @@
+import type { ClientGatewayActionCommand } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "../../../core/index.ts";
-import type { EnvironmentClientCommand } from "../client/index.ts";
 
 /**
  * `server.execute_action` for one environment action: `actionType` is
@@ -10,7 +10,7 @@ import type { EnvironmentClientCommand } from "../client/index.ts";
  * is the client's newest view in `../views/view-store.ts`, which a recording opens with
  * (`../offline/start-view.ts`), not something the command holds.
  */
-export function environmentActionCommand(actionType: string, parameters: JsonObject, ref: string | undefined, lasting: boolean, timeoutMs?: number): EnvironmentClientCommand {
+export function environmentActionCommand(actionType: string, parameters: JsonObject, ref: string | undefined, lasting: boolean, timeoutMs?: number): ClientGatewayActionCommand {
   return {
     actionType,
     parameters,

@@ -16,23 +16,22 @@
 // Such a step is named by the words it read in this trial: the one value it
 // handed on (`outputs.value`, Core's port for a node's single value, where a
 // read's answer lands by its `resultPath`), whitespace collapsed, held to the
-// same screen as any control's own words (`control-text.ts`), and no longer than a short
-// line. Where it read no such words -- it failed, it checks text rather than
-// handing a value on, or what it read is withheld, too long or unsayable -- it
+// same screen as any control's own words (`control-text.ts`), drawn on the feedback's one
+// model-view allowance (`runtime/model-presentation/view-allowance.ts`). Where it read no such
+// words -- it failed, it checks text rather than handing a value on, or what it read is
+// withheld or unsayable -- it
 // is named by nothing, never by the words saved before.
 
 import type { AutomationStudioFlowNode } from "../../../../flows/authoring/model/index.ts";
+import { modelViewAllowance, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 import { AUTOMATION_STUDIO_WITHHELD_VALUE, type AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
 import { automationStudioControlWordsOf, automationStudioModelFacingControlText, automationStudioModelFacingControlWords } from "../../../../runtime/llm/model-facing/index.ts";
 
-/** The longest read value said as a step's control: past it, the words are no short name for the step (header). */
-const MAX_READ_WORDS = 160;
-
 /** The words the step's control is named by in this trial, or nothing (header); `attempt` absent names a read step by nothing. */
-export function automationStudioTrialStepControl(node: AutomationStudioFlowNode | undefined, attempt: AutomationStudioNodeAttemptTrace | undefined): string | undefined {
+export function automationStudioTrialStepControl(node: AutomationStudioFlowNode | undefined, attempt: AutomationStudioNodeAttemptTrace | undefined, allowance: ModelViewAllowance = modelViewAllowance()): string | undefined {
   if (!automationStudioControlWordsOf(node?.parameterValues)?.readsItsWords) return automationStudioModelFacingControlWords(node?.parameterValues);
   const read = attempt?.status === "succeeded" ? attempt.outputs.value : undefined;
   if (typeof read !== "string" || read.includes(AUTOMATION_STUDIO_WITHHELD_VALUE)) return undefined;
   const words = read.replace(/\s+/gu, " ").trim();
-  return words.length <= MAX_READ_WORDS && automationStudioModelFacingControlText(words) ? words : undefined;
+  return automationStudioModelFacingControlText(words) ? allowance.text(words) : undefined;
 }

@@ -1,10 +1,10 @@
 // A note's words, screened as a result's words are (a credential-shaped text is dropped whole, a
-// locator-shaped one rewritten) and cut to 600 characters each. A note with nothing left is none.
+// locator-shaped one rewritten), whole. A note with nothing left is none. What a model is shown of it goes
+// through the model-view allowance (`../attempt/round-note.ts`), never a cut here (t1131 finding 16).
 // Screening twice gives the same words, so a store may screen on every write.
 
 import { automationStudioFlowLessScreenedWords } from "../../../../../runtime/result-verification/index.ts";
 
-const MAX_CHARS = 600;
 const FIELDS = ["worked", "failed", "quirks"] as const;
 
 export function automationStudioAnswerFirstScreenedNote(note: { worked?: unknown; failed?: unknown; quirks?: unknown } | undefined): { worked?: string; failed?: string; quirks?: string } | undefined {
@@ -13,7 +13,7 @@ export function automationStudioAnswerFirstScreenedNote(note: { worked?: unknown
   for (const field of FIELDS) {
     const raw = note[field];
     if (typeof raw !== "string" || !raw.trim()) continue;
-    const text = automationStudioFlowLessScreenedWords(raw.trim().slice(0, 4000)).text?.trim().slice(0, MAX_CHARS).trim();
+    const text = automationStudioFlowLessScreenedWords(raw.trim()).text?.trim();
     if (text) out[field] = text;
   }
   return Object.keys(out).length ? out : undefined;

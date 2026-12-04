@@ -158,10 +158,23 @@ describe("the account of a reply that does not fit", () => {
   });
 
   it("goes through the account's own bounds, so nothing but a path and a rule crosses", () => {
-    const account = automationStudioLlmProviderReplyAccount({ case: "content_off_shape", misses: [{ path: "response.kind", rule: "must be exactly \"x\"" }, { path: "response.kind", rule: "Speckled mug was wrong" }, { path: "not a path at all", rule: "is missing, and it must be there" }, ...Array.from({ length: 12 }, () => ({ path: "response.a", rule: "must be text" }))] });
+    const account = automationStudioLlmProviderReplyAccount({ case: "content_off_shape", misses: [{ path: "response.kind", rule: "must be exactly \"x\"" }, { path: "response.kind", rule: "Speckled mug was wrong" }, { path: "not a path at all", rule: "is missing, and it must be there" }, ...Array.from({ length: 40 }, () => ({ path: "response.a", rule: "must be text" }))] });
     expect(account?.misses?.[0]).toEqual({ path: "response.kind", rule: "must be exactly \"x\"" });
-    expect(account?.misses).toHaveLength(8);
+    // Every well-formed miss, past the eight once kept.
+    expect(account?.misses).toHaveLength(41);
     expect(JSON.stringify(account)).not.toContain("Speckled");
+  });
+
+  it("tells the model every miss while they fit the model-view allowance, and past it how many it left out", () => {
+    const told = (count: number) => automationStudioLlmUnusableDecisionFeedback({ issueCodes: ["llm.provider_output_invalid"], stepsWithoutProgress: 0, unreadable: { reply: { case: "content_off_shape", misses: Array.from({ length: count }, (_, index) => ({ path: `response.rows[${index}].title`, rule: "must be text" })) }, inARow: 1 } });
+    const whole = told(40);
+    expect((whole.unreadable as { misses: unknown[] }).misses).toHaveLength(40);
+    expect(whole.unreadable).not.toHaveProperty("missesLeftOut");
+    expect(whole.instruction).toContain("response.rows[39].title must be text");
+    const past = told(5_000).unreadable as { misses: unknown[]; missesLeftOut: number };
+    expect(past.misses.length).toBeGreaterThan(40);
+    expect(past.missesLeftOut).toBe(5_000 - past.misses.length);
+    expect(told(5_000).instruction).toContain("places that did not fit the schema did not fit the allowance");
   });
 
   it("tells the model the field and why, in the loop's feedback, by path and rule alone", async () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonPrimitive } from "../../../../core/index.ts";
 import { kioskEnvironment } from "../../tests/made-up-environment.ts";
-import { ENVIRONMENT_DATA_TOKEN_ALLOWANCE, environmentDataAnswer, environmentRowsRange, environmentRowTables, EnvironmentRunData, estimateEnvironmentDataTokens } from "../index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS } from "../../../../runtime/model-presentation/index.ts";
+import { environmentDataAnswer, environmentRowsRange, environmentRowTables, EnvironmentRunData, estimateEnvironmentDataTokens } from "../index.ts";
 import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "./ticket-data.ts";
 
 const NEVER_SHOWN = [/staff/iu, /SECRET-/u, /gate-mark/u, /"code"/u, /not_shown/u, /screen\/list/u, /PIN-7F3Q/u, /r-0/u, /tickets-by-the-door/u];
@@ -21,10 +22,10 @@ describe("what the model is shown of ten thousand rows", () => {
     expect(preview.shown).toBe(preview.rows.length);
     expect(preview.shown).toBeGreaterThan(100);
     expect(preview.shown).toBeLessThan(10_000);
-    expect(estimateEnvironmentDataTokens(said.evidence.data)).toBeLessThanOrEqual(ENVIRONMENT_DATA_TOKEN_ALLOWANCE);
-    expect(preview.estimate).toMatchObject({ allowanceEstimatedTokens: ENVIRONMENT_DATA_TOKEN_ALLOWANCE, method: expect.stringContaining("estimate") });
+    expect(estimateEnvironmentDataTokens(said.evidence.data)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
+    expect(preview.estimate).toMatchObject({ allowanceEstimatedTokens: MODEL_VIEW_ALLOWANCE_TOKENS, method: expect.stringContaining("estimate") });
     expect((preview.estimate as JsonObject).estimatedTokens).toBeGreaterThanOrEqual(estimateEnvironmentDataTokens(said.evidence.data));
-    expect((preview.estimate as JsonObject).estimatedTokens).toBeLessThanOrEqual(ENVIRONMENT_DATA_TOKEN_ALLOWANCE);
+    expect((preview.estimate as JsonObject).estimatedTokens).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
     expect(String(preview.note)).toContain(`the first ${preview.shown} of the 10000 captured`);
     expect(preview.coverage).toEqual({ complete: true, listGoesOn: true });
   });
@@ -69,15 +70,26 @@ describe("what the model is shown of ten thousand rows", () => {
     expect(preview.rows.map((row) => row[2]).slice(1)).toEqual(["by screen/list/1", "staff-note-2"]);
   });
 
-  it("says what each condition did and a few of the values it read, as text Core's draft may carry, and none it may not show", () => {
+  it("says what each condition did and the values it read, as text Core's draft may carry, and none it may not show", () => {
     const conditions = { tested: [{ column: "price", keptValues: ["11", "12", "13", "14"] }, { column: "staff", keptValues: ["staff-note-1"] }, { column: "seats", keptValues: ["drawer sk-abcdef0123456789abcdef0123", "x".repeat(121)] }], leftOut: [{ row: ticketRow(7), failed: [0] }, { row: ticketRow(8), failed: [0, 2] }] };
     const { preview, said } = answer(ticketResult(3, { conditions }));
     expect(preview.conditions).toEqual([
-      { condition: "price", held: 3, turnedDown: 2, readOnKept: ["11", "12", "13"] },
+      { condition: "price", held: 3, turnedDown: 2, readOnKept: ["11", "12", "13", "14"] },
       { condition: "condition 2", held: 5, turnedDown: 0 },
-      { condition: "seats", held: 4, turnedDown: 1 }
+      { condition: "seats", held: 4, turnedDown: 1, readOnKept: ["x".repeat(121)] }
     ]);
     expect(JSON.stringify(said)).not.toMatch(/sk-abcdef|staff-note/u);
+  });
+
+  it("says every value a condition read while they fit its share of the allowance, and counts the rest", () => {
+    const keptValues = Array.from({ length: 5_000 }, (_, index) => String(1_000 + index));
+    const { preview, said } = answer(ticketResult(3, { conditions: { tested: [{ column: "price", keptValues }], leftOut: [{ row: ticketRow(7), failed: [0] }] } }), 2_000);
+    const [condition] = preview.conditions as JsonObject[];
+    const shown = condition!.readOnKept as string[];
+    expect(shown.length).toBeGreaterThan(10);
+    expect(shown).toEqual(keptValues.slice(0, shown.length));
+    expect(condition!.moreReadOnKept).toBe(keptValues.length - shown.length);
+    expect(estimateEnvironmentDataTokens(said.evidence.data)).toBeLessThanOrEqual(2_000);
   });
 
   it("says a name read as another column as an assumption, and one about a column it is not shown not at all", () => {

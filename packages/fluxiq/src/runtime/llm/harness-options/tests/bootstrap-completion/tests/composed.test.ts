@@ -59,6 +59,9 @@ describe("a composed Flow's completion check", () => {
     expect(handle.code).toBe("flow_bootstrap.evidence_completion_parameters_unresolved");
     expect(handle.check.issueCodes).toEqual(["bootstrap.composed_handle_unresolved"]);
     expect(String(handle.check.feedback.instruction)).toContain("Core composed this Flow");
+    reader.nodes.push(...Array.from({ length: 30 }, (_, index) => ({ ...structuredClone(reader.nodes[0]!), key: `again${index}` })));
+    const whole = await checkAutomationStudioFlowBootstrapPlanCompletion({ ...context(), origin: "composed", plan, summary: "s" });
+    expect(JSON.stringify(whole), "t1131 finding 16: every place a handle is still named is told, however many").toContain("nodes.30.parameters");
     const invalid = await resolvedPlan();
     invalid.subflows[0]!.nodes[0]!.parameters = { ...invalid.subflows[0]!.nodes[0]!.parameters, subflowId: "missing_part" };
     const refused = await checkAutomationStudioFlowBootstrapPlanCompletion({ ...context(), origin: "composed", plan: invalid, summary: "s" });

@@ -161,7 +161,7 @@ export class DeploymentSyncService {
     await this.store.write({
       targets: [...this.targets.values()],
       artifacts: [...this.artifacts.values()],
-      runs: [...this.runs.values()].sort((left, right) => right.startedAtMs - left.startedAtMs).slice(0, 500)
+      runs: [...this.runs.values()].sort((left, right) => right.startedAtMs - left.startedAtMs)
     });
   }
 

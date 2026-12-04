@@ -43,3 +43,21 @@ export function authoringFieldId(value: string): string | undefined {
 export function authoringCoreDerivedKey(value: string): boolean {
   return authoringKey(value) === "resetwitness";
 }
+
+/**
+ * `candidates` made distinct, in order: a candidate already taken gets `-2`, `-3`, ... until the key is free, cut
+ * from the candidate's end so the whole key stays a symbol (64 characters at most). Every written key survives as a
+ * distinct key, and the numbering always reaches a free one.
+ */
+export function authoringUniqueKeys(candidates: string[]): string[] {
+  const seen = new Set<string>();
+  return candidates.map((candidate) => {
+    let key = candidate;
+    for (let number = 2; seen.has(key); number += 1) {
+      const suffix = `-${number}`;
+      key = `${candidate.slice(0, 64 - suffix.length)}${suffix}`;
+    }
+    seen.add(key);
+    return key;
+  });
+}

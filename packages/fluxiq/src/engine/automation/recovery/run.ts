@@ -45,12 +45,6 @@ export type AutomationStudioLadderRunInput = {
   /** Rungs already run at this arrival. Mutated as rungs are consumed, so the caller sees what was spent. */
   consumed: Set<AutomationStudioLadderRungKind>;
   /**
-   * Whether the run may still absorb a fault by attempting again, which is false
-   * once it has spent its whole waiting allowance. Absent means it may: a caller
-   * that does not track the allowance is not silently capped at zero.
-   */
-  mayAbsorb?: boolean;
-  /**
    * Runs one node outside the step loop, for the rung that clears
    * interference: the Flow's own interference node, or a transient press of
    * the way out of the layer the failed attempt reported, which is no node of
@@ -128,10 +122,10 @@ function ladderState(input: AutomationStudioLadderRunInput, attemptsForNode: num
     attemptsForNode,
     maxAttempts: input.policy.maxAttempts,
     // The node is passed so the policy can refuse to repeat an act on the world.
-    retryable: input.mayAbsorb !== false && automationStudioAttemptIsRetryable(input.attempt, input.node, input.actionEffect),
+    retryable: automationStudioAttemptIsRetryable(input.attempt, input.node, input.actionEffect),
     // Nor after a wait or a cleared layer is a lasting act made again when this
     // failure left its outcome unknown: that is still the act repeated (t359).
-    mayRepeat: input.mayAbsorb !== false && (!automationStudioNodeMutates(input.node, input.actionEffect) || automationStudioNodeRepeatIsSafe(input.node, input.actionEffect)) && automationStudioAssessAttemptFault(input.attempt, input.node, 0, input.actionEffect)?.actUncertain !== true,
+    mayRepeat: (!automationStudioNodeMutates(input.node, input.actionEffect) || automationStudioNodeRepeatIsSafe(input.node, input.actionEffect)) && automationStudioAssessAttemptFault(input.attempt, input.node, 0, input.actionEffect)?.actUncertain !== true,
     expectationSatisfied: automationStudioExpectationSatisfiedAfterFailure(input.attempt.transitionComparison),
     // Waiting again is only worth offering when the run did not already see the
     // state before it attempted: if readiness held and the node still failed,

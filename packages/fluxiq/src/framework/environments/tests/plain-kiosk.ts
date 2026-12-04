@@ -3,7 +3,7 @@
 // one of its calls, each with the act record it is kept on.
 
 import { defineEnvironment, environmentNodeId, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
-import type { ClientGatewayReconcileAnswer, ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionCommand, ClientGatewayReconcileAnswer, ClientGatewayReportedActionResult } from "@fluxiq/contracts/client-gateway";
 import { z } from "@fluxiq/sdk";
 import { readClientGatewayActionResult } from "../../../client-gateway/service/index.ts";
 import { clientGatewayReconciledResult } from "../../../client-gateway/service/command-reconcile/index.ts";
@@ -17,7 +17,7 @@ import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, type AutomationStudioLlmActAdmi
 import { createIoPolicyEffectDispatcher, createRuntimePolicyEffectDispatcher } from "../../automation-service/index.ts";
 import { automationStudioAnswerFirstRunActGate } from "../../automation-service/service/answer-first/run-acts/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
-import type { EnvironmentClientCommand, EnvironmentClientOutcome } from "../client/index.ts";
+import type { EnvironmentClientOutcome } from "../client/index.ts";
 import { createEnvironmentDispatcher, environmentStepMetadata, type EnvironmentDispatchOutcome } from "../dispatch/index.ts";
 import { environmentDomainIo } from "../domain/index.ts";
 import { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions, settledEnvironmentDispatch, type EnvironmentCallContext } from "../evidence/index.ts";
@@ -42,7 +42,7 @@ const plainKiosk = defineEnvironment({
 });
 
 /** What the client's answer to a command comes to; `show` is its screen, sent before the answer. */
-export type PlainKioskAnswer = (command: EnvironmentClientCommand, show: (view: EnvironmentView) => void) => EnvironmentClientOutcome;
+export type PlainKioskAnswer = (command: ClientGatewayActionCommand, show: (view: EnvironmentView) => void) => EnvironmentClientOutcome;
 
 /** A client's answer as Core's gateway hands it on. */
 export function reported(answer: Omit<ClientGatewayReportedActionResult, "commandId">): PlainKioskAnswer {
@@ -62,13 +62,13 @@ export function plainScreen(says = "Ready"): EnvironmentView {
 }
 
 /** One way Core makes a call: what it came to, how often it was sent, and what is on the record of it. */
-export type PlainKioskCall = { sent: readonly EnvironmentClientCommand[]; states: readonly string[]; said: string; live?: AutomationStudioLlmEvidenceToolExecutionResult; outcome?: EnvironmentDispatchOutcome };
+export type PlainKioskCall = { sent: readonly ClientGatewayActionCommand[]; states: readonly string[]; said: string; live?: AutomationStudioLlmEvidenceToolExecutionResult; outcome?: EnvironmentDispatchOutcome };
 export type PlainKioskPath = "live" | "replay" | "io" | "runtime";
 
 /** The kiosk over a client that answers with these, in order, then with the last of them. */
 export function plainKioskContext(answers: readonly PlainKioskAnswer[], extra: Partial<EnvironmentCallContext> = {}) {
   const client = fakeKioskClient();
-  const sent: EnvironmentClientCommand[] = [];
+  const sent: ClientGatewayActionCommand[] = [];
   client.execute = async (_sessionId, command) => {
     sent.push(structuredClone(command));
     return answers[Math.min(sent.length, answers.length) - 1]!(command, (view) => client.sendView(view));

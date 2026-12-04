@@ -1,13 +1,16 @@
 // One data pipeline run (fluxnode-plan D3): the pipeline's compiled Flow, run through the pipeline module's
 // own executors (`runCompiledPipelineFlow`), with the ports a run needs bound here: a map step's FluxNode
 // call runs that registered FluxNode as a full run of its own (`./fluxnode-flow-caller.ts`), the program's
-// callbacks go over `transform_needed` (`./pipeline-sdk-port.ts`), and sinks store in memory.
+// callbacks go over `transform_needed` (`./pipeline-sdk-port.ts`), and sinks store with the run (`./datasets.ts`).
 //
 // **The ending.** The pipeline completing is `achieved`. A mapped call that ends budget_out, stopped or
 // waiting ends the pipeline the same way (there is no failed ending), with the cost so far; the records of
 // the steps before it are not kept. The program's Stop (or `timeoutMs`) aborts the pipeline and stops the
 // call under way. A step that cannot run as declared (a callback that raised, a type the records do not
 // fit, a port that was never given) ends the run `stopped` after a failed step event naming why.
+//
+// **What the sinks stored is kept as the run's work ends**, whatever its ending: withheld by every value the run met,
+// and only then written where it stays (`./datasets.ts`). A dataset that could not be kept then fails the run, with why.
 
 import { resolveFluxNodeOptions, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
 import { PipelineError, PipelineRejectedError, compilePipeline, runCompiledPipelineFlow, type PipelineRunContext, type PipelineRunOutcome } from "../../pipelines/index.ts";
@@ -22,11 +25,11 @@ import { pipelineSdkPort } from "./sdk-port.ts";
 import { PipelineSecrets } from "./pipeline-secrets.ts";
 import { PipelineSpend } from "./spend.ts";
 import { fluxNodePipelineStateWithoutSecrets } from "./secret-safe-state.ts";
-import { withheldDatasetWriter } from "./withheld-dataset-writer.ts";
 import type { FluxNodeRegisteredPipeline } from "./registered-pipeline.ts";
 
 const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
-const MOST_WORDS = 400;
+/** The most a failure's words may hold: the contract's `personText`, the same bound a result's own cause is held to. */
+const MOST_WORDS = 4000;
 
 export async function runFluxNodePipeline(context: FluxNodePipelineContext, run: FluxNodeRun, registered: FluxNodeRegisteredPipeline, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { pipeline } = registered;
@@ -43,26 +46,39 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
   const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => run.stop("The run's time ran out."), options.timeoutMs);
   const ports: PipelineRunContext["ports"] = {
     callFlow: fluxNodeFlowCaller({ flows: targets.flows, runChild: context.runChild, parent: run, spend, secrets }),
-    writeDataset: withheldDatasetWriter(context.datasets.writerFor(run.runId), secrets), readDataset: (dataset) => source.readDataset(dataset), sourceSnapshot: (load) => source.read(load),
+    writeDataset: context.datasets.writerFor(run.runId, () => secrets.texts), readDataset: (dataset) => source.readDataset(dataset), sourceSnapshot: (load) => source.read(load),
     state: await fluxNodePipelineStateWithoutSecrets(context.state, pipeline, targets.flows), sdk: pipelineSdkPort(run), now: context.now,
     ...(context.fetch === undefined ? {} : { fetch: context.fetch }), ...(context.writeFile === undefined ? {} : { writeFile: context.writeFile })
   };
   const finished = (fields: Omit<PipelineResultInput, "run" | "registered" | "path" | "cost" | "resumeHandle" | "endedAt">): FluxNodeRunOutcome => ({
     result: fluxNodePipelineResult({ run, registered, path: spend.path, cost: spend.total, resumeHandle, endedAt: context.now(), ...fields })
   });
-  try {
-    if (run.stopRequested) return finished({ status: "stopped" });
-    const outcome: PipelineRunOutcome = await secrets.within(() => runCompiledPipelineFlow(compilePipeline(pipeline), { runId: run.runId, flowId: registered.flowId, projectId: registered.projectId, pipeline: registered.name, inputs: run.carried.inputs, ports, signal: abort.signal }));
-    const verdict: FluxNodeVerdict = pipeline.outputs === undefined ? { label: "unverified" } : { label: "confirmed", by: "type" };
-    return finished({ status: "achieved", records: outcome.records, datasets: outcome.datasets, verdict });
-  } catch (error) {
-    if (error instanceof PipelineCallEnded) return finished({ status: error.called.status, ...(error.called.waitingFor === undefined ? {} : { waitingFor: error.called.waitingFor }) });
-    if (!(error instanceof PipelineError)) throw error;
-    if (error.code === "pipeline.aborted" || run.stopRequested) return finished({ status: "stopped" });
+  const couldNotGoOn = (error: PipelineError): FluxNodeRunOutcome => {
     run.tell({ type: "step", flowId: registered.flowId, stepId: (error.stepId ?? "pipeline").replace(/[^A-Za-z0-9._:-]/gu, "_").slice(0, 128), label: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, 200), state: "failed" });
     const refuted: FluxNodeVerdict | undefined = error instanceof PipelineRejectedError ? { label: "refuted", by: "type", reason: error.message.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) } : undefined;
     return finished({ status: "failed", failed: { code: "pipeline_failed", cause: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) }, ...(refuted ? { verdict: refuted } : {}) });
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  };
+  const ran = async (): Promise<FluxNodeRunOutcome> => {
+    try {
+      if (run.stopRequested) return finished({ status: "stopped" });
+      const outcome: PipelineRunOutcome = await secrets.within(() => runCompiledPipelineFlow(compilePipeline(pipeline), { runId: run.runId, flowId: registered.flowId, projectId: registered.projectId, pipeline: registered.name, inputs: run.carried.inputs, ports, signal: abort.signal }));
+      const verdict: FluxNodeVerdict = pipeline.outputs === undefined ? { label: "unverified" } : { label: "confirmed", by: "type" };
+      return finished({ status: "achieved", records: outcome.records, datasets: outcome.datasets, verdict });
+    } catch (error) {
+      if (error instanceof PipelineCallEnded) return finished({ status: error.called.status, ...(error.called.waitingFor === undefined ? {} : { waitingFor: error.called.waitingFor }) });
+      if (!(error instanceof PipelineError)) throw error;
+      if (error.code === "pipeline.aborted" || run.stopRequested) return finished({ status: "stopped" });
+      return couldNotGoOn(error);
+    }
+  };
+  const ended = await ran().then((outcome) => ({ outcome }), (error: unknown) => ({ error }));
+  if (timer !== undefined) clearTimeout(timer);
+  // What the run met after a sink stored a dataset is withheld from it too, and only then is the dataset written where it stays (header).
+  const kept = await context.datasets.ended(run.runId).then(() => undefined, (error: unknown) => ({ error }));
+  if ("error" in ended) throw ended.error;
+  if (kept === undefined) return ended.outcome;
+  if (!(kept.error instanceof PipelineError)) throw kept.error;
+  // Said whatever the ending; it takes the place of a result alone, since only a result names the datasets it was kept with.
+  const unkept = couldNotGoOn(kept.error);
+  return ended.outcome.result.status === "achieved" ? unkept : ended.outcome;
 }

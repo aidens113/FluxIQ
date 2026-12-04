@@ -18,10 +18,9 @@
 // Either way the inputs of the frame it runs in count, so a Subflow called
 // with other inputs is another act.
 //
-// A row is read by its own fields: a key that starts with `$` or names a
-// handle or evidence reference is left out, because those are minted afresh
-// each time a list is read, and a row read again after a route back must
-// still be the row it was.
+// A row is read by its own fields (`../progress/row-own-fields.ts`), without what
+// a read mints afresh: a row read again after a route back must still be the row
+// it was.
 
 import { createHash } from "node:crypto";
 import type { JsonValue } from "../../../core/index.ts";
@@ -30,12 +29,10 @@ import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/i
 import { resolveAutomationNodeParameterValues } from "../../../components/automation/index.ts";
 import { automationStudioActivityLoops, type AutomationStudioActivityLoop } from "../../../runtime/activity/loop/index.ts";
 import { automationStudioNodeOutputReferences, collectNodeInputs, collectWiredNodeInputs } from "../graph-navigation/index.ts";
+import { automationStudioRowOwnFields } from "../progress/index.ts";
 
 const FOR_EACH = "builtin.control.for-each";
 const REPEAT = "builtin.control.repeat";
-
-/** A row field minted per read rather than part of the row. */
-const MINTED_FIELD = /^\$|handle|evidence/iu;
 
 /** What the identity reads of the run's attempts: which node ran, how it left, and what it output. */
 type Attempt = { nodeId: string; route?: string | undefined; outputs: Readonly<Record<string, unknown>> };
@@ -84,7 +81,7 @@ function loopPlaces(flow: AutomationStudioFlowDocument, nodeId: string, attempts
   const places: JsonValue[] = [];
   for (const loop of loops.lists) {
     const pass = currentPass(loop, nodeId, attempts);
-    if (pass) places.push({ loop: loop.repeatId, row: rowFields(pass.item) });
+    if (pass) places.push({ loop: loop.repeatId, row: automationStudioRowOwnFields(pass.item) });
   }
   for (const loop of loops.repeats) {
     const pass = currentPass(loop, nodeId, attempts);
@@ -101,15 +98,6 @@ function currentPass(loop: AutomationStudioActivityLoop, nodeId: string, attempt
     if (attempt.nodeId === loop.repeatId && attempt.route === "body") return attempt.outputs;
   }
   return undefined;
-}
-
-/** A row as its own fields, without what a read mints afresh. */
-function rowFields(item: unknown): JsonValue {
-  if (Array.isArray(item)) return item.map(rowFields);
-  if (!item || typeof item !== "object") return (item ?? null) as JsonValue;
-  const fields: Record<string, JsonValue> = {};
-  for (const [key, value] of Object.entries(item)) if (!MINTED_FIELD.test(key)) fields[key] = rowFields(value);
-  return fields;
 }
 
 /** Deterministic JSON: object keys sorted, arrays in order. */

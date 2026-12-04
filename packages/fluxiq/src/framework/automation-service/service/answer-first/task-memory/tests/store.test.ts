@@ -143,13 +143,38 @@ describe("the task memory", () => {
     expect(kept?.attempts[0]?.attemptId).toBe("attempt.5");
   });
 
-  it("cuts each note to 600 characters and drops a note with nothing left", async () => {
+  it("t1131 finding 16: keeps the attempts the task can still go on from, and finds each task's last one however many attempts the project has had since", async () => {
+    const store = inMemory();
+    const data = { kind: "attempt_act_record" as const, schemaVersion: 1 as const, acts: [], rows: [] };
+    await store.update("project.1", "task.waiting", withAttempt("attempt.waiting", "flow.waiting"));
+    await store.update("project.1", "task.acted", (memory) => ({ ...withAttempt("attempt.acted")(memory), acts: { attemptId: "attempt.acted", flowId: "flow.1", data } }));
+    await store.update("project.1", "task.acted", (memory) => ({ ...memory, attempts: [...memory.attempts, ...Array.from({ length: 150 }, (_, at) => provenance(`attempt.acted.${at}`))] }));
+    const acted = (await store.get("project.1", "task.acted"))!.attempts.map((each) => each.attemptId);
+    expect(acted).toEqual(["attempt.acted", ...Array.from({ length: 100 }, (_, at) => `attempt.acted.${at + 50}`)]);
+    for (let task = 0; task < 30; task += 1) await store.update("project.1", `task.${task}`, (memory) => ({ ...memory, flowId: "flow.1", attempts: Array.from({ length: 100 }, (_, at) => provenance(`attempt.${task}.${at}`)) }));
+    expect(await store.attemptLocation("project.1", "attempt.waiting")).toEqual({ taskId: "task.waiting", flowId: "flow.waiting" });
+    expect(await store.attemptLocation("project.1", "attempt.acted.149")).toEqual({ taskId: "task.acted", flowId: "flow.1" });
+    expect(await store.attemptLocation("project.1", "attempt.0.0")).toBeUndefined();
+    expect(await store.attemptLocation("project.1", "attempt.0.99")).toEqual({ taskId: "task.0", flowId: "flow.1" });
+  });
+
+  it("t1131 finding 16: an attempt taken back is not the task's last, so the one before it is still found", async () => {
+    const store = inMemory();
+    await store.update("project.1", "task.a", withAttempt("attempt.1"));
+    await store.update("project.1", "task.a", withAttempt("attempt.untried"));
+    await store.update("project.1", "task.a", (memory) => ({ ...memory, attempts: memory.attempts.filter((each) => each.attemptId !== "attempt.untried") }));
+    for (let task = 0; task < 30; task += 1) await store.update("project.1", `task.${task}`, (memory) => ({ ...memory, flowId: "flow.1", attempts: Array.from({ length: 100 }, (_, at) => provenance(`attempt.${task}.${at}`)) }));
+    expect(await store.attemptLocation("project.1", "attempt.untried")).toBeUndefined();
+    expect(await store.attemptLocation("project.1", "attempt.1")).toEqual({ taskId: "task.a", flowId: "flow.1" });
+  });
+
+  it("t1131 finding 16: keeps each note whole and drops a note with nothing left", async () => {
     const store = inMemory();
     await store.update("project.1", "task.a", withNote({ worked: "a".repeat(2000), quirks: "the desk closes early" }));
     await store.update("project.1", "task.a", withNote({ worked: "   ", failed: "" }, "attempt.2"));
     const kept = await store.get("project.1", "task.a");
     expect(kept?.notes).toHaveLength(1);
-    expect(kept?.notes[0]?.worked).toHaveLength(600);
+    expect(kept?.notes[0]?.worked).toHaveLength(2000);
     expect(kept?.notes[0]?.quirks).toBe("the desk closes early");
   });
 

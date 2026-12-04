@@ -130,14 +130,14 @@ describe("the words a paging loop says", () => {
     ];
     return { schemaVersion: "0.1", flowId: "flow.paging", ownerKind: "routine", ownerId: "routine.paging", name: "Paging", createdAt: 1, updatedAt: 1, nodes, edges };
   }
-  /** Next answers `ended` on its `endsAt`-th press, and `success` before. */
+  /** Next answers `ended` on its `endsAt`-th press, and `success` before; each page's read stores a row of its own, so each pass gets somewhere. */
   const pagingOptions = (endsAt: number): AutomationStudioGraphExecutionOptions => {
     let nexts = 0;
     return {
       ...options,
       nativeNodeExecutor: (request) => {
         if (request.node.id === "next") nexts += 1;
-        return Promise.resolve({ result: { status: "success", route: request.node.id === "next" && nexts === endsAt ? "ended" : "success", outputs: {} } });
+        return Promise.resolve({ result: { status: "success", route: request.node.id === "next" && nexts === endsAt ? "ended" : "success", outputs: request.node.id === "read" ? { records: [{ title: `Page ${nexts + 1}` }] } : {} } });
       }
     };
   };

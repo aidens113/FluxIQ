@@ -24,8 +24,11 @@ export const AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_RESPONSE_BYTES = 2_097_152;
  * outlast the call's time limit (`./signal-race.ts`, t613). The same code
  * stands for a read the stream itself ended because the signal fired, so the
  * failure is named rather than left as a bare `TimeoutError`.
+ *
+ * `arrived` is told each piece as it comes, so a read that fails part-way has
+ * said how much it got.
  */
-export async function readAutomationStudioProviderBoundedResponse(response: Response, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+export async function readAutomationStudioProviderBoundedResponse(response: Response, maxBytes: number, signal?: AbortSignal, arrived?: (piece: Uint8Array) => void): Promise<Uint8Array> {
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new AutomationStudioLlmProviderError("llm.provider_response_oversize", "Provider response exceeded the configured byte limit.");
   if (!response.body) return new Uint8Array();
@@ -45,6 +48,7 @@ export async function readAutomationStudioProviderBoundedResponse(response: Resp
       }
       if (next.done) break;
       total += next.value.byteLength;
+      arrived?.(next.value);
       if (total > maxBytes) {
         await reader.cancel();
         throw new AutomationStudioLlmProviderError("llm.provider_response_oversize", "Provider response exceeded the configured byte limit.");

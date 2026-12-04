@@ -1,22 +1,18 @@
 // The wait a provider asked for, in milliseconds, or nothing when it asked for
 // none.
 //
-// **What reaches this today, and what does not.** A `Retry-After` is the one
-// place a rate limit says how long to wait, and Core's DeepSeek adapter does not
-// carry it: the screened refusal record (`../refusal-record.ts`) holds the
-// status, the declared media type, the body's size and the provider's error
-// object, and headers are not among them. So this reads the hint from wherever a
-// failure does carry one -- a field on the thrown failure, a headers bag it
-// brought with it, or a `retryAfterMs` on its refusal record -- and the backoff
-// table decides for every failure that carries none, which is all of DeepSeek's
-// today. Surfacing the header is a two-line change in `deepseek/refusal.ts` and
-// `refusal-record.ts`, and this function is what makes it worth making.
+// **What reaches this.** A `Retry-After` is the one place a rate limit says how
+// long to wait. Core's adapters read it off the refused answer's headers into
+// `retryAfterMs` on the failure they throw (`../failures/contracts.ts`); a foreign
+// adapter may state it as a field of its own, in a headers bag it brought with
+// it, or on its refusal record, and each is read here. A failure that carries
+// none waits by the schedule.
 //
-// A hint is read, bounded and honoured; it is never trusted with the run's
-// clock. `maxWaitMs` clamps it, because a provider asking for a minute is asking
-// for something a waiting person cannot give, and clamping keeps the cooperative
-// behaviour -- waiting longer than the table would -- without handing a remote
-// service the deadline.
+// A hint longer than the schedule's next wait is honoured in full (t1131): it was
+// clamped at five seconds, which asked a provider that had said "in a minute"
+// twelve times in that minute. The wait is said to the person and a Stop ends it at
+// once. One longer than the longest wait there is is never slept on: the run waits
+// for the person, told when the provider said to come back (`./decision.ts`).
 //
 // `runtime/executor/defensive/retry-hint.ts` answers the same question for a
 // node's transport fault. The two should be one function; they are not yet

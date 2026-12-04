@@ -45,7 +45,7 @@ describe("a run's record", () => {
   it("a run Core stopped under reads back waiting for a person, with a handle that continues it", () => {
     const back = fluxNodeRunRestored(recordOf("fnr-3", "p1"), "resume.fnr-0000000003", () => 50);
     expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
-    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000003", projectId: "p1", waitingFor: expect.stringMatching(/Core restarted/u) });
+    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000003", projectId: "p1", waitingFor: expect.stringMatching(/FluxIQ restarted/u) });
     expect(back.owner).toEqual({ principal: "person", actorUserId: "user.ana" });
     expect(back.eventsAfter(0).map((event) => event.type)).toEqual(["step", "cost", "ended"]);
   });
@@ -68,13 +68,13 @@ describe("a run's record", () => {
   });
 
   it("one whose ending was kept asks for its secret inputs beside what it waits for, once, and only where it waits for a person", () => {
-    const kept = (over: Partial<FluxNodeRunResult>) => recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "waiting_for_person", resumeHandle: "resume.fnr-0000000009", waitingFor: "A person needs to allow a lasting act before the run can go on.", waitingReason: "person", ...over } });
+    const kept = (over: Partial<FluxNodeRunResult>) => recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "waiting_for_person", resumeHandle: "resume.fnr-0000000009", waitingFor: "It needs your OK before it does something that cannot be taken back.", waitingReason: "person", ...over } });
     const words = (record: FluxNodeRunRecord) => {
       const back = fluxNodeRunRestored(record, "resume.fnr-0000000009", () => 50);
       expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
       return back.result?.waitingFor;
     };
-    expect(words(kept({}))).toBe(`A person needs to allow a lasting act before the run can go on. ${FLUXNODE_SECRETS_NEEDED}`);
+    expect(words(kept({}))).toBe(`It needs your OK before it does something that cannot be taken back. ${FLUXNODE_SECRETS_NEEDED}`);
     // A run Core restarted under says it once, whichever way its ending was kept, and however often it is read back.
     expect(words(kept({ waitingFor: FLUXNODE_INTERRUPTED }))).toBe(FLUXNODE_SECRETS_NEEDED);
     expect(words(kept({ waitingFor: `Allow it. ${FLUXNODE_SECRETS_NEEDED}` }))).toBe(`Allow it. ${FLUXNODE_SECRETS_NEEDED}`);
@@ -82,7 +82,34 @@ describe("a run's record", () => {
     expect(words(kept({ waitingFor: "w".repeat(4000) }))).toMatch(/^w+ Core restarted, and it never keeps.* from where it was\.$/u);
     const spent = recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "budget_out", resumeHandle: "resume.fnr-0000000009" } });
     expect(words(spent)).toBeUndefined();
-    expect(words({ ...kept({}), secretsWithheld: false })).toBe("A person needs to allow a lasting act before the run can go on.");
+    expect(words({ ...kept({}), secretsWithheld: false })).toBe("It needs your OK before it does something that cannot be taken back.");
+  });
+
+  it("names exactly the inputs to give again, text or JSON, on every ending that can be carried on, a pipeline's rows included, and tells the same ending", () => {
+    const run = new FluxNodeRun("fnr-12", target("p1"), { inputs: { title: "Atlas", code: "hunter22", note: "say hunter22", rows: [{ user: "ann", password: "hunter22" }] } }, "/events", () => 10, ["hunter22"]);
+    const needed = [{ name: "code", takes: "text" }, { name: "note", takes: "text" }, { name: "rows", takes: "json" }];
+    const read = (record: FluxNodeRunRecord) => {
+      const back = fluxNodeRunRestored(record, "resume.fnr-0000000012", () => 50);
+      expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
+      const last = back.eventsAfter(0).at(-1);
+      if (last?.type === "ended") expect(last.result).toEqual(back.result);
+      return back;
+    };
+    const kept = (over: Partial<FluxNodeRunResult>, pipeline = false): FluxNodeRunRecord => {
+      const result = { ...ended("fnr-12", "p1"), ...over };
+      return { ...fluxNodeRunRecordOf(run, { pipeline }), result, events: [{ type: "ended", runId: "fnr-12", seq: 1, at: 20, result }] };
+    };
+    const handle = "resume.fnr-0000000012";
+    for (const pipeline of [false, true]) expect(read(fluxNodeRunRecordOf(run, { pipeline })).result).toMatchObject({ status: "waiting_for_person", secretInputsNeeded: needed });
+    expect(read(kept({ status: "waiting_for_person", resumeHandle: handle, waitingFor: "Add a key.", waitingReason: "setup" }, true)).result?.secretInputsNeeded).toEqual(needed);
+    expect(read(kept({ status: "budget_out", resumeHandle: handle })).result?.secretInputsNeeded).toEqual(needed);
+    expect(read(kept({ status: "stopped", resumeHandle: handle })).result?.secretInputsNeeded).toEqual(needed);
+    // Nothing to carry on, or nothing withheld: nothing is asked for.
+    expect(read(kept({})).result).not.toHaveProperty("secretInputsNeeded");
+    expect(read(kept({ status: "stopped" })).result).not.toHaveProperty("secretInputsNeeded");
+    const plain = read({ ...kept({ status: "waiting_for_person", resumeHandle: handle, waitingFor: "Sign in." }), secretsWithheld: false });
+    expect(plain.result).not.toHaveProperty("secretInputsNeeded");
+    expect(JSON.stringify(fluxNodeRunRecordOf(read(fluxNodeRunRecordOf(run, { pipeline: false })), { pipeline: false }))).not.toContain("hunter22");
   });
 
   it("withholds a secret from what the caller gave, and never from Core's own ids or a declared input's name", () => {

@@ -32,6 +32,19 @@ describe("Automation Studio router runtime", () => {
     expect(result.evaluations.map((item) => item.ruleId)).toEqual(["rule.first"]);
   });
 
+  it("records every rule's verdict and every state path, past the sixteen it once recorded", () => {
+    const fixture = createAutomationStudioFlowExpansionFixture(1_000);
+    const [primary] = fixture.subflows;
+    const rules = Array.from({ length: 40 }, (_, index) => ({ ...fixture.router.rules[0]!, ruleId: `rule.${index}`, order: index, target: { kind: "subflow" as const, subflowId: primary!.subflowId }, condition: { signalPath: "inputs.mode", operator: "equals" as const, expected: `mode.${index}` } }));
+    const paths = Array.from({ length: 30 }, (_, index) => `state.path_${index}`);
+    const result = runAutomationStudioRouter({ projectId: fixture.flow.projectId, flowId: fixture.flow.flowId, router: { ...fixture.router, rules }, subflows: fixture.subflows, inputs: { mode: "mode.39" }, stateSource: { observed: true, paths }, now: () => 125 });
+
+    const metadata = result.decision.metadata as { evaluations: Array<{ ruleId: string; matched: boolean }>; routeState: { paths: string[] } };
+    expect(metadata.evaluations).toHaveLength(40);
+    expect(metadata.evaluations.at(-1)).toMatchObject({ ruleId: "rule.39", matched: true });
+    expect(metadata.routeState.paths).toEqual(paths);
+  });
+
   it("skips disabled rules and records rejected rule IDs", () => {
     const fixture = createAutomationStudioFlowExpansionFixture(1_000);
     const [primary, recovery] = fixture.subflows;

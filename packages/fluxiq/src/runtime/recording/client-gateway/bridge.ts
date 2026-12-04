@@ -17,6 +17,7 @@ import { createEnvelope, IoRegistry } from "../../../io/index.ts";
 import type { ActionChannelDescriptor, EnvironmentDescriptor, SourceDescriptor, StateSnapshot } from "../../../flows/authoring/model/index.ts";
 import { AutomationStudioIoRecorder } from "../io-bridge.ts";
 import type { AutomationStudioService } from "../../../framework/automation-service/service.ts";
+import { automationStudioActionSender } from "./action-sender.ts";
 import { ClientRecordingWriteOrder } from "./client-recording-write-order.ts";
 
 export type AutomationStudioClientGatewayBridgeOptions = {
@@ -206,17 +207,18 @@ export class AutomationStudioClientGatewayBridge {
   executeAction(sessionId: string, command: ClientGatewayActionCommand): Promise<ClientGatewayActionResult>;
   executeAction(sessionId: string, command: ClientGatewayActionCommand, options: ClientGatewayDurableActionOptions): Promise<ClientGatewayDurableDispatchResult<ClientGatewayActionResult>>;
   executeAction(sessionId: string, command: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): Promise<ClientGatewayActionResult | ClientGatewayDurableDispatchResult<ClientGatewayActionResult>> {
-    if (arguments.length < 3) return this.gateway.executeAction(sessionId, command).result.then((result) => this.kept(sessionId, command, result));
+    const sender = automationStudioActionSender(this.gateway, sessionId);
+    if (arguments.length < 3) return this.gateway.executeAction(sessionId, command).result.then((result) => this.kept(sender, command, result));
     return this.gateway.executeAction(sessionId, command, options!).result.then(async (outcome) => {
       if (outcome.status !== "completed") return outcome;
-      try { await this.kept(sessionId, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
+      try { await this.kept(sender, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
       return outcome;
     });
   }
 
-  private async kept(sessionId: string, command: ClientGatewayActionCommand, result: ClientGatewayActionResult): Promise<ClientGatewayActionResult> {
-    // A channel-scoped session's answer is replayed or scripted: it is never taken in as a live observation.
-    if (!this.gateway.isScopedSession(sessionId)) await this.appendActionResult(sessionId, command, result);
+  /** Keeps `result` in its sender's open recording; with no sender (a channel-scoped session, `./action-sender.ts`) it is never taken in. */
+  private async kept(sender: ClientGatewaySession | undefined, command: ClientGatewayActionCommand, result: ClientGatewayActionResult): Promise<ClientGatewayActionResult> {
+    if (sender !== undefined) await this.appendActionResult(sender, command, result);
     return result;
   }
 
@@ -707,9 +709,8 @@ export class AutomationStudioClientGatewayBridge {
     return true;
   }
 
-  private async appendActionResult(sessionId: string, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
+  private async appendActionResult(session: ClientGatewaySession, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
     const result = withoutEnvironmentSecretValues(answered);
-    const session = this.session(sessionId);
     const active = this.activeRecordings.get(this.recordingOwnerKey(session));
     if (!active) return;
     await this.writeOrder.flush(this.recordingOwnerKey(session));

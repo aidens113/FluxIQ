@@ -16,7 +16,7 @@ function failureWords(failure: unknown, fallback: string, lostByDefault = false)
   const error = failure instanceof Error && failure.message ? failure.message : fallback;
   const code = (failure as { code?: unknown; apiCode?: unknown } | null)?.code;
   const refused = typeof (failure as { apiCode?: unknown } | null)?.apiCode === "string";
-  const lost = code === "connection" || code === "stream_lost" || (lostByDefault && !refused);
+  const lost = code === "connection" || (lostByDefault && !refused);
   return lost ? { ok: false, error, retryable: true } : { ok: false, error };
 }
 

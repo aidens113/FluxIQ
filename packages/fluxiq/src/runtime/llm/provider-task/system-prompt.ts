@@ -1,5 +1,4 @@
-import { automationStudioExploredEvidenceLabel, automationStudioLlmTaskExpectsDiagnosis } from "../harness/index.ts";
-import type { AutomationStudioLlmTaskRequest } from "../harness/index.ts";
+import { automationStudioExploredEvidenceLabel, automationStudioLlmTaskExpectsDiagnosis, type AutomationStudioLlmTaskRequest } from "../harness/index.ts";
 import { automationStudioDiagnosisPromptInstruction } from "../diagnosis-instructions.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION } from "../evidence-loop-decision.ts";
 import { automationStudioOverriddenText } from "../../run-overrides/index.ts";

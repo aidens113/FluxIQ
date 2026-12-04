@@ -121,5 +121,5 @@ function readSaved(value: unknown, issues: Set<string>): AutomationStudioSavedSt
 }
 
 function isNames(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length <= LIMITS.listMaxEntries && value.every((name) => typeof name === "string" && name.trim().length > 0 && name.length <= LIMITS.nameMaxLength);
+  return Array.isArray(value) && value.every((name) => typeof name === "string" && name.trim().length > 0 && name.length <= LIMITS.nameMaxLength);
 }

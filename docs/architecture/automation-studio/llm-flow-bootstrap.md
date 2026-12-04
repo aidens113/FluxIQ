@@ -63,7 +63,8 @@ Retries share the caller's build or run purse. A standalone build-test judge
 given a remaining budget opens the same existing purse mechanism for the whole
 check, so retries and confirmations cannot each spend that budget independently.
 The harness returns screened billed usage even when the provider reply is
-malformed; unbilled refusals remain unbilled. Completed receipts remain in the
+malformed; unbilled refusals remain unbilled, and a request that was sent and lost
+is charged what was measured of it, or its hold. Completed receipts remain in the
 check's reported spend if a later request times out. An unresolved in-flight
 request is not counted as a known completed charge.
 
@@ -1060,10 +1061,17 @@ person's Stop. `framework/automation-service/service/answer-first/` is that path
 trial port, no site reset and no project supervisor. Every tool call goes through the
 permission gate, then the act gate, then the row sink. A round that ends any way but a
 result is read by the keep-going table (`runtime/answer-first/keep-going/`), whose order
-is: a person's Stop, an achieved result, budget gone or an empty balance, provider silent
-(a backoff of 5 s doubling to 60 s, said in chat and costing nothing), and everything
-else, which starts a fresh round from the page as it stands with the same draft, act
-record and tried record. Every loop failure code is mapped, and a new one fails compile.
+is: a person's Stop, an achieved result, budget gone or an empty balance, a call only a
+person can get past (a key rejected or missing, an unknown model, a request the provider
+refuses, a provider that says to come back later than the longest wait, a call that throws
+the same thing every time: what was done kept, and the run waits for setup with the cause),
+provider silent (a wait of 1 s doubling to 60 s, said in chat; the wait costs nothing, and a
+request that may have been billed is charged), and
+everything else, which starts a fresh round from the page as it stands with the same draft,
+act record and tried record. Every loop failure code is mapped, and a new one fails compile.
+Rounds in a row that got no usable answer from the model, and decisions in a row that could
+not be used, wait by the same schedule (`runtime/models/retry/schedule.ts`), which keeps
+growing across rounds until a usable answer comes.
 A round has no time limit. Its limit on turns bounds a round and never a task.
 
 **Its result.** A `complete` decision carries `{ summary, answer? }` and never rows. Core
@@ -1231,7 +1239,7 @@ have gone, so a per-service count of attempts entered and not ended
 `GlobalProgramRuntimeActivity.taskAttemptsInFlight`, and the web workspace manager's
 `instanceBusy` includes it, with tracing on or off.
 
-**The clocks.** The build's nine minutes are taken off this path's rounds, so a wait of
+**The clocks.** A build has no deadline of its own (t1131), so a wait of
 any length costs a round nothing. The one clock left on it is the judge's deadline, which
 cannot end an attempt: a check it cuts off is not judged, and the model is asked again.
 That deadline stops its call, so nothing is paid for with nobody to read it. A project
@@ -1284,8 +1292,11 @@ it stands, and a client reads the rest back by route:
 
 An outcome is `{ attempt, result?, saved?, comparedTo? }`, each record answered through the
 contract's parser and the pair checked by `checkAutomationStudioTaskAttemptResult`. `saved`
-is what the record says: a saved draft is `partly_works`, `unproven`, and no draft says
-nothing. `comparedTo` is the latest earlier attempt at the same task on this Flow that ended.
+is what the record says: a saved draft is `ready` where the task's memory decided its Flow is
+proven whole (the row's `provenWhole`, written as the memory decides) and `partly_works`,
+`unproven` otherwise, a row with no decision included; steps that made no draft are `notes_only`,
+and no steps say nothing. So a replay that pressed nothing, because the state it asks for already
+held, is never `ready` for a Flow no run has proven, and stays `ready` for one that has been. `comparedTo` is the latest earlier attempt at the same task on this Flow that ended.
 
 Both take `programs.read`, assert the project's domain access because a result holds rows,
 and are on the paired token's allowlist (`packages/fluxiq/src/server/program-route/program-route.ts`, re-exported by `apps/web/src/lib/program-route.ts`). A file that
@@ -2870,7 +2881,7 @@ does the act without it, and a step that sets it chosen (which changes nothing
 where it already is), named for the choice, makes the Flow right however the
 page arrives. Information, never a todo
 (`runtime/flow-authoring/bootstrap/instructed-acts/standing-option.ts`). Core
-reads `chosen` only on a mutating statement, at most sixteen `{ key, words, at? }`,
+reads `chosen` only on a mutating statement, every `{ key, words, at? }` it holds,
 each kept only when its key is a code and its words were shown in the call's own
 evidence; `at`, where the host says it, is a plain object of at most 8,000
 characters of JSON that Core carries unread (what finds the control again).

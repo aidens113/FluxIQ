@@ -41,10 +41,11 @@ describe("the known-parts shortlist", () => {
     expect(shortlist?.parts.map((part) => part.partId)).toEqual(["shop-early", "shop-late", "shop-unmatched", "other-best", "other-unmatched"]);
   });
 
-  it("offers at most five, each part once", () => {
+  it("offers every part while they fit the model-view allowance (past the old five), each part once", () => {
     const candidates = ["a", "b", "c", "d", "e", "f", "g"].map((id, index) => ({ card: card(id), textRank: index }));
     const shortlist = automationStudioKnownPartsOf({ candidates: [...candidates, { card: card("a") }], askedClasses: [] });
-    expect(shortlist?.parts.map((part) => part.partId)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(shortlist?.parts.map((part) => part.partId)).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+    expect(shortlist).not.toHaveProperty("leftOut");
   });
 
   it("never offers an unproven part that does something lasting, nor one whose classes were not all asked", () => {

@@ -99,7 +99,7 @@ describe("a runtime bound with its own system instructions", () => {
       capabilities: parseAutomationStudioPanelCapabilities([{ id: "run.execute", title: "Run a Flow", summary: "Run the Flow now.", group: "Running", phrases: ["run it"], consequences: [], arguments: [] }]),
       flows: [],
       onScreen: {},
-      limits: { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 }
+      limits: { attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 }
     });
 
     expect(seen).toHaveLength(1);

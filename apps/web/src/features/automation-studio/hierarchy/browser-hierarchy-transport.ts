@@ -50,21 +50,20 @@ export function createAutomationHierarchyChildrenTransport(
     if (!response.ok) {
       throw new Error(response.error || "Unable to load hierarchy entries.");
     }
-    return decodeAutomationHierarchyChildrenPage(response.payload?.page, parentId, limit);
+    return decodeAutomationHierarchyChildrenPage(response.payload?.page, parentId);
   };
 }
 
 export function decodeAutomationHierarchyChildrenPage(
   value: unknown,
-  requestedParentId: string | null,
-  limit: number
+  requestedParentId: string | null
 ): AutomationHierarchySiblingPageResponse {
   if (!isRecord(value) || !Array.isArray(value.items)) {
     throw new Error("Hierarchy page response is malformed.");
   }
-  const boundedLimit = Math.max(1, Math.min(250, Math.trunc(limit)));
   const items: AutomationHierarchyNode[] = [];
-  for (const candidate of value.items.slice(0, boundedLimit)) {
+  // Every item of the page is read: the page's cursor has already moved past all of them (t1131 finding 16).
+  for (const candidate of value.items) {
     const entry = decodeSqlEntry(candidate);
     if (!entry || entry.isDeleted || entry.parentEntryId !== requestedParentId) continue;
     items.push(automationHierarchyNodeFromSqlEntry(entry));

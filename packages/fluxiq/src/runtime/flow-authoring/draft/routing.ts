@@ -68,7 +68,7 @@ export type AutomationStudioFlowDraftStepRouting =
   /**
    * This step through `through` run, then run again while the span's last
    * step -- `while`, always the same step as `through` -- succeeds, at most
-   * `most` passes (the Repeat node's default when absent). The span runs at
+   * `most` passes (no count when absent). The span runs at
    * least once, and the last step's `ended` answer leaves the loop: the shape
    * of "read the list, press Next, repeat while Next is there", which no
    * repeat over an earlier step can state, since its check would have to run

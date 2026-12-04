@@ -17,5 +17,7 @@ export * from "./on-retry.ts";
 export * from "./retry-wait.ts";
 export * from "./state-route.ts";
 export * from "./step-timing.ts";
+export * from "./steps-between-turns.ts";
 export * from "./success-check.ts";
+export * from "./turn.ts";
 export * from "./uncertain-stop.ts";

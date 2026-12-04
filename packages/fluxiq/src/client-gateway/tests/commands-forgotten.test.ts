@@ -69,12 +69,13 @@ describe("a closed command's late-result record", () => {
 
   it("of a command that closes after its first session was dropped is kept while its client is still known, so a late result on its live session is filed", async () => {
     const timers = manualTimers();
-    const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionLimit: 1 });
+    let now = 1_000;
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionMaxAgeMs: 10, now: () => now });
     const first = await pair(gateway, "extension.1", [SILENT]);
     const command = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.press" });
     gateway.disconnect(first.sessionId, "socket closed");
     const back = await pair(gateway, "extension.1", [SILENT]);
-    pushOutOneEndedSession(gateway);
+    now += 11;
     expect(gateway.snapshot().sessions.map((session) => session.sessionId), "the first session was dropped").not.toContain(first.sessionId);
     timers.fire(command.commandId);
     await expect(command.result).resolves.toMatchObject({ status: "timed_out" });
@@ -88,13 +89,15 @@ describe("a closed command's late-result record", () => {
 
   it("is dropped once its client has no session left in the registry", async () => {
     const timers = manualTimers();
-    const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionLimit: 1 });
+    let now = 1_000;
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionMaxAgeMs: 10, now: () => now });
     const first = await pair(gateway, "extension.1", [SILENT]);
     const command = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.press" });
     timers.fire(command.commandId);
     await expect(command.result).resolves.toMatchObject({ status: "timed_out" });
     gateway.disconnect(first.sessionId, "socket closed");
-    pushOutOneEndedSession(gateway);
+    now += 11;
+    gateway.snapshot();
     const back = await pair(gateway, "extension.1", [SILENT]);
     const lates = listen(gateway);
 
@@ -148,12 +151,6 @@ function manualTimers(): { startTimer: (wait: ClientGatewayTimedWait, delayMs: n
       fire?.();
     }
   };
-}
-
-/** Another session connects and ends, so a registry keeping one ended session drops the oldest. */
-function pushOutOneEndedSession(gateway: ClientGatewayService): void {
-  const passing = gateway.connect({ socket: { send: () => undefined } });
-  gateway.disconnect(passing.sessionId, "socket closed");
 }
 
 function listen(gateway: ClientGatewayService): ClientGatewayLateActionResult[] {

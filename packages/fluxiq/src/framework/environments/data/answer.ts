@@ -1,8 +1,9 @@
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { MODEL_VIEW_ALLOWANCE_TOKENS } from "../../../runtime/model-presentation/index.ts";
 import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../runtime/llm/index.ts";
-import { ENVIRONMENT_DATA_TOKEN_ALLOWANCE, environmentDataPreview, environmentLeftOutRows, environmentRowTables } from "./model/index.ts";
+import { environmentDataPreview, environmentLeftOutRows, environmentRowTables } from "./model/index.ts";
 import type { EnvironmentRunData } from "./more/index.ts";
 import type { EnvironmentReadData } from "./read/index.ts";
 import { environmentConditionAccount, environmentListCode, environmentRecordSchema } from "./result/index.ts";
@@ -25,7 +26,7 @@ export type EnvironmentDataAnswer = {
  */
 export function environmentDataAnswer(input: { environment: Environment; data: EnvironmentReadData; runData: EnvironmentRunData; scope: { projectId: string; flowId: string }; allowance?: number }): EnvironmentDataAnswer {
   const { environment, data } = input;
-  const allowance = input.allowance ?? ENVIRONMENT_DATA_TOKEN_ALLOWANCE;
+  const allowance = input.allowance ?? MODEL_VIEW_ALLOWANCE_TOKENS;
   const tables = environmentRowTables(environment, data);
   const ids = input.runData.keep(input.scope, tables);
   // The rows left out are named first, in at most half: the judge of the rows needs both.

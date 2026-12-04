@@ -299,17 +299,17 @@ describe("a call only a person can get past", () => {
   });
 });
 
-describe("what a call did that its step does not keep", () => {
-  it("is counted beside the view, and said of no call whose step keeps it all", async () => {
-    for (const [notes, said] of [[20, "This call changed 20 lines of the screen; its step keeps 16 of them"], [3, undefined]] as const) {
+describe("what a call did, as its step keeps it", () => {
+  it("is every line it changed, however many, so nothing is said to be left out", async () => {
+    for (const notes of [20, 3]) {
       const { client, look, idOf, run } = lockers();
       client.sendView(lockerScreen());
       const target = idOf(await look(), '"Release"');
       const after = lockerScreen({ extra: Array.from({ length: notes }, (_each, at) => lockerNode(`r-note-${at}`, { kind: "note", label: `Parcel ${at} moved` })) });
       client.answer = () => ({ status: "succeeded", payload: { view: after as unknown as JsonObject } });
-      const evidence = (await run("press", { target }, { consequences: [] })).evidence as JsonObject;
-      if (said === undefined) expect(evidence).not.toHaveProperty("leftOut");
-      else expect(evidence.leftOut).toContain(said);
+      const answer = await run("press", { target }, { consequences: [] });
+      expect(answer.draft?.changed).toHaveLength(notes);
+      expect(answer.evidence).not.toHaveProperty("leftOut");
     }
   });
 });
