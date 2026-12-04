@@ -10,7 +10,7 @@
 import { createAnswerView, type AnswerView } from "../../chat/answer/index.ts";
 import type { ChatResultsPort, ChatTaskOutcome } from "../../chat/ports/index.ts";
 import { createElement } from "../../dom/index.ts";
-import { ownWaitingWords, taskActions, waitingReason } from "./model/index.ts";
+import { ownWaitOf, taskActions } from "./model/index.ts";
 import type { TaskSummary, TasksMemory, TasksPort } from "./port.ts";
 import { detailsView, focusedKey, focusKey, keepView, listView, type DetailsHost, type DetailsState, type ListHost, type ListState, type StepsState } from "./view/index.ts";
 
@@ -203,8 +203,14 @@ export function createTasksScreen(options: TasksScreenOptions): TasksScreen {
     void loadDetails();
   }
 
+  /** Forgets what a person typed into an answer's secret fields, as it leaves the screen. */
+  function clearTyped(): void {
+    for (const view of answers.values()) view.clear();
+  }
+
   function leave(): void {
     const taskId = details?.taskId;
+    clearTyped();
     details = undefined;
     detailsToken++;
     remember();
@@ -214,8 +220,7 @@ export function createTasksScreen(options: TasksScreenOptions): TasksScreen {
   }
 
   function answerFor(latest: ChatTaskOutcome): HTMLElement | undefined {
-    const reason = waitingReason(latest.attempt);
-    if (reason !== undefined && ownWaitingWords(reason) !== undefined) return undefined;
+    if (ownWaitOf(latest) !== undefined) return undefined;
     const attemptId = latest.attempt.attemptId;
     let view = answers.get(attemptId);
     if (view === undefined) {
@@ -409,7 +414,7 @@ export function createTasksScreen(options: TasksScreenOptions): TasksScreen {
     setActive(next) {
       if (next === active) return;
       active = next;
-      if (!next) return;
+      if (!next) return clearTyped();
       void loadList();
       if (details !== undefined) void loadDetails();
     },

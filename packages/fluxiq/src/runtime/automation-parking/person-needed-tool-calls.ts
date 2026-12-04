@@ -1,4 +1,4 @@
-// Every evidence loop's hand-off of a check to the person, written once.
+// An evidence loop's hand-off of a check to the person, written once.
 //
 // **The rule.** FluxIQ never presses, types into or solves a check that asks
 // whether it is a person, and no model is ever shown a call that met one. A
@@ -9,12 +9,9 @@
 // (`run-munp80f5-c31ea417`), and a repair model shown one would try to act on
 // it.
 //
-// **Two loops, one wrapper.** A build (`../flow-bootstrap/person-needed.ts`)
-// and a recovery's exploration (`../recovery/runtime-exploration.ts`) both
-// drive the evidence loop against a live target, and both used to be able to
-// meet a check. What differs between them is only how each ends and what it
-// calls itself; the question, the wait and the fresh look are the
-// same, so they live here and each caller keeps its own ending.
+// **The caller keeps its own ending.** The question, the wait and the fresh
+// look live here; how the work ends, and what it calls itself, is the
+// caller's (a task's round: `answer-first/attempt/round.ts`).
 //
 // **What happens.** The person-needed question goes into the thread through
 // the parking port the caller already holds for permission questions, raised

@@ -27,6 +27,8 @@ export type AutomationStudioAnswerFirstCarryOnHold = {
   /** The row's budget from now on: the old one, and what was added. */
   budgetUsd: number;
   opened: boolean;
+  /** Puts the row back as it was and lets the attempt go, once, where no attempt took it. Whoever tells of the attempt before its press has ended waits for this first, so it can be carried on at once. */
+  handBack(): Promise<void>;
 };
 
 export const automationStudioAnswerFirstCarryOnScope = new AsyncLocalStorage<AutomationStudioAnswerFirstCarryOnHold>();

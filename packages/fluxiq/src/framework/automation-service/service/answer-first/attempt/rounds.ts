@@ -19,6 +19,10 @@
 // thread, nobody can clear it and every round would meet it again. The attempt stays
 // `waiting_for_person`, honestly, with what it has, and returns.
 //
+// **With no client connected, the rounds wait for the person** (`../client-wait/`): decided before a round, so no model is
+// asked, and after one its client went away in. The attempt ends this segment `waiting_for_person` / `client_not_connected`
+// with everything it found, and carrying it on while none is connected waits again.
+//
 // **A stuck attempt is steered, never parked (R7, run-mwc6ut8u-52e3c1b3).** At loop detection's
 // last rung the round has already ended. The attempt used to park there (`stuck_in_a_loop`) until
 // a person answered "keep going or stop", and three live runs sat parked until their proof gave
@@ -51,6 +55,7 @@ import { automationStudioAnswerFirstBackoff, automationStudioAnswerFirstNext, ty
 import { automationStudioAnswerFirstPreModelStep, type AutomationStudioAnswerFirstPreModelStep } from "../../../../../runtime/answer-first/pre-model/index.ts";
 import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import { parseAutomationStudioFlowBootstrapGenerationError } from "../../../../../runtime/flow-authoring/bootstrap/generation-failure/index.ts";
+import { automationStudioAnswerFirstClientMissing } from "../client-wait/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS, automationStudioAnswerFirstResultHolds } from "../completion/index.ts";
 import { automationStudioAnswerFirstInputValuedSteps } from "../flow-run/index.ts";
 import { automationStudioAnswerFirstStuckQuestion, automationStudioAnswerFirstStuckSteer } from "../loop-signal/index.ts";
@@ -59,10 +64,11 @@ import { automationStudioAnswerFirstRound } from "./round.ts";
 import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
 import { automationStudioAnswerFirstModelServiceWait, automationStudioAnswerFirstSay } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
+import { automationStudioAnswerFirstStopped } from "../stop/index.ts";
 import { automationStudioAnswerFirstStuckAsking, type AutomationStudioAnswerFirstStuckAsking } from "./stuck-ask.ts";
 
-/** How the rounds ended: an ending, or the one wait nothing here can end. `taken_unverified` is a caller's result taken unchecked, its judge off and no check (`../completion/check.ts`): a result, never a failure. */
-export type AutomationStudioAnswerFirstRoundsEnding = "achieved" | "taken_unverified" | "budget_out" | "stopped_by_person" | "waiting_for_check" | "waiting_for_permission";
+/** How the rounds ended: an ending, or a wait nothing here can end (a check only a person can clear, the task's permission question nobody answered, a client only they can connect). `taken_unverified` is a caller's result taken unchecked, its judge off and no check (`../completion/check.ts`): a result, never a failure. */
+export type AutomationStudioAnswerFirstRoundsEnding = "achieved" | "taken_unverified" | "budget_out" | "stopped_by_person" | "waiting_for_check" | "waiting_for_permission" | "waiting_for_client";
 
 /** A wait between rounds this long or longer is said (header). */
 const SAID_FROM_MS = 5_000;
@@ -75,6 +81,7 @@ export async function automationStudioAnswerFirstRounds(run: AutomationStudioAns
   const { input } = run;
   const purse = input.creation.purse;
   if (purse.ceilingUsd <= 0) return "budget_out";
+  run.clientNeeded = true;
   // A saved step a round runs again takes this attempt's input values, not those the Flow was learned with (`../flow-run/input-valued-steps.ts`).
   const inputs = input.caller?.inputs;
   if (inputs) {
@@ -112,17 +119,20 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: Automa
   let idleRounds = 0;
   let thrownRounds = 0;
   for (let ordinal = 1; ; ordinal += 1) {
+    if (automationStudioAnswerFirstStopped(run)) return "stopped_by_person";
+    if (automationStudioAnswerFirstClientMissing(run)) return "waiting_for_client";
     const spentBefore = purse.spentCalls();
     const answersBefore = pacing.answers;
     const spentUsdBefore = purse.spentUsd();
     const end = await automationStudioAnswerFirstRound(run, { ordinal, note });
     const { achieved, takenUnverified } = run.completion.state;
-    const next = automationStudioAnswerFirstNext({ end, aborted: stopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: Math.max(run.backoffs, pacing.asks.unansweredInARow - 1) });
+    const next = automationStudioAnswerFirstNext({ end, aborted: automationStudioAnswerFirstStopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: Math.max(run.backoffs, pacing.asks.unansweredInARow - 1) });
     if (repairing && next.kind === "achieved") repairTurnEnded(run, end);
     if (next.kind === "achieved") return achieved ? "achieved" : "taken_unverified";
     if (next.kind === "budget_out") return "budget_out";
     if (next.kind === "stopped") return "stopped_by_person";
     if (run.personEnded === "unreachable" || run.personEnded === "timed_out") return "waiting_for_check";
+    if (automationStudioAnswerFirstClientMissing(run)) return "waiting_for_client";
     const refused = refusedBeforeModel(end);
     if (refused?.step.does === "resolve" && refused.step.by === "budget_out") return "budget_out";
     // A saved Flow's run has acted on the site, so what it did is kept and told, as anything spent would be.
@@ -165,7 +175,7 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: Automa
       if (waitMs >= SAID_FROM_MS) automationStudioAnswerFirstSay("Waiting before trying again", `That did not get anywhere, so I am waiting ${Math.round(waitMs / 1000)} seconds before I try again; Stop works at any time.`);
       await wait(run, waitMs);
     }
-    if (stopped(run)) return "stopped_by_person";
+    if (automationStudioAnswerFirstStopped(run)) return "stopped_by_person";
     automationStudioAnswerFirstSay("Carrying on", next.why);
     // A fresh round is no longer a repair of the step the Flow stopped at (`./path.ts`).
     if (run.path === "run_flow_then_repair") run.path = "run_flow_then_explore";
@@ -209,11 +219,6 @@ function repairTurnEnded(run: AutomationStudioAnswerFirstAttemptRun, end: Automa
 
 /** Said when a repair turn meets an empty account. */
 const NO_BALANCE_LEFT = "The model service says the account has no balance left, so the Flow was not repaired any further.";
-
-/** A person's Stop, however it came: the build's cancellation, or their answer to a check. */
-function stopped(run: AutomationStudioAnswerFirstAttemptRun): boolean {
-  return run.input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true;
-}
 
 async function wait(run: AutomationStudioAnswerFirstAttemptRun, ms: number): Promise<void> {
   run.waitedMs += ms;

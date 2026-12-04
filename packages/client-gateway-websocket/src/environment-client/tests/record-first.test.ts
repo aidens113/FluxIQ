@@ -20,7 +20,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const PREFIX = "fluxiq.environment.kiosk.";
+const PREFIX = "fluxiq.environment.kiosk-1.";
 
 /** Storage that cannot keep an in-flight record. */
 function storageWithoutInFlightRecords(): ClientGatewayStorageArea {

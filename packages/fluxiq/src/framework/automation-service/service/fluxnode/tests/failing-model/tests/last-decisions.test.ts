@@ -238,10 +238,12 @@ describe("a model that fails repairing a Flow whose result is held, its run's la
     expect(clock.askedAt.length).toBeLessThanOrEqual(4);
   });
 
-  it.each([...FREE, ["sends free replies that cannot be read", unreadable] as [string, Failing]])("t1131 finding 5: in the last decisions, a repair by a model that %s keeps the schedule's pace from turn to turn, and a Stop leaves the result", async (_name, failing) => {
+  // A Stop that finds the held result's Flow still being repaired ends the run stopped, the result as confirmed as it was (t1138,
+  // `../../stopped/tests/offline-engine.test.ts`); a repair that unreadable replies end before the Stop leaves it achieved.
+  it.each([...FREE.map(([name, failing]) => [name, failing, "stopped"] as const), ["sends free replies that cannot be read", unreadable, "achieved"] as const])("t1131 finding 5: in the last decisions, a repair by a model that %s keeps the schedule's pace from turn to turn, and a Stop leaves the result", async (_name, failing, status) => {
     offlineFails();
     const { clock, ran } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status, verdict: { label: "confirmed" } });
     expect(clock.askedAt.length).toBeLessThanOrEqual(16);
     expectNeverStartedOver(clock.waits);
   });

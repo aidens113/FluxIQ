@@ -81,12 +81,11 @@ test("a failed run is its own ending, never a stop, and its closing words give t
   assert.equal(model(fluxNodeOutcome({ ...RESULT, status: "stopped", resumeHandle: HANDLE }))?.kind, "stopped");
 });
 
-test("t1131 finding 9: a wait shows the run's own words in place of the standard line, and only setup has its own headline", () => {
+test("a wait for a person waits on them, in the run's words, and is carried on by its handle; a wait on setup says what to set up (t1131 finding 9)", () => {
   const person = fluxNodeOutcome({ ...RESULT, status: "waiting_for_person", waitingFor: "Sign in.", waitingReason: "person", resumeHandle: HANDLE });
   assert.deepEqual([person.attempt.status, person.attempt.status === "waiting_for_person" ? person.attempt.waitingFor : undefined], ["waiting_for_person", "person_only_check"]);
   assert.equal(person.waitingWords, "Sign in.");
-  assert.equal(model(person)?.headline, "Waiting for you");
-  assert.equal(model(person)?.lead, "Sign in.");
+  assert.deepEqual([model(person)?.headline, model(person)?.lead, model(person)?.carryOn], ["Waiting for you", "Sign in.", { addUsd: 0, words: "Carry on" }]);
   const setup = fluxNodeOutcome({ ...RESULT, status: "waiting_for_person", waitingFor: "Add an AI key in FluxIQ, then carry on.", waitingReason: "setup", resumeHandle: HANDLE });
   assert.equal(setup.waitingWords, "Add an AI key in FluxIQ, then carry on.");
   assert.equal(model(setup)?.kind, "waiting");

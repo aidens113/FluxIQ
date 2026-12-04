@@ -11,7 +11,7 @@ export const FLUXNODE_ATTEMPT_ROUTES = Object.freeze(["explore", "run_flow", "ru
 export const FLUXNODE_ATTEMPT_STATUSES = Object.freeze(["working", "waiting_for_person", "achieved", "budget_out", "stopped_by_person"] as const);
 
 /** What a waiting attempt waits for. */
-export const FLUXNODE_ATTEMPT_WAIT_REASONS = Object.freeze(["permission", "person_only_check", "stuck_in_a_loop", "model_key_locked", "interrupted"] as const);
+export const FLUXNODE_ATTEMPT_WAIT_REASONS = Object.freeze(["permission", "person_only_check", "stuck_in_a_loop", "model_key_locked", "client_not_connected", "interrupted"] as const);
 
 /** What the offline engine said of the attempt's draft against its Flow's recordings. */
 export const FLUXNODE_ATTEMPT_SIMULATION_VERDICTS = Object.freeze(["passed", "failed", "inconclusive", "not_run"] as const);

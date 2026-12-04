@@ -85,6 +85,33 @@ describe("a run's record", () => {
     expect(words({ ...kept({}), secretsWithheld: false })).toBe("It needs your OK before it does something that cannot be taken back.");
   });
 
+  it("names exactly the inputs to give again, text or JSON, on every ending that can be carried on, a pipeline's rows included, and tells the same ending", () => {
+    const run = new FluxNodeRun("fnr-12", target("p1"), { inputs: { title: "Atlas", code: "hunter22", note: "say hunter22", rows: [{ user: "ann", password: "hunter22" }] } }, "/events", () => 10, ["hunter22"]);
+    const needed = [{ name: "code", takes: "text" }, { name: "note", takes: "text" }, { name: "rows", takes: "json" }];
+    const read = (record: FluxNodeRunRecord) => {
+      const back = fluxNodeRunRestored(record, "resume.fnr-0000000012", () => 50);
+      expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
+      const last = back.eventsAfter(0).at(-1);
+      if (last?.type === "ended") expect(last.result).toEqual(back.result);
+      return back;
+    };
+    const kept = (over: Partial<FluxNodeRunResult>, pipeline = false): FluxNodeRunRecord => {
+      const result = { ...ended("fnr-12", "p1"), ...over };
+      return { ...fluxNodeRunRecordOf(run, { pipeline }), result, events: [{ type: "ended", runId: "fnr-12", seq: 1, at: 20, result }] };
+    };
+    const handle = "resume.fnr-0000000012";
+    for (const pipeline of [false, true]) expect(read(fluxNodeRunRecordOf(run, { pipeline })).result).toMatchObject({ status: "waiting_for_person", secretInputsNeeded: needed });
+    expect(read(kept({ status: "waiting_for_person", resumeHandle: handle, waitingFor: "Add a key.", waitingReason: "setup" }, true)).result?.secretInputsNeeded).toEqual(needed);
+    expect(read(kept({ status: "budget_out", resumeHandle: handle })).result?.secretInputsNeeded).toEqual(needed);
+    expect(read(kept({ status: "stopped", resumeHandle: handle })).result?.secretInputsNeeded).toEqual(needed);
+    // Nothing to carry on, or nothing withheld: nothing is asked for.
+    expect(read(kept({})).result).not.toHaveProperty("secretInputsNeeded");
+    expect(read(kept({ status: "stopped" })).result).not.toHaveProperty("secretInputsNeeded");
+    const plain = read({ ...kept({ status: "waiting_for_person", resumeHandle: handle, waitingFor: "Sign in." }), secretsWithheld: false });
+    expect(plain.result).not.toHaveProperty("secretInputsNeeded");
+    expect(JSON.stringify(fluxNodeRunRecordOf(read(fluxNodeRunRecordOf(run, { pipeline: false })), { pipeline: false }))).not.toContain("hunter22");
+  });
+
   it("withholds a secret from what the caller gave, and never from Core's own ids or a declared input's name", () => {
     const carried = {
       inputs: { renew: "renew-me-1", note: "my code is renew-me-1", nested: { list: ["renew-me-1"] } },

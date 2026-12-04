@@ -70,12 +70,10 @@ describe("parked runtime-session expiry", () => {
     expect(resolutions()).toEqual(["timed_out"]); log.mockRestore();
   });
 
-  it.each(["cancel", "expiry"] as const)("serializes concurrent cancellation and expiry when %s is first", async (first) => {
-    const f = fixture(session(900)); const abort = vi.fn();
-    const cancel = () => f.clock.cancel("project.one", "run.one", "Stopped", abort);
-    const expire = () => f.clock.expire("project.one", "run.one");
-    await Promise.all(first === "cancel" ? [cancel(), expire()] : [expire(), cancel()]);
-    expect(resolutions()).toEqual([first === "cancel" ? "cancelled" : "timed_out"]);
+  it("serializes concurrent expiry, so a parked ask is settled once", async () => {
+    const f = fixture(session(900));
+    await Promise.all([f.clock.expire("project.one", "run.one"), f.clock.expire("project.one", "run.one")]);
+    expect(resolutions()).toEqual(["timed_out"]);
     expect(f.write).toHaveBeenCalledOnce();
   });
 
@@ -206,15 +204,6 @@ describe("parked runtime-session expiry", () => {
     const moved = { ...f.read()!, status: "succeeded" as const };
     f.replace(moved); await vi.advanceTimersByTimeAsync(1_000);
     expect(f.read()).toBe(moved); expect(f.write).toHaveBeenCalledOnce(); expect(resolutions()).toEqual([]); log.mockRestore();
-  });
-
-  it("completes a partial direct cancellation on retry without aborting or resolving twice", async () => {
-    const f = fixture(); const error = new Error("cancel detail refused"); const abort = vi.fn();
-    f.write.mockImplementationOnce(async (_project, value) => { f.replace(value); throw error; });
-    await expect(f.clock.cancel("project.one", "run.one", "Stopped", abort)).rejects.toBe(error);
-    expect(resolutions()).toEqual([]);
-    expect(await f.clock.cancel("project.one", "run.one", "Stopped", abort)).toMatchObject({ status: "cancelled" });
-    expect(f.write).toHaveBeenCalledTimes(2); expect(abort).toHaveBeenCalledOnce(); expect(resolutions()).toEqual(["cancelled"]);
   });
 
 });

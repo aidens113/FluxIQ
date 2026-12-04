@@ -2,3 +2,4 @@
 export { fluxNodeRunControl } from "./control.ts";
 export { FLUXNODE_PARKED } from "./parked-words.ts";
 export { fluxNodeSessionRuns } from "./session-runs.ts";
+export { fluxNodeRecordRunControl, type FluxNodeRunTraceControl } from "./trace.ts";

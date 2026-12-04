@@ -175,7 +175,7 @@ describe("what the model reads", () => {
     // Plain: what the no was about, what would change it, and what repeating it leads to.
     expect(afterSame).toContain(REASON);
     expect(afterSame).toContain("Only new evidence changes");
-    expect(afterSame).toContain("an act on the site that lands");
+    expect(afterSame).toContain("an act that lands");
     expect(afterSame).toContain("a read that returns different rows or the same rows in a different order");
     expect(afterSame).toContain("Editing the draft, or rewording your summary or notes, is not new evidence");
     expect(afterSame).toContain("Completing again with nothing new stops this round, and the next must take a different way.");

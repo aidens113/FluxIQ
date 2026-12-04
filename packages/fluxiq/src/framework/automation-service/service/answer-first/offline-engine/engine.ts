@@ -30,6 +30,8 @@ export type AutomationStudioAnswerFirstOfflineCounted = {
   recording: AutomationStudioFlowRecording;
   reference: AutomationStudioStateTrialReference;
   current: boolean;
+  /** It does not hold its attempt's whole way (`./counted.ts`): its attempt never reached its result, or it lacks something the attempt did. It cannot vouch for a Flow, so none is run on it. */
+  part?: "unfinished" | "cut" | undefined;
 };
 
 export type AutomationStudioAnswerFirstOfflineEngineInput = {
@@ -48,6 +50,11 @@ export type AutomationStudioAnswerFirstOfflineEngineInput = {
   range?: AutomationStudioAnswerFirstOfflineRange | undefined;
 };
 
+const PART = {
+  unfinished: "This recording holds only part of the way: its run stopped before it had the result and was not carried on, so it cannot vouch for the whole Flow.",
+  cut: "This recording holds only part of its run: some of what the run did was not recorded, so it cannot vouch for the whole Flow."
+} as const;
+
 export async function runAutomationStudioAnswerFirstOfflineEngine(input: AutomationStudioAnswerFirstOfflineEngineInput): Promise<AutomationStudioAnswerFirstOfflineReport> {
   const { value: recordings, providerCalls } = await automationStudioAnswerFirstOfflineZeroCalls(async () => {
     const results: AutomationStudioAnswerFirstOfflineRecordingResult[] = [];
@@ -63,6 +70,7 @@ export async function runAutomationStudioAnswerFirstOfflineEngine(input: Automat
 async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput, counted: AutomationStudioAnswerFirstOfflineCounted): Promise<AutomationStudioAnswerFirstOfflineRecordingResult> {
   const { recording } = counted;
   const base = { recordingId: recording.recordingId, place: recording.place, route: recording.route, at: recording.at, current: counted.current, steps: [] };
+  if (counted.part) return { ...base, status: "not_covered", why: PART[counted.part], part: true };
   let source: AutomationStudioOfflineTrialSource | { why: string };
   try {
     source = await input.sourceOf(recording);

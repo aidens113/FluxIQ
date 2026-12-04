@@ -1,6 +1,8 @@
 // The answer turn as data: everything its view draws, already in words, so the view
 // holds no wording of its own and a test reads the words without a DOM.
 
+import type { SecretInputNeeded } from "../../../secret-inputs/index.ts";
+
 /** What the answer is: the four a task can find, and the ways it can be unfinished. */
 export type AnswerKind = "rows" | "done_on_site" | "plain_answer" | "partial" | "budget_out" | "waiting" | "stopped" | "failed";
 
@@ -59,8 +61,13 @@ export type AnswerModel = {
   runAgainNote?: string;
   canExport: boolean;
   addBudget?: AnswerAddBudget;
-  /** Carry on, on an attempt the person stopped: the same attempt goes on from where it stopped, so nothing it already did is done twice. `addUsd` is above zero only where its budget is spent. */
+  /** Carry on, on an attempt the person stopped or a wait that can be carried on: the same attempt goes on from where it stopped, so nothing it already did is done twice. `addUsd` is above zero only where its budget is spent. */
   carryOn?: AnswerAddBudget;
+  /**
+   * The secret inputs to give before it can be carried on, and the button that carries it on with them: offered in place of
+   * every other way to carry it on. `addUsd` is above zero only where its budget is spent.
+   */
+  giveSecrets?: AnswerAddBudget & { needed: readonly SecretInputNeeded[] };
   /** Keep going, Tell it more, Stop: offered when it is stuck in a loop. */
   stuckActions: boolean;
   /** Keep going carries the attempt on where it stopped, with no budget added: its Core restarted while it worked. Stuck in a loop sends a message instead. */

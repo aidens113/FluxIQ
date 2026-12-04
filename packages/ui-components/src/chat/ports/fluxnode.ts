@@ -8,6 +8,7 @@
 // are restated here as the parts the chat reads; a client's adapter hands over the
 // contract's records, which fit them. Requests never throw through a port.
 
+import type { SecretInputNeeded } from "../../secret-inputs/index.ts";
 import type { ChatResult } from "./result.ts";
 
 /** `FluxNodeCost`: model calls, tokens and billed dollars. */
@@ -20,7 +21,9 @@ export type FluxNodeVerdictView = { label: "confirmed" | "refuted" | "unverified
 export type FluxNodeOfflineView = { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
 
 /**
- * `FluxNodeRunResult`: how a run ended. `waitingReason: "setup"` is a missing model key or similar, and `waitingFor` holds the words.
+ * `FluxNodeRunResult`: how a run ended. `waitingFor` holds a wait's words, and `waitingReason` says what it is on: `person`, `setup`
+ * (a missing model key or similar) or `client` (no client for its environment is connected). `secretInputsNeeded` names the inputs
+ * to give again (`FluxNodeStartRequest.secretInputs`) to carry it on.
  * A `failed` run says why in `endingCode` (`offline_engine_failed`, `pipeline_failed` or `run_failed`) and `endingCause` (plain words).
  */
 export type FluxNodeRunResultView = {
@@ -35,7 +38,8 @@ export type FluxNodeRunResultView = {
   timings: { startedAt: number; endedAt: number; durationMs: number };
   resumeHandle?: string;
   waitingFor?: string;
-  waitingReason?: "person" | "setup";
+  waitingReason?: "person" | "setup" | "client";
+  secretInputsNeeded?: readonly SecretInputNeeded[];
   endingCode?: string;
   endingCause?: string;
   datasets?: ReadonlyArray<{ datasetId: string; runId?: string; name?: string; rowCount?: number }>;
@@ -84,13 +88,15 @@ export type FluxNodeRunView = {
 
 /**
  * A run request, as far as the chat makes one: Run again names the FluxNode, Carry on
- * gives the resume handle and the budget to add. A client's adapter adds the rest
- * (the context a conversation turn carries).
+ * gives the resume handle, the budget to add and the inputs to give again, where the
+ * run needs any. A client's adapter adds the rest (the context a conversation turn
+ * carries), passes `secretInputs` on to Core and keeps, logs or stores none of it.
  */
 export type FluxNodeStartRequest = {
   name?: string;
   resumeHandle?: string;
   addBudgetUsd?: number;
+  secretInputs?: Record<string, unknown>;
   inputs?: Record<string, unknown>;
 };
 

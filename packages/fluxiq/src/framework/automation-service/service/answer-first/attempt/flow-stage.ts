@@ -25,8 +25,12 @@
 // ends `budget_out` with what the run read. A task with no saved Flow to run goes to the rounds, which
 // end at once on the same purse (`./rounds.ts`), so nothing anywhere asks a model.
 //
-// **A carried-on attempt that did anything never comes here**: the Flow is never run again from its
-// start. One that did nothing yet (it ended waiting for the permission it asked for) runs it first.
+// **A carried-on attempt never comes here**: the Flow is never run again from its start. Save one that had not begun
+// (`../carry-on/not-begun.ts`: it waited at its start for a client, or ended waiting for the permission it asked for),
+// whose Flow never ran: it runs now, as it would have.
+//
+// **A run its client left is a wait, not a Flow that failed** (`../client-wait/`): the attempt waits for the person to
+// connect one, and where the run stopped is held against nothing the task keeps.
 //
 // **A person's Run again runs it as any later attempt does, states checked first** (`../run-again/`):
 // what it changes is the act record, which starts empty, so a count's add presses again. A control
@@ -48,6 +52,8 @@ import type { AutomationStudioInputScope } from "../../../../../runtime/input-ba
 import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import { readAutomationStudioFlowBootstrapGenerationRequest } from "../../flow-bootstrap-commands/index.ts";
 import { AutomationStudioInputUseExecutions } from "../../input-basis/index.ts";
+import { automationStudioAnswerFirstNotBegun } from "../carry-on/index.ts";
+import { automationStudioAnswerFirstClientMissing, automationStudioAnswerFirstStepsNeedClient } from "../client-wait/index.ts";
 import { automationStudioAnswerFirstFlowRun, automationStudioAnswerFirstFlowRunEngineOf, automationStudioAnswerFirstSourceAuthority, type AutomationStudioAnswerFirstFlowRunPorts } from "../flow-run/index.ts";
 import type { AutomationStudioAnswerFirstSavedFlow } from "../task-memory/index.ts";
 import { automationStudioAnswerFirstBestEffort } from "./best-effort.ts";
@@ -68,7 +74,8 @@ const WHOLE_RUN = "The saved Flow ran from its start to its end.";
 /** The stage's ending, or nothing where the rounds go on. Never throws. */
 export async function automationStudioAnswerFirstFlowStage(run: AutomationStudioAnswerFirstAttemptRun, start?: (classes: readonly string[]) => Promise<void>): Promise<AutomationStudioAnswerFirstRoundsEnding | undefined> {
   const { route } = run;
-  if (route.kind !== "use" || (run.prior?.liveSteps ?? 0) > 0) return undefined;
+  if (route.kind !== "use" || (run.prior && !automationStudioAnswerFirstNotBegun(run.prior))) return undefined;
+  run.clientNeeded = automationStudioAnswerFirstStepsNeedClient(route.saved.steps, run.input.binding);
   const staged = await automationStudioAnswerFirstBestEffort(() => stage(run, route.saved, start));
   if (staged.ok) return staged.value;
   run.path = run.flowRun?.wentOut ? "run_flow_then_repair" : "explore";
@@ -157,6 +164,10 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
   if (outcome.kind === "ran" && outcome.reachedEnd) await judged(run, flowRun);
   const ending = endedBy(run);
   if (ending) return ending;
+  if (run.clientNeeded && automationStudioAnswerFirstClientMissing(run)) {
+    if (outcome.kind === "ran" && !outcome.reachedEnd) flowRun.clientLeft = true;
+    return "waiting_for_client";
+  }
   run.path = flowRun.wentOut ? "run_flow_then_repair" : "explore";
   await automationStudioAnswerFirstKeep(run);
   return undefined;

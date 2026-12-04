@@ -37,6 +37,8 @@ export type AutomationStudioAnswerFirstOfflineRecordingResult = {
   current: boolean;
   status: "passed" | "failed" | "not_covered" | "not_run";
   why?: string | undefined;
+  /** It does not hold its run's whole way, so no Flow was run on it: it is `not_covered`, and says nothing of the Flow either way. */
+  part?: true | undefined;
   steps: AutomationStudioAnswerFirstOfflineStep[];
 };
 
@@ -47,7 +49,7 @@ export type AutomationStudioAnswerFirstOfflineReport = {
   failed: number;
   notCovered: number;
   notRun: number;
-  /** The attempt's `simulation` verdict this report makes: `failed` with any failure, `passed` only when every recording passed. */
+  /** The attempt's `simulation` verdict this report makes: `failed` with any failure, `passed` only when every recording that holds its run's whole way passed, and there is one. */
   verdict: Exclude<AutomationStudioTaskAttemptSimulation["verdict"], "not_run">;
   /** Steps that failed on some recording, each counted once: the slot's `flags`. */
   flags: number;

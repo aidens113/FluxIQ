@@ -490,6 +490,12 @@
         "reason": "The most text the browser's local storage holds for this saved draft or favourite list; a draft over it is not backed up locally (the editor still holds it) so one entry cannot fill the browser's storage."
       }
     },
+    "apps/web/src/features/automation-studio/fluxnode-runs/carry-on/load-waiting-runs.ts": {
+      "PAGE": {
+        "class": "wire",
+        "reason": "How many runs one answer of Core's run listing carries; the panel asks for the next page while there is one, and a carry-on is looked for on every page of its FluxNode's runs, so nothing is left out."
+      }
+    },
     "apps/web/src/features/automation-studio/graph/derivation-job.ts": {
       "timeoutMs": {
         "class": "timing",
@@ -5882,16 +5888,6 @@
       "maxLength": {
         "class": "safety",
         "reason": "The longest reason or approach the model may give in a loop decision; a longer reply is refused by the schema."
-      }
-    },
-    "packages/fluxiq/src/runtime/llm/node-reruns/tool.ts": {
-      "minItems": {
-        "class": "numeric",
-        "reason": "The node-reruns tool requires at least one call id; a value's own range."
-      },
-      "minLength": {
-        "class": "numeric",
-        "reason": "A call id in the node-reruns tool must hold at least one character; a value's own range."
       }
     },
     "packages/fluxiq/src/runtime/llm/node-tools/describe-nodes.ts": {

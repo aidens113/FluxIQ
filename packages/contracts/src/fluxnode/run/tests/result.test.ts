@@ -82,6 +82,20 @@ describe("parseFluxNodeRunResult", () => {
     expect(codesOf({ ...stopped, waitingReason: "person" })).toEqual(["/waitingReason run_result.waiting_reason"]);
   });
 
+  it("takes a wait for a client, and the inputs a run that can be carried on needs again, by any name an input may have", () => {
+    const waiting = { ...ACHIEVED, status: "waiting_for_person", verdict: { label: "unverified" }, resumeHandle: "resume_0123456789abcdef", waitingFor: "Connect a Kiosk client, then carry this on." };
+    expect(codesOf({ ...waiting, waitingReason: "client" })).toEqual([]);
+    const secretInputsNeeded = [{ name: "code", takes: "text" }, { name: "rows", takes: "json" }];
+    expect(codesOf({ ...waiting, secretInputsNeeded })).toEqual([]);
+    const spent = { ...ACHIEVED, status: "budget_out", verdict: { label: "unverified" }, resumeHandle: "resume_0123456789abcdef" };
+    expect(codesOf({ ...spent, secretInputsNeeded })).toEqual([]);
+    const many = Array.from({ length: 600 }, (_, index) => ({ name: `${"n".repeat(300)} ${index}`, takes: "text" }));
+    expect(codesOf({ ...waiting, secretInputsNeeded: many })).toEqual([]);
+    expect(codesOf({ ...ACHIEVED, secretInputsNeeded })).toEqual(["/secretInputsNeeded run_result.secret_inputs_needed"]);
+    expect(codesOf({ ...waiting, secretInputsNeeded: [] })).toHaveLength(1);
+    expect(codesOf({ ...waiting, secretInputsNeeded: [{ name: "code", takes: "text", value: "x" }] })).toHaveLength(1);
+  });
+
   it("takes the project and attempt a run happened in", () => {
     expect(codesOf({ ...ACHIEVED, projectId: "proj_1", attemptId: "att_1" })).toEqual([]);
     expect(codesOf({ ...ACHIEVED, projectId: "bad id" })).toHaveLength(1);

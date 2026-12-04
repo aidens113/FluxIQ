@@ -1,5 +1,5 @@
 // What a later attempt's proof reads: what an attempt left, by the digest the task's memory names it
-// by, and that a whole run judged yes is said to be ready.
+// by, and that its Flow is said to be ready exactly where the task's memory decided it is proven.
 import { describe, expect, it } from "vitest";
 import { automationStudioTaskAttemptNoLoopsCaught, parseAutomationStudioSavedState, type AutomationStudioTaskAttempt } from "@fluxiq/contracts/automation";
 import { automationStudioFlowDraftStepIsProposed } from "../../../../../../runtime/flow-authoring/draft/index.ts";
@@ -20,9 +20,11 @@ function attempt(fields: Partial<AutomationStudioTaskAttempt> = {}): AutomationS
   } as AutomationStudioTaskAttempt;
 }
 
+/** A row whose steps were saved as a draft. */
+const SAVED = { steps: STEPS, candidateId: "candidate.1" };
 const RESULT = (attemptId: string) => ({ attemptId, kind: "done_on_site", label: "confirmed", timesChecked: 1, source: "exploration", acts: [{ id: "act.1", what: "Renewed", where: "On the site", classes: ["modify_existing"], state: "landed" }] });
 
-function outcomeOf(fields: Partial<AutomationStudioTaskAttempt> | { endedAtMs: undefined; status: "working" }, record: { steps?: typeof STEPS; candidateId?: string; draftKept?: "not_assembled" | "not_saved"; replay?: unknown } = { steps: STEPS, candidateId: "candidate.1" }) {
+function outcomeOf(fields: Partial<AutomationStudioTaskAttempt> | { endedAtMs: undefined; status: "working" }, record: { steps?: typeof STEPS; candidateId?: string; draftKept?: "not_assembled" | "not_saved"; replay?: unknown; provenWhole?: boolean } = { steps: STEPS, candidateId: "candidate.1" }) {
   const row = attempt(fields as Partial<AutomationStudioTaskAttempt>);
   // A row still going has no ending time: `endedAtMs: undefined` in the fields takes it off.
   if ("endedAtMs" in fields && fields.endedAtMs === undefined) delete (row as { endedAtMs?: number }).endedAtMs;
@@ -38,14 +40,29 @@ describe("what an attempt left", () => {
     expect(parseAutomationStudioSavedState(saved).ok).toBe(true);
   });
 
-  it("says ready once a whole run of the saved Flow was judged yes, with what it ran named", () => {
-    expect(outcomeOf({ path: "run_flow" }).saved).toEqual({ state: "ready", trust: "provisional", flowId: FLOW, savedAtMs: 2000, lastWorkedAtMs: 2000, stepsDigest: DIGEST });
+  it("says ready where the task's memory decided the Flow is proven, with what it ran named", () => {
+    expect(outcomeOf({ path: "run_flow" }, { ...SAVED, provenWhole: true }).saved).toEqual({ state: "ready", trust: "provisional", flowId: FLOW, savedAtMs: 2000, lastWorkedAtMs: 2000, stepsDigest: DIGEST });
+    // Whatever the attempt sent or how it went: a proven Flow's replay that pressed nothing is the Flow's, and a judge that did not answer takes no proof away.
+    expect(outcomeOf({ path: "run_flow", liveSteps: 0 }, { ...SAVED, provenWhole: true }).saved).toMatchObject({ state: "ready" });
+    const repaired = outcomeOf({ path: "run_flow_then_repair" }, { ...SAVED, provenWhole: true }).saved;
+    expect(repaired).toMatchObject({ state: "ready" });
+    expect(repaired).not.toHaveProperty("repaired");
   });
 
-  it("does not say ready of a run that sent nothing, or one the rounds had to finish", () => {
-    expect(outcomeOf({ path: "run_flow", liveSteps: 0 }).saved).toMatchObject({ state: "partly_works", trust: "unproven" });
-    expect(outcomeOf({ path: "run_flow_then_repair" }).saved).toMatchObject({ state: "partly_works", trust: "unproven" });
-    expect(outcomeOf({ path: "run_flow_then_explore" }).saved).toMatchObject({ state: "partly_works", trust: "unproven" });
+  it("does not say ready of a whole run the memory decided proves nothing, though it was achieved and sent something", () => {
+    expect(outcomeOf({ path: "run_flow" }, { ...SAVED, provenWhole: false }).saved).toEqual({ state: "partly_works", trust: "unproven", flowId: FLOW, savedAtMs: 2000, stepsDigest: DIGEST });
+  });
+
+  it("does not say ready where nothing was decided", () => {
+    for (const path of ["run_flow", "run_flow_then_repair", "run_flow_then_explore"] as const) expect(outcomeOf({ path }).saved).toMatchObject({ state: "partly_works", trust: "unproven" });
+  });
+
+  it("says when a proven Flow last worked, and not when an attempt at it was stopped", () => {
+    const row = (fields: Partial<AutomationStudioTaskAttempt>, provenWhole: boolean): AutomationStudioAnswerFirstAttemptRecord => ({ attempt: attempt({ path: "run_flow", ...fields }), tried: { version: 1, tried: [], approaches: 0 }, ...SAVED, provenWhole });
+    const worked = row({ attemptId: "attempt.1", endedAtMs: 2000 }, true);
+    const otherTask = row({ taskId: "task.2", attemptId: "attempt.2", startedAtMs: 2500, endedAtMs: 2600 }, true);
+    const stopped = row({ attemptId: "attempt.3", status: "stopped_by_person", startedAtMs: 3000, endedAtMs: 4000 }, true);
+    expect(automationStudioAnswerFirstOutcomeOfRecord([worked, otherTask, stopped], 2, FLOW).saved).toMatchObject({ state: "ready", savedAtMs: 4000, lastWorkedAtMs: 2000 });
   });
 
   it("says the saved steps ran and were repaired only of a run of them whose stopping step was repaired (t878)", () => {

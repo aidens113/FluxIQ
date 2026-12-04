@@ -1,16 +1,16 @@
 // A Flow's recordings for a service with no project storage (in-process hosts and tests), with
 // the project store's rules (`./project-store.ts`): each trace copied in closed under the
-// recording's id, saving idempotent, replacing deleting the old one and noting why. Held for the
-// life of the process.
+// recording's id, saving one kept in its place until it was whole, replacing deleting the old one and
+// noting why. Held for the life of the process.
 
 import { ClientGatewayTraceMemoryStore } from "../../../../client-gateway/index.ts";
 import { automationStudioGatewayTraceClosedCopy } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
-import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings } from "./offline-input.ts";
+import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings, AutomationStudioFlowRecordingWay } from "./offline-input.ts";
 import { automationStudioFlowRecordingChecked } from "./recording-check.ts";
 import { automationStudioFlowRecordingTraceOperations } from "./trace-operations.ts";
 import { AutomationStudioFlowRecordingTraces } from "./trace-source.ts";
 
-type Kept = { readonly row: Pick<AutomationStudioFlowRecording, "recordingId" | "attemptId" | "at" | "route" | "place">; readonly store: ClientGatewayTraceMemoryStore };
+type Kept = { readonly row: Pick<AutomationStudioFlowRecording, "recordingId" | "attemptId" | "at" | "route" | "place" | "way">; readonly store: ClientGatewayTraceMemoryStore };
 type Note = { readonly recordingId: string; readonly replacedBy: string; readonly reason: string; readonly at: number };
 
 export class AutomationStudioMemoryFlowRecordings implements AutomationStudioFlowRecordings {
@@ -39,12 +39,23 @@ export class AutomationStudioMemoryFlowRecordings implements AutomationStudioFlo
   async save(projectId: string, flowId: string, recording: AutomationStudioFlowRecording): Promise<void> {
     const row = automationStudioFlowRecordingChecked(recording);
     const flow = this.kept.get(flowKey(projectId, flowId)) ?? new Map<string, Kept>();
-    if (flow.has(row.recordingId)) return;
+    if (flow.get(row.recordingId)?.row.way === "whole") return;
     const store = new ClientGatewayTraceMemoryStore();
     const copied = await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: row.recordingId, into: store });
     if (copied === undefined) throw new Error(`Recording ${row.recordingId} carries no trace, so there is nothing to keep (only a recording an attempt made, or one listed, can be saved).`);
     flow.set(row.recordingId, { row, store });
     this.kept.set(flowKey(projectId, flowId), flow);
+  }
+
+  async ofAttempt(projectId: string, flowId: string, attemptId: string): Promise<AutomationStudioFlowRecording | undefined> {
+    return (await this.list(projectId, flowId)).find((recording) => recording.attemptId === attemptId);
+  }
+
+  async mark(projectId: string, flowId: string, recordingId: string, way: AutomationStudioFlowRecordingWay): Promise<void> {
+    const flow = this.kept.get(flowKey(projectId, flowId));
+    const kept = flow?.get(recordingId);
+    if (flow === undefined || kept === undefined || kept.row.way === "whole") return;
+    flow.set(recordingId, { ...kept, row: { ...kept.row, way } });
   }
 
   async replace(projectId: string, flowId: string, oldRecordingId: string, newRecordingId: string, reason: string): Promise<void> {

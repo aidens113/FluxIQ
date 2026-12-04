@@ -7,7 +7,7 @@ import { RunHistory } from "./RunHistory";
 import { RunControlBar } from "./RunControlBar";
 import { useRunControl } from "./useRunControl";
 import { commitRuntimeRunChanged } from "./run-commands";
-import { flowRunSummary, PersonNeededModal, RUN_STARTING_STATE, runLiveStateAfter, usePersonAsk, type RunLiveState } from "../fluxnode-runs";
+import { flowRunSummary, PersonNeededModal, RUN_STARTING_STATE, runLiveStateAfter, usePersonAsk, WaitingRunCard, WaitingRuns, type PanelRunResult, type RunLiveState } from "../fluxnode-runs";
 import { sortRuntimeRunsForDebugView } from "./run-detail-model";
 import {
   buildAutomationRuntimeRunPayload,
@@ -62,6 +62,7 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
   const [runningMode, setRunningMode] = useState<string | null>(null);
   const [runError, setRunError] = useState("");
   const [lastRun, setLastRun] = useState<any | null>(null);
+  const [lastResult, setLastResult] = useState<PanelRunResult | null>(null);
   const [localRunIds, setLocalRunIds] = useState<string[]>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [activeRunStartedAt, setActiveRunStartedAt] = useState<number | null>(null);
@@ -121,7 +122,11 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
     setLastMode(mode);
     const started = await props.commands.startRun({ projectId: payload.payload.projectId, flowId: payload.payload.flowId, inputs: payload.payload.inputs, ...runChoiceOf(mode) });
     if (!started.ok) { setRunningMode(null); setRunError(started.error); return; }
-    const runId = started.run.runId;
+    await followStarted(started.run.runId, generation);
+  };
+  /** Follows a run just started, or one that carries an earlier run on, to its end. */
+  const followStarted = async (runId: string, generation: number) => {
+    setLastResult(null);
     rememberLocalRun(runId);
     commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId });
     setActiveRunId(runId);
@@ -138,6 +143,12 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
     commitRuntimeRunChanged({ projectId: props.projectId, flowId: props.flow?.flowId, runId });
     if (!ended.ok) { setRunError(ended.error); return; }
     setLastRun(flowRunSummary(ended.result));
+    setLastResult(ended.result);
+  };
+  const carriedOn = (runId: string) => {
+    setRunError("");
+    setRunningMode(lastMode);
+    void followStarted(runId, ++runGenerationRef.current);
   };
   const requestRun = (mode: AutomationRuntimeUiRunMode) => { void runFlow(mode); };
   const stopRun = async () => {
@@ -193,6 +204,8 @@ export function FlowRunViewContent(props: FlowRunViewProps & { commands: Runtime
       {activeRunId ? <RunControlBar control={runControl} {...(props.onOpenReadinessTarget ? { onOpenInstructions: () => props.onOpenReadinessTarget?.("instructions") } : {})} /> : null}
       {runError ? <div role="alert"><p className="automation-runtime-message">{runError}</p>{props.onOpenReadinessTarget ? <button className="button" onClick={() => props.onOpenReadinessTarget?.("instructions")} type="button">Open task Instructions</button> : null}</div> : null}
       {lastRun ? <RuntimePostRunSummary result={lastRun} {...(props.onOpenAdaptation ? { onOpenAdaptation: props.onOpenAdaptation } : {})} /> : null}
+      {lastResult ? <WaitingRunCard key={lastResult.runId} result={lastResult} onCarriedOn={carriedOn} /> : null}
+      {props.flow?.flowId && !activeRunId ? <WaitingRuns flowId={props.flow.flowId} except={lastResult?.runId} onCarriedOn={carriedOn} /> : null}
       <PersonNeededModal ask={person} />
       <RuntimeHistoryAndReplays
         flowId={props.flow?.flowId}

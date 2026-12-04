@@ -7,7 +7,7 @@ import { fakeTasks } from "../../../../testing/index.ts";
 import type { ChatTaskOutcome } from "../../../../chat/ports/index.ts";
 import type { ChatAttemptProvenance } from "../../../../chat/ports/index.ts";
 import type { TaskStep } from "../../port.ts";
-import { attemptEntry, clockWords, deleteWords, FROM_SAVED, groupTasks, ownWaitingWords, stepRuns, taskActions, taskRow, taskState, whereItGotTo, WORKED_OUT } from "../index.ts";
+import { attemptEntry, clockWords, deleteWords, FROM_SAVED, groupTasks, ownWaitingWords, ownWaitOf, stepRuns, taskActions, taskRow, taskState, whereItGotTo, WORKED_OUT } from "../index.ts";
 
 // A Friday afternoon, local time, so "yesterday", "Tuesday" and "today" read the same wherever the tests run.
 const NOW = new Date(2027, 0, 15, 15, 30).getTime();
@@ -43,6 +43,21 @@ test("each state is one plain phrase, a tick only for a confirmed result, and ne
   }
   const person = taskState(waitingFor(tasks.waiting.summary.latest, "person_only_check"));
   assert.equal(person.words, "Needs you on the page");
+});
+
+test("a wait for a client, and one that needs its secret inputs again, are the answer turn's to say and to carry on", () => {
+  const latest = fakeTasks(NOW).interrupted.summary.latest;
+  const port = { carryOn: async () => ({ ok: true, value: { attemptId: "a" } }) } as unknown as Parameters<typeof taskActions>[2];
+  const task = fakeTasks(NOW).interrupted.summary;
+  assert.equal(taskActions(task, latest, port, false).carryOn, true);
+  assert.equal(ownWaitOf(latest)?.headline, "Stopped partway");
+  const needs: ChatTaskOutcome = { ...latest, secretInputsNeeded: [{ name: "code", takes: "text" }] };
+  assert.equal(taskActions(task, needs, port, false).carryOn, false, "carrying it on without them would be refused");
+  assert.equal(ownWaitOf(needs), undefined);
+  assert.deepEqual([taskState(needs).key, taskState(needs).words], ["needs_secrets", "Needs its secret inputs again"]);
+  const client = waitingFor(latest, "client_not_connected");
+  assert.equal(ownWaitOf(client), undefined);
+  assert.deepEqual([taskState(client).key, taskState(client).words], ["needs_client", "Waiting for a client to connect"]);
 });
 
 test("a reason this screen does not know is a plain wait, and read as a string", () => {

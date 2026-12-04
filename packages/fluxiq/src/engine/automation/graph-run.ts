@@ -139,13 +139,13 @@ async function runGraphFromSeed(
   onExecutedTrace?: (executed: AutomationStudioGraphExecutionTrace, saved: AutomationStudioGraphExecutionTrace) => void
 ): Promise<AutomationStudioGraphExecutionTrace> {
   const startedAt = seed?.startedAt ?? options.now?.() ?? Date.now();
-  const { referenceNow: suppliedReferenceNow, ...baseOptions } = options;
+  const { referenceNow: suppliedReferenceNow, progress, ...baseOptions } = options;
   const referenceNow = automationStudioReferenceNow(seed?.referenceNow) ?? automationStudioReferenceNow(suppliedReferenceNow) ?? automationStudioReferenceNow(startedAt);
   const executionOptions = automationStudioHumannessSeeded({ ...baseOptions, ...(referenceNow !== undefined ? { referenceNow } : {}) }, startedAt);
   try {
     await options.commandRun?.checkpoint();
     // The run executes as its frame, pushed for exactly as long as it runs (`frames/graph-frame.ts`).
-    return await runAutomationStudioGraphInFrame(flow, executionOptions, runAutomationStudioGraph, (framed) => runGraphToTrace(flow, framed, startedAt, seed, onExecutedTrace));
+    return await runAutomationStudioGraphInFrame(flow, executionOptions, runAutomationStudioGraph, (framed) => runGraphToTrace(flow, framed, startedAt, seed, onExecutedTrace, progress));
   } catch (error) {
     await options.commandRun?.stop("executor.graph_stopped");
     const fault = automationStudioFaultFromThrownError(error, { now: options.now?.() ?? Date.now(), aborted: options.signal?.aborted === true });
@@ -169,7 +169,8 @@ async function runGraphToTrace(
   options: AutomationStudioGraphExecutionOptions,
   startedAt: number,
   seed: AutomationStudioGraphRunSeed | undefined,
-  onExecutedTrace?: (executed: AutomationStudioGraphExecutionTrace, saved: AutomationStudioGraphExecutionTrace) => void
+  onExecutedTrace: ((executed: AutomationStudioGraphExecutionTrace, saved: AutomationStudioGraphExecutionTrace) => void) | undefined,
+  progress: AutomationStudioGraphExecutionOptions["progress"]
 ): Promise<AutomationStudioGraphExecutionTrace> {
   // A run's secret inputs travel beside it, never in its inputs (`runtime/run-secrets/`); here they answer a
   // binding to their name like any input, and an input the run was given by that name wins.
@@ -180,7 +181,7 @@ async function runGraphToTrace(
   try {
     const inputUse = port ? await InputUse.enter(port, flow.flowId, options, suppliedInputs, secrets !== undefined, seed !== undefined) : undefined;
     const prepared = inputUse?.inputs;
-    return await runGraphWithInputs(flow, prepared ? { ...options, inputs: prepared } : options, startedAt, seed, onExecutedTrace, inputUse);
+    return await runGraphWithInputs(flow, prepared ? { ...options, inputs: prepared } : options, startedAt, seed, onExecutedTrace, inputUse, progress);
   } finally {
     if (port) InputUse.close(port);
   }
@@ -193,7 +194,8 @@ async function runGraphWithInputs(
   startedAt: number,
   seed: AutomationStudioGraphRunSeed | undefined,
   onExecutedTrace: ((executed: AutomationStudioGraphExecutionTrace, saved: AutomationStudioGraphExecutionTrace) => void) | undefined,
-  inputUse: AutomationStudioGraphInputUseFrame | undefined
+  inputUse: AutomationStudioGraphInputUseFrame | undefined,
+  progress: AutomationStudioGraphExecutionOptions["progress"]
 ): Promise<AutomationStudioGraphExecutionTrace> {
   const withholding = automationStudioTraceWithholding();
   const runState = automationStudioRunState(options, automationStudioCallerProgress(options.invocation));
@@ -210,9 +212,28 @@ async function runGraphWithInputs(
   const lifecycle = automationStudioStepLifecycleFrame();
   // Each pass over a node is a timed step of the step log (`step-loop/step-timing.ts`); the last ends as the run leaves the loop.
   const timing = automationStudioStepTiming();
+  const attempts: AutomationStudioNodeAttemptTrace[] = seed ? [...seed.attempts] : [];
+  // What a child withheld by value or captured as rows, this frame's trace withholds and marks as well.
+  const includeChildren = (ended: readonly AutomationStudioNodeAttemptTrace[]): void => {
+    for (const attempt of ended) {
+      const childWithheld = attempt.childTrace ? withheldBySavedTrace.get(attempt.childTrace) : undefined;
+      if (childWithheld) withholding.include(childWithheld);
+      const childCaptured = attempt.childTrace ? capturedBySavedTrace.get(attempt.childTrace) : undefined;
+      if (childCaptured) runState.records.include(childCaptured);
+    }
+  };
+  // Each value is kept once (`node-execution/shared-inputs.ts`), then rows are replaced, while the trace
+  // holds the run's very objects: the rewrites after these copy what they change, found by identity no more.
+  const withheldOf = (defended: AutomationStudioGraphExecutionTrace): AutomationStudioGraphExecutionTrace => withholding.apply(automationStudioWithholdRunInputs(automationStudioTraceWithSharedInputs(runState.records.apply(defended), options.inputs ?? {}), options.inputs ?? {}));
+  // Asked where a bound overtakes this run (`composite/child-bounds.ts`): the attempts that ended, as the saved trace would hold them.
+  if (progress) progress.attempts = () => {
+    const ended = [...attempts];
+    includeChildren(ended);
+    return withheldOf({ status: "cancelled", startedAt, finishedAt: startedAt, attempts: ended, values: {}, effects: [] }).attempts;
+  };
   const start = async () => {
     try {
-      return await executeAutomationStudioGraph(flow, options, startedAt, withholding, runState, lifecycle, repeatTraceProvenance, timing, seed, inputUse);
+      return await executeAutomationStudioGraph(flow, options, startedAt, withholding, runState, lifecycle, repeatTraceProvenance, timing, attempts, seed, inputUse);
     } finally {
       timing.end();
     }
@@ -224,21 +245,14 @@ async function runGraphWithInputs(
   automationStudioStepEndFrameIncident(options.invocation, executed);
   // A run stopped as Outcome uncertain keeps its trace: in a required run the latch that would refuse this checkpoint is why it stopped.
   if (executed.failure?.code !== "run.outcome_uncertain") await options.commandRun?.checkpoint();
-  for (const attempt of executed.attempts) {
-    const childWithheld = attempt.childTrace ? withheldBySavedTrace.get(attempt.childTrace) : undefined;
-    if (childWithheld) withholding.include(childWithheld);
-    const childCaptured = attempt.childTrace ? capturedBySavedTrace.get(attempt.childTrace) : undefined;
-    if (childCaptured) runState.records.include(childCaptured);
-  }
-  // Each value is kept once (`node-execution/shared-inputs.ts`), then rows are replaced, while the trace
-  // holds the run's very objects: the rewrites after these copy what they change, found by identity no more.
+  includeChildren(executed.attempts);
   // What the run survived rides on the trace, so a host that persists a run
   // persists the faults it absorbed without a store of its own. A fault computed
   // and discarded is the shape of bug this repository keeps meeting.
   // The paces it held nodes to ride beside it: a learned one is what a promotion writes back.
   const defence = runState.defence.summary(), pace = runState.pace.summary();
   const defended = automationStudioTraceWithHumanness(defence || pace ? { ...executed, ...(defence ? { defence } : {}), ...(pace ? { pace } : {}) } : executed, options);
-  const withheld = withholding.apply(automationStudioWithholdRunInputs(automationStudioTraceWithSharedInputs(runState.records.apply(defended), options.inputs ?? {}), options.inputs ?? {}));
+  const withheld = withheldOf(defended);
   const saved = automationStudioTraceWithLifecycle(withheld, lifecycle, options.invocation);
   repeatTraceProvenance.copy(trace, defended);
   repeatTraceProvenance.copy(trace, saved);
@@ -299,11 +313,11 @@ async function executeAutomationStudioGraph(
   lifecycle: AutomationStudioStepLifecycleFrame,
   repeatTraceProvenance: ReturnType<typeof automationStudioRuntimeRepeatTraceProvenance.frame>,
   timing: AutomationStudioStepTiming,
+  attempts: AutomationStudioNodeAttemptTrace[],
   seed?: AutomationStudioGraphRunSeed,
   inputUse?: AutomationStudioGraphInputUseFrame
 ): Promise<AutomationStudioGraphExecutionTrace> {
   const now = options.now ?? Date.now;
-  const attempts: AutomationStudioNodeAttemptTrace[] = seed ? [...seed.attempts] : [];
   // A resumed run keeps what it had computed, with the caller's own inputs put
   // back over it: the seed comes from a saved trace, whose run inputs are
   // withheld, and a host that supplies them again gets the real ones back.

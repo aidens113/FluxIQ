@@ -1,7 +1,9 @@
 // A refusal made before any model call, as the answer-first path returns it (plan, "Keep Going
 // Until The Result"): a normal `status: "setup_needed"` that says what to do, with no attempt
 // started. No failure is reported, because no task was tried. A code the table does not answer
-// for, and a person's Stop, go on as they were thrown.
+// for, and a person's Stop, go on as they were thrown. **Whatever a stopped build threw is its Stop**
+// (`stopping`, the build's own cancellation), however the stage it was in classified it: a Stop is
+// nothing a person can set up.
 //
 // **A call only a person can get past** (a key rejected, an unknown model, a request the provider will not take, a provider
 // that said to come back later than Core waits, a call that throws the same thing every time: `../../../../../runtime/answer-first/keep-going/refused-request.ts`, t1131) is the same step, whether or not the
@@ -34,8 +36,8 @@ export type AutomationStudioAnswerFirstSetupNeeded = {
 };
 
 /** The setup step for a refusal the table answers for, said in the chat; anything else thrown again (header). */
-export function automationStudioAnswerFirstSetupOnRefusal(request: { projectId: string; flowId: string }, error: unknown): AutomationStudioGenerateFlowBootstrapAdaptationResult {
-  const code = (error as { name?: unknown } | null)?.name === "AbortError" ? undefined : parseAutomationStudioFlowBootstrapGenerationError(error)?.code;
+export function automationStudioAnswerFirstSetupOnRefusal(request: { projectId: string; flowId: string }, error: unknown, stopping?: AbortSignal): AutomationStudioGenerateFlowBootstrapAdaptationResult {
+  const code = stopping?.aborted === true || (error as { name?: unknown } | null)?.name === "AbortError" ? undefined : parseAutomationStudioFlowBootstrapGenerationError(error)?.code;
   const refused = code === undefined ? undefined : automationStudioAnswerFirstRefusedRequest(error);
   const step = code === undefined ? undefined : automationStudioAnswerFirstPreModelStep(code) ?? refused;
   if (code === undefined || !step) throw error;

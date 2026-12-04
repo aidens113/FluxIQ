@@ -397,6 +397,7 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
         void destination.retry();
       }
     });
+    thread.clear();
     thread = createThreadView(threadOptions());
     column.replaceChildren(...columnParts());
   }
@@ -730,6 +731,7 @@ export function createChatWidget(transport: ChatTransport, options: ChatWidgetOp
       active = next;
       stopTimer();
       if (!next) {
+        thread.clearTyped();
         feed.stop();
         controller.setConnected(false);
         refreshControls(true);

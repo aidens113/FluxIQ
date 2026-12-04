@@ -36,7 +36,7 @@ if (run.status === "achieved") console.log(run.outputs.tasks); // typed
 ```
 
 - `inputs` and `outputs` take zod schemas or raw JSON Schema in the contracts' subset. A `pattern` beside a `format` is dropped; a bare `pattern` is an `SdkError` that suggests a format.
-- A run ends `achieved`, `budget_out`, `stopped`, `waiting_for_person` or `failed`. A budget-out, waiting or person-stopped run carries a `resumeHandle` for `fluxiq.resume(node, handle, { addBudgetUsd })`. The engine never keeps a run's secret inputs, so a run it read back after restarting goes on only once they are given again (one that waits for a person says so in `waitingFor`): `fluxiq.resume(node, handle, { secretInputs: { password } })`. A `failed` run has nothing to resume: its `endingCode` names why (`offline_engine_failed`, `pipeline_failed` or `run_failed`) and its `endingCause` says it in plain words.
+- A run ends `achieved`, `budget_out`, `stopped`, `waiting_for_person` or `failed`. A budget-out, waiting or person-stopped run carries a `resumeHandle` for `fluxiq.resume(node, handle, { addBudgetUsd })`. The engine never keeps a run's secret inputs, so a run it read back after restarting goes on only once they are given again (its result lists them in `secretInputsNeeded`, and one that waits for a person says so in `waitingFor`): `fluxiq.resume(node, handle, { secretInputs: { password } })`. A `failed` run has nothing to resume: its `endingCode` names why (`offline_engine_failed`, `pipeline_failed` or `run_failed`) and its `endingCause` says it in plain words.
 - `check` runs in your process when the engine asks. `onPersonNeeded` answers a person-only moment. `signal` stops the run.
 - `fluxiq.stream(node, inputs)` yields every event of a run as it happens.
 - `pipeline("name").fromInput("rows").map(node, {...}).sink(...).build()` builds a data pipeline definition.
@@ -146,7 +146,9 @@ when the client holds a device. Keys, settings and projects live in the panel.
 | Command | Does |
 | --- | --- |
 | `fluxiq init` | Creates `~/.fluxiq` with an owner Ed25519 key pair (owner-only permissions) and a `[default]` profile. Writes nothing into the project. |
-| `fluxiq dev` | Runs the engine's own `fluxiq dev` when the `fluxiq` package is installed; says how to install it otherwise. |
+| `fluxiq dev` | Starts the local engine. Runs in the `fluxiq` package, so it needs that package in the project and says how to install it otherwise. |
+| `fluxiq storage <step>` | Inspects, sets up, migrates or rolls back a data directory's storage, offline. Needs the `fluxiq` package, like `dev`. |
+| `fluxiq help` | Lists every command with its flags and environment variables; `fluxiq <command> --help` prints one command's part. |
 | `fluxiq runs` | Lists runs. |
 | `fluxiq inspect <runId> [--events]` | Shows a run's state, result and events. |
 | `fluxiq pin <name>` | Pins the learned Flow and writes `fluxiq/pinned/<name>.flow.json` for review. |

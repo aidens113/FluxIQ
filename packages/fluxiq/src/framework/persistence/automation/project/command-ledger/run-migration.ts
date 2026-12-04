@@ -16,7 +16,7 @@ const RECORD_RUN = "case when json_valid(claim_json) and json_type(claim_json, '
  * such a claim holds its run as any other does, and stops no run but its own.
  */
 export const AUTOMATION_STUDIO_COMMAND_RUN_MIGRATION: AutomationStudioSchemaMigration = {
-  id: "0045_gateway_command_runs_v1",
+  id: "0046_gateway_command_runs_v1",
   statements: [
     "alter table gateway_command_claims add column run_id text",
     `update gateway_command_claims set run_id = ${RECORD_RUN}`,

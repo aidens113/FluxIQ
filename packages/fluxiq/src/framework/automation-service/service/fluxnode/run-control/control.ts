@@ -13,6 +13,7 @@ import type { AutomationStudioService } from "../../../service.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
 import type { FluxNodeServiceRefusal } from "../fluxnode-service.ts";
 import { FLUXNODE_PARKED } from "./parked-words.ts";
+import { fluxNodeRecordRunControl } from "./trace.ts";
 
 const PARKED = "This run was set aside, so there is nothing left to hand back. Resume it, and it goes on from how things stand now.";
 const NOT_LIVE = "Nothing in this run is at a step that can be handed over right now. Try again when it is running its steps.";
@@ -24,9 +25,12 @@ export async function fluxNodeRunControl(service: Pick<AutomationStudioService, 
   const live = [...run.sessionRunIds].reverse().find((sessionRunId) => service.runControl.snapshot(projectId, sessionRunId) !== null);
   if (live === undefined) return { code: "invalid_request", message: NOT_LIVE };
   if (request.action === "take_over") {
-    const held = service.runControl.pause(projectId, live, { holder: "person", reason: "A person took the run over." });
+    const reason = "A person took the run over.";
+    fluxNodeRecordRunControl(run, { action: "pause", holder: "person", reason });
+    const held = service.runControl.pause(projectId, live, { holder: "person", reason });
     return held ? undefined : { code: "invalid_request", message: NOT_LIVE };
   }
+  fluxNodeRecordRunControl(run, { action: "resume", afterManualAction: true });
   const resumed = await service.instructionAuthority.resume(projectId, live, { afterManualAction: true });
   return resumed ? undefined : { code: "invalid_request", message: NOT_LIVE };
 }

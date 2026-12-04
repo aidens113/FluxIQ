@@ -122,7 +122,7 @@ describe("closed actual project SQL run admission", () => {
         "drop table gateway_command_changes",
         ...["gateway_command_claims_run_idx", "gateway_command_claims_project_idx", "gateway_command_claims_misfiled_idx", "mutation_records_ledger_unsound_idx", "mutation_records_ledger_owner_idx"].map((index) => `drop index ${index}`),
         ...["filed_run_id", "project_id", "run_id"].map((column) => `alter table gateway_command_claims drop column ${column}`),
-        "delete from automation_schema_migrations where migration_id = '0045_gateway_command_runs_v1'"
+        "delete from automation_schema_migrations where migration_id = '0046_gateway_command_runs_v1'"
       ]) await lease.database.run(sql);
     } finally { await lease.release(); }
     const reopened = await Store.open({ pool, projectId: "project.1" });

@@ -15,6 +15,7 @@ const contractsSource = fileURLToPath(new URL("../contracts/src/", import.meta.u
 // `@fluxiq/sdk` likewise resolves to its source (the FluxNode acceptance test drives the real client),
 // because its `dist` is untracked and nothing in `vitest run` rebuilds it.
 const sdkSource = fileURLToPath(new URL("../sdk/src/index.ts", import.meta.url));
+const sdkCliSource = fileURLToPath(new URL("../sdk/src/cli/index.ts", import.meta.url));
 const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 
 // `pnpm test` runs this package in two groups, one after the other
@@ -33,6 +34,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@fluxiq\/sdk$/u, replacement: sdkSource },
+      { find: /^@fluxiq\/sdk\/cli$/u, replacement: sdkCliSource },
       { find: /^@fluxiq\/contracts$/u, replacement: `${contractsSource}index.ts` },
       { find: /^@fluxiq\/contracts\/(.+)$/u, replacement: `${contractsSource}$1.ts` }
     ]
