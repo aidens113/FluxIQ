@@ -5,16 +5,19 @@
 // (`./contract-compatibility.ts`). A legacy trace whose events name no session
 // is read with its one session attached when the trace shows it held one
 // (`trace-replay/session-references/`), and refused otherwise. The matcher
-// stands in for one session: the one named, else the one the recorded
-// operations went to; operations sent to several sessions with none named are
-// `ambiguous_context`. A refused trace answers every command with its gap and
-// never with a recorded answer.
+// stands in for one client: the session named, else the line of sessions the
+// recorded operations ran on (`./session-line.ts`: one session, or the sessions
+// one client held one after another when it left and came back). Operations
+// sent to several sessions the trace does not prove were one client's, with
+// none named, are `ambiguous_context`, with why. A refused trace answers every
+// command with its gap and never with a recorded answer.
 
-import { clientGatewayTraceEventSessionBound, clientGatewayTraceEventsWithOnlySession, evaluateClientGatewayTraceSessionReferences, readClientGatewayTraceSessions } from "../trace-replay/index.ts";
+import { clientGatewayTraceEventsWithOnlySession, evaluateClientGatewayTraceSessionReferences, readClientGatewayTraceSessions } from "../trace-replay/index.ts";
 import { evaluateClientGatewayTraceCompleteness, type ClientGatewayTraceCompletenessIssue, type ClientGatewayTraceEvent, type ClientGatewayTraceManifest, type ClientGatewayTraceStore } from "../trace/index.ts";
 import { clientGatewayTraceContractCompatibility } from "./contract-compatibility.ts";
 import { readClientGatewayTraceOperation } from "./operation/index.ts";
 import { clientGatewayTraceRecordedDeliveries } from "./recorded-deliveries.ts";
+import { clientGatewayTraceSessionLine } from "./session-line.ts";
 import type { ClientGatewayTraceMatcherAdmission, ClientGatewayTraceMatcherGapReason, ClientGatewayTraceRecordedOperation } from "./types.ts";
 
 const ARTIFACT_ISSUES: ReadonlySet<string> = new Set(["missing_artifact", "artifact_integrity"]);
@@ -41,15 +44,17 @@ export async function admitClientGatewayTraceForMatching(input: {
   const events = references.status === "single_session" ? clientGatewayTraceEventsWithOnlySession(stored) : stored;
   const all = recordedOperations(events);
   if ("unreadable" in all) return refused(manifest, "incomplete_capture", all.unreadable);
-  const sessionRef = input.sessionRef ?? servedSession(events, all);
-  if (sessionRef === undefined) return refused(manifest, "ambiguous_context", "the trace's operations went to more than one session and none was named");
-  const operations = all.filter((operation) => operation.session === sessionRef);
-  const claimedView = sessionRef === null ? null : readClientGatewayTraceSessions(manifest, events).find((session) => session.ref === sessionRef)?.claimedView ?? null;
-  return { manifest, refusal: null, sessionRef, claimedView, operations, deliveries: clientGatewayTraceRecordedDeliveries(events, operations, sessionRef) };
+  const line = input.sessionRef === undefined ? clientGatewayTraceSessionLine(events, all) : { status: "line" as const, sessions: [input.sessionRef] };
+  if (line.status === "refused") return refused(manifest, "ambiguous_context", line.detail);
+  const { sessions } = line;
+  const operations = all.filter((operation) => operation.session !== undefined && sessions.includes(operation.session));
+  const [first] = sessions;
+  const claimedView = first === undefined ? null : readClientGatewayTraceSessions(manifest, events).find((session) => session.ref === first)?.claimedView ?? null;
+  return { manifest, refusal: null, sessions, claimedView, operations, deliveries: clientGatewayTraceRecordedDeliveries(events, operations, sessions) };
 }
 
 function refused(manifest: ClientGatewayTraceManifest | null, reason: ClientGatewayTraceMatcherGapReason, detail: string): ClientGatewayTraceMatcherAdmission {
-  return { manifest, refusal: { reason, detail }, sessionRef: null, claimedView: null, operations: [], deliveries: { opening: [], segments: [] } };
+  return { manifest, refusal: { reason, detail }, sessions: [], claimedView: null, operations: [], deliveries: { opening: [], segments: [] } };
 }
 
 function issueReason(issues: readonly ClientGatewayTraceCompletenessIssue[]): ClientGatewayTraceMatcherGapReason {
@@ -76,18 +81,6 @@ function recordedOperations(events: readonly ClientGatewayTraceEvent[]): ClientG
     operations.push({ ...operation, sequence: event.sequence, logicalMs: event.time.logicalMs, commandId, session: event.session, redacted: event.redactions.length > 0 });
   }
   return operations;
-}
-
-/** The one session the operations went to; with none, the trace's one session (or `null`); `undefined` when there are several. */
-function servedSession(events: readonly ClientGatewayTraceEvent[], operations: readonly ClientGatewayTraceRecordedOperation[]): string | null | undefined {
-  const targeted = new Set(operations.map((operation) => operation.session));
-  if (targeted.size > 1) return undefined;
-  const [only] = targeted;
-  if (only !== undefined) return only;
-  // A host's own stream belongs to no session (`../trace-replay/session-references/session-bound.ts`), so it never makes a second one.
-  const sessions = new Set(events.filter(clientGatewayTraceEventSessionBound).map((event) => event.session));
-  const [single] = sessions;
-  return sessions.size === 1 && single !== undefined ? single : null;
 }
 
 function isRecord(value: unknown): value is { readonly [key: string]: unknown } {

@@ -56,6 +56,7 @@ describe("the session view a trace records when it first claims a session", () =
         event: "session.claimed",
         sessionId: SESSION_ID,
         clientId: "client.claim",
+        pairedClient: "client-1",
         view: {
           clientType: "extension",
           name: "Example client",

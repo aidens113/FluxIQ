@@ -52,7 +52,7 @@ describe("admitting a trace that carries a host's own artifact", () => {
     const store = await storeWith([...operationFree, hostArtifact(last)], recorded);
     const admission = await admitClientGatewayTraceForMatching({ store, traceId: recorded.trace.traceId, contractVersions: PROTOCOL });
     expect(admission.refusal).toBeNull();
-    expect(admission.sessionRef).toBe(session);
+    expect(admission.sessions).toEqual([session]);
   });
 
   it("still refuses a gateway event that lacks its session reference", async () => {

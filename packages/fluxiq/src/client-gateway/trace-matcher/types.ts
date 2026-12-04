@@ -24,7 +24,7 @@ export type ClientGatewayTraceMatcherInput = {
   clock: ClientGatewayTraceMatcherClock;
   /** The contract versions this reader speaks; each must equal the version the trace recorded. */
   contractVersions: Readonly<Record<string, string>>;
-  /** The trace's reference to the session the matcher stands in for. Default: the one session the recorded operations went to. */
+  /** The trace's reference to the session the matcher stands in for. Default: the line of sessions the recorded operations went to (`./session-line.ts`). */
   sessionRef?: string;
   /** Asked to answer a changed command the trace holds no strict match for (`ClientGatewayTraceReevaluator`); without it, every mismatch is a gap. */
   reevaluator?: ClientGatewayTraceReevaluator;
@@ -136,12 +136,23 @@ export type ClientGatewayTraceMatcherRefusal = {
   readonly detail: string;
 };
 
-/** A trace read and judged for matching: refused, or its operations and deliveries for one session. */
+/**
+ * The sessions one client held one after another while a trace was recorded, in recorded order
+ * (`./session-line.ts`): one for a client that never left, several for one that left and came back,
+ * none for a trace that met no session. `refused`: the trace's operations went to several sessions
+ * and the trace does not prove they were one client's, with why in plain words.
+ */
+export type ClientGatewayTraceSessionLine =
+  | { readonly status: "line"; readonly sessions: readonly string[] }
+  | { readonly status: "refused"; readonly detail: string };
+
+/** A trace read and judged for matching: refused, or its operations and deliveries for one client's line of sessions. */
 export type ClientGatewayTraceMatcherAdmission = {
   readonly manifest: ClientGatewayTraceManifest | null;
   readonly refusal: ClientGatewayTraceMatcherRefusal | null;
-  readonly sessionRef: string | null;
-  /** The session's public view as the trace recorded it when it first claimed the session; `null` without that record. */
+  /** The trace's references to the sessions the matcher stands in for, in recorded order: the one named, else the line the recorded operations ran on. */
+  readonly sessions: readonly string[];
+  /** The client's public view as the trace recorded it when it first claimed the line's first session; `null` without that record. */
   readonly claimedView: ClientGatewayClientHello | null;
   readonly operations: readonly ClientGatewayTraceRecordedOperation[];
   readonly deliveries: ClientGatewayTraceMatcherDeliveries;

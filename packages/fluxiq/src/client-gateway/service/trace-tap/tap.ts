@@ -102,6 +102,8 @@ export class ClientGatewayTraceTap {
   private readonly routes = new Map<string, Route>();
   /** Per trace, the opaque reference it gave each session it met (`session-1`, ...), so an event says whose it is without a session id or token. */
   private readonly sessionRefs = new Map<ClientGatewayTraceSink, Map<string, string>>();
+  /** Per trace, the opaque reference it gave each paired client whose session it claimed (`client-1`, ...): equal on two claims only for one paired client, and the trusted client id itself stays out of the claim. */
+  private readonly pairedRefs = new Map<ClientGatewayTraceSink, Map<string, string>>();
 
   constructor(options: ClientGatewayTraceTapOptions) {
     this.source = options.source;
@@ -303,13 +305,17 @@ export class ClientGatewayTraceTap {
    * The session's public view, into the trace that just claimed it; nothing when the session record cannot be read.
    * With it goes what Core already holds for the session (`holdsOf`), which the client sent before this trace
    * claimed it and so is in no recorded message: a replay reads it as what the session showed when the run began.
-   * Nothing is asked of the client for it.
+   * Nothing is asked of the client for it. `pairedClient` is this trace's own reference to the paired client Core
+   * holds the session as (`pairedRef`), the one thing that says two sessions of a recording were the same client
+   * (`../../trace-matcher/session-line.ts`, t1142): a client id is whatever a client says of itself. A session Core
+   * holds as no paired client has none.
    */
   private recordClaimedView(sink: ClientGatewayTraceSink, sessionId: string): void {
     const session = this.sessionViewOf?.(sessionId);
     if (session === undefined) return;
     const event = CLIENT_GATEWAY_TRACE_LIFECYCLE_EVENTS.sessionClaimed;
-    const value = { event, sessionId, clientId: session.clientId, view: clientGatewayTraceSessionView(session), ...this.heldFor(sessionId) };
+    const paired = session.trustedClientId === undefined ? {} : { pairedClient: this.pairedRef(sink, session.trustedClientId) };
+    const value = { event, sessionId, clientId: session.clientId, ...paired, view: clientGatewayTraceSessionView(session), ...this.heldFor(sessionId) };
     this.recordInto(sink, this.tapInput("lifecycle", event, null, CLIENT_GATEWAY_TRACE_TAP_SCHEMAS.lifecycle, value, NO_REDACTIONS), sessionId);
   }
 
@@ -338,6 +344,7 @@ export class ClientGatewayTraceTap {
   private drop(sink: ClientGatewayTraceSink): void {
     this.claims.delete(sink);
     this.sessionRefs.delete(sink);
+    this.pairedRefs.delete(sink);
     for (const [commandId, route] of this.routes) {
       route.sinks = route.sinks.filter((held) => held !== sink);
       if (route.sinks.length === 0) this.routes.delete(commandId);
@@ -402,17 +409,12 @@ export class ClientGatewayTraceTap {
 
   /** The opaque reference `sink`'s trace gives `sessionId`: the next `session-<n>` the first time it meets it. */
   private sessionRef(sink: ClientGatewayTraceSink, sessionId: string): string {
-    let refs = this.sessionRefs.get(sink);
-    if (refs === undefined) {
-      refs = new Map();
-      this.sessionRefs.set(sink, refs);
-    }
-    let ref = refs.get(sessionId);
-    if (ref === undefined) {
-      ref = `session-${refs.size + 1}`;
-      refs.set(sessionId, ref);
-    }
-    return ref;
+    return refOf(this.sessionRefs, sink, sessionId, "session");
+  }
+
+  /** The opaque reference `sink`'s trace gives the paired client `trustedClientId`: the next `client-<n>` the first time it claims a session of it. */
+  private pairedRef(sink: ClientGatewayTraceSink, trustedClientId: string): string {
+    return refOf(this.pairedRefs, sink, trustedClientId, "client");
   }
 
   /** Runs one sink call; a sink that answers `closed` loses its claims, and one that throws keeps its failure to itself. */
@@ -495,4 +497,19 @@ function messageOf(error: unknown): string {
 /** The kind of an error (its class name), never its message. */
 function errorKind(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
+}
+
+/** `sink`'s own reference to `id` in `held`: `<prefix>-<n>`, minted the first time the trace meets it. */
+function refOf(held: Map<ClientGatewayTraceSink, Map<string, string>>, sink: ClientGatewayTraceSink, id: string, prefix: string): string {
+  let refs = held.get(sink);
+  if (refs === undefined) {
+    refs = new Map();
+    held.set(sink, refs);
+  }
+  let ref = refs.get(id);
+  if (ref === undefined) {
+    ref = `${prefix}-${refs.size + 1}`;
+    refs.set(id, ref);
+  }
+  return ref;
 }
