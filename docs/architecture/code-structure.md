@@ -194,7 +194,10 @@ marking a file, and never on one test.
   `node ../../scripts/vitest-groups.mjs --groups=parallel,real-sql`, which runs
   `vitest run` once per group with `FLUXIQ_TEST_GROUP` set, forwards any further
   arguments (`pnpm test -- <path>`), always runs both groups, and fails if either
-  failed.
+  failed. Each group's whole output also goes to a file under the package's
+  git-ignored `test-results/vitest-groups/`: a passing group's file is deleted,
+  a failing group's is kept and named on the final `failed:` line, so a script
+  that keeps only that line still finds every failure's full message (t1143).
 - A plain `pnpm exec vitest run <path>` sets no group and runs whatever it
   names, marked or not, as long as the filters name files of one group (one
   file of either group just runs). Filters that match files of both groups, or
