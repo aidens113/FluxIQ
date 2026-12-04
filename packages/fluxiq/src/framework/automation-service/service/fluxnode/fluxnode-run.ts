@@ -12,6 +12,15 @@
 //
 // **Whose it is** (`owner`, `./callers/`): the local owner's or the person's who started it. A person's Stop
 // (`stoppedByPerson`) is one they can carry on from, so it leaves a resume handle (`./result-of.ts`).
+//
+// **Core closing is not a Stop** (`interrupt`, `./run-registry.ts` `close`): nobody asked the task to stop. It ends every
+// wait as a Stop does, but cancels nothing: the closing service stops the attempt where it stands and keeps it
+// (`../answer-first/attempt-in-flight/close.ts`), and the run waits for a person with its handle, as one Core was killed
+// under does. Whichever comes first, a Stop or Core closing, is the one the run keeps.
+//
+// **The attempt it works on** (`attemptId`) is noted once that attempt's row is on the record, and written to its record
+// at once, so a Core killed under it reads the run back as that attempt cut off, and its resume carries the same attempt
+// on (`./run-store/restore.ts`, `./target-of.ts`).
 
 import { fluxNodeAnswerFitsEvent, type FluxNodeCost, type FluxNodeOverrides, type FluxNodeEventAnswer, type FluxNodeOptions, type FluxNodeRunContext as FluxNodeRunRequestContext, type FluxNodeRunEvent, type FluxNodeRunResult, type FluxNodeRunStateBody, type FluxNodeRunSummary } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
@@ -68,7 +77,7 @@ export class FluxNodeRun {
   private readonly listeners = new Set<() => void>();
   private readonly waits = new Map<string, Wait>();
   private readonly onStop: (() => void)[] = [];
-  private stopped: { reason?: string | undefined; byPerson: boolean } | undefined;
+  private stopped: { reason?: string | undefined; byPerson: boolean; byClose?: true | undefined } | undefined;
   private ended: FluxNodeRunResult | undefined;
   private spent: FluxNodeCost = { calls: 0, tokens: 0, usd: 0 };
   private eventIds = 0;
@@ -85,6 +94,8 @@ export class FluxNodeRun {
   segmentRunId: string | undefined;
   /** The attempt this run carries on, by its id, where it resumes one (`./carry-on/`): found again by it, however the run ends. */
   carriesAttemptId: string | undefined;
+  /** The attempt this run works on, once that attempt's row is on the record (header). Kept in its record; never told. */
+  private workedAttemptId: string | undefined;
   /** Whose key pays for this run's model calls, when it is not the service's own caller: the person who started or resumed it. Never stored. */
   payer: AutomationStudioLlmModelCaller | undefined;
 
@@ -131,6 +142,23 @@ export class FluxNodeRun {
   /** The Stop came from the person whose run it is, so the run can be carried on from where it stopped. */
   get stoppedByPerson(): boolean {
     return this.stopped?.byPerson === true;
+  }
+
+  /** Core closed under the run before anything else stopped it (header): it waits to be carried on. */
+  get interruptedByClose(): boolean {
+    return this.stopped?.byClose === true;
+  }
+
+  /** The attempt this run works on, once its row is on the record; else the one it carries on (header). */
+  get attemptId(): string | undefined {
+    return this.workedAttemptId ?? this.carriesAttemptId;
+  }
+
+  /** Notes the attempt whose row is now on the record, and wakes every reader, so the run store writes it at once (header). */
+  attemptKept(attemptId: string): void {
+    if (this.ended || this.workedAttemptId !== undefined) return;
+    this.workedAttemptId = attemptId;
+    for (const listener of [...this.listeners]) listener();
   }
 
   /** Tells an event: numbered, stamped and kept, and every reader woken. Nothing after `ended`. */
@@ -188,6 +216,14 @@ export class FluxNodeRun {
   stop(reason?: string, byPerson = false): void {
     if (this.stopped || this.ended) return;
     this.stopped = { reason, byPerson };
+    for (const wait of [...this.waits.values()]) wait.settle(undefined);
+    for (const stopIt of this.onStop.splice(0)) stopIt();
+  }
+
+  /** Core closing under the run (header): every wait ended, as a Stop ends them, and nothing cancelled. A Stop already asked for stays. */
+  interrupt(reason: string): void {
+    if (this.stopped || this.ended) return;
+    this.stopped = { reason, byPerson: false, byClose: true };
     for (const wait of [...this.waits.values()]) wait.settle(undefined);
     for (const stopIt of this.onStop.splice(0)) stopIt();
   }

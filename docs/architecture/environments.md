@@ -722,10 +722,14 @@ middle of a run comes back under a new session, and the run goes on there:
   on the next. A call sent where the client came back, before it had shown anything there, was made
   nowhere the recording can say: there the recording does not cover the Flow
   (`client_view_not_recorded`), which is never a failure of the Flow.
-- **Not covered: the engine itself restarting.** A run an engine stopped under waits for a person, and
-  resumed it goes on with the client as it stands. The attempt is then in two recordings, each of one engine
-  and each holding only its part. They are not read as one: a recording names its sessions and paired
-  clients only for itself, so nothing in the two proves they are one client's.
+- **The engine itself restarting.** However an engine stops under a run (its instance closed, its
+  FluxNode runs closed first as `fluxiq dev` stops, or the process killed), the run waits for a person with
+  its resume handle and the attempt it was working on. Closing is never a Stop: the attempt stops where it
+  stands and is kept, unended. Resumed, that same attempt goes on with the client as it stands, so its account
+  of what was done holds the acts made before the restart. It keeps one recording: a closed engine kept what
+  the attempt had recorded, and the resume goes on from it, whole once the attempt reaches its result. A
+  killed engine kept nothing of that part, so the one recording lacks its start and is `cut`, which the
+  offline engine counts as not covered, never as a failure.
 
 ## Testing without a device
 

@@ -13,11 +13,15 @@
 // action result before it closes: the client did the act and believes it answered, and Core never hears.
 //
 // The engine can stop and start again (`restart`): this instance closes as a host closes one, and another opens on the
-// same files and ports. The device and its client go on, and the client pairs with nobody again.
+// same files and ports. The device and its client go on, and the client pairs with nobody again. How it stops:
+// `orderly`, the instance first; `runs_first`, its FluxNode runs first, as `fluxiq dev` stops (`server/cli/run-dev.ts`);
+// `killed`, as a process killed under its runs leaves them: the instance's files put back as they stood while the runs
+// were working, so nothing the close would have saved or ended is there.
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { FluxIQ as FluxIQClient } from "@fluxiq/sdk";
@@ -61,8 +65,8 @@ export type ReconnectingKioskLane = {
   leaveAfterNextAnswer(): void;
   /** The socket swallows the next action result, then closes: the act was done and its answer never arrives. */
   loseNextAnswerThenLeave(): void;
-  /** The engine stops where it stands, whatever it was running, and starts again; resolves once the client is back on it. */
-  restart(): Promise<void>;
+  /** The engine stops where it stands, whatever it was running, `how` the header says, and starts again; resolves once the client is back on it. */
+  restart(how?: "orderly" | "runs_first" | "killed"): Promise<void>;
   /** Resolves once the client is back on a ready session that is not `sessionId`. */
   back(after: number): Promise<void>;
   /** The script for the runs that follow, and what was asked of the model since. */
@@ -117,8 +121,9 @@ export async function reconnectingKioskLane(cleanups: (() => Promise<void>)[], w
     return {
       fluxiq, fluxNodes, gateway,
       ports: { gateway: (listener.server.address() as AddressInfo).port, api: (api.address() as AddressInfo).port },
-      close: async () => {
+      close: async (runsFirst = false) => {
         going.away = true;
+        if (runsFirst) await fluxNodes.close?.();
         await listener.close();
         api.closeAllConnections();
         await new Promise<void>((resolve, reject) => api.close((error) => (error ? reject(error) : resolve())));
@@ -201,9 +206,19 @@ export async function reconnectingKioskLane(cleanups: (() => Promise<void>)[], w
     leave: () => { sockets.at(-1)?.close(); },
     leaveAfterNextAnswer: () => { leaveNext = true; },
     loseNextAnswerThenLeave: () => { loseNext = true; },
-    restart: async () => {
+    restart: async (how = "orderly") => {
       const after = ready;
-      await engine.close();
+      // Killed: every file the instance keeps, as it stood while its runs worked, is what the next one opens on.
+      const stood = how === "killed" ? await mkdtemp(path.join(os.tmpdir(), "fluxiq-kiosk-killed-")) : undefined;
+      // A database's shared-memory index is left out, as a crash leaves it to be rebuilt from its log on the next open.
+      if (stood !== undefined) await cp(root, stood, { recursive: true, filter: (from) => !from.endsWith("-shm") });
+      await engine.close(how === "runs_first");
+      if (stood !== undefined) {
+        await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+        await cp(stood, root, { recursive: true });
+        await heldByEnded(root);
+        await rm(stood, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      }
       engine = await open(engine.ports);
       await back(after);
     },
@@ -219,4 +234,14 @@ export async function reconnectingKioskLane(cleanups: (() => Promise<void>)[], w
       return state.value.result as FluxNodeRunResult;
     }
   };
+}
+
+/** A killed engine's process is gone: every claim it held now names a process that has ended. */
+async function heldByEnded(root: string): Promise<void> {
+  const ended = spawnSync(process.execPath, ["--version"]).pid;
+  for (const name of await readdir(root, { recursive: true })) {
+    if (!name.endsWith(".owner")) continue;
+    const file = path.join(root, name);
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")) as JsonObject, pid: ended }), "utf8");
+  }
 }

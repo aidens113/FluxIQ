@@ -58,8 +58,8 @@ export default {
     await run(1, { label: "1 explored, answer lost", during: clientEnds, expect: { status: "achieved", path: "explored", calls: undefined }, pendingOn: { task: "t1134 round 3", why: "An unanswered refund is not a step of the draft, so after the settling read the Flow has no step and Core turns the completion down (answer_first.check_no: the draft has no read step yet). Made once and settled by reading is held; finishing is the unbuilt part." } });
     await once("1 made once", amounts[0]);
 
-    // The recording of run 1 went to two sessions (the client came back as a new one), which the offline engine refuses (WD-5).
-    await run(2, { label: "2 replay", pendingOn: { task: "defect WD-5", why: "The offline engine refuses the recording of a run whose client came back as a new session (ambiguous_context), so the next run ends failed though its refund was made once and right." } });
+    // Run 1 saved no Flow (above), so this run explores again; its recording across the sessions the client came back as is read as one client's (t1142).
+    await run(2, { label: "2 replay", pendingOn: { task: "t1134 round 3", why: "Run 1 ended without a Flow (the draft has no step for an unanswered refund that was settled by reading), so this run explores again rather than replaying; its refund is made once and right." } });
     await once("2 made once", amounts[1]);
 
     // While the Flow is replayed: the answer is held back and leaves when the client connects again.
@@ -72,7 +72,7 @@ export default {
 
     // While the Flow is replayed: the answer is truly lost.
     await stage.client.exitAfterNextAct();
-    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: { task: "defect WD-5", why: "The replay whose answer was lost made its refund once; the offline engine then refuses the recordings of the sessions the client came back as (ambiguous_context), so the run ends failed." } });
+    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: { task: "t1134 round 3", why: "The replay whose answer was lost made its refund once and settled it by reading; as in run 1, Core then turns the completion down (answer_first.check_no: the draft has no read step yet), so the run ends stopped." } });
     await once("5 made once", amounts[4]);
 
     await run(6, { label: "6 replay" });

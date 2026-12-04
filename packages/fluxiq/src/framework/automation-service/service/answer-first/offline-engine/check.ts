@@ -9,6 +9,9 @@
 // **The recordings it counts** are the Flow's own (`list`) and this attempt's so far
 // (`currentRecording`), each worth what `./counted.ts` says.
 //
+// **What it holds the Flow to** is the task's: one that asks for no rows (`set_result_processing` with none) is
+// held to its acts and where it ends, never to a read its recording made on the way.
+//
 // **Three answers.** `ran`, with the report. `nothing`: there is nothing to run on, or nothing to
 // run (no recordings yet, recordings turned off, a domain with no half of the state engine, steps
 // that are no Flow yet), said plainly. `failed`: there are recordings the engine should be able to
@@ -93,7 +96,8 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
       return { ...made, ports: (seen) => ({ ...made.ports(seen), currentBaseDigest: async () => input.baseDependencyDigest }) };
     },
     signal: input.cancellation.signal() ?? new AbortController().signal,
-    range: options.range
+    range: options.range,
+    asksRows: run.result.processingDeclaration()?.task !== null
   });
   return { kind: "ran", report, recordings, viewChars: run.options.pageChannel?.budgetChars };
 }

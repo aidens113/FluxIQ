@@ -18,8 +18,8 @@ const EXPLORED = calls(
 );
 const WHOLE = [operation("scan"), operation("pick", { part: "x" }), operation("goto", { to: "b" }), operation("scan", { list: true })];
 
-function judge(items: readonly ClientGatewayTraceStateRecordedCall[], flow: readonly ReturnType<typeof operation>[], receipts?: ReadonlyMap<number, ClientGatewayTraceStateReceipt>) {
-  const recording = clientGatewayTraceStateRecording({ domain: fakeDomain, calls: items, ...(receipts ? { receipts } : {}) });
+function judge(items: readonly ClientGatewayTraceStateRecordedCall[], flow: readonly ReturnType<typeof operation>[], receipts?: ReadonlyMap<number, ClientGatewayTraceStateReceipt>, asksRows?: boolean) {
+  const recording = clientGatewayTraceStateRecording({ domain: fakeDomain, calls: items, ...(receipts ? { receipts } : {}), ...(asksRows === undefined ? {} : { asksRows }) });
   const walker = new ClientGatewayTraceStateWalker(recording, fakeDomain);
   const gaps: ClientGatewayTraceStateGapCode[] = [];
   for (const command of flow) {
@@ -62,6 +62,25 @@ describe("a recording that read rows and kept none", () => {
   it("does not hold back a recording that read no rows at all: a task of acts has none", () => {
     const recording = clientGatewayTraceStateRecording({ domain: fakeDomain, calls: calls(["scan", {}, { status: "ok", at: "a" }]) });
     expect(clientGatewayTraceStateVerdict({ recording, end: { used: [], receipted: [], skipped: [], reachedEnd: true, rows: [], afterChangedRows: false }, gaps: [] }).verdict).toBe("pass");
+  });
+});
+
+describe("a recording of a task that asked for no rows", () => {
+  // Two acts, and between them a read made only to look before the second.
+  const LOOKED_BETWEEN = calls(["pick", { part: "x" }, ok("a")], ["scan", { list: true }, ok("a", ["r1", "r2"])], ["pick", { part: "y" }, ok("a")]);
+  const ACTS = [operation("pick", { part: "x" }), operation("pick", { part: "y" })];
+
+  it("holds a Flow that leaves out the read made only to look to its acts and its end, never to that read's rows", () => {
+    // As a task that asked for rows, that read is the result the Flow did not end on.
+    expect(judge(LOOKED_BETWEEN, ACTS).verdict).toMatchObject({ verdict: "fail", reasons: ["recording.same_rows"] });
+    const { verdict } = judge(LOOKED_BETWEEN, ACTS, undefined, false);
+    expect(verdict).toMatchObject({ verdict: "pass", reasons: [] });
+    expect(verdict.assertions.map((assertion) => assertion.id)).toEqual(["recording.acts_covered", "recording.reached_end"]);
+    expect(clientGatewayTraceStateRecording({ domain: fakeDomain, calls: LOOKED_BETWEEN, asksRows: false })).toMatchObject({ asksRows: false, resultEntry: null, resultRows: [] });
+  });
+
+  it("still fails a Flow that leaves out one of its acts", () => {
+    expect(judge(LOOKED_BETWEEN, ACTS.slice(0, 1), undefined, false).verdict).toMatchObject({ verdict: "fail", reasons: expect.arrayContaining(["recording.acts_covered"]) });
   });
 });
 

@@ -225,7 +225,6 @@ export default [
     // Two changes with a notice between them that blocks the desk until it is dismissed.
     name: "hold-and-back",
     node: holdAndBack,
-    pendingOn: { task: "defect WD-7", why: "A read made only to settle the second status change becomes the recording's result, and the act-only Flow that drops it fails the offline engine (recording.same_rows)." },
     simulate(request) {
       const notice = () => idOf(request, 'kind="notice"');
       return walk(request, [

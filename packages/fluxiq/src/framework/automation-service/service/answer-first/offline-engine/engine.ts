@@ -48,6 +48,8 @@ export type AutomationStudioAnswerFirstOfflineEngineInput = {
   world(source: AutomationStudioOfflineTrialSource): AutomationStudioAnswerFirstOfflineWorld;
   signal: AbortSignal;
   range?: AutomationStudioAnswerFirstOfflineRange | undefined;
+  /** Whether the task asks for rows. One that asks for none, only acts, is never held to a read its recording made on the way. Absent, it does. */
+  asksRows?: boolean | undefined;
 };
 
 const PART = {
@@ -90,7 +92,8 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
       gateway: world.gateway,
       phase: "test",
       domain: input.domain,
-      reference: counted.reference
+      reference: counted.reference,
+      asksRows: input.asksRows
     }));
     if (outcome.status === "refused") return { ...base, status: "not_run", why: `the engine refused its recording (${outcome.reasonCode}): ${outcome.detail}` };
     return automationStudioAnswerFirstOfflineRecordingResult({ base, outcome, seen, assembly: input.assembly, steps: input.steps, range: input.range });

@@ -31,6 +31,8 @@ export type AutomationStudioOfflineStateTrialInput = Omit<AutomationStudioOfflin
   upToFirstChild?: boolean | undefined;
   /** Receipts for recorded acts, by a call's ordinal among the calls the recording holds. */
   receipts?: ((calls: readonly ClientGatewayTraceStateRecordedCall[]) => ReadonlyMap<number, ClientGatewayTraceStateReceipt>) | undefined;
+  /** Whether the task asked for rows: one that asked for none has no result read in the recording to end on. Absent, it did. */
+  asksRows?: boolean | undefined;
 };
 
 export type AutomationStudioOfflineStateTrialRan = {
@@ -64,7 +66,8 @@ export async function runAutomationStudioOfflineStateTrial(input: AutomationStud
     domain,
     ...(source.sessionRef === undefined ? {} : { sessionRef: source.sessionRef }),
     ...(input.upToFirstChild === undefined ? {} : { upToFirstChild: input.upToFirstChild }),
-    ...(input.receipts === undefined ? {} : { receipts: input.receipts })
+    ...(input.receipts === undefined ? {} : { receipts: input.receipts }),
+    ...(input.asksRows === undefined ? {} : { asksRows: input.asksRows })
   }), (environment) => runAutomationStudioCandidateTrial(request, { ...ports, execute, environment, now: environment.now }));
   if (session.status === "refused") return session;
   const { trial, report: engine, sessionView, normalizations, sourceEpisodeId } = session;

@@ -12,8 +12,6 @@
 
 import { beside, endedLine, plainRun, said, until } from "../lib/situations/parts.mjs";
 
-const STOPPED_RECORDING_FAILS_THE_FLOW = { task: "defect WF-13", why: "The recording of the stopped run joins the Flow's offline suite and fails it (outcome passed 1, failed 1), so the next run of the task cannot finish: Core starts new rounds on the world as it stands and the Flow is never saved." };
-
 /** A stop must end the run within this, in milliseconds, of the program asking for it. */
 const PROMPTLY_MS = 20_000;
 
@@ -62,10 +60,10 @@ export default {
 
     await stopped("1 exploring", "stopped-exploring");
     await freshHub();
-    await run(2, { pendingOn: STOPPED_RECORDING_FAILS_THE_FLOW, label: "2 explored again, left alone", expect: { status: "achieved", path: "explored", calls: undefined } });
+    await run(2, { label: "2 explored again, left alone", expect: { status: "achieved", path: "explored", calls: undefined } });
     await stopped("3 replaying", "stopped-replaying");
     await freshHub();
-    await run(4, { pendingOn: STOPPED_RECORDING_FAILS_THE_FLOW, label: "4 replay, left alone" });
+    await run(4, { label: "4 replay, left alone" });
     row("the stops were asked as the situation planned", troubles.length === 0, troubles);
   }
 };

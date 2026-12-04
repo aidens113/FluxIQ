@@ -182,7 +182,12 @@ export type ClientGatewayTraceStateRecording = {
   readonly startNode: string;
   /** Where its last settled call left the page. */
   readonly endNode: string;
-  /** The entry whose rows are the recording's result, when any read returned rows: the last that did. */
+  /**
+   * Whether the task asked for rows at all. One that asked for none (only acts) has no result read, whatever the
+   * recording read on the way: a read made only to look before an act is no result.
+   */
+  readonly asksRows: boolean;
+  /** The entry whose rows are the recording's result, when the task asked for rows and any read returned rows: the last that did. */
   readonly resultEntry: number | null;
   /** The recording's result: every row the reads with that entry's input returned, across the pages it read. */
   readonly resultRows: readonly string[];

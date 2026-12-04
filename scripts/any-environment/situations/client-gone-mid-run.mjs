@@ -17,7 +17,6 @@ import { loadTask } from "../lib/worlds.mjs";
 /** How long the client stays away, so the run is plainly waiting for it. */
 const AWAY_MS = 3_000;
 const REPLAY_NEEDS_ITS_CLIENT = { task: "defect WF-12", why: "A replay whose client is away at a step fails that step as \"outcome uncertain\" and falls into model exploration with no client (environment.no_client), instead of waiting for the client to come back." };
-const RECONNECT_BREAKS_THE_RECORDING = { task: "defect WF-11", why: "A client that reconnects mid-exploration leaves a recording whose operations went to two sessions, which the offline engine refuses (ambiguous_context), so the run ends failed though its acts were made." };
 
 export default {
   about: "the client's connection goes away after an act and comes back, while a task explores and while it replays",
@@ -75,7 +74,7 @@ export default {
     row("5 explored with the connection closed after an act: each act was made once", made.length === 2 && after.values["fan.speed"] === "low" && after.values["porch.lamp"] === "on", [
       `The client made [${made.join("; ")}], and the fan reads ${JSON.stringify(after.values["fan.speed"])} and the porch lamp ${JSON.stringify(after.values["porch.lamp"])}; the task asked for the fan low and the lamp on, once each.`
     ]);
-    row("5 explored with the connection closed after an act: it achieves", dropped.outcome.status === "achieved", [`The run ended "${dropped.outcome.status}": ${said(dropped.outcome) || "no words"}.`], RECONNECT_BREAKS_THE_RECORDING);
+    row("5 explored with the connection closed after an act: it achieves", dropped.outcome.status === "achieved", [`The run ended "${dropped.outcome.status}": ${said(dropped.outcome) || "no words"}.`]);
     row("the client went away and came back as the situation asked", troubles.length === 0, troubles);
   }
 };

@@ -83,6 +83,8 @@ export type ClientGatewayTraceStateEngineInput = {
   upToFirstChild?: boolean | undefined;
   /** Receipts for recorded acts, by a call's ordinal among the calls the recording holds. */
   receipts?: ((calls: readonly ClientGatewayTraceStateRecordedCall[]) => ReadonlyMap<number, ClientGatewayTraceStateReceipt>) | undefined;
+  /** Whether the task asked for rows (`./recording.ts`). Absent, it did. */
+  asksRows?: boolean | undefined;
 };
 
 /** A command answered from the recording: by the recorded answer of `recordedSequence`, or computed from its rows. */
@@ -191,7 +193,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     const served = new Set(admission.operations.map((operation) => operation.sequence));
     const start = calls.find((call) => served.has(call.sequence))?.before ?? null;
     const held = calls.filter((call) => served.has(call.sequence) && !clientGatewayTraceStateIsBookkeepingCall(call.callId) && (input.upToFirstChild !== true || firstChild === null || call.sequence < firstChild));
-    const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }) });
+    const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }), ...(input.asksRows === undefined ? {} : { asksRows: input.asksRows }) });
     return new ClientGatewayTraceStateEngine(input, admission, recording, shown?.run(start) ?? (() => null));
   }
 

@@ -12,6 +12,7 @@ import { automationStudioTaskAttemptsInFlight } from "../../../answer-first/atte
 import { FluxNodeHostPool } from "../../hosts/index.ts";
 import { findLoans, findLoansSpec, fluxNodeLane, person, type FluxNodeLane } from "../../tests/library-lane.ts";
 import { FLUXNODE_PARKED } from "../index.ts";
+import { FLUXNODE_INTERRUPTED } from "../../run-store/index.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 
@@ -138,7 +139,7 @@ describe("a held run's place on a host that others wait for", () => {
     expect(lane.library.renewals).toEqual({ card: 2 });
   });
 
-  it("t1131 H-3: a Stop, and a close, let a held run's place go at once, long before its allowance", async () => {
+  it("t1131 H-3: a Stop, and a close, let a held run's place go at once, long before its allowance; a close leaves it to carry on", async () => {
     const place = onePlace(3_600_000);
     const lane = await fluxNodeLane(cleanups, { hosts: place.pool });
     const first = await heldAfterTheCard(lane);
@@ -157,7 +158,8 @@ describe("a held run's place on a host that others wait for", () => {
     await held;
     await lane.fluxNodes.close?.();
     expect(place.bound.size).toBe(0);
-    expect((await second.finish()).result.status).toBe("stopped");
+    // A close is Core closing, not a Stop: the run waits to be carried on, with its handle and its attempt.
+    expect((await second.finish()).result).toMatchObject({ status: "waiting_for_person", waitingFor: FLUXNODE_INTERRUPTED, resumeHandle: expect.any(String), attemptId: expect.any(String) });
   });
 
   it("t1131 H-3: a server that people share frees its place with no pool at all, and a local one keeps holding until handed back", async () => {
