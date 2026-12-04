@@ -136,7 +136,7 @@ describe("a message that nests deeper than it can be followed", () => {
   it.each([
     ["can last", true, { status: "unknown", failure: { effect: "ambiguous" } }],
     ["said neither", undefined, { status: "unknown" }],
-    ["cannot last", false, { status: "failed", failure: { effect: "unacted", retryable: true } }]
+    ["cannot last", false, { status: "unknown", failure: { effect: "ambiguous", retryable: false } }]
   ])("leaves its waiting command unanswered, read by whether its act %s", async (_act, lasting, read) => {
     const { gateway, sender, beside } = await gatewayWithTwo();
     const response = gateway.executeAction(sender.sessionId, { actionType: "example.press", ...(lasting === undefined ? {} : { lasting }) });
@@ -155,14 +155,14 @@ describe("a message that nests deeper than it can be followed", () => {
     await gateway.close();
   });
 
-  it("ends the wait of a command whose answer came and could not be taken", async () => {
+  it.each([true, false])("ends the wait of a command whose answer came and could not be taken, and knows nothing of it (sent as lasting: %s)", async (lasting) => {
     const { gateway, sender } = await gatewayWithTwo();
-    const response = gateway.executeAction(sender.sessionId, { actionType: "example.press", lasting: true });
+    const response = gateway.executeAction(sender.sessionId, { actionType: "example.press", lasting });
     vi.spyOn(reach(gateway).commands.captures, "settled").mockRejectedValueOnce(exhausted());
     await gateway.receiveRaw(sender.sessionId, wire("client.action_result", { commandId: response.commandId, status: "succeeded" }));
-    await expect(response.result).resolves.toMatchObject({ status: "unknown" });
+    await expect(response.result).resolves.toMatchObject({ status: "unknown", failure: { effect: "ambiguous", retryable: false } });
 
-    const second = gateway.executeAction(sender.sessionId, { actionType: "example.press", lasting: true });
+    const second = gateway.executeAction(sender.sessionId, { actionType: "example.press", lasting });
     vi.spyOn(reach(gateway).commands.captures, "settled").mockRejectedValueOnce(new Error("storage.unavailable"));
     await expect(gateway.receiveRaw(sender.sessionId, wire("client.action_result", { commandId: second.commandId, status: "succeeded" }))).rejects.toThrow("storage.unavailable");
     await expect(second.result).resolves.toMatchObject({ status: "unknown" });

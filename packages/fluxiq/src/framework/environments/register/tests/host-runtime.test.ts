@@ -59,15 +59,15 @@ describe("the host runtime registration binds", () => {
     expect(await bundle.host!.observeRouteState!(SCOPE)).toEqual({ view: { controls: "button Done" } });
   });
 
-  it("acts in the one kiosk a run holds, and is refused with the list when several could be meant", async () => {
+  it("acts in the one kiosk a run holds, and is refused when several could be meant", async () => {
     const fluxiq = await instance();
     const host = fluxiq.runtimeBundles.forRuntime("kiosk")!.host!;
-    const first = await connect(fluxiq, "kiosk.a", receiptScreen());
+    await connect(fluxiq, "kiosk.a", receiptScreen());
     await runWithAutomationStudioRunOverrides({}, async () => {
       expect(await host.observeRouteState!(SCOPE)).toEqual({ view: { controls: "button Done" } });
-      const second = await connect(fluxiq, "kiosk.b", paymentScreen());
+      await connect(fluxiq, "kiosk.b", paymentScreen());
       expect(await host.observeRouteState!(SCOPE)).toEqual({ view: { controls: "button Done" } });
-      await expect(runWithAutomationStudioRunOverrides({}, async () => host.observeRouteState!(SCOPE))).rejects.toThrow(`(${first}, ${second})`);
+      await expect(runWithAutomationStudioRunOverrides({}, async () => host.observeRouteState!(SCOPE))).rejects.toThrow("2 Ticket kiosk clients are connected; one must be chosen.");
     });
   });
 });

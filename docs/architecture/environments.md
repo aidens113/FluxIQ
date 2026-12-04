@@ -111,11 +111,19 @@ A secret value never leaves the client, and Core never keeps one:
 - A node whose `secret` is present but is not a list fails the check with
   `environment.secret_not_a_list`. Where Core drops secret values, a `secret` that is one name
   drops that attribute, and a `secret` of any other shape drops every attribute value of the node.
-- The client also keeps what it says from repeating such a value: before it sends an action's
-  result, including a failure, it screens the result's `message`, `error` and `data` against the
-  views it captured (`screenEnvironmentClientResult`). Text that repeats a secret value, or the
-  value of an attribute the environment does not show the model, is replaced whole by one fixed
-  sentence.
+- The client also keeps its own words from repeating such a value: before it sends an action's
+  result, including a failure, it screens the result's `message` and `error` against the secret
+  values of the views it captured, and against what the act was given to put into a control that
+  marks something secret (`screenEnvironmentClientResult`). The span that repeats one is replaced by
+  `[withheld]`, and the rest stands. Only the client can do this: Core's door has dropped a secret
+  value before any word of the same message is read, so Core cannot know it there.
+- A value is searched for only where a text repeating it can only be repeating it: four letters and
+  digits with a digit among them, or eight letters. A shorter or plainer one (`on`, `12`, `Adult`)
+  stands in text that has nothing to do with it and is never searched for.
+- What a client captured is data, and is never searched. The `data` of an answer, its rows, columns and
+  keys, loses the values of secret attributes and secret columns where they stand, and nothing else:
+  no text, number, key or label is replaced, cut or renamed for what it repeats, in the client or in
+  Core. An environment that must not let a value out of a column declares the column `secret`.
 
 ## Attributes
 
@@ -308,21 +316,22 @@ A shown value never starts a new line, and text a client wrote never reads as th
 breaks, including the Unicode line and paragraph separators, are escaped, and a `value` string or a
 context entry is quoted unless it is one plain word.
 
-**Nothing else reaches a model.** The model passes only ids; it never sees a ref, a secret, or an
-attribute without `showToModel`. Everything written for a model is made from shown attributes: the
+**Nothing else reaches a model.** The model passes only ids; Core never writes it a ref, a secret, or
+an attribute without `showToModel`. Everything written for a model is made from shown attributes: the
 view, an answer, a preview, a call's words. What a saved step keeps of its target is an identity
 record, which holds more, so the binding's `projectForModel` projects every request by the closed
 shapes Core writes: a record (`{attributes}`), a row's node (`{rowNode: {attributes}}`) and a value
 kept for the result only. A record keeps its shown attributes and no id. No text, key or number is
 searched, and what Core or the person wrote is sent as it is.
 
-A client's own free text (a message, an error, `data`, a failure record) is screened as it arrives
-(`screenEnvironmentClientAnswer`) against the views that call saw: the span that repeats, as whole
-words, a ref, a secret value the answer carries or a value the model is not shown is replaced by
-`[withheld]`, and the rest stands. Text is compared after Unicode normalization and lower-casing, so
-"on" is not found in "connection" and `4821` matches `4,821`. A value the model reads elsewhere is not
-held, and nothing is kept between calls or sessions. A machine code that holds such a value becomes
-the result's own code.
+A client's own words (a message, an error, a failure record) are the client's to choose, and reach a
+model as it says them. Core screens them as they arrive (`screenEnvironmentClientAnswer`) for what a
+person gave as a secret input of the act, and for any secret value the answer or a view still carries:
+the span that repeats one, as whole words, is replaced by `[withheld]`, and the rest stands. Text is
+compared after Unicode normalization and lower-casing, so a word is not found inside a longer one and
+`4821` matches `4,821`. Nothing is kept between calls or sessions. A machine code that holds such a
+value becomes the result's own code. No value is searched for because the environment does not show
+it: what a model reads of data is decided by its column and by a node's attributes.
 
 The opening view reaches the model before its first decision, and each result brings the newest
 one, whole, which every decision carries. There is no tool whose only job is to look.
@@ -416,8 +425,8 @@ conditions kept, how complete the read is, and, where it can say them, the list 
 names it read as other columns, and the items its conditions turned down. A bare list of rows, values
 or nodes is read too.
 
-- Core keeps every row and column whole. Only what is secret is dropped, and a text that repeats a
-  secret is withheld.
+- Core keeps every row and column whole, as the client answered it. Only what is secret is dropped,
+  where it stands: an attribute its node marks so, and a column the client declares so.
 - The model sees a preview of the rows within an estimated token allowance, with what was captured
   and shown counted, and reads more with `core.show_more`. It never sees a column the client marks
   `hidden`, a column the client did not declare, a column read from an attribute the environment does
@@ -430,7 +439,8 @@ or nodes is read too.
   attribute the environment shows is a shown column, a key whose values are all nodes is a node column,
   and every other key is captured and shown to nobody.
 - What a client calls things (a column's key and label, a nested key, the names a call was read by) is
-  its text, and passes the screen a cell's text does wherever anyone reads it.
+  its text, kept as it was answered. A model's preview withholds a credential or card number by its
+  shape, in them as in a cell.
 - A node in a row becomes the row's own node, an identity record Core wrote, which a step of a repeat
   may be bound to.
 - The node has a `rows` output, which a repeat walks. Data a saved step cannot read whole fails it
@@ -482,8 +492,9 @@ what the environment says; neither is dropped for the other. A lasting call asks
 permission question. When the answer is no, nothing is sent to the client.
 
 The question names everything the call is on, in the words the environment shows of it, and every
-value the call is made with. It never says a value the model may not read, and a target or value that
-exists only when the Flow runs is said as that. No target is ever left out of it.
+value the call is made with, whatever those values repeat, but a secret one: a value given to a target
+that marks something secret, and one shaped like a credential. A target or value that exists only
+when the Flow runs is said as that. No target is ever left out of it.
 
 `null` or `undefined` from `lastingAct` (or from an action's `lasting`) means the act is not
 lasting. Unknown classes are refused, never ignored. A class from an action's `lasting` or from
@@ -519,7 +530,7 @@ so an act that landed is known again when its node moved:
 - An act the environment says is lasting (above) is on the record before it is sent, whatever the
   model declared.
 
-Not yet wired: Core's attempt and real runs do not yet pass `actTargets` to the record.
+Every attempt passes its environment's `actTargets` to its record of acts.
 
 **What a call did is read in one place** (`framework/environments/call-outcome/`), live, replayed,
 dispatched and offline, from the answer and the consequences the call was gated on:
@@ -530,11 +541,21 @@ dispatched and offline, from the answer and the consequences the call was gated 
   sending or one its client never received; or the client, in a failure record stating `unacted`, of a
   command it refused before acting or an act it saw refused.
 - Unknown, for everything else: a lost answer, whatever its client says beside it, and a failure with
-  no record or one that does not state the effect. A lasting call then stays on the record as one that
-  may have been made, is settled by looking, and is never made again on a guess.
+  no record or one that does not state the effect. A lost answer is one that never came, or says the
+  call was interrupted, is still running, or that nobody knows or kept what it came to, or one whose
+  captures could not be kept.
 
-A call that cannot last is made again wherever its answer was lost, and any call is made again where
-it was never sent.
+**A lost answer is settled by looking, never by a guess**, whether its call can last or not. The view
+that settles next after the act is read, live, replayed and in a saved Flow:
+
+- it shows the act was done: the call is done, and is not made again;
+- it shows the act did nothing, and the call cannot last: it is made again;
+- it shows neither, or its client says the call is still running: it is not known, and is not made
+  again. A lasting call then stays on the record as one that may have been made.
+
+A step that only reads has nothing to look for, and is read again unless its client says it is still
+running. Any call is made again where it was never sent. A run that keeps a command ledger keeps a
+lost command as unknown there, and stops.
 
 ## Scope
 
@@ -676,10 +697,8 @@ await client.start();
   no longer vouched for. Session records stay bounded against a Core that never declares: one
   that no open session, kept mark, in-flight record or latest declaration needs is dropped at the
   second new session after it was stored, which only turns a later `not_seen` into `unknown`. For any other command it answers `unknown`, with the `lasting` it
-  recorded or the question named. Core goes by what it sent the command as, never by that answer: one
-  that cannot last settles as `failed`, retryable and `unacted`
-  (`client_gateway.command_unknown_not_lasting`) so the ordinary retry follows, and one that can
-  stays uncertain and is held back.
+  recorded or the question named. Core takes no guess from
+  that answer: whatever the command was sent as, its outcome stays unknown, and is settled by looking.
 - `record(emit)` is called once at start, to report a person's own acts.
 
 **Settling is the client's `settled` flag**, set in the view it sends. It is never a wait in Core.

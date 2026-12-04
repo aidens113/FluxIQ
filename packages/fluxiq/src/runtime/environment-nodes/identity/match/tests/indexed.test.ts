@@ -4,6 +4,8 @@ import type { EnvironmentNodeIdentityRecord } from "../../record/index.ts";
 import type { EnvironmentNodeRules } from "../../rules/index.ts";
 import { prepareEnvironmentNodeIdentity } from "../../score/index.ts";
 import { KIOSK_RULES } from "../../tests/kiosk-rules.ts";
+import { deepEnvironmentView } from "../../../tests/deep-view.ts";
+import { environmentViewNodes } from "../../ids/index.ts";
 import { EnvironmentNodeCandidateIndex, matchIndexedEnvironmentNode, matchPreparedEnvironmentNode } from "../index.ts";
 
 const WORDS = ["pay", "now", "cancel", "add", "total", "due", "12", "card", "pa", "payment", "now please"];
@@ -86,4 +88,25 @@ describe("matchIndexedEnvironmentNode", () => {
       if ((rules.identity.ambiguousWithin ?? 0.2) > 0) expect(ambiguous).toBeGreaterThan(10);
     });
   }
+});
+
+describe("matchIndexedEnvironmentNode over many nodes", () => {
+  const ticket = (at: number, text = `Ticket ${at}`): Record<string, EnvironmentNodeAttributeValue> => ({ role: "row", text, handle: `h${at}`, path: `panel/list/row[${String(at)}]`, area: { x: 0, y: at * 30, width: 300, height: 28 } });
+
+  it.each<[string, ReturnType<typeof deepEnvironmentView>]>([
+    ["ten thousand deep", deepEnvironmentView(10_000, (level) => ({ ref: `d${level}`, attributes: ticket(level) }))],
+    ["ten thousand wide", { settled: true, nodes: Array.from({ length: 10_000 }, (_, at) => ({ ref: `w${at}`, attributes: ticket(at) })) }]
+  ])("finds the one node, and refuses two alike, as scoring every one does: %s", (_name, view) => {
+    const pool = environmentViewNodes(view).map((node) => prepareEnvironmentNodeIdentity(KIOSK_RULES, node));
+    expect(pool).toHaveLength(10_000);
+    const saved = prepareEnvironmentNodeIdentity(KIOSK_RULES, { attributes: ticket(7_777) });
+    const index = new EnvironmentNodeCandidateIndex(KIOSK_RULES, pool);
+    expect(matchPreparedEnvironmentNode(KIOSK_RULES, saved, pool)).toMatchObject({ status: "matched", index: 7_777 });
+    expect(matchIndexedEnvironmentNode(KIOSK_RULES, saved, index, () => true)).toMatchObject({ status: "matched", index: 7_777 });
+    expect(matchIndexedEnvironmentNode(KIOSK_RULES, saved, index, (position) => position !== 7_777).status).toBe(matchPreparedEnvironmentNode(KIOSK_RULES, saved, pool.filter((_, at) => at !== 7_777)).status);
+    const twins = [...pool, pool[7_777]!];
+    const all = new EnvironmentNodeCandidateIndex(KIOSK_RULES, twins);
+    expect(matchPreparedEnvironmentNode(KIOSK_RULES, saved, twins)).toMatchObject({ status: "ambiguous", indexes: [7_777, 10_000] });
+    for (const allRivals of [true, false]) expect(matchIndexedEnvironmentNode(KIOSK_RULES, saved, all, () => true, { allRivals })).toMatchObject({ status: "ambiguous", indexes: [7_777, 10_000] });
+  });
 });

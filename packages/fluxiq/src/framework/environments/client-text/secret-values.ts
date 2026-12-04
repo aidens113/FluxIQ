@@ -1,13 +1,13 @@
 /**
  * Every value of an attribute a node marks secret, wherever the node stands in
- * what a client answered. A `secret` that is neither a list nor one name marks
+ * what a client sent. A `secret` that is neither a list nor one name marks
  * every attribute of its node.
  */
-export function environmentSecretAttributeValues(answered: unknown): unknown[] {
+export function environmentSecretAttributeValues(sent: unknown): unknown[] {
   const found: unknown[] = [];
   const visited = new WeakSet<object>();
   // What is left to read, the next one last: a list rather than calls inside calls, so depth never matters.
-  const left: unknown[] = [answered];
+  const left: unknown[] = [sent];
   while (left.length > 0) {
     const value = left.pop();
     if (typeof value !== "object" || value === null || visited.has(value)) continue;

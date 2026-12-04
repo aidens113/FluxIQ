@@ -1530,17 +1530,16 @@ did not keep (`answer_not_kept`) and an act it calls not lasting
 **Core alone decides whether an act lasts.** `server.execute_action` carries
 `lasting`: whether what Core gated the act on makes a lasting change. A client
 keeps it with the command and answers by it, never by a rule of its own, and
-`server.reconcile_command` names it again. Core reads a lost answer by what it
-sent, before anything waits on it (`client-gateway/service/action-result-reading.ts`):
-
-- sent as `lasting: true`: the answer is `unknown`, its effect ambiguous
-  (`client_gateway.answer_lost`), whatever record the client put beside it. A
-  client that does not know whether the act happened cannot know that it did not.
-  Only a command it never received (`not_seen`), one refused before it was sent,
-  or an answer that is not a lost one and states `effect: "unacted"`, did nothing;
-- sent as `lasting: false`: the answer is `failed`, retryable and `unacted`,
-  however it was lost, on the durable path too. Making the act again cannot do
-  anything twice.
+`server.reconcile_command` names it again. Core reads a lost answer
+before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+whether the command was sent as one that lasts or not, it is `unknown`, its effect
+ambiguous (`client_gateway.answer_lost`), whatever record the client put beside it,
+on the durable path too. A client that does not know whether the act happened
+cannot know that it did not, and that an act cannot last says what a second one
+would cost, never what the first one did. Only a command it never received
+(`not_seen`), one refused before it was sent, or an answer that is not a lost one
+and states `effect: "unacted"`, did nothing. What becomes of a lost one is its
+caller's to settle (see [environments](../environments.md)).
 
 A command that carries no `lasting` belongs to a domain that decides which of
 its acts commit. Of its `interrupted` answers,
@@ -1570,13 +1569,10 @@ to another client changes nothing and is audited as
 `command.forgotten_refused`. All three are bookkeeping that nothing answers, so
 a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
 sent on, its `actionType`, its `parameters` and the `lasting` it was sent with, and
-is asked only about a command still open. Any answer but `landed` and `not_seen` for
-a command sent as `lasting: false` settles as `failed`,
-retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
-(payload status `unknown_not_lasting`), so the ordinary retry follows; one sent as
-`lasting: true` stays `timed_out` and is held back, whatever `lasting` its client
-answers with. For a command sent with neither, the client's `unknown` with
-`lasting: false` settles the first way and any other `unknown` the second.
+is asked only about a command still open. Any answer but `landed` and `not_seen`
+stays `timed_out`: what the command did is not known, whatever it was sent as and
+whatever `lasting` its client answers with. One its client says is still running
+says so (`client_gateway.command_running`).
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, or closed with the gateway -- is late
@@ -1597,8 +1593,12 @@ retirement. The session a command first went to being dropped from the
 registry decides nothing while its client is still known, so a late result on
 the session it reconnected on is still filed. A client built before the
 acknowledgement never sends one, and its commands are kept while it is known.
-Two installations claiming one client id are not supported: the history takes
-them for one client, so a late result or an acknowledgement from either counts.
+A command's client is the paired client behind the session it went to
+(`client-gateway/service/command-client.ts`), on whichever session that client
+reconnects, or the session alone where it is paired as none. The client id a
+session states decides nothing here: only that paired client's reconcile answer,
+late result or acknowledgement counts, and only its commands are declared to it.
+A browser paired anew is another client.
 A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the

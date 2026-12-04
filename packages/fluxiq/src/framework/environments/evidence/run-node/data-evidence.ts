@@ -1,4 +1,4 @@
-import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioRecordOutput } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
@@ -28,10 +28,10 @@ export type EnvironmentCallRows = {
  * are there already. A store that does not take them is said (`unkept`), never
  * thrown: the call was made, and what it read is in hand.
  */
-export async function environmentCallRows(context: EnvironmentCallContext, input: Pick<EnvironmentNodeCallScope, "projectId" | "flowId" | "callId">, sessionId: string, node: string, data: EnvironmentReadData, held: EnvironmentHeldValues, streamed?: EnvironmentDataCapture): Promise<EnvironmentCallRows> {
+export async function environmentCallRows(context: EnvironmentCallContext, input: Pick<EnvironmentNodeCallScope, "projectId" | "flowId" | "callId">, sessionId: string, node: string, data: EnvironmentReadData, streamed?: EnvironmentDataCapture): Promise<EnvironmentCallRows> {
   const { environment, captures, views } = context;
-  const answer = environmentDataAnswer({ environment, data, held, runData: views.rows, scope: { projectId: input.projectId, flowId: input.flowId } });
-  const drafted = (given: AutomationStudioLlmEvidenceToolExecutionResult) => ({ ...given, ...draftedStep(given, environmentRecordOutput(node, data, held)) });
+  const answer = environmentDataAnswer({ environment, data, runData: views.rows, scope: { projectId: input.projectId, flowId: input.flowId } });
+  const drafted = (given: AutomationStudioLlmEvidenceToolExecutionResult) => ({ ...given, ...draftedStep(given, environmentRecordOutput(node, data)) });
   let capture = streamed;
   if (capture === undefined && captures?.available() === true) {
     try {

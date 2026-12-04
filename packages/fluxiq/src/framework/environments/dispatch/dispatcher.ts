@@ -7,8 +7,8 @@ import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/in
 import type { FluxIQRuntimeCommandStatus } from "../../../runtime/index.ts";
 import { environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome, type EnvironmentCallDid } from "../call-outcome/index.ts";
 import type { EnvironmentClientPort } from "../client/index.ts";
-import { environmentClientHeldValues, screenEnvironmentClientAnswer } from "../client-text/index.ts";
-import { ENVIRONMENT_RECORDS_PATH, environmentDataAccount, environmentOtherData, readEnvironmentAnswerData, type EnvironmentAnswerReading, type EnvironmentDataCapture, type EnvironmentDataCaptures, type EnvironmentReadData } from "../data/index.ts";
+import { environmentClientHeldValues, environmentGivenSecrets, screenEnvironmentClientAnswer } from "../client-text/index.ts";
+import { ENVIRONMENT_RECORDS_PATH, environmentDataAccount, environmentOtherData, environmentParametersWithoutRecordOutput, readEnvironmentAnswerData, type EnvironmentAnswerReading, type EnvironmentDataCapture, type EnvironmentDataCaptures, type EnvironmentReadData } from "../data/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import { environmentActConsequences, environmentCallConsequences, EnvironmentInvalidLastingActError } from "../permission/index.ts";
 import { environmentActionCommand, environmentRowNodeRecord, environmentSavedNode, resolveEnvironmentSavedTargets } from "../targets/index.ts";
@@ -67,8 +67,9 @@ export type EnvironmentDispatch = (request: EnvironmentDispatchRequest) => Promi
  * refusal before the send is a failure record saying nothing was done, so
  * Core's existing recovery takes it from there. Nothing here waits: a view the
  * client has not reported settled is refused as not yet ready, and Core's
- * retries ask again. What the client says back is screened before anything
- * may show it to a model (`screenEnvironmentClientAnswer`). What the environment
+ * retries ask again. What the client says back is screened for its secrets before
+ * anything reads it (`screenEnvironmentClientAnswer`); what it captured is handed
+ * on as it was answered. What the environment
  * reads as only a person's to get past is failed as that. An action that
  * returns data has it read as rows (`readEnvironmentAnswerData`, as a live call's
  * is): every row and column whole, secrets and refs dropped, each item a row node
@@ -129,7 +130,7 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
     const answer = outcome.result;
     const result = environment.result(environmentActionReply(answer));
     if (result.view !== undefined) store.accept(sessionId, result.view);
-    const held = environmentClientHeldValues(environment, [view, answer.payload, result.view, store.latest(sessionId)]);
+    const held = environmentClientHeldValues([view, answer.payload, result.view, store.latest(sessionId)], environmentGivenSecrets(action, environmentParametersWithoutRecordOutput(action, resolved.parameters), view));
     const code = `${request.outputId}.${result.status}`;
     const said = screenEnvironmentClientAnswer({ message: result.message, error: result.error, failure: answer.failure }, held, code);
     const { did, lost, failure: unmade } = readEnvironmentCallOutcome(request.outputId, { consequences, outcome, result });
@@ -142,13 +143,13 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
       return { status: "failed", commandId: answer.commandId, payload: {}, message: reading.message, error: reading.code, failure: { category: "output_not_observed", code: reading.code, retryable: false, stage: "confirmation" }, did };
     }
     const read = reading.status === "rows" ? reading.data : undefined;
-    const other = reading.status === "other" && result.data !== undefined ? environmentOtherData(rules, result.data, held, code) : undefined;
+    const other = reading.status === "other" && result.data !== undefined ? environmentOtherData(rules, result.data) : undefined;
     return {
       status: result.status,
       commandId: answer.commandId,
       did,
       ...(lost ? { lost } : {}),
-      payload: read ? { data: [...read.rows], [ENVIRONMENT_RECORDS_PATH]: [...read.rows], ...environmentDataAccount(environment, read, held) } : other === undefined ? {} : { data: other },
+      payload: read ? { data: [...read.rows], [ENVIRONMENT_RECORDS_PATH]: [...read.rows], ...environmentDataAccount(environment, read) } : other === undefined ? {} : { data: other },
       ...(read ? { read } : {}),
       ...(reading.status === "rows" && reading.capture !== undefined ? { capture: reading.capture } : {}),
       ...(said.message === undefined ? {} : { message: said.message }),

@@ -1,4 +1,4 @@
-import type { EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import type { EnvironmentHeldValues } from "./held-values-type.ts";
 import { environmentTextPieces, type EnvironmentTextPiece } from "./text-pieces.ts";
 
 type EnvironmentHeldSequence = readonly (readonly string[])[];
@@ -11,7 +11,10 @@ export type EnvironmentHeldSpans = { readonly normalised: string; readonly spans
 
 /**
  * Finds where held values stand in any of `texts`: every place one is written
- * as a whole run of tokens, as `environmentTextHoldsValue` finds it. One pass
+ * as a whole run of tokens. A text is split on Unicode letters and digits and
+ * case is ignored, so "on" is not found inside "Connection" and "SAVE" is found
+ * as "save"; a number is compared as a number (4821 is "4821.00" and "4,821"),
+ * and a value of several words is found only as those words in order. One pass
  * over each text whatever is held, and one over the held values that start in
  * any of them, so the work grows with their size and not with the two
  * multiplied.

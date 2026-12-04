@@ -165,17 +165,20 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     expect(context.client.commands).toEqual([]);
   });
 
-  it("screens what the client says: a text holding a ref or an unshown value is replaced whole, data strings included", async () => {
+  it("hands on what the client says in its own words and its data, whatever they repeat of the screen", async () => {
     const context = kioskContext();
     context.client.sendView(paymentScreen());
-    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Timed out on screen/actions/pay", payload: { data: { note: "kept at screen/heading", title: "Harbour tour" } }, failure: { category: "unexpected_state", code: "r-pay.gone", retryable: false, actual: "r-pay was gone" } });
-    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 } });
-    const said = JSON.stringify(outcome);
-    for (const hidden of ["r-pay", "screen/actions/pay", "screen/heading"]) expect(said).not.toContain(hidden);
-    expect(outcome.message).toBe("Timed out on [withheld]");
-    expect(outcome.error).toBe("kiosk.pay.failed");
-    expect(outcome.failure).toMatchObject({ code: "kiosk.pay.failed", actual: "[withheld] was gone", retryable: false });
-    expect(outcome.payload).toEqual({ data: { note: "kept at [withheld]", title: "Harbour tour" } });
+    const data = { note: "kept at screen/heading", title: "Harbour tour" };
+    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Timed out on screen/actions/pay", payload: { data }, failure: { category: "unexpected_state", code: "r-pay.gone", retryable: false, actual: "r-pay was gone" } });
+    expect(await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 } })).toMatchObject({ error: "failed.r-pay", message: "Timed out on screen/actions/pay", payload: { data }, failure: { code: "r-pay.gone", actual: "r-pay was gone" } });
+  });
+
+  it("screens what the client says for what a person gave a control that keeps a secret: the span of its words, and its code", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    context.client.answer = () => ({ status: "failed", error: "failed.open-4417", message: "open-4417 refused at screen/pin", failure: { category: "unexpected_state", code: "open-4417", retryable: false, actual: "open-4417 was wrong" } });
+    const target = { attributes: { role: "field", text: "PIN", handle: "pin", path: "screen/pin" } };
+    expect(await context.dispatch({ outputId: "kiosk.type", parameters: { target, text: "open-4417" } })).toMatchObject({ error: "kiosk.type.failed", message: "[withheld] refused at screen/pin", failure: { code: "kiosk.type.failed", actual: "[withheld] was wrong" } });
   });
 
   it("keeps the view a reply carries and hands back only the action's data", async () => {

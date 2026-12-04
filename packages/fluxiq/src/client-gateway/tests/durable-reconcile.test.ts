@@ -15,6 +15,7 @@ import {
   type ClientGatewayReconcileAnswer,
   type ClientGatewayServerMessage
 } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 import {
   ClientGatewayCommandContext as Context,
   ClientGatewayCommandLedgerController as Rules,
@@ -110,15 +111,12 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 
-  it("unknown for an act that cannot last: is completed as a failure that did nothing, so a new attempt may follow", async () => {
+  it("unknown for an act its client says cannot last: stays outcome_unknown all the same", async () => {
     const run = await durable(() => ({ state: "unknown", lasting: false }));
 
-    await expect(run.response.result).resolves.toMatchObject({
-      status: "completed",
-      result: { status: "failed", failure: { code: "client_gateway.command_unknown_not_lasting", retryable: true, effect: "unacted" }, payload: { status: "unknown_not_lasting" } }
-    });
-    expect(run.ledger.saved()?.state).toBe("committed");
-    expect(run.observer.uncertain).not.toHaveBeenCalled();
+    await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
+    expect(run.ledger.saved()?.state).toBe("unknown");
+    expect(run.observer.uncertain).toHaveBeenCalledTimes(1);
     await run.gateway.close();
   });
 
@@ -131,9 +129,9 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 
-  it("sent as lasting: stays outcome_unknown whatever its client says of the act", async () => {
+  it.each([true, false])("stays outcome_unknown whatever its client says of the act (sent as lasting: %s)", async (lasting) => {
     for (const answer of [() => ({ state: "unknown", lasting: false }) as const, (commandId: string) => ({ state: "landed", result: { commandId, status: "interrupted", failure: UNACTED } }) as const]) {
-      const run = await durable(answer, 20, [ANSWERS], true);
+      const run = await durable(answer, 20, [ANSWERS], lasting);
       await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
       expect(run.ledger.saved()?.state).toBe("unknown");
       expect(sends(run.sent)).toBe(1);
@@ -141,26 +139,36 @@ describe("a durable command whose answer never came", () => {
     }
   });
 
-  it("sent as one that cannot last: is completed as a failure that did nothing however its answer is lost, so a new attempt may follow", async () => {
-    const nothingDone = { status: "completed", result: { status: "failed", failure: { code: "client_gateway.command_unknown_not_lasting", retryable: true, effect: "unacted" } } };
+  it("sent as one that cannot last: stays outcome_unknown however its answer is lost", async () => {
+    const nothingKnown = { status: "outcome_unknown" };
     const unknown = await durable(() => ({ state: "unknown" }), 20, [ANSWERS], false);
-    await expect(unknown.response.result).resolves.toMatchObject(nothingDone);
+    await expect(unknown.response.result).resolves.toEqual(nothingKnown);
     const asksNobody = await durable(() => undefined, 20, [], false);
-    await expect(asksNobody.response.result).resolves.toMatchObject(nothingDone);
+    await expect(asksNobody.response.result).resolves.toEqual(nothingKnown);
     const dropped = await durable(() => undefined, 60_000, [], false);
     await waitFor(() => sends(dropped.sent) === 1);
     dropped.gateway.disconnect(dropped.sessionId, "socket closed");
-    await expect(dropped.response.result).resolves.toMatchObject(nothingDone);
+    await expect(dropped.response.result).resolves.toEqual(nothingKnown);
     const said = await durable(() => undefined, 60_000, [ANSWERS], false);
     await waitFor(() => sends(said.sent) === 1);
     await said.gateway.receive(said.sessionId, message("client.action_result", { commandId: said.response.commandId, status: "unknown" }));
-    await expect(said.response.result).resolves.toMatchObject(nothingDone);
+    await expect(said.response.result).resolves.toEqual(nothingKnown);
     for (const run of [unknown, asksNobody, dropped, said]) {
-      expect(run.ledger.saved()?.state).toBe("committed");
-      expect(run.observer.uncertain).not.toHaveBeenCalled();
+      expect(run.ledger.saved()?.state).toBe("unknown");
+      expect(run.observer.completed).not.toHaveBeenCalled();
       expect(sends(run.sent)).toBe(1);
       await run.gateway.close();
     }
+  });
+
+  it("whose answer came and could not be taken is outcome_unknown, and is not left waiting", async () => {
+    const run = await durable(() => undefined, 60_000);
+    await waitFor(() => sends(run.sent) === 1);
+    vi.spyOn((run.gateway as unknown as { commands: { captures: { settled(): Promise<unknown> } } }).commands.captures, "settled").mockRejectedValueOnce(new Error("storage.unavailable"));
+    await expect(run.gateway.receive(run.sessionId, message("client.action_result", { commandId: run.response.commandId, status: "succeeded" }))).rejects.toThrow("storage.unavailable");
+    await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
+    expect(run.ledger.saved()?.state).toBe("unknown");
+    await run.gateway.close();
   });
 
   it("refuses a command whose `lasting` is no boolean before anything is sent", async () => {
@@ -192,6 +200,7 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 });
+
 
 async function durable(responder: Responder, commandTimeoutMs = 20, capabilities: ClientGatewayCapability[] = [ANSWERS], lasting?: boolean) {
   const ledger = memory();
@@ -240,6 +249,7 @@ async function pairClient(gateway: ClientGatewayService, clientId: string, capab
   const socket = {
     send: (raw: string) => {
       const outgoing = JSON.parse(raw) as ClientGatewayServerMessage;
+      pairedCredentials.keep(gateway, clientId, outgoing);
       if (outgoing.type !== "server.reconcile_command" && outgoing.type !== "server.execute_action") return;
       sent.push(outgoing);
       if (outgoing.type !== "server.reconcile_command") return;
@@ -250,7 +260,7 @@ async function pairClient(gateway: ClientGatewayService, clientId: string, capab
   };
   const session = gateway.connect({ socket });
   sessionId = session.sessionId;
-  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities }));
+  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...pairedCredentials.hello(gateway, clientId) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.reconcile" });
   gateway.clearOutbound(sessionId);

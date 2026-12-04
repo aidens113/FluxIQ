@@ -10,7 +10,7 @@ import { EnvironmentCommandMemory, environmentLastingMissingResult, environmentR
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
-import { environmentClientHeldValues, screenEnvironmentClientResult } from "./result-text/index.ts";
+import { environmentClientHeldValues, environmentSecretInputs, screenEnvironmentClientResult } from "./result-text/index.ts";
 import { environmentClientServerUrl } from "./server-url.ts";
 import type { EnvironmentClient, EnvironmentClientOptions } from "./types.ts";
 import { environmentClientViewIssues } from "./view-check.ts";
@@ -37,11 +37,10 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * definition before it leaves; one that fails is refused, never sent. Nothing
  * leaves with a secret value in it: every view, action result and recorded act
  * has the values of attributes a node marks secret dropped, names kept. A
- * result's words never name a value the model is not shown either: its
- * message, its error and every string in its data are screened whole against
- * the secret values and the values of unshown attributes in the screens this
- * client captured (`./result-text/`), so text a host's `perform` wrote cannot
- * carry one out.
+ * result's own words (its message, its error) are screened too, for the secret
+ * values of the screens this client captured and of the act itself
+ * (`./result-text/`), so text a host's `perform` wrote cannot carry one out.
+ * What an act captured is sent as it was captured, whatever it repeats.
  *
  * It takes part in Core's command reconciliation as every client does
  * (`./command/memory.ts`): a command id is carried out at most once, on this
@@ -262,11 +261,13 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     }
   }
 
-  /** Carries the command out and screens its result against the screen the act was aimed at and the one it left, before anything else sees it. */
+  /** Carries the command out and screens its result's words for the secrets of the screen the act was aimed at, the one it left and the act itself, before anything else sees it. */
   async function carriedOut(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<ClientGatewayActionResult> {
     const before = lastCaptured;
+    const asked = environmentParseCommand(environment, actionType, parameters);
+    const given = asked.ok ? environmentSecretInputs(before, asked.refs, asked.params) : [];
     const answered = await resultOf(commandId, actionType, parameters);
-    return screenEnvironmentClientResult(answered, environmentClientHeldValues(environment, [before, lastCaptured]));
+    return screenEnvironmentClientResult(answered, environmentClientHeldValues([before, lastCaptured], given));
   }
 
   async function answerReconcile(commandId: string, question: ClientGatewayReconcileQuestion): Promise<void> {

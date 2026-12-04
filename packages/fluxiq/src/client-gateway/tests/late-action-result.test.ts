@@ -6,6 +6,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayClientMessage, type ClientGatewayLateActionResult, type ClientGatewayReportedActionResult } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 import { ClientGatewayCommandContext, ClientGatewayCommandLedgerController, ClientGatewayCommandUnsentRefusal, type ClientGatewayCommandLedgerPort, type ClientGatewayCommandRecord } from "../service/index.ts";
 
 const ambiguous = { category: "ambiguous_or_unknown", code: "web.action.unknown", retryable: false, effect: "ambiguous" } as const;
@@ -87,6 +88,21 @@ describe("a result for a command Core no longer awaits", () => {
     const second = await pair(gateway, "extension.reconnects");
     await gateway.receive(second, actionResult({ commandId: response.commandId, status: "interrupted", failure: unacted }));
     expect(lates).toEqual([expect.objectContaining({ commandId: response.commandId, status: "failed", reportedStatus: "interrupted", effect: "unacted", sameSession: false })]);
+    await gateway.close();
+  });
+
+  it("from another paired client that says the same client id, does not count", async () => {
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 20 });
+    const first = await pair(gateway, "extension.said-twice");
+    const lates = listen(gateway);
+    const response = gateway.executeAction(first, { actionType: "example.press" });
+    await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
+    const other = gateway.connect({ socket: { send: () => undefined } }).sessionId;
+    await gateway.receive(other, message("client.hello", { clientId: "extension.said-twice", clientType: "extension", name: "other" }));
+    const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === other);
+    await gateway.approvePairing(pairing!.pairingCode, { approvedByUserId: "user.other" });
+    await gateway.receive(other, actionResult({ commandId: response.commandId, status: "succeeded" }));
+    expect(lates).toEqual([]);
     await gateway.close();
   });
 
@@ -177,8 +193,8 @@ function listen(gateway: ClientGatewayService): ClientGatewayLateActionResult[] 
 
 async function pair(gateway: ClientGatewayService, clientId: string): Promise<string> {
   // A socket, so a durable command's send is delivered rather than refused as unsendable.
-  const session = gateway.connect({ socket: { send: () => undefined } });
-  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId }));
+  const session = gateway.connect({ socket: { send: (raw: string) => pairedCredentials.keep(gateway, clientId, JSON.parse(raw) as { type: string; payload: unknown }) } });
+  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, ...pairedCredentials.hello(gateway, clientId) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === session.sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.late" });
   gateway.clearOutbound(session.sessionId);

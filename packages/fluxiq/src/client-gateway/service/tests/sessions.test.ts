@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ClientGatewayTrustedClient } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayPeer } from "../security/index.ts";
 import { ClientGatewaySessionRegistry } from "../sessions.ts";
 
@@ -114,31 +115,36 @@ describe("ClientGatewaySessionRegistry ended-session retention", () => {
     expect(() => registry.require("never-known")).toThrow("Unknown client gateway session: never-known");
   });
 
-  it("counts sessions per client across create, a restated client id, disconnect and prune", () => {
+  it("counts sessions per paired client across pairing, disconnect and prune, whatever client id they say", () => {
     let now = 1_000;
     const registry = new ClientGatewaySessionRegistry(() => now, { limit: 1 });
     const gone: Array<[string, string]> = [];
-    registry.onGone((sessionId, clientId) => gone.push([sessionId, clientId]));
-    const first = registry.create({ hello: { clientId: "client.a", clientType: "extension" } });
-    const second = registry.create({ hello: { clientId: "client.a", clientType: "extension" } });
-    const other = registry.create({ hello: { clientId: "client.b", clientType: "extension" } });
-    expect(registry.hasClient("client.a")).toBe(true);
-    registry.setClientId(other, "client.c");
-    expect(registry.hasClient("client.b")).toBe(false);
-    expect(registry.hasClient("client.c")).toBe(true);
+    registry.onGone((sessionId, client) => gone.push([sessionId, client]));
+    const paired = (trustedClientId: string) => {
+      const session = registry.create({ hello: { clientId: "client.same", clientType: "extension" } });
+      expect(registry.hasClient(`session:${session.sessionId}`), "unpaired, it is known as itself").toBe(true);
+      registry.attachTrustedClient(session, { trustedClientId, approvedByUserId: "user.1", approvedAt: now } as unknown as ClientGatewayTrustedClient);
+      expect(registry.hasClient(`session:${session.sessionId}`)).toBe(false);
+      return session;
+    };
+    const first = paired("a");
+    const second = paired("a");
+    const other = paired("b");
+    expect(registry.hasClient("paired:a")).toBe(true);
+    expect(registry.hasClient("paired:b")).toBe(true);
 
     end(registry, first.sessionId, now);
-    expect(registry.hasClient("client.a"), "an ended session still counts while kept").toBe(true);
+    expect(registry.hasClient("paired:a"), "an ended session still counts while kept").toBe(true);
     now += 1;
     end(registry, second.sessionId, now);
     // limit 1: the first ended session was dropped, the second is kept.
-    expect(gone).toEqual([[first.sessionId, "client.a"]]);
-    expect(registry.hasClient("client.a")).toBe(true);
+    expect(gone).toEqual([[first.sessionId, "paired:a"]]);
+    expect(registry.hasClient("paired:a")).toBe(true);
     now += 1;
     end(registry, other.sessionId, now);
-    expect(gone[1]).toEqual([second.sessionId, "client.a"]);
-    expect(registry.hasClient("client.a")).toBe(false);
-    expect(registry.hasClient("client.c")).toBe(true);
+    expect(gone[1]).toEqual([second.sessionId, "paired:a"]);
+    expect(registry.hasClient("paired:a")).toBe(false);
+    expect(registry.hasClient("paired:b")).toBe(true);
   });
 
   it("refuses an invalid retention", () => {

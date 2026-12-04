@@ -82,11 +82,35 @@ describe.each(PATHS)("a lasting act made %s", (path) => {
 describe.each(PATHS)("a call that does not last, made %s", (path) => {
   const NOT_LASTING = UNSETTLED.filter(([name]) => !name.startsWith("failed") && !name.startsWith("rows"));
 
-  it.each(NOT_LASTING)("is made again: %s", async (_name, answer) => {
+  /** The answer, with the screen as the call left it sent before it. */
+  const showing = (says: string, answer: PlainKioskAnswer): PlainKioskAnswer => (command, show) => {
+    show(plainScreen(says));
+    return answer(command, show);
+  };
+
+  it.each(NOT_LASTING)("is not made again where nothing shows what it did: %s", async (_name, answer) => {
     const call = await makeCall(path, "press", [], [answer, done]);
-    expect(call.sent).toHaveLength(2);
+    expect(call.sent).toHaveLength(1);
     expect(call.sent[0]).toMatchObject({ lasting: false });
-    expect(call.said).toMatch(/done|replayed|succeeded/u);
+    expect(call.said).not.toMatch(/done|replayed|succeeded/u);
+  }, SLOW);
+
+  it.each(NOT_LASTING)("is made once where the screen shows it was: %s", async (name, answer) => {
+    const call = await makeCall(path, "press", [], [showing("Saved", answer), done]);
+    expect(call.sent).toHaveLength(1);
+    // What still runs is not done by a screen that something else may have changed.
+    if (name.includes("running")) expect(call.said).not.toMatch(/done|replayed|succeeded/u);
+    else expect(call.said).toMatch(/done|replayed|succeeded/u);
+  }, SLOW);
+
+  it.each(NOT_LASTING)("is made again only where the screen shows it did nothing, and its client has not said it runs: %s", async (name, answer) => {
+    const call = await makeCall(path, "press", [], [showing("Ready", answer), done]);
+    expect(call.sent).toHaveLength(name.includes("running") ? 1 : 2);
+  }, SLOW);
+
+  it("that reads is not read again while its client says it runs", async () => {
+    const call = await makeCall(path, "list", [], [asked({ state: "running" }), reported({ status: "succeeded", payload: data(ticketResult(2)) })]);
+    expect(call.sent).toHaveLength(1);
   }, SLOW);
 
   it("that reads is read again where its answer was lost or it was never sent", async () => {
@@ -119,9 +143,42 @@ describe("a dispatched step", () => {
     expect(outcome.failure).not.toHaveProperty("effect");
   });
 
-  it("that does not last and whose answer was lost may be made again", async () => {
-    expect(await dispatched(() => ({ status: "unanswered", code: "client.no_answer" }), "list", [])).toMatchObject({ lost: true, failure: { retryable: true, effect: "unacted" } });
+  it("that does not last and whose answer was lost is not known either", async () => {
+    expect(await dispatched(() => ({ status: "unanswered", code: "client.no_answer" }), "list", [])).toMatchObject({ lost: true, did: "unknown", failure: { retryable: false, effect: "ambiguous" } });
   });
+});
+
+describe("a call nobody answered for", () => {
+  it.each([["lasts", DECLARED], ["does not last", []]] as const)("that %s is told as not known, never as refused or as done", async (_name, declared) => {
+    const call = await makeCall("live", "press", declared, [() => ({ status: "unanswered", code: "client.no_answer" })]);
+    expect(call.live).toMatchObject({ effectApplied: false, resultReason: "outcome_uncertain", failure: { category: "ambiguous_or_unknown", effect: "ambiguous", retryable: false } });
+    expect((call.live!.evidence as JsonObject).note).toMatch(/was sent, and whether it took effect is not known/u);
+    expect(call.states).toEqual(declared.length > 0 ? ["may_have_landed"] : []);
+  }, SLOW);
+
+  it("is told as running where its client says so", async () => {
+    const call = await makeCall("live", "press", [], [asked({ state: "running" })]);
+    expect((call.live!.evidence as JsonObject).note).toMatch(/still running/u);
+  }, SLOW);
+
+  it("is told as made where the screen shows it", async () => {
+    const call = await makeCall("live", "press", [], [(_command, show) => {
+      show(plainScreen("Saved"));
+      return { status: "unanswered", code: "client.no_answer" };
+    }]);
+    expect(call.live).toMatchObject({ effectApplied: true, resultCode: "kiosk.press.done" });
+    expect((call.live!.evidence as JsonObject).note).toMatch(/shows it was done/u);
+  }, SLOW);
+
+  it("is told as having done nothing where each look shows that", async () => {
+    const call = await makeCall("live", "press", [], [(_command, show) => {
+      show(plainScreen());
+      return { status: "unanswered", code: "client.no_answer" };
+    }]);
+    expect(call.sent.length).toBeGreaterThan(1);
+    expect(call.live).toMatchObject({ effectApplied: false, failure: { effect: "unacted" } });
+    expect(call.live).not.toHaveProperty("resultReason");
+  }, SLOW);
 });
 
 describe("a lasting act whose rows cannot be kept", () => {

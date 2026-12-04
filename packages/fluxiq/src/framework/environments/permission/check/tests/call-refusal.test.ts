@@ -1,5 +1,5 @@
-// The environment's own check of a call before it is sent: what refuses, and that
-// its words carry nothing of the view the model is not shown.
+// The environment's own check of a call before it is sent: what refuses, and in
+// whose words.
 
 import { describe, expect, it } from "vitest";
 import { defineEnvironment, type Environment, type EnvironmentActionCall, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -31,12 +31,9 @@ describe("environmentCallRefusal", () => {
     expect(refusal(() => { throw new Error("staff-77"); })).toMatchObject({ code: "environment.call_refused" });
   });
 
-  it("never says a ref or a value the model is not shown", () => {
-    for (const hidden of ["staff-77", "r-release", "screen/release"]) {
-      const refused = refusal(() => `Ask at ${hidden} first.`);
-      expect(refused?.code).toBe("environment.call_refused");
-      expect(JSON.stringify(refused)).not.toContain(hidden);
-    }
+  it("says the environment's own words as it wrote them, but for a credential, and not what it threw", () => {
+    for (const words of ["staff-77", "r-release", "screen/release"]) expect(refusal(() => `Ask at ${words} first.`)?.message).toBe(`Ask at ${words} first.`);
+    expect(JSON.stringify(refusal(() => "Use sk-abcdef0123456789abcdef0123 first."))).not.toContain("sk-abc");
     expect(JSON.stringify(refusal(() => { throw new Error("staff-77"); }))).not.toContain("staff-77");
   });
 });

@@ -12,6 +12,7 @@ import {
   type ClientGatewayReconcileAnswer,
   type ClientGatewayServerMessage
 } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 
 const ANSWERS: ClientGatewayCapability = { id: "example.reconcile", kind: "action", metadata: { answersReconcile: true } };
 const pressed = { status: "succeeded" as const, message: "pressed", payload: { pressed: true } };
@@ -66,18 +67,18 @@ describe("a command whose answer never came", () => {
     await gateway.close();
   });
 
-  it("asks with what the command was sent as, and reads its answers by that", async () => {
+  it("asks with what the command was sent as, and knows no more of a lost answer by that", async () => {
     for (const lasting of [true, false]) {
       const asked = await harness(() => ({ state: "unknown", lasting: !lasting }));
       const response = asked.gateway.executeAction(asked.sessionId, { actionType: "example.press", lasting });
-      await expect(response.result).resolves.toMatchObject(lasting ? { status: "timed_out" } : { status: "failed", failure: { retryable: true, effect: "unacted" } });
+      await expect(response.result).resolves.toMatchObject({ status: "timed_out", failure: { retryable: false, effect: "ambiguous" } });
       expect(asked.sent.map(({ payload }) => (payload as { lasting?: boolean }).lasting)).toEqual([lasting, lasting]);
       await asked.gateway.close();
 
       const lost = await harness(() => undefined, [ANSWERS], 60_000);
       const answered = lost.gateway.executeAction(lost.sessionId, { actionType: "example.press", lasting });
       await lost.gateway.receive(lost.sessionId, message("client.action_result", { commandId: answered.commandId, status: "interrupted", failure: { category: "action_failed", code: "example.lost", retryable: true, effect: "unacted" } }));
-      await expect(answered.result).resolves.toMatchObject(lasting ? { status: "unknown", failure: { effect: "ambiguous" } } : { status: "failed", failure: { effect: "unacted" } });
+      await expect(answered.result).resolves.toMatchObject({ status: "unknown", failure: { effect: "ambiguous" } });
       await lost.gateway.close();
     }
   });
@@ -138,6 +139,45 @@ describe("a command whose answer never came", () => {
     await gateway.close();
   });
 
+  it.each(["landed", "not_seen"] as const)("is never asked of, nor answered (%s) by, another paired client that says the same client id", async (state) => {
+    const { gateway, sessionId, sent } = await harness(() => undefined);
+    const response = gateway.executeAction(sessionId, { actionType: "example.press", lasting: true });
+    const other = await pairAnew(gateway, "extension.1", [ANSWERS], (commandId) => ({ state, ...(state === "landed" ? { result: { commandId, ...pressed } } : {}) }));
+    gateway.disconnect(sessionId, "socket closed");
+    await gateway.receive(other, message("client.reconcile_result", { commandId: response.commandId, state: "not_seen" }));
+
+    await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
+    expect(types(gateway.outbound(other))).not.toContain("server.reconcile_command");
+    expect(types(sent).filter((type) => type === "server.execute_action")).toHaveLength(1);
+    await gateway.close();
+  });
+
+  it("is not answered by another paired client that says the same client id while its own client is being asked", async () => {
+    const { gateway, sessionId } = await harness(() => undefined);
+    const other = await pairAnew(gateway, "extension.1", [ANSWERS], () => undefined);
+    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    await waitFor(() => gateway.outbound(sessionId).some((item) => item.type === "server.reconcile_command"));
+    await gateway.receive(other, message("client.reconcile_result", { commandId: response.commandId, state: "landed", result: { commandId: response.commandId, ...pressed } }));
+
+    await expect(response.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
+    expect(gateway.snapshot().auditLog.filter((entry) => entry.type === "command.reconcile_unasked")).toHaveLength(1);
+    await gateway.close();
+  });
+
+  it("is asked of the session alone where it is paired as none", async () => {
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 20, reconcileAnswerMs: 30, channelScope: { current: () => "scope.a" } });
+    const attach = () => gateway.attachScopedSession({ scopeId: "scope.a", socket: { send: () => undefined }, hello: { clientType: "custom", capabilities: [ANSWERS] } }).sessionId;
+    const [own, beside] = [attach(), attach()];
+    const response = gateway.executeAction(own, { actionType: "example.press" });
+    await waitFor(() => types(gateway.outbound(own)).includes("server.reconcile_command"));
+    await gateway.receive(beside, message("client.reconcile_result", { commandId: response.commandId, state: "not_seen" }));
+    await gateway.receive(own, message("client.reconcile_result", { commandId: response.commandId, state: "landed", result: { commandId: response.commandId, ...pressed } }));
+
+    await expect(response.result).resolves.toMatchObject({ status: "succeeded", metadata: { reconciled: "landed" } });
+    expect(types(gateway.outbound(beside))).not.toContain("server.reconcile_command");
+    await gateway.close();
+  });
+
   it("a landed answer without the kept result for this command is read as unknown", async () => {
     const { gateway, sessionId } = await harness(() => ({ state: "landed", result: { commandId: "command.other", ...pressed } }));
     const response = gateway.executeAction(sessionId, { actionType: "example.press" });
@@ -180,13 +220,19 @@ async function harness(responder: Responder, capabilities: ClientGatewayCapabili
   return { gateway, sessionId, sent };
 }
 
+/** Another client, approved by another person, that says the client id of one already paired. */
+async function pairAnew(gateway: ClientGatewayService, clientId: string, capabilities: ClientGatewayCapability[], responder: Responder): Promise<string> {
+  return await pairClient(gateway, clientId, capabilities, responder, [], { approvedByUserId: "user.other" });
+}
+
 /** A paired client whose socket answers each reconcile question with `responder`, or with the test's override once set. */
-async function pairClient(gateway: ClientGatewayService, clientId: string, capabilities: ClientGatewayCapability[], responder: Responder, sent: ClientGatewayServerMessage[] = []): Promise<string> {
+async function pairClient(gateway: ClientGatewayService, clientId: string, capabilities: ClientGatewayCapability[], responder: Responder, sent: ClientGatewayServerMessage[] = [], anew?: { approvedByUserId: string }): Promise<string> {
   let sessionId = "";
   let asked = 0;
   const socket = {
     send: (raw: string) => {
       const outgoing = JSON.parse(raw) as ClientGatewayServerMessage;
+      if (anew === undefined) pairedCredentials.keep(gateway, clientId, outgoing);
       if (outgoing.type !== "server.reconcile_command" && outgoing.type !== "server.execute_action") return;
       sent.push(outgoing);
       if (outgoing.type !== "server.reconcile_command") return;
@@ -198,9 +244,9 @@ async function pairClient(gateway: ClientGatewayService, clientId: string, capab
   };
   const session = gateway.connect({ socket });
   sessionId = session.sessionId;
-  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities }));
+  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...(anew === undefined ? pairedCredentials.hello(gateway, clientId) : {}) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === sessionId);
-  if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.reconcile" });
+  if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: anew?.approvedByUserId ?? "user.reconcile" });
   gateway.clearOutbound(sessionId);
   return sessionId;
 }

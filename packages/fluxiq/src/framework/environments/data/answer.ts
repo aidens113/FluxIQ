@@ -1,4 +1,4 @@
-import type { Environment, EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../runtime/llm/index.ts";
@@ -23,19 +23,19 @@ export type EnvironmentDataAnswer = {
  * `core.show_more`, and the facts the result path takes. The rows themselves go
  * on the answer privately (`attachEnvironmentDataCapture`).
  */
-export function environmentDataAnswer(input: { environment: Environment; data: EnvironmentReadData; held: EnvironmentHeldValues; runData: EnvironmentRunData; scope: { projectId: string; flowId: string }; allowance?: number }): EnvironmentDataAnswer {
-  const { environment, data, held } = input;
+export function environmentDataAnswer(input: { environment: Environment; data: EnvironmentReadData; runData: EnvironmentRunData; scope: { projectId: string; flowId: string }; allowance?: number }): EnvironmentDataAnswer {
+  const { environment, data } = input;
   const allowance = input.allowance ?? ENVIRONMENT_DATA_TOKEN_ALLOWANCE;
-  const tables = environmentRowTables(environment, data, held);
+  const tables = environmentRowTables(environment, data);
   const ids = input.runData.keep(input.scope, tables);
   // The rows left out are named first, in at most half: the judge of the rows needs both.
-  const leftOut = environmentLeftOutRows(environment, data, held, Math.floor(allowance / 2));
+  const leftOut = environmentLeftOutRows(environment, data, Math.floor(allowance / 2));
   const code = data.list === undefined ? undefined : environmentListCode(environment, data.list);
-  const schema = environmentRecordSchema(data, { held });
-  const conditions = environmentConditionAccount(environment, data, held);
+  const schema = environmentRecordSchema(data);
+  const conditions = environmentConditionAccount(data);
   return {
     evidence: {
-      data: environmentDataPreview({ data, held, table: tables.rows, runId: ids.rows, allowance: allowance - leftOut.estimatedTokens, leftOut: { runId: ids.leftOut, total: tables.leftOut.total }, ...(conditions === undefined ? {} : { conditions }) }),
+      data: environmentDataPreview({ data, table: tables.rows, runId: ids.rows, allowance: allowance - leftOut.estimatedTokens, leftOut: { runId: ids.leftOut, total: tables.leftOut.total }, ...(conditions === undefined ? {} : { conditions }) }),
       ...(code === undefined ? {} : { listKey: code }),
       ...(data.list?.place === undefined ? {} : { place: data.list.place }),
       ...(leftOut.readRows === undefined ? {} : { readRows: leftOut.readRows })

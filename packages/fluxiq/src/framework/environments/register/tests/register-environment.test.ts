@@ -12,16 +12,18 @@ import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment
 import { FLUXNODE_FLOW_EXPORT_FORMAT, fluxNodeSpecHash, fluxNodeSpecSchema, parseFluxNodeRunRequest, type FluxNodeRunEvent, type FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
+import type { FluxIQRuntimeCommand, FluxIQRuntimeExecutionContext } from "../../../../runtime/index.ts";
 import { automationStudioFlowBootstrapDraftNodeStep, type AutomationStudioLlmEvidenceToolExecutionResult, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
 import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../runtime/flow-authoring/draft/index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../../runtime/automation-runtimes/index.ts";
 import { automationStudioAnswerFirstStepsDigest } from "../../../automation-service/service/answer-first/index.ts";
 import type { FluxNodeCaller, FluxNodeService } from "../../../automation-service/service/fluxnode/index.ts";
 import { FluxIQ } from "../../../index.ts";
-import { kioskEnvironment, paymentScreen } from "../../tests/made-up-environment.ts";
+import { environmentNodeIdentityRecord, environmentNodeRules } from "../../../../runtime/environment-nodes/index.ts";
+import { kioskEnvironment, paymentScreen, receiptScreen } from "../../tests/made-up-environment.ts";
 import { EnvironmentRegistrationError, registerEnvironment } from "../index.ts";
 
-type Lane = { fluxiq: FluxIQ; sends: JsonObject[]; sendView(view: EnvironmentView): Promise<void> };
+type Lane = { fluxiq: FluxIQ; sends: JsonObject[]; sendView(view: EnvironmentView): Promise<void>; /** Has the client show this screen and lose its answer to each command from now on. */ losesAnswers(shows: EnvironmentView): void };
 
 const OWNER: FluxNodeCaller = { principal: "owner", policy: "FluxNodeRunner", via: "open_mode" };
 
@@ -48,22 +50,26 @@ async function lane(run: (lane: Lane) => Promise<void>, domainId: string | null 
   const fluxiq = FluxIQ.create(options);
   const gateway = fluxiq.programs.clientGateway;
   const sends: JsonObject[] = [];
+  let losing: EnvironmentView | undefined;
+  let message = 0;
   const client = gateway.connect({ socket: { send: (raw) => {
     const envelope = JSON.parse(raw) as { type: string; payload: JsonObject };
     if (envelope.type !== "server.execute_action") return;
     sends.push(envelope.payload);
-    queueMicrotask(() => { void gateway.receive(client.sessionId, { id: `result.${sends.length}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.action_result", payload: { commandId: String(envelope.payload.commandId), status: "succeeded", payload: {} } }); });
+    queueMicrotask(async () => {
+      if (losing !== undefined) await sendView(losing);
+      await gateway.receive(client.sessionId, { id: `result.${sends.length}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.action_result", payload: { commandId: String(envelope.payload.commandId), status: losing === undefined ? "succeeded" : "interrupted", payload: {} } });
+    });
   } } });
-  let message = 0;
+  const sendView = async (view: EnvironmentView) => {
+    message += 1;
+    await gateway.receive(client.sessionId, { id: `view.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.state_update", payload: { state: { view: view as unknown as JsonObject }, metadata: { domainId: "kiosk", inputId: "kiosk.view" } } });
+  };
   try {
     await gateway.receive(client.sessionId, { id: "hello", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.hello", payload: { clientId: "kiosk.client", clientType: "custom", capabilities: [] } });
     const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === client.sessionId)!;
     await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.user" });
-    const sendView = async (view: EnvironmentView) => {
-      message += 1;
-      await gateway.receive(client.sessionId, { id: `view.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.state_update", payload: { state: { view: view as unknown as JsonObject }, metadata: { domainId: "kiosk", inputId: "kiosk.view" } } });
-    };
-    await run({ fluxiq, sends, sendView });
+    await run({ fluxiq, sends, sendView, losesAnswers: (shows) => { losing = shows; } });
   } finally {
     await fluxiq.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -107,6 +113,19 @@ describe("registerEnvironment", () => {
     expect(traceState?.labelCall({ actionType: "kiosk.pay", compared: { actionType: "kiosk.pay", target: null, parameters: {} }, key: "" })).toBe("act");
     expect(AutomationStudioOfflineEngineActsRegistry.of(traceState!)).toBeTypeOf("function");
     expect(fluxiq.programs.automationStudio.getFlowBootstrapGenerationRuntimeReadiness()).toBeDefined();
+  }));
+
+  it.each(["io", "runtime"] as const)("settles a saved step whose answer was lost by the screen that came after it: %s", async (path) => lane(async ({ fluxiq, sends, sendView, losesAnswers }) => {
+    registerEnvironment(fluxiq, kioskEnvironment);
+    await sendView(paymentScreen());
+    const amount = paymentScreen().nodes.find(({ ref }) => ref === "r-amount")!;
+    const parameters = { target: environmentNodeIdentityRecord(environmentNodeRules(kioskEnvironment), amount) as unknown as JsonObject };
+    losesAnswers(receiptScreen());
+    const done = path === "io"
+      ? await fluxiq.io.dispatchOutput({ domainId: "kiosk", outputId: "kiosk.tap", payload: parameters })
+      : await fluxiq.runtime.adaptersList().find(({ adapterId }) => adapterId === "kiosk.environment")!.execute({ kind: "execute_action", commandId: "step", outputId: "kiosk.tap", actionType: "kiosk.tap", parameters } as FluxIQRuntimeCommand, {} as FluxIQRuntimeExecutionContext);
+    expect(done).toMatchObject({ status: "succeeded" });
+    expect(sends).toHaveLength(1);
   }));
 
   it("refuses a second environment on one instance, and an instance running another domain, before changing anything", async () => {

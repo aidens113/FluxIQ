@@ -8,7 +8,7 @@ import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
 import type { ClientGatewayEventBus } from "../event-bus.ts";
 import { COMMAND_ANSWER_MARGIN_MS } from "../command-answer-margin.ts";
-import { clientGatewayLostNotLastingResult, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "../command-reconcile/index.ts";
+import { clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "../command-reconcile/index.ts";
 import { clientGatewayHostLeaseStamp, isClientGatewayHostLease, type ClientGatewayHostLeaseTarget } from "../host-lease/index.ts";
 import { clientGatewayChannelScopeAdmission } from "../channel-scope/index.ts";
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "./unsent-refusal.ts";
@@ -115,7 +115,6 @@ export class ClientGatewayDurableDispatch {
       result = this.parseResult(input);
       this.freeze(result); }
     catch { return this.suppressed(entry, "invalid_result"); }
-    if ((result.status === "unknown" || result.status === "timed_out") && entry.lasting === false) return await this.accept(entry, clientGatewayLostNotLastingResult(entry.claim.binding.commandId), delivered);
     if (result.status === "unknown" || result.status === "timed_out" || result.status === "cancelled") { this.uncertain(entry);
       await entry.completion;
       return this.suppressed(entry, "uncertain_status"); }
@@ -128,7 +127,12 @@ export class ClientGatewayDurableDispatch {
     // gateway close, and the runtime's own deadline, whose stop blocks the run
     // before the observer can accept the completion.
     entry.timer?.cancel();
-    const verified = await this.ports.captures?.settled(entry.claim.binding.commandId, result) ?? result;
+    let verified: ClientGatewayActionResult;
+    try { verified = await this.ports.captures?.settled(entry.claim.binding.commandId, result) ?? result; }
+    catch (error) { // The answer came and could not be taken, so the command is unanswered: its caller is told, never left waiting.
+      entry.phase = "waiting";
+      this.uncertain(entry);
+      throw error; }
     const status = verified.status === "failed" ? "failed" : result.status;
     result = { ...verified, status };
     resultDigest = clientGatewayCommandResultDigest(result);
@@ -179,7 +183,7 @@ export class ClientGatewayDurableDispatch {
           refuse: (error) => { entry.sent = false;
             if (Unsent.is(error)) throw error;
             throw Unsent.create(entry.claim, entry.abort.signal.aborted ? entry.beforeSendCode ?? "cancelled_before_send" : "preparation_failed", this.ports.config.now()); }
-        }).catch((error) => { if (!entry.sent && Unsent.is(error)) entry.reject(error); else this.answerLost(entry); });
+        }).catch((error) => { if (!entry.sent && Unsent.is(error)) entry.reject(error); else this.uncertain(entry); });
         return await entry.answer;
       }, entry.abort.signal);
       if (outcome.status === "refused_unsent") return outcome;
@@ -245,11 +249,11 @@ export class ClientGatewayDurableDispatch {
   // answer, so the act is never made twice; `not_seen` is committed as a
   // failure that did nothing, so a retry may follow; `running`, `unknown`, a
   // kept result that is itself uncertain, or nobody to ask leave it unknown,
-  // unless its act cannot last (`answerLost`). The command stays waiting meanwhile, so its own answer still wins.
+  // whether its act can last or not. The command stays waiting meanwhile, so its own answer still wins.
   // A result that only arrives after this is late and is never committed.
   private async answerNeverCame(entry: Entry, waitMs: number): Promise<void> {
     if (entry.phase !== "waiting" || !this.ports.reconcile) {
-      this.answerLost(entry);
+      this.uncertain(entry);
       return;
     }
     const commandId = entry.claim.binding.commandId;
@@ -262,7 +266,7 @@ export class ClientGatewayDurableDispatch {
   }
   /** A question that could not be asked at all leaves the command unknown, as before it could be asked. */
   private answerNeverCameOrUnknown(entry: Entry, waitMs: number): void {
-    void this.answerNeverCame(entry, waitMs).catch(/* best-effort: an unaskable client leaves the outcome unknown, which the ledger records */ () => this.answerLost(entry));
+    void this.answerNeverCame(entry, waitMs).catch(/* best-effort: an unaskable client leaves the outcome unknown, which the ledger records */ () => this.uncertain(entry));
   }
   // A dropped session usually means the client's worker restarted mid-command.
   // A client that answers reconcile questions may come back on a new session
@@ -272,19 +276,7 @@ export class ClientGatewayDurableDispatch {
   private disconnected(entry: Entry, answersReconcile: boolean): void {
     if (!entry.sent) return;
     if (answersReconcile && entry.phase === "waiting" && this.ports.reconcile) return;
-    this.answerLost(entry);
-  }
-  /**
-   * Nothing will say what became of a sent command. One whose act cannot last
-   * is committed as a retryable failure that did nothing, so a retry may
-   * follow and a required run goes on; any other is uncertain.
-   */
-  private answerLost(entry: Entry): void {
-    if (entry.lasting !== false || entry.phase !== "waiting") {
-      this.uncertain(entry);
-      return;
-    }
-    void this.accept(entry, clientGatewayLostNotLastingResult(entry.claim.binding.commandId)).catch(/* best-effort: an answer that could not be committed leaves the outcome unknown, which the ledger records */ () => this.uncertain(entry));
+    this.uncertain(entry);
   }
   private uncertain(entry: Entry): void {
     if ((!entry.observer && entry.phase === "reserved") || entry.phase === "terminal") return;

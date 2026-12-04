@@ -54,14 +54,15 @@ describe("a replayed step", () => {
     expect(context.client.commands.map((command) => command.target?.ref)).toEqual(["r-pay-2"]);
   });
 
-  it("screens what the client says before the model reads it", async () => {
+  it("withholds a secret from what the client says before the model reads it, and nothing else", async () => {
     const { context, replay } = setup();
     context.client.sendView(paymentScreen());
-    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Could not finish on r-pay at screen/actions/pay" });
+    const keeps = { settled: true, nodes: [{ ref: "r-pin", attributes: { role: "field", text: "PIN", pin: "4321" }, secret: ["pin"] }] };
+    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Could not finish on r-pay at 4321", payload: { view: keeps as unknown as JsonObject } });
     const result = await replay("kiosk.tap", { target: saved(context, "Pay") }, permitted);
     const evidence = result.evidence as JsonObject;
-    for (const hidden of ["r-pay", "screen/actions/pay"]) expect(JSON.stringify(evidence)).not.toContain(hidden);
-    expect(evidence.message).toBe("Could not finish on [withheld] at [withheld]");
-    expect(evidence.code).toBe("kiosk.tap.failed");
+    expect(JSON.stringify(evidence)).not.toContain("4321");
+    expect(evidence.message).toBe("Could not finish on r-pay at [withheld]");
+    expect(evidence.code).toBe("failed.r-pay");
   });
 });

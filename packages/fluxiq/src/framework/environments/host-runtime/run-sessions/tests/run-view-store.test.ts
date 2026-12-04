@@ -42,7 +42,7 @@ describe("the sessions a run may act in", () => {
     const store = storeOf([{ sessionId: "kiosk.a", operatorUserId: "user.ana" }, { sessionId: "kiosk.b", operatorUserId: "user.ana" }, { sessionId: "kiosk.c", operatorUserId: "user.bo" }], () => acting);
     expect(store.sessions()).toEqual(["kiosk.a", "kiosk.b", "kiosk.c"]);
     acting = { operatorUserId: "user.ana" };
-    expect(environmentClientSession(kioskEnvironment, store)).toMatchObject({ ok: false, message: expect.stringContaining("kiosk.a, kiosk.b") as string });
+    expect(environmentClientSession(kioskEnvironment, store)).toMatchObject({ ok: false, message: "2 Ticket kiosk clients are connected; one must be chosen." });
     acting = { operatorUserId: "user.ana", sessionId: "kiosk.b" };
     expect(environmentClientSession(kioskEnvironment, store)).toMatchObject({ ok: true, sessionId: "kiosk.b" });
     acting = { operatorUserId: "user.ana", sessionId: "kiosk.c" };

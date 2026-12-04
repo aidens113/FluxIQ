@@ -7,9 +7,9 @@ import { environmentHeldValues, type EnvironmentNode, type EnvironmentView } fro
 import { environmentNodeRules, environmentViewNodes } from "../../../runtime/environment-nodes/index.ts";
 import { deepEnvironmentView } from "../../../runtime/environment-nodes/tests/deep-view.ts";
 import { environmentWorkGrowth } from "../../../runtime/environment-nodes/tests/growth.ts";
-import { screenEnvironmentClientAnswer } from "../client-text/index.ts";
+import { environmentSecretAttributeValues, screenEnvironmentClientAnswer } from "../client-text/index.ts";
 import { environmentCellForModel, environmentLeftOutRows } from "../data/model/index.ts";
-import { environmentCoreCell, environmentOtherData, environmentPlainRows, environmentSecretAttributeValues, readEnvironmentData } from "../data/read/index.ts";
+import { environmentCoreCell, environmentOtherData, environmentPlainRows, readEnvironmentData } from "../data/read/index.ts";
 import { environmentActTargets } from "../evidence/act-targets/index.ts";
 import { environmentModelLens, environmentProjectedValue } from "../evidence/model-text/index.ts";
 import { environmentActedOnItem, environmentShownNodes } from "../evidence/run-node/draft-facts/index.ts";
@@ -88,34 +88,32 @@ describe.each([1_000, 10_000])("a view %i levels deep", (levels) => {
       expect(environmentOffered.on("read", action, { ...view, nodes: [{ ...view.nodes[0]!, hidden: true }] }, inner(view))).toBe(false);
     }],
     ["is one cell of a table as the model reads it, its secret left out", () => {
-      const cell = String(environmentCellForModel(kiosk, { at: top }, held));
+      const cell = String(environmentCellForModel(kiosk, { at: top }));
       expect(cell).not.toContain("harbour-4417");
       expect(cell.length).toBeGreaterThan(0);
     }],
-    ["is kept as a cell whole, its words screened down to the innermost", () => {
-      expect(jsonText(environmentCoreCell(rules, { at: top }, (text) => text))).toContain(INNERMOST);
+    ["is kept as a cell whole", () => {
+      expect(jsonText(environmentCoreCell(rules, { at: top }))).toContain(INNERMOST);
       let nested: JsonValue = INNERMOST;
       for (let level = 0; level < levels; level += 1) nested = level % 2 === 0 ? [nested] : { at: nested };
-      expect(jsonText(environmentCoreCell(rules, nested, (text) => (text === INNERMOST ? "[gone]" : text)))).not.toContain(INNERMOST);
+      expect(jsonText(environmentCoreCell(rules, nested))).toBe(jsonText(nested));
     }],
     ["gives up its innermost node's secret value to be held", () => expect(environmentSecretAttributeValues(asJson(view))).toEqual(["harbour-4417"])],
     ["is read as an answer's data", () => {
       expect(readEnvironmentData(kiosk, rules, view.nodes as unknown as JsonValue).status).not.toBe("malformed");
-      const said = jsonText(environmentOtherData(rules, { at: top }, held, "kiosk.read"));
+      const said = jsonText(environmentOtherData(rules, { at: top }));
       expect(said).toContain(INNERMOST);
       expect(said).not.toContain("harbour-4417");
     }],
-    ["is screened in a client's answer down to its innermost text", () => {
-      const answer = screenEnvironmentClientAnswer({ data: { at: asJson(chain(levels, "It is harbour-4417")) } }, held, "kiosk.read");
-      const text = jsonText(answer);
-      expect(text).toContain(`Row ${levels - 2}`);
-      expect(text).not.toContain("harbour-4417");
+    ["is handed on as the data a client answered with, whatever its words repeat", () => {
+      const answer = { message: "Read", data: { at: asJson(chain(levels, "It is harbour-4417")) } };
+      expect(screenEnvironmentClientAnswer(answer, held, "kiosk.read").data).toBe(answer.data);
     }],
     ["is projected for the model down to its innermost node", () => {
       expect(jsonText(environmentProjectedValue(environmentModelLens(kiosk), { at: top }))).toContain(INNERMOST);
     }],
     ["is said whole in a question to a person", () => {
-      const values = environmentQuestionValues(kiosk, { action: "type", params: { text: top }, nodes: {} }, { private: false, held });
+      const values = environmentQuestionValues(kiosk, { action: "type", params: { text: top }, nodes: {} }, { private: false });
       expect(values.some((value) => "value" in value && value.value === INNERMOST)).toBe(true);
       expect(values.some((value) => "value" in value && value.value === "harbour-4417")).toBe(false);
     }],
@@ -162,7 +160,7 @@ it.each<[string, (size: number) => () => unknown]>([
   }],
   ["a deep cell", (size) => {
     const view = chain(size);
-    return () => environmentCellForModel(kiosk, { at: view.nodes[0] as unknown as JsonValue }, held);
+    return () => environmentCellForModel(kiosk, { at: view.nodes[0] as unknown as JsonValue });
   }],
   ["rows with a key each", (size) => {
     const rows = keyed(size);
@@ -172,15 +170,15 @@ it.each<[string, (size: number) => () => unknown]>([
     const data = { coverage: { complete: true }, columns: Array.from({ length: size }, (_, at) => ({ key: `key${at}`, secret: true })), rows: keyed(size) };
     return () => readEnvironmentData(kiosk, rules, data);
   }],
-  ["a cell whose every key is withheld", (size) => {
+  ["a cell with many keys", (size) => {
     const cell = Object.fromEntries(Array.from({ length: size }, (_, at) => [`key${at}`, 1]));
-    return () => environmentCoreCell(rules, { cell }, () => "[withheld]");
+    return () => environmentCoreCell(rules, { cell });
   }],
   ["left-out rows with a key each", (size) => {
     const data = { coverage: { complete: true }, columns: Array.from({ length: size }, (_, at) => ({ key: `key${at}` })), rows: [], conditions: { tested: [{ column: "key1" }], leftOut: keyed(size).map((row) => ({ row, failed: [0] })) } };
     const read = readEnvironmentData(kiosk, rules, data as unknown as JsonValue);
     if (read.status !== "rows") throw new Error(read.status);
-    return () => environmentLeftOutRows(kiosk, read.data, held, 3_000);
+    return () => environmentLeftOutRows(kiosk, read.data, 3_000);
   }]
 ])("%s takes time in step with the size", (_name, prepare) => {
   expect(environmentWorkGrowth(prepare, 400, 4_000)).toBeLessThan(4);

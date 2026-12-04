@@ -1,7 +1,7 @@
 // What came of an act, read from the views: a lost answer is settled by looking
 // and a lasting act never made again on a guess; an act that changed nothing did
-// nothing, however much the screen ticks by itself; and what only a person can
-// get past is a person's.
+// nothing, and one beside which only what ticks by itself moved is not known; and
+// what only a person can get past is a person's.
 
 import { describe, expect, it } from "vitest";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -92,13 +92,12 @@ describe("an act whose answer was lost", () => {
 });
 
 describe("an act that changed nothing", () => {
-  it("did nothing, although a clock on the screen ticks by itself, and the repeat guard sees one state", async () => {
+  it("did nothing, although a clock on the screen ticks by itself between acts, and the repeat guard sees one state", async () => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());
     const opened = await kiosk.open();
     for (const seconds of [59, 58, 57]) kiosk.client.sendView(busyScreen({ seconds }));
-    let seconds = 57;
-    kiosk.answers(() => done(busyScreen({ seconds: seconds -= 1 })));
+    kiosk.answers(() => done(busyScreen({ seconds: 57 })));
     const first = await kiosk.run("kiosk.tap", { target: idOn(opened, '"Harbour tour"') });
     expect(first).toMatchObject({ resultCode: "kiosk.tap.no_effect", effectApplied: false, evidence: { ok: false, code: "kiosk.tap.no_effect", attempts: 4 }, draft: { proposes: false } });
     expect(first.stateDigests?.before).toBe(first.stateDigests?.after);
@@ -112,6 +111,31 @@ describe("an act that changed nothing", () => {
     expect(guard.blocks("core.run_node", input, later.stateDigests!.before)).toMatchObject({ outcome: "failed" });
   }, SLOW);
 
+  it.each(["live", "replay"] as const)("is not known, and made once, where only a clock that ticks by itself moved with it: %s", async (path) => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const opened = await kiosk.open();
+    for (const seconds of [59, 58, 57]) kiosk.client.sendView(busyScreen({ seconds }));
+    kiosk.answers(() => done(busyScreen({ seconds: 56 })));
+    const answer = path === "live" ? await kiosk.run("kiosk.tap", { target: idOn(opened, '"Harbour tour"') }) : await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Harbour tour") });
+    expect(answer).toMatchObject({ resultCode: path === "live" ? "kiosk.tap.done" : "core.replay.replayed", effectApplied: true });
+    if (path === "live") expect(String(answer.evidence.note)).toContain("cannot show whether it did anything");
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+
+  it("is not known, and not made again, where its answer was lost and only a clock that ticks by itself moved", async () => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const opened = await kiosk.open();
+    for (const seconds of [59, 58, 57]) kiosk.client.sendView(busyScreen({ seconds }));
+    kiosk.answers(() => {
+      kiosk.client.sendView(busyScreen({ seconds: 56 }));
+      return noAnswer();
+    });
+    expect(await kiosk.run("kiosk.tap", { target: idOn(opened, '"Harbour tour"') })).toMatchObject({ resultReason: "outcome_uncertain", failure: { effect: "ambiguous", retryable: false } });
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+
   it("is not made again when its answer shows up late", async () => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());
@@ -121,6 +145,23 @@ describe("an act that changed nothing", () => {
       return done(busyScreen());
     });
     expect(await kiosk.run("kiosk.tap", { target: amount })).toMatchObject({ resultCode: "kiosk.tap.done", effectApplied: true });
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+
+  it.each([["live", false], ["live", true], ["replay", false], ["replay", true]] as const)("is not known, and not made again, when only what ticks by itself moved after it: %s, its answer lost %s", async (path, lost) => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const target = idOn(await kiosk.open(), '"Harbour tour"');
+    for (const seconds of [59, 58, 57]) kiosk.client.sendView(busyScreen({ seconds }));
+    kiosk.answers(() => {
+      // After the look, and before the act would be made again: the look waits out its window for an answer, and takes the first view that comes for a lost one.
+      setTimeout(() => kiosk.client.sendView(busyScreen({ seconds: 56 })), lost ? BACKOFF[0]! / 2 : PAST_THE_LOOK_MS);
+      if (!lost) return done(busyScreen({ seconds: 57 }));
+      kiosk.client.sendView(busyScreen({ seconds: 57 }));
+      return noAnswer();
+    });
+    const answer = path === "live" ? await kiosk.run("kiosk.tap", { target }) : await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Harbour tour") });
+    expect(answer).toMatchObject(lost ? { effectApplied: false, resultReason: "outcome_uncertain", failure: { effect: "ambiguous", retryable: false } } : { effectApplied: true, evidence: { note: expect.stringContaining("cannot show whether it did anything") } });
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
 

@@ -1,4 +1,4 @@
-import { environmentTextHoldsValue, type Environment, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { deepFold, jsonText } from "@fluxiq/contracts/core";
 import type { JsonObject, JsonPrimitive, JsonValue } from "../../../../core/index.ts";
 import { screenedEnvironmentViewValue } from "../../../../runtime/environment-nodes/index.ts";
@@ -7,22 +7,19 @@ import { environmentDataText } from "./text.ts";
 
 /**
  * One cell as the model may read it, whole or withheld, never cut. Text and
- * numbers pass the view's own screen (credential and card shapes) and the screen
- * for values the model is not shown (`held`). A list or an object is written as
+ * numbers pass the view's own screen (credential and card shapes). A list or an object is written as
  * JSON text, so no key of it is ever a key of the evidence, with every node in
  * it cut to the attributes the environment shows, and no key that names, in any
  * spelling, an attribute it does not. A value the item did not show is null.
  */
-export function environmentCellForModel(environment: Environment, value: JsonValue | undefined, held: EnvironmentHeldValues): JsonPrimitive {
+export function environmentCellForModel(environment: Environment, value: JsonValue | undefined): JsonPrimitive {
   if (value === undefined || value === null) return null;
   if (typeof value === "boolean") return value;
   if (typeof value === "number") {
     const screened = screenedEnvironmentViewValue(value);
-    if (typeof screened !== "number") return String(screened);
-    return environmentTextHoldsValue(String(value), held) ? environmentDataText(String(value), held) : value;
+    return typeof screened === "number" ? value : String(screened);
   }
-  const text = typeof value === "string" ? value : jsonText(visible(environment, value));
-  return environmentDataText(text, held);
+  return environmentDataText(typeof value === "string" ? value : jsonText(visible(environment, value)));
 }
 
 /** The value without anything of a node the environment does not show: a node is its shown attributes and its children. */

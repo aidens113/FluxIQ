@@ -306,3 +306,19 @@ describe("an act that took its target away", () => {
     expect(report.verdict.verdict).toBe("pass");
   });
 });
+
+describe("a saved step whose recorded answer was lost", () => {
+  const lost = (then: EnvironmentView): RecordedKioskAct => ({ action: "tap", params: { target: "r-lamp" }, answer: { status: "unknown" }, then: [then] });
+
+  it("is done where the recording then shows it, as a live run is", async () => {
+    const trace = await recordedKiosk("lost-and-landed", lampScreen(), [lost(lampScreen({ on: true }))]);
+    const { results } = await runOnRecording(trace, [tap(lampScreen(), "r-lamp")]);
+    expect(results.map((result) => result.status)).toEqual(["succeeded"]);
+  }, 20_000);
+
+  it("is not known where the recording shows nothing of it", async () => {
+    const trace = await recordedKiosk("lost-and-unseen", lampScreen(), [{ action: "tap", params: { target: "r-lamp" }, answer: { status: "unknown" } }]);
+    const { results } = await runOnRecording(trace, [tap(lampScreen(), "r-lamp")]);
+    expect(results.map((result) => result.status)).not.toEqual(["succeeded"]);
+  }, 20_000);
+});

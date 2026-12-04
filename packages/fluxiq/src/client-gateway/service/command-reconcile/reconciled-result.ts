@@ -1,7 +1,7 @@
 import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import type { ClientGatewayActionResult, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import { readClientGatewayActionResult } from "../action-result-reading.ts";
-import { clientGatewayLostNotLastingResult } from "./lost-not-lasting-result.ts";
+import { CLIENT_GATEWAY_COMMAND_RUNNING_CODE, clientGatewayLostAnswerFailure } from "../lost-answer/index.ts";
 
 // The payload marker a `not_seen` result carries, so a domain can restate it in its own record.
 const NOT_SEEN_PAYLOAD_STATUS = "not_seen";
@@ -17,7 +17,7 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
 /**
  * The result a command whose answer never came is settled with, once its
  * client was asked what became of it (C8, B3). `lasting` is what Core said on
- * the command when it sent it, and settles whether the act may be made again:
+ * the command when it sent it:
  *
  * - `landed`: the result the client kept, read as any result is (a lost answer
  *   included), so the caller gets the outcome it would have had and the act is
@@ -25,22 +25,19 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
  * - `not_seen`: a failure that did nothing (`effect: "unacted"`, retryable), so
  *   the ordinary retry follows; the payload says `not_seen` for a domain that
  *   restates failures in its own codes;
- * - anything else for an act sent as one that cannot last: making it again
- *   cannot do anything twice, so it is a retryable failure that did nothing, as
- *   for `not_seen`, with its own code and payload marker (`unknown_not_lasting`)
- *   so a domain can restate it by its own rule for which acts last;
- * - anything else for an act sent as one that can last: `timed_out`, whatever
- *   the client says of it, so the caller's effect check and its uncertain
- *   outcome follow and nothing is made again;
- * - a command that said neither: `unknown` with the client's `lasting: false`
- *   is as an act that cannot last, and anything else as one that can.
+ * - anything else, for an act that can last and for one that cannot:
+ *   `timed_out`. What the command did is not known, so nothing here says it did
+ *   nothing: its caller settles it by looking. One its client says is still
+ *   running says so by its code (`CLIENT_GATEWAY_COMMAND_RUNNING_CODE`), since
+ *   looking cannot settle what has not ended.
  *
  * With no answer at all -- no session of that client said it answers, so
- * nobody was asked -- a `timed_out` is unmarked.
+ * nobody was asked -- a `timed_out` says nothing of what was asked.
  */
 export function clientGatewayReconciledResult(commandId: string, answer: ClientGatewayReconcileAnswer | undefined, waitMs: number, lasting?: boolean): ClientGatewayActionResult {
-  const timedOut: ClientGatewayActionResult = { commandId, status: "timed_out", message: `Client action timed out after ${waitMs}ms.` };
-  if (!answer) return lasting === false ? clientGatewayLostNotLastingResult(commandId) : timedOut;
+  const failure = lasting === undefined ? {} : { failure: clientGatewayLostAnswerFailure(answer?.state === "running" ? CLIENT_GATEWAY_COMMAND_RUNNING_CODE : undefined) };
+  const timedOut: ClientGatewayActionResult = { commandId, status: "timed_out", message: `Client action timed out after ${waitMs}ms.`, ...failure };
+  if (!answer) return timedOut;
   if (answer.state === "landed" && answer.result) {
     const kept = readClientGatewayActionResult({ ...answer.result, commandId }, lasting).result;
     return { ...kept, metadata: { ...(kept.metadata ?? {}), reconciled: "landed" } };
@@ -56,9 +53,6 @@ export function clientGatewayReconciledResult(commandId: string, answer: ClientG
       payload: { status: NOT_SEEN_PAYLOAD_STATUS },
       metadata: { reconciled: "not_seen" }
     };
-  }
-  if (lasting === false || (lasting === undefined && answer.state === "unknown" && answer.lasting === false)) {
-    return { ...clientGatewayLostNotLastingResult(commandId), metadata: { reconciled: answer.state } };
   }
   return { ...timedOut, metadata: { reconciled: answer.state } };
 }

@@ -6,8 +6,7 @@
 // answers reconcile questions; for a client away at that moment Core keeps
 // nothing, because the declaration its next session hears covers it. Core asks
 // about a command with what a client that kept nothing needs to answer
-// honestly, and takes an `unknown` for an act that cannot last as a failure
-// that did nothing.
+// honestly, and takes an `unknown` as that, whether the act can last or not.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -19,6 +18,7 @@ import {
   type ClientGatewayReconcileAnswer,
   type ClientGatewayServerMessage
 } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 
 const ANSWERS: ClientGatewayCapability = { id: "example.reconcile", kind: "action", metadata: { answersReconcile: true } };
 const SILENT: ClientGatewayCapability = { id: "example.actions", kind: "action" };
@@ -72,20 +72,13 @@ describe("command retirement", () => {
     await gateway.close();
   });
 
-  it("settles an unknown answer for an act that cannot last as a failure that did nothing, and holds any other back", async () => {
-    const short = await harness([ANSWERS], 20, () => ({ state: "unknown", lasting: false }));
-    const retried = short.gateway.executeAction(short.client.sessionId, { actionType: "example.press" });
-    await expect(retried.result).resolves.toMatchObject({
-      status: "failed",
-      failure: { code: "client_gateway.command_unknown_not_lasting", retryable: true, effect: "unacted" },
-      payload: { status: "unknown_not_lasting" },
-      metadata: { reconciled: "unknown" }
-    });
-    await short.gateway.close();
-    const lasting = await harness([ANSWERS], 20, () => ({ state: "unknown", lasting: true }));
-    const held = lasting.gateway.executeAction(lasting.client.sessionId, { actionType: "example.press" });
-    await expect(held.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
-    await lasting.gateway.close();
+  it("holds an unknown answer back, whether its client says the act can last or not", async () => {
+    for (const lasting of [true, false]) {
+      const asked = await harness([ANSWERS], 20, () => ({ state: "unknown", lasting }));
+      const held = asked.gateway.executeAction(asked.client.sessionId, { actionType: "example.press" });
+      await expect(held.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
+      await asked.gateway.close();
+    }
   });
 });
 
@@ -194,6 +187,7 @@ async function pair(gateway: ClientGatewayService, clientId: string, capabilitie
     send: (raw: string) => {
       const outgoing = JSON.parse(raw) as ClientGatewayServerMessage;
       sent.push(outgoing);
+      pairedCredentials.keep(gateway, clientId, outgoing);
       if (outgoing.type === "server.session_ready") options.onReady?.(outgoing.payload.sessionId);
       if (outgoing.type !== "server.reconcile_command" || !responder) return;
       const commandId = outgoing.payload.commandId;
@@ -203,7 +197,7 @@ async function pair(gateway: ClientGatewayService, clientId: string, capabilitie
   };
   const session = gateway.connect({ socket });
   sessionId = session.sessionId;
-  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...(options.token !== undefined ? { token: options.token } : {}) }));
+  await gateway.receive(sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...pairedCredentials.hello(gateway, clientId), ...(options.token !== undefined ? { token: options.token } : {}) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.retire" });
   return {

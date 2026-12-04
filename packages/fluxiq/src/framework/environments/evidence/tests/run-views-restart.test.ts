@@ -150,6 +150,21 @@ describe("a run's ids across a host restart", () => {
     expect(after.resolve(view(...rows(5000)), late)).toMatchObject({ ok: true, node: { attributes: { text: "Entry 1501" } } });
   });
 
+  it("gives rows read after the restart an id no rows read before it had, and knows none of those", async () => {
+    const storage = hostStorage();
+    const table = { columns: [], total: 0, cells: () => [] };
+    const held = { rows: table, leftOut: table };
+    const before = host(storage);
+    const first = before.views.rows.keep(SCOPE, held).rows;
+    before.present(view(control("Keep", "a")));
+    await before.views.settled();
+
+    const after = host(storage);
+    await after.restore();
+    expect(after.views.rows.table(SCOPE, first)).toBeUndefined();
+    expect(after.views.rows.keep(SCOPE, held).rows).not.toBe(first);
+  });
+
   it("lets the copy go when the run ends, so a restart after it starts with nothing shown", async () => {
     const storage = hostStorage();
     const before = host(storage);

@@ -1,4 +1,3 @@
-import type { EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 import { CORE_SHOW_MORE_TOOL_ID } from "../../../../runtime/environment-nodes/index.ts";
 import type { JsonObject, JsonPrimitive } from "../../../../core/index.ts";
 import type { EnvironmentReadData } from "../read/index.ts";
@@ -25,8 +24,8 @@ const CONDITION_VALUES = { most: 3, longest: 120 };
  * columns and labels are values, so no name a client wrote is a key of it, and
  * every one passes the screen a cell does.
  */
-export function environmentDataPreview(input: { data: EnvironmentReadData; held: EnvironmentHeldValues; table: EnvironmentRowTable; runId: string; allowance: number; leftOut?: { runId: string; total: number }; conditions?: readonly { kept: number; rejected: number; keptValues: readonly string[] }[] }): JsonObject {
-  const { data, held, table, runId, allowance } = input;
+export function environmentDataPreview(input: { data: EnvironmentReadData; table: EnvironmentRowTable; runId: string; allowance: number; leftOut?: { runId: string; total: number }; conditions?: readonly { kept: number; rejected: number; keptValues: readonly string[] }[] }): JsonObject {
+  const { data, table, runId, allowance } = input;
   const byId = new Map(data.columns.map((column) => [column.id, column]));
   const notShown = data.columns.filter((column) => !column.shown).length;
   const tested = data.conditions;
@@ -38,13 +37,13 @@ export function environmentDataPreview(input: { data: EnvironmentReadData; held:
     coverage: data.coverage === undefined ? "not stated by the client" : coverage(data.coverage),
     columns: table.columns.map((id) => {
       const column = byId.get(id);
-      const label = column === undefined ? id : environmentColumnLabel(column, held);
+      const label = column === undefined ? id : environmentColumnLabel(column);
       return label === id ? id : { name: id, label };
     }),
     ...(data.asked.length > 0 ? { asked: [...data.asked] } : {}),
     ...(items.length > 0 ? { itemColumns: items } : {}),
     ...(notShown > 0 ? { columnsCapturedButNotShown: notShown } : {}),
-    ...(data.assumptions.length > 0 ? { namesReadAsOtherColumns: data.assumptions.map(({ path, written, column, how, score }) => ({ where: environmentDataText(path, held), written: environmentDataText(written, held), readAs: column, how, alike: score })) } : {}),
+    ...(data.assumptions.length > 0 ? { namesReadAsOtherColumns: data.assumptions.map(({ path, written, column, how, score }) => ({ where: environmentDataText(path), written: environmentDataText(written), readAs: column, how, alike: score })) } : {}),
     ...(tested && input.conditions ? { conditions: input.conditions.map(({ kept, rejected, keptValues }, place) => ({ condition: environmentConditionName(tested, place), held: kept, turnedDown: rejected, ...said(keptValues) })) } : {}),
     ...(input.leftOut && input.leftOut.total > 0 ? { leftOutByConditions: { total: input.leftOut.total, run: input.leftOut.runId } } : {}),
     rows,

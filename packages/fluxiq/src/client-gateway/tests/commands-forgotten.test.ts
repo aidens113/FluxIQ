@@ -16,6 +16,7 @@ import {
   type ClientGatewayLateActionResult,
   type ClientGatewayServerMessage
 } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 import type { ClientGatewayTimedWait } from "../service/index.ts";
 
 const ANSWERS: ClientGatewayCapability = { id: "example.reconcile", kind: "action", metadata: { answersReconcile: true } };
@@ -163,8 +164,13 @@ function listen(gateway: ClientGatewayService): ClientGatewayLateActionResult[] 
 
 async function pair(gateway: ClientGatewayService, clientId: string, capabilities: ClientGatewayCapability[]): Promise<Client> {
   const sent: ClientGatewayServerMessage[] = [];
-  const session = gateway.connect({ socket: { send: (raw: string) => { sent.push(JSON.parse(raw) as ClientGatewayServerMessage); } } });
-  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities }));
+  const send = (raw: string) => {
+    const outgoing = JSON.parse(raw) as ClientGatewayServerMessage;
+    sent.push(outgoing);
+    pairedCredentials.keep(gateway, clientId, outgoing);
+  };
+  const session = gateway.connect({ socket: { send } });
+  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...pairedCredentials.hello(gateway, clientId) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === session.sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.forgotten" });
   return {

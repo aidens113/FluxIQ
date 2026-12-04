@@ -20,7 +20,7 @@ import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import type { EnvironmentClientCommand, EnvironmentClientOutcome } from "../client/index.ts";
 import { createEnvironmentDispatcher, environmentStepMetadata, type EnvironmentDispatchOutcome } from "../dispatch/index.ts";
 import { environmentDomainIo } from "../domain/index.ts";
-import { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions, type EnvironmentCallContext } from "../evidence/index.ts";
+import { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions, settledEnvironmentDispatch, type EnvironmentCallContext } from "../evidence/index.ts";
 import { environmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
 import { EnvironmentViewStore } from "../views/index.ts";
@@ -41,8 +41,8 @@ const plainKiosk = defineEnvironment({
   guidance: { instructions: "Press a control by its id." }
 });
 
-/** What the client's answer to a command comes to. */
-export type PlainKioskAnswer = (command: EnvironmentClientCommand) => EnvironmentClientOutcome;
+/** What the client's answer to a command comes to; `show` is its screen, sent before the answer. */
+export type PlainKioskAnswer = (command: EnvironmentClientCommand, show: (view: EnvironmentView) => void) => EnvironmentClientOutcome;
 
 /** A client's answer as Core's gateway hands it on. */
 export function reported(answer: Omit<ClientGatewayReportedActionResult, "commandId">): PlainKioskAnswer {
@@ -71,7 +71,7 @@ export function plainKioskContext(answers: readonly PlainKioskAnswer[], extra: P
   const sent: EnvironmentClientCommand[] = [];
   client.execute = async (_sessionId, command) => {
     sent.push(structuredClone(command));
-    return answers[Math.min(sent.length, answers.length) - 1]!(command);
+    return answers[Math.min(sent.length, answers.length) - 1]!(command, (view) => client.sendView(view));
   };
   const names = environmentNames(plainKiosk);
   const rules = environmentNodeRules(plainKiosk);
@@ -109,9 +109,10 @@ export async function makeCall(path: PlainKioskPath, action: "press" | "list", d
   }
   const nodes = environmentNodeRuntime(context.environment, context.rules, context.names);
   const io = new IoRegistry();
-  io.register(environmentDomainIo({ environment: context.environment, rules: context.rules, names: context.names, store: context.store, dispatch: context.dispatch }));
+  const dispatch = settledEnvironmentDispatch(context);
+  io.register(environmentDomainIo({ environment: context.environment, rules: context.rules, names: context.names, store: context.store, dispatch }));
   const service = new RuntimeService();
-  service.registerAdapter(environmentRuntimeAdapter(context.environment, context.names, context.dispatch));
+  service.registerAdapter(environmentRuntimeAdapter(context.environment, context.names, dispatch));
   const effectDispatcher = path === "io" ? createIoPolicyEffectDispatcher(io, "kiosk") : createRuntimePolicyEffectDispatcher(io, "kiosk", service);
   const edge = (id: string, sourceNodeId: string, sourcePortId: string, targetNodeId: string) => ({ id, sourceNodeId, sourcePortId, targetNodeId, targetPortId: "in" });
   const metadata = { ...environmentStepMetadata([...declared]), declaredConsequences: [...declared] as JsonValue } as JsonObject;

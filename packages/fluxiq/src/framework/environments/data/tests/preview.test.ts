@@ -1,17 +1,15 @@
-import { environmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonPrimitive } from "../../../../core/index.ts";
 import { kioskEnvironment } from "../../tests/made-up-environment.ts";
 import { ENVIRONMENT_DATA_TOKEN_ALLOWANCE, environmentDataAnswer, environmentRowsRange, environmentRowTables, EnvironmentRunData, estimateEnvironmentDataTokens } from "../index.ts";
 import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "./ticket-data.ts";
 
-const NONE = environmentHeldValues([]);
 const NEVER_SHOWN = [/staff/iu, /SECRET-/u, /gate-mark/u, /"code"/u, /not_shown/u, /screen\/list/u, /PIN-7F3Q/u, /r-0/u, /tickets-by-the-door/u];
 
-function answer(result = ticketResult(10_000), allowance?: number, held = NONE) {
+function answer(result = ticketResult(10_000), allowance?: number) {
   const runData = new EnvironmentRunData();
   const data = ticketData(result);
-  const said = environmentDataAnswer({ environment: kioskEnvironment, data, held, runData, scope: SCOPE, ...(allowance === undefined ? {} : { allowance }) });
+  const said = environmentDataAnswer({ environment: kioskEnvironment, data, runData, scope: SCOPE, ...(allowance === undefined ? {} : { allowance }) });
   return { data, runData, said, preview: said.evidence.data as JsonObject & { rows: JsonPrimitive[][]; shown: number; captured: number; run: string } };
 }
 
@@ -63,22 +61,23 @@ describe("what the model is shown of ten thousand rows", () => {
     for (const shown of [said, range, out]) for (const never of NEVER_SHOWN) expect(JSON.stringify(shown)).not.toMatch(never);
   });
 
-  it("withholds a cell shaped like a credential or holding a value the model is not shown, and no other", () => {
-    const rows = [ticketRow(0, { seats: "sk-abcdef0123456789abcdef0123" }), ticketRow(1, { seats: "drawer 4471" })];
-    const { preview } = answer(ticketResult(2, { rows }), undefined, environmentHeldValues(["4471"]));
-    expect(JSON.stringify(preview)).not.toMatch(/sk-abcdef|4471/u);
-    expect(preview.rows.map((row) => row[1])).toEqual(["Harbour tour 0", "Harbour tour 1"]);
+  it("withholds a cell shaped like a credential, and no other, whatever an unshown attribute or a secret says", () => {
+    const rows = [ticketRow(0, { seats: "sk-abcdef0123456789abcdef0123" }), ticketRow(1, { seats: "by screen/list/1" }), ticketRow(2, { seats: "staff-note-2" })];
+    const { preview } = answer(ticketResult(3, { rows }));
+    expect(JSON.stringify(preview)).not.toContain("sk-abcdef");
+    expect(preview.rows.map((row) => row[1])).toEqual(["Harbour tour 0", "Harbour tour 1", "Harbour tour 2"]);
+    expect(preview.rows.map((row) => row[2]).slice(1)).toEqual(["by screen/list/1", "staff-note-2"]);
   });
 
   it("says what each condition did and a few of the values it read, as text Core's draft may carry, and none it may not show", () => {
-    const conditions = { tested: [{ column: "price", keptValues: ["11", "12", "13", "14"] }, { column: "staff", keptValues: ["staff-note-1"] }, { column: "seats", keptValues: ["drawer 4471", "x".repeat(121)] }], leftOut: [{ row: ticketRow(7), failed: [0] }, { row: ticketRow(8), failed: [0, 2] }] };
-    const { preview, said } = answer(ticketResult(3, { conditions }), undefined, environmentHeldValues(["4471"]));
+    const conditions = { tested: [{ column: "price", keptValues: ["11", "12", "13", "14"] }, { column: "staff", keptValues: ["staff-note-1"] }, { column: "seats", keptValues: ["drawer sk-abcdef0123456789abcdef0123", "x".repeat(121)] }], leftOut: [{ row: ticketRow(7), failed: [0] }, { row: ticketRow(8), failed: [0, 2] }] };
+    const { preview, said } = answer(ticketResult(3, { conditions }));
     expect(preview.conditions).toEqual([
       { condition: "price", held: 3, turnedDown: 2, readOnKept: ["11", "12", "13"] },
       { condition: "condition 2", held: 5, turnedDown: 0 },
       { condition: "seats", held: 4, turnedDown: 1 }
     ]);
-    expect(JSON.stringify(said)).not.toMatch(/4471|staff-note/u);
+    expect(JSON.stringify(said)).not.toMatch(/sk-abcdef|staff-note/u);
   });
 
   it("says a name read as another column as an assumption, and one about a column it is not shown not at all", () => {
@@ -88,7 +87,7 @@ describe("what the model is shown of ten thousand rows", () => {
 
   it("holds every row for the run, reading none but the ones it writes", () => {
     const data = ticketData(ticketResult(10_000));
-    const tables = environmentRowTables(kioskEnvironment, data, NONE);
+    const tables = environmentRowTables(kioskEnvironment, data);
     expect(tables.rows.total).toBe(10_000);
     expect(tables.rows.cells(9_999)[1]).toBe("Harbour tour 9999");
   });
@@ -138,7 +137,7 @@ describe("core.show_more over rows", () => {
 
   it("keeps each read's rows under its own id until the run lets them go", () => {
     const { runData, preview } = answer(ticketResult(3));
-    const second = environmentDataAnswer({ environment: kioskEnvironment, data: ticketData(ticketResult(1)), held: NONE, runData, scope: SCOPE });
+    const second = environmentDataAnswer({ environment: kioskEnvironment, data: ticketData(ticketResult(1)), runData, scope: SCOPE });
     expect((second.evidence.data as JsonObject).run).not.toBe(preview.run);
     expect(environmentRowsRange(runData, SCOPE, { run: preview.run, startIndex: 0, endIndexExclusive: 3 })).toMatchObject({ ok: true });
     runData.release(SCOPE);

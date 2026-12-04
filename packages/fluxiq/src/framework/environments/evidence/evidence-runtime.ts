@@ -37,11 +37,12 @@ type FlowScope = { projectId: string; flowId: string };
  * A value the environment never shows (declared without `showToModel`,
  * undeclared, a ref, or secret on its node) is in nothing written for a model:
  * the view, an answer and a preview are made from shown attributes, a call is
- * told by the words of those, and a client's own text is screened as it arrives
- * (`../client-text/`). What a step keeps of its target is an identity record,
- * which holds more than that, so every request is projected (`projectForModel`,
- * `./model-text/`): a record Core wrote keeps only the attributes the
- * environment shows. Nothing else in a request is read, searched or changed.
+ * told by the words of those. A client's own words are its to choose, screened
+ * for secrets alone (`../client-text/`). What a step keeps of its target is an
+ * identity record, which holds more than that, so every request is projected
+ * (`projectForModel`, `./model-text/`): a record Core wrote keeps only the
+ * attributes the environment shows. Nothing else in a request is read, searched
+ * or changed.
  *
  * What the model was shown in a run (`views`) goes when the run ends: every
  * call that can show or resolve an id asks Core to have it released at the end
