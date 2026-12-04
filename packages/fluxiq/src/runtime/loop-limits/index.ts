@@ -1,6 +1,6 @@
 export * from "./evidence-loop.ts";
 export * from "./evidence-bytes.ts";
 export { automationStudioSecretNamedKey } from "./secret-named-key.ts";
-// Before the module that imports `../llm/`: a reader inside that import cycle finds it already set.
 export * from "./flow-bootstrap-stops-bytes.ts";
-export * from "./flow-bootstrap-evidence-loop.ts";
+// Plain limits only: what `../llm/` reads. The bounds of a Flow Bootstrap's loop, which read `../llm/`, live there
+// (`../llm/flow-execution-limits/bootstrap-evidence-loop.ts`), so this directory never imports what imports it.

@@ -5,14 +5,14 @@ import { clientGatewayMemoryArea } from "../../storage-area/index.ts";
 import { ClientGatewaySeenCommandStore } from "../index.ts";
 
 describe("ClientGatewaySeenCommandStore", () => {
-  it("remembers a marked id under the default prefix, with whether its act can be lasting, and nothing else", async () => {
+  it("remembers a marked id under the default prefix, with when it came, and nothing else", async () => {
     const area = clientGatewayMemoryArea();
     const seen = new ClientGatewaySeenCommandStore(area);
-    await seen.mark("cmd-1", 10, false);
+    await seen.mark("cmd-1", 10);
     expect(await seen.has("cmd-1")).toBe(true);
     expect(await seen.has("cmd-2")).toBe(false);
-    expect(await seen.read("cmd-1")).toEqual({ at: 10, committing: false });
-    expect(await area.get(null)).toEqual({ "fluxiq.commandSeen.cmd-1": { at: 10, committing: false } });
+    expect(await seen.read("cmd-1")).toEqual({ at: 10 });
+    expect(await area.get(null)).toEqual({ "fluxiq.commandSeen.cmd-1": { at: 10 } });
   });
 
   it("keeps ids under the key prefix it is given", async () => {
@@ -33,7 +33,7 @@ describe("ClientGatewaySeenCommandStore", () => {
     expect(await seen.has("cmd-1")).toBe(true);
   });
 
-  it("reads an id an older build kept as a bare time, as received with its act's lasting unknown", async () => {
+  it("reads an id an older build kept as a bare time, as received on a session unknown", async () => {
     const area = clientGatewayMemoryArea();
     await area.set({ "fluxiq.commandSeen.cmd-old": 7, "fluxiq.commandSeen.cmd-bad": "x" });
     const seen = new ClientGatewaySeenCommandStore(area);
@@ -44,10 +44,10 @@ describe("ClientGatewaySeenCommandStore", () => {
   it("keeps the session an id came on, and lists every id with what is kept of it", async () => {
     const area = clientGatewayMemoryArea();
     const seen = new ClientGatewaySeenCommandStore(area);
-    await seen.mark("cmd-1", 10, true, "wire.1");
+    await seen.mark("cmd-1", 10, "wire.1");
     await area.set({ "fluxiq.commandSeen.cmd-old": 7, "fluxiq.commandSeen.cmd-bad": "x", "other.key": 1 });
-    expect(await seen.read("cmd-1")).toEqual({ at: 10, committing: true, sessionId: "wire.1" });
-    expect(await seen.all()).toEqual([{ commandId: "cmd-1", at: 10, committing: true, sessionId: "wire.1" }, { commandId: "cmd-old", at: 7 }]);
+    expect(await seen.read("cmd-1")).toEqual({ at: 10, sessionId: "wire.1" });
+    expect(await seen.all()).toEqual([{ commandId: "cmd-1", at: 10, sessionId: "wire.1" }, { commandId: "cmd-old", at: 7 }]);
   });
 
   it("records each session held under its own key and prefix, and forgets exactly the one it is told to", async () => {

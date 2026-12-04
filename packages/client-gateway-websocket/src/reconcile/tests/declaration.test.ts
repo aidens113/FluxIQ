@@ -28,7 +28,7 @@ describe("ClientGatewayCommandReconciliation.declared", () => {
     await c.reconciliation.sessionReady("wire.2");
     await c.reconciliation.declared({ sessionId: "wire.2", commands: [] });
     expect(await keys(area)).toEqual(["fluxiq.sessionHeld.wire.2"]);
-    expect(await c.reconciliation.reconcile("cmd-press", { sessionId: "wire.1", actionType: "demo.press" }), "forgotten, and never vouched for").toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    expect(await c.reconciliation.reconcile("cmd-press", { sessionId: "wire.1" }), "forgotten, and never vouched for").toEqual({ commandId: "cmd-press", state: "unknown" });
     expect(await c.reconciliation.answerRepeat("cmd-press"), "its answer is gone too").toBeUndefined();
   });
 

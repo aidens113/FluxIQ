@@ -1,6 +1,5 @@
 import type { ClientGatewayClientMessage, ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
 import { isStackExhausted, jsonCopy } from "@fluxiq/contracts/core";
-import { withoutEnvironmentSecretValues } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayAuditLog } from "./audit-log.ts";
 import type { ClientGatewayCommands } from "./commands.ts";
 import type { ClientGatewayEventBus } from "./event-bus.ts";
@@ -10,6 +9,7 @@ import type { ClientGatewayPairingFlow } from "./pairing-flow.ts";
 import type { ClientGatewayProjectFocus } from "./project-focus/index.ts";
 import { clientGatewayProtocolVersionVerdict } from "./protocol-version.ts";
 import { CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS, readClientGatewayActionResult } from "./action-result-reading.ts";
+import { clientGatewayMessageWithoutSecrets } from "./inbound-secrets/index.ts";
 import type { ClientGatewaySessionRegistry } from "./sessions.ts";
 import type { ClientGatewayTransport } from "./transport.ts";
 import { ClientGatewayTraceDeliveryCollector, withoutClientGatewayTraceMetadata, type ClientGatewayTraceInboundCapture, type ClientGatewayTraceTap } from "./trace-tap/index.ts";
@@ -66,8 +66,9 @@ export class ClientGatewayInbound {
    * input throws a source-free error because it cannot be classified safely.
    *
    * A message holding an environment node's secret value has the value
-   * dropped first (`withoutEnvironmentSecretValues`, names kept), so neither
-   * the trace nor anything past this door ever holds one. Such a message is
+   * dropped first (names kept), and the client's own words that repeat it
+   * screened before that (`./inbound-secrets/`), so neither the trace nor
+   * anything past this door ever holds one, from any client. Such a message is
    * recorded as the JSON text of what Core handled, which is everything a
    * replay needs: nothing in Core reads a secret value.
    */
@@ -82,7 +83,7 @@ export class ClientGatewayInbound {
       await this.refuseTooDeep(sessionId, undefined);
       return;
     }
-    const screened = withoutEnvironmentSecretValues(parsed);
+    const screened = clientGatewayMessageWithoutSecrets(parsed);
     if (screened !== parsed) {
       await this.receive(sessionId, screened);
       return;
@@ -90,9 +91,9 @@ export class ClientGatewayInbound {
     await this.deliver(sessionId, parsed, parsed.type === "client.dataset_capture" ? undefined : this.trace.inboundText(sessionId, rawMessage, parsed));
   }
 
-  /** A message handed over in process: its secret values dropped, recorded under a trace as its JSON text at entry, then handled as raw text is. */
+  /** A message handed over in process: its secret values dropped and its words screened for them, recorded under a trace as its JSON text at entry, then handled as raw text is. */
   async receive(sessionId: string, received: ClientGatewayClientMessage): Promise<void> {
-    const message = withoutEnvironmentSecretValues(received);
+    const message = clientGatewayMessageWithoutSecrets(received);
     await this.deliver(sessionId, message, message.type === "client.dataset_capture" ? undefined : this.trace.inboundMessage(sessionId, message));
   }
 

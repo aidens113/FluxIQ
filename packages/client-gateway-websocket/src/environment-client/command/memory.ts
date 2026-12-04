@@ -69,7 +69,7 @@ export class EnvironmentCommandMemory {
     try {
       const seen = await this.seen.read(commandId);
       if (seen === undefined) return false;
-      const result = environmentAnswerNotKeptResult(commandId, this.now(), seen.committing);
+      const result = environmentAnswerNotKeptResult(commandId, this.now());
       await this.deps.send(result);
       await this.reconciliation.settled(result);
       return true;

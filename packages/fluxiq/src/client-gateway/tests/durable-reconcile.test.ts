@@ -111,15 +111,6 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 
-  it("unknown for an act its client says cannot last: stays outcome_unknown all the same", async () => {
-    const run = await durable(() => ({ state: "unknown", lasting: false }));
-
-    await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
-    expect(run.ledger.saved()?.state).toBe("unknown");
-    expect(run.observer.uncertain).toHaveBeenCalledTimes(1);
-    await run.gateway.close();
-  });
-
   it("tells its client the command is settled for good once its outcome is decided, uncertain included", async () => {
     const run = await durable(() => ({ state: "unknown" }));
 
@@ -130,7 +121,7 @@ describe("a durable command whose answer never came", () => {
   });
 
   it.each([true, false])("stays outcome_unknown whatever its client says of the act (sent as lasting: %s)", async (lasting) => {
-    for (const answer of [() => ({ state: "unknown", lasting: false }) as const, (commandId: string) => ({ state: "landed", result: { commandId, status: "interrupted", failure: UNACTED } }) as const]) {
+    for (const answer of [() => ({ state: "unknown" }) as const, (commandId: string) => ({ state: "landed", result: { commandId, status: "interrupted", failure: UNACTED } }) as const]) {
       const run = await durable(answer, 20, [ANSWERS], lasting);
       await expect(run.response.result).resolves.toEqual({ status: "outcome_unknown" });
       expect(run.ledger.saved()?.state).toBe("unknown");

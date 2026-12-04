@@ -19,7 +19,9 @@ describe("what one call did", () => {
   it("is nothing only where its client states it of a call it answered, and is never that for a call whose answer is missing, lasting or not", () => {
     expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: unacted }) })).toBe("nothing");
     expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: { ...unacted, effect: "nothing" } as unknown as typeof unacted }) })).toBe("unknown");
-    for (const missing of [answered({ status: "unknown", failure: unacted }), answered({ status: "timed_out", failure: unacted }), answered({ status: "failed", failure: unacted, payload: { status: "answer_not_kept" } })]) {
+    // No other word beside a failure changes what its client said of the act.
+    for (const word of ["answer_not_kept", "unknown_not_lasting"]) expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: unacted, payload: { status: word } }) })).toBe("nothing");
+    for (const missing of [answered({ status: "unknown", failure: unacted }), answered({ status: "timed_out", failure: unacted })]) {
       for (const consequences of [LASTING, []]) {
         expect(environmentCallDid({ consequences, outcome: missing })).toBe("unknown");
         expect(readEnvironmentCallOutcome("kiosk.press", { consequences, outcome: missing })).toEqual({ did: "unknown", lost: true, failure: { category: "ambiguous_or_unknown", code: "kiosk.busy", retryable: false, effect: "ambiguous" } });

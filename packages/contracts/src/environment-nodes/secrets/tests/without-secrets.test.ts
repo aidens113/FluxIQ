@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EnvironmentView } from "../../view.ts";
-import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues } from "../index.ts";
+import { environmentSecretValues, environmentViewWithoutSecrets, withoutEnvironmentSecretValues } from "../index.ts";
 
 const view: EnvironmentView = {
   settled: true,
@@ -101,5 +101,15 @@ describe("withoutEnvironmentSecretValues", () => {
     expect(Object.hasOwn(screened, "__proto__")).toBe(true);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(JSON.stringify(screened)).not.toContain("5150");
+  });
+});
+
+describe("environmentSecretValues", () => {
+  it("finds exactly what the drop takes, at any depth and however `secret` is written", () => {
+    expect(environmentSecretValues(view)).toEqual(["4821", "4 digits"]);
+    expect(environmentSecretValues({ node: { attributes: { value: "3141", text: "Code" }, secret: "value" } })).toEqual(["3141"]);
+    expect(environmentSecretValues({ attributes: { value: "2718", text: "Code" }, secret: 7 })).toEqual(["2718", "Code"]);
+    expect(environmentSecretValues({ attributes: { value: "kept" }, secret: undefined })).toEqual([]);
+    expect(environmentSecretValues(environmentViewWithoutSecrets(view))).toEqual([]);
   });
 });

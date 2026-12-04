@@ -78,11 +78,11 @@ describe("client gateway 0.2 compatibility with 0.1", () => {
     expect([revoked.type, goingAway.type]).toEqual(["server.revoked", "server.going_away"]);
   });
 
-  it("keeps a bare reconcile question valid, adds what a client needs to answer it, and adds server.retire_commands", () => {
+  it("keeps a bare reconcile question valid, adds the session it went on, and adds server.retire_commands", () => {
     const bare: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1" } };
-    const full: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1", sessionId: "s1", actionType: "synthetic.act", parameters: { slot: 2 } } };
+    const full: ClientGatewayServerMessage = { ...envelope, type: "server.reconcile_command", payload: { commandId: "c1", sessionId: "s1" } };
     const retire: ClientGatewayServerMessage = { ...envelope, type: "server.retire_commands", payload: { commandIds: ["c1", "c2"] } };
-    const answer: ClientGatewayClientMessage = { ...envelope, type: "client.reconcile_result", payload: { commandId: "c1", state: "unknown", lasting: false } };
+    const answer: ClientGatewayClientMessage = { ...envelope, type: "client.reconcile_result", payload: { commandId: "c1", state: "unknown" } };
     expect([bare.type, full.type, retire.type, answer.type]).toEqual(["server.reconcile_command", "server.reconcile_command", "server.retire_commands", "client.reconcile_result"]);
     expectTypeOf<Extract<ClientGatewayServerMessage, { type: "server.retire_commands" }>["payload"]>().toEqualTypeOf<{ commandIds: string[] }>();
   });

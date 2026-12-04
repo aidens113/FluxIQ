@@ -1,4 +1,4 @@
-import { automationStudioLlmEvidenceCurrentView } from "../decision-context/current-view.ts";
+import { automationStudioLlmEvidenceCurrentView } from "../decision-context/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "../context-window.ts";
 import type { AutomationStudioLlmPageChannel } from "./channel.ts";
 

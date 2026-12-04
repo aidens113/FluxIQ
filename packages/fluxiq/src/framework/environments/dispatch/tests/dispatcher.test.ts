@@ -181,6 +181,18 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     expect(await context.dispatch({ outputId: "kiosk.type", parameters: { target, text: "open-4417" } })).toMatchObject({ error: "kiosk.type.failed", message: "[withheld] refused at screen/pin", failure: { code: "kiosk.type.failed", actual: "[withheld] was wrong" } });
   });
 
+  it("says a lost answer to a call that cannot last is not known, whatever record its client put beside it", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    const unacted = { category: "timeout", code: "kiosk.lost", retryable: true, stage: "execution", effect: "unacted" } as const;
+    for (const status of ["timed_out", "unknown"] as const) {
+      context.client.answer = () => ({ status, failure: unacted });
+      const outcome = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } });
+      expect(context.client.commands.at(-1)).toMatchObject({ actionType: "kiosk.tap", lasting: false });
+      expect(outcome).toMatchObject({ did: "unknown", lost: true, failure: { category: "ambiguous_or_unknown", code: "kiosk.lost", retryable: false, effect: "ambiguous" } });
+    }
+  });
+
   it("keeps the view a reply carries and hands back only the action's data", async () => {
     const context = kioskContext();
     context.client.sendView(paymentScreen());

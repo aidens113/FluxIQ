@@ -62,11 +62,11 @@ describe("command retirement", () => {
     await gateway.close();
   });
 
-  it("asks with the session the command went to and the act it carried, and asks nothing about a settled command", async () => {
+  it("asks by the command and the session it went to alone, and asks nothing about a settled command", async () => {
     const { gateway, client } = await harness([ANSWERS], 20, () => ({ state: "not_seen" }));
     const response = gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { slot: 2 } });
     await response.result;
-    expect(client.of("server.reconcile_command").map((item) => item.payload)).toEqual([{ commandId: response.commandId, sessionId: client.sessionId, actionType: "example.press", parameters: { slot: 2 } }]);
+    expect(client.of("server.reconcile_command").map((item) => item.payload)).toEqual([{ commandId: response.commandId, sessionId: client.sessionId }]);
     expect(await gateway.reconcileAction(response.commandId)).toBeUndefined();
     expect(client.of("server.reconcile_command")).toHaveLength(1);
     await gateway.close();

@@ -6,9 +6,8 @@
 // It is what keeps the answer to Core's "what became of command X?" honest: a
 // client that lost the result it sent must answer `unknown`, never `not_seen`,
 // because `not_seen` lets Core make the act again. One key per id
-// (`<keyPrefix><commandId>`), holding when it arrived, whether its act can
-// make a lasting change and the session it came on; never a value the command
-// carried.
+// (`<keyPrefix><commandId>`), holding when it arrived and the session it came
+// on; never a value the command carried.
 //
 // One key per session held (`<sessionKeyPrefix><sessionId>`). A session record
 // is what lets the client vouch that a command sent on that session never
@@ -19,13 +18,13 @@
 // An id is kept until Core retires it (`server.retire_commands`) or declares
 // it will never ask about it (`server.outstanding_commands`), and for no other
 // reason is it let go: no count and no age. A store kept by an older build
-// holds a bare arrival time, or no session; it is read as an id received whose
-// act may be lasting, on a session unknown.
+// holds a bare arrival time, or no session; it is read as an id received on a
+// session unknown.
 
 import type { ClientGatewayStorageArea } from "../storage-area/index.ts";
 
-/** What is kept of a command id received. `committing` and `sessionId` are absent when they were not recorded. */
-export type ClientGatewaySeenCommand = { at: number; committing?: boolean; sessionId?: string };
+/** What is kept of a command id received. `sessionId` is absent when it was not recorded. */
+export type ClientGatewaySeenCommand = { at: number; sessionId?: string };
 
 export type ClientGatewaySeenCommandStoreOptions = {
   /** The prefix each id's key is stored under (default `fluxiq.commandSeen.`). */
@@ -43,10 +42,9 @@ export class ClientGatewaySeenCommandStore {
     this.sessionKeyPrefix = options.sessionKeyPrefix ?? "fluxiq.sessionHeld.";
   }
 
-  /** Remembers that a command reached this client, whether its act can make a lasting change, and the session it came on. */
-  async mark(commandId: string, at: number, committing?: boolean, sessionId?: string): Promise<void> {
+  /** Remembers that a command reached this client, and the session it came on. */
+  async mark(commandId: string, at: number, sessionId?: string): Promise<void> {
     const value: ClientGatewaySeenCommand = { at };
-    if (committing !== undefined) value.committing = committing;
     if (sessionId !== undefined) value.sessionId = sessionId;
     await this.area.set({ [this.keyPrefix + commandId]: value });
   }
@@ -101,10 +99,9 @@ export class ClientGatewaySeenCommandStore {
 function storedSeen(value: unknown): ClientGatewaySeenCommand | undefined {
   if (typeof value === "number") return { at: value };
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const { at, committing, sessionId } = value as Record<string, unknown>;
+  const { at, sessionId } = value as Record<string, unknown>;
   if (typeof at !== "number") return undefined;
   const seen: ClientGatewaySeenCommand = { at };
-  if (typeof committing === "boolean") seen.committing = committing;
   if (typeof sessionId === "string") seen.sessionId = sessionId;
   return seen;
 }

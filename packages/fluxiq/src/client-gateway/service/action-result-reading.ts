@@ -1,6 +1,6 @@
 import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
-import { clientGatewayLostAnswerMarker, type ClientGatewayActionResult, type ClientGatewayReportedActionResult, type ClientGatewayReportedActionStatus } from "@fluxiq/contracts/client-gateway";
+import type { ClientGatewayActionResult, ClientGatewayReportedActionResult, ClientGatewayReportedActionStatus } from "@fluxiq/contracts/client-gateway";
 import { clientGatewayLostAnswerFailure } from "./lost-answer/index.ts";
 
 // How Core reads the action result a client sends, before anything waits on it
@@ -8,17 +8,15 @@ import { clientGatewayLostAnswerFailure } from "./lost-answer/index.ts";
 //
 // A client that lost a command in flight -- its background worker stopped, or
 // its channel to the page closed -- does not know whether the act happened. It
-// says so with `status: "interrupted"`, or, built before that status existed,
-// with `unknown` or `failed` and `payload.status: "interrupted"`. Both are
-// interrupted to Core.
+// says so with `status: "interrupted"`, or with `payload.status: "interrupted"`
+// beside another status. Both are interrupted to Core.
 //
 // A command Core said is lasting, or is not (`lasting`), has one rule for a
 // lost answer: it is `unknown`, its outcome uncertain, whatever record came
 // with it, because a client that does not know whether the act happened cannot
 // know that it did nothing. That an act cannot last says what a second one
 // would cost, never what the first one did. A lost answer is `interrupted`,
-// `unknown` or `timed_out`, or a payload marker that says the same
-// (`CLIENT_GATEWAY_LOST_ANSWER_MARKERS`).
+// `unknown` or `timed_out`.
 //
 // A command that said neither belongs to a domain that decides which of its
 // acts commit, and carries it on the result's failure record as `effect`: only
@@ -58,7 +56,7 @@ export function readClientGatewayActionResult(input: ClientGatewayReportedAction
   const payloadStatus = isRecord(input.payload) ? input.payload.status : undefined;
   const interrupted = input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS || payloadStatus === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS;
   if (lasting !== undefined && input.status !== "succeeded") {
-    if (interrupted || clientGatewayLostAnswerMarker(input.payload) !== undefined) return lostReading(input, clientGatewayLostAnswerFailure(), interrupted);
+    if (interrupted) return lostReading(input, clientGatewayLostAnswerFailure(), interrupted);
     if (input.status === "unknown" || input.status === "timed_out") return lostReading(input, clientGatewayLostAnswerFailure(parseAutomationStudioFailureRecord(input.failure)?.code), false);
   }
   const stated = parseAutomationStudioFailureRecord(input.failure)?.effect;

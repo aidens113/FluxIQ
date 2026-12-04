@@ -36,7 +36,7 @@ export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dr
  * it names, and whether its client is told when it is settled for good. Kept
  * from dispatch to closure only, so it holds exactly the open commands.
  */
-type OpenCommand = { client: string; actionType: string; parameters?: JsonObject | undefined; lasting?: boolean | undefined; answersReconcile: boolean };
+type OpenCommand = { client: string; lasting?: boolean | undefined; answersReconcile: boolean };
 
 /** What became of a client's action result. `late`: it answered a command Core no longer awaited, and went to the run's evidence. */
 export type ClientGatewayResultDisposition = "settled" | "unknown_command" | "wrong_session" | "suppressed" | "late";
@@ -281,9 +281,8 @@ export class ClientGatewayCommands {
    */
   private askable(commandId: string): ClientGatewayReconcileRoute | undefined {
     const route = this.history.route(commandId);
-    const open = this.open.get(commandId);
-    if (!route || !open) return undefined;
-    return { ...route, actionType: open.actionType, parameters: open.parameters, lasting: open.lasting };
+    if (!route || !this.open.has(commandId)) return undefined;
+    return route;
   }
 
   /**
@@ -322,7 +321,7 @@ export class ClientGatewayCommands {
   /** Remembers a command as it is sent: in the history, and as open until it is closed. */
   private openCommand(input: Parameters<ClientGatewayCommandHistory["opened"]>[0], command: ClientGatewayActionCommand, session: ClientGatewaySession): void {
     this.history.opened(input);
-    this.open.set(input.commandId, { client: input.client, actionType: input.actionType, parameters: command.parameters, lasting: command.lasting, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
+    this.open.set(input.commandId, { client: input.client, lasting: command.lasting, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
   }
 
   /**

@@ -1,5 +1,4 @@
 import type { ClientGatewayReconcileAnswer, ClientGatewayReconcileRequest } from "@fluxiq/contracts/client-gateway";
-import type { JsonObject } from "../../../core/index.ts";
 import type { ClientGatewayAuditLog } from "../audit-log.ts";
 import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
@@ -29,14 +28,11 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 
 /**
  * Where a command was sent: its session, and who answers for it
- * (`clientGatewayCommandClient`); and, when
- * Core still has them, the act and parameters it carried and whether it was
- * sent as one that can last. The question names
- * all of them (`ClientGatewayReconcileRequest`), so a client that kept nothing
- * of the command can still say whether it could have seen it and whether its
- * act can last.
+ * (`clientGatewayCommandClient`). The question names the session
+ * (`ClientGatewayReconcileRequest`), so a client that kept nothing of the
+ * command can still say whether it could have seen it.
  */
-export type ClientGatewayReconcileRoute = { sessionId: string; client: string; actionType?: string | undefined; parameters?: JsonObject | undefined; lasting?: boolean | undefined };
+export type ClientGatewayReconcileRoute = { sessionId: string; client: string };
 
 type Waiter = {
   client: string;
@@ -114,13 +110,7 @@ export class ClientGatewayCommandReconciler {
     });
     this.deps.audit.record("command.reconcile_asked", "Asked the client what became of a command whose answer never came.", { sessionId: session.sessionId, commandId });
     try {
-      const question: ClientGatewayReconcileRequest = {
-        commandId,
-        sessionId: route.sessionId,
-        ...(route.actionType !== undefined ? { actionType: route.actionType } : {}),
-        ...(route.parameters !== undefined ? { parameters: route.parameters } : {}),
-        ...(route.lasting !== undefined ? { lasting: route.lasting } : {})
-      };
+      const question: ClientGatewayReconcileRequest = { commandId, sessionId: route.sessionId };
       // A session that has just become ready hears its declaration first (`../sessions.ts`, ready gate); it names this open command.
       this.deps.sessions.passReadyGate(session);
       await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.reconcile_command", question, session));

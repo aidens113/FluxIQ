@@ -27,7 +27,7 @@
 // `llm_evidence_loop.iteration_limit` with `bound: "budget"` and
 // `budgetBound: "cost"`.
 //
-// This module does arithmetic only. From `runtime/llm/` it reads the harness's
+// This module does arithmetic only. It reads the harness's
 // token constants and the run cost ceiling.
 //
 // There is no byte limit on evidence here any more. `maxEvidenceContextBytes`
@@ -37,8 +37,9 @@
 // only bound on a request is the model's context window, enforced loudly
 // before a request is sent (`runtime/llm/context-window.ts`).
 
-import { resolveAutomationStudioLlmTokenLimits, type AutomationStudioLlmTokenLimits } from "../llm/harness/index.ts";
-import { automationStudioLlmRunCostCeilingUsd, type AutomationStudioLlmEvidenceLoopBudget } from "../llm/index.ts";
+import { resolveAutomationStudioLlmTokenLimits, type AutomationStudioLlmTokenLimits } from "../harness/index.ts";
+import type { AutomationStudioLlmEvidenceLoopBudget } from "../loop-budget.ts";
+import { automationStudioLlmRunCostCeilingUsd } from "./run-cost-ceiling.ts";
 
 /**
  * How long a build's exploration may run: nine minutes, so the plan check, the

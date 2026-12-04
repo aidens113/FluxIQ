@@ -1520,17 +1520,15 @@ semantic completion or enable candidate promotion/native web execution.
 
 A client that lost a command in flight -- its background worker stopped, or its
 channel to the page closed -- reports it with `status: "interrupted"`
-(`ClientGatewayReportedActionResult`). A client built before that status existed
-sends `unknown` (a committing act) or `failed` (any other) with
-`payload.status: "interrupted"`, which is still accepted. An answer the client
-did not keep (`answer_not_kept`) and an act it calls not lasting
-(`unknown_not_lasting`) are lost answers too, said in the same payload field
-(`CLIENT_GATEWAY_LOST_ANSWER_MARKERS`).
+(`ClientGatewayReportedActionResult`), or with `payload.status: "interrupted"`
+beside another status, which Core reads the same. An answer the client no
+longer holds is `unknown`, as any other lost answer is; no other payload word
+changes how Core reads a result.
 
 **Core alone decides whether an act lasts.** `server.execute_action` carries
 `lasting`: whether what Core gated the act on makes a lasting change. A client
-keeps it with the command and answers by it, never by a rule of its own, and
-`server.reconcile_command` names it again. Core reads a lost answer
+keeps it with the command to decide whether it must keep its record before
+acting, never by a rule of its own. Core reads a lost answer
 before anything waits on it (`client-gateway/service/action-result-reading.ts`):
 whether the command was sent as one that lasts or not, it is `unknown`, its effect
 ambiguous (`client_gateway.answer_lost`), whatever record the client put beside it,
@@ -1567,11 +1565,11 @@ nothing (`client-gateway/service/command-reconcile/forgotten-reading.ts`): a
 malformed payload, another session's declaration, or an id of a command sent
 to another client changes nothing and is audited as
 `command.forgotten_refused`. All three are bookkeeping that nothing answers, so
-a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
-sent on, its `actionType`, its `parameters` and the `lasting` it was sent with, and
-is asked only about a command still open. Any answer but `landed` and `not_seen`
-stays `timed_out`: what the command did is not known, whatever it was sent as and
-whatever `lasting` its client answers with. One its client says is still running
+a traced episode never records any of them. `server.reconcile_command` carries the command id and the session the command
+was sent on, nothing else, and is asked only about a command still open. Any
+answer but `landed` and `not_seen` stays `timed_out`: what the command did is
+not known, whatever it was sent as, and nothing else its client says beside it
+is read. One its client says is still running
 says so (`client_gateway.command_running`).
 
 A result for a command the gateway sent but no longer awaits -- timed out,

@@ -3,11 +3,11 @@
 // ones looked for.
 import { describe, expect, it } from "vitest";
 import { jsonText, type JsonObject, type JsonValue } from "@fluxiq/contracts/core";
-import { environmentHeldValues, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentHeldValues, environmentSecretValues, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules, environmentViewNodes } from "../../../runtime/environment-nodes/index.ts";
 import { deepEnvironmentView } from "../../../runtime/environment-nodes/tests/deep-view.ts";
 import { environmentWorkGrowth } from "../../../runtime/environment-nodes/tests/growth.ts";
-import { environmentSecretAttributeValues, screenEnvironmentClientAnswer } from "../client-text/index.ts";
+import { screenEnvironmentClientAnswer } from "../client-text/index.ts";
 import { environmentCellForModel, environmentLeftOutRows } from "../data/model/index.ts";
 import { environmentCoreCell, environmentOtherData, environmentPlainRows, readEnvironmentData } from "../data/read/index.ts";
 import { environmentActTargets } from "../evidence/act-targets/index.ts";
@@ -98,7 +98,7 @@ describe.each([1_000, 10_000])("a view %i levels deep", (levels) => {
       for (let level = 0; level < levels; level += 1) nested = level % 2 === 0 ? [nested] : { at: nested };
       expect(jsonText(environmentCoreCell(rules, nested))).toBe(jsonText(nested));
     }],
-    ["gives up its innermost node's secret value to be held", () => expect(environmentSecretAttributeValues(asJson(view))).toEqual(["harbour-4417"])],
+    ["gives up its innermost node's secret value to be held", () => expect(environmentSecretValues(asJson(view))).toEqual(["harbour-4417"])],
     ["is read as an answer's data", () => {
       expect(readEnvironmentData(kiosk, rules, view.nodes as unknown as JsonValue).status).not.toBe("malformed");
       const said = jsonText(environmentOtherData(rules, { at: top }));

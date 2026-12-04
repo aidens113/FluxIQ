@@ -2,4 +2,5 @@
 export * from "./resolution-within-flow-settings.ts";
 // The one cost ceiling a run's total may only be lowered from.
 export * from "./run-cost-ceiling.ts";
-// The most provider calls one run may make when nobody says otherwise (Core's runaway backstop).
+// The bounds one evidence-guided Flow Bootstrap runs its loop under, read from the harness's token limits and the cost ceiling.
+export * from "./bootstrap-evidence-loop.ts";

@@ -44,9 +44,7 @@ describe("reading a client's action result", () => {
 
   const lost: ClientGatewayReportedActionResult[] = [
     result({ status: "interrupted", failure: unacted }),
-    result({ status: "failed", failure: unacted, payload: { status: "interrupted" } }),
-    result({ status: "failed", failure: unacted, payload: { status: "answer_not_kept" } }),
-    result({ status: "failed", failure: unacted, payload: { status: "unknown_not_lasting" } })
+    result({ status: "failed", failure: unacted, payload: { status: "interrupted" } })
   ];
 
   it.each(lost)("holds a lost answer uncertain, lasting or not, whatever its client says of the act", (answer) => {
@@ -62,6 +60,13 @@ describe("reading a client's action result", () => {
     for (const status of ["unknown", "timed_out"] as const) {
       expect(readClientGatewayActionResult(result({ status, failure: unacted }), lasting)).toMatchObject({ reportedStatus: status, effect: "ambiguous", result: { status: "unknown", failure: { ...ambiguous, code: unacted.code } } });
       expect(readClientGatewayActionResult(result({ status }), lasting).result).toMatchObject({ status: "unknown", failure: { code: "client_gateway.answer_lost", effect: "ambiguous" } });
+    }
+  });
+
+  it("reads no payload word but `interrupted`: a failure its client said did nothing stays that, whatever word rides beside it", () => {
+    for (const word of ["answer_not_kept", "unknown_not_lasting"]) {
+      const answer = result({ status: "failed", failure: unacted, payload: { status: word } });
+      for (const lasting of [true, false, undefined]) expect(readClientGatewayActionResult(answer, lasting)).toMatchObject({ interrupted: false, effect: "unacted", result: answer });
     }
   });
 

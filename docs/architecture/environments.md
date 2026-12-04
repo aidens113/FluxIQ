@@ -647,9 +647,8 @@ await client.start();
   is `unknown`, never `failed`: Core cannot tell the act did not land.
 - A command id is carried out at most once, on one connection or after any reconnect. One that
   comes again is answered from what the client kept and `perform` is not called again; when the
-  client no longer holds that answer, it answers `environment_client.answer_not_kept`: `failed`,
-  retryable and `unacted` when the command was sent as one that cannot last, `unknown` with an
-  ambiguous effect when it can, or when the client did not record which. When Core asks what became of a command
+  client no longer holds that answer, it answers `environment_client.answer_not_kept`: `unknown`,
+  its effect ambiguous, whether the act can last or not, and Core settles it by looking. When Core asks what became of a command
   (`server.reconcile_command`), the client answers from what it kept, never by acting.
 - **Recorded before it acts.** Before carrying a command out, the client keeps the mark that it was
   received, then its in-flight record. An act that can make a lasting change is carried out only
@@ -659,8 +658,8 @@ await client.start();
   lost always reads as received, never as `not_seen`.
 - A command left without an answer, because the client stopped while carrying it out or its answer
   could not be sent, is reported as `environment_client.interrupted` the next time the client
-  connects, and never made again: `failed`, retryable and `unacted` for a command sent as one that
-  cannot last, `unknown` for one that can. Give `storage`, a storage area that outlives the process, for this to
+  connects, and never made again: `unknown`, its effect ambiguous, whether the act can last or not,
+  and Core settles it by looking. Give `storage`, a storage area that outlives the process, for this to
   hold across a restart; without it the client keeps this in memory.
 - **Retirement.** Core tells a client that a command is settled for good with
   `server.retire_commands` (`{ commandIds }`). It does so once it has closed the command (its
@@ -688,16 +687,15 @@ await client.start();
   not the session its message came on, or names a session not open in this client. Where a declaration and a retirement race,
   the id is kept. This covers a client that was away when a command was retired, and a Core
   that restarted and lost track of its retirements.
-- **Questions that name the command.** `server.reconcile_command` may carry the `sessionId` the
-  command was sent on, its `actionType`, its `parameters` and its `lasting`. Core asks only about a command it
+- **Questions that name the command.** `server.reconcile_command` carries the command id and may carry
+  the `sessionId` the command was sent on, and nothing else. Core asks only about a command it
   still has open. A client answers `not_seen` only for a command sent on a session its own
   storage recorded: it records each session it holds in the same storage area as the ids it
   received, so no mark on a recorded session means the command never came. A store that is new
   or was emptied vouches for nothing, and a session on which a command could not be recorded is
   no longer vouched for. Session records stay bounded against a Core that never declares: one
   that no open session, kept mark, in-flight record or latest declaration needs is dropped at the
-  second new session after it was stored, which only turns a later `not_seen` into `unknown`. For any other command it answers `unknown`, with the `lasting` it
-  recorded or the question named. Core takes no guess from
+  second new session after it was stored, which only turns a later `not_seen` into `unknown`. For any other command it answers `unknown`. Core takes no guess from
   that answer: whatever the command was sent as, its outcome stays unknown, and is settled by looking.
 - `record(emit)` is called once at start, to report a person's own acts.
 

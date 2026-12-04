@@ -135,7 +135,8 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
     const said = screenEnvironmentClientAnswer({ message: result.message, error: result.error, failure: answer.failure }, held, code);
     const { did, lost, failure: unmade } = readEnvironmentCallOutcome(request.outputId, { consequences, outcome, result });
     if (result.personNeeded === true || said.failure?.category === "user_intervention_required") return { status: "failed", commandId: answer.commandId, payload: {}, ...(said.message === undefined ? {} : { message: said.message }), ...(said.error === undefined ? {} : { error: said.error }), failure: environmentPersonFailure(said.failure, did, lasting), did };
-    const failure = lasting && did === "unknown" ? environmentUncertainFailure(said.failure ?? unmade) : did === "acted" ? said.failure : said.failure ?? unmade;
+    // A lost answer is not known whether the call can last or not, whatever record its client put beside it: its caller settles it by looking.
+    const failure = lost || (lasting && did === "unknown") ? environmentUncertainFailure(said.failure ?? unmade) : did === "acted" ? said.failure : said.failure ?? unmade;
     const reading: EnvironmentAnswerReading = action.returns === "data"
       ? await readEnvironmentAnswerData({ environment, rules, captures }, { node: request.outputId, payload: answer.payload, data: result.data }, { projectId: () => environmentDispatchProject(request), signal: request.signal })
       : { status: "other" };

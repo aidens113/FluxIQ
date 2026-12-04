@@ -19,7 +19,7 @@ import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResoluti
 import type { AutomationStudioCandidateOriginalSourceBinding } from "../../../../../runtime/flow-authoring/bootstrap/candidate/index.ts";
 import type { AutomationStudioFlowBootstrapSizeLimits, automationStudioFlowBootstrapActionPermissions } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { automationStudioFlowBootstrapDraftActs, AutomationStudioHarnessOptionLoopBinding, AutomationStudioLlmEvidenceLoopInput, AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioLlmHarnessInput, AutomationStudioLlmNodeDescriptions, AutomationStudioLlmProvider, AutomationStudioLlmTaskResult } from "../../../../../runtime/llm/index.ts";
-import type { AutomationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../../runtime/loop-limits/index.ts";
+import type { AutomationStudioFlowBootstrapEvidenceLoopLimits } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioAnswerFirstOfflineInput } from "../../flow-recordings/index.ts";

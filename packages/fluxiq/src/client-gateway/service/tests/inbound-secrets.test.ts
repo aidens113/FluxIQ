@@ -59,6 +59,33 @@ describe("the gateway's inbound door and secret values", () => {
     await gateway.close();
   });
 
+  it("withholds a value it drops where the client's own words repeat it, before anyone reads them", async () => {
+    const scope = traceScope();
+    const trace = openTrace("trace.words");
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
+    const client = await pairClient(gateway, "client.words", { domainId: "kiosk" });
+    const seen: ClientGatewayEvent[] = [];
+    gateway.onEvent((event) => { seen.push(event); });
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "kiosk.type" }));
+    await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", {
+      commandId: response.commandId,
+      status: "failed",
+      message: `The code ${SECRET} was refused.`,
+      error: `refused:${SECRET}`,
+      failure: { category: "action_failed", code: `kiosk.${SECRET}`, retryable: false, stage: "execution", expected: "a code the kiosk takes", actual: `${SECRET} was refused` },
+      payload: { view: viewWithSecret() }
+    })));
+    const result = await response.result;
+    await gateway.receive(client.sessionId, clientMessage("client.error", { message: `Could not read ${SECRET} back.`, code: "kiosk.read_back", metadata: { node: codeNode() } }));
+
+    expect(result).toMatchObject({ message: "The code [withheld] was refused.", error: "refused:[withheld]", failure: { code: "kiosk.[withheld]", expected: "a code the kiosk takes", actual: "[withheld] was refused" } });
+    const error = seen.find((event) => event.type === "client.error");
+    expect(error?.type === "client.error" ? error.message.payload.message : undefined).toBe("Could not read [withheld] back.");
+    expect(JSON.stringify(seen)).not.toContain(SECRET);
+    expect(JSON.stringify(await trace.events())).not.toContain(SECRET);
+    await gateway.close();
+  });
+
   it("passes a message with no secret value through as it came", async () => {
     const scope = traceScope();
     const trace = openTrace("trace.plain");

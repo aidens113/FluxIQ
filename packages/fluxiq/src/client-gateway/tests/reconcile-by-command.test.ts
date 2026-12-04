@@ -67,12 +67,13 @@ describe("a command whose answer never came", () => {
     await gateway.close();
   });
 
-  it("asks with what the command was sent as, and knows no more of a lost answer by that", async () => {
+  it("asks by the command alone, and knows no more of a lost answer by what the command was sent as", async () => {
     for (const lasting of [true, false]) {
-      const asked = await harness(() => ({ state: "unknown", lasting: !lasting }));
+      const asked = await harness(() => ({ state: "unknown" }));
       const response = asked.gateway.executeAction(asked.sessionId, { actionType: "example.press", lasting });
       await expect(response.result).resolves.toMatchObject({ status: "timed_out", failure: { retryable: false, effect: "ambiguous" } });
-      expect(asked.sent.map(({ payload }) => (payload as { lasting?: boolean }).lasting)).toEqual([lasting, lasting]);
+      expect(asked.sent.map(({ payload }) => (payload as { lasting?: boolean }).lasting)).toEqual([lasting, undefined]);
+      expect(Object.keys(asked.sent[1]?.payload ?? {}).sort()).toEqual(["commandId", "sessionId"]);
       await asked.gateway.close();
 
       const lost = await harness(() => undefined, [ANSWERS], 60_000);

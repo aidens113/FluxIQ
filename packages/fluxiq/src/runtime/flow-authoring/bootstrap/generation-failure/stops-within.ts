@@ -1,9 +1,9 @@
 // The most recent round stops that fit a build ending's record (`tried.stops`), by size, never by a count of rounds
 // (`../../../loop-limits/flow-bootstrap-stops-bytes.ts`, t1056). The writer keeps what this returns
 // (`../unfinished-build/tried.ts`) and the reader refuses a list this would shorten (`./build-ending.ts`), so a record
-// Core writes always reads back. The bound comes from its own leaf module, never `../../../loop-limits/index.ts`, whose
-// barrel reaches `../llm/` and back into this directory: an import cycle.
-import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_STOPS_BYTES_MAX } from "../../../loop-limits/flow-bootstrap-stops-bytes.ts";
+// Core writes always reads back. The bound comes through `../../../loop-limits/index.ts`, which holds plain limits only
+// and reaches nothing of `../llm/`.
+import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_STOPS_BYTES_MAX } from "../../../loop-limits/index.ts";
 
 const encoder = new TextEncoder();
 
