@@ -47,8 +47,6 @@ export class EnvironmentCommandMemory {
       queuedResult: deps.queuedResult,
       send: deps.send,
       acknowledge: deps.acknowledge,
-      // What Core sent with the command, and nothing decided here.
-      commits: (_actionType, _parameters, lasting) => lasting,
       interruptedResult: environmentInterruptedResult,
       notSeenResult: environmentNotSeenResult,
       ...(deps.now === undefined ? {} : { now: deps.now })

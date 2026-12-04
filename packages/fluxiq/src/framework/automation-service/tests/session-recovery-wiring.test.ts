@@ -88,7 +88,7 @@ describe("a late action result", () => {
     const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === client.sessionId);
     await gateway.approvePairing(pairing?.pairingCode ?? "", { approvedByUserId: "user.late" });
 
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
     await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     await gateway.receive(client.sessionId, { id: "late", type: "client.action_result", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), payload: { commandId: response.commandId, status: "interrupted", message: "words from the page", failure: { category: "ambiguous_or_unknown", code: "web.action.unknown", retryable: false, effect: "ambiguous" } } });
 

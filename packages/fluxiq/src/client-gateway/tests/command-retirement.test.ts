@@ -28,7 +28,7 @@ type Responder = (commandId: string) => Omit<ClientGatewayReconcileAnswer, "comm
 describe("command retirement", () => {
   it("tells the client a command is settled once its result arrives", async () => {
     const { gateway, client } = await harness([ANSWERS], 10_000);
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
     await gateway.receive(client.sessionId, message("client.action_result", { commandId: response.commandId, status: "succeeded" }));
     await response.result;
     await waitFor(() => client.of("server.retire_commands").length > 0);
@@ -38,7 +38,7 @@ describe("command retirement", () => {
 
   it("never sends a retirement or a declaration to a client that did not say it answers reconcile questions", async () => {
     const { gateway, client } = await harness([SILENT], 10_000);
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
     await gateway.receive(client.sessionId, message("client.action_result", { commandId: response.commandId, status: "succeeded" }));
     await response.result;
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -49,8 +49,8 @@ describe("command retirement", () => {
 
   it("keeps nothing for a client away across many closes: its return hears only the commands still open, and no retirement", async () => {
     const { gateway, client } = await harness([ANSWERS], 20);
-    const closing = Array.from({ length: 6 }, (_, index) => gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { slot: index } }));
-    const open = gateway.executeAction(client.sessionId, { actionType: "example.hold", timeoutMs: 60_000 });
+    const closing = Array.from({ length: 6 }, (_, index) => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { slot: index } }));
+    const open = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.hold", timeoutMs: 60_000 });
     gateway.disconnect(client.sessionId, "socket closed");
     for (const response of closing) await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     const back = await pair(gateway, "extension.1", [ANSWERS]);
@@ -64,7 +64,7 @@ describe("command retirement", () => {
 
   it("asks by the command and the session it went to alone, and asks nothing about a settled command", async () => {
     const { gateway, client } = await harness([ANSWERS], 20, () => ({ state: "not_seen" }));
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { slot: 2 } });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { slot: 2 } });
     await response.result;
     expect(client.of("server.reconcile_command").map((item) => item.payload)).toEqual([{ commandId: response.commandId, sessionId: client.sessionId }]);
     expect(await gateway.reconcileAction(response.commandId)).toBeUndefined();
@@ -75,7 +75,7 @@ describe("command retirement", () => {
   it("holds an unknown answer back, whether its client says the act can last or not", async () => {
     for (const lasting of [true, false]) {
       const asked = await harness([ANSWERS], 20, () => ({ state: "unknown", lasting }));
-      const held = asked.gateway.executeAction(asked.client.sessionId, { actionType: "example.press" });
+      const held = asked.gateway.executeAction(asked.client.sessionId, { lasting: true, actionType: "example.press" });
       await expect(held.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
       await asked.gateway.close();
     }
@@ -85,7 +85,7 @@ describe("command retirement", () => {
 describe("outstanding commands declaration", () => {
   it("names nothing a restarted Core no longer knows, so the client may forget an id it was owed", async () => {
     const before = await harness([ANSWERS], 20);
-    const owed = before.gateway.executeAction(before.client.sessionId, { actionType: "example.press" });
+    const owed = before.gateway.executeAction(before.client.sessionId, { lasting: true, actionType: "example.press" });
     before.gateway.disconnect(before.client.sessionId, "socket closed");
     await expect(owed.result).resolves.toMatchObject({ status: "timed_out" });
     await before.gateway.close();
@@ -99,7 +99,7 @@ describe("outstanding commands declaration", () => {
 
   it("names a command open when it is read, and retires that command afterwards on the same session", async () => {
     const { gateway, client } = await harness([ANSWERS], 150);
-    const racing = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const racing = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
     gateway.disconnect(client.sessionId, "socket closed");
     const back = await pair(gateway, "extension.1", [ANSWERS], () => ({ state: "not_seen" }));
     await expect(racing.result).resolves.toMatchObject({ status: "failed", metadata: { reconciled: "not_seen" } });
@@ -115,11 +115,11 @@ describe("outstanding commands declaration", () => {
 
   it("goes out before any command on a reconnected session, even one dispatched the moment it is ready", async () => {
     const { gateway, client } = await harness([ANSWERS], 10_000);
-    const open = gateway.executeAction(client.sessionId, { actionType: "example.hold" });
+    const open = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.hold" });
     let early: ClientGatewayActionResponse | undefined;
     const back = await pair(gateway, "extension.1", [ANSWERS], undefined, {
       token: client.token(),
-      onReady: (sessionId) => { early = gateway.executeAction(sessionId, { actionType: "example.early" }); }
+      onReady: (sessionId) => { early = gateway.executeAction(sessionId, { lasting: true, actionType: "example.early" }); }
     });
     expect(back.of("server.pairing_required")).toEqual([]);
     expect(early).toBeDefined();
@@ -133,7 +133,7 @@ describe("outstanding commands declaration", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 10_000, reconcileAnswerMs: 30 });
     let early: ClientGatewayActionResponse | undefined;
     const client = await pair(gateway, "extension.1", [ANSWERS], undefined, {
-      onReady: (sessionId) => { early = gateway.executeAction(sessionId, { actionType: "example.early" }); }
+      onReady: (sessionId) => { early = gateway.executeAction(sessionId, { lasting: true, actionType: "example.early" }); }
     });
     expect(early).toBeDefined();
     const ready = client.types().indexOf("server.session_ready");
@@ -144,7 +144,7 @@ describe("outstanding commands declaration", () => {
 
   it("keeps every open command askable and declared, however many are open: no count lets the oldest go", async () => {
     const { gateway, client } = await harness([ANSWERS], 60_000);
-    const open = Array.from({ length: 600 }, (_, index) => gateway.executeAction(client.sessionId, { actionType: "example.hold", parameters: { slot: index } }));
+    const open = Array.from({ length: 600 }, (_, index) => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.hold", parameters: { slot: index } }));
     const oldest = open[0]!;
     gateway.disconnect(client.sessionId, "socket closed");
     const back = await pair(gateway, "extension.1", [ANSWERS], () => ({ state: "running" }));

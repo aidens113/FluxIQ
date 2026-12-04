@@ -100,7 +100,7 @@ describe("a command that does not say whether its act can last", () => {
   it.each([["absent", {}], ["a word", { lasting: "no" }]])("is refused before anything acts, and refused again when it comes again: %s", async (_name, said) => {
     const lane = await ready();
     for (let sent = 0; sent < 2; sent += 1) {
-      lane.socket().serverSays("server.execute_action", { commandId: "command.e", actionType: "kiosk.tap", parameters: { target: "r-start" }, ...(said as { lasting?: never }) });
+      lane.socket().serverSays("server.execute_action", { commandId: "command.e", actionType: "kiosk.tap", parameters: { target: "r-start" }, ...(said as unknown as { lasting: boolean }) });
       await settle();
     }
     expect(lane.performed).toHaveLength(0);

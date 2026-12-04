@@ -28,6 +28,8 @@ import {
 const ANSWERS: ClientGatewayCapability = { id: "example.reconcile", kind: "action", metadata: { answersReconcile: true } };
 const owner = { projectId: "project.1", runId: "run.1", flowId: "flow.1", invocationId: "invoke.1", attemptId: "node.attempt.1", effectOrdinal: 0 };
 const pressed = { status: "succeeded" as const, message: "pressed", payload: { pressed: true } };
+/** Sends the command without saying whether its act can last. */
+const ABSENT = Symbol("absent");
 const AMBIGUOUS = { category: "ambiguous_or_unknown" as const, code: "example.action.unknown", retryable: false, stage: "execution" as const, effect: "ambiguous" as const };
 const UNACTED = { category: "action_failed" as const, code: "example.transport.transient", retryable: true, stage: "execution" as const, effect: "unacted" as const };
 
@@ -100,7 +102,7 @@ describe("a durable command whose answer never came", () => {
     const run = await durable(() => undefined, 60);
     await waitFor(() => sends(run.sent) === 1);
     run.gateway.disconnect(run.sessionId, "worker restarted");
-    const kept = { status: "interrupted" as const, payload: { status: "interrupted" }, failure: UNACTED };
+    const kept = { status: "failed" as const, failure: UNACTED };
     const reconnected = await pairClient(run.gateway, "extension.1", [ANSWERS], (commandId) => ({ state: "landed", result: { commandId, ...kept } }));
 
     const outcome = await run.response.result;
@@ -162,8 +164,8 @@ describe("a durable command whose answer never came", () => {
     await run.gateway.close();
   });
 
-  it("refuses a command whose `lasting` is no boolean before anything is sent", async () => {
-    await expect(durable(() => undefined, 20, [ANSWERS], "no" as unknown as boolean)).rejects.toThrow("durable_command.invalid_command");
+  it.each([["a word", "no"], ["absent", ABSENT]])("refuses a command whose `lasting` is no boolean before anything is sent: %s", async (_name, lasting) => {
+    await expect(durable(() => undefined, 20, [ANSWERS], lasting as unknown as boolean)).rejects.toThrow("durable_command.invalid_command");
   });
 
   it.each([1_000, 10_000])("an answer nested %i deep is completed whole, its receipt committed", async (levels) => {
@@ -193,7 +195,7 @@ describe("a durable command whose answer never came", () => {
 });
 
 
-async function durable(responder: Responder, commandTimeoutMs = 20, capabilities: ClientGatewayCapability[] = [ANSWERS], lasting?: boolean) {
+async function durable(responder: Responder, commandTimeoutMs = 20, capabilities: ClientGatewayCapability[] = [ANSWERS], lasting: boolean | typeof ABSENT = true) {
   const ledger = memory();
   const context = Context.issue(owner);
   const observer = { completed: vi.fn(async () => undefined), uncertain: vi.fn(async () => undefined) };
@@ -201,7 +203,7 @@ async function durable(responder: Responder, commandTimeoutMs = 20, capabilities
   const gateway = new ClientGatewayService({ commandTimeoutMs, reconcileAnswerMs: 30, resolveCommandLedger: async () => ({ ledger: ledger.port, outcomeObserver: observer, close: async () => undefined }) });
   const sent: ClientGatewayServerMessage[] = [];
   const sessionId = await pairClient(gateway, "extension.1", capabilities, responder, sent);
-  const response = gateway.executeAction(sessionId, { actionType: "example.press", ...(lasting === undefined ? {} : { lasting }) }, { context });
+  const response = gateway.executeAction(sessionId, (lasting === ABSENT ? { actionType: "example.press" } : { actionType: "example.press", lasting }) as Parameters<ClientGatewayService["executeAction"]>[1], { context });
   return { gateway, sessionId, sent, ledger, observer, response };
 }
 

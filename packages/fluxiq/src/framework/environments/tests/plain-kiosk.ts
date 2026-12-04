@@ -46,12 +46,12 @@ export type PlainKioskAnswer = (command: EnvironmentClientCommand, show: (view: 
 
 /** A client's answer as Core's gateway hands it on. */
 export function reported(answer: Omit<ClientGatewayReportedActionResult, "commandId">): PlainKioskAnswer {
-  return (command) => ({ status: "answered", result: readClientGatewayActionResult({ commandId: "command", ...answer }, command.lasting).result });
+  return () => ({ status: "answered", result: readClientGatewayActionResult({ commandId: "command", ...answer }).result });
 }
 
 /** A command whose answer never came, as Core's gateway settles it by what its client said when asked. */
 export function asked(answer: Omit<ClientGatewayReconcileAnswer, "commandId"> | undefined): PlainKioskAnswer {
-  return (command) => ({ status: "answered", result: clientGatewayReconciledResult("command", answer && { commandId: "command", ...answer }, 1_000, command.lasting) });
+  return () => ({ status: "answered", result: clientGatewayReconciledResult("command", answer && { commandId: "command", ...answer }, 1_000) });
 }
 
 /** A client that did it, and whose screen says so. */

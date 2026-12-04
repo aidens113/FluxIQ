@@ -30,7 +30,7 @@ async function connectClient(gateway: ClientGatewayService, clientId: string) {
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === sessionId)!;
   await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "synthetic.user" });
   gateway.clearOutbound(sessionId);
-  const act = (actionType = "synthetic.act"): Promise<ClientGatewayActionResult> => gateway.executeAction(sessionId, { actionType }).result;
+  const act = (actionType = "synthetic.act"): Promise<ClientGatewayActionResult> => gateway.executeAction(sessionId, { lasting: true, actionType }).result;
   return { sessionId, actions, act };
 }
 

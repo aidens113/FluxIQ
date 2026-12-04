@@ -29,7 +29,7 @@ describe("the gateway's inbound door and secret values", () => {
 
     await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.state_update", { state: { view: viewWithSecret() }, metadata: { domainId: "kiosk", inputId: "kiosk.view" } })));
     await gateway.receive(client.sessionId, clientMessage("client.recording_event", { domainId: "kiosk", eventType: "pressed", payload: { node: codeNode() }, target: { node: codeNode() } }));
-    const response = gateway.executeAction(client.sessionId, { actionType: "kiosk.type" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "kiosk.type" });
     await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded", payload: { view: viewWithSecret() } })));
     const result = await response.result;
 
@@ -47,7 +47,7 @@ describe("the gateway's inbound door and secret values", () => {
     const trace = openTrace("trace.secret");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
     const client = await pairClient(gateway, "client.traced", { domainId: "kiosk" });
-    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "kiosk.type" }));
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "kiosk.type" }));
     await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.state_update", { state: { view: viewWithSecret() }, metadata: { domainId: "kiosk", inputId: "kiosk.view" } })));
     await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded", payload: { view: viewWithSecret() } })));
     await response.result;
@@ -66,7 +66,7 @@ describe("the gateway's inbound door and secret values", () => {
     const client = await pairClient(gateway, "client.words", { domainId: "kiosk" });
     const seen: ClientGatewayEvent[] = [];
     gateway.onEvent((event) => { seen.push(event); });
-    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "kiosk.type" }));
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "kiosk.type" }));
     await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", {
       commandId: response.commandId,
       status: "failed",
@@ -91,7 +91,7 @@ describe("the gateway's inbound door and secret values", () => {
     const trace = openTrace("trace.plain");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
     const client = await pairClient(gateway, "client.plain", { domainId: "kiosk" });
-    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "kiosk.read" }));
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "kiosk.read" }));
     const raw = JSON.stringify(clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded", payload: { data: { rows: 3 } } }));
     await gateway.receiveRaw(client.sessionId, raw);
     await response.result;

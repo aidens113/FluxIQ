@@ -22,7 +22,7 @@ type Responder = (commandId: string, asked: number) => Omit<ClientGatewayReconci
 describe("a command whose answer never came", () => {
   it("landed: is settled with the result the client kept, and is never sent again", async () => {
     const { gateway, sessionId, sent } = await harness((commandId) => ({ state: "landed", result: { commandId, ...pressed } }));
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     const result = await response.result;
 
@@ -34,7 +34,7 @@ describe("a command whose answer never came", () => {
 
   it("not_seen: is a failure that did nothing, so the caller's ordinary retry follows", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "not_seen" }));
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     const result = await response.result;
 
@@ -51,7 +51,7 @@ describe("a command whose answer never came", () => {
 
   it("running: is waited on once and asked again, and settles from the second answer", async () => {
     const { gateway, sessionId, sent } = await harness((commandId, asked) => asked === 1 ? { state: "running" } : { state: "landed", result: { commandId, ...pressed } });
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(response.result).resolves.toMatchObject({ status: "succeeded", metadata: { reconciled: "landed" } });
     expect(types(sent)).toEqual(["server.execute_action", "server.reconcile_command", "server.reconcile_command"]);
@@ -60,7 +60,7 @@ describe("a command whose answer never came", () => {
 
   it("running twice: stays timed out, so the caller's effect check decides and nothing is pressed again", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "running" }));
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(response.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "running" } });
     expect(types(sent)).toEqual(["server.execute_action", "server.reconcile_command", "server.reconcile_command"]);
@@ -84,28 +84,36 @@ describe("a command whose answer never came", () => {
     }
   });
 
+  it.each([["absent", {}], ["a word", { lasting: "no" }]])("refuses a command that does not say whether its act can last, and sends nothing: %s", async (_name, said) => {
+    const { gateway, sessionId, sent } = await harness(() => undefined);
+    const command = { actionType: "example.press", ...said } as unknown as Parameters<ClientGatewayService["executeAction"]>[1];
+    expect(() => gateway.executeAction(sessionId, command)).toThrow("client_gateway.lasting_missing");
+    expect(sent).toEqual([]);
+    await gateway.close();
+  });
+
   it("unknown: stays timed out", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "unknown" }));
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
-    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 20ms.", metadata: { reconciled: "unknown" } });
+    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 20ms.", metadata: { reconciled: "unknown" }, failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     expect(types(sent).filter((type) => type === "server.execute_action")).toHaveLength(1);
     await gateway.close();
   });
 
   it("a client that never answers the question is unknown once the answer window passes", async () => {
     const { gateway, sessionId } = await harness(() => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(response.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
     await gateway.close();
   });
 
-  it("a session that never declared it answers is not asked, and keeps today's timed_out", async () => {
+  it("a session that never declared it answers is not asked, and is timed out as an answer lost", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "not_seen" }), []);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
-    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 20ms." });
+    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 20ms.", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     expect(types(sent)).toEqual(["server.execute_action"]);
     expect(await gateway.reconcileAction(response.commandId)).toBeUndefined();
     await gateway.close();
@@ -120,7 +128,7 @@ describe("a command whose answer never came", () => {
     });
     gateway = fixture.gateway;
     sessionId = fixture.sessionId;
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "failed", message: "its own answer" });
     await gateway.close();
@@ -129,7 +137,7 @@ describe("a command whose answer never came", () => {
   it("an answer from another client, or about a command nobody asked about, settles nothing", async () => {
     const { gateway, sessionId } = await harness(() => undefined);
     const stranger = await pairClient(gateway, "extension.stranger", [ANSWERS], () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await waitFor(() => gateway.outbound(sessionId).some((item) => item.type === "server.reconcile_command"));
 
     await gateway.receive(stranger, message("client.reconcile_result", { commandId: response.commandId, state: "landed", result: { commandId: response.commandId, ...pressed } }));
@@ -156,7 +164,7 @@ describe("a command whose answer never came", () => {
   it("is not answered by another paired client that says the same client id while its own client is being asked", async () => {
     const { gateway, sessionId } = await harness(() => undefined);
     const other = await pairAnew(gateway, "extension.1", [ANSWERS], () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     await waitFor(() => gateway.outbound(sessionId).some((item) => item.type === "server.reconcile_command"));
     await gateway.receive(other, message("client.reconcile_result", { commandId: response.commandId, state: "landed", result: { commandId: response.commandId, ...pressed } }));
 
@@ -169,7 +177,7 @@ describe("a command whose answer never came", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 20, reconcileAnswerMs: 30, channelScope: { current: () => "scope.a" } });
     const attach = () => gateway.attachScopedSession({ scopeId: "scope.a", socket: { send: () => undefined }, hello: { clientType: "custom", capabilities: [ANSWERS] } }).sessionId;
     const [own, beside] = [attach(), attach()];
-    const response = gateway.executeAction(own, { actionType: "example.press" });
+    const response = gateway.executeAction(own, { lasting: true, actionType: "example.press" });
     await waitFor(() => types(gateway.outbound(own)).includes("server.reconcile_command"));
     await gateway.receive(beside, message("client.reconcile_result", { commandId: response.commandId, state: "not_seen" }));
     await gateway.receive(own, message("client.reconcile_result", { commandId: response.commandId, state: "landed", result: { commandId: response.commandId, ...pressed } }));
@@ -181,7 +189,7 @@ describe("a command whose answer never came", () => {
 
   it("a landed answer without the kept result for this command is read as unknown", async () => {
     const { gateway, sessionId } = await harness(() => ({ state: "landed", result: { commandId: "command.other", ...pressed } }));
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(response.result).resolves.toMatchObject({ status: "timed_out", metadata: { reconciled: "unknown" } });
     await gateway.close();
@@ -189,7 +197,7 @@ describe("a command whose answer never came", () => {
 
   it("asks the session its client reconnected on when the command's own session is gone", async () => {
     const { gateway, sessionId } = await harness(() => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     gateway.disconnect(sessionId, "socket closed");
     const reconnected = await pairClient(gateway, "extension.1", [ANSWERS], (commandId) => ({ state: "landed", result: { commandId, ...pressed } }));
 
@@ -200,7 +208,7 @@ describe("a command whose answer never came", () => {
 
   it("reconcileAction asks by command id and answers without anything being executed", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "running" }), [ANSWERS], 10_000);
-    const response = gateway.executeAction(sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" });
     const answers: Responder = (commandId) => ({ state: "landed", result: { commandId, ...pressed } });
     respondWith = answers;
 

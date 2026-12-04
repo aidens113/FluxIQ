@@ -32,7 +32,7 @@ function harness(capability: ClientGatewayCapability) {
   const environment = createAutomationStudioScopedRunEnvironment({ kind: "fixture", clock });
   const sent: ClientGatewayServerMessage[] = [];
   const session = gateway.attachScopedSession({ scopeId: environment.scopeId, socket: { send: (raw) => { sent.push(JSON.parse(raw) as ClientGatewayServerMessage); } }, hello: { clientType: "custom", name: "Scripted client", capabilities: [capability] } });
-  const send = (parameters: Record<string, number>): Promise<ClientGatewayActionResponse> => environment.within(async () => gateway.executeAction(session.sessionId, { actionType: ACTION, parameters }));
+  const send = (parameters: Record<string, number>): Promise<ClientGatewayActionResponse> => environment.within(async () => gateway.executeAction(session.sessionId, { lasting: true, actionType: ACTION, parameters }));
   const answer = (commandId: string, result: Omit<ClientGatewayActionResult, "commandId">) => gateway.receive(session.sessionId, { id: `answer.${commandId}`, type: "client.action_result", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 0, payload: { ...result, commandId } });
   return { gateway, gatewayTimers, clock, environment, sent, session, send, answer };
 }
@@ -60,7 +60,7 @@ describe("T13: a scoped command's answer before and after its gateway deadline",
     // The late answer's recorded latency, 61 s, is past the deadline: the deadline fires first.
     run.clock.advance(59_500);
     await settleMicrotasks();
-    expect(lateOutcome).toEqual({ commandId: late.commandId, status: "timed_out", message: `Client action timed out after ${ANSWER_WAIT_MS}ms.` });
+    expect(lateOutcome).toEqual({ commandId: late.commandId, status: "timed_out", message: `Client action timed out after ${ANSWER_WAIT_MS}ms.`, failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     expect(run.clock.now()).toBe(1_700_000_000_000 + 61_000);
 
     // Arriving at its logical time, after the deadline, it is late and settles nothing.
@@ -104,7 +104,7 @@ describe("T13: a scoped command's answer before and after its gateway deadline",
     const pairing = run.gateway.snapshot().pairings.find((item) => item.requestedBySessionId === live.sessionId)!;
     await run.gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "synthetic.user" });
 
-    const response = run.gateway.executeAction(live.sessionId, { actionType: ACTION, parameters: { amount: 9 } });
+    const response = run.gateway.executeAction(live.sessionId, { lasting: true, actionType: ACTION, parameters: { amount: 9 } });
 
     expect(run.gatewayTimers).toEqual([{ kind: "answer", commandId: response.commandId }]);
     run.clock.advance(10 * ANSWER_WAIT_MS);

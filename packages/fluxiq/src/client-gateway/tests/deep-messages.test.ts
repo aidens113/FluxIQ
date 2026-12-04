@@ -63,7 +63,7 @@ describe.each([1_000, 10_000])("a value %i levels deep", (levels) => {
     const client = await pairClient(gateway, "client.deep");
     const heard: ClientGatewayEvent[] = [];
     gateway.onEvent((event) => { heard.push(event); });
-    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     await gateway.receiveRaw(client.sessionId, wire("client.state_update", { state: { view: value } }));
     await gateway.receive(client.sessionId, clientMessage("client.state_update", { state: { view: value } }));
     await gateway.receiveRaw(client.sessionId, wire("client.action_result", { commandId: response.commandId, status: "succeeded", payload: { view: value } }));
@@ -114,8 +114,8 @@ describe("a message that nests deeper than it can be followed", () => {
     const heard: string[] = [];
     gateway.onEvent((event) => { if (fail && event.type === "client.state_update") throw exhausted(); });
     gateway.onEvent((event) => { heard.push(`${event.type} ${event.session.clientId}`); });
-    const open = scope.within(trace.recorder, () => gateway.executeAction(sender.sessionId, { actionType: "example.press" }));
-    const waiting = gateway.executeAction(beside.sessionId, { actionType: "example.press" });
+    const open = scope.within(trace.recorder, () => gateway.executeAction(sender.sessionId, { lasting: true, actionType: "example.press" }));
+    const waiting = gateway.executeAction(beside.sessionId, { lasting: true, actionType: "example.press" });
 
     await expect(gateway.receiveRaw(sender.sessionId, wire("client.state_update", { state: {} }))).resolves.toBeUndefined();
 
@@ -135,11 +135,10 @@ describe("a message that nests deeper than it can be followed", () => {
 
   it.each([
     ["can last", true, { status: "unknown", failure: { effect: "ambiguous" } }],
-    ["said neither", undefined, { status: "unknown" }],
     ["cannot last", false, { status: "unknown", failure: { effect: "ambiguous", retryable: false } }]
   ])("leaves its waiting command unanswered, read by whether its act %s", async (_act, lasting, read) => {
     const { gateway, sender, beside } = await gatewayWithTwo();
-    const response = gateway.executeAction(sender.sessionId, { actionType: "example.press", ...(lasting === undefined ? {} : { lasting }) });
+    const response = gateway.executeAction(sender.sessionId, { actionType: "example.press", lasting });
     vi.spyOn(reach(gateway).commands, "settle").mockRejectedValueOnce(exhausted());
 
     await gateway.receiveRaw(beside.sessionId, wire("client.action_result", { commandId: response.commandId, status: "failed" }));

@@ -7,18 +7,14 @@
  * Core reads it as `failed` with a failure record of category
  * `user_intervention_required`, the client's own where it sent one.
  *
- * Core reads `interrupted` as an answer that was lost: on a command that said
- * whether its act can last (`ClientGatewayActionCommand.lasting`), lasting or
- * not, it is `unknown`, its outcome uncertain (`effect: "ambiguous"`), whatever
- * record comes with it, because a client that does not know whether the act
- * happened cannot know that it did nothing. What it did is settled by looking at
- * what the environment shows after it, never by a guess. `unknown` and
- * `timed_out` on such a command are read the same way. On a command that said
- * neither, the act's effect is the domain's fact, taken from the result's
- * `failure.effect`: only a record stating `unacted` makes it a failure, and a
- * result that states nothing is held uncertain. A client may also say
- * `interrupted` as `payload.status` beside another status, and Core reads it
- * the same.
+ * Core reads `interrupted` as an answer that was lost: whether the act can last
+ * or not (`ClientGatewayActionCommand.lasting`), it is `unknown`, its outcome
+ * uncertain (`effect: "ambiguous"`), whatever record comes with it, because a
+ * client that does not know whether the act happened cannot know that it did
+ * nothing. What it did is settled by looking at what the environment shows after
+ * it, never by a guess. `unknown` and `timed_out` are read the same way. A
+ * client may also say `interrupted` as `payload.status` beside another status,
+ * and Core reads it the same.
  */
 export const CLIENT_GATEWAY_REPORTED_ACTION_STATUSES = Object.freeze(["succeeded", "failed", "timed_out", "cancelled", "unknown", "interrupted", "person_needed"] as const);
 export type ClientGatewayReportedActionStatus = (typeof CLIENT_GATEWAY_REPORTED_ACTION_STATUSES)[number];

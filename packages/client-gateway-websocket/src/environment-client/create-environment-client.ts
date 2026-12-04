@@ -25,7 +25,7 @@ type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error" | "
 /** The failure record of an act its host says did nothing: it may be tried again. */
 const HOST_DID_NOTHING: NonNullable<ClientGatewayActionResult["failure"]> = Object.freeze({ category: "action_failed", code: "environment_client.nothing_done", retryable: true, stage: "execution", effect: "unacted" });
 
-/** A command as it arrived, with the session it came on. */
+/** A command as it arrived, with the session it came on: `lasting` is what the wire carried, which a command that breaks the contract lacks. */
 type Command = { commandId: string; actionType: string; parameters: JsonObject | undefined; lasting: boolean | undefined; sessionId: string | undefined };
 
 /**
@@ -48,9 +48,10 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * what was kept; Core asking what became of a command is answered the same
  * way, never by acting; a command left without an answer (the client stopped,
  * or the answer could not be sent) is never made again by this client, and is
- * reported as a retryable failure when its act cannot last, else as unknown;
- * whether it can is what Core sent with the command (`lasting`) and this client
- * recorded, and a command that does not say is refused, never carried out; and
+ * reported as unknown whether its act can last or not, for Core to settle by
+ * looking; whether it can is what Core sent with the command (`lasting`) and
+ * this client recorded, and a command that does not say is refused, never
+ * carried out; and
  * what is kept of a command is forgotten when Core retires it
  * (`server.retire_commands`) or, as a later session becomes ready, declares it
  * will never ask about it (`server.outstanding_commands`, applied only for the

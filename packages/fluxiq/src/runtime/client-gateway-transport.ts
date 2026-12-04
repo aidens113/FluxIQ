@@ -90,9 +90,15 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
       return rejected(command, "No paired client gateway session matches the requested runtime command.");
     }
     if (command.kind === "execute_action") {
+      // Every action command says whether its act can last; one that does not is refused here, unsent.
+      if (typeof command.lasting !== "boolean") {
+        if (required) await ClientGatewayCommandOutcome.stop(context.commandContext!, "lasting_missing");
+        return rejected(command, "The command did not say whether its action can make a lasting change, so it was not sent.");
+      }
+      const action = actionCommandFromRuntime(command, command.lasting);
       if (Object.hasOwn(context, "commandContext")) {
         ClientGatewayCommandContext.owner(context.commandContext!);
-        const durable = this.gateway.executeAction(session.sessionId, actionCommandFromRuntime(command), { context: context.commandContext!, ...(context.signal ? { signal: context.signal } : {}) });
+        const durable = this.gateway.executeAction(session.sessionId, action, { context: context.commandContext!, ...(context.signal ? { signal: context.signal } : {}) });
         const outcome = await this.awaitTracked(durable.commandId, durable.result);
         if (outcome.status === "refused_unsent") return {
           commandId: command.commandId ?? "unknown",
@@ -103,7 +109,7 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
         if (outcome.status !== "completed") { await ClientGatewayCommandOutcome.stop(context.commandContext!, outcome.status); return { commandId: command.commandId ?? "unknown", status: "unknown", error: `Required command ${outcome.status}.` }; }
         return hostResultFromGateway(outcome.result);
       }
-      const response = this.gateway.executeAction(session.sessionId, actionCommandFromRuntime(command));
+      const response = this.gateway.executeAction(session.sessionId, action);
       // The client is untrusted: its failure record survives only when it parses.
       const { failure: reported, clearedWait: reportedWait, ...result }: ClientGatewayActionResult = await this.awaitTracked(response.commandId, response.result);
       const clearedWait = readableClearedWait(reportedWait);
@@ -236,9 +242,10 @@ function runtimeStatusFromGatewaySession(status: ClientGatewaySession["status"])
   return "available";
 }
 
-function actionCommandFromRuntime(command: FluxIQRuntimeCommand): ClientGatewayActionCommand {
+function actionCommandFromRuntime(command: FluxIQRuntimeCommand, lasting: boolean): ClientGatewayActionCommand {
   return {
     actionType: command.actionType ?? command.outputId ?? command.capabilityId ?? command.kind,
+    lasting,
     ...(command.parameters ? { parameters: command.parameters } : {}),
     ...(command.target ? { target: command.target } : {}),
     ...(command.timeoutMs !== undefined ? { timeoutMs: command.timeoutMs } : {}),

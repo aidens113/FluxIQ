@@ -11,18 +11,13 @@ import { clientGatewayLostAnswerFailure } from "./lost-answer/index.ts";
 // says so with `status: "interrupted"`, or with `payload.status: "interrupted"`
 // beside another status. Both are interrupted to Core.
 //
-// A command Core said is lasting, or is not (`lasting`), has one rule for a
-// lost answer: it is `unknown`, its outcome uncertain, whatever record came
-// with it, because a client that does not know whether the act happened cannot
-// know that it did nothing. That an act cannot last says what a second one
-// would cost, never what the first one did. A lost answer is `interrupted`,
-// `unknown` or `timed_out`.
-//
-// A command that said neither belongs to a domain that decides which of its
-// acts commit, and carries it on the result's failure record as `effect`: only
-// a record that parses and states `unacted` makes the act a failure, and
-// anything else -- `ambiguous`, no record, a record that does not parse -- is
-// held uncertain, because a missing acknowledgement is never "did not happen".
+// A lost answer has one rule, whether the command's act can last or not
+// (`ClientGatewayActionCommand.lasting`, which every command carries): it is
+// `unknown`, its outcome uncertain, whatever record came with it, because a
+// client that does not know whether the act happened cannot know that it did
+// nothing. That an act cannot last says what a second one would cost, never
+// what the first one did. A lost answer is `interrupted`, `unknown` or
+// `timed_out`; what the call did is settled by looking, never by its record.
 //
 // A client that met what only a person can get past says `person_needed`. Core
 // reads it as `failed` whose record is of category `user_intervention_required`,
@@ -40,7 +35,7 @@ const PERSON_NEEDED_CATEGORY = "user_intervention_required";
 
 /** A client's action result as Core reads it. */
 export type ClientGatewayActionResultReading = {
-  /** The result every caller is handed: `interrupted` already read into `unknown` or `failed`, `person_needed` into `failed`. */
+  /** The result every caller is handed: `interrupted` already read into `unknown`, `person_needed` into `failed`. */
   result: ClientGatewayActionResult;
   /** The status the client sent. */
   reportedStatus: ClientGatewayReportedActionStatus;
@@ -50,25 +45,20 @@ export type ClientGatewayActionResultReading = {
   effect?: "unacted" | "ambiguous";
 };
 
-/** `lasting`: whether Core sent the command as one that can make a lasting change; undefined when it said neither. */
-export function readClientGatewayActionResult(input: ClientGatewayReportedActionResult, lasting?: boolean): ClientGatewayActionResultReading {
+export function readClientGatewayActionResult(input: ClientGatewayReportedActionResult): ClientGatewayActionResultReading {
   if (input.status === CLIENT_GATEWAY_PERSON_NEEDED_ACTION_STATUS) return personNeededReading(input);
   const payloadStatus = isRecord(input.payload) ? input.payload.status : undefined;
   const interrupted = input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS || payloadStatus === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS;
-  if (lasting !== undefined && input.status !== "succeeded") {
+  if (input.status !== "succeeded") {
     if (interrupted) return lostReading(input, clientGatewayLostAnswerFailure(), interrupted);
     if (input.status === "unknown" || input.status === "timed_out") return lostReading(input, clientGatewayLostAnswerFailure(parseAutomationStudioFailureRecord(input.failure)?.code), false);
   }
-  const stated = parseAutomationStudioFailureRecord(input.failure)?.effect;
-  const status: ClientGatewayActionResult["status"] = input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS
-    ? (stated === "unacted" ? "failed" : "unknown")
-    : input.status;
-  const result: ClientGatewayActionResult = status === input.status ? input as ClientGatewayActionResult : { ...input, status };
-  const effect = stated ?? (status === "unknown" ? "ambiguous" : undefined);
+  const result = input as ClientGatewayActionResult;
+  const effect = parseAutomationStudioFailureRecord(input.failure)?.effect;
   return { result, reportedStatus: input.status, interrupted, ...(effect ? { effect } : {}) };
 }
 
-/** A lost answer to a command that said whether its act can last. */
+/** A lost answer, whether its act can last or not. */
 function lostReading(input: ClientGatewayReportedActionResult, failure: AutomationStudioFailureRecord, interrupted: boolean): ClientGatewayActionResultReading {
   return { result: { ...input, status: "unknown", failure }, reportedStatus: input.status, interrupted, effect: "ambiguous" };
 }

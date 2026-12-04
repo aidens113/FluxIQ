@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { clientGatewayMemoryArea, type ClientGatewayStorageArea } from "../../storage-area/index.ts";
 import { press, reconcileClient, succeeded, typing } from "./client.ts";
 
-const pressOn = (commandId: string, sessionId: string) => ({ commandId, actionType: "demo.press", parameters: {}, sessionId });
+const pressOn = (commandId: string, sessionId: string) => ({ commandId, actionType: "demo.press", parameters: {}, lasting: true, sessionId });
 
 async function keys(area: ClientGatewayStorageArea): Promise<string[]> {
   return Object.keys(await area.get(null)).sort();

@@ -32,7 +32,7 @@ async function storeWith(events: readonly ClientGatewayTraceEvent[], recorded: A
 
 async function recordUpdateOnly() {
   const recorded = await recordEpisode({ traceId: `trace.host-stream.${Math.random().toString(36).slice(2)}`, script: PLAIN, drive: async (episode) => {
-    await episode.execute({ actionType: "example.search", parameters: { query: "lamps" } });
+    await episode.execute({ lasting: true, actionType: "example.search", parameters: { query: "lamps" } });
     await episode.say(stateUpdate({ step: "after" }));
   } });
   const events = await recordedTraceEvents(recorded.trace);

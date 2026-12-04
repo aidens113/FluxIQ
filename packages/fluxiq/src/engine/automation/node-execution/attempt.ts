@@ -366,7 +366,7 @@ export class AutomationStudioNodeAttemptExecution {
           const combined = combineAutomationStudioResolvedActionEffects([target.runState.actionEffects.get(target.nodeId), outputFloor]);
           if (combined) target.runState.actionEffects.set(target.nodeId, combined);
         }
-        const dispatchContext = this.effectDispatchContext(options, withholding, this.misclickAllowed(options, target, effect));
+        const dispatchContext = this.effectDispatchContext(options, withholding, this.knownNotLasting(target, effect));
         target.runState.dispatchedActions.add(target.nodeId);
         const dispatcher = options.effectDispatcher;
         const reported = await automationStudioLlmStepLogSpans.time("dispatch", async () => await dispatcher(effect, issued ? { ...dispatchContext, commandContext: issued.context } : dispatchContext));
@@ -601,23 +601,25 @@ export class AutomationStudioNodeAttemptExecution {
 
   // What the run has resolved out of state travels with each dispatch, so a
   // dispatcher that saves its own record of the command -- the framework
-  // runtime's command attempt -- withholds the values the trace withholds. A dispatch with
-  // neither a reference, signal nor a withheld value gets no context, as before.
-  private static effectDispatchContext(options: AutomationStudioGraphExecutionOptions, withholding: AutomationStudioTraceWithholding, misclick = false): EffectDispatchContext {
+  // runtime's command attempt -- withholds the values the trace withholds.
+  // Every dispatch says whether its act can last (`lasting`), for the command
+  // it sends: false only on a node Core knows is not lasting. Only there, and
+  // only above humanness 0, may the client precede its press with one misclick (H4).
+  private static effectDispatchContext(options: AutomationStudioGraphExecutionOptions, withholding: AutomationStudioTraceWithholding, notLasting: boolean): EffectDispatchContext {
     const withheldValues = withholding.values();
     const withholds = withheldValues.texts.length > 0 || withheldValues.numbers.length > 0;
-    if (options.referenceNow === undefined && !options.signal && !withholds && options.humanness === undefined) return undefined;
-    return { ...(options.referenceNow !== undefined ? { referenceNow: options.referenceNow } : {}), ...(options.signal ? { signal: options.signal } : {}), ...(withholds ? { withheldValues } : {}), ...(options.humanness !== undefined ? { humanness: options.humanness } : {}), ...(misclick ? { humannessMisclick: true as const } : {}) };
+    const misclick = notLasting && options.humanness !== undefined && options.humanness > 0;
+    return { lasting: !notLasting, ...(options.referenceNow !== undefined ? { referenceNow: options.referenceNow } : {}), ...(options.signal ? { signal: options.signal } : {}), ...(withholds ? { withheldValues } : {}), ...(options.humanness !== undefined ? { humanness: options.humanness } : {}), ...(misclick ? { humannessMisclick: true as const } : {}) };
   }
 
-  // Whether the client may precede this dispatch's press with one misclick (H4).
-  // Only above humanness 0, and only on a node Core *knows* is not lasting: its
-  // step declared an empty consequence list -- the step answering `none`, never
-  // a list that is simply missing -- and nothing marks the node, its resolved
-  // action-effect floor or the dispatched output as acting on the world
+  // Whether Core knows this dispatch's act is not lasting: its step declared an
+  // empty consequence list -- the step answering `none`, never a list that is
+  // simply missing -- and nothing marks the node, its resolved action-effect
+  // floor or the dispatched output as acting on the world
   // (`../defensive/lasting-act.ts`, `../defensive/node-side-effect.ts`).
-  private static misclickAllowed(options: AutomationStudioGraphExecutionOptions, target: RecordCaptureTarget, effect: { type: string; payload?: JsonValue }): boolean {
-    if (options.humanness === undefined || !(options.humanness > 0) || !target.node) return false;
+  // Anything else, a dispatch with no node included, may last.
+  private static knownNotLasting(target: RecordCaptureTarget, effect: { type: string; payload?: JsonValue }): boolean {
+    if (!target.node) return false;
     const declared = target.node.metadata?.[AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY];
     if (!Array.isArray(declared) || declared.length > 0) return false;
     const actionEffect = target.runState.actionEffects.get(target.nodeId);

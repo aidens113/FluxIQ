@@ -50,7 +50,7 @@ describe("a traced result's artifact references", () => {
     const client = await pairClient(gateway, "client.references");
     const seen: ClientGatewayEvent[] = [];
     gateway.onEvent((event) => { seen.push(event); });
-    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const response = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     const good = "a".repeat(64);
     const artifacts = [reference(good), reference("A".repeat(64)), reference("abc"), reference(7), "not a reference", reference(good), reference("c".repeat(64))];
     const raw = JSON.stringify(clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded", metadata: { kept: true, trace: { artifacts, unavailable: 0 } } }));
@@ -77,7 +77,7 @@ describe("a traced result's artifact references", () => {
       type: "server.execute_action",
       protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION,
       timestamp: 1,
-      payload: { commandId: "c-1", actionType: "example.press" }
+      payload: { commandId: "c-1", actionType: "example.press", lasting: true }
     };
     scope.within(trace.recorder, () => tap.stampAction(command, null));
     const answer: ClientGatewayClientMessage = clientMessage("client.reconcile_result", {
@@ -99,8 +99,8 @@ describe("the action stamp", () => {
     const second = openTrace("trace.scope.second");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
     const client = await pairClient(gateway, "client.scope");
-    const fromFirst = scope.within(first.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
-    const fromSecond = scope.within(second.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const fromFirst = scope.within(first.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
+    const fromSecond = scope.within(second.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     expect(stampOf(fromFirst.message)).toEqual({ artifacts: true, scope: "trace.scope.first" });
     expect(stampOf(fromSecond.message)).toEqual({ artifacts: true, scope: "trace.scope.second" });
     await gateway.close();
@@ -119,7 +119,7 @@ describe("the action stamp", () => {
     };
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
     const client = await pairClient(gateway, "client.scope.unreadable");
-    const response = scope.within(unreadable, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const response = scope.within(unreadable, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     expect(stampOf(response.message)).toBeUndefined();
     expect(client.sent.at(-1)).toEqual(response.message);
     await gateway.close();
@@ -137,11 +137,11 @@ describe("an artifact referenced across two traces", () => {
     const sha256 = digest(bytes);
     const references = { artifacts: [reference(sha256)], unavailable: 0 };
 
-    const inA = scope.within(traceA.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const inA = scope.within(traceA.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     expect(gateway.receiveTraceArtifact(client.sessionId, { sha256, mediaType: "text/html", bytes })).toEqual({ status: "accepted", traces: 1 });
     await gateway.receive(client.sessionId, clientMessage("client.action_result", { commandId: inA.commandId, status: "succeeded", metadata: { trace: references } }));
     await inA.result;
-    const inB = scope.within(traceB.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }));
+    const inB = scope.within(traceB.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }));
     await gateway.receive(client.sessionId, clientMessage("client.action_result", { commandId: inB.commandId, status: "succeeded", metadata: { trace: references } }));
     await inB.result;
 

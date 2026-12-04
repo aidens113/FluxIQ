@@ -17,7 +17,7 @@ async function recordUpload(traceId: string): Promise<OpenTrace> {
   const trace = openTrace(traceId);
   const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, trace: scope.source });
   const client = await pairClient(gateway, "client.host-stream");
-  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000 }));
+  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000 }));
   const bytes = new TextEncoder().encode("<doc>upload</doc>");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   expect(gateway.receiveTraceArtifact(client.sessionId, { sha256, mediaType: "text/html", bytes })).toEqual({ status: "accepted", traces: 1 });

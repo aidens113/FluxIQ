@@ -65,7 +65,7 @@ describe("AutomationStudioClientGatewayBridge and channel-scoped sessions", () =
     const { gateway, bridge, writes, scoped, sent, enter } = setup();
     enter("scope.bridge");
 
-    const pending = bridge.executeAction(scoped.sessionId, { actionType: "synthetic.act", parameters: { n: 1 } });
+    const pending = bridge.executeAction(scoped.sessionId, { lasting: true, actionType: "synthetic.act", parameters: { n: 1 } });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const command = JSON.parse(sent[0]!) as { type: string; payload: { commandId: string } };
     expect(command.type).toBe("server.execute_action");
@@ -78,15 +78,15 @@ describe("AutomationStudioClientGatewayBridge and channel-scoped sessions", () =
   it("throws there and then what the gateway refuses to take, before anything is sent", () => {
     const { gateway, bridge, sent } = setup();
     vi.spyOn(gateway, "executeAction").mockImplementation(() => { throw new Error("not ready"); });
-    expect(() => bridge.executeAction("session.gone", { actionType: "synthetic.act" })).toThrow("not ready");
-    expect(() => bridge.executeAction("session.gone", { actionType: "synthetic.act" }, {} as Parameters<typeof bridge.executeAction>[2])).toThrow("not ready");
+    expect(() => bridge.executeAction("session.gone", { lasting: true, actionType: "synthetic.act" })).toThrow("not ready");
+    expect(() => bridge.executeAction("session.gone", { lasting: true, actionType: "synthetic.act" }, {} as Parameters<typeof bridge.executeAction>[2])).toThrow("not ready");
     expect(sent).toEqual([]);
   });
 
   it("answers outside the scope with the gateway's refusal, unsent, and appends nothing", async () => {
     const { bridge, writes, scoped, sent } = setup();
 
-    await expect(bridge.executeAction(scoped.sessionId, { actionType: "synthetic.act" })).resolves.toMatchObject({ status: "failed", failure: { code: "channel_scope.scoped_session" } });
+    await expect(bridge.executeAction(scoped.sessionId, { lasting: true, actionType: "synthetic.act" })).resolves.toMatchObject({ status: "failed", failure: { code: "channel_scope.scoped_session" } });
     expect(sent).toEqual([]);
     for (const write of writes) expect(write).not.toHaveBeenCalled();
   });

@@ -109,11 +109,11 @@ describe("a recording of what the client showed", () => {
 describe("the engine, for a domain that reads what the client shows", () => {
   async function run(drive: (execute: (command: ClientGatewayActionCommand) => Promise<ClientGatewayActionResult>) => Promise<void>) {
     const { trace } = await recordEpisode({ traceId: "trace.state.shown", script: () => [{ delayMs: 1, act: (client, commandId) => client.say(succeeded(commandId, { done: true })) }], drive: async (episode) => {
-      await episode.execute({ actionType: "scan", parameters: {} });
+      await episode.execute({ lasting: true, actionType: "scan", parameters: {} });
       await episode.say(stateUpdate({ at: "a", labels: JSON.stringify({ 1: "bolt" }) }));
-      await episode.execute({ actionType: "press", parameters: { label: "1" } });
+      await episode.execute({ lasting: true, actionType: "press", parameters: { label: "1" } });
       await episode.say(stateUpdate({ at: "b", labels: JSON.stringify({ 4: "nut" }) }));
-      await episode.execute({ actionType: "press", parameters: { label: "4" } });
+      await episode.execute({ lasting: true, actionType: "press", parameters: { label: "4" } });
     } });
     let current: string | undefined;
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5_000, channelScope: { current: () => current } });
@@ -129,12 +129,12 @@ describe("the engine, for a domain that reads what the client shows", () => {
     await gateway.close();
     return report;
   }
-  const press = (label: string): ClientGatewayActionCommand => ({ actionType: "press", parameters: { label } });
+  const press = (label: string): ClientGatewayActionCommand => ({ lasting: true, actionType: "press", parameters: { label } });
   const unplaced = (label: string): ClientGatewayActionCommand => ({ ...press(label), parameters: {}, metadata: { [CLIENT_GATEWAY_TRACE_STATE_UNPLACED]: { fields: ["parameters.label"] } } });
 
   it("compares a command by what the run was shown when it was sent", async () => {
     const report = await run(async (execute) => {
-      await execute({ actionType: "scan", parameters: {} });
+      await execute({ lasting: true, actionType: "scan", parameters: {} });
       expect((await execute(press("1"))).status).toBe("succeeded");
       expect((await execute(press("4"))).status).toBe("succeeded");
     });
@@ -144,7 +144,7 @@ describe("the engine, for a domain that reads what the client shows", () => {
 
   it("keeps a step that found no target as the run's gap when it went no further, on that step", async () => {
     const report = await run(async (execute) => {
-      await execute({ actionType: "scan", parameters: {} });
+      await execute({ lasting: true, actionType: "scan", parameters: {} });
       await execute(press("1"));
       expect(await execute(unplaced("8"))).toMatchObject({ status: "failed", failure: { effect: "unacted" } });
       await execute(unplaced("8"));
@@ -155,14 +155,14 @@ describe("the engine, for a domain that reads what the client shows", () => {
 
   it("says nothing of one once the run went on, nor where the run did all the recording holds", async () => {
     const went = await run(async (execute) => {
-      await execute({ actionType: "scan", parameters: {} });
+      await execute({ lasting: true, actionType: "scan", parameters: {} });
       await execute(unplaced("8"));
       await execute(press("1"));
       await execute(press("4"));
     });
     expect(went.gaps).toEqual([]);
     const done = await run(async (execute) => {
-      await execute({ actionType: "scan", parameters: {} });
+      await execute({ lasting: true, actionType: "scan", parameters: {} });
       await execute(press("1"));
       await execute(press("4"));
       await execute(unplaced("8"));

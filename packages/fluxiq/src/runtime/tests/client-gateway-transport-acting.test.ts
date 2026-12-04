@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayClientMessage } from "../../client-gateway/index.ts";
 import { ClientGatewayRuntimeTransport } from "../index.ts";
 
-const click = { kind: "execute_action" as const, domainId: "web-automation", actionType: "web.dom.click" };
+const click = { kind: "execute_action" as const, lasting: true, domainId: "web-automation", actionType: "web.dom.click" };
 
 describe("ClientGatewayRuntimeTransport.actingFor", () => {
   it("sends a person's work only to a session that person paired, even when another person's is newer", async () => {

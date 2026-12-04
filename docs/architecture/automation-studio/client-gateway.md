@@ -1426,8 +1426,8 @@ How far a store vouches. The client records each session it holds
 (`sessionReady`, ended by `sessionEnded`) in the same storage area as the
 received marks, one key per session, and answers `not_seen` only for a command
 sent on a recorded session. A store that is new or was emptied vouches for
-nothing, and a command on any other session is answered `unknown`, with the
-`lasting` the question named or the client recorded. A session on which a command could not be
+nothing, and a command on any other session is answered `unknown`, whether its
+act can last or not. A session on which a command could not be
 recorded before it was carried out is no longer vouched for, in memory at once
 and in storage by removing its record.
 
@@ -1448,8 +1448,7 @@ entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
 the browser closes. The area carries no claim about how long it lasts: the
 reconciliation vouches only as far back as the sessions it recorded in the area
-itself, so an emptied or new area answers `unknown` (with the `lasting` the
-question named) for every earlier command. `clientGatewayMemoryArea` is the
+itself, so an emptied or new area answers `unknown` for every earlier command. `clientGatewayMemoryArea` is the
 stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
@@ -1525,10 +1524,21 @@ beside another status, which Core reads the same. An answer the client no
 longer holds is `unknown`, as any other lost answer is; no other payload word
 changes how Core reads a result.
 
-**Core alone decides whether an act lasts.** `server.execute_action` carries
-`lasting`: whether what Core gated the act on makes a lasting change. A client
-keeps it with the command to decide whether it must keep its record before
-acting, never by a rule of its own. Core reads a lost answer
+**Every command says whether its act can last.** `server.execute_action` always
+carries `lasting` (`ClientGatewayActionCommand.lasting`, required): the sender
+says it. For a call Core gated, Core does: the consequences it gated the call on
+(an environment's command), or, for a Flow step dispatched through the runtime
+transport, false only on a step Core knows is not lasting (an explicit empty
+consequence list, and nothing marking the node, its action-effect floor or its
+output as acting on the world) and true otherwise
+(`engine/automation/node-execution/attempt.ts`, `framework/automation-service/io-policy.ts`).
+A domain that sends its own commands says it from what it knows of the act. The
+gateway refuses a command without a boolean `lasting` unsent
+(`client_gateway.lasting_missing`, and `durable_command.invalid_command` on the
+durable path), the runtime transport rejects such a runtime command, and a client
+refuses one that reaches it. A client keeps it with the command to decide whether
+it must keep its record before acting, never by a rule of its own. It never
+changes how an answer is read. Core reads a lost answer
 before anything waits on it (`client-gateway/service/action-result-reading.ts`):
 whether the command was sent as one that lasts or not, it is `unknown`, its effect
 ambiguous (`client_gateway.answer_lost`), whatever record the client put beside it,
@@ -1539,14 +1549,8 @@ would cost, never what the first one did. Only a command it never received
 and states `effect: "unacted"`, did nothing. What becomes of a lost one is its
 caller's to settle (see [environments](../environments.md)).
 
-A command that carries no `lasting` belongs to a domain that decides which of
-its acts commit. Of its `interrupted` answers,
-when the result's failure record parses and states `effect: "unacted"`, it is
-`failed`; otherwise -- `ambiguous`, no record, an unparseable record -- it is
-`unknown`, the act's outcome uncertain, because a missing acknowledgement is
-never "did not happen". Which acts commit is the domain's fact, carried on that
-record. No caller, ledger or event listener meets `interrupted`: the durable
-ledger and `ClientGatewayActionResult` keep their five statuses.
+No caller, ledger or event listener meets `interrupted`: the durable ledger and
+`ClientGatewayActionResult` keep their five statuses.
 
 When the gateway has closed a command (its result taken, its reconcile answer
 taken, or its outcome called uncertain or timed out) it retires it on the client

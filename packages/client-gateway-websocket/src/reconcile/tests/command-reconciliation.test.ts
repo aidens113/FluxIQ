@@ -33,25 +33,23 @@ describe("ClientGatewayCommandReconciliation records", () => {
     expect(await c.store.read("cmd-none")).toBeUndefined();
   });
 
-  it("decides committing with the commits dependency, and never keeps a parameter value", async () => {
+  it("records whether the act can last as the command said it, whatever its action or parameters, and never keeps a parameter value", async () => {
     const c = client(clientGatewayMemoryArea());
-    await c.reconciliation.begin({ ...typing, parameters: { text: "secret-value", submit: true } });
-    const [record] = await c.store.all();
-    expect(record?.committing).toBe(true);
-    expect(JSON.stringify(record)).not.toMatch(/secret-value/u);
+    await c.reconciliation.begin({ ...typing, commandId: "cmd-sends", parameters: { text: "secret-value", submit: true }, lasting: false });
+    await c.reconciliation.begin({ ...press, commandId: "cmd-said-lasting", actionType: "demo.type" });
+    expect((await c.store.all()).map((record) => [record.commandId, record.committing])).toEqual([["cmd-sends", false], ["cmd-said-lasting", true]]);
+    expect(JSON.stringify(await c.store.all())).not.toMatch(/secret-value/u);
   });
 
-  it("records what Core sent with the command, holds one that said nothing as able to last, and answers unknown for each after a restart", async () => {
+  it("answers unknown after a restart for a lost command, lasting or not", async () => {
     const area = clientGatewayMemoryArea();
-    const asSent = (_actionType: string, _parameters: unknown, lasting: boolean | undefined) => lasting;
-    const c = client(area, { commits: asSent });
+    const c = client(area);
     await c.reconciliation.begin({ ...typing, commandId: "cmd-lasts", lasting: true });
     await c.reconciliation.begin({ ...typing, commandId: "cmd-passes", lasting: false });
-    await c.reconciliation.begin({ ...typing, commandId: "cmd-silent" });
-    expect((await c.store.all()).map((record) => [record.commandId, record.committing])).toEqual([["cmd-lasts", true], ["cmd-passes", false], ["cmd-silent", true]]);
-    const after = client(area, { commits: asSent });
+    expect((await c.store.all()).map((record) => [record.commandId, record.committing])).toEqual([["cmd-lasts", true], ["cmd-passes", false]]);
+    const after = client(area);
     // A lost answer is unknown whether its act can last or not: Core settles it by looking.
-    for (const commandId of ["cmd-lasts", "cmd-passes", "cmd-silent"]) expect(await after.reconciliation.reconcile(commandId)).toEqual({ commandId, state: "unknown" });
+    for (const commandId of ["cmd-lasts", "cmd-passes"]) expect(await after.reconciliation.reconcile(commandId)).toEqual({ commandId, state: "unknown" });
     expect(await after.reconciliation.reconcile("cmd-none", { sessionId: "wire.0" })).toEqual({ commandId: "cmd-none", state: "unknown" });
   });
 
@@ -196,7 +194,7 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
   it("keeps every id received and every answer, however many, until Core retires them", async () => {
     const c = client(clientGatewayMemoryArea());
     for (let index = 0; index < 200; index += 1) {
-      await c.reconciliation.begin({ commandId: `cmd-${index}`, actionType: "demo.press", parameters: {} });
+      await c.reconciliation.begin({ commandId: `cmd-${index}`, actionType: "demo.press", parameters: {}, lasting: true });
       await c.reconciliation.settled(succeeded(`cmd-${index}`));
     }
     expect(await c.reconciliation.reconcile("cmd-0"), "the first answer is still kept").toMatchObject({ state: "landed", result: { commandId: "cmd-0" } });
@@ -207,7 +205,7 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
     const area = clientGatewayMemoryArea();
     const before = client(area);
     for (let index = 0; index < 100; index += 1) {
-      await before.reconciliation.begin({ commandId: `cmd-${index}`, actionType: "demo.type", parameters: {} });
+      await before.reconciliation.begin({ commandId: `cmd-${index}`, actionType: "demo.type", parameters: {}, lasting: false });
       await before.reconciliation.settled(succeeded(`cmd-${index}`));
     }
     expect(await client(area).reconciliation.reconcile("cmd-0")).toEqual({ commandId: "cmd-0", state: "unknown" });
@@ -217,7 +215,7 @@ describe("ClientGatewayCommandReconciliation retirement", () => {
     const area = clientGatewayMemoryArea();
     const c = client(area);
     for (const id of ["cmd-a", "cmd-b"]) {
-      await c.reconciliation.begin({ commandId: id, actionType: "demo.press", parameters: {} });
+      await c.reconciliation.begin({ commandId: id, actionType: "demo.press", parameters: {}, lasting: true });
       await c.reconciliation.settled(succeeded(id));
     }
     await c.reconciliation.sessionReady("wire.1");

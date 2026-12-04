@@ -16,8 +16,8 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
 
 /**
  * The result a command whose answer never came is settled with, once its
- * client was asked what became of it (C8, B3). `lasting` is what Core said on
- * the command when it sent it:
+ * client was asked what became of it (C8, B3), whether its act can last or
+ * not:
  *
  * - `landed`: the result the client kept, read as any result is (a lost answer
  *   included), so the caller gets the outcome it would have had and the act is
@@ -34,12 +34,12 @@ const NOT_SEEN_FAILURE: AutomationStudioFailureRecord = Object.freeze({
  * With no answer at all -- no session of that client said it answers, so
  * nobody was asked -- a `timed_out` says nothing of what was asked.
  */
-export function clientGatewayReconciledResult(commandId: string, answer: ClientGatewayReconcileAnswer | undefined, waitMs: number, lasting?: boolean): ClientGatewayActionResult {
-  const failure = lasting === undefined ? {} : { failure: clientGatewayLostAnswerFailure(answer?.state === "running" ? CLIENT_GATEWAY_COMMAND_RUNNING_CODE : undefined) };
-  const timedOut: ClientGatewayActionResult = { commandId, status: "timed_out", message: `Client action timed out after ${waitMs}ms.`, ...failure };
+export function clientGatewayReconciledResult(commandId: string, answer: ClientGatewayReconcileAnswer | undefined, waitMs: number): ClientGatewayActionResult {
+  const failure = clientGatewayLostAnswerFailure(answer?.state === "running" ? CLIENT_GATEWAY_COMMAND_RUNNING_CODE : undefined);
+  const timedOut: ClientGatewayActionResult = { commandId, status: "timed_out", message: `Client action timed out after ${waitMs}ms.`, failure };
   if (!answer) return timedOut;
   if (answer.state === "landed" && answer.result) {
-    const kept = readClientGatewayActionResult({ ...answer.result, commandId }, lasting).result;
+    const kept = readClientGatewayActionResult({ ...answer.result, commandId }).result;
     return { ...kept, metadata: { ...(kept.metadata ?? {}), reconciled: "landed" } };
   }
   if (answer.state === "not_seen") {

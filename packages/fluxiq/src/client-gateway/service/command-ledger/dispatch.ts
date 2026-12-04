@@ -30,8 +30,6 @@ type Entry = {
   context: ClientGatewayCommandContext; observer?: ClientGatewayCommandOutcomeObserver; proof?: object;
   uncertainty?: Promise<void>;
   target: ClientGatewayHostLeaseTarget; sent: boolean;
-  /** Whether the command was sent as one that can last; undefined: it said neither. */
-  lasting: boolean | undefined;
   beforeSendCode?: "timeout_before_send";
   /** The timer source of the channel scope the command was dispatched in, read once at dispatch; undefined: the gateway's own (`../channel-scope/source.ts`). */
   timers: ClientGatewayTimerSource | undefined;
@@ -81,7 +79,7 @@ export class ClientGatewayDurableDispatch {
       reject = (error) => no(error ?? new Error("durable_command.outcome_unknown")); });
     void answer.catch(/* best-effort: preadmission cancellation is reported by public completion */ () => undefined);
     const observer = ClientGatewayCommandOutcome.observer(options.context);
-    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, lasting: command.lasting, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current() };
+    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current() };
     const abort = () => { if (!entry.sent) entry.abort.abort(options.signal?.reason); else this.uncertain(entry); };
     options.signal?.addEventListener("abort", abort, { once: true });
     entry.detach = () => options.signal?.removeEventListener("abort", abort);
@@ -259,7 +257,7 @@ export class ClientGatewayDurableDispatch {
     const commandId = entry.claim.binding.commandId;
     const answer = await this.ports.reconcile(commandId, entry.timers);
     if (entry.phase !== "waiting") return;
-    const result = clientGatewayReconciledResult(commandId, answer, waitMs, entry.lasting);
+    const result = clientGatewayReconciledResult(commandId, answer, waitMs);
     this.ports.trace.synthesized(commandId, "server.execute_action", { outcome: "answer_never_came", reconcileState: answer?.state ?? null, waitMs, result });
     await this.accept(entry, result);
     if (entry.phase === "waiting") this.uncertain(entry);
@@ -327,7 +325,7 @@ export class ClientGatewayDurableDispatch {
   private validateCommand(command: ClientGatewayActionCommand): void {
     const fields = ["actionType", "parameters", "target", "timeoutMs", "metadata", "lease", "lasting"];
     if (command?.lease !== undefined && !isClientGatewayHostLease(command.lease)) throw new Error("durable_command.invalid_command");
-    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || command.lasting !== undefined && typeof command.lasting !== "boolean" || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
+    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || typeof command.lasting !== "boolean" || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
     for (const field of [command.parameters, command.target, command.metadata]) if (field !== undefined && (!field || typeof field !== "object" || Array.isArray(field))) throw new Error("durable_command.invalid_command");
   }
   private parseResult(input: ClientGatewayActionResult): ClientGatewayActionResult {

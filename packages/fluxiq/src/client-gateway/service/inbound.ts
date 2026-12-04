@@ -127,14 +127,14 @@ export class ClientGatewayInbound {
 
   /**
    * A message that nests deeper than what handles it can follow: refused to its client in plain words, and the gateway
-   * goes on. A command it was the answer of is unanswered, read by whether its act can last as any lost answer is: it
+   * goes on. A command it was the answer of is unanswered, read as any lost answer is, whether its act can last or not: it
    * is never read as having done nothing because its answer could not be.
    */
   private async refuseTooDeep(sessionId: string, message: ClientGatewayClientMessage | undefined): Promise<void> {
     const commandId = message?.type === "client.action_result" ? message.payload?.commandId : undefined;
     const unanswered = typeof commandId === "string" && this.commands.awaitsAnswerFrom(commandId, sessionId);
     this.audit.record("message.too_deep", "A client's message nests deeper than can be handled; it was refused.", { sessionId, ...(unanswered ? { commandId } : {}) });
-    if (unanswered) await this.commands.settle(sessionId, readClientGatewayActionResult({ commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }, this.commands.lastingOf(commandId)));
+    if (unanswered) await this.commands.settle(sessionId, readClientGatewayActionResult({ commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }));
     await this.transport.send(sessionId, this.transport.message("server.error", { code: "gateway.message_too_deep", message: "The message nests deeper than the gateway can handle, so it was refused." }, this.sessions.require(sessionId)));
   }
 
@@ -212,7 +212,7 @@ export class ClientGatewayInbound {
     if (message.type === "client.action_result") {
       // A client's `interrupted` is read into Core's own status here, before
       // anything waits on it, so no caller or listener meets it.
-      const reading = readClientGatewayActionResult(this.commands.isDurableCommand(message.payload?.commandId) ? jsonCopy(message.payload) : message.payload, this.commands.lastingOf(message.payload?.commandId));
+      const reading = readClientGatewayActionResult(this.commands.isDurableCommand(message.payload?.commandId) ? jsonCopy(message.payload) : message.payload);
       const eventSession = this.sessions.toPublic(session);
       let verified: typeof reading.result | undefined;
       const disposition = await this.commands.settle(sessionId, reading, (result) => {

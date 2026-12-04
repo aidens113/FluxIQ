@@ -10,8 +10,8 @@ import type { OpenTrace } from "../../tests/trace-tap-support.ts";
 import { message, recordEpisode, stateUpdate, succeeded, type Script } from "./episode-recording.ts";
 import { openTrial } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
-const OPEN = { actionType: "example.open", parameters: { index: 0 } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
+const OPEN = { actionType: "example.open", lasting: false, parameters: { index: 0 } };
 
 /** Search answers with rows and an uploaded artifact; open answers with an item. */
 const SCRIPT: Script = (command) => {

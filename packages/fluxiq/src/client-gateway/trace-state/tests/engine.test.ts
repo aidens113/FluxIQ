@@ -26,9 +26,9 @@ const domain: ClientGatewayTraceStateDomain = {
   }
 };
 
-const SCAN: ClientGatewayActionCommand = { actionType: "scan", parameters: {} };
-const GOTO: ClientGatewayActionCommand = { actionType: "goto", parameters: { to: "b" } };
-const PICK: ClientGatewayActionCommand = { actionType: "pick", parameters: { part: "x" } };
+const SCAN: ClientGatewayActionCommand = { lasting: true, actionType: "scan", parameters: {} };
+const GOTO: ClientGatewayActionCommand = { lasting: true, actionType: "goto", parameters: { to: "b" } };
+const PICK: ClientGatewayActionCommand = { lasting: true, actionType: "pick", parameters: { part: "x" } };
 
 /** Answers each command at once: a scan with the rows of the aisle the robot is in. */
 function warehouse(): Script {
@@ -145,7 +145,7 @@ describe("the state engine behind the socket", () => {
     const trace = await recorded("trace.state.off", [SCAN, GOTO, SCAN]);
     const trial = await openEngine(trace.trace.store, trace.trace.traceId);
 
-    const act = await trial.execute({ actionType: "pick", parameters: { part: "never recorded" } });
+    const act = await trial.execute({ lasting: true, actionType: "pick", parameters: { part: "never recorded" } });
     const read = await trial.execute(SCAN);
     await trial.engine.settled();
     const report = trial.engine.report();
@@ -161,9 +161,9 @@ describe("the state engine behind the socket", () => {
     const trace = await recorded("trace.state.goes-on", [SCAN, GOTO, SCAN]);
     const trial = await openEngine(trace.trace.store, trace.trace.traceId);
 
-    const first = await trial.execute({ actionType: "scan", parameters: { other: 1 } });
+    const first = await trial.execute({ lasting: true, actionType: "scan", parameters: { other: 1 } });
     const second = await trial.execute(GOTO);
-    const third = await trial.execute({ actionType: "scan", parameters: { other: 2 } });
+    const third = await trial.execute({ lasting: true, actionType: "scan", parameters: { other: 2 } });
     const fourth = await trial.execute(SCAN);
     await trial.engine.settled();
     const report = trial.engine.report();
@@ -183,7 +183,7 @@ describe("the state engine behind the socket", () => {
     const trial = await openEngine(trace.trace.store, trace.trace.traceId);
 
     await trial.execute(SCAN);
-    const moved = await trial.execute({ actionType: "goto", parameters: { to: "never" } });
+    const moved = await trial.execute({ lasting: true, actionType: "goto", parameters: { to: "never" } });
     const read = await trial.execute(SCAN);
     await trial.engine.settled();
     const report = trial.engine.report();
@@ -226,7 +226,7 @@ describe("the state engine behind the socket", () => {
     const trace = await recorded("trace.state.computed", [SCAN]);
     const trial = await openEngine(trace.trace.store, trace.trace.traceId);
 
-    const read = await trial.execute({ actionType: "scan", parameters: { keep: "bolt" } });
+    const read = await trial.execute({ lasting: true, actionType: "scan", parameters: { keep: "bolt" } });
     await trial.engine.settled();
     const report = trial.engine.report();
 
@@ -244,7 +244,7 @@ describe("the state engine behind the socket", () => {
     const trial = await openEngine(trace.trace.store, trace.trace.traceId);
 
     await trial.execute(SCAN);
-    const endView = await trial.execute({ actionType: "scan", parameters: { includeHidden: true }, metadata: { callId: "result-check.end-view" } });
+    const endView = await trial.execute({ lasting: true, actionType: "scan", parameters: { includeHidden: true }, metadata: { callId: "result-check.end-view" } });
     await trial.engine.settled();
     const report = trial.engine.report();
 

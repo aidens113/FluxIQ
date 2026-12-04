@@ -143,7 +143,7 @@ describe("ClientGatewayService", () => {
     const pairing = gateway.snapshot().pairings[0];
     await gateway.approvePairing(pairing?.pairingCode ?? "", { approvedByUserId: "user.worker" });
 
-    const response = gateway.executeAction(session.sessionId, { actionType: "click", parameters: { selector: "#save" } });
+    const response = gateway.executeAction(session.sessionId, { lasting: true, actionType: "click", parameters: { selector: "#save" } });
     await gateway.receive(session.sessionId, clientMessage("client.action_result", {
       commandId: response.commandId,
       status: "succeeded",
@@ -164,7 +164,7 @@ describe("ClientGatewayService", () => {
     });
     vi.useFakeTimers();
     try {
-      const response = gateway.executeAction(owner.sessionId, { actionType: "example.action" });
+      const response = gateway.executeAction(owner.sessionId, { lasting: true, actionType: "example.action" });
       const tracked = settledValue(response.result);
       expect(gateway.outbound(owner.sessionId)).toContainEqual(response.message);
       expect(gateway.outbound(other.sessionId)).not.toContainEqual(response.message);
@@ -196,7 +196,7 @@ describe("ClientGatewayService", () => {
     const other = await pairClient(gateway, "extension.timeout-other", "user.shared");
     vi.useFakeTimers();
     try {
-      const response = gateway.executeAction(owner.sessionId, { actionType: "example.action" });
+      const response = gateway.executeAction(owner.sessionId, { lasting: true, actionType: "example.action" });
       const tracked = settledValue(response.result);
       await vi.advanceTimersByTimeAsync(50);
       await gateway.receive(other.sessionId, clientMessage("client.action_result", {
@@ -205,7 +205,7 @@ describe("ClientGatewayService", () => {
       await vi.advanceTimersByTimeAsync(49);
       expect(tracked.value).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
-      await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 100ms." });
+      await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 100ms.", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     } finally {
       await vi.runOnlyPendingTimersAsync();
       vi.useRealTimers();
@@ -223,7 +223,7 @@ describe("ClientGatewayService", () => {
     vi.useFakeTimers();
     try {
       await gateway.receive(other.sessionId, clientMessage("client.action_result", { commandId: "unknown-command", status: "succeeded" }));
-      const response = gateway.executeAction(owner.sessionId, { actionType: "example.action" });
+      const response = gateway.executeAction(owner.sessionId, { lasting: true, actionType: "example.action" });
       await vi.advanceTimersByTimeAsync(100);
       await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
       await gateway.receive(other.sessionId, clientMessage("client.action_result", { commandId: response.commandId, status: "succeeded", message: "late-unbound" }));
@@ -236,17 +236,17 @@ describe("ClientGatewayService", () => {
     }
   });
 
-  it("sends a command's timeout unchanged, and keeps the client's own answer that arrives after it but within the answer margin", async () => {
+  it("sends a command's timeout unchanged, and reads the client's own timed-out answer within the answer margin as a lost one", async () => {
     const gateway = new ClientGatewayService();
     const client = await pairClient(gateway, "extension.late", "user.late");
     const failure = { category: "timeout", code: "example.action.timeout", retryable: true } as const;
 
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.wait", timeoutMs: 20 });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.wait", timeoutMs: 20 });
     expect(response.message).toMatchObject({ type: "server.execute_action", payload: { commandId: response.commandId, timeoutMs: 20 } });
     await new Promise((resolve) => setTimeout(resolve, 20 + 250));
     await gateway.receive(client.sessionId, clientMessage("client.action_result", { commandId: response.commandId, status: "timed_out", message: "Gave up after its own 20ms.", failure }));
 
-    await expect(response.result).resolves.toMatchObject({ commandId: response.commandId, status: "timed_out", message: "Gave up after its own 20ms.", failure });
+    await expect(response.result).resolves.toMatchObject({ commandId: response.commandId, status: "unknown", message: "Gave up after its own 20ms.", failure: { category: "ambiguous_or_unknown", code: failure.code, retryable: false, effect: "ambiguous" } });
   });
 
   it("gives a silent client a sent timeout plus the 3,000 ms answer margin, and a command sent without one the configured default", async () => {
@@ -255,8 +255,8 @@ describe("ClientGatewayService", () => {
     const client = await pairClient(gateway, "extension.silent", "user.silent");
     vi.useFakeTimers();
     try {
-      const timed = settledValue(gateway.executeAction(client.sessionId, { actionType: "example.wait", timeoutMs: 20 }).result);
-      const untimed = settledValue(gateway.executeAction(client.sessionId, { actionType: "example.wait" }).result);
+      const timed = settledValue(gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.wait", timeoutMs: 20 }).result);
+      const untimed = settledValue(gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.wait" }).result);
 
       await vi.advanceTimersByTimeAsync(999);
       expect(untimed.value, "a command with no timeout still waits the configured default").toBeUndefined();
@@ -267,7 +267,7 @@ describe("ClientGatewayService", () => {
       expect(timed.value, "the gateway is still waiting inside the answer margin").toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
       expect(timed.value).toMatchObject({ status: "timed_out", message: `Client action timed out after ${20 + COMMAND_ANSWER_MARGIN_MS}ms.` });
-      expect(timed.value).not.toHaveProperty("failure");
+      expect(timed.value).toMatchObject({ failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     } finally {
       vi.useRealTimers();
     }

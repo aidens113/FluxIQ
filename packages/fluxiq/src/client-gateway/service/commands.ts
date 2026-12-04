@@ -36,7 +36,7 @@ export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dr
  * it names, and whether its client is told when it is settled for good. Kept
  * from dispatch to closure only, so it holds exactly the open commands.
  */
-type OpenCommand = { client: string; lasting?: boolean | undefined; answersReconcile: boolean };
+type OpenCommand = { client: string; answersReconcile: boolean };
 
 /** What became of a client's action result. `late`: it answered a command Core no longer awaited, and went to the run's evidence. */
 export type ClientGatewayResultDisposition = "settled" | "unknown_command" | "wrong_session" | "suppressed" | "late";
@@ -145,6 +145,8 @@ export class ClientGatewayCommands {
   executeAction(sessionId: string, input: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): ClientGatewayActionResponse | ClientGatewayDurableActionResponse {
     if (this.closed) throw new Error("client_gateway.closed");
     if (arguments.length > 2) return this.executeDurable(sessionId, input, options!);
+    // Every command says whether its act can last (`ClientGatewayActionCommand.lasting`); one that does not is never sent.
+    if (typeof input.lasting !== "boolean") throw new Error("client_gateway.lasting_missing");
     const session = this.sessions.requireReady(sessionId);
     const commandId = this.config.createId("command");
     // A target across the dispatching channel scope (`./channel-scope/`) is refused here, unsent, before any lease is read.
@@ -229,7 +231,6 @@ export class ClientGatewayCommands {
     const pending = this.pending.get(result.commandId);
     if (!pending) return await this.settleLate(senderSessionId, reading);
     if (pending.sessionId !== senderSessionId) return "wrong_session";
-    const lasting = this.lastingOf(result.commandId);
     pending.timeout.cancel();
     this.pending.delete(result.commandId);
     this.sent.delete(result.commandId);
@@ -238,7 +239,7 @@ export class ClientGatewayCommands {
     } catch (error) {
       // The answer came and could not be taken, so the command is unanswered: its caller is told, never left waiting.
       this.closeCommand(result.commandId, "uncertain");
-      pending.resolve(readClientGatewayActionResult({ commandId: result.commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }, lasting).result);
+      pending.resolve(readClientGatewayActionResult({ commandId: result.commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }).result);
       throw error;
     }
     this.closeCommand(result.commandId, "settled");
@@ -321,7 +322,7 @@ export class ClientGatewayCommands {
   /** Remembers a command as it is sent: in the history, and as open until it is closed. */
   private openCommand(input: Parameters<ClientGatewayCommandHistory["opened"]>[0], command: ClientGatewayActionCommand, session: ClientGatewaySession): void {
     this.history.opened(input);
-    this.open.set(input.commandId, { client: input.client, lasting: command.lasting, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
+    this.open.set(input.commandId, { client: input.client, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
   }
 
   /**
@@ -370,8 +371,6 @@ export class ClientGatewayCommands {
     return this.history.onLate(listener);
   }
 
-  /** Whether an open command was sent as one that can last; undefined when it said neither, or is not open. */
-  lastingOf(commandId: unknown): boolean | undefined { return typeof commandId === "string" ? this.open.get(commandId)?.lasting : undefined; }
   isDurableCommand(commandId: string): boolean { return this.durable.has(commandId); }
   async close(): Promise<void> {
     this.closed = true;
@@ -403,13 +402,12 @@ export class ClientGatewayCommands {
   private async answerNeverCame(commandId: string, waitMs: number, timers: ClientGatewayTimerSource | undefined): Promise<void> {
     const pending = this.pending.get(commandId);
     if (!pending) return;
-    const lasting = this.lastingOf(commandId);
     const answer = await this.reconcileWith(commandId, timers);
     if (this.pending.get(commandId) !== pending) return;
     this.pending.delete(commandId);
     this.sent.delete(commandId);
     await this.captures.releaseGrants(commandId);
-    const result = clientGatewayReconciledResult(commandId, answer, waitMs, lasting);
+    const result = clientGatewayReconciledResult(commandId, answer, waitMs);
     this.closeCommand(commandId, result.status === "timed_out" ? "timed_out" : "settled");
     if (answer) this.audit.record("command.reconciled", "A command whose answer never came was settled from what its client said became of it.", { sessionId: pending.sessionId, commandId, state: answer.state, status: result.status });
     this.trace.synthesized(commandId, "server.execute_action", { outcome: "answer_never_came", reconcileState: answer?.state ?? null, waitMs, result });
