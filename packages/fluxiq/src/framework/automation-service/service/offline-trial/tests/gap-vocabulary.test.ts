@@ -32,7 +32,8 @@ const STATE_RULE_ONLY = [
   "other_row",
   "act_out_of_order",
   "wait_longer_than_recorded",
-  "wait_shorter_than_recorded"
+  "wait_shorter_than_recorded",
+  "client_view_not_recorded"
 ];
 
 /** The reasons a reevaluation on a recorded snapshot can answer with (D33): the trace holds no usable snapshot, or the read needed page behaviour a snapshot cannot give. */

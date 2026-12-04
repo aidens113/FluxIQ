@@ -10,13 +10,15 @@
 // failure: the Flow sent something the recording holds no answer for, or went off it after an act
 // it never did. So is a violated assertion on a recording whose own result was confirmed. Anything
 // else the trial calls inconclusive (a recording nobody confirmed, one that holds no result, a run
-// whose commands never reached it) is not covered: there is nothing in it to repair against.
+// whose commands never reached it) is not covered: there is nothing in it to repair against. So is
+// one whose client left and came back where the recording holds nothing of what it showed, when the
+// run had no gap before: the step that met that, and what came after, are not covered either.
 //
 // **Only Core's words.** A gap's reason is a code and its fields are paths; a step's words are the
 // run's own sentence for a category (`steps-ran.ts`). Nothing recorded is quoted.
 
 import { automationStudioTrialExecutedSteps } from "../../candidate-trial/index.ts";
-import type { AutomationStudioOfflineStateTrialRan, AutomationStudioOfflineStateTrialStepGap } from "../../offline-trial/index.ts";
+import { automationStudioStateTrialCoveredGaps, type AutomationStudioOfflineStateTrialRan, type AutomationStudioOfflineStateTrialStepGap } from "../../offline-trial/index.ts";
 import type { AutomationStudioFlowArtifact } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioFlowBuildPlan, AutomationStudioFlowBootstrapIssueLocator } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
@@ -33,6 +35,9 @@ const ASSERTION_WORDS: Readonly<Record<string, string>> = Object.freeze({
   "recording.reached_end": "the Flow did not get to where the recording's result was read",
   "recording.run_finished": "the run stopped before the Flow's end"
 });
+
+/** The client came back where the recording does not hold what it showed (`client_view_not_recorded`). */
+const CAME_BACK_UNSEEN = "the client left and came back there, and the recording does not hold what it showed then";
 
 const NOT_REACHED = "The run did not reach this step on this recording.";
 
@@ -54,7 +59,8 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
   const executedSteps = automationStudioTrialExecutedSteps(executed?.trace?.attempts ?? []);
   const gapsAt = new Map<number, string[]>();
   const loose: string[] = [];
-  for (const gap of outcome.stepGaps) {
+  const { covered, uncovered } = automationStudioStateTrialCoveredGaps(outcome.stepGaps);
+  for (const gap of covered) {
     const nodeId = gap.step === null ? undefined : executedSteps[gap.step - 1]?.attempt.nodeId;
     const position = nodeId === undefined ? undefined : positionOf.get(nodeId);
     if (position === undefined) loose.push(gapWords(gap));
@@ -70,6 +76,7 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
     const rowsOut = rowsAt.get(step.position);
     const common = { step: step.position, ...(step.label ? { label: step.label } : {}), ...(rowsOut === undefined ? {} : { rowsOut }) };
     if (gaps?.length) return { ...common, status: "failed", why: sentence(gaps) };
+    if (step.ran === "failed" && uncovered !== undefined) return { ...common, status: "not_covered", why: sentence([CAME_BACK_UNSEEN]) };
     if (step.ran === "failed") return { ...common, status: "failed", why: step.happened ?? "The step failed on this recording." };
     if (step.ran === "passed") return { ...common, status: "passed" };
     return { ...common, status: "not_covered", why: step.happened ?? NOT_REACHED };
@@ -77,8 +84,9 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
   const { evidence } = outcome;
   if (evidence.verdict === "pass") return { ...input.base, status: "passed", steps };
   const violated = evidence.assertionsChecked.filter((assertion) => assertion.outcome === "violated").map((assertion) => ASSERTION_WORDS[assertion.id] ?? assertion.id);
-  if (outcome.stepGaps.length > 0) return { ...input.base, status: "failed", why: sentence(["the Flow sent what this recording holds no answer for", ...loose]), steps };
+  if (covered.length > 0) return { ...input.base, status: "failed", why: sentence(["the Flow sent what this recording holds no answer for", ...loose]), steps };
   if (evidence.verdict === "fail") return { ...input.base, status: "failed", why: sentence(violated.length ? violated : ["the Flow did not fit this recording"]), steps };
+  if (uncovered !== undefined) return { ...input.base, status: "not_covered", why: sentence([CAME_BACK_UNSEEN]), steps };
   return { ...input.base, status: "not_covered", why: sentence([`this recording cannot vouch for the Flow (${evidence.reasonCodes.join(", ") || "no reason given"})`]), steps };
 }
 

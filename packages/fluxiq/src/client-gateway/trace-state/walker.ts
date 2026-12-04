@@ -38,6 +38,9 @@
 // 7. A different wait is accepted when the recorded answer came inside it. A recorded
 //    timeout under a longer wait is a gap, and so is a recorded answer that came after
 //    this command would have stopped waiting.
+// 8. Where the client came back and the recording does not hold what it showed (`unseen`),
+//    nothing the run sends is compared with what it showed before it left: what the recording
+//    would answer only from there is gap `client_view_not_recorded`, whatever else it differs in.
 
 import type { ClientGatewayTraceOperation } from "../trace-matcher/index.ts";
 import { ClientGatewayTraceStateDoneActs } from "./done-acts.ts";
@@ -73,6 +76,8 @@ export class ClientGatewayTraceStateWalker {
   private node: string;
   /** The recorded call this run last stood on: its place in time, within a state. */
   private cursor = -1;
+  /** The furthest recorded call this run was answered from. */
+  private reached = -1;
   private lastUsedAct: number | null = null;
   private offRecording = false;
   private positionLost = false;
@@ -109,6 +114,11 @@ export class ClientGatewayTraceStateWalker {
     return this.beyondChangedRows;
   }
 
+  /** Whether the next recorded call was sent where the client came back, before it had shown anything there (rule 8). */
+  get standsBeforeUnseen(): boolean {
+    return this.recording.entries[this.reached + 1]?.call.unseen === true;
+  }
+
   /** Whether a read at this point would be refused whatever its input, because the run left the recording or lost its place. */
   get hasLeftRecording(): boolean {
     return this.offRecording || this.positionLost;
@@ -118,7 +128,10 @@ export class ClientGatewayTraceStateWalker {
   answer(sent: ClientGatewayTraceOperation, sight: ClientGatewayTraceStateSight | null = null): ClientGatewayTraceStateAnswer {
     const command = { operation: this.handles(sent), sight };
     const kind = this.domain.labelCall(command.operation, sight);
+    const beforeUnseen = this.standsBeforeUnseen && !this.hasLeftRecording;
     const answer = kind === "read" ? this.read(command) : kind === "page_move" ? this.move(command) : this.act(command);
+    if (answer.status === "gap" && beforeUnseen && answer.code !== "would_repeat_act") return { ...answer, code: "client_view_not_recorded" };
+    if (answer.status === "answered" && answer.entry > this.reached) this.reached = answer.entry;
     if (this.rowsChanged && answer.status === "answered" && answer.computed === null && (kind === "act" || (this.recording.entries[answer.entry]!.reading.rows ?? []).length > 0)) this.beyondChangedRows = true;
     return answer;
   }
@@ -344,6 +357,7 @@ function sameRows(left: readonly string[], right: readonly string[]): boolean {
 
 /** Whether a recorded answer may stand for this command at all: what was withheld, and rule 7. */
 function answerGap(entry: ClientGatewayTraceStateEntry, waitMs: number | null, domain: ClientGatewayTraceStateDomain): ClientGatewayTraceStateGapCode | null {
+  if (entry.call.unseen === true) return "client_view_not_recorded";
   if (entry.call.redacted) return "redacted_input";
   if (entry.call.answer === null) return "incomplete_capture";
   if (waitMs === null) return null;

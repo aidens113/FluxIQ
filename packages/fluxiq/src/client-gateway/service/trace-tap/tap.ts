@@ -17,7 +17,8 @@
 //   trace gave it (`session-1`, ...), never by session id or token (P3).
 // - When a trace first claims a session, it records the session's public view
 //   (`session.claimed`, `./session-view.ts`), so a replay attaches the session
-//   as it was (P3 D23).
+//   as it was (P3 D23). It claims one at its first message to it, and, for a
+//   client it already claims, when that client's new session is made ready.
 //
 // With no source the tap does nothing at all. It never throws into the
 // gateway: a sink's own failures stay the sink's, and a sink that answers
@@ -140,6 +141,8 @@ export class ClientGatewayTraceTap {
     const fields = readFields(message);
     const sinks = this.outboundSinks(sessionId, fields.commandId);
     if (sinks.length === 0) return;
+    // A client this trace claims came back: the trace claims its new session as it is made ready, so the recording says who holds it.
+    if (message.type === "server.session_ready") for (const sink of sinks) this.claim(sink, sessionId);
     const envelope = structuredEnvelope(fields.type, message);
     const input = this.envelopeInput("outbound", fields, envelope);
     for (const sink of sinks) this.recordInto(sink, input, sessionId);

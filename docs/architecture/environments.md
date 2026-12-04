@@ -684,6 +684,30 @@ await client.start();
 
 **Settling is the client's `settled` flag**, set in the view it sends. It is never a wait in Core.
 
+**A client that leaves and comes back is one client.** A client that loses its connection in the
+middle of a run comes back under a new session, and the run goes on there:
+
+- **Live.** A call made while the client is away is refused as not ready (`environment.no_client`,
+  nothing done), so Core's retries wait for it as for anything not ready yet, on a saved Flow's step as on
+  a model's call; then the run works on the session the client came back on, from the view it shows there.
+  An act a person approved before it left is refused there (`environment.client_changed`, nothing done).
+  A command whose answer was lost is asked about where the client came back; a lasting one is never made
+  twice.
+- **In the recording.** The sessions are one line only where the recording proves it: each session's
+  claim record names the same paired client and the same environment, and each ended before the next
+  opened. A client's own id proves nothing. Sessions that are not proven one line are refused in plain
+  words, and Core never takes the first of several. A session that was asked nothing joins the line when it is
+  proven the same way, and is left out otherwise.
+- **Offline.** The state engine plays the joined line in recorded order: what came on every session, and
+  a lost answer as the run was told it. What the client showed on one session is never what it showed
+  on the next. A call sent where the client came back, before it had shown anything there, was made
+  nowhere the recording can say: there the recording does not cover the Flow
+  (`client_view_not_recorded`), which is never a failure of the Flow.
+- **Not covered: the engine itself restarting.** A run an engine stopped under waits for a person, and
+  resumed it goes on with the client as it stands. The attempt is then in two recordings, each of one engine
+  and each holding only its part. They are not read as one: a recording names its sessions and paired
+  clients only for itself, so nothing in the two proves they are one client's.
+
 ## Testing without a device
 
 `createTestEnvironmentClient(environment, { screens, start?, on })` is an in-memory client. It

@@ -5,11 +5,11 @@
 // (`./contract-compatibility.ts`). A legacy trace whose events name no session
 // is read with its one session attached when the trace shows it held one
 // (`trace-replay/session-references/`), and refused otherwise. The matcher
-// stands in for one client: the session named, else the line of sessions the
-// recorded operations ran on (`./session-line.ts`: one session, or the sessions
-// one client held one after another when it left and came back). Operations
-// sent to several sessions the trace does not prove were one client's, with
-// none named, are `ambiguous_context`, with why. A refused trace answers every
+// stands in for one client: the session named, else the trace's line of
+// sessions (`./session-line.ts`: one session, or the sessions one client held
+// one after another when it left and came back). Operations sent to several
+// sessions the trace does not prove were one client's, with none named, are
+// `ambiguous_context`, with why. A refused trace answers every
 // command with its gap and never with a recorded answer.
 
 import { clientGatewayTraceEventsWithOnlySession, evaluateClientGatewayTraceSessionReferences, readClientGatewayTraceSessions } from "../trace-replay/index.ts";
@@ -44,7 +44,7 @@ export async function admitClientGatewayTraceForMatching(input: {
   const events = references.status === "single_session" ? clientGatewayTraceEventsWithOnlySession(stored) : stored;
   const all = recordedOperations(events);
   if ("unreadable" in all) return refused(manifest, "incomplete_capture", all.unreadable);
-  const line = input.sessionRef === undefined ? clientGatewayTraceSessionLine(events, all) : { status: "line" as const, sessions: [input.sessionRef] };
+  const line = input.sessionRef === undefined ? clientGatewayTraceSessionLine(events) : { status: "line" as const, sessions: [input.sessionRef] };
   if (line.status === "refused") return refused(manifest, "ambiguous_context", line.detail);
   const { sessions } = line;
   const operations = all.filter((operation) => operation.session !== undefined && sessions.includes(operation.session));

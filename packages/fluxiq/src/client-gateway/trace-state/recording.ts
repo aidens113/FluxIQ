@@ -15,7 +15,8 @@
 // - A failed or no-effect call starts no new state.
 // - Where the domain reads sights, they say more than answers do, and they win: a call was
 //   made where the client was when it was sent, whatever it answers, and led to where the
-//   client was by the next command.
+//   client was by the next command. A call sent where the client came back, before it had
+//   shown anything there, was made nowhere the recording can say.
 //
 // A successful act enters every later call's `actsBefore`, unless it holds a receipt:
 // a receipt says it changed nothing that a later read could show. `layerActsAreReceipted`
@@ -66,7 +67,11 @@ export function clientGatewayTraceStateRecording(input: {
     const reading = readings[index]!;
     const kind = kinds[index]!;
     const shown = call.before?.position;
-    if (shown !== undefined) {
+    if (call.unseen === true) {
+      // Nothing says where a client that came back was: not where it was before it left.
+      position = null;
+      depth = 0;
+    } else if (shown !== undefined) {
       if (shown !== position) depth = 0;
       position = shown;
     } else if (kind === "read" && reading.outcome !== "failed" && reading.position !== null && reading.position !== position) {

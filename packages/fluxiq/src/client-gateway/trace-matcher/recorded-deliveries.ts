@@ -9,8 +9,8 @@
 // Delivered: the inbound messages of every session of the line
 // (`./session-line.ts`), in recorded order whichever of them they came on,
 // except the ones that establish a session (`client.hello`,
-// `client.pairing_submit`: attaching the session under its scope stands for
-// them), and the artifacts they uploaded. Not delivered: outbound messages,
+// `client.pairing_submit`, `client.credential_received`: attaching the session
+// under its scope stands for them), and the artifacts they uploaded. Not delivered: outbound messages,
 // dispositions, lifecycle records and other sessions' events, which Core
 // derives or which belong to no input of this client. A
 // recorded `answer_never_came` for a matched command is a deadline: nothing is
@@ -20,7 +20,7 @@
 import type { ClientGatewayTraceEvent } from "../trace/index.ts";
 import type { ClientGatewayTraceMatcherDeliveries, ClientGatewayTraceMatcherDelivery, ClientGatewayTraceRecordedOperation } from "./types.ts";
 
-const SESSION_ESTABLISHMENT: ReadonlySet<string> = new Set(["client.hello", "client.pairing_submit"]);
+const SESSION_ESTABLISHMENT: ReadonlySet<string> = new Set(["client.hello", "client.pairing_submit", "client.credential_received"]);
 
 export function clientGatewayTraceRecordedDeliveries(
   events: readonly ClientGatewayTraceEvent[],

@@ -25,7 +25,10 @@
 // - `other_row`: the same act was recorded, on another row;
 // - `act_out_of_order`: a recorded act, before one already used, and not its sibling;
 // - `wait_longer_than_recorded`: the recording gave up sooner than this command would;
-// - `wait_shorter_than_recorded`: the recorded answer came later than this command waits.
+// - `wait_shorter_than_recorded`: the recorded answer came later than this command waits;
+// - `client_view_not_recorded`: the client left and came back there, and the recording holds
+//   nothing of what it showed when the next command went to it. What it showed before it left
+//   says nothing of that, so the recording does not cover the run from there.
 export const CLIENT_GATEWAY_TRACE_STATE_GAP_CODES = Object.freeze([
   "missing_transition",
   "argument_mismatch",
@@ -39,5 +42,6 @@ export const CLIENT_GATEWAY_TRACE_STATE_GAP_CODES = Object.freeze([
   "other_row",
   "act_out_of_order",
   "wait_longer_than_recorded",
-  "wait_shorter_than_recorded"
+  "wait_shorter_than_recorded",
+  "client_view_not_recorded"
 ] as const);

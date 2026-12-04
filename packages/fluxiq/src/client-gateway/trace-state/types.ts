@@ -134,7 +134,7 @@ export type ClientGatewayTraceStateRecordedCall = {
   readonly operation: ClientGatewayTraceOperation;
   /** The caller's own name for the call (`metadata.callId`), which says whether the model or Core's bookkeeping sent it. */
   readonly callId: string | null;
-  /** The `client.action_result`'s payload; `null` when the trace holds none that can be read. */
+  /** The `client.action_result`'s payload, or what the run was told when it never came; `null` when the trace holds neither that can be read. */
   readonly answer: ClientGatewayTraceRecordedPayload | null;
   /** From the command to its answer, on the trace's clock. */
   readonly latencyMs: number | null;
@@ -142,6 +142,8 @@ export type ClientGatewayTraceStateRecordedCall = {
   readonly redacted: boolean;
   /** What the client showed when the command was sent; `null` when nothing says (no domain reads sights, or what it showed was withheld). */
   readonly before?: ClientGatewayTraceStateSight | null;
+  /** Set on a call sent where the client came back, before it had shown anything there: the recording does not hold what it showed then. */
+  readonly unseen?: true;
   /** What the client showed when the next command was sent to it, or when the recording ended: what the call led to, with what came of itself after it. */
   readonly after?: ClientGatewayTraceStateSight | null;
 };
