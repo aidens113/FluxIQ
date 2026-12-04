@@ -293,29 +293,28 @@ export default [
     // A secret input put into a secret field. Later runs give the other keyholder's passphrase, and must put that one in.
     name: "sign-off",
     node: signOff,
-    pendingOn: {
-      task: "defect WD-6",
-      why: "Core judges the effect of an act on a node that keeps a secret as unknown, so the step that types the secret input fails as unknown although the client answered succeeded, and the Flow never finishes."
-    },
     inputs: [{ passphrase: "marlin-quay-ledger-41" }, { passphrase: "osprey-lantern-salt-87" }],
     simulate(request) {
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task signs the day off and asks for no data.")),
-        // The passphrase is withheld from the model, so the step is written with a binding to the input by name and run by Core.
+        // The passphrase is withheld from the model, so the step is written with a binding to the input by name: Core puts the
+        // value in whenever the step runs, and the model never sees it.
         act("write-passphrase", (callId) => ({
           kind: "tool_call",
           callId,
           toolId: "core.run_node",
           input: { node: "orders.enter", parameters: { target: idOf(request, 'kind="field"', '"Supervisor passphrase"'), text: { $input: "passphrase", test: "a stand-in for the passphrase" } }, consequences: [], write: true }
         })),
-        // Neither step can be run by the model (a written step is not one Core can run again before the Flow runs), so the
-        // button is written too, and the whole Flow is what Core runs, with the secret put in by name.
+        // The button is written after it, so the Flow holds both steps in the order the task needs them.
         act("write-sign", (callId) => ({
           kind: "tool_call",
           callId,
           toolId: "core.run_node",
           input: { node: "orders.press", parameters: { target: idOf(request, 'kind="button"', '"Sign off the day"') }, consequences: ["modify_existing"], write: true }
-        }))
+        })),
+        // A written step did nothing yet, so the model runs the Flow forward from its first step, as it would after writing any
+        // step: Core types this run's passphrase by name and presses the button, and only then is there a result to complete with.
+        act("run-forward", (callId) => callTool(callId, "core.run_flow", { from: draftStep(request, "write-passphrase") }))
       ], "The day is signed off.");
     },
     oracle({ before, after, acts, inputs }) {

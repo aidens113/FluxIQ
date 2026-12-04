@@ -45,6 +45,11 @@ describe("createEnvironmentClient connection", () => {
     expect(() => createEnvironmentClient(kioskEnvironment, { connection: { credential: { kind: "api-key", key: "synthetic-key" } }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}) })).toThrow(EnvironmentClientError);
   });
 
+  it("refuses a plain object that defineEnvironment did not make, naming the parts it lacks", () => {
+    const plain = { id: "kiosk", runtime: "kiosk", title: "Ticket kiosk" } as unknown as typeof kioskEnvironment;
+    expect(() => createEnvironmentClient(plain, { connection: { url: "wss://gateway.test/client" }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket })).toThrow(/^environment\.not_defined: createEnvironmentClient needs an environment made with defineEnvironment.*attributes.*actions/su);
+  });
+
   it("hears the pairing code a person has to approve", async () => {
     const heard: Array<string | undefined> = [];
     const client = createEnvironmentClient(kioskEnvironment, { connection: { url: "wss://gateway.test/client" }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}), onPairing: (code) => heard.push(code), WebSocketImpl: FakeSocket });
@@ -170,10 +175,12 @@ describe("createEnvironmentClient recording", () => {
   it("sends a person's recorded act as a recording event and refuses one the environment cannot map", async () => {
     let emit: Parameters<NonNullable<EnvironmentClientOptions["record"]>>[0] | undefined;
     const lane = await ready({ record: (send) => { emit = send; } });
+    lane.socket().serverSays("server.start_recording", { recordingId: "recording.panel.1" });
+    await settle();
     await emit!({ eventType: "pressed", payload: { node: { ref: "r-start", attributes: { role: "button", text: "Start" } } } });
     const events = sentOf(lane.socket(), "client.recording_event");
     expect(events).toHaveLength(1);
-    expect(events[0]!.payload).toMatchObject({ domainId: "kiosk", eventType: "pressed" });
+    expect(events[0]!.payload).toMatchObject({ domainId: "kiosk", eventType: "pressed", recordingId: "recording.panel.1" });
     await expect(emit!({ eventType: "wiggled" })).rejects.toThrow("environment_client.recording_unmapped");
     expect(sentOf(lane.socket(), "client.recording_event")).toHaveLength(1);
   });
@@ -184,6 +191,7 @@ describe("createEnvironmentClient secrets", () => {
     let emit: Parameters<NonNullable<EnvironmentClientOptions["record"]>>[0] | undefined;
     const pinNode = { ref: "r-pin", attributes: { role: "field", text: "PIN", pin: "4321" }, secret: ["pin"] };
     const lane = await ready({ perform: () => ({ data: { fields: [pinNode] } }), record: (send) => { emit = send; } });
+    lane.socket().serverSays("server.start_recording", { recordingId: "recording.panel.2" });
     command(lane.socket(), "command.20", "kiosk.read", {});
     await settle();
     await emit!({ eventType: "pressed", payload: { node: pinNode }, target: { node: pinNode } });

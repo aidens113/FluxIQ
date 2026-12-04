@@ -122,7 +122,11 @@ export class FluxNodeOwnerFlows {
     });
   }
 
-  /** Saves `goal` as the Flow's instruction when its words changed; in a home project, as its generation goal, linking `recordingIds`. */
+  /**
+   * Saves `goal` as the Flow's instruction when its words changed, linking `recordingIds` (a run's evidence) so the build
+   * reads them beside it; in a home project, as its generation goal. A run that names no recordings keeps those linked
+   * before, as the home's generation goal does.
+   */
   async instruct(registered: FluxNodeRegisteredSpec, goal: string, recordingIds?: readonly string[] | undefined): Promise<void> {
     if (registered.home) {
       await this.service.saveFlowGenerationInstruction({ projectId: registered.projectId, flowId: registered.flowId, instruction: goal, ...(recordingIds?.length ? { linkedRecordingIds: [...recordingIds] } : {}) });
@@ -131,11 +135,13 @@ export class FluxNodeOwnerFlows {
     // One instruction per Flow: the project holds every FluxNode's Flow, and an instruction's id is the project's.
     const instructionId = `${INSTRUCTION_PREFIX}${registered.flowId}`;
     const held = await this.service.getFlowInstruction(registered.projectId, instructionId);
-    if (held?.body === goal) return;
+    const linked = recordingIds?.length ? [...recordingIds] : held?.linkedRecordingIds ?? [];
+    if (held?.body === goal && sameIds(held.linkedRecordingIds ?? [], linked)) return;
     const at = this.now();
     await this.service.saveFlowInstruction(registered.projectId, {
       schemaVersion: "0.1", instructionId, title: "The FluxNode's goal", body: goal,
       scope: { kind: "flow", projectId: registered.projectId, flowId: registered.flowId }, priority: 100, status: "active", requirement: "required", tags: ["generation"],
+      ...(linked.length ? { linkedRecordingIds: linked } : {}),
       createdAt: held?.createdAt ?? at, updatedAt: at
     });
   }
@@ -301,4 +307,9 @@ export class FluxNodeOwnerFlows {
 function saidOf(flow: { metadata?: JsonObject | undefined }, registered: FluxNodeRegistered): JsonObject {
   const said = flow.metadata?.[METADATA_KEY];
   return typeof said === "object" && said !== null && !Array.isArray(said) ? said : { name: registered.name, specHash: registered.specHash, flowPath: registered.flowPath };
+}
+
+/** Whether two lists of recording ids name the same recordings in the same order. */
+function sameIds(held: readonly string[], given: readonly string[]): boolean {
+  return held.length === given.length && held.every((id, index) => id === given[index]);
 }

@@ -80,6 +80,12 @@ export type FluxNodeServiceOutcome<T> = { ok: true; value: T } | { ok: false; re
 export type FluxNodeService = {
   /** In-process lifecycle only: refuse new work, stop admitted runs and await their finalization. Not an HTTP endpoint. */
   close?(): Promise<void>;
+  /**
+   * In-process only, not an HTTP endpoint: the FluxNodes project, found or made, where a run with no home lives. A local
+   * engine keeps a client's own recording there when the client names no project, so a run with no home may name it as
+   * evidence (`runtime/recording/client-gateway/owner-project-context.ts`, `./run-context/admission.ts`).
+   */
+  recordingHome?(): Promise<string>;
   register(caller: FluxNodeCaller, request: FluxNodeRegisterSpecRequest): Promise<FluxNodeServiceOutcome<FluxNodeRegisterSpecResponse>>;
   start(caller: FluxNodeCaller, request: FluxNodeRunRequest): Promise<FluxNodeServiceOutcome<FluxNodeRunStateBody>>;
   get(caller: FluxNodeCaller, runId: string): Promise<FluxNodeServiceOutcome<FluxNodeRunStateBody>>;

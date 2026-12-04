@@ -55,9 +55,9 @@ const waiting = (label) => (label === undefined ? undefined : { task: `defect ${
 
 /** `mentions`: one of these words must be in the refusal, case aside. */
 const CASES = [
-  { name: "no-attributes", mentions: ["attributes"], source: definition({ attributes: undefined }), finding: "R1", pending: { dev: "WF-6", client: "WF-6" } },
-  { name: "no-identity", mentions: ["identity"], source: definition({ identity: undefined }), finding: "R1", pending: { dev: "WF-6", client: "WF-6" } },
-  { name: "no-actions", mentions: ["actions"], source: definition({ actions: undefined }), finding: "R1", pending: { dev: "WF-6", client: "WF-6" } },
+  { name: "no-attributes", mentions: ["attributes"], source: definition({ attributes: undefined }), finding: "R1" },
+  { name: "no-identity", mentions: ["identity"], source: definition({ identity: undefined }), finding: "R1" },
+  { name: "no-actions", mentions: ["actions"], source: definition({ actions: undefined }), finding: "R1" },
   { name: "identity-from-unknown-attribute", mentions: ["address"], source: definition({ identity: '{ idFrom: ["address"] }' }) },
   { name: "action-name-with-spaces", mentions: ["Press a button", "Press"], source: definition({ actions: '{ "Press a button": { description: "Press.", params: z.object({ target: environmentNodeId() }) } }' }) },
   { name: "unknown-lasting-class", mentions: ["forever", "lasting"], source: definition({ actions: '{ press: { description: "Press.", params: z.object({ target: environmentNodeId() }), lasting: "forever" } }' }) },
@@ -65,9 +65,9 @@ const CASES = [
   { name: "negative-weight", mentions: ["weight"], source: definition({ attributes: '{ name: { weight: -5, showToModel: true } }' }) },
   { name: "empty-guidance", mentions: ["guidance"], source: definition({ guidance: '{ instructions: "" }' }) },
   { name: "id-in-capitals", mentions: ["id"], source: definition({ id: '"Kiosk"' }) },
-  { name: "runtime-no-flux-node-can-name", mentions: ["runtime"], source: definition({ runtime: '"ticket_kiosk"' }), finding: "R2", pending: { dev: "WF-7", client: "WF-7" } },
-  { name: "no-title-in-a-plain-object", mentions: ["title", "defineEnvironment", "environment"], source: plain('{ id: "kiosk", runtime: "kiosk" }'), finding: "R4", pending: { client: "WF-8" } },
-  { name: "plain-object-for-the-client", mentions: ["defineEnvironment", "actions", "attributes", "environment"], source: plain('{ id: "kiosk", runtime: "kiosk", title: "Ticket kiosk" }'), finding: "R3", pending: { client: "WF-8" } }
+  { name: "runtime-no-flux-node-can-name", mentions: ["runtime"], source: definition({ runtime: '"ticket_kiosk"' }), finding: "R2" },
+  { name: "no-title-in-a-plain-object", mentions: ["title", "defineEnvironment", "environment"], source: plain('{ id: "kiosk", runtime: "kiosk" }'), finding: "R4" },
+  { name: "plain-object-for-the-client", mentions: ["defineEnvironment", "actions", "attributes", "environment"], source: plain('{ id: "kiosk", runtime: "kiosk", title: "Ticket kiosk" }'), finding: "R3" }
 ];
 
 const CLIENT_CHECK = `

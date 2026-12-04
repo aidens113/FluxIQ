@@ -82,6 +82,11 @@ describe("registerEnvironment checks what it is given", () => {
     expect(() => registerEnvironment({} as FluxIQ, handBuilt as unknown as Environment)).toThrow("environment.invalid_lasting");
     expect(() => registerEnvironment({} as FluxIQ, { id: "x" } as unknown as Environment)).toThrow(/^environment\./u);
   });
+
+  it("refuses a runtime no FluxNode can name by stating the runtime rule, and a missing part by its name", () => {
+    expect(() => registerEnvironment({} as FluxIQ, { ...kioskEnvironment, runtime: "Ticket_Kiosk" } as unknown as Environment)).toThrow(/1 to 32 of lowercase a-z, 0-9 and "-", starting with a letter/u);
+    expect(() => registerEnvironment({} as FluxIQ, { ...kioskEnvironment, attributes: undefined } as unknown as Environment)).toThrow(/^environment\.missing_attributes: attributes is missing/u);
+  });
 });
 
 describe("registerEnvironment", () => {

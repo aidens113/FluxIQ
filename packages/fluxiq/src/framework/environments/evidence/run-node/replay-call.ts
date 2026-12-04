@@ -243,7 +243,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     if (person) {
       const step = { node, consequences: [...consequences] };
       const shown = environmentShownParameters(context, actionName!, action!, parameters, now, rendering);
-      Object.assign(result, environmentPersonCall({ actionId: node, input: { ...step, parameters: shown }, ranWith: { ...step, parameters }, effect: mutates ? "mutate" : "observe" }, environmentPersonFailure(said.failure, outcome.did ?? "nothing", act.lasting), act.lasting));
+      Object.assign(result, environmentPersonCall({ actionId: node, input: { ...step, parameters: shown }, ranWith: { ...step, parameters }, effect: mutates ? "mutate" : "observe", replay: {} }, environmentPersonFailure(said.failure, outcome.did ?? "nothing", act.lasting), act.lasting));
     }
     return rows === undefined ? result : rows.attach(result);
   }

@@ -36,10 +36,11 @@ describe.each([1_000, 10_000])("a screen %i levels deep", (levels) => {
 
   it("is checked down to its innermost control, named by its place", () => {
     expect(environmentClientViewIssues(kioskEnvironment, view)).toEqual([]);
-    const [issue, ...rest] = environmentClientViewIssues(kioskEnvironment, chain(levels, { ...read("r-inner"), secret: ["text"] }));
+    expect(environmentClientViewIssues(kioskEnvironment, chain(levels, { ...read("r-inner"), secret: ["text", "pin"] }))).toEqual([]);
+    const [issue, ...rest] = environmentClientViewIssues(kioskEnvironment, chain(levels, { ...read("r-inner"), actions: ["fly"] }));
     expect(rest).toEqual([]);
-    expect(issue).toMatchObject({ code: "environment_client.secret_shown" });
-    expect(issue!.path === `nodes[0]${".children[0]".repeat(levels - 1)}.secret`).toBe(true);
+    expect(issue).toMatchObject({ code: "environment.undeclared_node_action" });
+    expect(issue!.path === `nodes[0]${".children[0]".repeat(levels - 1)}.actions`).toBe(true);
   });
 
   it("holds its innermost control's secret, so a message that repeats it is screened, and an answer as deep is sent as it is", () => {

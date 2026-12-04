@@ -128,7 +128,7 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   const flows = new FluxNodeOwnerFlows(source.service, source.domainId, now);
   const homes = new FluxNodeHomes(flows, source.service, source.domainId, now);
   // What a named home project is checked against: a person's must be one they may use (`./homes/home-refusal.ts`).
-  const homeAccess = { service: source.service, projectAccess: source.projectAccess };
+  const homeAccess = { service: source.service, projectAccess: source.projectAccess, ownerProject: () => flows.existingProjectId() };
   const store = source.runStore ?? (source.service.projectPaths.root ? createProjectFluxNodeRunStore(source.service, { find: () => flows.existingProjectId(), make: () => flows.ownerProjectId() }) : createMemoryFluxNodeRunStore());
   const runs = new FluxNodeRunRegistry(store, now);
   const keys = new FluxNodeIdempotencyKeys(source.service);
@@ -278,6 +278,7 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
 
   return {
     close: () => runs.close(),
+    recordingHome: () => flows.ownerProjectId(),
     async register(_caller, request) {
       if (!runs.accepting) return refuse(CLOSING);
       return await runs.track(async () => {

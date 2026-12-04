@@ -1,6 +1,6 @@
 import { CLIENT_GATEWAY_RECONCILE_ANSWER_METADATA_KEY, type ClientGatewayActionResult, type ClientGatewayClientHello, type ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
-import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Environment, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentViewWithoutSecrets, requireEnvironment, withoutEnvironmentSecretValues, type Environment, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FluxIQClientGatewayConnection } from "../connection/index.ts";
 import { ClientGatewayOutbox, clientGatewayMemoryOutboxStore } from "../outbox/index.ts";
 import { clientGatewayMayActUnrecorded, clientGatewayReadDeclaration, type ClientGatewayReconcileQuestion } from "../reconcile/index.ts";
@@ -11,6 +11,7 @@ import { environmentClientId } from "./client-id.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
+import { EnvironmentRecordingState } from "./recording/index.ts";
 import { environmentClientHeldValues, environmentSecretInputs, screenEnvironmentClientResult } from "./result-text/index.ts";
 import { environmentClientServerUrl } from "./server-url.ts";
 import type { EnvironmentClient, EnvironmentClientOptions } from "./types.ts";
@@ -34,7 +35,9 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * It says hello and pairs, sends the environment's view on every connect and
  * whenever `refresh` is called, answers each `server.execute_action` by
  * calling `perform` and returning the settled view or data, and reports a
- * person's own acts through `record`. Every view is checked against the
+ * person's own acts through `record`, into the recording going now
+ * (`./recording/`: started and stopped by this client on its own session, or
+ * by Core, and heard either way). Every view is checked against the
  * definition before it leaves; one that fails is refused, never sent. Nothing
  * leaves with a secret value in it: every view, action result and recorded act
  * has the values of attributes a node marks secret dropped, names kept. A
@@ -64,7 +67,8 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * out only once its record is kept; when it cannot be, the command is answered
  * as a retryable failure that did nothing.
  */
-export function createEnvironmentClient(environment: Environment, options: EnvironmentClientOptions): EnvironmentClient {
+export function createEnvironmentClient(given: Environment, options: EnvironmentClientOptions): EnvironmentClient {
+  const environment = requireEnvironment(given, "createEnvironmentClient");
   const clientId = environmentClientId(options.clientId);
   const initialToken = environmentClientCredentialToken(options.connection);
   const url = environmentClientServerUrl(options.connection, { allowUnencryptedConnection: options.allowUnencryptedConnection });
@@ -110,6 +114,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
       onServerMessage: (message) => {
         // A message names the session it came on, which this client holds: it may come before the session-ready handler runs.
         if (typeof message.sessionId === "string") holdSession(message.sessionId);
+        recordings.hear(message);
         if (message.type === "server.outstanding_commands") {
           const declaration = clientGatewayReadDeclaration(message.payload);
           // A declaration it cannot read is not applied: nothing is forgotten that Core may still ask about.
@@ -141,6 +146,12 @@ export function createEnvironmentClient(environment: Environment, options: Envir
             reportError(error, "What happened to earlier actions could not be sent.");
           }
           try {
+            // A recording start or stop still waiting for Core's word is asked again on this session.
+            await recordings.sessionReady();
+          } catch (error) {
+            reportError(error, "A recording's start or stop could not be sent.");
+          }
+          try {
             await sendView();
           } catch (error) {
             reportError(error, "The environment could not be sent.");
@@ -149,6 +160,11 @@ export function createEnvironmentClient(environment: Environment, options: Envir
       }
     }
   });
+
+  const recordings = new EnvironmentRecordingState({
+    start: async (request) => { await connection.send("client.start_recording", request); },
+    stop: async (request) => { await connection.send("client.stop_recording", request); }
+  }, (recording) => options.onRecording?.(recording), environment.id);
 
   const memory = new EnvironmentCommandMemory({
     area: options.storage ?? clientGatewayMemoryArea(),
@@ -301,8 +317,11 @@ export function createEnvironmentClient(environment: Environment, options: Envir
           if (!Object.hasOwn(environment.recording, event.eventType)) {
             throw new EnvironmentClientError("environment_client.recording_unmapped", `${environment.id} declares no recording mapper for "${event.eventType}".`);
           }
+          // An act is recorded only into a recording that is going: none leaves without one.
+          const recording = recordings.active();
+          if (recording === undefined) throw new EnvironmentClientError("environment_client.not_recording", "No recording is going, so the person's act was not recorded. Start one with startRecording first.");
           eventCount += 1;
-          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${clientId}.${Date.now().toString(36)}.${eventCount}` });
+          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, recordingId: recording.recordingId, eventId: `${clientId}.${Date.now().toString(36)}.${eventCount}` });
         });
         stopListening = stop ?? (() => undefined);
       }
@@ -312,11 +331,15 @@ export function createEnvironmentClient(environment: Environment, options: Envir
       wanted = false;
       stopListening?.();
       stopListening = undefined;
+      recordings.clientStopped();
       connection.stopReconnecting();
       connection.closeClient();
       connection.markDisconnected();
     },
     refresh: sendView,
-    state: () => connection.state()
+    state: () => connection.state(),
+    startRecording: async (description) => await recordings.start(description),
+    stopRecording: async () => await recordings.stop(),
+    recording: () => recordings.active()
   };
 }

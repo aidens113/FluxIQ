@@ -9,7 +9,7 @@ import type { JsonObject } from "../../core/index.ts";
 import type { FluxIQHostPaths } from "../../framework/index.ts";
 import { ClientGatewayRuntimeTransport, FileRuntimeStore, RuntimeService } from "../../runtime/index.ts";
 import { AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX } from "../../runtime/conversations/commands/index.ts";
-import { AutomationStudioClientGatewayBridge, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioEvidenceBuildScope, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
+import { AutomationStudioClientGatewayBridge, ownerProjectRecordingContext, automationStudioActivityHub, AutomationStudioHostLeaseScope, automationStudioActivityRunScope, automationStudioEvidenceBuildScope, AutomationStudioService, automationStudioSessionKeyProvider, createAutomationStudioSessionKeyProviderResolver } from "../../framework/automation-service/public/index.ts";
 import { registerAutomationStudioApi } from "../automation-studio/index.ts";
 import { panelAssistantOf } from "../automation-studio/api/panel-assistant/index.ts";
 import { installPairedProjectFocus, relayOwnProjectActivity, relayProjectConversationChanges } from "../automation-studio/api/project-focus/index.ts";
@@ -431,6 +431,9 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     ...(options.fluxNodeEnvironments ? { environmentScope: fluxNodeEnvironmentScopeOf<Environment>(options.fluxNodeEnvironments, environmentScopeAllows) } : {})
   });
   let fluxNodesClosed: Promise<void> | undefined;
+  // A local engine keeps a client's own recording in the FluxNodes project when the client names none, so a FluxNode run
+  // with no home can take it as evidence. A host that serves people installs its own provider over this one.
+  if (iamProfile === "local" && fluxNodes.recordingHome) automationStudioClientGateway.setClientRecordingContextProvider(ownerProjectRecordingContext(fluxNodes.recordingHome));
 
   if (paths) {
     databaseManager

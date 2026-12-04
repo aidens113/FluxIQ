@@ -104,6 +104,11 @@
 // answer named no item, stays held on both, and the loop ladder asks the person. A press by a call
 // that has the act's own key stays refused whatever the words say: one control is one control.
 //
+// **The row a target's own node is in (WE-3).** A read whose rows hold their own nodes says which row a call whose target
+// is one of them is on (`./targets/known-targets.ts`), as it does for an act. That names the call's row ahead of its
+// foreseen words, which fit every row that reads alike: one record entered on two lines was held as one act. It only
+// names the row; the call still answers to its keys, so a count asked keeps its room and an untied node leaves it to words.
+//
 // **Rows left out (`rowsHeldDone`).** How many rows this attempt left out because an EARLIER attempt did them and they were held done (a row this attempt pressed itself is not left out)
 // (`./rows-left-out.ts`). In memory, as it says what this attempt did.
 //
@@ -160,7 +165,7 @@ import { AutomationStudioAttemptActKnownTargets, type AutomationStudioAttemptAct
 /** What a fresh round is told about the record, in words that teach nothing about any site. */
 const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. Check the page for one that may have landed: if its effect is there, it is done. A first try at it again is refused and says to check, and only a call that reads the page after that lets it go.";
 
-/** `rows` are every row this call answers to, in every shape; `named` are those it says it is on itself (its row's own digest, or the rows that printed its handle), which an act made by this call is named by. */
+/** `rows` are every row this call answers to, in every shape; `named` are those it says it is on itself (its row's own digest, the rows that printed its handle, or the row whose own node its target is), which an act made by this call is named by. */
 type TargetKeys = ReturnType<AutomationStudioAttemptActKnownTargets["keysOf"]>;
 type Identity = TargetKeys & { actionId: string; rows: string[]; named: string[] };
 type ForRun = { actionId: string; parameters: JsonObject; row?: JsonObject | undefined; steps?: readonly string[] | undefined; counted?: boolean };
@@ -470,7 +475,9 @@ export class AutomationStudioAttemptActRecord {
     const ownRow = row === undefined || automationStudioAttemptActRowSaysOnlyControl(row, target.controls) ? undefined : automationStudioAttemptActRowIdentity(row);
     if (ownRow !== undefined) return { ...target, actionId, named: [ownRow], rows: this.ties.sameAs(row!) };
     const printed = target.handle !== undefined ? this.ties.ofHandle(target.handle) : [];
-    return { ...target, actionId, named: printed, rows: [...new Set([...printed, ...this.ties.sameAsPrinted(printed, this.actedRows())])] };
+    // The row whose own node the target is names the row; the call still answers to its keys (header, "The row a target's own node is in").
+    const named = printed.length > 0 ? printed : this.targets.rowsOf(target.forms);
+    return { ...target, actionId, named, rows: [...new Set([...printed, ...this.ties.sameAsPrinted(printed, this.actedRows())])] };
   }
 
   /** Every row an act is on, the only rows another shape of a row can be done by. */
@@ -548,13 +555,16 @@ export class AutomationStudioAttemptActRecord {
     return pressed.length > 0 ? pressed : entry.rows;
   }
 
-  /** A call's `foreseen`, read; none for a call that carries its row, which says for itself what it is on. */
+  /** A call's `foreseen`, read; none for a call that carries its row. Its words name rows only where no row's own node is its target (header). */
   private foreseenOf(call: AutomationStudioAttemptActCall): Foreseen | undefined {
     if (!call.foreseen || call.row !== undefined) return undefined;
     const { words, parameters } = call.foreseen;
     const frozen = parameters ? this.targets.keysOf(call.actionId, parameters) : undefined;
-    const sentence = [words, frozen?.says, this.targets.itemOf(call)].filter(Boolean).join(" ");
-    const named = sentence ? this.ties.ofControlWords(RowTies.wordsOf(sentence)) : [];
+    const byNode = this.targets.rowsOfCall(call.actionId, call.parameters, frozen?.forms);
+    // Asked whatever names the row: the item is read once, before the call is sent (`./targets/known-targets.ts`).
+    const item = this.targets.itemOf(call);
+    const sentence = [words, frozen?.says, item].filter(Boolean).join(" ");
+    const named = byNode.length > 0 ? byNode : sentence ? this.ties.ofControlWords(RowTies.wordsOf(sentence)) : [];
     const acted = this.actedRows();
     const inShapes = (rows: readonly string[]) => new Set([...rows, ...this.ties.sameAsHeld(rows, acted)]);
     return { actionId: call.actionId, frozen, named, namedSame: inShapes(named), onPage: named.length > 0 ? new Set<string>() : inShapes(this.place?.rows ?? []) };

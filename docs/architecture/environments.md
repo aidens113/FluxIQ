@@ -476,6 +476,25 @@ one secret attribute when that is unambiguous and otherwise after the parameter.
 such a target is therefore never saved in the Flow, and on replay it is taken only from the run's
 parameters.
 
+**What a build model reads of a recording.** A run that names a recording as evidence shows the
+model its description and its steps. Core's account of the steps
+(`service/instruction-led/recording-steps.ts`) keeps what holds for any environment: the order,
+the undoing, the bounds on a label and the screen for secret and payment words. It reads each
+step through the domain's `recordedStepReader`, and fails closed without one. Every environment
+that records gets one, made from its definition (`environments/recording/recorded/step-reader.ts`,
+bound with the native node runtime in `environments/nodes/runtime.ts`):
+
+- The environment's own mapper reads the entry (`environmentMappedAct`, shared with the recorded
+  act). An entry it reads as no act is left out uncounted.
+- The label is each node of the act written as its view line writes it
+  (`writtenEnvironmentAttributes`, every value screened), without the `state` attributes. An act
+  that puts a value in (a parameter outside its nodes holds text or a number) is labelled by the
+  node's naming words alone (`quoted` and `value` formats), so the value never reaches the model.
+- The role is the node's first shown attribute written as a bare value.
+- A node marked `secret` withholds the whole step, which is only counted.
+- No ref and no id: a ref is the client's, and an id holds for one run's views, which the
+  recording precedes.
+
 ## Lasting acts and permission
 
 An act is lasting when it changes something that stays changed. Two things make a call lasting:
@@ -526,7 +545,11 @@ so an act that landed is known again when its node moved:
 - Twins (two "Add" controls no weighted attribute tells apart) are two acts while the run's ids name
   two nodes of the view, and their items of a list agree, or when the rows they are in are known to
   be two. Where nothing tells them apart, an act on the second is refused as already done: give such
-  controls an attribute that says which they are, or bind the target to its row.
+  controls an attribute that says which they are, or bind the target to its row. A target that is a
+  node a read's row holds (a step bound to `{"$row": ...}`, or the node an id named) is on that row:
+  the node, not the words the call is described by, says which row an act is for. So two rows whose
+  every column reads alike and whose nodes the weights tell apart (one record entered on two lines)
+  are two acts, each made once.
 - An act the environment says is lasting (above) is on the record before it is sent, whatever the
   model declared.
 

@@ -12,8 +12,11 @@ export type FluxNodeKnownRuntime = (typeof FLUXNODE_KNOWN_RUNTIMES)[number];
 /** A known runtime, or any other id a host declares. */
 export type FluxNodeRuntime = FluxNodeKnownRuntime | (string & {});
 
+/** The rule for a runtime id, in words; every refusal of a bad runtime id says it this way. */
+export const FLUXNODE_RUNTIME_RULE = 'A runtime id is 1 to 32 of lowercase a-z, 0-9 and "-", starting with a letter, such as "web" or "android".';
+
 /** A runtime id: 1 to 32 of lowercase a-z, 0-9 and "-", starting with a letter, so it is also a Flow path segment. */
 export const fluxNodeRuntimeSchema = z
   .string()
-  .regex(/^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/u, 'A runtime id is 1 to 32 of lowercase a-z, 0-9 and "-", starting with a letter, such as "web" or "android".')
+  .regex(/^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/u, FLUXNODE_RUNTIME_RULE)
   .transform((runtime): FluxNodeRuntime => runtime);

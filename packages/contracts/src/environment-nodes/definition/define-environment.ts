@@ -1,7 +1,9 @@
+import { FLUXNODE_RUNTIME_RULE, fluxNodeRuntimeSchema } from "../../fluxnode/spec/index.ts";
 import type { EnvironmentActions } from "./action/index.ts";
 import type { EnvironmentDefinition } from "./definition.ts";
 import type { Environment } from "./environment.ts";
 import { EnvironmentDefinitionError } from "./error/index.ts";
+import { requireEnvironmentPart } from "./validate/require-part.ts";
 import { validateEnvironmentActions } from "./validate/actions.ts";
 import { validateEnvironmentAttributes } from "./validate/attributes.ts";
 import { defaultEnvironmentResult } from "./validate/default-result.ts";
@@ -23,9 +25,10 @@ export function defineEnvironment<A extends EnvironmentActions>(definition: Envi
   }
   if (!nonEmpty(definition.title)) throw new EnvironmentDefinitionError("environment.invalid_title", "title is empty.");
   if (!nonEmpty(definition.runtime)) throw new EnvironmentDefinitionError("environment.invalid_runtime", "runtime must name the FluxNode runtime this environment serves.");
-  const attributes = validateEnvironmentAttributes(definition.attributes);
-  const identity = validateEnvironmentIdentity(definition.identity, attributes);
-  const actions = validateEnvironmentActions(definition.actions, attributes);
+  if (!fluxNodeRuntimeSchema.safeParse(definition.runtime).success) throw new EnvironmentDefinitionError("environment.invalid_runtime", `runtime "${definition.runtime}" is not a FluxNode runtime id. ${FLUXNODE_RUNTIME_RULE}`);
+  const attributes = validateEnvironmentAttributes(requireEnvironmentPart(definition.attributes, "attributes"));
+  const identity = validateEnvironmentIdentity(requireEnvironmentPart(definition.identity, "identity"), attributes);
+  const actions = validateEnvironmentActions(requireEnvironmentPart(definition.actions, "actions"), attributes);
   if (!nonEmpty(definition.guidance?.instructions)) throw new EnvironmentDefinitionError("environment.invalid_guidance", "guidance.instructions is empty.");
   const words = definition.words ?? DEFAULT_ENVIRONMENT_WORDS;
   if (!nonEmpty(words.view) || !nonEmpty(words.node)) throw new EnvironmentDefinitionError("environment.invalid_words", "words.view and words.node must both be set.");

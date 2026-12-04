@@ -1,9 +1,8 @@
 import type { Environment, EnvironmentRecordingEvent } from "@fluxiq/contracts/environment-nodes";
-import type { JsonObject } from "../../../core/index.ts";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { AutomationStudioRecordingMapperImplementation, AutomationStudioRecordingMapperObservation } from "../../automation-service/nodes/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
-import { environmentRecordedAct } from "./recorded-act.ts";
+import { environmentRecordedAct, environmentRecordedEvent } from "./recorded/index.ts";
 
 /**
  * Core's recording mapper for the environment: a recorded domain event becomes
@@ -22,23 +21,8 @@ export function environmentRecordingMapper(environment: Environment, rules: Envi
   };
 }
 
-/** A timeline observation as the event the client sent: Core keeps a domain event's target and payload under its entry's `payload`. */
+/** A timeline observation as the event the client sent: the observation carries its entry as its payload. */
 function recordedEvent(observation: AutomationStudioRecordingMapperObservation): EnvironmentRecordingEvent | undefined {
   if (observation.type !== "domain_event") return undefined;
-  const eventType = observation.payload.eventType;
-  if (typeof eventType !== "string") return undefined;
-  const inner = objectOf(observation.payload.payload);
-  const payload = objectOf(inner?.payload);
-  const target = objectOf(inner?.target);
-  return {
-    eventType,
-    timestamp: observation.timestamp,
-    ...(payload === undefined ? {} : { payload }),
-    ...(target === undefined ? {} : { target }),
-    metadata: observation.metadata
-  };
-}
-
-function objectOf(value: unknown): JsonObject | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value as JsonObject : undefined;
+  return environmentRecordedEvent({ eventType: observation.payload.eventType, payload: observation.payload.payload, timestamp: observation.timestamp, metadata: observation.metadata });
 }

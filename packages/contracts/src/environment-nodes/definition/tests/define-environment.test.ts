@@ -58,6 +58,22 @@ describe("defineEnvironment", () => {
     expect(Object.isFrozen(definition.attributes)).toBe(false);
   });
 
+  it("refuses a missing attributes, identity or actions part by name, not with a crash", () => {
+    for (const part of ["attributes", "identity", "actions"] as const) {
+      for (const value of [undefined, null, "x"]) {
+        const definition = { ...base(), [part]: value } as unknown as EnvironmentDefinition<EnvironmentActions>;
+        expect(() => defineEnvironment(definition)).toThrow(new RegExp(String.raw`^environment\.missing_${part}: ${part} is missing`, "u"));
+      }
+    }
+  });
+
+  it("refuses a runtime no FluxNode can name, and states the rule", () => {
+    for (const runtime of ["ticket_kiosk", "Web", "1web", "a".repeat(33)]) {
+      expect(() => defineEnvironment({ ...base(), runtime })).toThrow(/^environment\.invalid_runtime: .*1 to 32 of lowercase a-z, 0-9 and "-", starting with a letter/u);
+    }
+    expect(defineEnvironment({ ...base(), runtime: "ticket-kiosk" }).runtime).toBe("ticket-kiosk");
+  });
+
   it("refuses each kind of mistake with its code", () => {
     expect(codeOf({ ...base(), id: "Ledger" })).toBe("environment.invalid_id");
     expect(codeOf({ ...base(), id: "led.ger" })).toBe("environment.invalid_id");

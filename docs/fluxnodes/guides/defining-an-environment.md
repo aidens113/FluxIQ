@@ -353,5 +353,87 @@ Flow with no model calls. Recordings and the offline engine are on by default. A
 either off in the panel, or in a FluxNode's `options`. See
 [replay and offline building](replay-and-offline-building.md).
 
-A person's own acts can become recordings too. Add `recording` to the definition, which maps each
-event the client reports to an action call.
+## 6. Record what a person does
+
+A person can show FluxIQ how a task is done. While the client records, each act the person makes
+is sent to Core. The finished recording can then be given to a FluxNode run as evidence: the model
+reads it beside the goal when the run explores.
+
+It takes four pieces:
+
+1. `recording` in the definition maps each event your client reports to one of the environment's
+   actions. A mapper answers the action and its parameters, or `null` for an event that is not an act.
+2. `record` in the client's options reports the person's acts. It is called once when the client
+   starts, with `emit`, and may answer a function that stops listening.
+3. `client.startRecording(description)` and `client.stopRecording()` start and stop a recording.
+4. The run names the recording in `context.evidence.recordingIds`.
+
+First add `recording` to the definition from step 1, beside its `actions`:
+
+```ts
+  // The client reports "control.clicked" with the node the person clicked.
+  recording: {
+    "control.clicked": (event) => (event.payload?.node ? { action: "click", params: { target: event.payload.node } } : null)
+  },
+```
+
+Then the client reports the person's clicks and records them. `environment` is that definition, the
+`site` from step 3 gains a way to hear the person's clicks (`onPersonClick`, yours like the rest of
+`site`), and `buyMugs` and `fluxiq` are the ones from step 4:
+
+```ts
+const recorder = createEnvironmentClient(environment, {
+  connection: { url: "ws://127.0.0.1:4777/client" },
+  clientId: "shop-1",
+  capture: async () => ({ settled: true, nodes: [] }), // as in step 3
+  perform: async () => ({}), // as in step 3
+  // Each click the person makes is reported while a recording is going.
+  record: (emit) => site.onPersonClick((node) => { void emit({ eventType: "control.clicked", payload: { node } }); }),
+  onRecording: (recording) => console.log(recording ? `Recording ${recording.recordingId}` : "Not recording")
+});
+await recorder.start();
+
+const recording = await recorder.startRecording("How a coffee mug is bought.");
+// ... the person buys a mug on the site ...
+const finished = await recorder.stopRecording();
+
+const run = await fluxiq.run(buyMugs, { count: 2, name: "Sam" }, {
+  context: { evidence: { recordingIds: [finished.recordingId] } }
+});
+console.log(recording.recordingId === finished.recordingId, run.status);
+```
+
+Things to know:
+
+- An act is recorded only while a recording is going. At any other time `emit` rejects with
+  `environment_client.not_recording` and sends nothing. It also rejects an event the definition has
+  no mapper for (`environment_client.recording_unmapped`).
+- The description says what the recording shows, in 1 to 4000 characters. Core keeps it with the
+  recording, and the model reads it beside the goal.
+- `startRecording` answers once Core has started the recording, and `stopRecording` once Core has
+  finished it, so its `recordingId` can be named at once. When Core refuses, the call rejects with
+  `environment_client.recording_refused` and Core's own words. Starting while one is going, or
+  stopping when none is, rejects too (`environment_client.recording_busy`,
+  `environment_client.not_recording`).
+- A recording can also be started and stopped in the panel. `onRecording` hears every start and
+  stop, whoever asked: it is given the recording, or `undefined` once it stopped. `recording()` says
+  which one is going now.
+- A client records, starts and stops only on its own connection. Core refuses a stop for a
+  recording another client made, in the same words whether or not that recording exists.
+- If the connection drops while a start or stop waits for Core, the client asks again when it is
+  back, and Core answers the same way without doing anything twice. Stopping the client rejects
+  what still waits. The recording stays open in Core until it is stopped.
+- Where the recording is kept: a local engine (`fluxiq dev`) keeps it in the FluxNodes project,
+  where a run that names no `home` lives, so such a run can take it as evidence. On a server that
+  people share, it goes into the project the person is working in, and a run that names it gives
+  that project as `context.home`. Either way it must be finished and described, or the run is
+  refused before anything is made.
+- The model reads a recording's description and each of its steps, in order. A step says the act
+  (the last word of its event type, `clicked` here), the node it was done on as the model sees nodes
+  (the attributes you mark `showToModel`, written as a view writes them), and whether it put a
+  value in. It never says the value typed or chosen, a node's `ref`, an attribute the model is not
+  shown, or a `state` attribute. A step on a node with a `secret` attribute is left out and only
+  counted, and so is one whose node's words read like a password or a card. A recorded node carries
+  no id: ids belong to one run's views, and the recording was made before the run.
+- A recording is evidence. The model reads it, and it never allows an act. The run still explores,
+  builds a Flow and saves it, and later runs replay that Flow with no model calls.

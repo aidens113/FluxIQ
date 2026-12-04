@@ -19,6 +19,9 @@ import { AutomationStudioIoRecorder } from "../io-bridge.ts";
 import type { AutomationStudioService } from "../../../framework/automation-service/service.ts";
 import { automationStudioActionSender } from "./action-sender.ts";
 import { ClientRecordingWriteOrder } from "./client-recording-write-order.ts";
+import { type DiscardedClientMessage, discardedClientMessageSummary } from "./discarded-message.ts";
+import { emptyClientStateSnapshot } from "./empty-client-state.ts";
+import { ClientRecordingOwners } from "./recording-owners.ts";
 
 export type AutomationStudioClientGatewayBridgeOptions = {
   gateway: ClientGatewayService;
@@ -68,17 +71,6 @@ type ClosedClientRecording = {
   reported: boolean;
 };
 
-/** What a discarded message was, as far as the bridge can tell without it. */
-type DiscardedClientMessage = {
-  kind: "recording event" | "recording entry" | "snapshot" | "state update" | "error";
-  label: string;
-  domainId?: string | null;
-  inputId?: string | undefined;
-  recordingId?: string | undefined;
-  /** Set when the payload itself says this was an action, not evidence. */
-  executable?: boolean;
-};
-
 /** A message on its way into a recording, and the session that sent it. */
 type ClientMessageSender = { session: ClientGatewaySession; message: DiscardedClientMessage };
 
@@ -100,10 +92,12 @@ export class AutomationStudioClientGatewayBridge {
   private readonly pendingStarts = new Map<string, PendingClientStart>();
   private clientRecordingContextProvider: ClientRecordingContextProvider | undefined;
   private io: IoRegistry | undefined;
+  private readonly owners: ClientRecordingOwners;
 
   constructor(options: AutomationStudioClientGatewayBridgeOptions) {
     this.gateway = options.gateway;
     this.automationStudio = options.automationStudio;
+    this.owners = new ClientRecordingOwners(this.gateway, this.automationStudio);
     this.stopDrainMs = Math.max(0, options.stopDrainMs ?? 250);
     this.io = options.io;
     this.clientRecordingContextProvider = options.clientRecordingContextProvider;
@@ -126,7 +120,7 @@ export class AutomationStudioClientGatewayBridge {
     if (this.gateway.isScopedSession(input.sessionId)) throw new Error("recording.scoped_session_refused");
     const session = this.session(input.sessionId);
     // Taken before the first await: what the client sent before this start never lands in its recording.
-    const received = this.writeOrder.settled(this.recordingOwnerKey(session));
+    const received = this.writeOrder.settled(this.owners.keyOf(session));
     const recordingId = input.recordingId ?? `client.${session.clientId}.${Date.now()}`;
     const projectId = input.projectId ?? session.projectId;
     const domainId = input.domainId ?? stringMetadataValue(session.metadata, "domainId") ?? null;
@@ -169,10 +163,11 @@ export class AutomationStudioClientGatewayBridge {
         }
       ],
       initialState: emptyClientStateSnapshot(session),
-      metadata: { createdFrom: "client-gateway", sessionId: session.sessionId, clientId: session.clientId, clientName: session.name, ...(input.metadata ?? {}) }
+      // The client the recording is made on is its owner, as for one the client starts itself: it may stop it.
+      metadata: { createdFrom: "client-gateway", sessionId: session.sessionId, clientId: session.clientId, clientName: session.name, ...(input.metadata ?? {}), ...this.owners.mark(session) }
     });
-    this.activeRecordings.set(this.recordingOwnerKey(session), { ...(projectId !== undefined ? { projectId } : {}), recordingId, domainId });
-    this.closedRecordings.delete(this.recordingOwnerKey(session));
+    this.activeRecordings.set(this.owners.keyOf(session), { ...(projectId !== undefined ? { projectId } : {}), recordingId, domainId });
+    this.closedRecordings.delete(this.owners.keyOf(session));
     await this.gateway.startRecording(session.sessionId, {
       recordingId,
       ...(projectId !== undefined ? { projectId } : {}),
@@ -184,7 +179,7 @@ export class AutomationStudioClientGatewayBridge {
 
   async stopRecording(sessionId: string) {
     const session = this.session(sessionId);
-    const ownerKey = this.recordingOwnerKey(session);
+    const ownerKey = this.owners.keyOf(session);
     const active = this.activeRecordings.get(ownerKey);
     await this.gateway.stopRecording(sessionId, active?.recordingId);
     if (!active) return null;
@@ -241,7 +236,7 @@ export class AutomationStudioClientGatewayBridge {
     }
     // Queued before the first await, so the client's messages are stored in the order they arrived.
     const message: ClientRecordingMessageEvent = event;
-    await this.writeOrder.run(this.recordingOwnerKey(event.session), async () => {
+    await this.writeOrder.run(this.owners.keyOf(event.session), async () => {
       await started;
       await this.storeClientMessage(message);
     });
@@ -249,7 +244,7 @@ export class AutomationStudioClientGatewayBridge {
 
   private async storeClientMessage(event: ClientRecordingMessageEvent): Promise<void> {
     if (event.type === "client.recording_entry") {
-      const active = this.activeRecordings.get(this.recordingOwnerKey(event.session));
+      const active = this.activeRecordings.get(this.owners.keyOf(event.session));
       const entry = event.message.payload.entry as { type?: unknown } | undefined;
       const message: DiscardedClientMessage = {
         kind: "recording entry",
@@ -261,7 +256,7 @@ export class AutomationStudioClientGatewayBridge {
         this.noteDiscardedClientMessage(event.session, message);
         return;
       }
-      this.writeOrder.enqueue(this.recordingOwnerKey(event.session), {
+      this.writeOrder.enqueue(this.owners.keyOf(event.session), {
         ...(event.message.payload.projectId !== undefined ? { projectId: event.message.payload.projectId } : active?.projectId !== undefined ? { projectId: active.projectId } : {}),
         recordingId: event.message.payload.recordingId,
         entry: event.message.payload.entry as unknown as Parameters<AutomationStudioService["appendRecordingEvent"]>[0]["entry"],
@@ -282,9 +277,9 @@ export class AutomationStudioClientGatewayBridge {
       return;
     }
     if (event.type === "client.error") {
-      const active = this.activeRecordings.get(this.recordingOwnerKey(event.session));
+      const active = this.activeRecordings.get(this.owners.keyOf(event.session));
       if (!active) return;
-      await this.writeOrder.flush(this.recordingOwnerKey(event.session));
+      await this.writeOrder.flush(this.owners.keyOf(event.session));
       await this.appendOrDiscard(active, [{ session: event.session, message: { kind: "error", label: "marker", executable: false } }], () => this.automationStudio.appendRecordingEvent({
         ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
         recordingId: active.recordingId,
@@ -304,7 +299,7 @@ export class AutomationStudioClientGatewayBridge {
    * start refused or thrown is remembered, so what waited is discarded under its id.
    */
   private async startRecordingFromClient(session: ClientGatewaySession, input: ClientGatewayStartRecordingRequest) {
-    const ownerKey = this.recordingOwnerKey(session);
+    const ownerKey = this.owners.keyOf(session);
     const previous = this.pendingStarts.get(ownerKey);
     let settle = () => {};
     const pending: PendingClientStart = { recordingId: input.recordingId, stopRequested: false, settled: new Promise<void>((resolve) => { settle = resolve; }) };
@@ -328,15 +323,23 @@ export class AutomationStudioClientGatewayBridge {
    * A Stop for that recording also withdraws the start's acknowledgement.
    */
   private async awaitClientStart(session: ClientGatewaySession, stoppingRecordingId: string | undefined): Promise<void> {
-    const pending = this.pendingStarts.get(this.recordingOwnerKey(session));
+    const pending = this.pendingStarts.get(this.owners.keyOf(session));
     if (!pending) return;
     if (stoppingRecordingId === pending.recordingId) pending.stopRequested = true;
     await pending.settled;
   }
 
   private async openClientRecording(session: ClientGatewaySession, input: ClientGatewayStartRecordingRequest, pending: PendingClientStart) {
+    const ownerKey = this.owners.keyOf(session);
+    const open = this.activeRecordings.get(ownerKey);
+    // A start this client already made, asked again (its answer was lost to a dropped connection): answered the same way, nothing made twice.
+    if (open?.recordingId === input.recordingId) {
+      await this.gateway.startRecording(session.sessionId, { recordingId: open.recordingId, ...(open.projectId !== undefined ? { projectId: open.projectId } : {}), ...(open.domainId ? { domainId: open.domainId } : {}) });
+      return null;
+    }
+    // Every refusal names the recording it refuses, so the client that asked hears which of its starts it was.
     if (typeof input.description !== "string" || !input.description.trim() || input.description.trim().length > 4000) {
-      await this.gateway.sendError(session.sessionId, { code: "recording.description_required", message: "Describe what this recording demonstrates before starting it." });
+      await this.gateway.sendError(session.sessionId, { code: "recording.description_required", message: "Describe what this recording demonstrates before starting it.", metadata: { recordingId: input.recordingId } });
       return null;
     }
     const context = await this.resolveClientRecordingContext(session, input);
@@ -344,7 +347,7 @@ export class AutomationStudioClientGatewayBridge {
       await this.gateway.sendError(session.sessionId, {
         message: context.message,
         code: context.code ?? "recording.project_required",
-        metadata: { source: "automation-studio", clientId: session.clientId, clientName: session.name, ...(context.metadata ?? {}) }
+        metadata: { source: "automation-studio", clientId: session.clientId, clientName: session.name, ...(context.metadata ?? {}), recordingId: input.recordingId }
       });
       return null;
     }
@@ -383,10 +386,11 @@ export class AutomationStudioClientGatewayBridge {
       ],
       actionChannels: input.actionChannels as unknown as ActionChannelDescriptor[] | undefined ?? [],
       initialState: input.initialState as unknown as StateSnapshot | undefined ?? emptyClientStateSnapshot(session),
-      metadata: compactJsonObject({ createdFrom: "client-gateway", sessionId: session.sessionId, clientId: session.clientId, clientName: session.name, ...(input.metadata ?? {}) })
+      // `clientRecordingOwner` after the client's own metadata, which cannot name it: only the client that made a recording may stop it.
+      metadata: compactJsonObject({ createdFrom: "client-gateway", sessionId: session.sessionId, clientId: session.clientId, clientName: session.name, ...(input.metadata ?? {}), ...this.owners.mark(session) })
     });
-    this.activeRecordings.set(this.recordingOwnerKey(session), { projectId, recordingId: recording.recordingId, domainId });
-    this.closedRecordings.delete(this.recordingOwnerKey(session));
+    this.activeRecordings.set(this.owners.keyOf(session), { projectId, recordingId: recording.recordingId, domainId });
+    this.closedRecordings.delete(this.owners.keyOf(session));
     // Acknowledged only once open, and never to a client that has already sent Stop.
     const accepted = { recordingId: recording.recordingId, projectId, ...(taskId !== undefined ? { taskId } : {}), ...(domainId ? { domainId } : {}) };
     if (pending.stopRequested) this.gateway.markActiveRecording(session.sessionId, accepted);
@@ -400,20 +404,38 @@ export class AutomationStudioClientGatewayBridge {
     return { ok: false, message: "Recording cannot start because Automation Studio does not have an open project.", code: "recording.project_required" };
   }
 
+  /**
+   * A client's own Stop: only for a recording this client made, its open one or one it made before (a Stop asked again
+   * after its answer was lost). Once the recording is finished the client is told (`server.stop_recording` naming it),
+   * so it may name the recording as evidence at once; not when a newer recording of the client opened meanwhile, which
+   * the word could be taken to stop. A Stop that cannot be carried out is answered in words that name the recording.
+   */
   private async stopRecordingFromClient(session: ClientGatewaySession, input: ClientGatewayStopRecordingRequest) {
-    const ownerKey = this.recordingOwnerKey(session);
+    const ownerKey = this.owners.keyOf(session);
     const open = this.activeRecordings.get(ownerKey);
     const active = open?.recordingId === input.recordingId ? open : undefined;
-    const projectId = input.projectId ?? active?.projectId;
+    const closed = this.closedRecordings.get(ownerKey);
+    const projectId = input.projectId ?? active?.projectId ?? (closed?.recordingId === input.recordingId ? closed.projectId : undefined);
+    if (!active && !(await this.owners.made(ownerKey, input.recordingId, projectId))) {
+      await this.gateway.sendError(session.sessionId, { code: "recording.not_open_here", message: `This client has no recording ${input.recordingId} to stop.`, metadata: { recordingId: input.recordingId } });
+      return null;
+    }
     await delay(this.stopDrainMs);
     // A message received before the drain ended is stored, not discarded.
     await this.writeOrder.settled(ownerKey);
     await this.writeOrder.flush(ownerKey);
-    const recording = await this.automationStudio.finalizeRecording({
-      ...(projectId !== undefined ? { projectId } : {}),
-      recordingId: input.recordingId,
-      ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {})
-    });
+    let recording: Awaited<ReturnType<AutomationStudioService["finalizeRecording"]>>;
+    try {
+      recording = await this.automationStudio.finalizeRecording({
+        ...(projectId !== undefined ? { projectId } : {}),
+        recordingId: input.recordingId,
+        ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {})
+      });
+    } catch (error) {
+      // The client hears which of its stops failed, and the failure goes on to the gateway's own handling.
+      await this.gateway.sendError(session.sessionId, { code: "recording.stop_failed", message: `Recording ${input.recordingId} could not be finished (${error instanceof Error ? error.name : "unknown error"}), so it is still open.`, metadata: { recordingId: input.recordingId } });
+      throw error;
+    }
     // Only the recording this Stop names: one started while it drained stays open.
     if (this.activeRecordings.get(ownerKey)?.recordingId === input.recordingId) this.activeRecordings.delete(ownerKey);
     this.rememberClosedRecording(ownerKey, {
@@ -421,11 +443,12 @@ export class AutomationStudioClientGatewayBridge {
       ...(projectId !== undefined ? { projectId } : {}),
       ...(active?.domainId !== undefined ? { domainId: active.domainId } : {})
     });
+    if (!this.activeRecordings.has(ownerKey) && !this.pendingStarts.has(ownerKey)) await this.owners.tellFinished(session, input.recordingId);
     return recording;
   }
 
   private async appendRecordingEvent(session: ClientGatewaySession, event: ClientGatewayRecordingEvent, messageId: string): Promise<void> {
-    const active = this.activeRecordings.get(this.recordingOwnerKey(session));
+    const active = this.activeRecordings.get(this.owners.keyOf(session));
     // The recording this event belongs to is not open here: finalized, which is
     // immutable, or its start was refused. The event cannot be kept; the one thing
     // that must not happen is for it to disappear without anyone being told.
@@ -439,7 +462,7 @@ export class AutomationStudioClientGatewayBridge {
       });
       return;
     }
-    await this.writeOrder.flush(this.recordingOwnerKey(session));
+    await this.writeOrder.flush(this.owners.keyOf(session));
     const domainId = event.domainId ?? active.domainId ?? stringMetadataValue(event.metadata, "domainId");
     const inputId = stringMetadataValue(event.metadata, "inputId");
     if (domainId && inputId && await this.recordGatewayInput({
@@ -530,7 +553,7 @@ export class AutomationStudioClientGatewayBridge {
    * reader to ignore all of them.
    */
   private noteDiscardedClientMessage(session: ClientGatewaySession, discarded: DiscardedClientMessage): void {
-    const ownerKey = this.recordingOwnerKey(session);
+    const ownerKey = this.owners.keyOf(session);
     const closed = this.closedRecordings.get(ownerKey) ?? { discardedEvents: 0, discardedActions: 0, reported: false };
     this.closedRecordings.set(ownerKey, closed);
     const executable = discarded.executable ?? this.isExecutableActionInput(discarded.domainId ?? closed.domainId, discarded.inputId);
@@ -594,7 +617,7 @@ export class AutomationStudioClientGatewayBridge {
     } catch (error) {
       if (!await this.isFinalized(recording)) throw error;
       for (const { session, message } of senders) {
-        const ownerKey = this.recordingOwnerKey(session);
+        const ownerKey = this.owners.keyOf(session);
         const active = this.activeRecordings.get(ownerKey);
         this.rememberClosedRecording(ownerKey, active?.recordingId === recording.recordingId ? active : recording);
         this.noteDiscardedClientMessage(session, message);
@@ -609,10 +632,10 @@ export class AutomationStudioClientGatewayBridge {
   }
 
   private async appendSnapshot(session: ClientGatewaySession, snapshot: ClientGatewaySnapshot, messageId: string): Promise<void> {
-    const active = this.activeRecordings.get(this.recordingOwnerKey(session));
+    const active = this.activeRecordings.get(this.owners.keyOf(session));
     if (!active) return this.noteDiscardedClientMessage(session, { kind: "snapshot", label: `client.${snapshot.kind}_snapshot`, executable: false });
     if (snapshot.kind === "state" && snapshot.state) {
-      this.writeOrder.enqueue(this.recordingOwnerKey(session), {
+      this.writeOrder.enqueue(this.owners.keyOf(session), {
         ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
         recordingId: active.recordingId,
         entry: {
@@ -627,7 +650,7 @@ export class AutomationStudioClientGatewayBridge {
       });
       return;
     }
-    this.writeOrder.enqueue(this.recordingOwnerKey(session), {
+    this.writeOrder.enqueue(this.owners.keyOf(session), {
       ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
       recordingId: active.recordingId,
       entry: {
@@ -646,7 +669,7 @@ export class AutomationStudioClientGatewayBridge {
   }
 
   private async appendStateUpdate(session: ClientGatewaySession, stateUpdate: JsonObject, messageId: string): Promise<void> {
-    const active = this.activeRecordings.get(this.recordingOwnerKey(session));
+    const active = this.activeRecordings.get(this.owners.keyOf(session));
     if (!active) {
       // One that says its client is not recording is page state, not lost evidence.
       if (stateUpdate.recording !== false) this.noteDiscardedClientMessage(session, { kind: "state update", label: "client.state_update", domainId: stringMetadataValue(stateUpdate.metadata as JsonObject | undefined, "domainId") ?? null, inputId: stringMetadataValue(stateUpdate.metadata as JsonObject | undefined, "inputId") });
@@ -655,7 +678,7 @@ export class AutomationStudioClientGatewayBridge {
     const domainId = active.domainId ?? stringMetadataValue(stateUpdate.metadata as JsonObject | undefined, "domainId");
     const inputId = stringMetadataValue(stateUpdate.metadata as JsonObject | undefined, "inputId");
     if (domainId && inputId) {
-      await this.writeOrder.flush(this.recordingOwnerKey(session));
+      await this.writeOrder.flush(this.owners.keyOf(session));
       if (await this.recordGatewayInput({
         active,
         domainId,
@@ -667,7 +690,7 @@ export class AutomationStudioClientGatewayBridge {
         sender: { session, message: { kind: "state update", label: "client.state_update", domainId, inputId } }
       })) return;
     }
-    this.writeOrder.enqueue(this.recordingOwnerKey(session), {
+    this.writeOrder.enqueue(this.owners.keyOf(session), {
       ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
       recordingId: active.recordingId,
       entry: {
@@ -711,9 +734,9 @@ export class AutomationStudioClientGatewayBridge {
 
   private async appendActionResult(session: ClientGatewaySession, command: ClientGatewayActionCommand, answered: ClientGatewayActionResult): Promise<void> {
     const result = withoutEnvironmentSecretValues(answered);
-    const active = this.activeRecordings.get(this.recordingOwnerKey(session));
+    const active = this.activeRecordings.get(this.owners.keyOf(session));
     if (!active) return;
-    await this.writeOrder.flush(this.recordingOwnerKey(session));
+    await this.writeOrder.flush(this.owners.keyOf(session));
     await this.automationStudio.appendRecordingEvent({
       ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
       recordingId: active.recordingId,
@@ -741,10 +764,6 @@ export class AutomationStudioClientGatewayBridge {
     if (!session) throw new Error(`Unknown client gateway session: ${sessionId}`);
     return session;
   }
-
-  private recordingOwnerKey(session: ClientGatewaySession): string {
-    return session.trustedClientId ? `trusted:${session.trustedClientId}` : `session:${session.sessionId}`;
-  }
 }
 
 /** A client's `client.start_recording` still being handled; its later messages wait on `settled`. */
@@ -752,36 +771,6 @@ type PendingClientStart = { recordingId: string; settled: Promise<void>; stopReq
 
 /** A client message that writes to its recording, and so is stored in the order it arrived. */
 type ClientRecordingMessageEvent = Extract<ClientGatewayEvent, { type: "client.recording_entry" | "client.recording_event" | "client.snapshot" | "client.state_update" | "client.error" }>;
-
-function emptyClientStateSnapshot(session: ClientGatewaySession): StateSnapshot {
-  return {
-    timestamp: Date.now(),
-    namespaces: {
-      client: {
-        schemaId: "fluxiq.client-gateway.client-state",
-        schemaVersion: "0.1",
-        values: {
-          clientId: { type: "string", value: session.clientId, observedAt: Date.now(), sourceId: `client.${session.clientId}.events` },
-          clientType: { type: "string", value: session.clientType, observedAt: Date.now(), sourceId: `client.${session.clientId}.events` }
-        }
-      }
-    }
-  };
-}
-
-function discardedClientMessageSummary(
-  discarded: DiscardedClientMessage,
-  recordingId: string | undefined,
-  executable: boolean,
-  sinceFinalizedMs: number | undefined
-): string {
-  const what = executable ? `an executable action (${discarded.label})` : `a client ${discarded.kind} (${discarded.label})`;
-  if (!recordingId) return `Discarded ${what} that arrived while this client had no recording open.`;
-  const lost = sinceFinalizedMs === undefined
-    ? `Discarded ${what} for recording ${recordingId}, which this client did not have open.`
-    : `Discarded ${what} that arrived ${sinceFinalizedMs} ms after recording ${recordingId} was finalized.`;
-  return executable ? `${lost} The client believes it was recorded; the recording does not contain it.` : lost;
-}
 
 function compactJsonObject(value: Record<string, unknown>): JsonObject {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as JsonObject;
