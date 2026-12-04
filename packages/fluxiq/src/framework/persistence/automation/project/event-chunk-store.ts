@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { AutomationStudioProjectDatabaseLease, AutomationStudioProjectDatabasePool } from "./database.ts";
 import { AutomationStudioProjectContentStore } from "./content-store.ts";
 
@@ -53,7 +54,7 @@ export class AutomationStudioProjectEventChunkStore {
     const firstSequence = events[0]!.sequence;
     const lastSequence = events[events.length - 1]!.sequence;
     const document: AutomationStudioEventChunkDocument = { schemaVersion: "automation-studio.event-chunk.v1", streamKind: input.streamKind, streamId: requiredId(input.streamId, "stream"), firstSequence, lastSequence, events };
-    const content = Buffer.from(JSON.stringify(document), "utf8");
+    const content = Buffer.from(jsonText(document), "utf8");
     const maxBytes = Math.max(1, Math.trunc(input.maxBytes ?? 4 * 1024 * 1024));
     if (content.length > maxBytes) throw new Error(`Automation Studio event chunk exceeds ${maxBytes} bytes.`);
     const written = await this.content.putBytes({

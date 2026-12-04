@@ -1,3 +1,5 @@
+import { jsonText } from "@fluxiq/contracts/json";
+
 /** A program route's answer, written: the HTTP status and the JSON text of its body. */
 export type ProgramJsonText = { status: number; text: string };
 
@@ -6,7 +8,7 @@ export type ProgramJsonText = { status: number; text: string };
  * not be written. Moved from the web panel's `lib/program-json-response.ts`
  * so every server that mounts the program route answers alike.
  *
- * `JSON.stringify` throws on a value it cannot write: a string past V8's limit
+ * Writing throws on a value that has no text: a string past V8's limit
  * (`RangeError: Invalid string length`), a cycle, a BigInt. Thrown from the
  * route, that reached Next.js as an unexplained failure with an empty body. An
  * A8 build's `list-runtime-sessions` answer did exactly that once a project's
@@ -17,7 +19,7 @@ export type ProgramJsonText = { status: number; text: string };
  */
 export function programJsonText(programId: string, endpoint: string, body: unknown, status: number): ProgramJsonText {
   try {
-    return { status, text: JSON.stringify(body) };
+    return { status, text: jsonText(body) };
   } catch (error) {
     const tooLarge = error instanceof RangeError;
     console.error(`[FluxIQ] ${programId}/${endpoint} answered with a body that could not be sent as JSON:`, error);

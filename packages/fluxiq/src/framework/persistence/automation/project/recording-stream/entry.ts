@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { deepFold, jsonText } from "@fluxiq/contracts/json";
 import type { AutomationStudioChunkEvent } from "../event-chunk-store.ts";
 
 /** The recording envelope and identity rules shared by chunk replay and its derived index. */
@@ -17,12 +18,16 @@ export const automationStudioRecordingEntry = {
     return event.entry as AutomationStudioChunkEvent;
   },
   digest(entry: AutomationStudioChunkEvent): string {
-    return createHash("sha256").update(JSON.stringify(canonical(JSON.parse(JSON.stringify(entry))))).digest("hex");
+    return createHash("sha256").update(canonical(entry)).digest("hex");
   },
   captureDigest(entry: AutomationStudioChunkEvent): string {
     const { id: _id, recordingId: _recording, sequence: _sequence, timestamp: _timestamp, monotonicOffsetMs: _offset, ...input } = entry;
     // Caller-supplied event/correlation/metadata remain input identity; generated fields do not.
-    return createHash("sha256").update(JSON.stringify(canonical(JSON.parse(JSON.stringify(input))))).digest("hex");
+    return createHash("sha256").update(canonical(input)).digest("hex");
+  },
+  /** Whether two stored values say the same, whatever order their keys come in. */
+  same(left: unknown, right: unknown): boolean {
+    return left === undefined || right === undefined ? left === right : canonical(left) === canonical(right);
   },
   packetKey(entry: AutomationStudioChunkEvent): string | null {
     const metadata = entry.metadata as { eventId?: unknown } | undefined;
@@ -55,8 +60,12 @@ export const automationStudioRecordingEntry = {
   }
 };
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, nested]) => [key, canonical(nested)]));
-  return value;
+/** The JSON text of an entry with every object's keys in order, however deep it nests. */
+function canonical(entry: unknown): string {
+  return jsonText(deepFold<unknown, unknown>(JSON.parse(jsonText(entry)), (value) => {
+    if (Array.isArray(value)) return { inner: value, close: (items) => items };
+    if (value === null || typeof value !== "object") return { result: value };
+    const members = Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    return { inner: members.map(([, member]) => member), close: (read) => Object.fromEntries(members.map(([key], place) => [key, read[place]])) };
+  }));
 }

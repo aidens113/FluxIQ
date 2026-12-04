@@ -33,7 +33,11 @@ The neutral browser-safe contract entry points `@fluxiq/contracts/runtime`,
 `@fluxiq/contracts/records` and `@fluxiq/contracts/recording-capture` own
 result control, record processing/datasets and capture policy.
 `@fluxiq/contracts/automation` is the shared automation contract and
-reexports the same authorities.
+reexports the same authorities. `@fluxiq/contracts/core` is the three JSON
+types alone (`JsonPrimitive`, `JsonValue`, `JsonObject`), with no runtime code,
+so any consumer can read them; `@fluxiq/contracts/json` holds the helpers that
+read and write JSON however deep it nests (`jsonText`, `jsonCopy`, `deepFold`,
+`isStackExhausted`).
 
 ### FluxNode contracts
 

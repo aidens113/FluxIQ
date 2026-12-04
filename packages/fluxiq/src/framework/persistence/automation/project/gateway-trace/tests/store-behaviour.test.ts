@@ -3,6 +3,8 @@
 // run against the reference memory store and the persisted project store
 // alike: the persisted store must answer exactly as the reference does.
 import { afterEach, describe, expect, it } from "vitest";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceStore } from "../../../../../../client-gateway/trace/index.ts";
 import { ClientGatewayTraceMemoryStore, clientGatewayTraceArtifactDigest } from "../../../../../../client-gateway/trace/index.ts";
 import { TRACE_ID, artifactInput, correlation, newRecorder, textEvent } from "../../../../../../client-gateway/trace/tests/trace-builders.ts";
@@ -50,6 +52,17 @@ describe.each(KINDS)("$name behaves as the reference trace store", (kind) => {
     expect((await store.readEventRange(TRACE_ID, 2, 4)).map((event) => event.sequence)).toEqual([2, 3, 4]);
     expect((await store.readEventRange(TRACE_ID, 5, 99)).map((event) => event.sequence)).toEqual([5]);
     expect(await store.readEventRange(TRACE_ID, 6, 99)).toEqual([]);
+  });
+
+  it.each([1_000, 10_000])("keeps and reads back an event nested %i deep", async (levels) => {
+    const store = await kind.open();
+    const { recorder } = newRecorder({ store });
+    let value: JsonObject = { said: "inner" };
+    for (let level = 1; level < levels; level += 1) value = { at: [value] };
+    recorder.record({ ...textEvent(""), payload: { encoding: "json", value } });
+    await recorder.close({ terminationReason: "completed", terminationDetail: null });
+    const [read] = await store.readEventRange(TRACE_ID, 1, 1);
+    expect(jsonText(read?.payload) === jsonText({ encoding: "json", value })).toBe(true);
   });
 
   it("reads events by correlation id", async () => {

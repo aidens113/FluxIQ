@@ -10,7 +10,7 @@
 //   landed            refused as done, no dispatch.
 //   may_have_landed   refused until an observation ran after a refusal (`looked`, below):
 //                     the retry is then not blind. Its state stays until a call settles it.
-//   anything else     runs.
+//   anything else     runs; one on an act's own control with other inputs after a look (`./targets/other-inputs.ts`).
 //
 // The repeat is refused whatever the repeat itself declared: a model told an act is done
 // must not get it through by declaring nothing the second time.
@@ -27,7 +27,7 @@
 // that only opens a page. It is recorded `may_have_landed`, marked `undeclared`, shown to
 // the model and the judge, and left out of a result's acts and out of every refusal. A
 // repeat that looks different to the code is possible too: identity across stages is
-// `./identity/target-keys.ts`'s best reading, and the Lab's double-act oracle is what
+// `./identity/target-keys.ts`'s best reading (an environment's nodes are `./targets/`'s), and the Lab's double-act oracle is what
 // catches the rest. One whose answer says it changed something that stays is held all the
 // same in a later attempt (`heldOnRepeat`, `./seed.ts`): refused until a look, and still left
 // out of a result's acts.
@@ -144,9 +144,10 @@ import type {
   AutomationStudioAttemptActPlaceNote,
   AutomationStudioAttemptActRecordData
 } from "./contracts.ts";
-import { automationStudioAttemptActRowSaysOnlyControl, automationStudioAttemptActId, automationStudioAttemptActRowIdentity, automationStudioAttemptActTargetKeys, type AutomationStudioAttemptActTargetKeys } from "./identity/index.ts";
+import { automationStudioAttemptActRowSaysOnlyControl, automationStudioAttemptActId, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
 import { automationStudioLlmStepLogNote } from "../../llm/step-log/index.ts";
 import { parseAutomationStudioAttemptActRecordData } from "./record-data.ts";
+import { AutomationStudioAttemptActRecordWrites as RecordWrites } from "./writes.ts";
 import { AutomationStudioAttemptActRowTies as RowTies } from "./row-ties.ts";
 import { AutomationStudioAttemptActRowsLeftOut as RowsLeftOut } from "./rows-left-out.ts";
 import { AutomationStudioAttemptActItems as ActItems } from "./item-names.ts";
@@ -154,29 +155,26 @@ import { automationStudioAttemptActCarriedWords } from "./carried-words.ts";
 import { automationStudioAttemptActControlName } from "./control-name.ts";
 import { automationStudioAttemptActScreenedWords } from "./words.ts";
 import { AutomationStudioAttemptActCalls } from "./call-acts.ts";
+import { AutomationStudioAttemptActKnownTargets, type AutomationStudioAttemptActTargets } from "./targets/index.ts";
 
 /** What a fresh round is told about the record, in words that teach nothing about any site. */
 const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. Check the page for one that may have landed: if its effect is there, it is done. A first try at it again is refused and says to check, and only a call that reads the page after that lets it go.";
 
 /** `rows` are every row this call answers to, in every shape; `named` are those it says it is on itself (its row's own digest, or the rows that printed its handle), which an act made by this call is named by. */
-type Identity = AutomationStudioAttemptActTargetKeys & { actionId: string; rows: string[]; named: string[] };
+type TargetKeys = ReturnType<AutomationStudioAttemptActKnownTargets["keysOf"]>;
+type Identity = TargetKeys & { actionId: string; rows: string[]; named: string[] };
 type ForRun = { actionId: string; parameters: JsonObject; row?: JsonObject | undefined; steps?: readonly string[] | undefined; counted?: boolean };
 /** A lasting call on the record and not yet answered: its entry, and what that entry was before, where it was there. */
 type Begun = { entry: AutomationStudioAttemptActEntry; before?: AutomationStudioAttemptActEntry };
 /** What a call's `foreseen` says, read: the frozen form's keys, the rows its words fit (`named`, as found, and `namedSame`, in every shape acted on), and those of the page in hand. */
-type Foreseen = { actionId: string; frozen: AutomationStudioAttemptActTargetKeys | undefined; named: string[]; namedSame: ReadonlySet<string>; onPage: ReadonlySet<string> };
+type Foreseen = { actionId: string; frozen: TargetKeys | undefined; named: string[]; namedSame: ReadonlySet<string>; onPage: ReadonlySet<string> };
 
 export class AutomationStudioAttemptActRecord {
   private readonly entries: AutomationStudioAttemptActEntry[];
   private readonly ties: RowTies;
   private place: AutomationStudioAttemptActRecordData["place"];
-  private readonly persist: ((data: AutomationStudioAttemptActRecordData) => Promise<void>) | undefined;
+  private readonly writes: RecordWrites;
   private readonly now: () => number;
-  private writing: Promise<void> = Promise.resolve();
-  /** The write asked and not begun, which takes every change made until it begins. */
-  private waiting: Promise<boolean> | undefined;
-  private failure: { error: unknown; revision: number } | undefined;
-  private writeRevision = 0;
   private readonly asked: ((call: AutomationStudioAttemptActCall) => number | undefined) | undefined;
   /** Keyed by the call itself: only the answer to that call may replace what it began. */
   private readonly open = new Map<AutomationStudioAttemptActCall, Begun>();
@@ -191,17 +189,20 @@ export class AutomationStudioAttemptActRecord {
   /** Rows left out as held done, for `rowsHeldDone`, and which rows a read returned twice, for the words of a refusal. In memory only (header). */
   private readonly leftOut = new RowsLeftOut();
   /** Which act each call of this attempt made, and naming those acts by the steps their calls became (header, "An act named by the step it became"). In memory only. */
-  readonly calls = new AutomationStudioAttemptActCalls({ entries: () => this.entries, changed: () => void this.changed() });
+  readonly calls = new AutomationStudioAttemptActCalls({ entries: () => this.entries, changed: () => void this.changed(), keysOf: (actionId, parameters) => this.targets.keysOf(actionId, parameters) });
+  /** Which nodes of an environment the acts are on (`./targets/known-targets.ts`). */
+  readonly targets: AutomationStudioAttemptActKnownTargets;
 
-  constructor(options: { seed?: AutomationStudioAttemptActRecordData; persist?: (data: AutomationStudioAttemptActRecordData) => Promise<void>; now?: () => number; asked?: (call: AutomationStudioAttemptActCall) => number | undefined } = {}) {
+  constructor(options: { seed?: AutomationStudioAttemptActRecordData; persist?: (data: AutomationStudioAttemptActRecordData) => Promise<void>; now?: () => number; asked?: (call: AutomationStudioAttemptActCall) => number | undefined; targets?: AutomationStudioAttemptActTargets } = {}) {
     const seed = options.seed === undefined ? undefined : parseAutomationStudioAttemptActRecordData(options.seed);
     if (seed && !seed.ok) throw new TypeError(`An act record's seed was not readable: ${seed.issues.join(", ")}.`);
     this.entries = seed?.ok ? seed.data.acts : [];
     this.ties = new RowTies(seed?.ok ? seed.data : undefined);
     this.place = seed?.ok ? seed.data.place : undefined;
-    this.persist = options.persist;
+    this.writes = new RecordWrites(options.persist, () => this.data(), () => this.entries.length === 0);
     this.now = options.now ?? Date.now;
     this.asked = options.asked;
+    this.targets = new AutomationStudioAttemptActKnownTargets(options.targets, () => this.entries);
   }
 
   /** Whether this call may be dispatched (header). `look_first` is the refusal itself: the caller says it and sends nothing, and only then does a look open the act. */
@@ -213,10 +214,12 @@ export class AutomationStudioAttemptActRecord {
       this.leftOut.refused(this.heldRows(call, identity, landed));
       return { kind: "already_done", act: this.shown(landed), ...(this.rowsUnclear(call, identity, landed) ? { rowsUnclear: true as const } : {}) };
     }
-    const blind = matching.filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
+    const close = this.targets.others.of(call, { classes: declaredClasses(call), forms: [...(identity.forms ?? []), ...(this.foreseenOf(call)?.frozen?.forms ?? [])], rows: this.pressedRows(call, identity), path: this.place?.path }).filter((entry) => refusable(entry) && !matching.includes(entry));
+    const blind = [...matching, ...close].filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
     for (const entry of blind) this.refusedFor.add(entry);
     if (blind[0]) this.leftOut.refused(this.heldRows(call, identity, blind[0]));
-    return blind[0] ? { kind: "look_first", act: this.shown(blind[0]) } : { kind: "run" };
+    const held = blind[0] ?? this.targets.others.holds(close.filter((entry) => !hasRoom(entry, identity)));
+    return held ? { kind: "look_first", act: this.shown(held) } : { kind: "run" };
   }
 
   /** How many distinct rows this attempt left out because the record held them done by an earlier attempt: a row this attempt pressed itself, by any route, is not left out (header). */
@@ -283,7 +286,7 @@ export class AutomationStudioAttemptActRecord {
     const ran = outcome.ranWith?.parameters ? this.identityOf(outcome.ranWith.actionId ?? call.actionId, outcome.ranWith.parameters, call.row) : undefined;
     // It answers to the place and fingerprint it was foreseen in too: what the press ran with may hold more than the look it came from did, and the next press may come from such a look.
     const foreseenForm = this.foreseenForm(call);
-    const frozen = ran ? { ...ran, keys: [...ran.keys, ...(foreseenForm?.placeKeys ?? [])] } : foreseenForm;
+    const frozen = ran ? { ...ran, keys: [...ran.keys, ...(foreseenForm?.placeKeys ?? [])], forms: [...(ran.forms ?? []), ...(foreseenForm?.forms ?? [])] } : foreseenForm;
     const state = lasting && !uncertain ? "landed" : "may_have_landed";
     const known = this.sameActs(call, called).find((entry) => lasting || entry.undeclared);
     if (known) {
@@ -295,6 +298,7 @@ export class AutomationStudioAttemptActRecord {
       this.noteControl(known, call, outcome);
       this.landedAt(outcome.step, known);
       this.calls.note(call.callId, known);
+      this.targets.noteMade(known, call);
       this.leftOut.ranOn(known.rows, this.ties);
       void this.changed();
       return this.shown(known);
@@ -305,6 +309,7 @@ export class AutomationStudioAttemptActRecord {
     if (lasting) this.readCount(entry, call, called);
     this.entries.push(entry);
     this.calls.note(call.callId, entry);
+    this.targets.noteMade(entry, call);
     this.landedAt(outcome.step, entry);
     this.leftOut.ranOn(entry.rows, this.ties);
     void this.changed();
@@ -330,6 +335,7 @@ export class AutomationStudioAttemptActRecord {
 
   /** An observation ran: an act a call was refused for may now be retried, not blind (header). One nothing refuses, since it declared nothing, is only shown as looked at. */
   looked(): void {
+    this.targets.others.looked();
     let changed = false;
     for (const entry of this.entries) {
       if (entry.state !== "may_have_landed" || entry.lookedSince) continue;
@@ -341,7 +347,8 @@ export class AutomationStudioAttemptActRecord {
   }
 
   /** Whether this row already took a lasting act (never by position or handle), in any shape it reached the record in (header). */
-  rowDone(row: JsonObject): boolean {
+  rowDone(given: JsonObject): boolean {
+    const row = this.targets.row(given);
     const identity = automationStudioAttemptActRowIdentity(row);
     if (identity === undefined || !this.entries.some((entry) => stands(entry) && entry.rows.length > 0)) return false;
     const same = new Set(this.ties.sameAs(row));
@@ -388,8 +395,10 @@ export class AutomationStudioAttemptActRecord {
   }
 
   /** Remembers the rows of one read, so a by-hand press by a handle one printed counts for that row, and two rows alike in this one list are known from one row said in two lists. */
-  noteReadRows(rows: readonly JsonObject[]): void {
-    if (rows.length === 0) return;
+  noteReadRows(given: readonly JsonObject[]): void {
+    if (given.length === 0) return;
+    const rows = given.map((row) => this.targets.row(row));
+    this.targets.noteRows(given);
     for (const row of rows) this.items.noteRow(row);
     const read = this.ties.note(rows);
     this.leftOut.noteList(read);
@@ -451,12 +460,12 @@ export class AutomationStudioAttemptActRecord {
 
   /** Waits for every write asked so far; throws an unsuperseded failure. A later committed whole snapshot repairs it. */
   async flushed(): Promise<void> {
-    await this.writing;
-    if (this.failure) throw this.failure.error;
+    await this.writes.flushed();
   }
 
-  private identityOf(actionId: string, parameters: JsonObject, row: JsonObject | undefined): Identity {
-    const target = automationStudioAttemptActTargetKeys(actionId, parameters);
+  private identityOf(actionId: string, parameters: JsonObject, given: JsonObject | undefined): Identity {
+    const target = this.targets.keysOf(actionId, parameters);
+    const row = this.targets.row(given);
     // A row that says only what its control says tells no row from another, and an act on it names none (`./same-row.ts`, header, 3).
     const ownRow = row === undefined || automationStudioAttemptActRowSaysOnlyControl(row, target.controls) ? undefined : automationStudioAttemptActRowIdentity(row);
     if (ownRow !== undefined) return { ...target, actionId, named: [ownRow], rows: this.ties.sameAs(row!) };
@@ -470,7 +479,8 @@ export class AutomationStudioAttemptActRecord {
   }
 
   /** Holds the row an act is on, so the same row in another shape is known. It is no read: a read's list is what `./same-row.ts` reads a difference by. */
-  private noteActedRow(row: JsonObject): void {
+  private noteActedRow(given: JsonObject): void {
+    const row = this.targets.row(given);
     this.items.noteRow(row);
     this.ties.noteActed(row);
   }
@@ -504,7 +514,9 @@ export class AutomationStudioAttemptActRecord {
     const found = foreseen ? [...new Set([...own, ...this.entries.filter((entry) => matchesForeseen(entry, foreseen, this.place?.path))])] : own;
     const pressed = this.pressedRows(call, identity);
     const itsKeys = identity.rows.length > 0 || call.row !== undefined ? [] : [...identity.keys, ...(foreseen?.frozen?.keys ?? []), ...(foreseen?.frozen?.placeKeys ?? [])];
-    return found.filter((entry) => itsKeys.some((key) => entry.keys.includes(key)) || !this.namesAnotherRow(entry, pressed));
+    // Two nodes of an environment may share a key its weights alone tell apart, so such a key is no press of the act's own control.
+    const isItsOwn = (entry: AutomationStudioAttemptActEntry) => itsKeys.some((key) => entry.keys.includes(key) && !entry.targets?.some((form) => form.key === key));
+    return found.filter((entry) => !this.targets.standsApart(call, entry) && (isItsOwn(entry) || !this.namesAnotherRow(entry, pressed)));
   }
 
   /** The rows a call is on, as far as it says: its own, a handle's a read printed, or those its foreseen words fit. */
@@ -540,8 +552,8 @@ export class AutomationStudioAttemptActRecord {
   private foreseenOf(call: AutomationStudioAttemptActCall): Foreseen | undefined {
     if (!call.foreseen || call.row !== undefined) return undefined;
     const { words, parameters } = call.foreseen;
-    const frozen = parameters ? automationStudioAttemptActTargetKeys(call.actionId, parameters) : undefined;
-    const sentence = [words, frozen?.says].filter(Boolean).join(" ");
+    const frozen = parameters ? this.targets.keysOf(call.actionId, parameters) : undefined;
+    const sentence = [words, frozen?.says, this.targets.itemOf(call)].filter(Boolean).join(" ");
     const named = sentence ? this.ties.ofControlWords(RowTies.wordsOf(sentence)) : [];
     const acted = this.actedRows();
     const inShapes = (rows: readonly string[]) => new Set([...rows, ...this.ties.sameAsHeld(rows, acted)]);
@@ -574,6 +586,7 @@ export class AutomationStudioAttemptActRecord {
     entry.handleKeys = [...new Set([...entry.handleKeys, ...called.handleKeys])];
     const controls = [...new Set([...(entry.controls ?? []), ...(frozen?.controls ?? []), ...(called.controls ?? [])])];
     if (controls.length > 0) entry.controls = controls;
+    this.targets.hold(entry, [...(frozen?.forms ?? []), ...(called.forms ?? [])]);
     if (frozen?.fingerprinted || called.fingerprinted) entry.fingerprinted = true;
     if (entry.state !== "landed" || entry.asked !== undefined) {
       if (entry.asked !== undefined && state === "landed") entry.landings = (entry.landings ?? 0) + 1;
@@ -597,14 +610,17 @@ export class AutomationStudioAttemptActRecord {
     const actedOnWords = outcome.actedOn === undefined ? undefined : RowTies.wordsOf(outcome.actedOn);
     const said = actedOnWords ? this.ties.ofWords(actedOnWords) : [];
     const named = said.length > 0 ? said : this.foreseenOf(call)?.named ?? [];
-    const rows = called.rows.length > 0 ? called.rows : named.length > 0 ? named : this.place?.rows ?? [];
+    const forms = [...(frozen?.forms ?? []), ...(called.forms ?? [])];
+    const byNode = this.targets.rowsOf(forms);
+    const rows = called.rows.length > 0 ? called.rows : byNode.length > 0 ? byNode : named.length > 0 ? named : this.place?.rows ?? [];
     const only = called.named.length === 1 ? called.named[0] : rows.length === 1 ? rows[0] : undefined;
     // The frozen form names the act from here on; a handle stops meaning anything when the build ends.
     const key = (frozen?.keys ?? called.keys)[0] ?? called.keys[0]!;
     const words = automationStudioAttemptActScreenedWords(outcome.words, classes);
     const controls = frozen?.controls ?? called.controls;
-    return {
-      id: automationStudioAttemptActId({ key, row: only }),
+    const id = automationStudioAttemptActId({ key, row: only });
+    const entry: AutomationStudioAttemptActEntry = {
+      id: forms.length > 0 ? this.targets.idOfItsOwn(id) : id,
       what: words.what, where: words.where, classes, state,
       ...(only !== undefined ? { rowIdentity: only } : {}),
       ...(lasting ? {} : { undeclared: true as const }),
@@ -622,6 +638,8 @@ export class AutomationStudioAttemptActRecord {
       ...(actedOnWords ? { actedOnWords } : {}),
       ...(this.place?.path !== undefined ? { placePath: this.place.path } : {})
     };
+    this.targets.hold(entry, forms);
+    return entry;
   }
 
   /** The count the request asks for this act, read once, at its first landing. A call about a row has none: it is one per row. */
@@ -648,38 +666,16 @@ export class AutomationStudioAttemptActRecord {
 
   private tieLate(entry: AutomationStudioAttemptActEntry): void {
     const named = entry.actedOnWords ? this.ties.ofWords(entry.actedOnWords) : [];
-    const rows = named.length > 0 ? named : entry.placePath ? this.ties.ofPath(entry.placePath) : [];
+    const byNode = this.targets.rowsOf(entry.targets);
+    const rows = byNode.length > 0 ? byNode : named.length > 0 ? named : entry.placePath ? this.ties.ofPath(entry.placePath) : [];
     if (rows.length === 0) return;
     entry.rows = rows;
     if (rows.length === 1) entry.rowIdentity = rows[0]!;
   }
 
-  /**
-   * Written one at a time, in the order asked; each holds the whole record as it stands when that write begins, so one
-   * asked while another is under way takes every change made until then, and no more than one ever waits. A record of
-   * no act yet is not written: nothing is carried from one. Resolves when a write that holds this change is done, with
-   * whether it was.
-   */
+  /** Writes the whole record, after any write under way (`./writes.ts`). Resolves with whether a write that holds this change was done. */
   private changed(): Promise<boolean> {
-    const persist = this.persist;
-    if (!persist || (this.entries.length === 0 && this.writeRevision === 0)) return Promise.resolve(true);
-    if (this.waiting) return this.waiting;
-    const revision = ++this.writeRevision;
-    const written = this.writing.then(async () => {
-      this.waiting = undefined;
-      try {
-        await persist(this.data());
-        // Writes are serial and each replaces the whole record. Only this commit, never an earlier completion, repairs an older gap.
-        if (this.failure && this.failure.revision <= revision) this.failure = undefined;
-        return true;
-      } catch (error) {
-        this.failure ??= { error, revision };
-        return false;
-      }
-    });
-    this.waiting = written;
-    this.writing = written.then(() => undefined);
-    return written;
+    return this.writes.changed();
   }
 }
 

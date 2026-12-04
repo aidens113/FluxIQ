@@ -1,3 +1,4 @@
+import { jsonCopy } from "@fluxiq/contracts/json";
 import type { CanonicalAutomationStudioRepositories, AutomationStudioRepository } from "./contracts.ts";
 import type { AutomationStudioDocumentIdentity } from "./ids.ts";
 import {
@@ -103,5 +104,5 @@ export function createCanonicalAutomationStudioMemoryRepositories(): CanonicalAu
 }
 
 function cloneDocument<TDocument>(document: TDocument): TDocument {
-  return structuredClone(document);
+  return jsonCopy(document);
 }

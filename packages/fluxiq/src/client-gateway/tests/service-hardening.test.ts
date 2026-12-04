@@ -108,7 +108,7 @@ describe("ClientGatewayService ended sessions", () => {
     const gateway = new ClientGatewayService();
     const first = await pairClient(gateway, "extension.first");
     gateway.disconnect(first, "socket closed");
-    expect(() => gateway.executeAction(first, { actionType: "sample.action" })).toThrow("Client session is disconnected.");
+    expect(() => gateway.executeAction(first, { lasting: true, actionType: "sample.action" })).toThrow("Client session is disconnected.");
 
     churn(gateway, 1_005);
     const live = await pairClient(gateway, "extension.live");
@@ -138,7 +138,7 @@ describe("ClientGatewayService ended sessions", () => {
     churn(gateway, 1_005);
 
     expect(gateway.snapshot().sessions.some((session) => session.sessionId === first)).toBe(false);
-    expect(() => gateway.executeAction(first, { actionType: "sample.action" })).toThrow("Client session is disconnected.");
+    expect(() => gateway.executeAction(first, { lasting: true, actionType: "sample.action" })).toThrow("Client session is disconnected.");
     await expect(gateway.startRecording(first, { recordingId: "recording.one" })).rejects.toThrow("Client session is disconnected.");
     expect(gateway.disconnect(first)).toBeNull();
     expect(gateway.outbound(first)).toEqual([]);

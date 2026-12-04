@@ -174,31 +174,39 @@ describe("ClientGatewaySessionRegistry ended-session ownership", () => {
     expect(registry.list().map((session) => session.sessionId)).toEqual([id]);
   });
 
-  it("counts sessions per client across create, a restated client id, disconnect and drop", () => {
+  it("counts sessions per paired client across pairing, disconnect and drop, whatever client id they say", () => {
     let now = 1_000;
     const registry = new ClientGatewaySessionRegistry(() => now, { maxAgeMs: 10 });
     const gone: Array<[string, string]> = [];
-    registry.onGone((sessionId, clientId) => gone.push([sessionId, clientId]));
-    const first = paired(registry, "client.a", "trusted.a");
-    const other = registry.create({ hello: { clientId: "client.b", clientType: "extension" } });
-    expect(registry.hasClient("client.a")).toBe(true);
-    registry.setClientId(other, "client.c");
-    expect(registry.hasClient("client.b")).toBe(false);
-    expect(registry.hasClient("client.c")).toBe(true);
+    registry.onGone((sessionId, client) => gone.push([sessionId, client]));
+    // Every session says the same client id; only the trust it is paired to tells clients apart.
+    const pairedAs = (trustedClientId: string) => {
+      const session = registry.create({ hello: { clientId: "client.same", clientType: "extension" } });
+      expect(registry.hasClient(`session:${session.sessionId}`), "unpaired, it is known as itself").toBe(true);
+      registry.attachTrustedClient(session, trustedClient(trustedClientId));
+      expect(registry.hasClient(`session:${session.sessionId}`)).toBe(false);
+      return session;
+    };
+    const first = pairedAs("a");
+    const second = pairedAs("a");
+    pairedAs("b");
+    expect(registry.hasClient("paired:a")).toBe(true);
+    expect(registry.hasClient("paired:b")).toBe(true);
+    expect(registry.hasClient("client.same"), "a client id the client says counts for nothing").toBe(false);
 
     end(registry, first.sessionId, now);
-    expect(registry.hasClient("client.a"), "an ended session still counts while kept").toBe(true);
+    expect(registry.hasClient("paired:a"), "an ended session still counts while kept").toBe(true);
     now += 5;
-    end(registry, other.sessionId, now);
-    now += 5;
-    registry.list();
-    expect(gone).toEqual([[first.sessionId, "client.a"]]);
-    expect(registry.hasClient("client.a")).toBe(false);
-    expect(registry.hasClient("client.c")).toBe(true);
+    end(registry, second.sessionId, now);
     now += 5;
     registry.list();
-    expect(gone[1]).toEqual([other.sessionId, "client.c"]);
-    expect(registry.hasClient("client.c")).toBe(false);
+    expect(gone).toEqual([[first.sessionId, "paired:a"]]);
+    expect(registry.hasClient("paired:a"), "its other session is still kept").toBe(true);
+    now += 5;
+    registry.list();
+    expect(gone[1]).toEqual([second.sessionId, "paired:a"]);
+    expect(registry.hasClient("paired:a")).toBe(false);
+    expect(registry.hasClient("paired:b")).toBe(true);
   });
 
   it("refuses an invalid retention", () => {

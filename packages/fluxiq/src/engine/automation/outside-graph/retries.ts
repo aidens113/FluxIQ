@@ -150,7 +150,7 @@ export async function automationStudioDispatchWithNodeRetries<T>(input: {
     const assessed = automationStudioAssessAttemptFault(traced, input.node, now(), actionEffect);
     repress = reading.failure?.certainNoEffect === true;
     // A lasting act whose failure left its effect unknown is checked, never blindly repeated (t359).
-    const settled = assessed?.actUncertain ? await automationStudioRunEffectCheck(input.checkEffect, result, attempt) : undefined;
+    const settled = assessed?.actUncertain ? await automationStudioRunEffectCheck(input.checkEffect, result, attempt, reading.failure) : undefined;
     if (assessed && (settled === "landed" || settled === "unknown")) {
       faults.push(assessed);
       return ended(result, attempt, { lastingAct: settled === "landed" ? "landed" : "uncertain" });

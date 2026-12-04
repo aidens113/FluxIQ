@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EnvironmentView } from "../../view.ts";
-import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues } from "../index.ts";
+import { environmentSecretValues, environmentViewWithoutSecrets, withoutEnvironmentSecretValues } from "../index.ts";
 
 const view: EnvironmentView = {
   settled: true,
@@ -58,6 +58,23 @@ describe("withoutEnvironmentSecretValues", () => {
     expect(withoutEnvironmentSecretValues(null)).toBeNull();
   });
 
+  it("drops a secret value nested however deep", () => {
+    type Nested = { attributes: Record<string, string>; secret?: string[]; children?: Nested[] };
+    let payload: Nested = { attributes: { value: "8150", text: "Code" }, secret: ["value"] };
+    for (let level = 1; level < 10_000; level += 1) payload = { attributes: {}, children: [payload] };
+    let at: Nested = withoutEnvironmentSecretValues(payload);
+    while (at.children !== undefined) at = at.children[0]!;
+    expect(at).toEqual({ attributes: { text: "Code" }, secret: ["value"] });
+  });
+
+  it("leaves an object that holds itself as it was where it loops", () => {
+    const looping: { node: object; self?: object } = { node: { attributes: { value: "7713" }, secret: ["value"] } };
+    looping.self = looping;
+    const screened = withoutEnvironmentSecretValues(looping);
+    expect(screened.node).toEqual({ attributes: {}, secret: ["value"] });
+    expect(screened.self).toBe(looping);
+  });
+
   it("screens a node a payload holds in two places in both", () => {
     const node = { ref: "r", attributes: { value: "6062" }, secret: ["value"] };
     const screened = withoutEnvironmentSecretValues({ first: node, again: [node] });
@@ -84,5 +101,15 @@ describe("withoutEnvironmentSecretValues", () => {
     expect(Object.hasOwn(screened, "__proto__")).toBe(true);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(JSON.stringify(screened)).not.toContain("5150");
+  });
+});
+
+describe("environmentSecretValues", () => {
+  it("finds exactly what the drop takes, at any depth and however `secret` is written", () => {
+    expect(environmentSecretValues(view)).toEqual(["4821", "4 digits"]);
+    expect(environmentSecretValues({ node: { attributes: { value: "3141", text: "Code" }, secret: "value" } })).toEqual(["3141"]);
+    expect(environmentSecretValues({ attributes: { value: "2718", text: "Code" }, secret: 7 })).toEqual(["2718", "Code"]);
+    expect(environmentSecretValues({ attributes: { value: "kept" }, secret: undefined })).toEqual([]);
+    expect(environmentSecretValues(environmentViewWithoutSecrets(view))).toEqual([]);
   });
 });

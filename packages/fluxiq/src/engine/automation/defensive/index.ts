@@ -7,6 +7,7 @@
 // written after this was. A node asks for none of it and cannot decline it; a
 // node or a Flow may only tighten or loosen the numbers.
 export * from "./assess.ts";
+export * from "./command-running.ts";
 export * from "./contracts.ts";
 export * from "./continuation.ts";
 export * from "./credited-hint.ts";

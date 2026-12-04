@@ -15,6 +15,7 @@
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
 import type { AutomationStudioNodeAvailability } from "../../../framework/automation-service/nodes/index.ts";
+import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import { isAutomationStudioLoopStage, type AutomationStudioLoopStage } from "../stages/index.ts";
 
@@ -78,6 +79,8 @@ export type AutomationStudioHarnessOptionExecution = {
    * decides that for itself. An option that only looks never calls it.
    */
   permission: AutomationStudioActionPermissionCheck;
+  /** Asked once, right before the act is sent, by an option whose domain admits acts there (`./binding.ts`, `admitsActsAtSend`). */
+  admitAct?: AutomationStudioLlmActAdmission;
 };
 
 export type AutomationStudioHarnessOptionImplementation = (

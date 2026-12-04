@@ -5,7 +5,6 @@
 // decides when they are used, never what they say.
 
 import type { ClientGatewayActionResult, ClientGatewayCommandsForgotten } from "@fluxiq/contracts/client-gateway";
-import type { JsonObject } from "@fluxiq/contracts/core";
 import type { ClientGatewayStorageArea } from "../../storage-area/index.ts";
 import {
   ClientGatewayCommandReconciliation,
@@ -44,7 +43,6 @@ export function reconcileClient(area: ClientGatewayStorageArea, options: Reconci
       acknowledged.push(ack);
       order.push("ack");
     },
-    commits: (actionType: string, parameters: JsonObject | undefined) => actionType === "demo.press" || parameters?.submit === true,
     interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number): ClientGatewayActionResult => ({
       commandId: record.commandId,
       status: record.committing ? "unknown" : "failed",
@@ -65,8 +63,8 @@ export function reconcileClient(area: ClientGatewayStorageArea, options: Reconci
   return { reconciliation, store, seen, sent, acknowledged, order };
 }
 
-export const press = { commandId: "cmd-press", actionType: "demo.press", parameters: {} };
-export const typing = { commandId: "cmd-type", actionType: "demo.type", parameters: { text: "2" } };
+export const press = { commandId: "cmd-press", actionType: "demo.press", parameters: {}, lasting: true };
+export const typing = { commandId: "cmd-type", actionType: "demo.type", parameters: { text: "2" }, lasting: false };
 
 export function succeeded(commandId: string): ClientGatewayActionResult {
   return { commandId, status: "succeeded", startedAt: 100, completedAt: 200, payload: { commandId, status: "succeeded" } };

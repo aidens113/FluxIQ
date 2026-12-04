@@ -19,7 +19,7 @@ describe("an action's late result", () => {
     const result = new Promise<{ commandId: string; status: "succeeded" }>((resolve) => { answer = resolve; });
     vi.spyOn(gateway, "executeAction").mockImplementationOnce((() => ({ commandId: "command.late", message: {}, result })) as unknown as typeof gateway.executeAction);
 
-    const action = bridge.executeAction(first.sessionId, { actionType: "late.action" });
+    const action = bridge.executeAction(first.sessionId, { actionType: "late.action", lasting: true });
     gateway.disconnect(first.sessionId);
     const second = gateway.connect();
     await gateway.receive(second.sessionId, clientMessage("client.hello", { clientId: "worker.late", clientType: "worker", token: credential }));
@@ -44,9 +44,9 @@ describe("an action's late result", () => {
         expect(looked, "the sender is looked up before anything is sent").toHaveBeenCalled();
         return { commandId: "command.gone", message: {}, result: Promise.reject(new Error("the client went away")) };
       }) as unknown as typeof gateway.executeAction);
-      await expect(bridge.executeAction("session.gone", { actionType: "late.action" })).rejects.toThrow("the client went away");
+      await expect(bridge.executeAction("session.gone", { actionType: "late.action", lasting: true })).rejects.toThrow("the client went away");
       vi.spyOn(gateway, "executeAction").mockImplementation((() => ({ commandId: "command.gone", message: {}, result: Promise.resolve({ commandId: "command.gone", status: "succeeded" }) })) as unknown as typeof gateway.executeAction);
-      await expect(bridge.executeAction("session.gone", { actionType: "late.action" })).resolves.toMatchObject({ status: "succeeded" });
+      await expect(bridge.executeAction("session.gone", { actionType: "late.action", lasting: true })).resolves.toMatchObject({ status: "succeeded" });
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(unobserved).toEqual([]);
     } finally {

@@ -4,13 +4,16 @@
 
 import { parseAutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 import type { AutomationStudioAttemptActEntry, AutomationStudioAttemptActNotedRow, AutomationStudioAttemptActRecordData } from "./contracts.ts";
+import type { AutomationStudioAttemptActTargetForm } from "./targets/index.ts";
 
 const RECORD_KEYS: ReadonlySet<string> = new Set(["kind", "schemaVersion", "acts", "rows", "reads", "place"]);
-const ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo", "undeclared", "changedState", "heldOnRepeat", "carried", "doneInAchieved", "stage", "actions", "keys", "handleKeys", "rows", "controls", "fingerprinted", "listBefore", "unmarked", "steps", "lookedSince", "at", "actedOnWords", "placePath", "asked", "landings"]);
+const ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo", "undeclared", "changedState", "heldOnRepeat", "carried", "doneInAchieved", "stage", "actions", "keys", "handleKeys", "rows", "controls", "fingerprinted", "listBefore", "unmarked", "steps", "lookedSince", "at", "actedOnWords", "placePath", "asked", "landings", "targets"]);
 const CONTRACT_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo"]);
 const ROW_KEYS: ReadonlySet<string> = new Set(["row", "handles", "fields", "paths", "commonPaths"]);
 const READ_KEYS: ReadonlySet<string> = new Set(["rows", "reads"]);
 const FIELD_KEYS: ReadonlySet<string> = new Set(["words", "lettered", "common"]);
+const FORM_KEYS: ReadonlySet<string> = new Set(["key", "actionId", "inputs", "nodes"]);
+const EVIDENCE_KEYS: ReadonlySet<string> = new Set(["digest", "exact", "uncounted"]);
 const PLACE_KEYS: ReadonlySet<string> = new Set(["rows", "path"]);
 const STAGES: ReadonlySet<unknown> = new Set(["exploration", "forward", "trial", "run"]);
 
@@ -45,6 +48,7 @@ function entryRead(value: unknown, issues: Set<string>): value is AutomationStud
     && (value.fingerprinted === undefined || value.fingerprinted === true) && (value.listBefore === undefined || strings(value.listBefore)) && (value.unmarked === undefined || value.unmarked === true)
     && (value.controls === undefined || strings(value.controls)) && (value.placePath === undefined || typeof value.placePath === "string")
     && (value.steps === undefined || strings(value.steps)) && (value.actedOnWords === undefined || strings(value.actedOnWords))
+    && (value.targets === undefined || (Array.isArray(value.targets) && value.targets.every(formRead)))
     && (value.asked === undefined || (Number.isSafeInteger(value.asked) && (value.asked as number) >= 2))
     && (value.landings === undefined || (Number.isSafeInteger(value.landings) && (value.landings as number) >= 0));
 }
@@ -53,6 +57,11 @@ function rowRead(value: unknown): value is AutomationStudioAttemptActNotedRow {
   return isRecord(value) && onlyKeys(value, ROW_KEYS) && typeof value.row === "string" && strings(value.handles) && strings(value.paths)
     && (value.commonPaths === undefined || strings(value.commonPaths))
     && Array.isArray(value.fields) && value.fields.every((field) => isRecord(field) && onlyKeys(field, FIELD_KEYS) && strings(field.words) && strings(field.lettered) && (field.common === undefined || field.common === true));
+}
+
+function formRead(value: unknown): value is AutomationStudioAttemptActTargetForm {
+  return isRecord(value) && onlyKeys(value, FORM_KEYS) && typeof value.key === "string" && typeof value.actionId === "string" && typeof value.inputs === "string"
+    && isRecord(value.nodes) && Object.values(value.nodes).every((node) => isRecord(node) && Object.values(node).every((evidence) => isRecord(evidence) && onlyKeys(evidence, EVIDENCE_KEYS) && typeof evidence.digest === "string" && (evidence.exact === undefined || evidence.exact === true) && (evidence.uncounted === undefined || typeof evidence.uncounted === "string")));
 }
 
 function readsRead(value: unknown, rows: number): boolean {

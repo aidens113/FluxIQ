@@ -5,6 +5,7 @@ import { AutomationStudioImporterSdkRegistry, combineAutomationStudioResolvedAct
 import type { AutomationNodeExecutionResult, AutomationNodePort } from "../../framework/automation-service/nodes/index.ts";
 import { automationStudioReferenceNow } from "../reference-time/index.ts";
 import { projectRuntimeTargetActionability } from "../result-control/index.ts";
+import { AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY } from "../../engine/automation/defensive/index.ts";
 import { automationStudioResolveTargetRefresh } from "../../engine/automation/parameter-refresh/index.ts";
 import type { AutomationStudioTargetRefreshResolution } from "../../engine/automation/parameter-refresh/index.ts";
 import type { ClientGatewayTraceStateDomain } from "../../client-gateway/index.ts";
@@ -165,12 +166,15 @@ export class AutomationStudioNativeNodeRuntime {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const isolatedInputs = Object.fromEntries(definition.inputs.flatMap((port) => inputs[port.id] === undefined ? [] : [[port.id, inputs[port.id]]])) as Record<string, JsonValue>;
-      const host = hostContext || actionEffect ? { ...hostContext, capabilityIds: [...(hostContext?.capabilityIds ?? [])], sideEffectClass: hostContext?.sideEffectClass ?? "none" } : undefined;
+      const declaredConsequences = declaredConsequencesOf(node);
+      const host = hostContext || actionEffect || declaredConsequences ? { ...hostContext, capabilityIds: [...(hostContext?.capabilityIds ?? [])], sideEffectClass: hostContext?.sideEffectClass ?? "none" } : undefined;
       if (host) {
         if (actionEffect && actionEffect.effectClass !== "observe" && (host.sideEffectClass === "none" || host.sideEffectClass === "internal")) host.sideEffectClass = "external";
         const referenceNow = automationStudioReferenceNow(host.referenceNow);
         if (referenceNow === undefined) delete host.referenceNow;
         else host.referenceNow = referenceNow;
+        if (declaredConsequences === undefined) delete host.declaredConsequences;
+        else host.declaredConsequences = declaredConsequences;
         Object.freeze(host);
       }
       const execution = Promise.resolve(binding.implementation({ inputs: Object.freeze(isolatedInputs), parameters: Object.freeze({ ...(node.parameterValues ?? {}) }), signal: controller.signal, grants: Object.freeze({ ...this.grants, permissions: [...this.grants.permissions], runtimeCapabilities: [...this.grants.runtimeCapabilities], networkDestinations: [...this.grants.networkDestinations], secretHandles: [...this.grants.secretHandles], filesystemRoots: [...this.grants.filesystemRoots] }), ...(host ? { host } : {}), elementMatcher: this.domainElementMatcher(binding.manifest.domainId), resolveTarget: (resolverId, target) => this.resolveTarget(binding.manifest.domainId, resolverId, target, controller.signal), log: (entry) => logs.push(redactLog(entry)) }));
@@ -194,6 +198,12 @@ function deniedRequirement(definition: AutomationStudioNodeDefinition, grants: R
   for (const value of definition.requiredRuntimeCapabilities ?? []) if (!capabilities.has(value)) return `runtime capability ${value}`;
   const requirement = definition.safety?.runtime; if (!requirement) return null;
   return missing("network destination", requirement.networkDestinations, grants.networkDestinations) ?? missing("secret handle", requirement.secretHandles, grants.secretHandles) ?? missing("filesystem root", requirement.filesystemRoots, grants.filesystemRoots) ?? (requirement.process && !grants.process ? "process access" : null) ?? (requirement.childProcess && !grants.childProcess ? "child-process access" : null);
+}
+/** What the node's own step declared, and never what a host handed over; a declaration, or an entry of one, that cannot be read permits nothing. */
+function declaredConsequencesOf(node: AutomationStudioFlowNode): readonly string[] | undefined {
+  const declared = node.metadata?.[AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY];
+  if (declared === undefined || declared === null) return undefined;
+  return Object.freeze(Array.isArray(declared) ? declared.filter((entry): entry is string => typeof entry === "string") : []);
 }
 function missing(label: string, required: string[] | undefined, granted: Iterable<string>): string | null { const values = new Set(granted); const value = required?.find((item) => !values.has(item)); return value ? `${label} ${value}` : null; }
 function validateResultBoundary(definition: AutomationStudioNodeDefinition, result: AutomationNodeExecutionResult): string | null {

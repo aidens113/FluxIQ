@@ -100,7 +100,7 @@ describe("createEnvironmentClient command reconciliation", () => {
     expect(sentOf(lane.socket(), "client.action_result")).toHaveLength(1);
   });
 
-  it("after a restart on lasting storage, reports a command whose answer it no longer holds as a retryable failure when its act cannot last, never acting again", async () => {
+  it("after a restart on lasting storage, reports a command whose answer it no longer holds as unknown, even when its act cannot last, never acting again", async () => {
     const storage = lastingStorage();
     const first = await ready({ storage });
     command(first.socket(), "command.45", "kiosk.tap", { target: "r-start" });
@@ -110,15 +110,15 @@ describe("createEnvironmentClient command reconciliation", () => {
     const second = await ready({ storage });
     second.socket().serverSays("server.reconcile_command", { commandId: "command.45", sessionId: "wire.0" });
     await settle();
-    expect(sentOf(second.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.45", state: "unknown", lasting: false });
+    expect(sentOf(second.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.45", state: "unknown" });
     command(second.socket(), "command.45", "kiosk.tap", { target: "r-start" });
     await settle();
     expect(second.performed).toHaveLength(0);
     expect(sentOf(second.socket(), "client.action_result")[0]!.payload).toMatchObject({
       commandId: "command.45",
-      status: "failed",
+      status: "unknown",
       error: "environment_client.answer_not_kept",
-      failure: { retryable: true, effect: "unacted" }
+      failure: { retryable: false, effect: "ambiguous" }
     });
   });
 
@@ -154,11 +154,11 @@ describe("createEnvironmentClient command reconciliation", () => {
 
   it("never answers not_seen for a command sent on a session its storage never recorded", async () => {
     const lane = await ready();
-    lane.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0", actionType: "kiosk.tap", parameters: { target: "r-start" } });
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0" });
     lane.socket().serverSays("server.reconcile_command", { commandId: "command.bare" });
     await settle();
     expect(sentOf(lane.socket(), "client.reconcile_result").map((message) => message.payload)).toEqual([
-      { commandId: "command.before", state: "unknown", lasting: false },
+      { commandId: "command.before", state: "unknown" },
       { commandId: "command.bare", state: "unknown" }
     ]);
     command(lane.socket(), "command.before", "kiosk.tap", { target: "r-start" });
@@ -175,7 +175,7 @@ describe("createEnvironmentClient command reconciliation", () => {
     expect(sentOf(lane.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.unheard", state: "not_seen" });
   });
 
-  it("reports a command whose answer could not be sent as a retryable failure when it comes again and its act cannot last, never acting again", async () => {
+  it("reports a command whose answer could not be sent as unknown when it comes again, even when its act cannot last, never acting again", async () => {
     const lane = await ready();
     lane.socket().failSends = true;
     command(lane.socket(), "command.46", "kiosk.tap", { target: "r-start" });
@@ -187,9 +187,9 @@ describe("createEnvironmentClient command reconciliation", () => {
     expect(lane.performed).toHaveLength(1);
     expect(sentOf(lane.socket(), "client.action_result").at(-1)!.payload).toMatchObject({
       commandId: "command.46",
-      status: "failed",
+      status: "unknown",
       error: "environment_client.interrupted",
-      failure: { retryable: true, effect: "unacted" },
+      failure: { retryable: false, effect: "ambiguous" },
       payload: { status: "interrupted", effect: "unknown" }
     });
   });
@@ -202,7 +202,7 @@ describe("createEnvironmentClient command reconciliation", () => {
     await first.client.stop();
     FakeSocket.reset();
     const second = await ready({ storage });
-    expect(sentOf(second.socket(), "client.action_result").map((message) => message.payload)).toMatchObject([{ commandId: "command.47", status: "failed", error: "environment_client.interrupted" }]);
+    expect(sentOf(second.socket(), "client.action_result").map((message) => message.payload)).toMatchObject([{ commandId: "command.47", status: "unknown", error: "environment_client.interrupted" }]);
     command(second.socket(), "command.47", "kiosk.tap", { target: "r-start" });
     await settle();
     expect(second.performed).toHaveLength(0);

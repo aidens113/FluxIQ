@@ -1,4 +1,4 @@
-import type { EnvironmentNodeAttributes } from "../../attributes/index.ts";
+import { isEnvironmentNodeReference, type EnvironmentNodeAttributes } from "../../attributes/index.ts";
 import type { EnvironmentNodeIdentity } from "../../identity/index.ts";
 import { EnvironmentDefinitionError } from "../error/index.ts";
 
@@ -10,6 +10,12 @@ export function validateEnvironmentIdentity(identity: EnvironmentNodeIdentity, a
   for (const name of identity.idFrom) {
     if (!Object.hasOwn(attributes, name)) {
       throw new EnvironmentDefinitionError("environment.undeclared_id_attribute", `identity.idFrom names ${String(name)}, which is not in attributes.`);
+    }
+    if (attributes[name]?.state !== undefined) {
+      throw new EnvironmentDefinitionError("environment.invalid_attribute", `identity.idFrom names ${String(name)}, which is a state; a state never makes an id.`);
+    }
+    if (isEnvironmentNodeReference(attributes[name])) {
+      throw new EnvironmentDefinitionError("environment.invalid_attribute", `identity.idFrom names ${String(name)}, which refers to another node (modelFormat "node"); a reference never makes an id.`);
     }
   }
   for (const key of ["sameNodeAt", "ambiguousWithin"] as const) {

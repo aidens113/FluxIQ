@@ -10,6 +10,7 @@
 // - otherwise a gap: a withheld credential that Core's handling depended on, a
 //   message that could not be written down, or no message at all.
 
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceEvent } from "../../trace/index.ts";
 
 /** Text that fails to parse as JSON, as any unparsed message does. */
@@ -23,7 +24,7 @@ export function readClientGatewayTraceInboundText(event: ClientGatewayTraceEvent
   if (event.redactions.some((redaction) => redaction.path === "") && isRecord(value) && isRecord(value.unparsed)) return { text: UNPARSEABLE_STAND_IN, standIn: true };
   if (event.redactions.length > 0) return { gap: `${event.redactions.map((redaction) => redaction.path).join(", ")} was withheld at capture, and Core's handling of the message depended on it` };
   if (isRecord(value) && Object.hasOwn(value, "unserializable")) return { gap: "the message could not be written down as JSON when it was captured" };
-  return { text: JSON.stringify(value), standIn: false };
+  return { text: jsonText(value), standIn: false };
 }
 
 function isRecord(value: unknown): value is { readonly [key: string]: unknown } {

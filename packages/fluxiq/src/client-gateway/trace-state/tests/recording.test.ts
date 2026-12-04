@@ -16,7 +16,7 @@ describe("a recording's states", () => {
     expect(recording.startNode).toBe("aisle-1#0");
     expect(recording.entries[1]).toMatchObject({ node: "aisle-1#0", nodeAfter: "aisle-2#0" });
     expect(recording.entries[2]).toMatchObject({ node: "aisle-2#0" });
-    expect([...recording.entries[2]!.actsBefore]).toEqual([1]);
+    expect(recording.acts.slice(0, recording.entries[2]!.actsBefore)).toEqual([1]);
     expect(recording.endNode).toBe("aisle-2#0");
   });
 
@@ -34,7 +34,7 @@ describe("a recording's states", () => {
       calls: calls(["scan", {}, ok("a")], ["pick", { part: "x" }, { status: "failed" }], ["press", { part: "y" }, { status: "unchanged", at: "a" }], ["next_shelf", {}, { status: "failed" }], ["scan", {}, ok("a")])
     });
     expect(recording.entries[4]).toMatchObject({ node: "a#0" });
-    expect(recording.entries[4]!.actsBefore.size).toBe(0);
+    expect(recording.entries[4]!.actsBefore).toBe(0);
   });
 
   it("follows a page that moved by itself between two looks", () => {
@@ -48,7 +48,7 @@ describe("a recording's states", () => {
       calls: calls(["pick", { part: "x" }, ok("a")], ["scan", {}, ok("a")]),
       receipts: new Map([[0, "changed_nothing" as const]])
     });
-    expect(recording.entries[1]!.actsBefore.size).toBe(0);
+    expect(recording.entries[1]!.actsBefore).toBe(0);
     expect(recording.receipts.get(0)).toBe("changed_nothing");
   });
 

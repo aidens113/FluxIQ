@@ -1,9 +1,9 @@
 import type { ClientGatewayReconcileAnswer, ClientGatewayReconcileRequest } from "@fluxiq/contracts/client-gateway";
-import type { JsonObject } from "../../../core/index.ts";
 import type { ClientGatewayAuditLog } from "../audit-log.ts";
 import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
 import type { ClientGatewayTimer, ClientGatewayTimerSource, InternalSession } from "../types.ts";
+import { clientGatewayCommandClient } from "./command-client.ts";
 import { readClientGatewayReconcileAnswer } from "./answer-reading.ts";
 import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 
@@ -13,7 +13,7 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 // keeps of every command and the results it kept (`landed`, `not_seen`,
 // `running`, `unknown`).
 //
-// Only the client the command was sent to is asked, on the session it went to
+// Only the client the command was sent to (the paired client) is asked, on the session it went to
 // or, when that one is gone, on the session it reconnected on, and only when
 // that session declared it answers (`./session-answers.ts`). A client that
 // says nothing within the answer window is `unknown`. A command still
@@ -27,16 +27,15 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 // wall-clock wait. A live command is never handed one.
 
 /**
- * Where a command was sent: its session, and the client behind it; and, when
- * Core still has them, the act and parameters it carried. The question names
- * all of them (`ClientGatewayReconcileRequest`), so a client that kept nothing
- * of the command can still say whether it could have seen it and whether its
- * act can last.
+ * Where a command was sent: its session, and who answers for it
+ * (`clientGatewayCommandClient`). The question names the session
+ * (`ClientGatewayReconcileRequest`), so a client that kept nothing of the
+ * command can still say whether it could have seen it.
  */
-export type ClientGatewayReconcileRoute = { sessionId: string; clientId: string; actionType?: string | undefined; parameters?: JsonObject | undefined };
+export type ClientGatewayReconcileRoute = { sessionId: string; client: string };
 
 type Waiter = {
-  clientId: string;
+  client: string;
   resolve(answer: ClientGatewayReconcileAnswer): void;
   timer: ClientGatewayTimer;
 };
@@ -84,11 +83,11 @@ export class ClientGatewayCommandReconciler {
    * asked, for a command it is being asked about, and in the closed words;
    * anything else is not an answer and is left to the wait.
    */
-  answer(senderClientId: string, payload: unknown): boolean {
+  answer(sender: string, payload: unknown): boolean {
     const commandId = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? (payload as { commandId?: unknown }).commandId : undefined;
     if (typeof commandId !== "string") return false;
     const waiter = this.waiting.get(commandId);
-    if (!waiter || waiter.clientId !== senderClientId) return false;
+    if (!waiter || waiter.client !== sender) return false;
     const answer = readClientGatewayReconcileAnswer(commandId, payload);
     if (!answer) return false;
     this.finish(commandId, answer);
@@ -107,16 +106,11 @@ export class ClientGatewayCommandReconciler {
     if (!session) return undefined;
     const answer = new Promise<ClientGatewayReconcileAnswer>((resolve) => {
       const timer = this.startWait(commandId, timers, () => this.finish(commandId, { commandId, state: "unknown" }));
-      this.waiting.set(commandId, { clientId: session.clientId, resolve, timer });
+      this.waiting.set(commandId, { client: clientGatewayCommandClient(session), resolve, timer });
     });
     this.deps.audit.record("command.reconcile_asked", "Asked the client what became of a command whose answer never came.", { sessionId: session.sessionId, commandId });
     try {
-      const question: ClientGatewayReconcileRequest = {
-        commandId,
-        sessionId: route.sessionId,
-        ...(route.actionType !== undefined ? { actionType: route.actionType } : {}),
-        ...(route.parameters !== undefined ? { parameters: route.parameters } : {})
-      };
+      const question: ClientGatewayReconcileRequest = { commandId, sessionId: route.sessionId };
       // A session that has just become ready hears its declaration first (`../sessions.ts`, ready gate); it names this open command.
       this.deps.sessions.passReadyGate(session);
       await this.deps.transport.send(session.sessionId, this.deps.transport.message("server.reconcile_command", question, session));
@@ -139,7 +133,7 @@ export class ClientGatewayCommandReconciler {
   private sessionFor(route: ClientGatewayReconcileRoute): InternalSession | undefined {
     const own = this.deps.sessions.get(route.sessionId);
     const candidates = own ? [own, ...this.deps.sessions.list()] : this.deps.sessions.list();
-    return candidates.find((session) => session.status === "ready" && session.clientId === route.clientId && clientGatewaySessionAnswersReconcile(session));
+    return candidates.find((session) => session.status === "ready" && clientGatewayCommandClient(session) === route.client && clientGatewaySessionAnswersReconcile(session));
   }
 
   private async pause(commandId: string, timers: ClientGatewayTimerSource | undefined): Promise<void> {

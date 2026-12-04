@@ -258,3 +258,48 @@ describe("a control the page view printed with no words is said by its kind", ()
     for (const event of seen) expect(JSON.stringify([event.label, event.detail?.title])).not.toMatch(/css-|sc-/u);
   });
 });
+
+// t1134 (G12): an environment's view writes `[<id>] <kind> "<words>" · <actions>`, indented by depth
+// (`../../environment-nodes/view/line-text.ts`), and a call names the id bare or in brackets. The web's
+// `tN` lines are still read beside them until the phase 2 cutover.
+describe("a call on an environment node is named by the words its view line printed", () => {
+  const view = (lines: string[]) => ({ callId: "initial.core.show_more", toolId: "core.show_more", value: { evidence: { view: lines.join("\n") } } });
+  const press = (callId: string, target: string | { handle: string }) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "web.output.dom-click", parameters: { target }, consequences: [] } });
+  const VIEW = [
+    "The environment is still changing; this view may be out of date.",
+    "[nq3vx] button \"Pay \\\"now\\\" please\" · press",
+    "  [nk7ab] checkbox \"Gift wrap\" · press",
+    "  [nmmmm2] icon=\"cart\" · press",
+    "[run-nq3vx] 3 of 9 similar entries shown."
+  ];
+
+  it("reads the id, kind and JSON-quoted words of an indented line, from a bare id and a bracketed one", async () => {
+    const calls = [press("c1", "nq3vx"), press("c2", { handle: "[nk7ab]" }), press("c3", "nmmmm2"), press("c4", "nzzzz4")];
+    let next = calls[0]!;
+    const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => next });
+    await inScope(async () => {
+      for (const [index, each] of calls.entries()) {
+        next = each;
+        await observed.decide({ iteration: index + 1, tools: [], evidence: [view(VIEW)], decisionSchema: {}, canComplete: false });
+        await observed.executeTool({ callId: each.callId, toolId: each.toolId, value: each.input });
+      }
+    });
+    const titles = ended().map((event) => event.detail?.title);
+    expect(titles[0]).toBe("Clicking “Pay \"now\" please”");
+    expect(titles[1]).toMatch(/Gift wrap/u);
+    // A `name="value"` attribute is never the words: the line says no kind and no name.
+    expect(titles[2]).toBe("Clicking on the page");
+    expect(titles[3]).toBe("Clicking on the page");
+    expect(activityActionOf(ended()[1]!)?.target).toBe("Gift wrap");
+  });
+
+  it("reads a one-line view that starts with an id", async () => {
+    const call = press("c1", "[nq3vx]");
+    const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => call });
+    await inScope(async () => {
+      await observed.decide({ iteration: 1, tools: [], evidence: [view(["[nq3vx] link \"Friends\" · press"])], decisionSchema: {}, canComplete: false });
+      await observed.executeTool({ callId: call.callId, toolId: call.toolId, value: call.input });
+    });
+    expect(ended().at(-1)?.detail?.title).toBe("Clicking “Friends”");
+  });
+});

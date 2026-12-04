@@ -1,9 +1,14 @@
 import type { ClientGatewayActionCommand, ClientGatewayActionResult, ClientGatewayEvent, ClientGatewaySession } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayCommandContext } from "../../../client-gateway/index.ts";
 
-/** What became of one command: the client's answer, or why there is none. */
+/**
+ * What became of one command: the client's answer; Core's refusal to send it, so
+ * nothing of it ever left (`unclaimed`, one the gateway never took, so its ledger
+ * holds nothing of it); or no answer to one that was sent.
+ */
 export type EnvironmentClientOutcome =
   | { status: "answered"; result: ClientGatewayActionResult }
+  | { status: "refused_unsent"; code: string; unclaimed?: true }
   | { status: "unanswered"; code: string };
 
 /**

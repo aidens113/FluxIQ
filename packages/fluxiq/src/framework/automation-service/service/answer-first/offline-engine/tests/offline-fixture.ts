@@ -92,6 +92,7 @@ export function engineInputOf(harness: OfflineHarness, fixture: Awaited<ReturnTy
       collaborators: {
         getFlow: async () => await harness.ports.parentFlow(),
         dependencyDigest: async () => "base",
+        runDatasets: () => ({ datasetCaptureReader: () => ({ getReceipt: async () => null, async *chunks() {} }) }),
         catalogue: () => ({ listPublishedFlowSnapshots: async () => [], listFlowPublicationRecords: async () => [] }),
         executor: () => ({ io: { io: harness.io, domainId: "example" }, runtimeService: harness.runtimeService, nativeNodeRuntime: undefined, hostRuntime: undefined })
       },

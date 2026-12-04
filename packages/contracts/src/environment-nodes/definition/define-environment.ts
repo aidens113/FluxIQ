@@ -25,13 +25,13 @@ export function defineEnvironment<A extends EnvironmentActions>(definition: Envi
   if (!nonEmpty(definition.runtime)) throw new EnvironmentDefinitionError("environment.invalid_runtime", "runtime must name the FluxNode runtime this environment serves.");
   const attributes = validateEnvironmentAttributes(definition.attributes);
   const identity = validateEnvironmentIdentity(definition.identity, attributes);
-  const actions = validateEnvironmentActions(definition.actions);
+  const actions = validateEnvironmentActions(definition.actions, attributes);
   if (!nonEmpty(definition.guidance?.instructions)) throw new EnvironmentDefinitionError("environment.invalid_guidance", "guidance.instructions is empty.");
   const words = definition.words ?? DEFAULT_ENVIRONMENT_WORDS;
   if (!nonEmpty(words.view) || !nonEmpty(words.node)) throw new EnvironmentDefinitionError("environment.invalid_words", "words.view and words.node must both be set.");
   const scope = definition.scope;
-  if (scope !== undefined && ((scope.start !== undefined && typeof scope.start !== "function") || (scope.allows !== undefined && typeof scope.allows !== "function"))) {
-    throw new EnvironmentDefinitionError("environment.invalid_scope", "scope.start and scope.allows must be functions.");
+  if (scope !== undefined && [scope.start, scope.allows, scope.atStart].some((hook) => hook !== undefined && typeof hook !== "function")) {
+    throw new EnvironmentDefinitionError("environment.invalid_scope", "scope.start, scope.allows and scope.atStart must be functions.");
   }
   const guidance = Object.freeze({
     instructions: definition.guidance.instructions,
@@ -47,7 +47,9 @@ export function defineEnvironment<A extends EnvironmentActions>(definition: Envi
     recording: Object.freeze({ ...definition.recording }),
     result: definition.result ?? defaultEnvironmentResult,
     ...(definition.lastingAct === undefined ? {} : { lastingAct: definition.lastingAct }),
+    ...(definition.check === undefined ? {} : { check: definition.check }),
     ...(scope === undefined ? {} : { scope: Object.freeze({ ...scope }) }),
+    ...(definition.trace === undefined ? {} : { trace: Object.freeze({ ...definition.trace }) }),
     guidance,
     words: Object.freeze({ ...words })
   });

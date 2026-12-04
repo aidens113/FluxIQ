@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayServerMessage, ClientGatewaySession, ClientGatewaySocket } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewaySessionRegistry } from "./sessions.ts";
 import { ClientGatewayTraceTap } from "./trace-tap/index.ts";
@@ -56,7 +57,7 @@ export class ClientGatewayTransport {
       session = this.sessions.require(sessionId);
       this.trace.outboundMessage(sessionId, message);
       hooks?.prepare();
-      raw = JSON.stringify(message);
+      raw = jsonText(message);
       if (hooks) { session = ready();
         hooks.admit(session);
         session = ready(); }
@@ -91,7 +92,7 @@ export class ClientGatewayTransport {
       if (session.clientId !== clientId || !session.socket) throw new Error("durable_command.socket_unavailable");
       this.trace.outboundMessage(sessionId, message);
       hooks?.prepare();
-      raw = JSON.stringify(message);
+      raw = jsonText(message);
       // Trace sinks and injected timers can synchronously release/revoke/Stop.
       // Re-resolve after all that preparation, before any executable queue entry.
       session = ready();
@@ -123,7 +124,7 @@ export class ClientGatewayTransport {
     if (!socket) return false;
     this.trace.outboundMessage(session.sessionId, message);
     try {
-      const sent = socket.send(JSON.stringify(message));
+      const sent = socket.send(jsonText(message));
       if (sent instanceof Promise) sent.catch(() => { /* best-effort: an unqueued message to a socket that closed mid-send is disposable */ });
       return true;
     } catch {

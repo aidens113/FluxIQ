@@ -78,7 +78,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger, outcomeObserver: observer, close: async () => undefined }) });
     const sessionId = await paired(gateway, () => undefined);
     gateway.onEvent(event => { if (event.type === "client.action_result") events.push(event.message.payload); });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     await tick();
     const result = { commandId: response.commandId, status, payload: { snapshot: { text: "legitimate page evidence ".repeat(16_000), values: new Array(70_000).fill(0) } }, ...(status === "failed" ? { failure: { category: "target_not_found" as const, code: "example.target.not_found", retryable: true, stage: "target_resolution" as const } } : {}) };
     expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(Rules.HASH_LIMIT_BYTES);
@@ -110,7 +110,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       expect(() => Dispatch.readCompletionProof(proof, context, { ...observer })).toThrow("foreign_completion_proof"); }), uncertain: vi.fn(async () => undefined) };
     Outcome.require(context, observer);
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger, outcomeObserver: observer, close: async () => undefined }) }), sessionId = await paired(gateway, () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     await tick();
     await gateway.receive(sessionId, ack(response.commandId));
     expect((await response.result).status).toBe("completed");
@@ -126,7 +126,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       expect(() => Dispatch.readCompletionProof(proof, context, observer)).toThrow("foreign_completion_proof"); }), uncertain: vi.fn(async () => undefined) };
     Outcome.require(context, observer);
     const close = vi.fn(async () => undefined), gateway = new ClientGatewayService({ commandTimeoutMs: 30, resolveCommandLedger: async () => ({ ledger, outcomeObserver: observer, close }) }), sessionId = await paired(gateway, () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context, signal: abort.signal });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context, signal: abort.signal });
     await tick();
     const receive = gateway.receive(sessionId, ack(response.commandId));
     await entered.promise;
@@ -158,7 +158,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     Outcome.require(context, observer);
     const gateway = new ClientGatewayService({ startTimer: timers.source, resolveCommandLedger: async () => ({ ledger, outcomeObserver: observer, close: async () => undefined }) });
     const sessionId = await paired(gateway, raw => { if (JSON.parse(raw).type === "server.execute_action") sends.push(1); });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action", timeoutMs: 200 }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action", timeoutMs: 200 }, { context });
     await tick();
     expect(timers.armed()).toBe(1);
     const receive = gateway.receive(sessionId, ack(response.commandId));
@@ -182,7 +182,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       if (message.type === "server.execute_action") sends.push(1);
       if (message.type === "server.reconcile_command") { asked += 1;
         setTimeout(() => void gateway.receive(sessionId, { id: `reconcile.${asked}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type: "client.reconcile_result", payload: { commandId: message.payload.commandId, state: "unknown" } }), 0); } }, "client.1", variant !== "nobody to ask");
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action", timeoutMs: 200 }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action", timeoutMs: 200 }, { context });
     await tick();
     expect(timers.fireDue()).toBe(1);
     expect(await response.result).toEqual({ status: "outcome_unknown" });
@@ -192,7 +192,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     expect(observer.uncertain).toHaveBeenCalledTimes(1);
     expect(ledger.commitReceipt).not.toHaveBeenCalled();
     expect((await ledger.read(expect.anything()))?.state).toBe("unknown");
-    expect(await gateway.executeAction(sessionId, { actionType: "synthetic.action", timeoutMs: 200 }, { context }).result).toEqual({ status: "outcome_unknown" });
+    expect(await gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action", timeoutMs: 200 }, { context }).result).toEqual({ status: "outcome_unknown" });
     expect(sends).toHaveLength(1);
     await gateway.close();
   });
@@ -200,7 +200,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     const context = Context.issue(owner), observer = { completed: vi.fn(async () => { throw new Error("capture failed"); }), uncertain: vi.fn(async () => { throw new Error("stop notification failed"); }) };
     Outcome.require(context, observer);
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger: memory(), outcomeObserver: observer, close: async () => undefined }) }), sessionId = await paired(gateway, () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     const result = expect(response.result).rejects.toThrow("stop notification failed");
     await tick();
     await expect(gateway.receive(sessionId, ack(response.commandId))).rejects.toThrow("stop notification failed");
@@ -215,7 +215,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       await gate.promise; }), uncertain: vi.fn(async () => undefined) };
     Outcome.require(context, observer);
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger, outcomeObserver: observer, close: async () => undefined }) });
-    const sessionId = await paired(gateway, () => undefined), response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context });
+    const sessionId = await paired(gateway, () => undefined), response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     let resolved = false;
     void response.result.then(() => { resolved = true; });
     await tick();
@@ -232,7 +232,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     Outcome.require(context, observer);
     const gateway = new ClientGatewayService({ commandTimeoutMs: 10, resolveCommandLedger: async () => ({ ledger: memory(), close: async () => undefined }) });
     const sessionId = await paired(gateway, raw => { if (JSON.parse(raw).type === "server.execute_action") sends.push(1); });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context });
     try { await response.result.catch(() => undefined);
       expect(sends).toHaveLength(0);
       expect(observer.uncertain).toHaveBeenCalledTimes(1); } finally { await gateway.close(); }
@@ -248,7 +248,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     const sessionId = await paired(gateway, raw => { const message = JSON.parse(raw);
       if (message.type === "server.execute_action") sends.push(message); });
     gateway.onEvent(event => { if (event.type === "client.action_result") events.push(event.message.payload); });
-    const command = { actionType: "synthetic.action", parameters: { list: [1, 2] } };
+    const command = { actionType: "synthetic.action", lasting: true, parameters: { list: [1, 2] } };
     const response = gateway.executeAction(sessionId, command, { context: Context.issue(owner) });
     let resolved = false;
     void response.result.then(() => { resolved = true; });
@@ -274,10 +274,10 @@ describe("actual gateway explicit durable dispatch boundary", () => {
   it("malformed supplied options/context never falls back; missing port and unready permission refuse before sends", async () => {
     const send = vi.fn(), gateway = new ClientGatewayService(), sessionId = await paired(gateway, send);
     send.mockClear();
-    for (const options of [undefined, null, {}, { context: owner }, { context: Object.create(Context.prototype) }, { context: Context.issue(owner), signal: {} }]) expect(() => gateway.executeAction(sessionId, { actionType: "synthetic.action" }, options as never)).toThrow();
-    await expect(gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).rejects.toThrow("storage_unavailable");
+    for (const options of [undefined, null, {}, { context: owner }, { context: Object.create(Context.prototype) }, { context: Context.issue(owner), signal: {} }]) expect(() => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, options as never)).toThrow();
+    await expect(gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).rejects.toThrow("storage_unavailable");
     const unpaired = gateway.connect({ socket: { send } });
-    expect(() => gateway.executeAction(unpaired.sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) })).toThrow();
+    expect(() => gateway.executeAction(unpaired.sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) })).toThrow();
     expect(send).not.toHaveBeenCalled();
     expect(gateway.outbound(sessionId)).toHaveLength(0);
     await gateway.close();
@@ -288,7 +288,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       return original(claim, receipt); });
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger, close: async () => undefined }) });
     const right = await paired(gateway, () => undefined), wrong = await paired(gateway, () => undefined, "client.wrong");
-    const response = gateway.executeAction(right, { actionType: "synthetic.action" }, { context: Context.issue(owner) });
+    const response = gateway.executeAction(right, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) });
     await tick();
     await gateway.receive(wrong, ack(response.commandId));
     await gateway.receive(right, ack(response.commandId, { payload: { nonfinite: Number.NaN } }));
@@ -310,7 +310,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 20, resolveCommandLedger: async () => ({ ledger, close }) });
     const sessionId = await paired(gateway, raw => { if (JSON.parse(raw).type === "server.execute_action") { sends.push(1);
       if (cause === "send_throw") throw new Error("effect then throw"); } });
-    const abort = new AbortController(), context = Context.issue(owner), response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context, signal: abort.signal });
+    const abort = new AbortController(), context = Context.issue(owner), response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context, signal: abort.signal });
     await tick();
     if (cause === "abort") abort.abort();
     if (cause === "disconnect") gateway.disconnect(sessionId);
@@ -318,18 +318,18 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     expect(await response.result).toEqual({ status: "outcome_unknown" });
     expect(sends).toHaveLength(1);
     expect(close).toHaveBeenCalledTimes(1);
-    if (cause !== "disconnect") { expect(await gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context }).result).toEqual({ status: "outcome_unknown" });
+    if (cause !== "disconnect") { expect(await gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context }).result).toEqual({ status: "outcome_unknown" });
       expect(sends).toHaveLength(1); }
     await gateway.close();
   });
   it("no socket cannot enqueue a durable command, while legacy context-free remains unchanged", async () => {
     const ledger = memory(), gateway = new ClientGatewayService({ commandTimeoutMs: 20, resolveCommandLedger: async () => ({ ledger, close: async () => undefined }) });
     const sessionId = await paired(gateway);
-    expect(await gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).toMatchObject({ status: "refused_unsent", refusal: { code: "socket_unavailable" } });
+    expect(await gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).toMatchObject({ status: "refused_unsent", refusal: { code: "socket_unavailable" } });
     expect(gateway.outbound(sessionId)).toHaveLength(0);
     expect(ledger.claim).not.toHaveBeenCalled();
     expect(ledger.markUnknown).not.toHaveBeenCalled();
-    const legacy = gateway.executeAction(sessionId, { actionType: "synthetic.action" });
+    const legacy = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" });
     await gateway.receive(sessionId, ack(legacy.commandId));
     expect((await legacy.result).status).toBe("succeeded");
     await gateway.close();
@@ -341,7 +341,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       return original(claim); };
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => ({ ledger, close }) }), send = vi.fn(), sessionId = await paired(gateway, send);
     send.mockClear();
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) });
     await entered.promise;
     let closed = false;
     const closing = gateway.close().then(() => { closed = true; });
@@ -353,7 +353,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     expect(ledger.markUnknown).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledTimes(1);
-    expect(() => gateway.executeAction(sessionId, { actionType: "synthetic.action" })).toThrow("closed");
+    expect(() => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" })).toThrow("closed");
   });
   it("receipt COMMIT lost acknowledgement and racing abort preserve committed result; cleanup error surfaces on close", async () => {
     const ledger = memory(), original = ledger.commitReceipt, abort = new AbortController();
@@ -363,7 +363,7 @@ describe("actual gateway explicit durable dispatch boundary", () => {
       throw new Error("lost commit ack"); };
     const lease: ClientGatewayCommandLedgerLease = { ledger, close: async () => { throw new Error("owned cleanup error"); } };
     const gateway = new ClientGatewayService({ resolveCommandLedger: async () => lease }), sessionId = await paired(gateway, () => undefined);
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner), signal: abort.signal });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner), signal: abort.signal });
     await tick();
     await gateway.receive(sessionId, ack(response.commandId));
     expect(await response.result).toMatchObject({ status: "completed" });
@@ -374,14 +374,14 @@ describe("actual gateway explicit durable dispatch boundary", () => {
     const sessionId = await paired(gateway, raw => { if (JSON.parse(raw).type === "server.execute_action") sends.push(1); });
     const original = ledger.claim;
     ledger.claim = async () => { throw new Error("owned claim failure"); };
-    await expect(gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).rejects.toThrow("owned claim failure");
+    await expect(gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) }).result).rejects.toThrow("owned claim failure");
     expect(sends).toHaveLength(0);
     expect(close).toHaveBeenCalledTimes(1);
     ledger.claim = original;
     ledger.commitReceipt = async () => { throw new Error("owned receipt failure"); };
     const events: unknown[] = [];
     gateway.onEvent(event => { if (event.type === "client.action_result") events.push(event); });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: Context.issue(owner) });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: Context.issue(owner) });
     await tick();
     await gateway.receive(sessionId, ack(response.commandId));
     expect(await response.result).toEqual({ status: "outcome_unknown" });

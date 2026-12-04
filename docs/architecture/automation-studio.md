@@ -1459,7 +1459,15 @@ done: on the graph path that is the existing `skip_satisfied_node` rung (the
 expected state already holds); outside a graph it is the optional `checkEffect`
 hook of `automationStudioDispatchWithNodeRetries`, which answers `landed`,
 `not_landed` (the act is made again, as `unacted`) or `unknown`, and the
-outcome then says `lastingAct: "landed"` or `"uncertain"`. A graph run's
+outcome then says `lastingAct: "landed"` or `"uncertain"`. A command whose
+answer was lost and whose client says it is still running
+(`client_gateway.command_running`, the gateway's reading of a reconcile answer
+`running`) is never made again while it runs, on either path and on any node, a
+repeat-safe one included: its assessment always carries `actUncertain`, and its
+effect check never answers `not_landed`, since what has not ended shows nothing
+yet (`engine/automation/defensive/command-running.ts`). A check that shows it
+landed counts it done; otherwise it is `unknown` and the run stops as Outcome
+uncertain. A graph run's
 effect check reads the node's expected state; a node that declares none (a step
 written without `done when:`) is asked of the host's optional `actLanded`
 (`engine/automation/defensive/host-act-landed.ts`, t430), which judges the act from the page and

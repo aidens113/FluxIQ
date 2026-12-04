@@ -72,10 +72,12 @@ function ordered(values: ReadonlyArray<number | string | undefined>, order: Auto
 
 /** The rows' readings, in order, while they fit the allowance: `"Posted 3 days ago" as 2026-10-10`, and how many more rows there are. */
 function readingsOf(cells: readonly unknown[], values: ReadonlyArray<number | string | undefined>, kind: AutomationStudioRecordSortReading, allowance: ModelViewAllowance): string {
-  const rows = cells.map((cell, index) => ({ text: typeof cell === "string" ? cell.replace(/\s+/gu, " ").trim() : JSON.stringify(cell ?? null), value: values[index] }));
+  // A value with parts (a row's own node, a record) holds more than its column shows, so neither it nor what was read of it is quoted (`text` undefined).
+  const rows = cells.map((cell, index) => ({ text: typeof cell === "object" && cell !== null ? undefined : typeof cell === "string" ? cell.replace(/\s+/gu, " ").trim() : JSON.stringify(cell ?? null), value: values[index] }));
   const fit = allowance.first(rows);
   const withTime = kind === "date" && sharesADay(fit.shown.map((row) => row.value));
   const shown = fit.shown.map(({ text, value }) => {
+    if (text === undefined) return `a value with parts as ${value === undefined ? `no ${kind}` : KIND_WORDS[kind]}`;
     const as = value === undefined ? `no ${kind}` : kind === "date" && typeof value === "number" ? dateText(value, withTime) : String(value);
     return `${JSON.stringify(text)} as ${as}`;
   });

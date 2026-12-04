@@ -10,6 +10,7 @@ export default defineConfig({
       "@fluxiq/contracts/client-gateway": `${root}/packages/contracts/src/client-gateway.ts`,
       "@fluxiq/contracts/environment-nodes": `${root}/packages/contracts/src/environment-nodes.ts`,
       "@fluxiq/contracts/core": `${root}/packages/contracts/src/core.ts`,
+      "@fluxiq/contracts/json": `${root}/packages/contracts/src/json.ts`,
       "@fluxiq/contracts": `${root}/packages/contracts/src/index.ts`,
       "fluxiq/automation": `${root}/packages/fluxiq/src/framework/automation-service/public/index.ts`,
       "fluxiq/client-gateway": `${root}/packages/fluxiq/src/client-gateway/index.ts`,

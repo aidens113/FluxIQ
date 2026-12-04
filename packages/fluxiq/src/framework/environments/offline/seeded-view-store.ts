@@ -18,7 +18,7 @@ export class EnvironmentSeededViewStore extends EnvironmentViewStore {
     const start = this.start();
     if (start !== undefined) {
       for (const session of this.sessionsOf.sessions()) {
-        if (session.status === "ready" && this.latest(session.sessionId) === undefined) this.accept(session.sessionId, start);
+        if (session.status === "ready" && this.latest(session.sessionId) === undefined) this.keep(session.sessionId, start);
       }
     }
     return super.sessions();

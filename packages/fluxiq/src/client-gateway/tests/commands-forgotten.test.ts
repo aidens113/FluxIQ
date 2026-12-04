@@ -16,6 +16,7 @@ import {
   type ClientGatewayLateActionResult,
   type ClientGatewayServerMessage
 } from "../index.ts";
+import { pairedCredentials } from "./paired-credentials.ts";
 import type { ClientGatewayTimedWait } from "../service/index.ts";
 
 const ANSWERS: ClientGatewayCapability = { id: "example.reconcile", kind: "action", metadata: { answersReconcile: true } };
@@ -26,7 +27,7 @@ describe("a closed command's late-result record", () => {
     const timers = manualTimers();
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer });
     const client = await pair(gateway, "extension.1", [ANSWERS]);
-    const responses = Array.from({ length: 40 }, (_, index) => gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { slot: index } }));
+    const responses = Array.from({ length: 40 }, (_, index) => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { slot: index } }));
     for (const response of responses) timers.fire(response.commandId);
     for (const response of responses) await expect(response.result).resolves.toMatchObject({ status: "timed_out" });
     const ids = responses.map((response) => response.commandId);
@@ -46,8 +47,8 @@ describe("a closed command's late-result record", () => {
     const timers = manualTimers();
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer });
     const first = await pair(gateway, "extension.1", [ANSWERS]);
-    const before = gateway.executeAction(first.sessionId, { actionType: "example.press" });
-    const after = gateway.executeAction(first.sessionId, { actionType: "example.hold" });
+    const before = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.press" });
+    const after = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.hold" });
     gateway.disconnect(first.sessionId, "socket closed");
     timers.fire(before.commandId);
     await expect(before.result).resolves.toMatchObject({ status: "timed_out" });
@@ -71,7 +72,7 @@ describe("a closed command's late-result record", () => {
     let now = 1_000;
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionMaxAgeMs: 10, now: () => now });
     const first = await pair(gateway, "extension.1", [SILENT]);
-    const command = gateway.executeAction(first.sessionId, { actionType: "example.press" });
+    const command = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.press" });
     gateway.disconnect(first.sessionId, "socket closed");
     const back = await pair(gateway, "extension.1", [SILENT]);
     now += 11;
@@ -91,7 +92,7 @@ describe("a closed command's late-result record", () => {
     let now = 1_000;
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer, endedSessionMaxAgeMs: 10, now: () => now });
     const first = await pair(gateway, "extension.1", [SILENT]);
-    const command = gateway.executeAction(first.sessionId, { actionType: "example.press" });
+    const command = gateway.executeAction(first.sessionId, { lasting: true, actionType: "example.press" });
     timers.fire(command.commandId);
     await expect(command.result).resolves.toMatchObject({ status: "timed_out" });
     gateway.disconnect(first.sessionId, "socket closed");
@@ -111,8 +112,8 @@ describe("a closed command's late-result record", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5, startTimer: timers.startTimer });
     const client = await pair(gateway, "extension.1", [ANSWERS]);
     const other = await pair(gateway, "extension.other", [ANSWERS]);
-    const mine = gateway.executeAction(client.sessionId, { actionType: "example.press" });
-    const theirs = gateway.executeAction(other.sessionId, { actionType: "example.press" });
+    const mine = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
+    const theirs = gateway.executeAction(other.sessionId, { lasting: true, actionType: "example.press" });
     timers.fire(mine.commandId);
     timers.fire(theirs.commandId);
     await expect(mine.result).resolves.toMatchObject({ status: "timed_out" });
@@ -160,8 +161,13 @@ function listen(gateway: ClientGatewayService): ClientGatewayLateActionResult[] 
 
 async function pair(gateway: ClientGatewayService, clientId: string, capabilities: ClientGatewayCapability[]): Promise<Client> {
   const sent: ClientGatewayServerMessage[] = [];
-  const session = gateway.connect({ socket: { send: (raw: string) => { sent.push(JSON.parse(raw) as ClientGatewayServerMessage); } } });
-  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities }));
+  const send = (raw: string) => {
+    const outgoing = JSON.parse(raw) as ClientGatewayServerMessage;
+    sent.push(outgoing);
+    pairedCredentials.keep(gateway, clientId, outgoing);
+  };
+  const session = gateway.connect({ socket: { send } });
+  await gateway.receive(session.sessionId, message("client.hello", { clientId, clientType: "extension", name: clientId, capabilities, ...pairedCredentials.hello(gateway, clientId) }));
   const pairing = gateway.snapshot().pairings.find((item) => item.requestedBySessionId === session.sessionId);
   if (pairing) await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.forgotten" });
   return {

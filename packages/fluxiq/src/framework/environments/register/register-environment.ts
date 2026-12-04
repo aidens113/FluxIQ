@@ -5,23 +5,28 @@ import type { FluxIQ } from "../../index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../runtime/automation-runtimes/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import { environmentClientPort } from "../client/index.ts";
+import type { EnvironmentDataCaptures } from "../data/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import { environmentDomainIo, environmentDomainRegistration } from "../domain/index.ts";
-import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
+import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions, settledEnvironmentDispatch } from "../evidence/index.ts";
+import { createEnvironmentHostRuntime, EnvironmentRunViewStore } from "../host-runtime/index.ts";
 import type { JsonObject } from "../../../core/index.ts";
+import { ClientGatewayRuntimeTransport } from "../../../runtime/index.ts";
+import { automationStudioDomainBuildState } from "../../../runtime/flow-authoring/domain-build-state/index.ts";
 import { environmentNames, type EnvironmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
 import { environmentOfflineEngineActs, environmentTraceStateDomain } from "../offline/index.ts";
 import { environmentRecordingDomain } from "../recording/index.ts";
-import { EnvironmentViewStore } from "../views/index.ts";
+import type { EnvironmentViewStore } from "../views/index.ts";
 import { EnvironmentRegistrationError } from "./registration-error.ts";
 
 /**
  * Registers a defined environment with a FluxIQ instance, so it runs through
  * Core's own engine with Core-minted ids. It compiles into Core's six
  * registrations: the domain, its IO, its recording domain, the native node
- * runtime, the runtime adapter and the evidence runtime, plus the one runtime
- * bundle for the one FluxNode runtime it serves (`environment.runtime`).
+ * runtime, the runtime adapter and the evidence runtime, plus the host runtime
+ * (`../host-runtime/`) and the one runtime bundle for the one FluxNode runtime it
+ * serves (`environment.runtime`).
  *
  * The offline engine is never left out (user, 2026-11-30): the node runtime is
  * bound the environment's half of the state engine, made from what it declares,
@@ -44,22 +49,30 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   const rules = environmentNodeRules(environment);
   refuseUnregistrable(fluxiq, environment, names.domainId, names.adapterId);
   const port = environmentClientPort(fluxiq);
-  const store = new EnvironmentViewStore(environment, names, port);
-  const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port });
+  const store = new EnvironmentRunViewStore(environment, names, port, { sessions: () => fluxiq.programs.clientGateway.snapshot().sessions, acting: () => ClientGatewayRuntimeTransport.acting() });
+  const captures: EnvironmentDataCaptures = {
+    available: () => fluxiq.programs.automationStudio.runDatasets.datasetCaptureWriters.available,
+    reader: (projectId) => fluxiq.programs.automationStudio.runDatasets.datasetCaptureReader(projectId),
+    open: (scope) => fluxiq.programs.automationStudio.runDatasets.datasetCaptureWriters.open(scope)
+  };
+  const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port, captures });
+  const settled = settledEnvironmentDispatch({ environment, rules, names, store, dispatch });
   const nodes = environmentNodeRuntime(environment, rules, names);
-  const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, views: new EnvironmentRunViews(rules) }, environmentSystemInstructions(environment));
+  const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, captures, views: new EnvironmentRunViews(rules, () => automationStudioDomainBuildState(fluxiq, names.domainId)) }, environmentSystemInstructions(environment));
+  const host = createEnvironmentHostRuntime({ environment, rules, names, store });
   const recording = environmentRecordingDomain(environment);
   const traceState = environmentTraceStateDomain(environment, names);
   nodes.bindTraceStateDomain(names.domainId, traceState);
-  AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names));
-  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, nodes, nodesIdentity: null, environment });
+  AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names, captures));
+  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, host, nodes, nodesIdentity: null, environment });
   fluxiq.registerDomain(environmentDomainRegistration(environment, names));
-  fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch }));
+  fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch: settled }));
   if (recording) fluxiq.programs.automationStudio.registerRecordingDomain(recording);
   if (fluxiq.activeDomainId === null) fluxiq.programs.automationStudio.bindIoRuntime(fluxiq.io, names.domainId);
   fluxiq.bindAutomationStudioNativeNodeRuntime(nodes);
-  fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, dispatch));
+  fluxiq.runtime.registerAdapter(environmentRuntimeAdapter(environment, names, settled));
   fluxiq.programs.automationStudio.bindLlmEvidenceRuntime(evidence);
+  fluxiq.programs.automationStudio.bindHostRuntime(host);
   store.listen();
   // A trace claims a session at its first command, after the client sent the screen that command begins on: the claim records what Core holds, so no message asks the client for it (`../offline/start-view.ts`).
   fluxiq.programs.clientGateway.traceHolders.add((sessionId) => environmentHeldView(store, names, sessionId));

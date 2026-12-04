@@ -145,7 +145,9 @@ export type AutomationStudioFlowDraftAmendmentRefusal = {
    * "a parameter it already has, as the draft shows it" -- which it had, four
    * decisions running. The telling says a press has no value to vary
    * (`../../llm/draft-amendment-feedback/index.ts`); the code stays, since the chat
-   * wording is keyed by it.
+   * wording is keyed by it. A control the step does hold, as what the host
+   * found, is the same: only a field of its row may take its place
+   * (`./held-control.ts`).
    */
   control?: true;
   /**

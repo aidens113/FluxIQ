@@ -87,7 +87,7 @@ export async function automationStudioStepFailedAttempt(
   await options.commandRun?.checkpoint();
   // C6 step 4: the effect check, before anything below can make the act again or take the run elsewhere.
   if (fault?.actUncertain) {
-    const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(failedNode, options, actionEffect), attempts[attemptIndex]!, ctx.arrival.attempts);
+    const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(failedNode, options, actionEffect), attempts[attemptIndex]!, ctx.arrival.attempts, attempts[attemptIndex]!.failure);
     attempts[attemptIndex] = { ...attempts[attemptIndex]!, effectCheck: { result, checkedAt: now() } };
     await options.commandRun?.checkpoint();
     if (options.signal?.aborted) return { kind: "return", trace: automationStudioEndedTrace(ctx, "cancelled", failedNode.id, "Run cancelled.") };

@@ -17,8 +17,10 @@
 // 3. The page each lasting act was pressed on, this attempt's acts then carried acts, newest first, where the trail holds
 //    it, and then the page each step landed on, newest first (`./trail-pages.ts`). Each is named `trail.<n>`, the trail
 //    entry that holds it.
-// A page whose text an earlier one already showed is not shown again. Core never reads a line's text: texts are compared
-// for equality and measured by length.
+// A page whose text an earlier one already showed, or the summary itself already states whole (an environment's state is
+// its view, `stated`), is not shown again. Core never reads a line's text: texts are compared for equality and measured by
+// length, apart from the node id Core itself prints first on a line of an environment's view, which a view taken by Core's
+// own look has none of.
 //
 // **Within the model-view allowance.** Page data in one request stays within the one model-view allowance
 // (`../../model-presentation/view-allowance.ts`, estimated tokens as UTF-8 bytes / 3; user, 2026-11-28: "we can cap it by
@@ -39,6 +41,9 @@ import { automationStudioJudgePageOf } from "./page-of.ts";
 import { automationStudioJudgeTrailPages } from "./trail-pages.ts";
 import { AutomationStudioJudgeWitnessPages } from "./witness-pages.ts";
 
+/** The node id Core prints first on a line of an environment's view (`runtime/environment-nodes/view/line-text.ts`). */
+const LINE_NODE_ID = /^( *)\[n[a-z2-7]{4,52}\] ?/u;
+
 /** What the views are told under: Core's words, generic. */
 const NOTE = "The page text of each view named here, as the model working on the target read it: one line per element, in page order. endView is the page the work ended on; witnesses.before the page before its first lasting act; trail.<n> the page trail entry n answered with: the page a lasting act was pressed on, or a page a step landed on. It is evidence, as the rows and the trail are. Where a view says linesNotShown, that many of its lines did not fit this request's page budget and are not shown.";
 
@@ -48,9 +53,9 @@ export class AutomationStudioJudgePageViews {
   /**
    * The page views of `views` (the summary's `endView`, `witnesses` and the trail's entries, as held), within the page
    * allowance and screened as every value the judge is sent is (header); `undefined` where none holds a page. `before`: a
-   * lasting act ran, so the before view is one the judge needs.
+   * lasting act ran, so the before view is one the judge needs. `stated` is what the summary itself says of the views.
    */
-  static read(views: { endView?: JsonValue | undefined; witnesses?: JsonValue | undefined; trail?: readonly AutomationStudioResultTrailShownStep[] | undefined }, before: boolean, deniedKeys: readonly string[], allowanceTokens: number = MODEL_VIEW_ALLOWANCE_TOKENS): JsonObject | undefined {
+  static read(views: { endView?: JsonValue | undefined; witnesses?: JsonValue | undefined; trail?: readonly AutomationStudioResultTrailShownStep[] | undefined; stated?: readonly (JsonValue | undefined)[] | undefined }, before: boolean, deniedKeys: readonly string[], allowanceTokens: number = MODEL_VIEW_ALLOWANCE_TOKENS): JsonObject | undefined {
     const witnesses = object(views.witnesses);
     const named: [string, AutomationStudioLlmPageView | undefined][] = [
       ["endView", automationStudioJudgePageOf(views.endView)],
@@ -60,13 +65,16 @@ export class AutomationStudioJudgePageViews {
     ];
     let left = allowanceTokens;
     const shown: JsonObject = {};
-    const texts = new Set<string>();
+    const texts = new Set<string>((views.stated ?? []).flatMap((value) => {
+      const page = automationStudioJudgePageOf(value);
+      return page === undefined ? [] : [comparedText(page)];
+    }));
     for (const [name, page] of named) {
       if (page === undefined) continue;
       const lines = page.lines.map((line) => line.text);
-      const whole = lines.join("\n");
-      if (texts.has(whole)) continue;
-      texts.add(whole);
+      const compared = comparedText(page);
+      if (texts.has(compared)) continue;
+      texts.add(compared);
       const fit = fitting(lines, left);
       left -= fit.size;
       shown[name] = { text: lines.slice(0, fit.lines).join("\n"), ...(fit.lines < lines.length ? { linesNotShown: lines.length - fit.lines } : {}) };
@@ -101,6 +109,11 @@ export class AutomationStudioJudgePageViews {
     this.keep(sent, views);
     return sent;
   }
+}
+
+/** A page's text as one is told from another by (header). */
+function comparedText(page: AutomationStudioLlmPageView): string {
+  return page.lines.map((line) => line.text.replace(LINE_NODE_ID, "$1")).join("\n");
 }
 
 /** How many of `lines` fit `left` estimated tokens whole, in order, and their estimated size joined by "\n". */

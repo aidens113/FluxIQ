@@ -53,6 +53,24 @@ describe("a run's humanness on the command the runtime policy dispatcher sends",
   });
 });
 
+describe("whether the act can last, on the command the runtime policy dispatcher sends", () => {
+  it("is what the dispatch context says, false included", async () => {
+    const commands: Array<Record<string, unknown>> = [];
+    await createRuntimePolicyEffectDispatcher(ioWith(), "example", runtimeCapturing(commands))(effect, { lasting: true });
+    await createRuntimePolicyEffectDispatcher(ioWith(), "example", runtimeCapturing(commands))(effect, { lasting: false });
+    expect(commands.map((command) => command.lasting)).toEqual([true, false]);
+  });
+});
+
+describe("what a failed output said of itself", () => {
+  it("is what the run is told, before the code it failed with", async () => {
+    const said = await dispatchPolicyOutput(ioWith(() => ({ ok: false, outputId: "activate-element", message: "The press found its control covered.", error: "target_covered" })), "example", action);
+    expect(said).toMatchObject({ status: "failed", message: "The press found its control covered." });
+    const unsaid = await dispatchPolicyOutput(ioWith(() => ({ ok: false, outputId: "activate-element", error: "target_covered" })), "example", action);
+    expect(unsaid).toMatchObject({ status: "failed", message: "target_covered" });
+  });
+});
+
 describe("a domain's output target preparer", () => {
   it("leaves parameters unread and claims nothing when no domain registered one", async () => {
     const parameters = { target: { kind: "custom", opaque: "domain-owned" }, empty: [] };

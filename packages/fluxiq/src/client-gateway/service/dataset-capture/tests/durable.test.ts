@@ -46,7 +46,7 @@ describe("durable command capture result authority", () => {
       const pairing = gateway.snapshot().pairings.find((value) => value.requestedBySessionId === session.sessionId)!;
       await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "synthetic.user" });
       gateway.onEvent((event) => { if (event.type === "client.action_result") diagnostics.push(event.message.payload); });
-      const action = gateway.executeAction(session.sessionId, { actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } }, { context });
+      const action = gateway.executeAction(session.sessionId, { lasting: true, actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } }, { context });
       await dispatched;
       if (action.message.type !== "server.execute_action") throw new Error("capture action missing");
       const grant = action.message.payload.datasetCapture!;

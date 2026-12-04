@@ -5,6 +5,31 @@ import { ClientGatewayCommandContext, ClientGatewayCommandLedgerController, Clie
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "../../client-gateway/service/command-ledger/index.ts";
 
 describe("ClientGatewayRuntimeTransport", () => {
+  it("tells the gateway's audit of a subscriber that fails on an event, leaves nothing unhandled, and goes on", async () => {
+    const unhandled: unknown[] = [];
+    const hear = (error: unknown): void => { unhandled.push(error); };
+    process.on("unhandledRejection", hear);
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
+    const transport = new ClientGatewayRuntimeTransport({ gateway });
+    let failing = true;
+    const heard: string[] = [];
+    transport.onEvent(async (event) => {
+      if (failing) throw new RangeError("Maximum call stack size exceeded");
+      heard.push(event.type);
+    });
+    const paired = await pairGatewayClient(gateway, "extension.deep", "user.web");
+    await gateway.receive(paired.sessionId, clientMessage("client.state_update", { state: {} }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gateway.snapshot().auditLog.filter((entry) => entry.type === "runtime.event_not_forwarded").map((entry) => entry.metadata)).toContainEqual({ sessionId: paired.sessionId, eventType: "client.state_update", error: "RangeError" });
+    failing = false;
+    await gateway.receive(paired.sessionId, clientMessage("client.state_update", { state: {} }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heard).toHaveLength(1);
+    expect(unhandled).toEqual([]);
+    process.off("unhandledRejection", hear);
+    await gateway.close();
+  });
+
   it("lifts a measured payload fact from ordinary and completed durable results without changing the wire result", async () => {
     for (const durable of [false, true]) {
       let record: ClientGatewayCommandRecord | null = null;
@@ -33,7 +58,7 @@ describe("ClientGatewayRuntimeTransport", () => {
       const transport = new ClientGatewayRuntimeTransport({ gateway });
       const context = ClientGatewayCommandContext.issue({ projectId: "project.control", runId: "run.control", flowId: "flow.control", invocationId: "invoke.control", attemptId: "attempt.control", effectOrdinal: 0 });
       ClientGatewayCommandOutcome.require(context, observer);
-      const pending = transport.dispatch({ kind: "execute_action", actionType: "web.dom.click" }, durable ? { commandContext: context } : {});
+      const pending = transport.dispatch({ kind: "execute_action", lasting: true, actionType: "web.dom.click" }, durable ? { commandContext: context } : {});
       let commandId = "";
       for (let turn = 0; turn < 50 && !commandId; turn += 1) {
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -72,7 +97,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const transport = new ClientGatewayRuntimeTransport({ gateway });
 
     const resultPromise = transport.dispatch({
-      kind: "execute_action",
+      kind: "execute_action", lasting: true,
       domainId: "web-automation",
       actionType: "web.dom.click",
       parameters: { selector: "#save" }
@@ -93,7 +118,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
     const paired = await pairGatewayClient(gateway, "extension.humanness", "user.web");
     const transport = new ClientGatewayRuntimeTransport({ gateway });
-    const base = { kind: "execute_action" as const, domainId: "web-automation", actionType: "web.dom.click", parameters: { selector: "#save" } };
+    const base = { kind: "execute_action" as const, lasting: true, domainId: "web-automation", actionType: "web.dom.click", parameters: { selector: "#save" } };
     const sent = () => gateway.outbound(paired.sessionId).filter((message) => message.type === "server.execute_action").map((message) => message.payload as Record<string, unknown>);
     void transport.dispatch({ ...base, humanness: 60 }).catch(() => undefined);
     void transport.dispatch({ ...base, humanness: 0 }).catch(() => undefined);
@@ -102,14 +127,28 @@ describe("ClientGatewayRuntimeTransport", () => {
     expect(sixty?.humanness).toBe(60);
     expect(zero?.humanness).toBe(0);
     expect(absent).not.toHaveProperty("humanness");
-    expect(Object.keys(absent ?? {}).sort()).toEqual(["actionType", "commandId", "parameters", "runContext"].filter((key) => key in (absent ?? {})).sort());
+    expect(Object.keys(absent ?? {}).sort()).toEqual(["actionType", "commandId", "lasting", "parameters", "runContext"].filter((key) => key in (absent ?? {})).sort());
+  });
+
+  it("carries whether the act can last as the command said it, and refuses unsent a command that does not say", async () => {
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
+    const paired = await pairGatewayClient(gateway, "extension.lasting", "user.web");
+    const transport = new ClientGatewayRuntimeTransport({ gateway });
+    const base = { kind: "execute_action" as const, domainId: "web-automation", actionType: "web.dom.click", parameters: { selector: "#save" } };
+    const sent = () => gateway.outbound(paired.sessionId).filter((message) => message.type === "server.execute_action").map((message) => message.payload as Record<string, unknown>);
+    void transport.dispatch({ ...base, lasting: true }).catch(() => undefined);
+    void transport.dispatch({ ...base, lasting: false }).catch(() => undefined);
+    expect(sent().map((payload) => payload.lasting)).toEqual([true, false]);
+    await expect(transport.dispatch({ ...base, commandId: "command.unsaid" })).resolves.toMatchObject({ commandId: "command.unsaid", status: "rejected" });
+    await expect(transport.dispatch({ ...base, commandId: "command.word", lasting: "no" as unknown as boolean })).resolves.toMatchObject({ commandId: "command.word", status: "rejected" });
+    expect(sent()).toHaveLength(2);
   });
 
   it("copies the humanness misclick mark onto the wire command only when it is set", async () => {
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
     const paired = await pairGatewayClient(gateway, "extension.misclick", "user.web");
     const transport = new ClientGatewayRuntimeTransport({ gateway });
-    const base = { kind: "execute_action" as const, domainId: "web-automation", actionType: "web.dom.click", parameters: { selector: "#save" }, humanness: 60 };
+    const base = { kind: "execute_action" as const, lasting: true, domainId: "web-automation", actionType: "web.dom.click", parameters: { selector: "#save" }, humanness: 60 };
     const sent = () => gateway.outbound(paired.sessionId).filter((message) => message.type === "server.execute_action").map((message) => message.payload as Record<string, unknown>);
     void transport.dispatch({ ...base, humannessMisclick: true }).catch(() => undefined);
     void transport.dispatch(base).catch(() => undefined);
@@ -131,7 +170,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const runtime = new RuntimeService();
     runtime.registerTransport(new ClientGatewayRuntimeTransport({ gateway }));
 
-    const resultPromise = runtime.dispatch({ kind: "execute_action", domainId: "web-automation", outputId: "web.dom.click", actionType: "web.dom.click", parameters: { selector: "#save" } });
+    const resultPromise = runtime.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", outputId: "web.dom.click", actionType: "web.dom.click", parameters: { selector: "#save" } });
     let executeMessage: ReturnType<ClientGatewayService["outbound"]>[number] | undefined;
     for (let turn = 0; turn < 50 && !executeMessage; turn += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -157,7 +196,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const newer = await pairGatewayClient(gateway, "extension.twice", "user.web");
     const transport = new ClientGatewayRuntimeTransport({ gateway });
 
-    const dispatched = transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" }, { preferredClientId: "extension.twice" });
+    const dispatched = transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" }, { preferredClientId: "extension.twice" });
     expect(lastExecuteCommandId(gateway, older.sessionId)).toBe("");
     const commandId = lastExecuteCommandId(gateway, newer.sessionId);
     expect(commandId).not.toBe("");
@@ -181,9 +220,9 @@ describe("ClientGatewayRuntimeTransport", () => {
     } as unknown as ClientGatewayService;
     const transport = new ClientGatewayRuntimeTransport({ gateway });
 
-    await transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" }, { preferredClientId: "extension.orphaned" });
-    await transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" }, { preferredSessionId: "session.orphan" });
-    await transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    await transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" }, { preferredClientId: "extension.orphaned" });
+    await transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" }, { preferredSessionId: "session.orphan" });
+    await transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
     expect(sentTo).toEqual(["session.live", "session.live", "session.live"]);
   });
 
@@ -194,7 +233,7 @@ describe("ClientGatewayRuntimeTransport", () => {
 
     await expect(transport.dispatch({
       commandId: "command.nope",
-      kind: "execute_action",
+      kind: "execute_action", lasting: true,
       domainId: "missing",
       actionType: "web.dom.click"
     })).resolves.toMatchObject({
@@ -231,7 +270,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const transport = new ClientGatewayRuntimeTransport({ gateway });
     const failure = { category: "target_not_found", code: "web.target.selector_miss", retryable: true, stage: "target_resolution" } as const;
 
-    const reported = transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    const reported = transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
     await gateway.receive(paired.sessionId, clientMessage("client.action_result", {
       commandId: lastExecuteCommandId(gateway, paired.sessionId),
       status: "failed",
@@ -240,7 +279,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     }));
     await expect(reported).resolves.toMatchObject({ status: "failed", message: "No element matched.", failure });
 
-    const malformed = transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    const malformed = transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
     await gateway.receive(paired.sessionId, clientMessage("client.action_result", {
       commandId: lastExecuteCommandId(gateway, paired.sessionId),
       status: "failed",
@@ -274,7 +313,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     runtime.registerTransport(new ClientGatewayRuntimeTransport({ gateway }));
     const results: unknown[] = [];
     runtime.onEvent(event => { if (event.type === "command.result") results.push(event.result); });
-    const pending = runtime.dispatch({ commandId: "command.authoritative", kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+    const pending = runtime.dispatch({ commandId: "command.authoritative", kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
     let commandId = "";
     await expect.poll(() => (commandId = lastExecuteCommandId(gateway, paired.sessionId))).not.toBe("");
     const failure = { category: "auth_required", code: "web.auth.login_page", retryable: false } as const;
@@ -294,7 +333,7 @@ describe("ClientGatewayRuntimeTransport", () => {
     const results: unknown[] = [];
     transport.onEvent((event) => { if (event.type === "command.result") results.push(event.result); });
     for (const clearedWait of [{ waitedMs: 12, extra: "discard" }, { waitedMs: -1 }, { waitedMs: 1.5 }, { waitedMs: "12" }, null]) {
-      const dispatched = transport.dispatch({ kind: "execute_action", domainId: "web-automation", actionType: "web.dom.click" });
+      const dispatched = transport.dispatch({ kind: "execute_action", lasting: true, domainId: "web-automation", actionType: "web.dom.click" });
       await gateway.receive(paired.sessionId, clientMessage("client.action_result", {
         commandId: lastExecuteCommandId(gateway, paired.sessionId), status: "failed", clearedWait: clearedWait as unknown as { waitedMs: number }, payload: { checkWait: { waitedMs: 99 } }
       }));

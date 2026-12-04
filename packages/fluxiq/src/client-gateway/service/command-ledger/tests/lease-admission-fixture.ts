@@ -73,7 +73,7 @@ export async function leaseAdmissionFixture(options: { pause?: "resolve" | "clai
   const scope = automationStudioProjectHostLeaseScope({ capacity: 1, acquire: () => ({ resourceKey: "synthetic.host", epoch: ++epoch }), release: () => undefined }, binding);
   return {
     gateway, sessionId, actions, scope, binding, context, observer, ledger, resolve, entered, proceed, abort, metadata,
-    dispatch: () => gateway.executeAction(sessionId, { actionType: "synthetic.act" }, { context, signal: abort.signal }),
+    dispatch: () => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act" }, { context, signal: abort.signal }),
     saved: () => record,
     async close() { proceed();
       await gateway.close();

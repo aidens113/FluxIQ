@@ -1,34 +1,18 @@
-import type { JsonObject, JsonValue } from "../../../../core/index.ts";
-import { EnvironmentFoundValues } from "./found-values.ts";
+import type { JsonObject } from "../../../../core/index.ts";
 import type { EnvironmentModelLens } from "./lens.ts";
 import { environmentProjectedValue } from "./projected-value.ts";
-import { environmentScreenedValue } from "./screened-value.ts";
-import type { EnvironmentSeenValues } from "./seen-values.ts";
 
 /**
  * What a model reads of any request on an environment's work (the binding's
- * `projectForModel`), in two lines:
+ * `projectForModel`): every node record Core wrote in it keeps only the
+ * attributes the environment shows (`environmentProjectedValue`), and the rest
+ * of the request, the person's words and Core's own included, is as it was.
  *
- * 1. By structure (`environmentProjectedValue`): an identity record exactly as
- *    Core writes it keeps only its attributes the model is shown, and every
- *    other value shaped like a record or an attribute map, however it is wrapped
- *    or written, is withheld whole.
- * 2. By value (`environmentScreenedValue`): text, keys and numbers that repeat a
- *    value the model is not shown, of a record met in this request or of a view
- *    a connected client sent (`EnvironmentSeenValues`), are withheld whole.
- *
- * A request whose whole context was withheld is sent as `{ withheld }`, never
- * as it was.
+ * Nothing in a request is searched for values. An attribute the environment does
+ * not show reaches no carrier in the first place: a view, an answer and a preview
+ * are written from shown attributes, and a client's own words are screened for
+ * secrets where they arrive (`../../client-text/`).
  */
-export function environmentModelProjection(lens: EnvironmentModelLens, seen: EnvironmentSeenValues): (context: JsonObject) => JsonObject {
-  return (context) => {
-    const found = new EnvironmentFoundValues();
-    const projected = environmentProjectedValue(lens, context, found);
-    const held = [...seen.held(), found.held([lens.ownWords, ...seen.shownWords()])];
-    return asObject(environmentScreenedValue(projected, held));
-  };
-}
-
-function asObject(value: JsonValue): JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : { withheld: value };
+export function environmentModelProjection(lens: EnvironmentModelLens): (context: JsonObject) => JsonObject {
+  return (context) => environmentProjectedValue(lens, context) as JsonObject;
 }

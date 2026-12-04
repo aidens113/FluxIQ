@@ -52,15 +52,15 @@ describe("the assessment of an uncertain act", () => {
 
 describe("the one hook", () => {
   it("answers unknown with no check, for a check that threw, and for an answer outside the three", async () => {
-    expect(await automationStudioRunEffectCheck(undefined, 1, 1)).toBe("unknown");
+    expect(await automationStudioRunEffectCheck(undefined, 1, 1, undefined)).toBe("unknown");
     const broken = async (): Promise<AutomationStudioEffectCheckResult> => {
       throw new Error("page gone");
     };
-    expect(await automationStudioRunEffectCheck(broken, 1, 1)).toBe("unknown");
+    expect(await automationStudioRunEffectCheck(broken, 1, 1, undefined)).toBe("unknown");
     // A host that answers outside the vocabulary, as untyped JavaScript could.
     const maybe: AutomationStudioEffectCheckResult = JSON.parse("\"maybe\"");
-    expect(await automationStudioRunEffectCheck(async () => maybe, 1, 1)).toBe("unknown");
-    expect(await automationStudioRunEffectCheck(async () => "landed", 1, 1)).toBe("landed");
+    expect(await automationStudioRunEffectCheck(async () => maybe, 1, 1, undefined)).toBe("unknown");
+    expect(await automationStudioRunEffectCheck(async () => "landed", 1, 1, undefined)).toBe("landed");
   });
 });
 

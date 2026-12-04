@@ -94,7 +94,8 @@ function union(acts: readonly AutomationStudioAttemptActEntry[]): AutomationStud
     const known = held.get(act.id);
     // The steps it is named by are a union too (`./record.ts`, "An act named by the step it became"): each names a step of a Flow some attempt saved.
     const steps = [...new Set([...(known?.steps ?? []), ...(act.steps ?? [])])];
-    held.set(act.id, known ? { ...act, ...(known.doneInAchieved || act.doneInAchieved ? { doneInAchieved: true as const } : {}), keys: [...new Set([...known.keys, ...act.keys])], rows: [...new Set([...known.rows, ...act.rows])], actions: [...new Set([...known.actions, ...act.actions])], ...(steps.length > 0 ? { steps } : {}) } : act);
+    const targets = [...new Map([...(known?.targets ?? []), ...(act.targets ?? [])].map((form) => [form.key, form])).values()];
+    held.set(act.id, known ? { ...act, ...(known.doneInAchieved || act.doneInAchieved ? { doneInAchieved: true as const } : {}), keys: [...new Set([...known.keys, ...act.keys])], rows: [...new Set([...known.rows, ...act.rows])], actions: [...new Set([...known.actions, ...act.actions])], ...(steps.length > 0 ? { steps } : {}), ...(targets.length > 0 ? { targets } : {}) } : act);
   }
   return [...held.values()];
 }

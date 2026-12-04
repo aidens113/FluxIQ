@@ -6,7 +6,7 @@ import { AutomationStudioHostLeaseScope } from "../lease-scope.ts";
 import { StubHost } from "./stub-host.ts";
 
 const target = (domainId: string | null | undefined, sessionId = "session.a") => ({ sessionId, domainId });
-const command = { actionType: "synthetic.act" };
+const command = { actionType: "synthetic.act", lasting: true };
 
 describe("instance and domain host lease authority", () => {
   it("ignores another owner's frame and strictness, even in the same domain", async () => {

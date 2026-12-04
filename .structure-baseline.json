@@ -232,7 +232,7 @@
       "packages/fluxiq/src/programs/secret-keys/runtime/value-sealer.ts": 1
     },
     "file-lines": {
-      "packages/fluxiq/src/framework/automation-service/service.ts": 3700
+      "packages/fluxiq/src/framework/automation-service/service.ts": 3699
     },
     "import-cycles": {
       "apps/web/src/features/automation-studio/views/canonical-view-definitions.tsx": 10,
@@ -1059,7 +1059,6 @@
       "packages/fluxiq/src/runtime/llm/diagnosis-instructions.ts::c5e802ceca721bdd590fe22f419b0e0a658be464ede69074acef09a4c06a6264": 1,
       "packages/fluxiq/src/runtime/llm/diagnosis-instructions.ts::d8c6d1f771094eab90c539b944080c1548eb752da8c1ae8e06c0b35f9d5fdc53": 1,
       "packages/fluxiq/src/runtime/llm/diagnosis-instructions.ts::dabdf7cc0be58a514028ff81c06630b4eca703ec9a1d768738ba02287f51862e": 1,
-      "packages/fluxiq/src/runtime/llm/draft-amendment-feedback/did-not-work.ts::f3e340cf7f13ceb1793f066c8cd82513c9cf19e970ec38475389394beb3e246b": 1,
       "packages/fluxiq/src/runtime/llm/draft-amendment-feedback/fallback.ts::00e60763794fd1b2465b02e9636123e8943e10ab040198b422cddd03af74729f": 1,
       "packages/fluxiq/src/runtime/llm/draft-amendment-feedback/fallback.ts::71d227e93a294053c5bfca9adcbbca2bbb575a664a621cd11ef627c5ee5eb0a8": 1,
       "packages/fluxiq/src/runtime/llm/draft-amendment-feedback/feedback.ts::5d33e087cb7fe99855360d74570be50324fb1d656153b633f7830368c109ac1d": 1,
@@ -1133,7 +1132,6 @@
       "packages/fluxiq/src/runtime/llm/repeat-guard/loop-detection/feedback.ts::bb4f9c8c846b08d6add8d5de9f84107b97ef9d12b7274fb60e62802bf7808398": 1,
       "packages/fluxiq/src/runtime/llm/repeat-guard/loop-detection/feedback.ts::cff206c0825cc062f2f13a1758a94b230c9ad74202f4ded4c8b21e7c7121cfa3": 1,
       "packages/fluxiq/src/runtime/llm/repeat-guard/loop-detection/feedback.ts::eb5a9cbe8954230975b14130cc8ec366fd312f71e1eb535eae5124c67d638246": 1,
-      "packages/fluxiq/src/runtime/llm/tool-failure.ts::665b13eaf3b2bd40edd953f0680ecb78a2dec325151cc42fdf98f4124199c46a": 1,
       "packages/fluxiq/src/runtime/llm/view-channel/description.ts::3d5f90c0ff4e3d6ae74b05ad344486fb4ca95b3a10e8e1ddda8b7fa0471787d2": 1,
       "packages/fluxiq/src/runtime/parking/person-needed-ask.ts::8ca11a1cb9c18f11b668b338c50e0fc2490293b519a3112604b06d68b1cee6d6": 1,
       "packages/fluxiq/src/runtime/project-parts/card/start-check.ts::91b9a97025220dce32240536aff4e87eb497e14ab97dd8845e860ae2c9e9bf3c": 1,

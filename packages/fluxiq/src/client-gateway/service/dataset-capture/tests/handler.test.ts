@@ -1,6 +1,8 @@
 // @fluxiq-test-group real-sql
 import { describe, expect, it } from "vitest";
 import type { ClientGatewayDatasetCaptureAck, ClientGatewayDatasetCaptureRequest, ClientGatewaySession } from "@fluxiq/contracts/client-gateway";
+import type { JsonValue } from "@fluxiq/contracts/core";
+import type { AutomationStudioDatasetCaptureReceipt } from "@fluxiq/contracts/records";
 import { CLIENT_GATEWAY_DATASET_CAPTURE_CAPABILITY } from "@fluxiq/contracts/client-gateway";
 import { captureBytes, captureChunk, captureFixture, finishCapture } from "../../../../framework/persistence/automation/project/dataset-captures/tests/fixture.ts";
 import { ClientGatewayDatasetCaptureHandler } from "../index.ts";
@@ -54,6 +56,13 @@ describe("command-bound capture transport", () => {
     expect(await captureBytes(await open(), captureId)).toEqual(all);
   }));
 
+  it("names what a command streams by a name of its own, the same each time and never the command's id", async () => fixture(async ({ grant, handler }) => {
+    await handler.releaseGrants("command.one");
+    expect(handler.issue(session(), "command.one")).toEqual(grant);
+    expect(handler.issue(session(), "command.two")!.datasetId).not.toBe(grant.datasetId);
+    expect([grant.datasetId, grant.sourceKey]).not.toContain("command.one");
+  }));
+
   it("rejects forged owners, foreign sessions/commands/captures and no longer outstanding commands", async () => fixture(async ({ grant, send, handler, alive, open }) => {
     const begin = { datasetId: grant.datasetId, sourceKey: grant.sourceKey, schemaKey: "synthetic.v1", mediaType: "application/json" };
     expect(await send("begin", { ...begin, projectId: "project.other" })).toMatchObject({ ok: false, code: "capture.invalid_request" });
@@ -95,6 +104,24 @@ describe("command-bound capture transport", () => {
     expect(await send("append", captureChunk(captureId, 0, Buffer.from("safe")))).toMatchObject({ ok: false, code: "capture.storage_failed" });
     expect(await handler.settled("command.one", { commandId: "command.one", status: "succeeded" })).toMatchObject({ status: "failed", error: "capture.required_not_finished" });
   }, { failAppend: true }));
+
+  it("takes a recorded answer's captures only as the host holds them, and none it does not", async () => {
+    const receipt: AutomationStudioDatasetCaptureReceipt = { version: 1, captureId: "capture.recorded", datasetId: "data", state: "complete", recordCount: 1, byteCount: 2, chunkCount: 1, digest: "0", exclusions: { count: 0, reasons: [] }, issues: [] };
+    const answer = (datasetCaptures: unknown) => ({ commandId: "command.replayed", status: "succeeded" as const, payload: { datasetCaptures: datasetCaptures as JsonValue } });
+    const handlerOf = (recorded?: (captureId: string) => Promise<AutomationStudioDatasetCaptureReceipt | null>) => new ClientGatewayDatasetCaptureHandler({ outstanding: () => true, storage: { owner: () => undefined, open: async () => { throw new Error("capture.storage_failed"); }, ...(recorded ? { recorded } : {}) } });
+    const held = async (captureId: string) => (captureId === receipt.captureId ? receipt : null);
+    expect(await handlerOf(held).settled("command.replayed", answer([receipt]))).toEqual(answer([receipt]));
+    const refused = "capture.receipt_not_authorized";
+    const gone = async () => { throw new Error("gone"); };
+    for (const [handler, claimed, error] of [
+      [handlerOf(held), [{ ...receipt, recordCount: 9 }], refused], [handlerOf(held), [receipt, { ...receipt, captureId: "capture.other" }], refused], [handlerOf(held), "capture.recorded", refused], [handlerOf(held), [null], refused],
+      [handlerOf(async () => null), [receipt], refused], [handlerOf(), [receipt], refused], [handlerOf(gone), [receipt], "capture.storage_failed"]
+    ] as const) {
+      const settled = await handler.settled("command.replayed", answer(claimed));
+      expect(settled).toMatchObject({ status: "failed", error });
+      expect(JSON.stringify(settled.payload ?? {})).not.toContain('"recordCount":9');
+    }
+  });
 
   it("supports multiple captures and verifies receipts independently of object and array insertion order", async () => fixture(async ({ grant, send, handler }) => {
     const receipts = [];
@@ -143,6 +170,16 @@ describe("command-bound capture transport", () => {
     const claim = { version: 1, captureId, datasetId: grant.datasetId, state: "complete", recordCount: 0, byteCount: 0, chunkCount: 0, digest: "0".repeat(64), exclusions: { count: 0, reasons: [] }, issues: [] };
     const result = await handler.settled("command.one", { commandId: "command.one", status: "succeeded", payload: { datasetCaptures: [claim] } });
     expect(result).toMatchObject({ status: "failed", error: "capture.receipt_not_authorized", payload: { datasetCaptures: [{ captureId, state: "failed", issues: ["capture.interrupted"] }] } });
+  }));
+
+  it("an act its client said was done is never said to have done nothing when its rows cannot be verified", async () => fixture(async ({ handler }) => {
+    const unacted = { category: "action_failed", code: "synthetic.refused", retryable: true, effect: "unacted" } as const;
+    const payload = { datasetCaptures: [{ version: 1, captureId: "capture.other", datasetId: "other", state: "complete", recordCount: 0, byteCount: 0, chunkCount: 0, digest: "0".repeat(64), exclusions: { count: 0, reasons: [] }, issues: [] }] };
+    const made = await handler.settled("command.one", { commandId: "command.one", status: "succeeded", failure: unacted, payload });
+    expect(made).toMatchObject({ status: "failed", error: "capture.receipt_not_authorized" });
+    expect(made).not.toHaveProperty("failure");
+    const refused = await handler.settled("command.one", { commandId: "command.one", status: "failed", failure: unacted, payload });
+    expect(refused).toMatchObject({ status: "failed", failure: unacted });
   }));
 
   it("required grants refuse absent capability, storage and ownership; ordinary commands remain compatible", () => {

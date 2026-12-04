@@ -30,6 +30,13 @@
 // it is never compared with the recording: it gets a gap answer, is counted apart, and says
 // nothing of the Flow. The rule never sees it, so it moves nothing the verdict reads.
 //
+// **What the run shows** when it sends a command is what was last fed to it, for a domain that
+// reads sights: the rule compares the command with the recording's by it.
+//
+// **A step whose target is not there sends nothing**, so the rule never hears of it. A domain
+// that finds targets in the recorded view says so instead (`./unplaced.ts`): that is a gap only
+// if the run goes no further, since a retry may find it, or another step stand in its place.
+//
 // Commands are handled one at a time in the order the gateway sent them. Not wired into any
 // live path: `framework/automation-service/service/offline-trial/state/run.ts` runs it.
 
@@ -37,12 +44,15 @@ import type { ClientGatewayClientHello, ClientGatewaySession, ClientGatewaySocke
 import type { ClientGatewayTraceEvent, ClientGatewayTraceStore } from "../trace/index.ts";
 import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
+import { jsonText } from "@fluxiq/contracts/json";
 import { admitClientGatewayTraceForMatching, CLIENT_GATEWAY_TRACE_OPENING as OPENING, clientGatewayTraceGapAnswer, ClientGatewayTraceRecordedFeed, readClientGatewayTraceOperation, type ClientGatewayTraceDeliveredAfter as DeliveredAfter, type ClientGatewayTraceMatcherAdmission, type ClientGatewayTraceMatcherClock, type ClientGatewayTraceMatcherDelivery, type ClientGatewayTraceMatcherGapReason, type ClientGatewayTraceMatcherGateway, type ClientGatewayTraceMatcherSessionView, type ClientGatewayTraceRecordedOperation } from "../trace-matcher/index.ts";
 import { clientGatewayTraceStateEndCheck } from "./end-check.ts";
 import { clientGatewayTraceStateIsBookkeepingCall } from "./bookkeeping-calls.ts";
 import { clientGatewayTraceStateRecordedCalls } from "./recorded-calls.ts";
 import { clientGatewayTraceStateRecording } from "./recording.ts";
-import type { ClientGatewayTraceStateCallKind, ClientGatewayTraceStateClockSpan, ClientGatewayTraceStateComputedRead, ClientGatewayTraceStateDomain, ClientGatewayTraceStateEndCheck, ClientGatewayTraceStateGapCode, ClientGatewayTraceStateReceipt, ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateRecording, ClientGatewayTraceStateVerdict } from "./types.ts";
+import type { ClientGatewayTraceStateCallKind, ClientGatewayTraceStateClockSpan, ClientGatewayTraceStateComputedRead, ClientGatewayTraceStateDomain, ClientGatewayTraceStateEndCheck, ClientGatewayTraceStateGapCode, ClientGatewayTraceStateReceipt, ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateRecording, ClientGatewayTraceStateSight, ClientGatewayTraceStateVerdict } from "./types.ts";
+import { ClientGatewayTraceStateShown } from "./shown.ts";
+import { clientGatewayTraceStateUnplacedFields } from "./unplaced.ts";
 import { clientGatewayTraceStateVerdict } from "./verdict.ts";
 import { ClientGatewayTraceStateWalker } from "./walker.ts";
 
@@ -128,11 +138,17 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
   private readonly located: ReadonlyMap<number, Located>;
   /** Each recorded command's own answer, wherever it was recorded. */
   private readonly ownAnswers: ReadonlyMap<string, readonly ClientGatewayTraceMatcherDelivery[]>;
+  /** The deliveries that answer a recorded command: the rest arrived on their own. */
+  private readonly answers: ReadonlySet<ClientGatewayTraceMatcherDelivery>;
   private readonly answered: ClientGatewayTraceStateEngineAnswered[] = [];
   private readonly gaps: ClientGatewayTraceStateEngineGap[] = [];
   private readonly unanswered: string[] = [];
   /** Segments already fed: a repeat of the same recorded read gets its answer alone. */
   private readonly fedSegments = new Set<number>();
+  /** The last command that found no target, while nothing was sent after it. */
+  private unplaced: ClientGatewayTraceStateEngineGap | undefined;
+  /** What the run shows once the recorded messages given were fed. */
+  private readonly shownAfter: (delivered: readonly number[]) => ClientGatewayTraceStateSight | null;
   private withheld = 0;
   private bookkeeping = 0;
   private readonly commandActions: string[] = [];
@@ -141,8 +157,9 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
   private ordinal = 0;
   private answering: DeliveredAfter = OPENING;
 
-  private constructor(input: ClientGatewayTraceStateEngineInput, admission: ClientGatewayTraceMatcherAdmission, recording: ClientGatewayTraceStateRecording) {
+  private constructor(input: ClientGatewayTraceStateEngineInput, admission: ClientGatewayTraceMatcherAdmission, recording: ClientGatewayTraceStateRecording, shownAfter: (delivered: readonly number[]) => ClientGatewayTraceStateSight | null) {
     this.input = input;
+    this.shownAfter = shownAfter;
     this.admission = admission;
     this.recording = recording;
     this.walker = new ClientGatewayTraceStateWalker(recording, input.domain, { skippedActs: "gap", clock: clockSpanOf(admission) });
@@ -157,17 +174,20 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     for (const [index, operation] of admission.operations.entries()) located.set(operation.sequence, { operation, segment: admission.deliveries.segments[index] ?? [] });
     this.located = located;
     this.ownAnswers = ownAnswersOf(admission);
+    this.answers = new Set([...this.ownAnswers.values()].flat());
   }
 
   /** Reads and judges the trace as the matcher does; a refused trace still yields an engine, which answers every command with its gap. */
   static async load(input: ClientGatewayTraceStateEngineInput): Promise<ClientGatewayTraceStateEngine> {
     const admission = await admitClientGatewayTraceForMatching({ store: input.store, traceId: input.traceId, contractVersions: input.contractVersions, sessionRef: input.sessionRef });
     const events: readonly ClientGatewayTraceEvent[] = admission.refusal === null ? await input.store.readEventRange(input.traceId, 1, Number.MAX_SAFE_INTEGER) : [];
-    const { calls, firstChild } = clientGatewayTraceStateRecordedCalls(events);
+    const shown = input.domain.sightOf === undefined ? undefined : new ClientGatewayTraceStateShown(events, input.domain);
+    const { calls, firstChild } = clientGatewayTraceStateRecordedCalls(events, shown);
     const served = new Set(admission.operations.map((operation) => operation.sequence));
+    const start = calls.find((call) => served.has(call.sequence))?.before ?? null;
     const held = calls.filter((call) => served.has(call.sequence) && !clientGatewayTraceStateIsBookkeepingCall(call.callId) && (input.upToFirstChild !== true || firstChild === null || call.sequence < firstChild));
     const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }) });
-    return new ClientGatewayTraceStateEngine(input, admission, recording);
+    return new ClientGatewayTraceStateEngine(input, admission, recording, shown?.run(start) ?? (() => null));
   }
 
   /** The view the session would be attached with: the one the trace recorded, else `supplied`; `null` with neither. */
@@ -195,7 +215,10 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     const message = parseRecord(raw);
     const type = typeof message?.type === "string" ? message.type : "(unreadable)";
     const payload = isRecord(message?.payload) ? message.payload : {};
-    if (type === "server.execute_action") this.enqueue(() => this.answer(payload), () => this.answering);
+    if (type === "server.execute_action") {
+      const sight = this.shownAfter(this.feed.delivered);
+      this.enqueue(() => this.answer(payload, sight), () => this.answering);
+    }
     else if (type === "server.reconcile_command" && typeof payload.commandId === "string") this.release(payload.commandId);
     else this.unanswered.push(type);
   }
@@ -213,14 +236,16 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
 
   report(): ClientGatewayTraceStateEngineReport {
     const end = clientGatewayTraceStateEndCheck(this.recording, this.walker);
-    const codes = this.gaps.map((gap) => gap.reason) as ClientGatewayTraceStateGapCode[];
+    const judged = (gaps: readonly ClientGatewayTraceStateEngineGap[]) => clientGatewayTraceStateVerdict({ recording: this.recording, end, gaps: gaps.map((gap) => gap.reason) as ClientGatewayTraceStateGapCode[] });
+    // A run that went no further than a target it could not find, short of what the recording holds, stopped there.
+    const gaps = this.unplaced !== undefined && judged(this.gaps).verdict !== "pass" ? [...this.gaps, this.unplaced] : [...this.gaps];
     return Object.freeze({
       traceId: this.input.traceId,
       sourceEpisodeId: this.admission.manifest?.episodeId ?? null,
       refusal: this.admission.refusal,
       recordedOperations: this.recording.entries.length,
       matchedOperations: Object.freeze([...this.answered]),
-      gaps: Object.freeze([...this.gaps]),
+      gaps: Object.freeze(gaps),
       deliveredSequences: Object.freeze([...this.feed.delivered]),
       refusedDeliveries: Object.freeze([...this.feed.refusedDeliveries]),
       unansweredMessageTypes: Object.freeze([...this.unanswered]),
@@ -228,7 +253,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
       commandActions: Object.freeze([...this.commandActions]),
       bookkeepingCommands: this.bookkeeping,
       end,
-      verdict: clientGatewayTraceStateVerdict({ recording: this.recording, end, gaps: codes })
+      verdict: judged(gaps)
     });
   }
 
@@ -246,7 +271,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     }
   }
 
-  private async answer(payload: JsonRecord): Promise<void> {
+  private async answer(payload: JsonRecord, sight: ClientGatewayTraceStateSight | null): Promise<void> {
     const commandId = typeof payload.commandId === "string" ? payload.commandId : "";
     if (this.admission.refusal === null && clientGatewayTraceStateIsBookkeepingCall(callIdOf(payload))) {
       this.bookkeeping += 1;
@@ -259,14 +284,17 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     this.answering = command;
     const refusal = this.admission.refusal;
     if (refusal !== null) return this.answerGap({ ...command, wentOn: false, reason: refusal.reason, cause: "refused_trace", fields: [], recordedSequence: null });
-    const answer = this.walker.answer(operation);
+    const missing = clientGatewayTraceStateUnplacedFields(payload);
+    this.unplaced = missing === undefined ? undefined : { ...command, wentOn: false, reason: "missing_transition", cause: "state_rule", fields: missing, recordedSequence: null };
+    if (this.unplaced !== undefined) return this.feed.receive(clientGatewayTraceGapAnswer(commandId, "missing_transition"), `the answer to ${commandId}, which found no target`);
+    const answer = this.walker.answer(operation, sight);
     if (answer.status === "gap") {
       const recordedSequence = answer.refusedEntry === null ? null : this.recording.entries[answer.refusedEntry]!.call.sequence;
       const fields = answer.nearest?.fields ?? [];
-      const goesOn = this.input.domain.labelCall(operation) === "act" ? null : this.input.domain.unansweredCall(operation);
+      const goesOn = this.input.domain.labelCall(operation, sight) === "act" ? null : this.input.domain.unansweredCall(operation, sight);
       if (goesOn === null) return this.answerGap({ ...command, wentOn: false, reason: answer.code, cause: "state_rule", fields, recordedSequence });
       this.gaps.push({ ...command, wentOn: true, reason: answer.code, cause: "state_rule", fields, recordedSequence });
-      return this.feed.receive(JSON.stringify({ id: `trace-gap.${commandId}`, type: ACTION_RESULT, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 0, payload: { ...goesOn, commandId } }), `the unanswered call ${commandId}`);
+      return this.feed.receive(jsonText({ id: `trace-gap.${commandId}`, type: ACTION_RESULT, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 0, payload: { ...goesOn, commandId } }), `the unanswered call ${commandId}`);
     }
     const entry = this.recording.entries[answer.entry]!;
     const located = this.located.get(entry.call.sequence);
@@ -287,7 +315,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     this.fedSegments.add(located.operation.sequence);
     const others = located.segment.filter((delivery) => {
       if (own.includes(delivery)) return false;
-      if (answeredCommand(delivery) === undefined) return first;
+      if (!this.answers.has(delivery)) return first;
       if (first) this.withheld += 1;
       return false;
     });
@@ -310,8 +338,8 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
 function clockSpanOf(admission: ClientGatewayTraceMatcherAdmission): ClientGatewayTraceStateClockSpan | undefined {
   const fromMs = admission.manifest?.clockOrigin.epochMs;
   if (fromMs === undefined) return undefined;
-  const logged = [...admission.deliveries.segments.flat(), ...admission.deliveries.opening].map((delivery) => delivery.atMs);
-  return { fromMs, toMs: fromMs + Math.max(0, ...logged) };
+  const logged = [...admission.deliveries.segments, admission.deliveries.opening].flat().reduce((latest, delivery) => Math.max(latest, delivery.atMs), 0);
+  return { fromMs, toMs: fromMs + logged };
 }
 
 /** The name a caller gave a command: Core's own bookkeeping names what it sends. */
@@ -326,7 +354,7 @@ function computedAnswerText(computed: ClientGatewayTraceStateComputedRead, own: 
   if (result === undefined) return undefined;
   const read = readClientGatewayTraceInboundText(result.event);
   if ("gap" in read) return undefined;
-  return new Map([[result.event.sequence, JSON.stringify({ ...parseRecord(read.text), payload: { ...computed.answer, commandId: recordedCommandId } })]]);
+  return new Map([[result.event.sequence, jsonText({ ...parseRecord(read.text), payload: { ...computed.answer, commandId: recordedCommandId } })]]);
 }
 
 /** Each recorded command's own answers and its own deadline, from every segment and in recorded order. */

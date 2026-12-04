@@ -31,7 +31,9 @@ export class ClientGatewayDatasetCaptureHandler {
       return undefined;
     }
     const scope = Object.freeze({ ...owner, commandId, sessionId: session.sessionId, clientId: session.clientId });
-    const grant: ClientGatewayDatasetCaptureGrant = { version: 1, datasetId: commandId, sourceKey: commandId, chunkBytes: CLIENT_GATEWAY_DATASET_CAPTURE_CHUNK_BYTES, required };
+    // A name of its own, the same each time: a replay gives the command another id, and what was streamed under it keeps its name.
+    const named = `dataset.${createHash("sha256").update(commandId).digest("hex").slice(0, 32)}`;
+    const grant: ClientGatewayDatasetCaptureGrant = { version: 1, datasetId: named, sourceKey: named, chunkBytes: CLIENT_GATEWAY_DATASET_CAPTURE_CHUNK_BYTES, required };
     this.commands.set(commandId, { scope, grant, closed: false, turn: Promise.resolve(), requests: new Map(), begins: new Map(), captures: new Map(), terminal: new Map() });
     return grant;
   }
@@ -60,8 +62,10 @@ export class ClientGatewayDatasetCaptureHandler {
     const claimed = result.payload?.datasetCaptures;
     let code: string | undefined;
     try { await this.releaseGrants(commandId); } catch { code = "capture.storage_failed"; }
-    const receipts = [...held?.captures.values() ?? []].filter((receipt): receipt is AutomationStudioDatasetCaptureReceipt => receipt !== undefined);
-    if (claimed !== undefined && (!held || !sameReceipts(claimed, receipts))) code = "capture.receipt_not_authorized";
+    let recorded: AutomationStudioDatasetCaptureReceipt[] | undefined;
+    try { recorded = claimed === undefined || held ? undefined : await this.recorded(claimed); } catch { code = "capture.storage_failed"; }
+    const receipts = recorded ?? [...held?.captures.values() ?? []].filter((receipt): receipt is AutomationStudioDatasetCaptureReceipt => receipt !== undefined);
+    if (claimed !== undefined && ((!held && !recorded) || !sameReceipts(claimed, receipts))) code ??= "capture.receipt_not_authorized";
     if (!code && requires && result.status === "succeeded" && !finished) code = "capture.required_not_finished";
     if (!held && claimed === undefined && !code) return result;
     const verified: ClientGatewayActionResult = { ...result };
@@ -71,6 +75,8 @@ export class ClientGatewayDatasetCaptureHandler {
     if (Object.keys(payload).length) verified.payload = payload;
     else delete verified.payload;
     if (code) {
+      // Core's word on the rows, not the client's on the act: a client that said it was done did not say it did nothing.
+      if (result.status === "succeeded") delete verified.failure;
       verified.status = "failed";
       verified.message = "Source capture could not be verified for this command.";
       verified.error = code;
@@ -104,6 +110,20 @@ export class ClientGatewayDatasetCaptureHandler {
       } finally { try { await held.lease?.close(); } finally { this.commands.delete(commandId); } }
     })();
     return held.closing;
+  }
+
+  /** The host's own receipts of the captures a recorded answer names, each one of them or none at all (`ClientGatewayDatasetCapturePorts.recorded`). */
+  private async recorded(claimed: unknown): Promise<AutomationStudioDatasetCaptureReceipt[] | undefined> {
+    const storage = this.ports.storage;
+    if (storage?.recorded === undefined || !Array.isArray(claimed)) return undefined;
+    const receipts: AutomationStudioDatasetCaptureReceipt[] = [];
+    for (const receipt of claimed as unknown[]) {
+      const captureId = typeof receipt === "object" && receipt !== null ? (receipt as Record<string, unknown>).captureId : undefined;
+      const actual = typeof captureId === "string" ? await storage.recorded(captureId) : null;
+      if (actual === null) return undefined;
+      receipts.push(actual);
+    }
+    return receipts;
   }
 
   private async write(held: Held, request: ClientGatewayDatasetCaptureRequest): Promise<ClientGatewayDatasetCaptureAck> {

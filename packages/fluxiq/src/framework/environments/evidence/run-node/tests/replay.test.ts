@@ -3,7 +3,6 @@
 // screened, as on the live path.
 
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { environmentNodeIdentityRecord, environmentViewNodes } from "../../../../../runtime/environment-nodes/index.ts";
@@ -55,14 +54,15 @@ describe("a replayed step", () => {
     expect(context.client.commands.map((command) => command.target?.ref)).toEqual(["r-pay-2"]);
   });
 
-  it("screens what the client says before the model reads it", async () => {
+  it("withholds a secret from what the client says before the model reads it, and nothing else", async () => {
     const { context, replay } = setup();
     context.client.sendView(paymentScreen());
-    context.client.answer = () => ({ status: "failed", error: "failed.r-send", message: "Could not finish on r-send at screen/actions/send" });
-    const result = await replay("kiosk.tap", { target: saved(context, "Send") }, permitted);
+    const keeps = { settled: true, nodes: [{ ref: "r-pin", attributes: { role: "field", text: "PIN", pin: "4321" }, secret: ["pin"] }] };
+    context.client.answer = () => ({ status: "failed", error: "failed.r-pay", message: "Could not finish on r-pay at 4321", payload: { view: keeps as unknown as JsonObject } });
+    const result = await replay("kiosk.tap", { target: saved(context, "Pay") }, permitted);
     const evidence = result.evidence as JsonObject;
-    for (const hidden of ["r-send", "screen/actions/send"]) expect(JSON.stringify(evidence)).not.toContain(hidden);
-    expect(evidence.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`);
-    expect(evidence.code).toBe("kiosk.tap.failed");
+    expect(JSON.stringify(evidence)).not.toContain("4321");
+    expect(evidence.message).toBe("Could not finish on r-pay at [withheld]");
+    expect(evidence.code).toBe("failed.r-pay");
   });
 });

@@ -36,8 +36,8 @@ async function gatewayWithCommand(traced: boolean) {
   const events: ClientGatewayEvent[] = [];
   gateway.onEvent((event) => { events.push(event); });
   const response = traced
-    ? scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press" }))
-    : gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    ? scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" }))
+    : gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
   return { gateway, client, events, response, trace };
 }
 

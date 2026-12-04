@@ -140,7 +140,7 @@ describe("AutomationStudioClientGatewayBridge", () => {
     await gateway.approvePairing(gateway.snapshot().pairings[0]?.pairingCode ?? "", { approvedByUserId: "user.test" });
     const recording = await bridge.startRecording({ description: "Shows the steps the automation repeats.", sessionId: session.sessionId });
 
-    const resultPromise = bridge.executeAction(session.sessionId, { actionType: "sample.action", parameters: { targetId: "target.1" } });
+    const resultPromise = bridge.executeAction(session.sessionId, { lasting: true, actionType: "sample.action", parameters: { targetId: "target.1" } });
     const command = gateway.outbound(session.sessionId).find((message) => message.type === "server.execute_action");
     expect(command?.type).toBe("server.execute_action");
     await gateway.receive(session.sessionId, clientMessage("client.action_result", {
@@ -236,7 +236,7 @@ describe("AutomationStudioClientGatewayBridge", () => {
       const recording = await bridge.startRecording({ description: "Shows the steps the automation repeats.", sessionId: session.sessionId });
 
       await gateway.receive(session.sessionId, stateSnapshot(2));
-      const result = bridge.executeAction(session.sessionId, { actionType: "sample.action" });
+      const result = bridge.executeAction(session.sessionId, { lasting: true, actionType: "sample.action" });
       const command = gateway.outbound(session.sessionId).find((message) => message.type === "server.execute_action");
       await gateway.receive(session.sessionId, clientMessage("client.action_result", { commandId: command?.payload.commandId ?? "", status: "succeeded" }));
       await result;
@@ -634,7 +634,7 @@ it("reports a client action that arrives after its recording was finalized", asy
 
     const second = gateway.connect();
     await gateway.receive(second.sessionId, clientMessage("client.hello", { clientId: "worker.continuity", clientType: "worker", token: credential }));
-    const action = bridge.executeAction(second.sessionId, { actionType: "continuity.action" });
+    const action = bridge.executeAction(second.sessionId, { lasting: true, actionType: "continuity.action" });
     const command = gateway.outbound(second.sessionId).find((message) => message.type === "server.execute_action");
     await gateway.receive(second.sessionId, clientMessage("client.action_result", { commandId: command?.payload.commandId ?? "", status: "succeeded" }));
     await action;

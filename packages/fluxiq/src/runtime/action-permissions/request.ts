@@ -23,6 +23,7 @@ import {
   isAutomationStudioActionConsequence,
   type AutomationStudioActionConsequence
 } from "./consequences.ts";
+import { automationStudioActionQuestionWords, type AutomationStudioActionQuestionTarget, type AutomationStudioActionQuestionValue } from "./question/index.ts";
 
 export const AUTOMATION_STUDIO_ACTION_PERMISSION_REQUEST_SCHEMA_VERSION = "automation-studio.action-permission-request.v1";
 
@@ -94,9 +95,10 @@ const ID = /^[A-Za-z0-9._:-]{1,200}$/;
 const VERB = /^[a-z]{2,20}(?: [a-z]{2,20})?$/;
 const KIND = /^[a-z][a-z -]{0,31}$/;
 const MAX_INSTRUCTION_IDS = 100;
-const MAX_SENTENCE = 800;
+/** The longest question a request carries: past it none is raised, since a person is never asked about part of an act. */
+export const AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX = 12_000;
 
-/** Core's sentence for a request, built only from what the request carries. */
+/** Core's sentence for a request, built only from what the request carries, and from every target and value the domain said the act has, where it said them. */
 export function automationStudioActionPermissionSentence(input: {
   stage: AutomationStudioActionPermissionStage;
   kind: AutomationStudioActionPermissionActionKind;
@@ -104,8 +106,14 @@ export function automationStudioActionPermissionSentence(input: {
   controlName: string | null;
   controlKind: string | null;
   missing: readonly AutomationStudioActionConsequence[];
+  targets?: readonly AutomationStudioActionQuestionTarget[];
+  values?: readonly AutomationStudioActionQuestionValue[];
 }): string {
-  const target = input.controlName === null ? "a control it cannot name here" : `"${input.controlName}"`;
+  const targets = input.targets ?? [];
+  const named = input.controlName === null ? "a control it cannot name here" : `"${input.controlName}"`;
+  const values = input.values ?? [];
+  const told = automationStudioActionQuestionWords(targets, values);
+  const target = targets.length > 0 ? told : values.length > 0 ? `${named} ${told}` : named;
   // What FluxIQ would press, in a person's words, and no more. Every client lists what that would do
   // from the request's own `missing` right beside this, so saying it here only said it twice, and a
   // person is never told about a build. "Each time this runs" stays where it is true, because that
@@ -141,7 +149,7 @@ export function parseAutomationStudioActionPermissionRequest(value: unknown): Au
   const reason = value.reason;
   if (!isRecord(reason) || !exactFields(reason, ["stage", "instructionIds"]) || (reason.stage !== "authoring" && reason.stage !== "recovery")
     || !Array.isArray(reason.instructionIds) || reason.instructionIds.length > MAX_INSTRUCTION_IDS || !reason.instructionIds.every(isId)) return null;
-  if (typeof value.sentence !== "string" || !value.sentence.length || value.sentence.length > MAX_SENTENCE || /[\u0000-\u001f\u007f]/u.test(value.sentence)) return null;
+  if (typeof value.sentence !== "string" || !value.sentence.length || value.sentence.length > AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX || /[\u0000-\u001f\u007f]/u.test(value.sentence)) return null;
   const authority = value.authority;
   if (!isRecord(authority) || !exactFields(authority, ["granted", "instructed"]) || !Array.isArray(authority.granted) || !Array.isArray(authority.instructed)) return null;
   const granted = authority.granted.length ? consequenceList(authority.granted) : [];

@@ -179,8 +179,10 @@ If an act ran but the screen afterwards cannot be captured, the client answers `
 does not assume the act failed. Each action Core sends is carried out at most once, also across a
 reconnect. Give the client a `storage` that outlives the process, and an action it was in the
 middle of when it stopped is reported when it starts again, rather than left unanswered or done
-twice: as `unknown` when the act can make a lasting change, and as a failed, retryable result
-that did nothing when it cannot. The client keeps what it holds for a command until Core tells it
+twice: as `unknown` when Core sent it as one that can make a lasting change, and as a failed,
+retryable result that did nothing when Core sent it as one that cannot. When `perform` knows an
+action did nothing, it can say so with `{ status: "failed", acted: false }`, and Core may try it
+again; a failure without it may have been made. The client keeps what it holds for a command until Core tells it
 (`server.retire_commands`) that the command is settled. If your storage is cleared when the app
 closes, leave `durable` unset on it, so the client says `unknown` rather than guessing about a
 command from an earlier run.
@@ -309,8 +311,8 @@ it("adds a task", async () => {
   const sent: { type: string; payload: unknown }[] = [];
   await client.attach({ send: async (type, payload) => { sent.push({ type, payload }); } });
 
-  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "tasks.type", parameters: { target: "f1", text: "Water plants" } } });
-  await client.receive({ type: "server.execute_action", payload: { commandId: "c2", actionType: "tasks.tap", parameters: { target: "b1" } } });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "tasks.type", lasting: false, parameters: { target: "f1", text: "Water plants" } } });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c2", actionType: "tasks.tap", lasting: false, parameters: { target: "b1" } } });
 
   assert.equal(client.screen(), "added");
   assert.deepEqual(client.performed().map((done) => done.action), ["type", "tap"]);

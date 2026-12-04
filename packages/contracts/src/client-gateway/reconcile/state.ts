@@ -12,9 +12,9 @@
  * - `running`: the command is still being carried out;
  * - `unknown`: the client cannot say -- it had the command and kept no result,
  *   or the command was sent before what it keeps began (its storage does not
- *   outlive it, and the command went to a session it never held). With
- *   `lasting: false` the act cannot make a lasting change and Core may make it
- *   again; otherwise Core never makes it again on this answer.
+ *   outlive it, and the command went to a session it never held). Core never
+ *   makes it again on this answer, whether its act can last or not: what it did
+ *   is settled by looking at what the environment shows after it.
  *
  * A client keeps what it needs to answer for a command until Core retires that
  * command (`server.retire_commands`), however many there are and however long

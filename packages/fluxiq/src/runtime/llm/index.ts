@@ -4,6 +4,7 @@
 // for the same reason: runtime/index.ts never exported it.
 export * from "./harness/index.ts";
 export * from "./action-continuation/index.ts";
+export type * from "./act-admission/index.ts";
 export * from "./provider-contract.ts";
 // What an untyped provider throw was, as read and as a stored Flow Bootstrap
 // failure carries it once the harness has screened it (`throw-account/`).

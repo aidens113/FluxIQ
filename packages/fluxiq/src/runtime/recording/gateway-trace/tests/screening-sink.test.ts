@@ -146,7 +146,7 @@ describe("AutomationStudioGatewayTraceScreeningSink", () => {
     expect(sink.status().traceId).toBe("trace-1");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: { current: () => sink } });
     const client = await pairClient(gateway, "client.scope");
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
     const metadata = response.message.type === "server.execute_action" ? response.message.payload.metadata : undefined;
     expect(metadata).toEqual({ trace: { artifacts: true, scope: "trace-1" } });
     await sink.close({ terminationReason: "completed", terminationDetail: null });

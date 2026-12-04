@@ -70,7 +70,7 @@ async function pairedClient(runtime: Runtime): Promise<string> {
 /** Sends an ordinary command and lets Core's wait for it run out. */
 async function timedOut(runtime: Runtime, sessionId: string, send: <T>(fn: () => T) => T) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const response = send(() => runtime.clientGateway.executeAction(sessionId, { actionType: "example.press" }));
+  const response = send(() => runtime.clientGateway.executeAction(sessionId, { lasting: true, actionType: "example.press" }));
   await vi.advanceTimersByTimeAsync(31_000);
   vi.useRealTimers();
   await expect(response.result).resolves.toMatchObject({ status: "timed_out" });

@@ -14,6 +14,9 @@
 //   the instance's live client, through the same dispatcher a live replay uses.
 // - **No host runtime.** A host node acts on the machine Core runs on; the engine never acts, so a
 //   step that needs one fails here and says so.
+// - **The captures a recording names, read and never written.** Rows its client streamed when it was
+//   made are the project's own captures: an answer that names them is verified against the project's
+//   receipts, and nothing is ever written through this gateway.
 // - **Rows to a throwaway sink.** What the run puts out is counted per node for the answer and then
 //   dropped with the run: nothing reaches the project's datasets.
 // - **Sessions in memory.** The run's runtime sessions are never written, so no run appears in the
@@ -33,6 +36,7 @@ import type { AutomationStudioRecordBatch } from "../../../executor/index.ts";
 import type { AutomationStudioOfflineEngineActsBound } from "../../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioNodeRegistry, AutomationStudioNodeRegistryResolution } from "../../../nodes/index.ts";
 import type { AutomationStudioCandidateTrialPorts } from "../../candidate-trial/index.ts";
+import type { AutomationStudioRunDatasets } from "../../datasets/index.ts";
 import type { AutomationStudioOfflineTrialGateway } from "../../offline-trial/index.ts";
 import { automationStudioRunGraphOptions, automationStudioSubflowGraphSource } from "../../runtime-session/index.ts";
 import type { AutomationStudioServiceTrialCollaborators } from "../../trial-ports/index.ts";
@@ -49,13 +53,14 @@ export type AutomationStudioAnswerFirstOfflineRunSeen = {
 export type AutomationStudioAnswerFirstOfflineWorld = {
   gateway: AutomationStudioOfflineTrialGateway;
   ports(seen: AutomationStudioAnswerFirstOfflineRunSeen): AutomationStudioCandidateTrialPorts;
-  /** The domain's words for why the recording holds nothing its acts could begin in, once they found so (`acts`, header); then the recording is not covered. */
-  notCoveredWhy?(): string | undefined;
   close(): Promise<void>;
 };
 
 export type AutomationStudioAnswerFirstOfflineWorldInput = {
-  collaborators: Pick<AutomationStudioServiceTrialCollaborators, "getFlow" | "dependencyDigest" | "catalogue" | "executor" | "partLibrary">;
+  collaborators: Pick<AutomationStudioServiceTrialCollaborators, "getFlow" | "dependencyDigest" | "catalogue" | "executor" | "partLibrary"> & {
+    /** Where the captures a recording names are kept; its receipts are read and nothing else. */
+    runDatasets(): Pick<AutomationStudioRunDatasets, "datasetCaptureReader">;
+  };
   projectId: string;
   flowId: string;
   sourceInstructionIds: readonly string[];
@@ -74,7 +79,10 @@ const NOT_JUDGED = Object.freeze({ verdict: "not_judged" as const, why: "the off
 /** The world for one engine run over `input`'s Flow (header). Close it when the run ends, however it ends. */
 export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioAnswerFirstOfflineWorldInput): AutomationStudioAnswerFirstOfflineWorld {
   const { collaborators, projectId, flowId } = input;
-  const gateway = new ClientGatewayService({ channelScope: AutomationStudioChannelScope.gatewaySource });
+  const gateway = new ClientGatewayService({
+    channelScope: AutomationStudioChannelScope.gatewaySource,
+    datasetCaptures: { owner: () => undefined, open: async () => { throw new Error("capture.storage_failed"); }, recorded: (captureId) => collaborators.runDatasets().datasetCaptureReader(projectId).getReceipt(captureId) }
+  });
   const runtimeService = new RuntimeService();
   runtimeService.registerTransport(new ClientGatewayRuntimeTransport({ gateway }));
   const acts = input.acts?.(gateway);
@@ -125,7 +133,6 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
   };
   return {
     gateway, ports,
-    notCoveredWhy: () => acts?.notCoveredWhy?.(),
     close: async () => {
       acts?.close();
       await gateway.close();

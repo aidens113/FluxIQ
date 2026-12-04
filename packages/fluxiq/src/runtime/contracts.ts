@@ -73,6 +73,12 @@ export type FluxIQRuntimeCommand = {
   humanness?: number;
   /** Set only above humanness 0 on a step Core knows is not lasting (`ClientGatewayActionCommand.humannessMisclick`); absent otherwise. */
   humannessMisclick?: true;
+  /**
+   * Whether the action can make a change that lasts (`ClientGatewayActionCommand.lasting`):
+   * false only on a step Core knows is not lasting. An `execute_action` sent to a client
+   * gateway must say it, and is refused unsent when it does not.
+   */
+  lasting?: boolean;
 };
 
 export type FluxIQRuntimeCommandStatus =

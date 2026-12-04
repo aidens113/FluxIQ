@@ -17,11 +17,9 @@
 
 import type { ClientGatewayActionResult, ClientGatewayCommandsForgotten, ClientGatewayOutstandingCommands, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject } from "@fluxiq/contracts/core";
-import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { ClientGatewayCommandReconciliation, ClientGatewayInFlightRecordStore, ClientGatewaySeenCommandStore, type ClientGatewayReconcileQuestion } from "../../reconcile/index.ts";
 import type { ClientGatewayStorageArea } from "../../storage-area/index.ts";
 import { environmentAnswerNotKeptResult, environmentInterruptedResult, environmentNotSeenResult } from "./result/index.ts";
-import { environmentCommandCommits } from "./commits.ts";
 
 export type EnvironmentCommandMemoryDeps = {
   /** Where records, received ids and the sessions held are kept; one that outlives the process lets a restarted client report a command it lost and vouch for what it received. */
@@ -41,7 +39,7 @@ export class EnvironmentCommandMemory {
   private readonly reconciliation: ClientGatewayCommandReconciliation;
   private readonly seen: ClientGatewaySeenCommandStore;
 
-  constructor(environment: Environment, private readonly deps: EnvironmentCommandMemoryDeps) {
+  constructor(private readonly deps: EnvironmentCommandMemoryDeps) {
     this.seen = new ClientGatewaySeenCommandStore(deps.area, { keyPrefix: `${deps.keyPrefix}commandSeen.`, sessionKeyPrefix: `${deps.keyPrefix}sessionHeld.` });
     this.reconciliation = new ClientGatewayCommandReconciliation({
       store: new ClientGatewayInFlightRecordStore(deps.area, { keyPrefix: `${deps.keyPrefix}inFlight.` }),
@@ -49,7 +47,6 @@ export class EnvironmentCommandMemory {
       queuedResult: deps.queuedResult,
       send: deps.send,
       acknowledge: deps.acknowledge,
-      commits: (actionType) => environmentCommandCommits(environment, actionType),
       interruptedResult: environmentInterruptedResult,
       notSeenResult: environmentNotSeenResult,
       ...(deps.now === undefined ? {} : { now: deps.now })
@@ -70,7 +67,7 @@ export class EnvironmentCommandMemory {
     try {
       const seen = await this.seen.read(commandId);
       if (seen === undefined) return false;
-      const result = environmentAnswerNotKeptResult(commandId, this.now(), seen.committing);
+      const result = environmentAnswerNotKeptResult(commandId, this.now());
       await this.deps.send(result);
       await this.reconciliation.settled(result);
       return true;
@@ -81,13 +78,14 @@ export class EnvironmentCommandMemory {
   }
 
   /**
-   * Records a command about to be carried out, with the session it came on:
-   * its received mark, then its in-flight record. It throws
+   * Records a command about to be carried out, with the session it came on and
+   * whether Core sent it as one that can last: its received mark, then its
+   * in-flight record. Every later answer about the command is read from them. It throws
    * `ClientGatewayRecordNotKeptError` when either could not be kept, and the
    * command is then carried out only when its act cannot last
    * (`clientGatewayMayActUnrecorded`). Its parameters are never kept.
    */
-  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; sessionId?: string | undefined }): Promise<void> {
+  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; lasting: boolean; sessionId?: string | undefined }): Promise<void> {
     await this.reconciliation.begin(command);
   }
 

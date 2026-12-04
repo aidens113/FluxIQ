@@ -37,7 +37,7 @@ async function fixture(operation: (h: { gateway: ClientGatewayService; sessionId
 
 describe("authenticated capture gateway", () => {
   it("captures the trusted owner at issuance, bypasses raw trace/events and delivers server receipts", async () => fixture(async ({ gateway, sessionId, sent, request, setOwner, open }) => {
-    const action = gateway.executeAction(sessionId, { actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
+    const action = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
     expect(action.message.type).toBe("server.execute_action");
     const grant = action.message.type === "server.execute_action" ? action.message.payload.datasetCapture! : undefined!;
     expect(grant.required).toBe(true);
@@ -63,7 +63,7 @@ describe("authenticated capture gateway", () => {
   }));
 
   it("rejects forged receipt claims and publishes the same server truth to waiting caller and diagnostic", async () => fixture(async ({ gateway, sessionId, request }) => {
-    const action = gateway.executeAction(sessionId, { actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
+    const action = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
     if (action.message.type !== "server.execute_action") throw new Error("wrong message");
     const grant = action.message.payload.datasetCapture!;
     const started = await request({ requestId: "begin", commandId: action.commandId, operation: "begin", input: { datasetId: grant.datasetId, sourceKey: grant.sourceKey, schemaKey: "synthetic.v1", mediaType: "application/json" } });
@@ -88,7 +88,7 @@ describe("authenticated capture gateway", () => {
   }));
 
   it.each(["missing", "canonical", "forged"] as const)("preserves complete originals and failed derived capture on a failed result with %s claims", async (claims) => fixture(async ({ gateway, sessionId, request, open }) => {
-    const action = gateway.executeAction(sessionId, { actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
+    const action = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.read", metadata: { datasetCaptureRequired: true } });
     if (action.message.type !== "server.execute_action") throw new Error("wrong message");
     const grant = action.message.payload.datasetCapture!;
     const begin = async (schemaKey: string, requestId: string) => {

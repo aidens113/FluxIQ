@@ -62,7 +62,7 @@ describe("a FluxNode run's stored session, the private project pool and the prod
     const broker = h.service.commandContexts, gateway = gatewayOver(h);
     const context = await broker.issue(owner), inspected = await broker.resolve(context);
     expect(inspected.ledger).toBeInstanceOf(AutomationStudioProjectCommandLedgerStore);
-    const command = { actionType: "synthetic.action", parameters: { every: [1, 2] } }, sends: unknown[] = [], sessionId = await pair(gateway, sends);
+    const command = { actionType: "synthetic.action", lasting: true, parameters: { every: [1, 2] } }, sends: unknown[] = [], sessionId = await pair(gateway, sends);
     let claimCommittedBeforeSend = false;
     const ready = gateway.snapshot().sessions.find((session) => session.sessionId === sessionId)!;
     const claim: ClientGatewayCommandClaim = { binding: { schemaVersion: "gateway_command.v1", ...owner, commandId: Rules.commandId(owner), clientId: ready.clientId, sessionId }, requestDigest: Rules.digest(command) };
@@ -108,9 +108,9 @@ describe("a FluxNode run's stored session, the private project pool and the prod
     await expect(broker.resolve(ClientGatewayCommandContext.issue(owner))).rejects.toThrow("stale_or_foreign_owner");
     await expect(broker.issue({ ...owner, projectId: "unknown.project" })).rejects.toThrow();
     await expect(broker.issue({ ...owner, flowId: "other.root" })).rejects.toThrow("invalid_stored_session");
-    expect(() => gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context: JSON.parse(JSON.stringify(context)) })).toThrow("not_issued");
+    expect(() => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context: JSON.parse(JSON.stringify(context)) })).toThrow("not_issued");
     await held.cancel();
-    await expect(gateway.executeAction(sessionId, { actionType: "synthetic.action" }, { context }).result).rejects.toThrow("invalid_stored_session");
+    await expect(gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.action" }, { context }).result).rejects.toThrow("invalid_stored_session");
     await expect(broker.issue(owner)).rejects.toThrow("invalid_stored_session");
     expect(sends).toHaveLength(0);
     const missing = new AutomationStudioCommandContextController({ getRuntimeSession: async () => null });

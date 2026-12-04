@@ -24,6 +24,7 @@
 // `closed` (or reads as closed when a new trace claims) loses its claims.
 
 import type { ClientGatewayClientMessage, ClientGatewayServerMessage } from "@fluxiq/contracts/client-gateway";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { JsonObject } from "../../../core/index.ts";
 import {
   clientGatewayTraceArtifactDigest,
@@ -479,7 +480,7 @@ function structuredEnvelope(type: string | null, message: unknown): Envelope {
 function textEnvelope(message: unknown): Envelope {
   let text: string | undefined;
   try {
-    text = JSON.stringify(message);
+    text = jsonText(message);
   } catch (error) {
     return { payload: { encoding: "json", value: { unserializable: messageOf(error) } }, redactions: NO_REDACTIONS };
   }

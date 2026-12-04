@@ -1,4 +1,5 @@
 import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
+import { jsonCopy } from "@fluxiq/contracts/json";
 import type { ClientGatewayActionCommand, ClientGatewayActionResult, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayConfig } from "../config.ts";
 import type { ClientGatewayTimer, ClientGatewayTimerSource, InternalSession, ClientGatewayServiceOptions } from "../types.ts";
@@ -124,7 +125,12 @@ export class ClientGatewayDurableDispatch {
     // gateway close, and the runtime's own deadline, whose stop blocks the run
     // before the observer can accept the completion.
     entry.timer?.cancel();
-    const verified = await this.ports.captures?.settled(entry.claim.binding.commandId, result) ?? result;
+    let verified: ClientGatewayActionResult;
+    try { verified = await this.ports.captures?.settled(entry.claim.binding.commandId, result) ?? result; }
+    catch (error) { // The answer came and could not be taken, so the command is unanswered: its caller is told, never left waiting.
+      entry.phase = "waiting";
+      this.uncertain(entry);
+      throw error; }
     const status = verified.status === "failed" ? "failed" : result.status;
     result = { ...verified, status };
     resultDigest = clientGatewayCommandResultDigest(result);
@@ -185,7 +191,7 @@ export class ClientGatewayDurableDispatch {
         return { status: "outcome_unknown" }; }
       const proof = Object.freeze({});
       entry.proof = proof;
-      const value = { context, claim: entry.claim, receipt: structuredClone(outcome.receipt), result: structuredClone(outcome.result) };
+      const value = { context, claim: entry.claim, receipt: structuredClone(outcome.receipt), result: jsonCopy(outcome.result) };
       this.freeze(value.claim);
       this.freeze(value.receipt);
       this.freeze(value.result);
@@ -240,8 +246,8 @@ export class ClientGatewayDurableDispatch {
   // the result it kept is taken as the command's answer and committed like any
   // answer, so the act is never made twice; `not_seen` is committed as a
   // failure that did nothing, so a retry may follow; `running`, `unknown`, a
-  // kept result that is itself uncertain, or nobody to ask leave it unknown, as
-  // before. The command stays waiting meanwhile, so its own answer still wins.
+  // kept result that is itself uncertain, or nobody to ask leave it unknown,
+  // whether its act can last or not. The command stays waiting meanwhile, so its own answer still wins.
   // A result that only arrives after this is late and is never committed.
   private async answerNeverCame(entry: Entry, waitMs: number): Promise<void> {
     if (entry.phase !== "waiting" || !this.ports.reconcile) {
@@ -264,7 +270,7 @@ export class ClientGatewayDurableDispatch {
   // A client that answers reconcile questions may come back on a new session
   // and say what became of the command, so the command keeps waiting out its
   // own answer window and is reconciled then; any other client's command is
-  // unknown at once, as before.
+  // lost at once, as before.
   private disconnected(entry: Entry, answersReconcile: boolean): void {
     if (!entry.sent) return;
     if (answersReconcile && entry.phase === "waiting" && this.ports.reconcile) return;
@@ -317,9 +323,9 @@ export class ClientGatewayDurableDispatch {
     if (Controller.digest(leased.command) !== entry.claim.requestDigest) refuse("target_changed");
   }
   private validateCommand(command: ClientGatewayActionCommand): void {
-    const fields = ["actionType", "parameters", "target", "timeoutMs", "metadata", "lease"];
+    const fields = ["actionType", "parameters", "target", "timeoutMs", "metadata", "lease", "lasting"];
     if (command?.lease !== undefined && !isClientGatewayHostLease(command.lease)) throw new Error("durable_command.invalid_command");
-    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
+    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || typeof command.lasting !== "boolean" || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
     for (const field of [command.parameters, command.target, command.metadata]) if (field !== undefined && (!field || typeof field !== "object" || Array.isArray(field))) throw new Error("durable_command.invalid_command");
   }
   private parseResult(input: ClientGatewayActionResult): ClientGatewayActionResult {
@@ -331,8 +337,16 @@ export class ClientGatewayDurableDispatch {
     for (const field of [input.target, input.payload, input.metadata]) if (field !== undefined && (!field || typeof field !== "object" || Array.isArray(field))) throw new Error("durable_command.invalid_result_object");
     if (input.failure !== undefined && !parseAutomationStudioFailureRecord(input.failure)) throw new Error("durable_command.invalid_failure");
     if (input.clearedWait !== undefined && (Object.keys(input.clearedWait).length !== 1 || !Object.hasOwn(input.clearedWait, "waitedMs") || !Number.isSafeInteger(input.clearedWait.waitedMs) || input.clearedWait.waitedMs < 0)) throw new Error("durable_command.invalid_cleared_wait");
-    return structuredClone(input);
+    return jsonCopy(input);
   }
-  private freeze(value: unknown): void { if (value && typeof value === "object") { for (const item of Object.values(value)) this.freeze(item);
-    Object.freeze(value); } }
+  /** Freezes a JSON value and all it holds, over a list of what is left rather than by calls inside calls: a result is as deep as the client made it. */
+  private freeze(value: unknown): void {
+    const left: unknown[] = [value];
+    while (left.length > 0) {
+      const item = left.pop();
+      if (!item || typeof item !== "object") continue;
+      for (const inner of Object.values(item)) left.push(inner);
+      Object.freeze(item);
+    }
+  }
 }

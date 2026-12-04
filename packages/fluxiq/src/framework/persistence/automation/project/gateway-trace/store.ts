@@ -36,6 +36,7 @@
 // artifact's digest is computed from the bytes the store reads back, so a
 // removed object is reported missing by the completeness evaluator, never
 // complete.
+import { jsonText } from "@fluxiq/contracts/json";
 import { clientGatewayTraceArtifactDigest, cloneClientGatewayTraceJson } from "../../../../../client-gateway/trace/index.ts";
 import type {
   ClientGatewayTraceArtifactPresence,
@@ -177,7 +178,7 @@ export class AutomationStudioProjectGatewayTraceStore implements ClientGatewayTr
     refuseOutOfOrder(traceId, copies, await lastSequence(this.lease.database, traceId));
     const inlineAllowed = this.sealing.protection === undefined;
     const keyring = this.sealing.keyring;
-    const encoded: EncodedEvent[] = copies.map((event) => ({ event, body: prepareGatewayTraceEventBody({ json: JSON.stringify(event), inlineAllowed, ...(keyring === undefined ? {} : { keyring }) }) }));
+    const encoded: EncodedEvent[] = copies.map((event) => ({ event, body: prepareGatewayTraceEventBody({ json: jsonText(event), inlineAllowed, ...(keyring === undefined ? {} : { keyring }) }) }));
     const chunks = encoded.flatMap((row) => (row.body.kind === "chunked" ? row.body.chunks : []));
     await this.lease.database.transaction(async (sql) => {
       refuseOutOfOrder(traceId, copies, await lastSequence(sql, traceId));

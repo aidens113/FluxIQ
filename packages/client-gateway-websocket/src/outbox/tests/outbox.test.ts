@@ -171,10 +171,26 @@ describe("ClientGatewayOutbox", () => {
       expect(await outbox.actionResult("command.missing", "lineage.1")).toBeUndefined();
     });
 
-    it("reads an interrupted status as unknown", async () => {
+    it("reads an interrupted status as unknown, and says its answer was lost whatever record comes with it", async () => {
       const outbox = new ClientGatewayOutbox(clientGatewayMemoryOutboxStore());
+      const failure = { category: "action_failed", code: "client.interrupted", retryable: true, effect: "unacted" } as const;
       await outbox.enqueue(actionResult("command.cut", "interrupted"), own);
-      expect(await outbox.actionResult("command.cut", "lineage.1")).toEqual({ commandId: "command.cut", status: "unknown" });
+      await outbox.enqueue(actionResult("command.said", "interrupted", { failure, payload: { note: "kept", status: "running" } }), own);
+      expect(await outbox.actionResult("command.cut", "lineage.1")).toEqual({ commandId: "command.cut", status: "unknown", payload: { status: "interrupted" } });
+      expect(await outbox.actionResult("command.said", "lineage.1")).toEqual({ commandId: "command.said", status: "unknown", failure, payload: { note: "kept", status: "interrupted" } });
+    });
+
+    it("reads what only a person can get past as the person's, whatever record comes with it", async () => {
+      const outbox = new ClientGatewayOutbox(clientGatewayMemoryOutboxStore());
+      const ownRecord = { category: "user_intervention_required", code: "client.sign_in", retryable: false } as const;
+      await outbox.enqueue(actionResult("command.none", "person_needed"), own);
+      await outbox.enqueue(actionResult("command.own", "person_needed", { failure: ownRecord }), own);
+      await outbox.enqueue(actionResult("command.other", "person_needed", { failure: { category: "target_not_found", code: "client.not_found", retryable: true, effect: "unacted" } }), own);
+      const failureOf = async (commandId: string) => (await outbox.actionResult(commandId, "lineage.1"))?.failure;
+      expect(await failureOf("command.none")).toEqual({ category: "user_intervention_required", code: "client.person_needed", retryable: false });
+      expect(await failureOf("command.own")).toEqual(ownRecord);
+      expect(await failureOf("command.other")).toEqual({ category: "user_intervention_required", code: "client.person_needed", retryable: false, effect: "unacted" });
+      expect((await outbox.actionResult("command.other", "lineage.1"))?.status).toBe("failed");
     });
 
     it("answers the first queued result for that command", async () => {

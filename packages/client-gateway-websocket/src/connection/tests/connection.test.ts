@@ -402,7 +402,7 @@ describe("FluxIQClientGatewayConnection offline queue", () => {
     expect(await h.connection.queuedActionResult("cmd-2")).toEqual({ commandId: "cmd-2", status: "succeeded" });
     expect(await h.connection.queuedActionResult("cmd-1")).toBeUndefined();
     expect(await h.connection.queuedActionResult("cmd-3")).toBeUndefined();
-    expect(await h.connection.queuedActionResult("cmd-4")).toEqual({ commandId: "cmd-4", status: "unknown" });
+    expect(await h.connection.queuedActionResult("cmd-4")).toEqual({ commandId: "cmd-4", status: "unknown", payload: { status: "interrupted" } });
     expect(await h.connection.queuedActionResult("cmd-5")).toBeUndefined();
   });
 

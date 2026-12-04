@@ -2881,7 +2881,7 @@ does the act without it, and a step that sets it chosen (which changes nothing
 where it already is), named for the choice, makes the Flow right however the
 page arrives. Information, never a todo
 (`runtime/flow-authoring/bootstrap/instructed-acts/standing-option.ts`). Core
-reads `chosen` only on a mutating statement, at most sixteen `{ key, words, at? }`,
+reads `chosen` only on a mutating statement, every `{ key, words, at? }` it holds,
 each kept only when its key is a code and its words were shown in the call's own
 evidence; `at`, where the host says it, is a plain object of at most 8,000
 characters of JSON that Core carries unread (what finds the control again).

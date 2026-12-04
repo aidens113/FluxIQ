@@ -19,6 +19,7 @@
 // `secret` redaction at its JSON pointer. The raw text of such an event is
 // never kept.
 
+import { deepFold } from "@fluxiq/contracts/json";
 import type { ClientGatewayTracePayloadInput, ClientGatewayTraceRedaction } from "../../../client-gateway/index.ts";
 import { automationStudioWithoutCardNumbers, screenAutomationStudioLlmEvidence } from "../../llm/index.ts";
 
@@ -46,7 +47,7 @@ export function screenAutomationStudioGatewayTracePayload(payload: ClientGateway
 
 function screenStructured(payload: ClientGatewayTracePayloadInput, value: unknown): Screened {
   const redactions: ClientGatewayTraceRedaction[] = [];
-  const screened = screenValue(value, "", redactions, new Set<object>());
+  const screened = screenValue(value, redactions);
   if (redactions.length === 0) return { payload, redactions };
   return { payload: { encoding: "json", value: screened }, redactions };
 }
@@ -60,43 +61,40 @@ function parseJson(text: string): Parsed {
   }
 }
 
-function screenValue(value: unknown, path: string, redactions: ClientGatewayTraceRedaction[], ancestors: Set<object>): unknown {
-  if (typeof value === "string") return screenLeaf(value, path, redactions);
-  // Anything not JSON data, a cycle included, is left for the recorder to refuse as a loss.
-  if (value === null || typeof value !== "object" || ancestors.has(value)) return value;
-  ancestors.add(value);
-  const screened = Array.isArray(value) ? screenArray(value, path, redactions, ancestors) : screenRecord(value, path, redactions, ancestors);
-  ancestors.delete(value);
-  return screened;
-}
+/** A value being screened, its JSON pointer, and whether the key it stands under was renamed. */
+type At = { value: unknown; path: string; renamed: boolean };
 
-function screenArray(value: readonly unknown[], path: string, redactions: ClientGatewayTraceRedaction[], ancestors: Set<object>): unknown {
-  let changed = false;
-  const items = value.map((item, index) => {
-    const screened = screenValue(item, `${path}/${index}`, redactions, ancestors);
-    if (screened !== item) changed = true;
-    return screened;
-  });
-  return changed ? items : value;
-}
-
-function screenRecord(value: object, path: string, redactions: ClientGatewayTraceRedaction[], ancestors: Set<object>): unknown {
-  const original = Object.entries(value);
-  const taken = new Set(original.map(([key]) => key));
-  let changed = false;
-  const entries: [string, unknown][] = [];
-  for (const [key, field] of original) {
-    const name = secretShaped(key) ? replacementKey(taken) : key;
-    if (name !== key) {
-      changed = true;
-      redactions.push({ path: `${path}/${pointerToken(name)}`, reason: "secret" });
+function screenValue(whole: unknown, redactions: ClientGatewayTraceRedaction[]): unknown {
+  const ancestors = new Set<object>();
+  return deepFold<At, unknown>({ value: whole, path: "", renamed: false }, ({ value, path, renamed }) => {
+    if (renamed) redactions.push({ path, reason: "secret" });
+    if (typeof value === "string") return { result: screenLeaf(value, path, redactions) };
+    // Anything not JSON data, a cycle included, is left for the recorder to refuse as a loss.
+    if (value === null || typeof value !== "object" || ancestors.has(value)) return { result: value };
+    ancestors.add(value);
+    if (Array.isArray(value)) {
+      const inner = Array.from(value, (item: unknown, index): At => ({ value: item, path: `${path}/${index}`, renamed: false }));
+      return {
+        inner,
+        close: (items) => {
+          ancestors.delete(value);
+          return items.some((item, index) => item !== inner[index]!.value) ? items : value;
+        }
+      };
     }
-    const screened = screenValue(field, `${path}/${pointerToken(name)}`, redactions, ancestors);
-    if (screened !== field) changed = true;
-    entries.push([name, screened]);
-  }
-  // fromEntries defines own data properties, so a "__proto__" key stays a key.
-  return changed ? Object.fromEntries(entries) : value;
+    const original = Object.entries(value);
+    const rename = replacementKeys(original.map(([key]) => key));
+    const names = original.map(([key]) => (secretShaped(key) ? rename() : key));
+    return {
+      inner: original.map(([key, field], place): At => ({ value: field, path: `${path}/${pointerToken(names[place]!)}`, renamed: names[place] !== key })),
+      close: (fields) => {
+        ancestors.delete(value);
+        const changed = original.some(([key, field], place) => names[place] !== key || fields[place] !== field);
+        // fromEntries defines own data properties, so a "__proto__" key stays a key.
+        return changed ? Object.fromEntries(names.map((name, place) => [name, fields[place]])) : value;
+      }
+    };
+  });
 }
 
 function screenLeaf(text: string, path: string, redactions: ClientGatewayTraceRedaction[]): string {
@@ -119,12 +117,15 @@ function secretShaped(text: string): boolean {
   return screenAutomationStudioLlmEvidence(text, []).secretShaped;
 }
 
-function replacementKey(taken: Set<string>): string {
-  let index = 0;
-  while (taken.has(`[withheld secret key ${index}]`)) index += 1;
-  const key = `[withheld secret key ${index}]`;
-  taken.add(key);
-  return key;
+/** Names for a record's withheld keys, each the next no other key of it has. */
+function replacementKeys(keys: readonly string[]): () => string {
+  const taken = new Set(keys);
+  let index = -1;
+  return () => {
+    do index += 1;
+    while (taken.has(`[withheld secret key ${index}]`));
+    return `[withheld secret key ${index}]`;
+  };
 }
 
 /** RFC 6901: `~` and `/` escaped in one reference token. */

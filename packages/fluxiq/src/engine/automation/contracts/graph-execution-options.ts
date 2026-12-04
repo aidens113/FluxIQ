@@ -96,9 +96,12 @@ export type AutomationStudioGraphExecutionOptions = {
    * for the dispatcher to put on the command it sends. `humannessMisclick` is set
    * only above humanness 0 on a node Core knows is not lasting: it declared an
    * empty consequence list and nothing marks it as acting on the world
-   * (`node-execution/attempt.ts`). Absent, the client never misclicks.
+   * (`node-execution/attempt.ts`). Absent, the client never misclicks. `lasting`
+   * is set on every dispatch the run makes: false only on a node Core knows is
+   * not lasting, by the same reading, and true otherwise, for the dispatcher to
+   * put on the command it sends (`ClientGatewayActionCommand.lasting`).
    */
-  effectDispatcher?: (effect: { type: string; payload?: JsonValue }, context?: { signal?: AbortSignal; referenceNow?: number; withheldValues?: FluxIQRuntimeWithheldValues; humanness?: number; humannessMisclick?: true; commandContext?: import("../../../client-gateway/service/command-ledger/index.ts").ClientGatewayCommandContext }) => Promise<AutomationNodeExecutionResult | undefined> | AutomationNodeExecutionResult | undefined;
+  effectDispatcher?: (effect: { type: string; payload?: JsonValue }, context?: { signal?: AbortSignal; referenceNow?: number; withheldValues?: FluxIQRuntimeWithheldValues; humanness?: number; humannessMisclick?: true; lasting?: boolean; commandContext?: import("../../../client-gateway/service/command-ledger/index.ts").ClientGatewayCommandContext }) => Promise<AutomationNodeExecutionResult | undefined> | AutomationNodeExecutionResult | undefined;
   /**
    * Stores the rows a record output captured. Called once per capture, after
    * the dispatch succeeded and before the attempt is returned. A throw fails the

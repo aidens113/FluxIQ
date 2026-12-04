@@ -116,6 +116,6 @@ export function wayOut(refusal: AutomationStudioFlowDraftAmendmentRefusal, steps
  */
 export function pressBound(refusal: AutomationStudioFlowDraftAmendmentRefusal, checklist: boolean): string | undefined {
   if (refusal.reason !== "bind_new_key" || refusal.control !== true) return undefined;
-  const press = `On step ${refusal.step}, ${refusal.parameter ?? "that parameter"} names the control the step acted on, not a value it typed: a press has no value to vary, and its control is found by its words each run, so it is never bound. Bind only a value a step typed, or a read's condition.`;
+  const press = `On step ${refusal.step}, ${refusal.parameter ?? "that parameter"} names the control the step acted on, not a value it typed: a press has no value to vary, and its control is found by its words each run, so it is never bound, except to {"$row": <field>} where that field of the row is a node. Bind only a value a step typed, or a read's condition.`;
   return checklist ? `${press} Leave step ${refusal.step} as it is.` : `${press} Leave step ${refusal.step} as it is and go on with what the Flow still lacks.`;
 }

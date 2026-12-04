@@ -16,7 +16,7 @@ async function runtime(value: string | undefined, scope = "test") {
   vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", value);
   vi.resetModules();
   const publicRuntime = await import("../../../index.ts");
-  const limits = await import("../../../../../runtime/loop-limits/index.ts");
+  const limits = await import("../../../../../runtime/llm/index.ts");
   const creation = await import("../../../service/flow-bootstrap-commands/index.ts");
   const purse = await import("../../../../../runtime/llm/build-purse/index.ts");
   const model = await import("../../../../../flows/authoring/model/index.ts");

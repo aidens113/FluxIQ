@@ -90,7 +90,7 @@ Each attribute has up to four settings.
 | `weight` | How much the attribute counts when Core decides whether two readings are the same node. Absent or 0 means it does not count. |
 | `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. Left out, it follows the value: a string is `text`, a number or flag is `exact`. |
 | `showToModel` | The model sees this attribute. It is opt-in: absent means the model never sees it. |
-| `modelFormat` | How a shown attribute is written: `named` (`text="x"`, the default), `value` or `quoted`. |
+| `modelFormat` | How a shown attribute is written: `named` (`text="x"`, the default), `value`, `quoted`, `flag` (the bare name when true) or `node` (the value is another node's `ref`, or a list of them, and the model reads that node's id; never weighted, never in `idFrom`). |
 
 You decide which attributes a model sees. In the shop, `kind`, `text` and `selected` are shown.
 `key` and `bounds` are not, but `key` still feeds the id and the matching.
@@ -332,7 +332,7 @@ it("moves from the home page to the product page", async () => {
   });
 
   await client.attach({ send: async () => {} });
-  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "shop.click", parameters: { target: "b1" } } });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "shop.click", lasting: false, parameters: { target: "b1" } } });
 
   assert.equal(client.screen(), "product");
   assert.deepEqual(client.performed().map((done) => done.action), ["click"]);

@@ -161,8 +161,8 @@ There is no `add`, `take`, `reorder`, `exploratory`, `optional`, `only_if` or
 should not run unconditionally is a repeat, a bind or a drop. The decision parser
 leaves an amendment with any other word out as unreadable.
 
-**There is no look command.** The page arrives whole once per address, then as
-changes, and `core.full_page` gives the whole page again; a step that only
+**There is no look command.** Every result carries the view as it then stands,
+whole, and only the newest one is kept in front of the model; a step that only
 looked is out of the Flow as `look`. `core.run_flow` is always offered; before
 any step can run it is refused `run_flow.nothing_to_run`
 (`runtime/llm/node-tools/run/flow.ts`).
@@ -306,8 +306,10 @@ Refusals, each naming the parameter's dotted path where there is one:
 
 The model is told each reason by `runtime/llm/draft-amendment-feedback/`.
 What a bind lifts is a value a step typed, or a read's condition; a press's
-control or option is never bound, and the amendment schema and the draft entry
-say so. A `bind_new_key` whose key is absent from what the step ran with but
+control or option is never bound, with one exception: a control the step holds
+as what the host found may be bound to `{"$row": <field>}`, where that field of
+the row is a node (`amendment/held-control.ts`). The amendment schema and the
+draft entry say so. A `bind_new_key` whose key is absent from what the step ran with but
 present in what the draft shows -- the control a press acted on, such as its
 `target` -- carries `control: true` and is told as that: a press has no value
 to vary, its control is found by its words each run, and the step is left as

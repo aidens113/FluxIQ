@@ -93,9 +93,6 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
       reference: counted.reference
     }));
     if (outcome.status === "refused") return { ...base, status: "not_run", why: `the engine refused its recording (${outcome.reasonCode}): ${outcome.detail}` };
-    // A recording the domain's acts could not begin in says nothing of the Flow: it is not covered, said plainly, and the run carries on.
-    const unbegun = world.notCoveredWhy?.();
-    if (unbegun !== undefined) return { ...base, status: "not_covered", why: unbegun };
     return automationStudioAnswerFirstOfflineRecordingResult({ base, outcome, seen, assembly: input.assembly, steps: input.steps, range: input.range });
   } catch (error) {
     if (input.signal.aborted) throw error;

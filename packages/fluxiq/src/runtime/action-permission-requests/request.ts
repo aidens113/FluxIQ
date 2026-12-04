@@ -2,6 +2,7 @@
 export {
   AUTOMATION_STUDIO_ACTION_PERMISSION_REQUEST_SCHEMA_VERSION,
   AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX,
+  AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX,
   automationStudioActionPermissionSentence,
   parseAutomationStudioActionPermissionRequest,
   isAutomationStudioActionPermissionCarriedName

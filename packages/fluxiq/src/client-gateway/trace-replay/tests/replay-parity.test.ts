@@ -32,7 +32,7 @@ async function recordSession(traceId: string): Promise<Recorded> {
   const gateway = new ClientGatewayService({ commandTimeoutMs: 25, trace: scope.source, commandOwner: () => OWNER, resolveCommandLedger: async () => ({ ledger, close: async () => undefined }) });
   const client = await pairClient(gateway, "client.parity");
 
-  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000, metadata: { reason: "kept" } }));
+  const press = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press", parameters: { value: 1 }, timeoutMs: 60_000, metadata: { reason: "kept" } }));
   await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.state_update", { state: { step: "one", nested: { list: [1, 2.5] } } })));
   const bytes = new TextEncoder().encode("<doc>observed</doc>");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -43,10 +43,10 @@ async function recordSession(traceId: string): Promise<Recorded> {
 
   await expect(gateway.receiveRaw(client.sessionId, "{\"type\":\"client.state_update\"")).rejects.toThrow();
 
-  const waited = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.wait" }));
+  const waited = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.wait" }));
   await expect(waited.result).resolves.toMatchObject({ status: "timed_out" });
 
-  const durable = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: "example.save", timeoutMs: 60_000 }, { context: ClientGatewayCommandContext.issue(BINDING) }));
+  const durable = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.save", timeoutMs: 60_000 }, { context: ClientGatewayCommandContext.issue(BINDING) }));
   await waitFor(() => client.sent.some((item) => item.type === "server.execute_action" && item.payload.commandId === durable.commandId));
   await gateway.receiveRaw(client.sessionId, JSON.stringify(clientMessage("client.action_result", { commandId: durable.commandId, status: "succeeded", payload: { saved: true } })));
   await expect(durable.result).resolves.toMatchObject({ status: "completed" });

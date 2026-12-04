@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { RecordingSession } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioProjectDatabaseLease } from "../database.ts";
 import type { AutomationStudioChunkEvent, AutomationStudioProjectEventChunkStore } from "../event-chunk-store.ts";
@@ -18,7 +19,7 @@ export class AutomationStudioRecordingReconciliation {
       const first = events[0]!.sequence;
       const last = events.at(-1)!.sequence;
       const document = { schemaVersion: "automation-studio.event-chunk.v1", streamKind: "recording", streamId: recording.recordingId, firstSequence: first, lastSequence: last, events };
-      const sha = createHash("sha256").update(JSON.stringify(document)).digest("hex");
+      const sha = createHash("sha256").update(jsonText(document)).digest("hex");
       const claim = randomUUID();
       try {
         const inserted = await this.lease.database.run(`insert into recording_stream_reconciliations

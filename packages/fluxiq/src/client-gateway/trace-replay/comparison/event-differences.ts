@@ -8,6 +8,7 @@
 // payload of an input the replay fed as a stand-in. On the replay's side a
 // session id is first translated into the recorded one it stands for.
 
+import { deepFold } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceEvent } from "../../trace/index.ts";
 import { clientGatewayTraceJsonDifferences } from "./json-differences.ts";
 
@@ -54,8 +55,11 @@ function described(side: ClientGatewayTraceComparedSide): unknown {
 /** `value` with every string that is a translated session id replaced by the recorded one. */
 function translated(value: unknown, sessionIds: ReadonlyMap<string, string>): unknown {
   if (sessionIds.size === 0) return value;
-  if (typeof value === "string") return sessionIds.get(value) ?? value;
-  if (Array.isArray(value)) return value.map((item: unknown) => translated(item, sessionIds));
-  if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, translated(field, sessionIds)]));
+  return deepFold<unknown, unknown>(value, (at) => {
+    if (typeof at === "string") return { result: sessionIds.get(at) ?? at };
+    if (Array.isArray(at)) return { inner: at, close: (items) => items };
+    if (typeof at !== "object" || at === null) return { result: at };
+    const keys = Object.keys(at);
+    return { inner: Object.values(at), close: (fields) => Object.fromEntries(keys.map((key, place) => [key, fields[place]])) };
+  });
 }

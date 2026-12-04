@@ -305,6 +305,11 @@ WebSocket host would answer with a `server.error` coded
 `gateway.receive_failed`, which a client is entitled to read as a failed
 connection. Any other append failure still fails the receive.
 
+A message that nests deeper than the gateway can handle is refused to the client
+that sent it, as a `server.error` coded `gateway.message_too_deep`. The session
+and every other client go on, and a command whose answer was refused so is read
+as unanswered, never as one that did nothing.
+
 Both entries carry the recording ID, the event type and the input ID. When the
 recording is the one the client last closed, they also carry the project and
 how long after finalization the message arrived. Nothing is sent back to
@@ -1437,8 +1442,8 @@ How far a store vouches. The client records each session it holds
 (`sessionReady`, ended by `sessionEnded`) in the same storage area as the
 received marks, one key per session, and answers `not_seen` only for a command
 sent on a recorded session. A store that is new or was emptied vouches for
-nothing, and a command on any other session is answered `unknown`, with
-`lasting` when the act was named. A session on which a command could not be
+nothing, and a command on any other session is answered `unknown`, whether its
+act can last or not. A session on which a command could not be
 recorded before it was carried out is no longer vouched for, in memory at once
 and in storage by removing its record.
 
@@ -1459,8 +1464,7 @@ entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
 the browser closes. The area carries no claim about how long it lasts: the
 reconciliation vouches only as far back as the sessions it recorded in the area
-itself, so an emptied or new area answers `unknown` (with `lasting` when the act
-was named) for every earlier command. `clientGatewayMemoryArea` is the
+itself, so an emptied or new area answers `unknown` for every earlier command. `clientGatewayMemoryArea` is the
 stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
@@ -1531,16 +1535,38 @@ semantic completion or enable candidate promotion/native web execution.
 
 A client that lost a command in flight -- its background worker stopped, or its
 channel to the page closed -- reports it with `status: "interrupted"`
-(`ClientGatewayReportedActionResult`). A client built before that status existed
-sends `unknown` (a committing act) or `failed` (any other) with
-`payload.status: "interrupted"`, which is still accepted. Core reads
-`interrupted` before anything waits on it (`client-gateway/service/action-result-reading.ts`):
-when the result's failure record parses and states `effect: "unacted"`, it is
-`failed`; otherwise -- `ambiguous`, no record, an unparseable record -- it is
-`unknown`, the act's outcome uncertain, because a missing acknowledgement is
-never "did not happen". Which acts commit is the domain's fact, carried on that
-record. No caller, ledger or event listener meets `interrupted`: the durable
-ledger and `ClientGatewayActionResult` keep their five statuses.
+(`ClientGatewayReportedActionResult`), or with `payload.status: "interrupted"`
+beside another status, which Core reads the same. An answer the client no
+longer holds is `unknown`, as any other lost answer is; no other payload word
+changes how Core reads a result.
+
+**Every command says whether its act can last.** `server.execute_action` always
+carries `lasting` (`ClientGatewayActionCommand.lasting`, required): the sender
+says it. For a call Core gated, Core does: the consequences it gated the call on
+(an environment's command), or, for a Flow step dispatched through the runtime
+transport, false only on a step Core knows is not lasting (an explicit empty
+consequence list, and nothing marking the node, its action-effect floor or its
+output as acting on the world) and true otherwise
+(`engine/automation/node-execution/attempt.ts`, `framework/automation-service/io-policy.ts`).
+A domain that sends its own commands says it from what it knows of the act. The
+gateway refuses a command without a boolean `lasting` unsent
+(`client_gateway.lasting_missing`, and `durable_command.invalid_command` on the
+durable path), the runtime transport rejects such a runtime command, and a client
+refuses one that reaches it. A client keeps it with the command to decide whether
+it must keep its record before acting, never by a rule of its own. It never
+changes how an answer is read. Core reads a lost answer
+before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+whether the command was sent as one that lasts or not, it is `unknown`, its effect
+ambiguous (`client_gateway.answer_lost`), whatever record the client put beside it,
+on the durable path too. A client that does not know whether the act happened
+cannot know that it did not, and that an act cannot last says what a second one
+would cost, never what the first one did. Only a command it never received
+(`not_seen`), one refused before it was sent, or an answer that is not a lost one
+and states `effect: "unacted"`, did nothing. What becomes of a lost one is its
+caller's to settle (see [environments](../environments.md)).
+
+No caller, ledger or event listener meets `interrupted`: the durable ledger and
+`ClientGatewayActionResult` keep their five statuses.
 
 When the gateway has closed a command (its result taken, its reconcile answer
 taken, or its outcome called uncertain or timed out) it retires it on the client
@@ -1559,12 +1585,14 @@ nothing (`client-gateway/service/command-reconcile/forgotten-reading.ts`): a
 malformed payload, another session's declaration, or an id of a command sent
 to another client changes nothing and is audited as
 `command.forgotten_refused`. All three are bookkeeping that nothing answers, so
-a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
-sent on, its `actionType` and its `parameters`, and is asked only about a command
-still open. A client's `unknown` answer with `lasting: false` settles as `failed`,
-retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
-(payload status `unknown_not_lasting`), so the ordinary retry follows; any other
-`unknown` stays `timed_out` and is held back.
+a traced episode never records any of them. `server.reconcile_command` carries the command id and the session the command
+was sent on, nothing else, and is asked only about a command still open. Any
+answer but `landed` and `not_seen` stays `timed_out`: what the command did is
+not known, whatever it was sent as, and nothing else its client says beside it
+is read. One its client says is still running
+says so (`client_gateway.command_running`), and the engine never makes it again
+while it runs: its effect check never reads it as `not_landed`
+(`engine/automation/defensive/command-running.ts`, `../automation-studio.md`).
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, or closed with the gateway -- is late
@@ -1585,8 +1613,12 @@ retirement. The session a command first went to being dropped from the
 registry decides nothing while its client is still known, so a late result on
 the session it reconnected on is still filed. A client built before the
 acknowledgement never sends one, and its commands are kept while it is known.
-Two installations claiming one client id are not supported: the history takes
-them for one client, so a late result or an acknowledgement from either counts.
+A command's client is the paired client behind the session it went to
+(`client-gateway/service/command-client.ts`), on whichever session that client
+reconnects, or the session alone where it is paired as none. The client id a
+session states decides nothing here: only that paired client's reconcile answer,
+late result or acknowledgement counts, and only its commands are declared to it.
+A browser paired anew is another client.
 A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the

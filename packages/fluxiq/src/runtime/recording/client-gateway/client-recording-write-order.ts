@@ -22,9 +22,12 @@ export class ClientRecordingWriteOrder<TItem extends WriteTarget> {
   private readonly chains = new Map<string, Promise<void>>();
   private readonly queues = new Map<string, WriteQueue<TItem>>();
   private readonly write: (recording: WriteTarget, items: TItem[]) => Promise<unknown>;
+  private readonly unwritten: (ownerKey: string, error: unknown) => void;
 
-  constructor(write: (recording: WriteTarget, items: TItem[]) => Promise<unknown>) {
+  /** `unwritten` hears what a queued write failed on when nothing was waiting for it. */
+  constructor(write: (recording: WriteTarget, items: TItem[]) => Promise<unknown>, unwritten: (ownerKey: string, error: unknown) => void) {
     this.write = write;
+    this.unwritten = unwritten;
   }
 
   /**
@@ -52,15 +55,19 @@ export class ClientRecordingWriteOrder<TItem extends WriteTarget> {
     queue.items.push(item);
     this.queues.set(ownerKey, queue);
     if (queue.items.length >= 50) {
-      void this.flush(ownerKey);
+      this.flushAside(ownerKey);
       return;
     }
     if (!queue.timer) {
       queue.timer = setTimeout(() => {
         queue.timer = undefined;
-        void this.flush(ownerKey);
+        this.flushAside(ownerKey);
       }, 25);
     }
+  }
+
+  private flushAside(ownerKey: string): void {
+    this.flush(ownerKey).catch((error: unknown) => this.unwritten(ownerKey, error));
   }
 
   /** Writes everything queued for `ownerKey`, after any write of its queue already under way. */

@@ -3490,16 +3490,26 @@
         "reason": "viewport bounds and limit the graph benchmark asks for, to measure the viewport query; a measurement tool setting"
       }
     },
-    "packages/fluxiq/src/framework/environments/client-text/screen-client-answer.ts": {
-      "count": {
-        "class": "owned",
-        "reason": "owned by environment phase 2 (t1134); apparent class numeric: count is a loop or ordinal counter (for (let count = 2; name !== key && Object.hasOwn(), not a limit"
+    "packages/fluxiq/src/framework/environments/data/model/preview.ts": {
+      "COUNTS": {
+        "class": "model-view",
+        "reason": "Estimated tokens the counts of a data preview take beside its rows, reserved from the model-view allowance before rows are fitted; it changes only how many rows the model is shown, and every row is captured and passed on whole."
+      }
+    },
+    "packages/fluxiq/src/framework/environments/data/result/record-output/of-read.ts": {
+      "environmentRecordOutput:slice:180": {
+        "class": "safety",
+        "reason": "The readable part of a read's dataset id is cut to 180 characters so the id with its 16-character digest stays within the 200 the dataset id pattern accepts (contracts record-sets/output.ts); an identifier, not data."
+      },
+      "environmentRecordOutput:slice:200": {
+        "class": "safety",
+        "reason": "A read's label is cut to the 200 characters a record output's label may have (contracts record-sets/output.ts, labelMaxLength); the rows and fields are unchanged."
       }
     },
     "packages/fluxiq/src/framework/environments/evidence/show-more/tool.ts": {
       "minimum": {
-        "class": "owned",
-        "reason": "owned by environment phase 2 (t1134); apparent class numeric: integer minimum of the show-more tool's index argument"
+        "class": "numeric",
+        "reason": "The show-more tool's index arguments are integers from 0 (startIndex) or 1 (endIndexExclusive): the range of an index, which cuts nothing."
       }
     },
     "packages/fluxiq/src/framework/environments/evidence/system-instructions.ts": {
@@ -3508,10 +3518,16 @@
         "reason": "The environment id in a version string is cut to 50 characters so the version stays a short identifier; the digest after it is what tells versions apart."
       }
     },
-    "packages/fluxiq/src/framework/environments/permission/declaration.ts": {
-      "shownText:slice:200": {
-        "class": "owned",
-        "reason": "owned by environment phase 2 (t1134); apparent class ui: shownText: keeps 200 items of a list at this point (if (declaration.showToModel === true && format(declaration.m); not traced to a caller"
+    "packages/fluxiq/src/framework/environments/permission/question/targets.ts": {
+      "environmentQuestionKind:slice:32": {
+        "class": "ui",
+        "reason": "The kind of a control as a permission question names it (\"a button\") is at most 32 characters of plain words; it is the question's wording only, and the act, its target and its values are unchanged."
+      }
+    },
+    "packages/fluxiq/src/framework/environments/permission/question/verb.ts": {
+      "environmentQuestionVerb:slice:2": {
+        "class": "ui",
+        "reason": "A permission question says an act by the first one or two plain words of its action's name (send_note is \"send note\"); the question's wording only, and the act is unchanged."
       }
     },
     "packages/fluxiq/src/framework/index.ts": {
@@ -4694,6 +4710,16 @@
         "reason": "The schema's lower bound of one character in a quote; a value's own range."
       }
     },
+    "packages/fluxiq/src/runtime/action-permissions/question/words.ts": {
+      "VALUE_SHOWN": {
+        "class": "ui",
+        "reason": "How many characters of one value a permission question shows a person; the rest is counted in the question, no target's name is cut, and the act runs with the value whole."
+      },
+      "VALUES_SHOWN": {
+        "class": "ui",
+        "reason": "How many characters of all the values together a permission question shows a person; past it the rest are counted in the question, and the act runs with every value whole."
+      }
+    },
     "packages/fluxiq/src/runtime/action-permissions/request.ts": {
       "AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX": {
         "class": "safety",
@@ -4703,13 +4729,13 @@
         "class": "safety",
         "reason": "The most instruction ids a permission request carries; a longer list is refused on read, bounding the request size."
       },
-      "MAX_SENTENCE": {
-        "class": "safety",
-        "reason": "The longest sentence a permission request carries; a longer one is refused on read."
-      },
       "parseAutomationStudioActionPermissionRequest:length:300": {
         "class": "safety",
         "reason": "A quote in a permission request longer than 300 characters is refused as malformed; a read-side shape bound."
+      },
+      "AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX": {
+        "class": "safety",
+        "reason": "The longest sentence a permission request carries; a longer one is refused on read, bounding the request's size on the wire. The question itself is written within it, so no question a person is asked is cut by it."
       }
     },
     "packages/fluxiq/src/runtime/activity/limits.ts": {
@@ -5140,14 +5166,20 @@
         "reason": "The page size asked of the store when reading a whole thread; paging goes on while the store says there is more, so every turn is read."
       }
     },
-    "packages/fluxiq/src/runtime/environment-nodes/identity/match/candidates/search-plan.ts": {
-      "ALLOWANCE": {
+    "packages/fluxiq/src/runtime/environment-nodes/identity/ids/unique/same-values.ts": {
+      "MOST_SHAPES": {
         "class": "threshold",
-        "reason": "score tolerance (0.002) in the node match search; compared with a measured score, cuts nothing"
+        "reason": "Past this many attribute shapes, looking up the entries a node is not told apart from is no shorter than reading them all, so the index answers nothing and the full read is used; it chooses a way to the same answer and cuts nothing."
       }
     },
-    "packages/fluxiq/src/runtime/environment-nodes/identity/match/indexed.ts": {
-      "CEILING_SLACK": {
+    "packages/fluxiq/src/runtime/environment-nodes/identity/ids/unique/unique-index.ts": {
+      "ALLOWANCE": {
+        "class": "threshold",
+        "reason": "Score tolerance (0.002) for the rounding a full match score goes through, per unit of weight and per attribute; compared with a measured score, it only ever widens a search and cuts nothing."
+      }
+    },
+    "packages/fluxiq/src/runtime/environment-nodes/identity/match/candidates/search-plan.ts": {
+      "ALLOWANCE": {
         "class": "threshold",
         "reason": "score tolerance (0.002) in the node match search; compared with a measured score, cuts nothing"
       }
@@ -5740,6 +5772,12 @@
         "reason": "A recursion guard on how deep a JSON value may nest before it is refused; not a size limit."
       }
     },
+    "packages/fluxiq/src/runtime/llm/flow-execution-limits/bootstrap-evidence-loop.ts": {
+      "minToolCalls": {
+        "class": "numeric",
+        "reason": "minimum of one tool call before the loop may end; a floor, not a cap"
+      }
+    },
     "packages/fluxiq/src/runtime/llm/harness-options/builtin.ts": {
       "minimum": {
         "class": "numeric",
@@ -6118,12 +6156,6 @@
         "reason": "Steps in a row that give a loop nothing new, after which it changes what it is asking for; a redirection of the model, not an ending."
       }
     },
-    "packages/fluxiq/src/runtime/loop-limits/flow-bootstrap-evidence-loop.ts": {
-      "minToolCalls": {
-        "class": "numeric",
-        "reason": "minimum of one tool call before the loop may end; a floor, not a cap"
-      }
-    },
     "packages/fluxiq/src/runtime/model-presentation/modes/records.ts": {
       "wholeMinimum": {
         "class": "numeric",
@@ -6394,12 +6426,6 @@
       "LIMIT_OF.purpose": {
         "class": "safety",
         "reason": "The most characters a part card's name, purpose or port words carry; a longer one is refused on write."
-      }
-    },
-    "packages/fluxiq/src/runtime/recording/client-gateway/bridge.ts": {
-      "AutomationStudioClientGatewayBridge.executeAction:length:3": {
-        "class": "numeric",
-        "reason": "Tells the three-argument call of executeAction from a shorter one by the number of arguments; an overload check, not a bound."
       }
     },
     "packages/fluxiq/src/runtime/recording/client-gateway/client-recording-write-order.ts": {

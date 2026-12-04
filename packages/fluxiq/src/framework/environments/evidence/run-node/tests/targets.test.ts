@@ -1,10 +1,10 @@
 // Which node a core.run_node call reaches: only the one the model was shown
 // under the id it named, checked again after a permission wait, and named only
-// by an id; and what the model reads back from the client holds no ref and no
-// value it was never shown.
+// by an id; and what the model reads back from the client is its own words, with
+// a secret in them replaced alone.
 
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_NODE_WRITTEN_CODE, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
@@ -65,7 +65,7 @@ describe("core.run_node on an environment's node", () => {
     expect(String((refused.evidence as JsonObject).view)).toContain('value="99.00"');
     expect(context.client.commands).toEqual([]);
     await run("kiosk.tap", { target: amount });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", lasting: false, parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);
   });
 
   it("acts after a permission wait on the target's ref as it stands then, when the target is unchanged", async () => {
@@ -79,7 +79,7 @@ describe("core.run_node on an environment's node", () => {
     };
     await run("kiosk.pay", { target: pay, amount: 12.5 }, meanwhile);
     // The command goes to the ref found in the view after the wait, not the one before it, and carries nothing else.
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", lasting: true, parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" } }]);
   });
 
   it("refuses rather than acts when the target went, or changed, during the permission wait", async () => {
@@ -104,7 +104,7 @@ describe("core.run_node on an environment's node", () => {
     }
   });
 
-  it("withholds every ref and every value the model was not shown from what the client's answer says", async () => {
+  it("withholds a secret from what the client's answer says, and nothing else", async () => {
     const { context, run, open } = setup();
     context.client.sendView(payment());
     const send = idOf(await open(), '"Send"');
@@ -117,15 +117,12 @@ describe("core.run_node on an environment's node", () => {
     });
     const result = await run("kiosk.tap", { target: send });
     const evidence = result.evidence as JsonObject;
-    const said = `${String(evidence.code)} ${String(evidence.message)}`;
-    for (const hidden of ["r-send", "r-pay", "4321", "amount", "screen/actions/send", "r-twice-7"]) expect(said).not.toContain(hidden);
-    // Replaced whole, never edited in part: nothing shows where a value stood.
-    expect(evidence.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`);
-    expect(evidence.code).toBe("kiosk.tap.failed");
-    expect(said).not.toContain("[withheld]");
+    expect(evidence.message).toBe("Could not finish on r-send or r-pay: field PIN holds [withheld], Amount has handle amount, path screen/actions/send, row r-twice-7 appears twice.");
+    expect(evidence.code).toBe("failed.r-send");
+    expect(JSON.stringify(evidence)).not.toContain("4321");
   });
 
-  it("leaves a client's text whole when it holds no held value, and screens its data strings and failure record", async () => {
+  it("leaves a client's text, data and failure record whole when they hold no secret", async () => {
     const { context, run, open } = setup();
     context.client.sendView(payment());
     const send = idOf(await open(), '"Send"');
@@ -134,8 +131,8 @@ describe("core.run_node on an environment's node", () => {
     const evidence = result.evidence as JsonObject;
     expect(evidence.message).toBe("Payment terminal is warming up; the heading stays");
     expect(evidence.code).toBe("terminal.busy");
-    expect(evidence.data).toEqual({ note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, title: "Harbour tour" });
-    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, retryable: true });
+    expect(evidence.data).toEqual({ note: "kept at screen/heading", title: "Harbour tour" });
+    expect(result.failure).toMatchObject({ code: "r-send.gone", actual: "r-send went away", retryable: false, effect: "ambiguous" });
   });
 
   it("works out the consequences again from the target found after a permission wait, and refuses more than was permitted", async () => {

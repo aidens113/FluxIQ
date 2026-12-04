@@ -55,6 +55,15 @@
 //   icon control prints its class later, after `icon` (`t50 button icon
 //   class="css-0732x7m"`), and taking the first quoted text on the line read
 //   "Reading the details of “css-0732x7m”" (t753, round-5 UI review).
+// - **Two spellings of a line, until the cutover.** An environment's view
+//   (`../environment-nodes/view/line-text.ts`) writes `[<id>] <attributes> ·
+//   <actions>`, its id Core's (`n` and four or more base32 characters), each
+//   line indented two spaces per depth: `[nq3vx] button "Pay" · press`. Its
+//   kind is the bare word right after the id, as an attribute in the `value`
+//   format writes it, and its words the JSON-quoted text right after that, an
+//   attribute in the `quoted` format; a `name="value"` attribute is neither.
+//   A call names that id bare or in its brackets. The web still prints `tN`
+//   lines until it moves onto environment ids, so both are read.
 //
 // Reads only: a call and its result pass through the observer unchanged.
 
@@ -89,14 +98,28 @@ const MAX_TARGET_NAME = 60;
  * back"` prints none), and the words in double quotes right after it, an
  * inner quote written `\"` (`t12 link "Friends" ~/friends/`). A quoted value
  * after an attribute's name (`class="..."`, `use="..."`) is never the words.
+ * This `tN` spelling goes at the phase 2 cutover, when the web prints environment ids.
  */
 const VIEW_LINE = /^([a-z]\d{1,7})(?: h[1-6])?(?: ([a-z][a-z0-9]*)(?:\[[^\]\n]*\])?)?(?: "((?:[^"\\\n]|\\.){1,300})")?(?=[\s:]|$)/gmu;
+/**
+ * A line of an environment's view (header), `[<id>] [<kind>] ["<words>"] ...`,
+ * indented two spaces per depth, its words JSON-quoted.
+ */
+const ENVIRONMENT_LINE = /^ *\[(n[a-z2-7]{4,52})\](?: ([a-z][a-z0-9]*))?(?: "((?:[^"\\\n]|\\.){1,300})")?(?= |$)/gmu;
 /** The words a view prints for a role the wording reads a "check" by; any other word says neither. */
 const ROLE_WORDS: ReadonlySet<string> = new Set(["checkbox", "switch", "radio", "option", "tab"]);
 /** How deep into an evidence value its printed text is looked for. */
 const MAX_DEPTH = 4;
-/** A handle as a call names it. */
+/** A handle as a call names it. This `tN` spelling goes at the phase 2 cutover, when the web prints environment ids. */
 const HANDLE = /^[a-z]\d{1,7}$/u;
+/** An environment node id as a call names it, bare or in the brackets its view line prints (header). */
+const ENVIRONMENT_ID = /^\[?(n[a-z2-7]{4,52})\]?$/u;
+
+/** The handle or environment id `token` names, as views and calls key it (an environment id without its brackets), or nothing. */
+function handleIn(token: string): string | undefined {
+  if (HANDLE.test(token)) return token;
+  return ENVIRONMENT_ID.exec(token)?.[1];
+}
 
 const record = (value: unknown): Record<string, unknown> | undefined => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
 const address = (value: unknown): string | undefined => (typeof value === "string" && /^https?:\/\//iu.test(value.trim()) ? value.trim() : undefined);
@@ -165,11 +188,16 @@ const nothingPrinted = (): Printed => ({ names: new Map(), roles: new Map(), kin
  */
 function printedNames(value: unknown, into: Printed, depth = 0): void {
   if (typeof value === "string") {
-    if (!value.includes("\n") && !HANDLE.test(value.split(" ")[0] ?? "")) return;
-    for (const found of value.matchAll(VIEW_LINE)) {
+    if (!value.includes("\n") && handleIn(value.trimStart().split(" ")[0] ?? "") === undefined) return;
+    // One view is written in one spelling, so each spelling's lines are read in the order printed.
+    const lines = [
+      ...[...value.matchAll(VIEW_LINE)].map((found) => ({ found, words: found[3]?.replace(/\\(.)/gu, "$1") })),
+      ...[...value.matchAll(ENVIRONMENT_LINE)].map((found) => ({ found, words: jsonQuoted(found[3]) }))
+    ];
+    for (const { found, words } of lines) {
       const handle = found[1]!;
       const word = found[2] ?? "";
-      const name = found[3] === undefined ? undefined : automationStudioActivityHumanLabel(found[3].replace(/\\(.)/gu, "$1"), MAX_TARGET_NAME);
+      const name = words === undefined ? undefined : automationStudioActivityHumanLabel(words, MAX_TARGET_NAME);
       if (name) into.names.set(handle, name);
       into.roles.set(handle, ROLE_WORDS.has(word) ? word : "");
       if (word) into.kinds.set(handle, word);
@@ -180,12 +208,26 @@ function printedNames(value: unknown, into: Printed, depth = 0): void {
   for (const member of Array.isArray(value) ? value : Object.values(value)) printedNames(member, into, depth + 1);
 }
 
-/** The handle a call acts on: its parameters' `target` (a handle, or `{ handle }`), else its own. */
+/** What each JSON escape of one character stands for. */
+const JSON_ESCAPES: Readonly<Record<string, string>> = { "\"": "\"", "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+/**
+ * The words an environment view line quoted as JSON
+ * (`../environment-nodes/view/format-attribute-value.ts`), its escapes read
+ * back; an escape JSON has no meaning for is kept as written.
+ */
+function jsonQuoted(quoted: string | undefined): string | undefined {
+  return quoted?.replace(/\\(?:u([0-9a-fA-F]{4})|(.))/gu, (whole: string, code: string | undefined, character: string | undefined) =>
+    code !== undefined ? String.fromCharCode(Number.parseInt(code, 16)) : JSON_ESCAPES[character ?? ""] ?? whole);
+}
+
+/** The handle or environment id a call acts on: its parameters' `target` (an id, or `{ handle }`), else its own. */
 function handleOf(value: Record<string, unknown> | undefined): string | undefined {
   for (const holder of [record(value?.parameters), value]) {
     const target = holder?.target;
     const handle = typeof target === "string" ? target : record(target)?.handle ?? holder?.handle;
-    if (typeof handle === "string" && HANDLE.test(handle)) return handle;
+    const named = typeof handle === "string" ? handleIn(handle) : undefined;
+    if (named !== undefined) return named;
   }
   return undefined;
 }

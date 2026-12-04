@@ -216,6 +216,40 @@ describe("rule 3: an act", () => {
     expect(walk.answer(operation("pick", { part: "cover" }))).toMatchObject({ status: "answered", mayBeGoneNextTime: true });
   });
 
+  it("answers a recorded no-op the same, as a no-op: never used up, and it starts no state", () => {
+    const items = calls(["pick", { part: "x" }, { status: "unchanged", at: "a" }], ["scan", {}, ok("a")]);
+    const walk = walker(items);
+    expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "answered", rule: "act_recorded_no_effect", entry: 0 });
+    expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "answered", rule: "act_recorded_no_effect", entry: 0 });
+    expect(walk.used).toEqual([]);
+    expect(walker(items).answer(operation("scan"))).toMatchObject({ status: "answered", entry: 1 });
+  });
+
+  describe("whose recorded answer the domain says does not stand for it", () => {
+    // The domain says an answer that skipped the act stands for no command here: the same input, sent now, would act.
+    const skipping = { ...fakeDomain, recordedAnswerFits: (_operation: unknown, answer: { readonly skipped?: unknown } | null) => answer?.skipped !== true };
+    const walkOver = (items: readonly ClientGatewayTraceStateRecordedCall[]) => new ClientGatewayTraceStateWalker(clientGatewayTraceStateRecording({ calls: items, domain: skipping }), skipping);
+
+    it("is gap argument_mismatch, never the recorded no-op as a landed act, and the run leaves the recording", () => {
+      const walk = walkOver(calls(["pick", { part: "x" }, { ...ok("a"), skipped: true }], ["scan", {}, ok("a")]));
+      expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "gap", code: "argument_mismatch", refusedEntry: 0 });
+      expect(walk.used).toEqual([]);
+      expect(walk.hasLeftRecording).toBe(true);
+      expect(walk.answer(operation("scan"))).toMatchObject({ status: "gap", code: "after_unrecorded_act" });
+    });
+
+    it("is a gap and not act_recorded_failure when the recording holds no landed answer for it", () => {
+      const walk = walkOver(calls(["pick", { part: "x" }, { status: "unchanged", at: "a", skipped: true }]));
+      expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "gap", code: "argument_mismatch", refusedEntry: 0 });
+    });
+
+    it("leaves a same-input answer that does stand to answer it", () => {
+      const walk = walkOver(calls(["pick", { part: "x" }, { status: "unchanged", at: "a", skipped: true }], ["pick", { part: "x" }, ok("a")]));
+      expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "answered", rule: "act", entry: 1 });
+      expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "gap", code: "would_repeat_act", refusedEntry: 1 });
+    });
+  });
+
   it("refuses an act recorded on another position", () => {
     const walk = walker(calls(["goto", { to: "b" }, ok("b")], ["scan", {}, ok("b")], ["pick", { part: "x" }, ok("b")]), { skippedActs: "tolerate" });
     expect(walk.answer(operation("pick", { part: "x" }))).toMatchObject({ status: "gap", code: "other_position" });

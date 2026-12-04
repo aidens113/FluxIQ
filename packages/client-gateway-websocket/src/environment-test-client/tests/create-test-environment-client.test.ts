@@ -23,7 +23,7 @@ function world() {
 }
 
 async function execute(client: { receive: ReturnType<typeof world>["receive"] }, commandId: string, actionType: string, parameters: Record<string, unknown>): Promise<void> {
-  await client.receive({ type: "server.execute_action", payload: { commandId, actionType, parameters } });
+  await client.receive({ type: "server.execute_action", payload: { commandId, actionType, parameters, lasting: false } });
 }
 
 describe("createTestEnvironmentClient", () => {

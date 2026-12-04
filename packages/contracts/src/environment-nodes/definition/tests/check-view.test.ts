@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import type { EnvironmentNode } from "../../node/index.ts";
 import { checkEnvironmentView, defineEnvironment, environmentNodeId } from "../index.ts";
 
 const environment = defineEnvironment({
@@ -16,6 +17,14 @@ describe("checkEnvironmentView", () => {
   it("accepts a clean view, where a secret attribute is named and its value left out", () => {
     const view = { settled: true, nodes: [{ ref: "a", attributes: { label: "Oven" }, actions: ["start"], children: [{ ref: "b", attributes: { label: "Lock" }, secret: ["pin"] }] }] };
     expect(checkEnvironmentView(environment, view)).toEqual({ ok: true });
+  });
+
+  it("checks every node of a view nested however deep", () => {
+    let node: EnvironmentNode = { ref: "deepest", attributes: { label: "Fan" }, actions: ["fly"] };
+    for (let level = 1; level < 10_000; level += 1) node = { ref: `n${level}`, attributes: {}, children: [node] };
+    const result = checkEnvironmentView(environment, { settled: true, nodes: [node] });
+    expect(result).toMatchObject({ ok: false, issues: [{ code: "environment.undeclared_node_action" }] });
+    expect(result.ok ? [] : result.issues[0]!.path.split(".")).toHaveLength(10_001);
   });
 
   it("refuses an undeclared action, a secret that carries its value and a repeated ref", () => {

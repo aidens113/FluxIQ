@@ -1,13 +1,14 @@
 import type { EnvironmentHeldValues } from "./held-values-type.ts";
 import { numberKey } from "./number-token-keys.ts";
 import { environmentTextTokens } from "./split-tokens.ts";
+import { environmentValueToldApart } from "./told-apart.ts";
 import type { EnvironmentTextToken } from "./token-type.ts";
 
 /**
- * Flattens attribute values into what text is compared against. Every string becomes its whole tokens (one value may be
- * several words), every finite number one number, and a list, a map's values or a box's numbers are walked to those. A
- * flag says one bit and is left out, as is a value with no token in it (empty, blank or punctuation only): such a value
- * is never held. A map's keys are not values and are left out.
+ * Secret values as what text is checked against. Every string becomes its whole tokens (one value may be several words),
+ * every finite number one number, and a list, a map's values or a box's numbers are walked to those. A flag says one bit
+ * and is left out, and so is a value that cannot be told apart from ordinary words (`environmentValueToldApart`), which
+ * is never searched for. A map's keys are not values and are left out.
  */
 export function environmentHeldValues(values: readonly unknown[]): EnvironmentHeldValues {
   const byFirstKey = new Map<string, (readonly EnvironmentTextToken[])[]>();
@@ -20,15 +21,19 @@ export function environmentHeldValues(values: readonly unknown[]): EnvironmentHe
     }
   };
   const visited = new WeakSet<object>();
-  const visit = (value: unknown): void => {
-    if (typeof value === "string") hold(environmentTextTokens(value));
-    else if (typeof value === "number") {
-      if (Number.isFinite(value)) hold([[numberKey(value)]]);
+  // What is left to walk, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left: unknown[] = [...values].reverse();
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value === "string") {
+      if (environmentValueToldApart(value)) hold(environmentTextTokens(value));
+    } else if (typeof value === "number") {
+      if (Number.isFinite(value) && environmentValueToldApart(String(value))) hold([[numberKey(value)]]);
     } else if (typeof value === "object" && value !== null && !visited.has(value)) {
       visited.add(value);
-      for (const item of Array.isArray(value) ? value : Object.values(value)) visit(item);
+      const items: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+      for (let index = items.length - 1; index >= 0; index -= 1) left.push(items[index]);
     }
-  };
-  for (const value of values) visit(value);
+  }
   return { byFirstKey };
 }
