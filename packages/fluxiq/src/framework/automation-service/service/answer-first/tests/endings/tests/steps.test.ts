@@ -91,7 +91,7 @@ describe("one call that goes wrong never ends a task", () => {
     expect(answer.result?.acts[0]).toMatchObject({ state: "may_have_landed" });
   });
 
-  it("a lasting act whose call threw is held to a look, and is then not pressed again", async () => {
+  it("a lasting act whose call threw is held, and after a look it is not pressed again", async () => {
     const seen: string[] = [];
     let throws = 1;
     const attempt = await scriptedAttempt({
@@ -119,14 +119,14 @@ describe("one call that goes wrong never ends a task", () => {
         }
       ]
     }, cleanups);
-    expect(seen[0]).toContain("attempt.act_look_first");
+    expect(seen[0]).toContain("attempt.act_effect_unknown");
     const answer = expectReached(attempt);
     expectPresses(attempt, { card: 1 });
     expect(attempt.library.calls.filter((call) => call.value.node === RENEW_CARD)).toHaveLength(1);
     expect(answer.result?.acts[0]).toMatchObject({ state: "may_have_landed" });
   });
 
-  it("an uncertain lasting act is looked at, never repeated blind, and may be retried after the look", async () => {
+  it("an uncertain lasting act is never made again: not blind, and not after a look that shows no effect", async () => {
     const seen: string[] = [];
     let uncertain = 1;
     const library = fakeLibrary();
@@ -139,7 +139,7 @@ describe("one call that goes wrong never ends a task", () => {
       library,
       instruction: "Renew the card on my library account.",
       permittedConsequences: ["modify_existing"],
-      // Core left it uncertain and it did not land: the look shows no renewal, so a retry is right.
+      // Core left it uncertain and it did not land: the look shows no renewal, and whether it took is still not known to Core.
       fault: (call) => call.value.node === RENEW_CARD && uncertain-- > 0 ? {
         kind: "llm_evidence_tool_execution", evidence: { ok: true, status: "uncertain" }, effectApplied: false, resultReason: "outcome_uncertain",
         draft: { actionId: RENEW_CARD, input: call.value, effect: "mutate", proposes: true, ranWith: { node: RENEW_CARD, parameters: {}, consequences: ["modify_existing"] } }
@@ -151,23 +151,22 @@ describe("one call that goes wrong never ends a task", () => {
           seen.push(JSON.stringify(request.context.evidenceLoop?.evidence));
           return looked();
         },
-        // The first press the record sees since the act came into doubt: the look before it opened nothing.
+        // A press after the look: refused all the same.
         toolCall("card.refused", "core.run_node", { node: RENEW_CARD, parameters: {}, consequences: ["modify_existing"], reason: "The page shows no renewal." }),
         (request) => {
           seen.push(JSON.stringify(request.context.evidenceLoop?.evidence));
           return looked();
         },
-        toolCall("card.after", "core.run_node", { node: RENEW_CARD, parameters: {}, consequences: ["modify_existing"], reason: "The page still shows no renewal." }),
-        complete("Renewed the card.")
+        complete("The card was not renewed again: whether the first renewal took is not known.")
       ]
     }, cleanups);
     // Refused before it was sent, by the guard or the record, whichever stands first.
-    expect(seen[0]).toMatch(/attempt\.act_look_first|repeat_refused/u);
-    expect(seen[1]).toContain("attempt.act_look_first");
+    expect(seen[0]).toMatch(/attempt\.act_effect_unknown|repeat_refused/u);
+    expect(seen[1]).toContain("attempt.act_effect_unknown");
     const answer = expectReached(attempt);
-    // Two calls reached the target: the uncertain one, and the one after the look. The blind one never did.
-    expect(library.calls.filter((call) => call.value.node === RENEW_CARD)).toHaveLength(2);
-    expectPresses(attempt, { card: 1 });
-    expect(answer.result?.acts[0]).toMatchObject({ state: "landed" });
+    // One call reached the target: the uncertain one. Neither the blind one nor the one after the look did.
+    expect(library.calls.filter((call) => call.value.node === RENEW_CARD)).toHaveLength(1);
+    expectPresses(attempt, {});
+    expect(answer.result?.acts[0]).toMatchObject({ state: "may_have_landed" });
   });
 });

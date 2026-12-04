@@ -61,15 +61,15 @@ describe("a control shown twice in one view", () => {
     expect(next.record.admit(call(next, foot, next.id('"Pay"', 1))).kind).toBe("already_done");
   });
 
-  it("is one act: a look first while the first may have happened, and then it may be made", async () => {
+  it("is one act: held while the first's effect is unknown, before a look and after, in this attempt and the next", async () => {
     const task = await opened(twins());
     const [topId, footId] = [task.id('"Pay"', 0), task.id('"Pay"', 1)];
     task.record.settled(call(task, top, topId), UNCERTAIN);
-    expect(task.record.admit(call(task, foot, footId)).kind).toBe("look_first");
+    expect(task.record.admit(call(task, foot, footId))).toMatchObject({ kind: "look_first", unknown: true });
     const next = await opened(twins(), task.record);
-    expect(next.record.admit(call(next, foot, next.id('"Pay"', 1))).kind).toBe("look_first");
+    expect(next.record.admit(call(next, foot, next.id('"Pay"', 1)))).toMatchObject({ kind: "look_first", unknown: true });
     task.record.looked();
-    expect(task.record.admit(call(task, foot, footId)).kind).toBe("run");
+    expect(task.record.admit(call(task, foot, footId))).toMatchObject({ kind: "look_first", unknown: true });
   });
 
   it("is not sent again through the gate, which says what the model can do next", async () => {
@@ -82,10 +82,11 @@ describe("a control shown twice in one view", () => {
     expect(task.sent()).toBe(1);
   });
 
-  it("is settled as the act it repeats after the look, whatever the view shows by then", async () => {
+  it("is settled as the act it repeats after the look, when the engine doubted the first, whatever the view shows by then", async () => {
     const task = await opened(twins());
     const [topId, footId] = [task.id('"Pay"', 0), task.id('"Pay"', 1)];
-    task.record.settled(call(task, top, topId), UNCERTAIN);
+    task.record.settled(call(task, top, topId), { ...LANDED, step: "node:n1" });
+    task.record.doubted("node:n1");
     const again = call(task, foot, footId);
     task.record.admit(again);
     task.record.looked();

@@ -8,6 +8,7 @@
 // **What it refuses (`admit`).** A call that is the same act as one a call declared:
 //
 //   landed            refused as done, no dispatch.
+//   effect unknown    refused every time, and no look opens it (`unknown`, below).
 //   may_have_landed   refused until an observation ran after a refusal (`looked`, below):
 //                     the retry is then not blind. Its state stays until a call settles it.
 //   anything else     runs; one on an act's own control with other inputs after a look (`./targets/other-inputs.ts`).
@@ -20,8 +21,7 @@
 // alone (`asked`, `../asked-count/`), read once at the act's first landing and kept, as loop
 // detection reads `askedRepeats`, so the two agree and nothing a model says later raises it. A
 // call about a row is one per row whatever is asked: a count there is another row's business.
-// A landing that may have happened counts as may have: it holds the act to a look first, and
-// only a landing the answer says happened uses up the count.
+// A landing whose effect is not known holds the act (`unknown`); only one the answer says happened uses up the count.
 //
 // **The disclosed limit (D6).** A press that declared nothing cannot be told from one
 // that only opens a page. It is recorded `may_have_landed`, marked `undeclared`, shown to
@@ -52,7 +52,7 @@
 //
 // **Begun before it is sent (`begun`).** A lasting call goes on the record as
 // `may_have_landed`, and that write is awaited, before anything is dispatched, so a process
-// that dies mid-press leaves the act held to a look and never reports it landed. What the
+// that dies mid-press leaves the act held (`unknown`) and never reports it landed. What the
 // answer then says replaces that: `settled` first puts the record back as it stood and then
 // reads the answer as if the call had only just been made, so an act's id, rows and count
 // come out exactly as they would without it. A write that fails sends nothing.
@@ -64,6 +64,13 @@
 // model; only a look after it opens the act (`admit`, `looked`). This costs a press and a look
 // more, only for an act in doubt. After that, whether to press is the model's reading of the page:
 // Core does not read what a look shows. A forward run leaves a held row out whatever was looked at.
+//
+// **A lasting act whose effect is not known is never made again (`unknown`).** It was sent, and nothing says what it
+// did: the client ended, its answer was lost, or nothing showed whether it took effect (it settled `uncertain`). Core
+// does not read what a look shows, so a model that reads and then presses again on a guess would pay or send twice:
+// it is refused every time, with words that say why, also in a later attempt of the same task and for a press begun
+// and never settled. A person's Run again is what makes it once more (`./seed.ts`). An act the engine `doubted` after
+// it answered success is not held so: a look may open it as above.
 //
 // Who was refused is kept in memory, on purpose. A restart between the refusal and the look loses
 // it, so the next model is refused once more, never let through: it has seen no refusal itself, and
@@ -219,6 +226,11 @@ export class AutomationStudioAttemptActRecord {
       this.leftOut.refused(this.heldRows(call, identity, landed));
       return { kind: "already_done", act: this.shown(landed), ...(this.rowsUnclear(call, identity, landed) ? { rowsUnclear: true as const } : {}) };
     }
+    const unanswered = matching.find((entry) => entry.state === "may_have_landed" && entry.unknown === true);
+    if (unanswered) {
+      this.leftOut.refused(this.heldRows(call, identity, unanswered));
+      return { kind: "look_first", act: this.shown(unanswered), unknown: true };
+    }
     const close = this.targets.others.of(call, { classes: declaredClasses(call), forms: [...(identity.forms ?? []), ...(this.foreseenOf(call)?.frozen?.forms ?? [])], rows: this.pressedRows(call, identity), path: this.place?.path }).filter((entry) => refusable(entry) && !matching.includes(entry));
     const blind = [...matching, ...close].filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
     for (const entry of blind) this.refusedFor.add(entry);
@@ -257,9 +269,12 @@ export class AutomationStudioAttemptActRecord {
     if (known) {
       this.open.set(call, { entry: known, before: structuredClone(known) });
       this.absorb(known, frozen, called, declaredClasses(call), "may_have_landed");
+      // Unanswered until its answer settles it: a process that dies here leaves it held (header, `unknown`).
+      known.unknown = true;
       this.calls.note(call.callId, known);
     } else {
       const entry = this.newEntry(call, { effectApplied: false, uncertain: true, words: { what: words.what ?? "", where: words.where ?? "" } }, called, frozen, "may_have_landed", true);
+      entry.unknown = true;
       this.readCount(entry, call, called);
       this.entries.push(entry);
       this.open.set(call, { entry });
@@ -297,6 +312,8 @@ export class AutomationStudioAttemptActRecord {
     if (known) {
       const wasUndeclared = known.undeclared === true;
       this.absorb(known, frozen, called, lasting ? declaredClasses(call) : undefined, state);
+      if (lasting && uncertain) known.unknown = true;
+      else if (lasting) delete known.unknown;
       if (known.undeclared && outcome.changedState === true) known.changedState = true;
       if (wasUndeclared && lasting) this.readCount(known, call, called);
       this.items.noteAct(known, { actedOn: outcome.actedOn, row: call.row, card: outcome.card });
@@ -309,6 +326,7 @@ export class AutomationStudioAttemptActRecord {
       return this.shown(known);
     }
     const entry = this.newEntry(call, outcome, called, frozen, state, lasting);
+    if (lasting && uncertain) entry.unknown = true;
     this.items.noteAct(entry, { actedOn: outcome.actedOn, row: call.row, card: outcome.card });
     this.noteControl(entry, call, outcome);
     if (lasting) this.readCount(entry, call, called);

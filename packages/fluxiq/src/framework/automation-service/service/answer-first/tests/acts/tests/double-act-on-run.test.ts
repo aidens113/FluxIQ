@@ -1,7 +1,9 @@
 // @fluxiq-test-group real-sql
 // A lasting act is not repeated when the engine's detached candidate run retries a step or is cut off,
-// including when the act may have landed (t870). Each case goes through the real service to the
-// attempt's end and counts real presses on the target.
+// including when the act may have landed (t870). An act whose effect is not known (its answer was lost or said
+// nothing of what it did) is never made again in the attempt, whatever was looked at; one the engine doubted after
+// it answered success is retried after a look (d). Each case goes through the real service to the attempt's end
+// and counts real presses on the target.
 //
 // What the engine does, read from `engine/automation/`: a run's node keeps Core's default policy, the
 // first attempt and three retries at 250 ms, 1 s and 2 s (`retry-policy.ts`, `step-loop/failed-attempt.ts`;
@@ -64,6 +66,7 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 
 const CARD_STEP = 2;
 const LOOK_FIRST = "attempt.act_look_first";
+const EFFECT_UNKNOWN = "attempt.act_effect_unknown";
 const ALREADY_DONE = "attempt.act_already_done";
 // Most proofs here are of a saved Flow's run that presses again after an achieved attempt, so that attempt is a person's Run
 // again: since t869 the same words carry what landed and never reach the press. After a Stop or a cut-off the same words stay.
@@ -179,7 +182,7 @@ describe("(b) the press landed and the answer is an error or was thrown: the cla
     });
   }
 
-  it("where a host's check says it did not land, the engine does go again, and the gate is what stops the press: nothing is sent, and it reads as done until a judge says no", async () => {
+  it("where a host's check says it did not land, the engine does go again, and the gate is what stops the press: nothing is sent, by the engine or by hand after a look", async () => {
     const { lane, target, over } = await siteLane(cleanups);
     await lane.attempt(cardFirstAttempt());
     lane.service.bindHostRuntime({ capabilities: [], actLanded: async () => "not_landed" as const });
@@ -190,15 +193,16 @@ describe("(b) the press landed and the answer is an error or was thrown: the cla
       return failed({ retryable: true });
     });
     const told = shownTo();
-    const second = await lane.attempt({ ...pressedCard, judge: [judgedNo("The card was not renewed.")], script: [told.then(pressCardByHand("refused", ON_THE_CARD, {})), look("sees.nothing"), pressCardByHand("by.hand", ON_THE_CARD, {}), complete("Renewed the card.")] });
+    // The gate's refusal reads as done to the saved Flow's run, so a judge's no is what brings the model to it.
+    const second = await lane.attempt({ ...pressedCard, judge: [judgedNo("The card was not renewed.")], script: [told.then(pressCardByHand("refused", ON_THE_CARD, {})), look("sees.nothing"), told.then(pressCardByHand("by.hand", ON_THE_CARD, {})), told.then(complete("The card was not renewed again: whether the first renewal took is not known."))] });
     // The retry reached the gate, which answered it without sending: the node's door was reached once. It is "too little", on the safe side.
     expect(calls).toBe(1);
     expect(target.presses).toEqual([]);
-    expect(second.judgeCalls).toHaveLength(2);
     expect(actStates(told.toldAll[0])).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
-    expect(target.library.renewals.card).toBe(2);
-    expect(second.answer.result?.acts).toEqual([expect.objectContaining({ state: "landed" })]);
-    expect(second.answer.attempt.status).toBe("achieved");
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
+    expect(told.shown[2]).toContain(EFFECT_UNKNOWN);
+    expect(target.library.renewals.card).toBe(1);
+    expect(second.answer.result?.acts).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
   });
 
   it("known limit: a target that says nothing happened is believed by the engine and the record alike, so a press that landed and says `unacted` presses again", async () => {
@@ -219,7 +223,7 @@ describe("(b) the press landed and the answer is an error or was thrown: the cla
 });
 
 describe("a press whose step declared nothing", () => {
-  it("the target's own `ambiguous` holds the act: the engine does not repeat it, and a repair's by-hand press waits for a look", async () => {
+  it("the target's own `ambiguous` holds the act: the engine does not repeat it, and a repair's by-hand press is refused", async () => {
     const { lane, target, site, over } = await siteLane(cleanups);
     await keepCardStep(lane, {});
     let calls = 0;
@@ -240,7 +244,7 @@ describe("a press whose step declared nothing", () => {
     ] });
     expect(calls).toBe(1);
     expect(target.library.renewals.card).toBe(2);
-    expect(told.shown[0]).toContain(LOOK_FIRST);
+    expect(told.shown[0]).toContain(EFFECT_UNKNOWN);
     expect(second.answer.result?.acts).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
     expect(second.answer.attempt.status).toBe("achieved");
   });
@@ -263,7 +267,7 @@ describe("a press whose step declared nothing", () => {
 });
 
 describe("(c) the press landed and the answer is lost to the run's deadline", () => {
-  it("it is on the persisted record before it is sent and stays may-have-landed; a by-hand press and a forward run are refused until a look; after one that shows it landed, it is not pressed", async () => {
+  it("it is on the persisted record before it is sent and stays may-have-landed; a by-hand press is refused, and after a look that shows it landed, a forward run does not press it", async () => {
     const { lane, target, site, over } = await siteLane(cleanups);
     await lane.attempt(cardFirstAttempt());
     await shortRuns(lane);
@@ -289,7 +293,7 @@ describe("(c) the press landed and the answer is lost to the run's deadline", ()
     ] });
     expect(seen.onRecord).toEqual(["may_have_landed"]);
     expect(actStates(told.toldAll[0])).toEqual([expect.objectContaining({ state: "may_have_landed", lookedSince: false })]);
-    expect(told.shown[1]).toContain(LOOK_FIRST);
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
     expect(told.shown[2]).toContain('"renewed":2');
     // One press in this attempt: the engine's, whose answer never came. The forward run only checked.
     expect(target.presses).toHaveLength(1);
@@ -300,7 +304,7 @@ describe("(c) the press landed and the answer is lost to the run's deadline", ()
     expect(second.answer.attempt.status).toBe("achieved");
   });
 
-  it("after a look that shows it did not land, it is pressed once, and a second press is refused as done", async () => {
+  it("after a look that shows it did not land, it is still not pressed: the attempt says it was not done again", async () => {
     const { lane, target, over } = await siteLane(cleanups);
     await lane.attempt(cardFirstAttempt());
     await shortRuns(lane);
@@ -310,16 +314,15 @@ describe("(c) the press landed and the answer is lost to the run's deadline", ()
     const second = await lane.attempt({ ...pressedCard, script: [
       told.then(pressCardByHand("refused", ON_THE_CARD, {})),
       told.then(look("sees.nothing")),
-      pressCardByHand("once", ON_THE_CARD, {}),
-      pressCardByHand("twice", ON_THE_CARD, {}),
-      told.then(complete("Renewed the card."))
+      told.then(pressCardByHand("after.the.look", ON_THE_CARD, {})),
+      told.then(complete("The card was not renewed again: whether the first renewal took is not known."))
     ] });
     expect(told.shown[0]).toContain('"renewed":1');
-    expect(told.shown[1]).toContain(LOOK_FIRST);
-    expect(told.shown[2]).toContain(ALREADY_DONE);
-    expect(target.library.renewals.card).toBe(2);
-    expect(second.answer.result?.acts).toEqual([expect.objectContaining({ state: "landed" })]);
-    expect(second.answer.attempt.status).toBe("achieved");
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
+    expect(told.shown[3]).toContain(EFFECT_UNKNOWN);
+    expect(target.presses).toEqual([]);
+    expect(target.library.renewals.card).toBe(1);
+    expect(second.answer.result?.acts).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
   });
 });
 
@@ -347,7 +350,7 @@ describe("what a look can and cannot do", () => {
     ] });
     // The opening look had run, and said two.
     expect(told.shown[0]).toContain('"renewed":2');
-    expect(told.shown[1]).toContain(LOOK_FIRST);
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
     expect(told.shown[2]).toContain('"renewed":2');
     expect(target.presses).toHaveLength(1);
     expect(target.library.renewals.card).toBe(2);
@@ -355,19 +358,21 @@ describe("what a look can and cannot do", () => {
     expect(second.answer.attempt.status).toBe("achieved");
   });
 
-  it("known limit: a look after the refusal opens it, and from there pressing is the model's own reading, since Core does not read what a look shows", async () => {
+  it("a look after the refusal does not open it: a careless model that reads and then presses all the same is refused again, and nothing is sent", async () => {
     const { lane, target } = await landedAndLost();
     const told = shownTo();
     await lane.attempt({ ...pressedCard, script: [
       pressCardByHand("careless", ON_THE_CARD, {}),
       look("reads.it"),
       told.then(pressCardByHand("all.the.same", ON_THE_CARD, {})),
-      complete("Renewed the card.")
+      told.then(complete("Renewed the card."))
     ] });
-    // Refused and told, shown two, and it pressed all the same.
-    expect(told.shown[0]).toContain(LOOK_FIRST);
+    // Refused and told, shown two, and its press after the read refused too.
+    expect(told.shown[0]).toContain(EFFECT_UNKNOWN);
     expect(told.shown[0]).toContain('"renewed":2');
-    expect(target.library.renewals.card).toBe(3);
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
+    expect(target.presses).toHaveLength(1);
+    expect(target.library.renewals.card).toBe(2);
   });
 
   it("a held row stays out of a forward run whatever was looked at", async () => {
@@ -402,7 +407,7 @@ describe("what a look can and cannot do", () => {
     const told = shownTo();
     // The saved Flow sends nothing and reads as done; a judge's no is what brings a model to it by hand.
     await restarted.lane.attempt({ ...card, judge: [judgedNo("The card was not renewed.")], script: [look("opening"), told.then(pressCardByHand("careless", ON_THE_CARD, {})), told.then(complete("Renewed."))] });
-    expect(told.shown[1]).toContain(LOOK_FIRST);
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
     expect(target.library.renewals.card).toBe(2);
     expect(target.presses).toHaveLength(1);
     lane.service.buildCancellation.cancel(lane.projectId, "flow.loans");
@@ -474,7 +479,7 @@ describe("(e) the same on a repeat over rows: other rows go ahead, and only the 
     });
   }
 
-  it("a by-hand press by a printed handle: the row done is refused whatever shape it was pressed in, and the row in doubt goes once after a look", async () => {
+  it("a by-hand press by a printed handle: the row done is refused whatever shape it was pressed in, and the row in doubt is refused before a look and after", async () => {
     const { lane, target, site, over } = await siteLane(cleanups);
     await lane.attempt(honestFirstAttempt());
     // Sent for Birds, and the page never took it.
@@ -489,19 +494,17 @@ describe("(e) the same on a repeat over rows: other rows go ahead, and only the 
       byHandle(ATLAS, "atlas.again"),
       told.then(byHandle(BIRDS, "birds.refused")),
       told.then(look("sees.nothing")),
-      byHandle(BIRDS, "birds.once"),
-      byHandle(BIRDS, "birds.twice"),
-      told.then(complete("Renewed every loan."))
+      told.then(byHandle(BIRDS, "birds.after.the.look")),
+      told.then(complete("Renewed every loan but Birds of the Coast, whose renewal may not have taken."))
     ] });
     expect(told.shown[0]).toContain(ALREADY_DONE);
-    expect(told.shown[1]).toContain(LOOK_FIRST);
-    expect(told.shown[2]).toContain(ALREADY_DONE);
-    // Atlas by the engine, the last two by the walker, and Birds, which the engine never landed, once by hand.
-    expect(target.library.renewals).toEqual(onceEach(TITLES, 2));
-    expect(second.answer.attempt.status).toBe("achieved");
+    expect(told.shown[1]).toContain(EFFECT_UNKNOWN);
+    expect(told.shown[3]).toContain(EFFECT_UNKNOWN);
+    // Atlas by the engine and the last two by the walker; Birds, whose answer said nothing, not again.
+    expect(target.library.renewals).toEqual({ ...onceEach(TITLES, 2), [BIRDS]: 1 });
   });
 
-  it("the row in doubt: a by-hand press is refused until a look, a forward run leaves it out before and after one, and it goes once by hand when the look shows it did not land", async () => {
+  it("the row in doubt: a by-hand press is refused, a forward run leaves it out, and it is refused by hand after the walker's read too", async () => {
     const { lane, target, site, over } = await siteLane(cleanups);
     await lane.attempt(honestFirstAttempt());
     // Sent for Birds, and the page never took it.
@@ -516,17 +519,15 @@ describe("(e) the same on a repeat over rows: other rows go ahead, and only the 
         site.blind = false;
         return forwardFrom(READ_STEP);
       }),
-      told.then(birds("once")),
-      birds("twice"),
-      told.then(complete("Renewed every loan."))
+      told.then(birds("after.the.read")),
+      told.then(complete("Renewed every loan but Birds of the Coast, whose renewal may not have taken."))
     ] });
-    expect(told.shown[0]).toContain(LOOK_FIRST);
-    // The walker's own read is the look; the row in doubt was left out all the same, and the rows not reached went.
+    expect(told.shown[0]).toContain(EFFECT_UNKNOWN);
+    // The walker's own read is a look; the row in doubt was left out all the same, and the rows not reached went.
     expect(passesIn(lane, from)).toEqual([CLOCKS, DUNES]);
-    expect(told.shown[2]).toContain(ALREADY_DONE);
-    expect(target.library.renewals).toEqual(onceEach(TITLES, 2));
-    expect(target.library.calls.slice(from).filter((call) => call.value.node === RENEW_LOAN && call.value.replay === undefined).map((call) => (call.value.parameters as { title?: string }).title)).toEqual([BIRDS]);
-    expect(second.answer.attempt.status).toBe("achieved");
+    expect(told.shown[2]).toContain(EFFECT_UNKNOWN);
+    expect(target.library.renewals).toEqual({ ...onceEach(TITLES, 2), [BIRDS]: 1 });
+    expect(target.library.calls.slice(from).filter((call) => call.value.node === RENEW_LOAN && call.value.replay === undefined)).toEqual([]);
   });
 
   it("a by-hand press with the same values as a row the run pressed is refused, across the engine's binding", async () => {

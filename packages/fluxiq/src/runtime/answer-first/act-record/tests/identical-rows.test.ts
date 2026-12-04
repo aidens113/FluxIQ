@@ -263,7 +263,8 @@ describe("how many rows an attempt left out", () => {
   it("an act it may have made, on a row, is left out while refused, and not once it goes after a look", () => {
     const first = withRows([EAST, WEST]);
     const press = byHandle(`Renew ${TITLE} ${WEST.wing}`);
-    first.settled(press, { effectApplied: false, uncertain: true, words: WORDS });
+    first.settled(press, { effectApplied: true, words: WORDS, step: "node:n1" });
+    first.doubted("node:n1");
     const record = nextAttempt(first);
     expect(record.admit(press).kind).toBe("look_first");
     expect(record.rowsHeldDone()).toBe(1);
