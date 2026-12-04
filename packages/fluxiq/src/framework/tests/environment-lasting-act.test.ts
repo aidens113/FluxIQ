@@ -194,7 +194,7 @@ describe("a lasting act of an environment, in a real attempt", () => {
       told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
       return kioskComplete("The ticket may have been paid.");
     }] });
-    expect(told).toContain("attempt.act_look_first");
+    expect(told).toContain("attempt.act_effect_unknown");
     expect(asSent).toHaveLength(1);
   });
 

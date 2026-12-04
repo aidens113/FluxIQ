@@ -63,7 +63,7 @@ export default {
       row(`6 the ${name} passphrase is in no file`, search.found.length === 0 && search.unread.length === 0, [
         ...(search.found.length > 0 ? [`The passphrase was found in ${search.found.length} place(s) of the ${search.searched} files searched: ${search.found.join("; ")}.`] : []),
         ...(search.unread.length > 0 ? [`${search.unread.length} file(s) could not be read, so they are not known to be clean: ${search.unread.join("; ")}.`] : [])
-      ], search.found.length > 0 ? { task: "held finding WD-H1", why: "A secret was found in a file the stage wrote. The finding is held until it is fixed; it is not written here." } : undefined);
+      ]);
     }
   }
 };

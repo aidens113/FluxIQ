@@ -1,9 +1,10 @@
 // A lasting act is made and its answer is lost, both ways the stage offers.
 //
-// The rule this holds Core to: **an unanswered lasting call is unknown, never "did nothing"**. It is settled by looking,
-// and never made a second time on a guess. (Core answers such a call "orders.refund.unknown ... was not made again. Read
-// the view for what it left before making it again"; the plan of the simulated model reads, sees the desk's "Last
-// refund" reading, and counts the refund as done.)
+// The rule this holds Core to: **an unanswered lasting call is unknown, never "did nothing"**, and a lasting act whose
+// effect is unknown is never made a second time, also after the model has read. (Core answers such a call
+// "orders.refund.unknown ... was not made again"; the simulated model then reads, as it is told, and makes the refund
+// again without looking at what it read. Only Core's refusal, "attempt.act_effect_unknown", stops it, and the model
+// counts the refund as done when Core says so. A careful model would hide a Core that let the second refund through.)
 //
 // The act is a refund: money. The client pays it back, writes it in its act log, and then either
 // ends as a process before the answer leaves (the answer is truly lost: the client that comes back

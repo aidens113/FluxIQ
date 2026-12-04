@@ -1,6 +1,8 @@
 // A look opens an act that may have landed only after a call was refused for it and told to look
 // (t870). A round's own opening look runs before any decision, so one before the refusal opens
-// nothing. A forward run leaves the row out whatever was looked at. A lending library.
+// nothing. A forward run leaves the row out whatever was looked at. The acts here are in doubt
+// after their answer came (the engine doubted a landing); one whose effect is not known is opened by
+// no look at all (`./effect-unknown.test.ts`). A lending library.
 
 import { describe, expect, it } from "vitest";
 import { AutomationStudioAttemptActRecord, automationStudioAttemptActSeed, parseAutomationStudioAttemptActRecordData, type AutomationStudioAttemptActCall, type AutomationStudioAttemptActRecordData } from "../index.ts";
@@ -8,8 +10,12 @@ import { AutomationStudioAttemptActRecord, automationStudioAttemptActSeed, parse
 const WORDS = { what: "Renewed", where: "On the account" };
 const ATLAS = { title: "Atlas of Rivers", due: "2026-11-20" };
 const press = (over: Partial<AutomationStudioAttemptActCall> = {}): AutomationStudioAttemptActCall => ({ actionId: "press", parameters: { selector: "#renew", element: { label: "Renew card" } }, consequences: ["modify_existing"], stage: "exploration", ...over });
+let steps = 0;
+/** The act landed, and the engine then doubted it: its effect never showed. */
 const inDoubt = (record = new AutomationStudioAttemptActRecord(), call = press()) => {
-  record.settled(call, { effectApplied: false, uncertain: true, words: WORDS });
+  const step = `node:n${(steps += 1)}`;
+  record.settled(call, { effectApplied: true, words: WORDS, step });
+  record.doubted(step);
   return record;
 };
 const readBack = (data: AutomationStudioAttemptActRecordData) => {
@@ -82,20 +88,7 @@ describe("what puts the hold back", () => {
   });
 });
 
-describe("a process that died", () => {
-  it("a press begun and never answered is refused at its first press whatever looks came before, on a seed as on a carried-on record", async () => {
-    const written: AutomationStudioAttemptActRecordData[] = [];
-    const dying = new AutomationStudioAttemptActRecord({ persist: async (data) => { written.push(data); } });
-    await dying.begun(press(), WORDS);
-    const data = written.at(-1)!;
-    for (const fresh of [readBack(data), new AutomationStudioAttemptActRecord({ seed: automationStudioAttemptActSeed({ data })! })]) {
-      fresh.looked();
-      expect(fresh.admit(press()).kind).toBe("look_first");
-      fresh.looked();
-      expect(fresh.admit(press()).kind).toBe("run");
-    }
-  });
-
+describe("a restart", () => {
   it("a restart between the refusal and the look loses the refusal on purpose: the next model is refused itself, and its round's opening look opens nothing", () => {
     const record = inDoubt();
     expect(record.admit(press()).kind).toBe("look_first");
