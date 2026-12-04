@@ -295,10 +295,14 @@ file", "global values that is". So every setting is declared once in Core and re
 through one order, lowest first: Core's default, the self-hoster's config file (global
 values), the panel (workspace, then project; the panel owns configuration, user
 2026-11-27), the client, the FluxNode, the single run. Each run records the value it used
-and where it came from. Lead's reading, not the user's words: overrides change behaviour,
-never permissions; sign-in, IAM, tenant isolation and which keys and servers exist are not
-settings a client or FluxNode can change. Plan: downstream
-`docs/working/fluxnode-only-plan.md`, phase E.
+and where it came from. Overrides change behaviour, never permissions: sign-in, IAM, tenant
+isolation, which keys and servers exist and the dangerous-act question are set only by
+Core's default, the self-hoster's file and the panel, never by a client, FluxNode or run
+(the lead's recommendation, approved by the user 2026-12-03: "for points 1 and 2 do your
+recommended"). Approved the same way, as the one exception to the panel owning keys and
+clients: a local engine's own command line may add a model key and approve a client, so a
+developer running only `fluxiq dev` needs no panel. Local only, never a hosted server. Plan:
+downstream `docs/working/fluxnode-only-plan.md`, phase E.
 
 **The chat UI has one home (user, 2026-11-02):** "its own package so otehr clients can
 use it and we can update that chat UI centrally". Chat rendering, stream models and
@@ -391,7 +395,10 @@ to web please. You can use examples but thats it."; "The docs need to be easy to
 understand, especially the readme!" Core's README and `docs/fluxnodes/` never mention the
 web extension and use no web terms outside an example. Every name in a code example is
 introduced before the example that uses it (the user on `runtime`: "just an arbitrary
-string, and its not clear where that even comes from till you scroll down").
+string, and its not clear where that even comes from till you scroll down"). The README's running example is a very
+simple website with its own small client (user, 2026-12-03: "Nobody knows what a kiosk
+really means in this context ... rewrite the kiosk example to seomthing more relatable. EG
+a very simple website"); it is an example, never FluxIQ's web extension.
 
 ## Build Trials And Site Resets
 

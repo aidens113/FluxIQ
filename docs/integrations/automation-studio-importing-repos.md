@@ -1,7 +1,7 @@
 # Recording Domains And Importer Internals
 
-If you are connecting an environment to FluxIQ (a web browser, an Android
-device, a desktop app, a kiosk), you do not need this page. Define the
+If you are connecting an environment to FluxIQ (an app, an Android
+device, a desktop program), you do not need this page. Define the
 environment once with `defineEnvironment` and read
 [Defining an environment](../fluxnodes/guides/defining-an-environment.md).
 FluxNodes are the only way to use FluxIQ, and an environment plugs in through

@@ -56,7 +56,7 @@ Nothing is asked of your client for it and no command carries a screen; every la
 it always did, from your client's own messages. A recording made before Core kept the starting screen holds none: the
 engine says so plainly in that recording's result, marks it as not covered (it cannot vouch for the Flow, and it is
 never a failure of the run), never guesses a screen, and runs the Flow's other recordings as usual. Core's own tests
-prove it on a made-up kiosk environment: after an exploration, after a second exploration in another layout, and after
+prove it on a made-up environment: after an exploration, after a second exploration in another layout, and after
 a redesign that replaces an old recording, the engine made 0 model calls every time, and the later replay made none at
 all.
 
@@ -131,13 +131,13 @@ and a short `note` written for the person. `scope: "after_draft"` is the whole d
 These counts come from provider-free tests, in which a scripted model stands in for the real one and every
 call it is asked is counted. They are measured, not estimated.
 
-**A ticket kiosk, buying a pass** (the [quick start](../../../README.md#quick-start) itself; Core's
+**A small online shop, buying a mug** (the [quick start](../../../README.md#quick-start) itself; Core's
 `packages/fluxiq/src/tests/readme-quick-start.test.ts` runs its files end to end):
 
 | Stage | Model calls | Where they went |
 | --- | --- | --- |
 | Exploring run | 5 | 5 decisions; the FluxNode's own check needs no judge |
-| Offline engine, between its start and end | 0 | None, and nothing happened on the kiosk |
+| Offline engine, between its start and end | 0 | None, and nothing happened in the shop |
 | The next run, replayed | 0 | None; the result's cost is `{calls: 0, tokens: 0, usd: 0}` |
 
 The engine passed its one recording (`passed 1, failed 0, notCovered 0`) without asking the model anything.

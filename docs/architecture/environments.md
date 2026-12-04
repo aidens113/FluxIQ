@@ -1,7 +1,7 @@
 # Environments
 
 An environment is something FluxIQ can see and act on through a client: a device, an
-application, a kiosk, a terminal. A programmer describes it once with `defineEnvironment`.
+application, a terminal, a website. A programmer describes it once with `defineEnvironment`.
 Core then runs FluxNodes on it with Core's own engine: it gives the model a short view of
 what is there, runs the model's actions, remembers what worked as a Flow, and replays the
 Flow later without a model.
@@ -133,7 +133,7 @@ A secret value never leaves the client, and Core never keeps one:
 another node of the same view, or a list of them, such as what covers a control:
 
 ```ts
-"covered-by": { showToModel: true, modelFormat: "node" }
+const attributes = { "covered-by": { showToModel: true, modelFormat: "node" } };
 ```
 
 The model reads the attribute's name and that node's id (`covered-by [n4f2]`), never the ref. A ref
@@ -451,10 +451,10 @@ or nodes is read too.
 calls. Each key is an event type, and its mapper returns `{ action, params }` or `null`:
 
 ```ts
-recording: {
+const recording = {
   // An event's `payload` is plain JSON. A parameter may be a JSON value or a whole environment node.
   "text.entered": (event) => (typeof event.payload?.text === "string" ? { action: "type", params: { text: event.payload.text } } : null)
-}
+};
 ```
 
 The client reports an act through the `emit` function that `record` hands it
@@ -473,7 +473,7 @@ the action's own `lasting` field, and the environment's `lastingAct`, which look
 returns a class or nothing (a tap is not lasting, a tap on "Delete all" is):
 
 ```ts
-lastingAct: (call) => (call.action === "tap" && call.nodes.target?.label === "Delete all" ? "delete" : undefined)
+const lastingAct = (call) => (call.action === "tap" && call.nodes.target?.label === "Delete all" ? "delete" : undefined);
 ```
 
 `call.nodes` holds the full non-secret attributes of each node parameter, by parameter name. The
