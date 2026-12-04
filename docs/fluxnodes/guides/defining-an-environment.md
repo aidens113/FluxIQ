@@ -1,12 +1,13 @@
 # Defining an environment
 
 An environment is anything FluxIQ can see and act on through a client: a phone app, a desktop
-program, a kiosk, a terminal, a website. You describe it once with `defineEnvironment`. After that,
+program, a terminal, a website. You describe it once with `defineEnvironment`. After that,
 FluxNodes run in it the same way they run anywhere else, and the first run learns a Flow that later
 runs replay with no model calls.
 
-This guide is for a developer adding a new environment. The worked example is a ticket kiosk. For a
-longer one with a client, secrets and tests, read [an Android environment](../examples/android-environment.md).
+This guide is for a developer adding a new environment. The worked example is a small online shop: the one
+the [quick start](../../../README.md#quick-start) builds, with more in it. For a longer one with a client, secrets and
+tests, read [an Android environment](../examples/android-environment.md).
 For the full reference of every field, see [environments](../../architecture/environments.md).
 
 ## What you build, and what Core builds
@@ -15,7 +16,7 @@ You write two things:
 
 - **A definition.** It says what the things in the environment are like, what can be done to
   them, and what the model should know. The server and the client both import it.
-- **A client.** It runs beside the device. It reports what the device shows and does what Core
+- **A client.** It runs beside the thing you automate. It reports what is there and does what Core
   asks.
 
 Core does the rest: it gives each thing on the screen an id, decides when two readings mean the
@@ -32,11 +33,11 @@ import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
 import { z } from "zod";
 
 export default defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk", // the name a FluxNode uses to say "run me here". You choose it.
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop", // the name a FluxNode uses to say "run me here". You choose it.
 
-  // What the client reports for each thing on the screen.
+  // What the client reports for each thing on the page.
   attributes: {
     kind: { weight: 10, showToModel: true },
     key: { weight: 40, compare: "exact" },
@@ -48,13 +49,13 @@ export default defineEnvironment({
   // An id is made from kind and key. A node counts as the same one from 0.5 up.
   identity: { idFrom: ["kind", "key"], sameNodeAt: 0.5 },
 
-  // What the client can do. Each action is a library node named kiosk.<action>.
+  // What the client can do. Each action is a library node named shop.<action>.
   actions: {
-    press: {
-      description: "Press a button or choose an item.",
+    click: {
+      description: "Click a link, a button or an item.",
       params: z.object({ target: environmentNodeId() })
     },
-    enter: {
+    type: {
       description: "Type text into a field.",
       params: z.object({ target: environmentNodeId(), text: z.string().min(1) })
     },
@@ -63,15 +64,15 @@ export default defineEnvironment({
       params: z.object({ target: environmentNodeId() }),
       returns: "data"
     },
-    pay: {
-      description: "Pay for the chosen tickets.",
+    buy: {
+      description: "Pay for the chosen products.",
       params: z.object({}),
       lasting: "money" // always lasting, whatever it targets
     }
   },
 
   guidance: {
-    instructions: "You are working a ticket kiosk. Each line is one thing on the screen. Press buttons, enter text into fields, and read a node to get its full text."
+    instructions: "You are working a small online shop. Each line is one thing on the page. Click links and buttons, type text into fields, and read a node to get its full text."
   }
 });
 ```
@@ -91,7 +92,7 @@ Each attribute has up to four settings.
 | `showToModel` | The model sees this attribute. It is opt-in: absent means the model never sees it. |
 | `modelFormat` | How a shown attribute is written: `named` (`text="x"`, the default), `value` or `quoted`. |
 
-You decide which attributes a model sees. In the kiosk, `kind`, `text` and `selected` are shown.
+You decide which attributes a model sees. In the shop, `kind`, `text` and `selected` are shown.
 `key` and `bounds` are not, but `key` still feeds the id and the matching.
 
 ### Identity
@@ -108,10 +109,10 @@ The model reads the screen as lines. Each has an id, then the attributes you mar
 
 ```
 [nq4bx] kind="list"
-  [n7hd2] kind="item" "Day pass" selected=false · press, read
-  [nfw3k] kind="item" "Weekend pass" selected=true · press, read
-[nc6vm] kind="button" "Pay" · press
-[n3p5e] kind="field" "Name on ticket" · enter, read
+  [n7hd2] kind="item" "Coffee mug" selected=false · click, read
+  [nfw3k] kind="item" "Notebook" selected=true · click, read
+[nc6vm] kind="button" "Buy" · click
+[n3p5e] kind="field" "Name for the order" · type, read
 ```
 
 The model:
@@ -127,7 +128,7 @@ screen as it now stands.
 ## Lasting acts
 
 An act is lasting when it changes something that stays changed: `change`, `send`, `money` or
-`delete`. An action's `lasting` field marks it as always lasting (`pay` above). When it depends on
+`delete`. An action's `lasting` field marks it as always lasting (`buy` above). When it depends on
 the call, add `lastingAct`, which looks at one call and returns a class or nothing:
 
 ```ts
@@ -135,17 +136,17 @@ import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
 import { z } from "zod";
 
 export default defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk",
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop",
   attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
   identity: { idFrom: ["kind", "text"] },
   actions: {
-    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) }
+    click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },
-  // Pressing is not lasting, except on the button that cancels a booking.
-  lastingAct: (call) => (call.action === "press" && call.nodes.target?.text === "Cancel booking" ? "delete" : undefined),
-  guidance: { instructions: "You are working a ticket kiosk." }
+  // Clicking is not lasting, except on the button that cancels an order.
+  lastingAct: (call) => (call.action === "click" && call.nodes.target?.text === "Cancel order" ? "delete" : undefined),
+  guidance: { instructions: "You are working a small online shop." }
 });
 ```
 
@@ -158,7 +159,7 @@ The usual way is a host module: a built ES module that default-exports the defin
 
 ```js
 // host.mjs
-export { default } from "./dist/kiosk-environment.js"; // the built output of step 1
+export { default } from "./dist/shop-environment.js"; // the built output of step 1
 ```
 
 Start the engine with `FLUXIQ_HOST_MODULE=./host.mjs`. When the instance opens, Core calls
@@ -171,13 +172,13 @@ import { defineEnvironment, registerEnvironment } from "fluxiq/automation";
 declare const fluxiq: FluxIQ; // the instance you hold
 
 const environment = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk",
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop",
   attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
   identity: { idFrom: ["kind", "text"] },
   actions: {},
-  guidance: { instructions: "You are working a ticket kiosk." }
+  guidance: { instructions: "You are working a small online shop." }
 });
 
 registerEnvironment(fluxiq, environment); // your real definition is the one from step 1
@@ -186,10 +187,10 @@ registerEnvironment(fluxiq, environment); // your real definition is the one fro
 An instance takes one environment today. A mistake, such as a domain id that is already taken,
 throws an `EnvironmentRegistrationError` before anything is registered.
 
-## 3. Connect a device
+## 3. Connect a client
 
-The client reports what the device shows and does what Core asks. The device here is a stand-in
-object; in your code it is whatever drives the real thing.
+The client reports what is there and does what Core asks. The `site` here is a stand-in object; in
+your code it is whatever reads and drives the real thing.
 
 ```ts
 import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
@@ -197,43 +198,43 @@ import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
 import { z } from "zod";
 
 const environment = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk",
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop",
   attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
   identity: { idFrom: ["kind", "key"] },
-  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
-  guidance: { instructions: "You are working a ticket kiosk." }
+  actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
+  guidance: { instructions: "You are working a small online shop." }
 });
 
 // Yours: not part of FluxIQ.
-const device = {
+const site = {
   idle: async () => true,
-  controls: async () => [{ pointer: "p1", kind: "button", key: "pay", text: "Pay", pressable: true }],
-  press: async (pointer: string) => { console.log("pressed", pointer); }
+  controls: async () => [{ pointer: "p1", kind: "button", key: "buy", text: "Buy", clickable: true }],
+  click: async (pointer: string) => { console.log("clicked", pointer); }
 };
 
 const client = createEnvironmentClient(environment, {
   connection: { url: "ws://127.0.0.1:4777/client" },
-  clientId: "kiosk-1", // this device's own id, the same every time, so it stays approved
+  clientId: "shop-1", // this client's own id, the same every time, so it stays approved
 
-  // The screen as a view. `ref` is your own pointer to each node.
+  // The page as a view. `ref` is your own pointer to each node.
   capture: async () => ({
-    settled: await device.idle(),
-    nodes: (await device.controls()).map((control) => ({
+    settled: await site.idle(),
+    nodes: (await site.controls()).map((control) => ({
       ref: control.pointer,
       attributes: { kind: control.kind, key: control.key, text: control.text },
-      actions: control.pressable ? ["press"] : []
+      actions: control.clickable ? ["click"] : []
     }))
   }),
 
   // Core names an action; `refs.target` is the ref you gave in `capture`.
   perform: async (action, refs) => {
-    if (action === "press") await device.press(refs.target!);
-    return {}; // the client captures the screen after the act
+    if (action === "click") await site.click(refs.target!);
+    return {}; // the client captures the page after the act
   },
 
-  onPairing: (code) => console.log(`Approve this device in the panel. Code: ${code ?? "(none)"}`)
+  onPairing: (code) => console.log(`Approve this client in the panel. Code: ${code ?? "(none)"}`)
 });
 
 await client.start();
@@ -241,8 +242,8 @@ await client.start();
 
 Things to know:
 
-- Give every device its own `clientId` (it is required) and never change it. The server ties an approval to it: a client that connects
-  with another is asked to pair again after every reconnect. The approval's token is kept in memory
+- Give every client its own `clientId` (it is required) and never change it. The server ties an approval to it: a client that
+  connects with another is asked to pair again after every reconnect. The approval's token is kept in memory
   unless you pass a `tokenStorage`, so a client that restarts needs one to stay approved.
 - With no `credential`, the client asks to be paired and a person approves it in the panel. Give
   it a `{ kind: "paired-client", token }` credential once you have a token. `panel-session` also
@@ -265,17 +266,17 @@ may do. The environment decides the form of `start` (an app id, a screen, a path
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";
 
-const buyDayPass = defineFluxNode({
-  name: "kiosk.buy-day-pass",
-  runtime: "kiosk",
-  goal: "Buy {count} day passes for {name}.",
+const buyMugs = defineFluxNode({
+  name: "shop.buy-mugs",
+  runtime: "shop",
+  goal: "Buy {count} coffee mugs for {name}.",
   start: "home",
   inputs: z.object({ count: z.number().int().min(1).max(6), name: z.string() }),
   scope: { acts: ["money"] } // the one lasting act it may take
 });
 
 const fluxiq = await FluxIQ.connect();
-const run = await fluxiq.run(buyDayPass, { count: 2, name: "Sam" });
+const run = await fluxiq.run(buyMugs, { count: 2, name: "Sam" });
 console.log(run.status, run.path);
 ```
 
@@ -309,32 +310,32 @@ import { defineEnvironment, environmentNodeId } from "fluxiq/automation";
 import { z } from "zod";
 
 const environment = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk",
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop",
   attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
   identity: { idFrom: ["kind", "key"] },
-  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
-  guidance: { instructions: "You are working a ticket kiosk." }
+  actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
+  guidance: { instructions: "You are working a small online shop." }
 });
 
-const home = { ref: "b1", attributes: { kind: "button", key: "start", text: "Start" }, actions: ["press"] };
-const menu = { ref: "b2", attributes: { kind: "button", key: "pay", text: "Pay" }, actions: ["press"] };
+const mugLink = { ref: "b1", attributes: { kind: "link", key: "mug", text: "Coffee mug" }, actions: ["click"] };
+const buyButton = { ref: "b2", attributes: { kind: "button", key: "buy", text: "Buy" }, actions: ["click"] };
 
-it("moves from the home screen to the menu", async () => {
+it("moves from the home page to the product page", async () => {
   const client = createTestEnvironmentClient(environment, {
     screens: {
-      home: { settled: true, nodes: [home] },
-      menu: { settled: true, nodes: [menu] }
+      home: { settled: true, nodes: [mugLink] },
+      product: { settled: true, nodes: [buyButton] }
     },
-    on: [{ action: "press", target: "b1", from: "home", to: "menu" }]
+    on: [{ action: "click", target: "b1", from: "home", to: "product" }]
   });
 
   await client.attach({ send: async () => {} });
-  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "shop.click", parameters: { target: "b1" } } });
 
-  assert.equal(client.screen(), "menu");
-  assert.deepEqual(client.performed().map((done) => done.action), ["press"]);
+  assert.equal(client.screen(), "product");
+  assert.deepEqual(client.performed().map((done) => done.action), ["click"]);
 });
 ```
 

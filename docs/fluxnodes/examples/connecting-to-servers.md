@@ -268,11 +268,11 @@ import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/envir
 const bench = defineEnvironment({
   id: "bench",
   title: "Bench device",
-  runtime: "kiosk",
+  runtime: "bench",
   attributes: { label: { weight: 60, showToModel: true } },
   identity: { idFrom: ["label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
-  guidance: { instructions: "Each line is one thing on the kiosk screen. Press buttons to move around." }
+  guidance: { instructions: "Each line is one thing on the device's screen. Press buttons to move around." }
 });
 
 const token = process.env.FLUXIQ_PAIRED_TOKEN;

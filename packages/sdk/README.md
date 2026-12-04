@@ -13,8 +13,8 @@ npm install @fluxiq/sdk
 ## Declare a FluxNode and run it
 
 A FluxNode says what to achieve in a place (a runtime), what goes in, what must come out, and what it may do. The
-example below works a task-list app on a phone. Nothing in the SDK is specific to phones: a web page, a desktop app
-or a kiosk is another `runtime` that an environment plugs in.
+example below works a task-list app on a phone. Nothing in the SDK is specific to phones: a website, a desktop app
+or a machine with an API is another `runtime` that an environment plugs in.
 
 ```ts
 import { FluxIQ, defineFluxNode, z } from "@fluxiq/sdk";

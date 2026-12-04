@@ -13,10 +13,10 @@ FluxNodes are the only way into FluxIQ. A script, a chat and an app all run them
 
 | Word | What it means |
 | --- | --- |
-| **Environment** | The place a task happens: a phone app, a desktop program, a kiosk, a website. You describe it once with `defineEnvironment`. |
+| **Environment** | The place a task happens: a website, a phone app, a desktop program. You describe it once with `defineEnvironment`. |
 | **`runtime`** | The environment's name. You choose it in `defineEnvironment`, and a FluxNode says where to run by that name. |
 | **Environment node** | One thing in that place: a button, a row, a field. |
-| **Client** | Your program beside the device. It reports the nodes and does the actions FluxIQ chooses. |
+| **Client** | Your program. It reports the nodes and does the actions FluxIQ chooses. |
 | **FluxNode** | A task declared in code. |
 | **Flow** | The steps FluxIQ learned for a FluxNode. |
 | **Run** | One go at a FluxNode. The first explores. Later ones replay the Flow. |
@@ -26,16 +26,16 @@ learns the task once and replays it.
 
 ## Quick start
 
-The [quick start](../../README.md#quick-start) builds all of it, with a small kiosk that lives in memory: the
+The [quick start](../../README.md#quick-start) builds all of it, with a very small online shop that lives in memory: the
 environment, its client, a FluxNode, the first run and the replay. Its files are in [quick-start/](quick-start):
 
 | File | What it is |
 | --- | --- |
-| [kiosk.mjs](quick-start/kiosk.mjs) | The environment. It gives the `runtime` name. |
-| [kiosk-client.mjs](quick-start/kiosk-client.mjs) | The client. |
-| [buy-day-pass.mjs](quick-start/buy-day-pass.mjs) | The FluxNode. It names the environment as `runtime: kiosk.runtime`. |
+| [shop.mjs](quick-start/shop.mjs) | The environment. It gives the `runtime` name. |
+| [shop-client.mjs](quick-start/shop-client.mjs) | The client. |
+| [buy-mug.mjs](quick-start/buy-mug.mjs) | The FluxNode. It names the environment as `runtime: shop.runtime`. |
 | [run.mjs](quick-start/run.mjs) | Runs it. The first run prints `achieved explored`, the next `achieved replayed 0`. |
-| [check-kiosk.mjs](quick-start/check-kiosk.mjs) | Tests the environment with no device and no model. |
+| [check-shop.mjs](quick-start/check-shop.mjs) | Tests the environment with no device and no model. |
 
 For every field of an environment, read [defining an environment](guides/defining-an-environment.md).
 
@@ -133,13 +133,13 @@ and the credential change. See [connecting to servers](examples/connecting-to-se
 
 ## The command line
 
-`npx fluxiq learn ./buy-day-pass.mjs` runs a FluxNode before you deploy it, so the first real run replays. It loads a
+`npx fluxiq learn ./buy-mug.mjs` runs a FluxNode before you deploy it, so the first real run replays. It loads a
 `.js` or `.mjs` module, and `--samples samples.json` gives it inputs to run with. These work on what you have run:
 
 ```bash
-npx fluxiq runs --name kiosk.buy-day-pass   # list runs, newest first
-npx fluxiq inspect <runId> --events         # one run, with its events
-npx fluxiq pin kiosk.buy-day-pass           # write the learned Flow to fluxiq/pinned/ for review
+npx fluxiq runs --name shop.buy-mug   # list runs, newest first
+npx fluxiq inspect <runId> --events   # one run, with its events
+npx fluxiq pin shop.buy-mug           # write the learned Flow to fluxiq/pinned/ for review
 ```
 
 There is one `fluxiq` command. It does `init`, `dev`, `storage`, `runs`, `inspect`, `pin`, `learn` and `help`, whether

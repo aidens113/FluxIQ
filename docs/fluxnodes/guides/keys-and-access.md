@@ -93,7 +93,7 @@ Never put a private key in code people download. `@fluxiq/sdk/client` refuses on
 
 ### A paired-client token
 
-A paired client is a program that holds a device or environment (a phone, a kiosk, a desktop program) and
+A paired client is a program that holds a device or environment (a phone, a desktop program, a website) and
 that a person approved in the panel.
 
 1. The client connects to the server's gateway with no credential. The server answers that pairing is needed and

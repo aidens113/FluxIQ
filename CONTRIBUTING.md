@@ -5,8 +5,8 @@ host data, domain-specific automation, recordings, generated policies, and
 importer assets outside this repository. Framework programs belong under
 `packages/fluxiq/src/programs/`. FluxNodes are the only way into FluxIQ, so
 a new capability for clients reaches them through a FluxNode and `@fluxiq/sdk`,
-not through a separate entry. An environment (a phone, a
-kiosk, a web browser) belongs to the repository that owns it and plugs in through
+not through a separate entry. An environment (a web browser, a phone, a
+terminal) belongs to the repository that owns it and plugs in through
 `defineEnvironment`; importing repositories own their configured domain
 program roots.
 
