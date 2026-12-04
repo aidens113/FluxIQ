@@ -70,7 +70,7 @@ describe("core.run_offline", () => {
     expect(older.evidence).toMatchObject({ ok: false, code: "offline_engine.not_newer" });
     const unknown = await automationStudioAnswerFirstOfflineToolCall(run, call({ replace: { old: "recording.none", new: "recording.late", why: "x" } }));
     expect(unknown.evidence).toMatchObject({ ok: false, code: "offline_engine.unknown_recording" });
-    const elsewhere = { ...offline, currentRecording: () => ({ recordingId: "recording.now", attemptId: "attempt.now", at: 9, route: "explore" as const, place: "another list", operations: [] }) };
+    const elsewhere = { ...offline, currentRecording: () => ({ recordingId: "recording.now", attemptId: "attempt.now", at: 9, route: "explore" as const, place: "another list", way: "part" as const, operations: [] }) };
     const other = await automationStudioAnswerFirstOfflineToolCall(runOf(elsewhere).run, call({ replace: { old: "recording.late", new: "recording.now", why: "x" } }));
     expect(other.evidence).toMatchObject({ ok: false, code: "offline_engine.other_place" });
     expect((await stores.list(PROJECT, FLOW)).map((each) => each.recordingId)).toEqual(["recording.ready", "recording.late"]);

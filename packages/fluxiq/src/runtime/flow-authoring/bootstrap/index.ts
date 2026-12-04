@@ -33,7 +33,6 @@ export * from "./evidence-loop-steps.ts";
 export * from "./extend.ts";
 export * from "./generation-failure/index.ts";
 export * from "./instructed-acts/index.ts";
-export * from "./person-needed.ts";
 export * from "./plan/index.ts";
 export * from "./reachability/index.ts";
 export * from "./review-projection.ts";

@@ -19,7 +19,7 @@ const create = (clientId: unknown): unknown => createEnvironmentClient(kioskEnvi
   perform: () => ({}),
   WebSocketImpl: FakeSocket,
   ...(clientId === undefined ? {} : { clientId })
-} as EnvironmentClientOptions);
+} as unknown as EnvironmentClientOptions);
 
 describe("createEnvironmentClient clientId", () => {
   it.each([

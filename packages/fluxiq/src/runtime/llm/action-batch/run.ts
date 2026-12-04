@@ -13,7 +13,7 @@ type Call = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call"
 type Receipt = ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult>;
 type Stop = "action_not_executable" | "not_offered" | "repeat_refused" | "dispatch_failed" | "permission_required" | "permission_unavailable" | "person_needed" | "observation_unavailable" | "observation_failed" | "continuation_unavailable" | "source_unavailable" | "target_changed" | "target_unavailable" | "cancelled" | "loop_stopped" | "budget_exhausted";
 
-/** New calls share the ordinary settlement door, never the prior-call replay transport. */
+/** New calls share the ordinary settlement door. */
 export async function automationStudioLlmActionBatchRun(input: {
   context: AutomationStudioLlmEvidenceDecisionHandlerContext;
   iteration: number;

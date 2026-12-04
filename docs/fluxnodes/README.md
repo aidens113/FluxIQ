@@ -142,9 +142,10 @@ npx fluxiq inspect <runId> --events         # one run, with its events
 npx fluxiq pin kiosk.buy-day-pass           # write the learned Flow to fluxiq/pinned/ for review
 ```
 
-The engine (`fluxiq`) and the SDK (`@fluxiq/sdk`) both install a command named `fluxiq`, and the engine's knows only
-`dev` and `storage`. If `npx fluxiq runs` answers `Unknown command`, your package manager linked the engine's. Run the
-SDK's by its file, with the same words after it: `node node_modules/@fluxiq/sdk/dist/cli/bin.js runs`.
+There is one `fluxiq` command. It does `init`, `dev`, `storage`, `runs`, `inspect`, `pin`, `learn` and `help`, whether
+you installed `@fluxiq/sdk`, the engine (`fluxiq`) or both. `dev` and `storage` run the engine, so they need the
+`fluxiq` package in the project and say so when it is missing. `fluxiq help` lists every command with its flags and
+environment variables, and `fluxiq <command> --help` prints one command's part.
 
 ## Customize everything
 

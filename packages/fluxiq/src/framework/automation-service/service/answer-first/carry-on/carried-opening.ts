@@ -39,7 +39,7 @@ export type AutomationStudioAnswerFirstCarriedOpening = {
   prior: AutomationStudioAnswerFirstAttemptPrior;
 };
 
-export function automationStudioAnswerFirstCarriedOpening(hold: AutomationStudioAnswerFirstCarryOnHold): AutomationStudioAnswerFirstCarriedOpening {
+export function automationStudioAnswerFirstCarriedOpening(hold: Omit<AutomationStudioAnswerFirstCarryOnHold, "handBack">): AutomationStudioAnswerFirstCarriedOpening {
   const { before, kept } = hold;
   const { attempt } = before;
   const provenance = kept?.attempts.find((each) => each.attemptId === hold.attemptId);

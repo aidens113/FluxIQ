@@ -146,7 +146,9 @@ when the client holds a device. Keys, settings and projects live in the panel.
 | Command | Does |
 | --- | --- |
 | `fluxiq init` | Creates `~/.fluxiq` with an owner Ed25519 key pair (owner-only permissions) and a `[default]` profile. Writes nothing into the project. |
-| `fluxiq dev` | Runs the engine's own `fluxiq dev` when the `fluxiq` package is installed; says how to install it otherwise. |
+| `fluxiq dev` | Starts the local engine. Runs in the `fluxiq` package, so it needs that package in the project and says how to install it otherwise. |
+| `fluxiq storage <step>` | Inspects, sets up, migrates or rolls back a data directory's storage, offline. Needs the `fluxiq` package, like `dev`. |
+| `fluxiq help` | Lists every command with its flags and environment variables; `fluxiq <command> --help` prints one command's part. |
 | `fluxiq runs` | Lists runs. |
 | `fluxiq inspect <runId> [--events]` | Shows a run's state, result and events. |
 | `fluxiq pin <name>` | Pins the learned Flow and writes `fluxiq/pinned/<name>.flow.json` for review. |

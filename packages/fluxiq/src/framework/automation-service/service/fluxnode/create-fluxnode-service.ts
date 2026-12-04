@@ -448,7 +448,7 @@ async function finish(context: FluxNodeRunContext, pipelines: FluxNodePipelineCo
     if (outcome.judgeDigest !== undefined && outcome.result.status === "achieved" && outcome.result.verdict.by === "judge") runs.judged(registered.flowId, outcome.judgeDigest);
     return outcome.result;
   } catch (error) {
-    run.tell({ type: "step", flowId: registered.flowId, stepId: "fluxnode.run", label: `Core could not run this FluxNode (${error instanceof Error ? error.name : "unknown error"}).`, state: "failed" });
+    if (!run.stopRequested) run.tell({ type: "step", flowId: registered.flowId, stepId: "fluxnode.run", label: `Core could not run this FluxNode (${error instanceof Error ? error.name : "unknown error"}).`, state: "failed" });
     const endedAt = context.now();
     const failed = run.stopRequested ? undefined : { code: "run_failed" as const, cause: `Core could not run this FluxNode (${error instanceof Error ? error.name : "unknown error"}).` };
     return isRegisteredPipeline(registered)

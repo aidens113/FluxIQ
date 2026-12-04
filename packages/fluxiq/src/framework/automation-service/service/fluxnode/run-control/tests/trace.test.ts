@@ -16,7 +16,11 @@ vi.setConfig({ testTimeout: 180_000 });
 const target = { name: "library.renew", specHash: "a".repeat(64), projectId: "project-1", flowId: "flow-1", flowPath: "nodes/library/renew" };
 const cleanups: (() => Promise<void>)[] = [];
 let uninstall: (() => void) | undefined;
-afterEach(async () => { uninstall?.(); uninstall = undefined; for (const cleanup of cleanups.splice(0)) await cleanup(); });
+afterEach(async () => {
+  uninstall?.();
+  uninstall = undefined;
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
 
 type Harness = ReturnType<typeof newEpisodes>;
 

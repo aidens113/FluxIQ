@@ -1,15 +1,16 @@
-// `fluxiq dev`: the engine serves the FluxNode API itself, headless, with the panel
-// optional. The SDK does not carry an engine, so this finds the engine package in the
-// project and hands the command to its own `fluxiq dev`.
+// The engine as the SDK's bin reaches it: the engine package's own bin, found in the
+// project and run as a child. That bin runs `runCli` with its commands in process, so it
+// never hands the command back here and the two cannot loop.
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { CliEngine } from "./cli-engine.ts";
 import type { CliIo } from "./cli-io.ts";
 
-const NOT_INSTALLED = [
-  "`fluxiq dev` runs the FluxIQ engine, and the engine is not installed in this project.",
-  "Install it with `pnpm add -D fluxiq` (or npm or yarn), then run `fluxiq dev` again.",
+const NOT_INSTALLED = (command: string): string => [
+  `\`fluxiq ${command}\` runs the FluxIQ engine, and the engine is not installed in this project.`,
+  "Install it with `pnpm add -D fluxiq` (or npm or yarn), then run the command again.",
   "Programs can also talk to an engine that is already running: FluxIQ.connect({ url }) or FLUXIQ_ENDPOINT."
 ].join("\n");
 
@@ -36,15 +37,15 @@ function findEngineBin(cwd: string): string | undefined {
   return existsSync(script) ? script : undefined;
 }
 
-/** `fluxiq dev [engine flags]`: runs the engine's `fluxiq dev`, passing the flags on and its exit code back. */
-export function devCommand(args: string[], io: CliIo): Promise<number> {
+function delegate(command: "dev" | "storage", args: string[], io: CliIo): Promise<number> {
   const script = findEngineBin(io.cwd);
   if (script === undefined) {
-    io.err(`${NOT_INSTALLED}\n`);
+    io.err(`${NOT_INSTALLED(command)}\n`);
     return Promise.resolve(1);
   }
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script, "dev", ...args], { cwd: io.cwd, env: io.env, stdio: ["inherit", "inherit", "inherit", "ipc"], windowsHide: true });
+    // The IPC channel carries `fluxiq.ready` and the parent's disconnect for `dev`.
+    const child = spawn(process.execPath, [script, command, ...args], { cwd: io.cwd, env: io.env, stdio: ["inherit", "inherit", "inherit", "ipc"], windowsHide: true });
     child.on("error", (error) => {
       io.err(`Could not start the engine: ${error.message}\n`);
       resolve(1);
@@ -52,3 +53,9 @@ export function devCommand(args: string[], io: CliIo): Promise<number> {
     child.on("close", (code) => resolve(code ?? 1));
   });
 }
+
+/** `dev` and `storage` run by the engine package found in the project, with its exit code passed back. */
+export const delegatedEngine: CliEngine = {
+  dev: (args, io) => delegate("dev", args, io),
+  storage: (args, io) => delegate("storage", args, io)
+};

@@ -6,6 +6,8 @@ export function automationStudioAnswerFirstOfflineReportOf(recordings: Automatio
   const passed = count("passed");
   const failed = count("failed");
   const flagged = new Set(recordings.flatMap((each) => each.steps.filter((step) => step.status === "failed").map((step) => step.step)));
-  const verdict = failed > 0 ? "failed" : recordings.length > 0 && passed === recordings.length ? "passed" : "inconclusive";
+  // One that holds only part of its run says nothing of the Flow, so it neither makes the verdict nor spoils it.
+  const whole = recordings.filter((each) => !each.part).length;
+  const verdict = failed > 0 ? "failed" : whole > 0 && passed === whole ? "passed" : "inconclusive";
   return { recordings, passed, failed, notCovered: count("not_covered"), notRun: count("not_run"), verdict, flags: Math.max(flagged.size, failed > 0 && flagged.size === 0 ? 1 : 0), providerCalls };
 }

@@ -143,7 +143,6 @@ never changes. Entries work like prompt entries, with shorter bounds.
 | `core.run_flow` | open |
 | `core.describe_nodes` | open |
 | `core.recall_result` | open |
-| `core.run_nodes` | open |
 | `core.run_part` | open |
 | any other id, such as a runtime's own tools | append_only |
 

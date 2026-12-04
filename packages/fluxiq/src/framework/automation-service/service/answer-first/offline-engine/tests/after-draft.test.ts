@@ -13,7 +13,7 @@ import { automationStudioAnswerFirstOfflineAfterDraft, automationStudioAnswerFir
 const settings = (offlineEngine = true): AutomationStudioAnswerFirstOfflineInput["settings"] => ({ recordings: { value: true, setBy: "default" }, offlineEngine: { value: offlineEngine, setBy: offlineEngine ? "default" : "project" } });
 const offlineOf = (offlineEngine = true): AutomationStudioAnswerFirstOfflineInput => ({
   settings: settings(offlineEngine),
-  recordings: { list: async () => [], save: async () => undefined, replace: async () => undefined, notes: async () => [] },
+  recordings: { list: async () => [], ofAttempt: async () => undefined, save: async () => undefined, mark: async () => undefined, replace: async () => undefined, notes: async () => [] },
   currentRecording: () => undefined,
   traceStateDomain: undefined
 });
@@ -120,7 +120,7 @@ describe("the offline engine after the draft", () => {
     expect(notes.at(-1)).toMatch(/kept failing the same way/u);
   });
 
-  it("checks but never repairs a budget-out, a spent purse or a Stop during the repair", async () => {
+  it("checks but never repairs a budget-out or a spent purse, and neither checks nor repairs again after a Stop during the repair", async () => {
     let checked = 0;
     const failing = async () => {
       checked += 1;
@@ -133,16 +133,48 @@ describe("the offline engine after the draft", () => {
       expect(repairs).toEqual([]);
       expect(result.simulation).toEqual({ verdict: "failed", flags: 1 });
     }
-    // A Stop pressed during the first repair: checked again, never repaired again.
-    let stopped = false;
-    let repaired = 0;
-    checked = 0;
-    const stopping = async (): Promise<void> => {
-      repaired += 1;
-      stopped = true;
-    };
-    await staged({ check: failing, stopped: () => stopped, repair: stopping, draftKey: () => `draft.${String(stopped)}` });
-    expect([checked, repaired]).toEqual([2, 1]);
+    // A Stop pressed during the first repair, whether the repair returns or throws for it: what was found stands.
+    for (const threw of [false, true]) {
+      let stopped = false;
+      let repaired = 0;
+      checked = 0;
+      const stopping = async (): Promise<void> => {
+        repaired += 1;
+        stopped = true;
+        if (threw) throw new DOMException("Build stopped.", "AbortError");
+      };
+      const { result, notes } = await staged({ check: failing, stopped: () => stopped, repair: stopping, draftKey: () => `draft.${String(stopped)}` });
+      expect([checked, repaired]).toEqual([1, 1]);
+      expect(result).toMatchObject({ simulation: { verdict: "failed", flags: 1 }, report: { failed: 1 } });
+      expect(notes).toEqual(["You stopped the task, so what the offline check found was not repaired."]);
+    }
+  });
+
+  it("says a check the Stop cut short did not finish, whatever it threw or answered, and fails nothing for it", async () => {
+    const aborted = () => { throw new DOMException("Build stopped.", "AbortError"); };
+    const cutShort = [aborted, () => ran(recording("recording.one", "not_run")), () => ran(recording("recording.one", "failed", 2)), (): AutomationStudioAnswerFirstOfflineChecked => ({ kind: "failed", cause: "The Flow's recordings could not be read." })];
+    for (const answered of cutShort) {
+      let stopped = false;
+      const { result, rows, repairs, notes } = await staged({
+        stopped: () => stopped,
+        check: async (started) => {
+          started();
+          stopped = true;
+          return answered();
+        }
+      });
+      expect(result).toEqual({ simulation: { verdict: "not_run", flags: 0 } });
+      expect(repairs).toEqual([]);
+      expect(notes).toEqual(["You stopped the task while the Flow was being checked against its recordings, so that check did not finish."]);
+      // The row that said it started says it ended.
+      expect(rows.at(-1)?.detail).toMatchObject({ kind: "offline", offline: { phase: "ended", scope: "after_draft" } });
+      expect(rows.at(-1)?.detail).not.toMatchObject({ status: "failed" });
+    }
+  });
+
+  it("hands on a throw that is no Stop's: a service that closes stops its attempt where it stands", async () => {
+    await expect(staged({ check: async () => { throw new DOMException("Closing.", "AbortError"); } })).rejects.toThrow("Closing.");
+    await expect(staged({ check: async () => ran(recording("recording.two", "failed", 2)), repair: async () => { throw new Error("The repair broke."); } })).rejects.toThrow("The repair broke.");
   });
 
   it("does not run at all after a person's Stop, and says so", async () => {

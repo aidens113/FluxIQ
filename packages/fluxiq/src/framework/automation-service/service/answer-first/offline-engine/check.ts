@@ -53,7 +53,8 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     return { kind: "failed", cause: `The Flow's recordings could not be read, so the offline engine cannot run the Flow on them (${error instanceof Error ? error.name : "unknown fault"}).` };
   }
   const current = offline.currentRecording();
-  const recordings = [...stored, ...(current && !stored.some((each) => each.recordingId === current.recordingId) ? [current] : [])];
+  // The attempt's own as it stands is in place of what is kept of it so far.
+  const recordings = [...stored.filter((each) => each.recordingId !== current?.recordingId), ...(current ? [current] : [])];
   if (recordings.length === 0) return { kind: "nothing", note: offline.settings.recordings.value ? "This Flow has no recordings yet, so the offline engine had nothing to run it on." : `Recordings are turned off (set by ${offline.settings.recordings.setBy}), so the offline engine had nothing to run the Flow on.` };
   const domain = offline.traceStateDomain;
   // A domain with no half of the state engine has no way for it to read a recording: the engine was never able to, so this is no failure.
@@ -68,7 +69,6 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
   }
   if (!made.ok) return { kind: "nothing", note: `The steps do not make a Flow yet (${made.codes.join(", ") || "no reason given"}), so there was nothing for the offline engine to run.` };
   const counted = await automationStudioAnswerFirstOfflineCountedOf(run, stored, current, options.confirmed);
-  if (counted.length === 0) return { kind: "nothing", note: "This Flow's recordings hold nothing it did yet, so the offline engine had nothing to run it on." };
   const binding = input.binding;
   // A domain whose acts Core itself sends gives the engine those acts on its own gateway (`./world.ts`).
   const acts = AutomationStudioOfflineEngineActsRegistry.of(domain);

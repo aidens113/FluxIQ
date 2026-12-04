@@ -4,5 +4,6 @@
 export * from "./dev-arguments.ts";
 export * from "./open-host-instance.ts";
 export * from "./run-command.ts";
+export * from "./dev-command.ts";
 export * from "./run-dev.ts";
 export * from "./storage/index.ts";

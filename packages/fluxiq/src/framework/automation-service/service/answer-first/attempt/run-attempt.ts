@@ -43,6 +43,12 @@
 // result** (`../result-feed/`, lane t905): the draft's read steps' pages, never a look. The completion
 // check, the attempt's row and the ending all read the answer from it.
 //
+// **A Stop is an ending, wherever it finds the attempt** (t1138): in the saved Flow's run, a round or the offline engine after
+// the draft, the attempt ends `stopped_by_person` with its steps, its spend and its answer stored, as any ending is. What was
+// still going when the Stop came may throw, since its signal is the Stop's; that throw is the Stop, never the attempt's end. A
+// result confirmed before it stays confirmed, and a carry-on finishes what the Stop cut short. A Stop heard once the ending is
+// being written changes nothing: the ending is decided.
+//
 // **The offline engine after the draft** (`../offline-engine/`, t1114): once the rounds of an attempt that explored or
 // repaired have ended, the draft runs against every recording of its Flow, and failures are repaired by fresh rounds until
 // they pass or the purse, a Stop or loop detection ends it. A saved Flow that ran to its end explored nothing and skips it.
@@ -62,7 +68,7 @@ import { automationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/
 import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime/answer-first/attempt-purse/index.ts";
 import { automationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import { AUTOMATION_STUDIO_PERMISSION_ASK_TIMEOUT_MS } from "../../../../../runtime/automation-parking/index.ts";
-import { automationStudioFlowBootstrapActionPermissions, flowBootstrapPhaseFailure } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
+import { automationStudioFlowBootstrapActionPermissions, automationStudioFlowBootstrapGenerationCatch, flowBootstrapPhaseFailure } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioFlowLessJudge, automationStudioResultEvidenceFromBatches, type AutomationStudioResultEndView } from "../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
 import { automationStudioRunOverrides, runWithAutomationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
@@ -106,7 +112,7 @@ import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
 import { automationStudioAnswerFirstRounds, type AutomationStudioAnswerFirstRoundsEnding } from "./rounds.ts";
 import { automationStudioAnswerFirstSay } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
-import { automationStudioAnswerFirstHoldAnswer } from "./stop-answer.ts";
+import { automationStudioAnswerFirstHoldAnswer, automationStudioAnswerFirstStopped } from "../stop/index.ts";
 
 export async function runAutomationStudioAnswerFirstAttempt(given: AutomationStudioAnswerFirstAttemptInput): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
   // Told when its service closes (header). The service counts and waits for the whole build this runs in (`../../../service.ts`).
@@ -135,7 +141,7 @@ async function attemptRun(given: AutomationStudioAnswerFirstAttemptInput): Promi
   try {
     const run = await opened(input, attemptId, hold, again);
     // Who this attempt is, for its recording should it throw (`../../flow-recordings/attempt.ts`), and its run open to a person's take over (`../run-control/`).
-    input.recording?.identify(() => ({ attemptId: run.attemptId, path: run.path }));
+    input.recording?.identify(() => ({ attemptId: run.attemptId, path: run.path, status: "working" }));
     const closeControl = automationStudioAnswerFirstOpenRunControl(run);
     try {
       return await worked(run, hold);
@@ -152,8 +158,9 @@ async function worked(run: AutomationStudioAnswerFirstAttemptRun, hold: Automati
   try {
     return await workedOn(run, hold);
   } catch (error) {
-    if (run.input.closing?.aborted !== true) throw error;
-    return await stoppedForClose(run);
+    if (run.input.closing?.aborted === true) return await stoppedForClose(run);
+    // Once it is open, what breaks it is never one of the build's checks from before anything was done (`../setup/`): a throw nothing names is named as one from after.
+    throw automationStudioFlowBootstrapGenerationCatch(error, "provider_request", undefined, "flow_bootstrap.provider_request_failed", run.input.creation.purse.chargedReceipt().calls);
   }
 }
 
@@ -195,7 +202,7 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   // On the row before anything is sent, so the first round shows as working and a Core that dies in it leaves something to read as cut off. A carry-on's press has already written its own.
   if (!hold) await automationStudioAnswerFirstKeep(run);
   // The common path's purse is opened as a repair's, whose part it would write: this is an attempt's creation.
-  const { ending, explored } = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedThenRounds(run));
+  const { ending, explored } = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedUntilStopped(run));
   stopIfClosing(run);
   if (ending === "setup_needed") {
     // It tried nothing, so it keeps no recording.
@@ -206,15 +213,36 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
   run.simulation = offline.simulation;
   stopIfClosing(run);
-  const answer = await automationStudioAnswerFirstFinish(run, ending);
+  // A Stop heard while the offline engine or a repair ran (header).
+  const answer = await automationStudioAnswerFirstFinish(run, stoppedByStop(run) ? "stopped_by_person" : ending);
+  // How it ended, for its recording should it throw from here.
+  input.recording?.identify(() => answer.attempt);
   automationStudioAnswerFirstHoldAnswer(input.request, answer);
   // Its answer is stored: the run fails with the cause now (header), as a check after the model's work that failed, with what it spent.
   if (offline.failure !== undefined) throw flowBootstrapPhaseFailure("post_provider_validation", automationStudioAnswerFirstAccounting(run), "flow_bootstrap.offline_engine_failed", new AutomationStudioAnswerFirstOfflineEngineFailed(offline.failure));
   return answer;
 }
 
+/** A Stop, and not a closing service (header). */
+function stoppedByStop(run: AutomationStudioAnswerFirstAttemptRun): boolean {
+  return run.input.closing?.aborted !== true && automationStudioAnswerFirstStopped(run);
+}
+
+/** The stages below; anything a Stop makes them throw is the Stop's ending (header). */
+async function stagedUntilStopped(run: AutomationStudioAnswerFirstAttemptRun): Promise<Staged> {
+  const began = { exploring: false };
+  try {
+    return await stagedThenRounds(run, began);
+  } catch (error) {
+    if (!stoppedByStop(run)) throw error;
+    return { ending: "stopped_by_person", explored: began.exploring };
+  }
+}
+
+type Staged = { ending: AutomationStudioAnswerFirstRoundsEnding | "setup_needed"; explored: boolean };
+
 /** The task's one permission question, the saved Flow's run where there is one, then the rounds if that did not end it; `explored` when the rounds ran. */
-async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Promise<{ ending: AutomationStudioAnswerFirstRoundsEnding | "setup_needed"; explored: boolean }> {
+async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun, began: { exploring: boolean }): Promise<Staged> {
   const { input } = run;
   let started = false;
   const start = async (classes: readonly string[] = []): Promise<void> => {
@@ -230,6 +258,7 @@ async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun): Pro
   const ended = await automationStudioAnswerFirstFlowStage(run, start);
   await start();
   if (ended !== undefined) return { ending: ended, explored: false };
+  began.exploring = true;
   return { ending: await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, undefined)), explored: true };
 }
 
@@ -239,7 +268,7 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
   const purse = input.creation.purse;
   return await automationStudioAnswerFirstOfflineAfterDraft({
     offline: input.offline, explored, ending,
-    stopped: () => input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true,
+    stopped: () => stoppedByStop(run),
     purseOut: () => purse.refusal !== undefined || run.completion.state.purseRefused === true || purse.leftUsd() <= 0,
     check: (started) => {
       automationStudioAnswerFirstStandInOf(run);

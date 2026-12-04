@@ -37,6 +37,8 @@ import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
 
 const BUDGET_MISSING = "The budget ran out before this was confirmed.";
 const STOP_MISSING = "You stopped it before this was confirmed.";
+/** A Stop that came once the result was confirmed, while the Flow was still being checked against its recordings (`./run-attempt.ts`). */
+const STOP_CONFIRMED_MISSING = "This was confirmed, and you stopped the task before it had finished.";
 const TAKEN_MISSING = "Nothing checked this result: checking was turned off for this task.";
 /** Said where the runtime whose client the attempt waits for has no words of its own. */
 const CONNECT = "Connect the client this runs in, then carry this on.";
@@ -66,7 +68,7 @@ export async function automationStudioAnswerFirstFinish(run: AutomationStudioAns
   if (draft.kind === "kept") automationStudioAnswerFirstSay("The steps were not saved as a Flow", "I could not write what I did as a Flow this time, so I kept the steps with this attempt.");
   // A wait is for a check only a person can clear, or for a client only they can connect: a caught loop never parks (t885 fix 34), so no ending waits on one.
   const connect = ending === "waiting_for_client" ? run.clients?.connect ?? CONNECT : undefined;
-  const missing = ending === "achieved" ? undefined : ending === "budget_out" ? BUDGET_MISSING : ending === "stopped_by_person" ? STOP_MISSING : ending === "taken_unverified" ? TAKEN_MISSING : connect ?? AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING;
+  const missing = ending === "achieved" ? undefined : ending === "budget_out" ? BUDGET_MISSING : ending === "stopped_by_person" ? (run.completion.state.achieved ? STOP_CONFIRMED_MISSING : STOP_MISSING) : ending === "taken_unverified" ? TAKEN_MISSING : connect ?? AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING;
   const status = ending === "waiting_for_client" ? { status: "waiting_for_person" as const, waitingFor: "client_not_connected" as const } : ending === "waiting_for_check" ? { status: "waiting_for_person" as const, waitingFor: "person_only_check" as const } : { status: ending === "taken_unverified" ? "achieved" as const : ending };
   const checked = automationStudioAnswerFirstEnding({ attempt: automationStudioAnswerFirstAttemptAs(run, status), result: automationStudioAnswerFirstResultAs(run, rows, missing) });
   const saved = await storedEnding(run, checked, draft.kind === "saved" ? draft.record.candidateId : undefined, draft.kind === "kept" ? draft.why : undefined);
@@ -95,12 +97,12 @@ export async function automationStudioAnswerFirstFinish(run: AutomationStudioAns
   return answer;
 }
 
-/** What confirmed a result a caller's attempt took (header), and nothing on a chat attempt or one that ended without a result taken. */
+/** What confirmed a result a caller's attempt took (header) or had when it was stopped, and nothing on a chat attempt or one that ended without a result taken. */
 function confirmedBy(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationStudioAnswerFirstRoundsEnding): Pick<AutomationStudioGenerateFlowBootstrapAdaptationAnswered, "confirmedBy"> {
   if (!run.input.caller) return {};
   if (ending === "taken_unverified") return { confirmedBy: "none" };
   const by = run.completion.state.confirmedBy;
-  return ending === "achieved" && by ? { confirmedBy: by } : {};
+  return (ending === "achieved" || (ending === "stopped_by_person" && run.completion.state.achieved)) && by ? { confirmedBy: by } : {};
 }
 
 async function flushedRecord(run: AutomationStudioAnswerFirstAttemptRun): Promise<{ ok: true } | { ok: false; errorName: string }> {

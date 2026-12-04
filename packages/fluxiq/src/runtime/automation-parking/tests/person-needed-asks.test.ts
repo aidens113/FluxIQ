@@ -1,14 +1,11 @@
-// The build's hand-off of a check to the person, driven against a stand-in
-// executor and a stand-in thread, so every way the question can come out is
-// reachable in milliseconds. The wiring into a real build is
-// `../../tests/service-bootstrap/tests/person-needed.test.ts`.
+// A loop's hand-off of a check to the person, driven against a stand-in executor
+// and a stand-in thread, so every way the question can come out is reachable in
+// milliseconds. Its caller is a task's round (`answer-first/attempt/round.ts`).
 
 import { describe, expect, it } from "vitest";
-import type { JsonObject, JsonValue } from "../../../../core/index.ts";
-import { AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, automationStudioFlowDraftReplayClearedCode, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../llm/index.ts";
-import { AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../../../automation-parking/index.ts";
-import { parseAutomationStudioFlowBootstrapFailureDiagnostic } from "../generation-failure/index.ts";
-import { automationStudioFlowBootstrapPersonNeeded } from "../person-needed.ts";
+import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import { AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, automationStudioFlowDraftReplayClearedCode, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../llm/index.ts";
+import { AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS, AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, automationStudioPersonNeededToolCalls, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../index.ts";
 
 const LOOK: AutomationStudioLlmEvidenceTool = { toolId: "example.look", description: "Look.", inputSchema: { type: "object" }, effect: "observe", initialObservation: { input: { fresh: true } } };
 const ACT: AutomationStudioLlmEvidenceTool = { toolId: "example.act", description: "Act.", inputSchema: { type: "object" }, effect: "mutate" };
@@ -61,35 +58,47 @@ function executor(options: { checks?: number; lookChecks?: number } = {}) {
     executeTool: async (call: { callId: string; toolId: string; value: JsonObject }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult> => {
       calls.push({ callId: call.callId, toolId: call.toolId, value: call.value });
       if (call.toolId === LOOK.toolId) {
-        if (lookChecks > 0) { lookChecks -= 1; return checkResult(); }
+        if (lookChecks > 0) {
+          lookChecks -= 1;
+          return checkResult();
+        }
         return { kind: "llm_evidence_tool_execution", evidence: { saw: "the list" }, effectApplied: false, stateDigests: { before: "state.after", after: "state.after" } };
       }
-      if (checks > 0) { checks -= 1; return checkResult(); }
+      if (checks > 0) {
+        checks -= 1;
+        return checkResult();
+      }
       return { kind: "llm_evidence_tool_execution", evidence: { opened: true }, effectApplied: true, resultCode: "example.opened" };
     }
   };
 }
 
+/** The wrapper as the work that runs the loop makes it, with each question named in turn. */
+function personNeeded(input: Pick<Parameters<typeof automationStudioPersonNeededToolCalls>[0], "executeTool" | "ask" | "maxAsks" | "clearedResultCode">) {
+  let asks = 0;
+  return automationStudioPersonNeededToolCalls({ tools: [LOOK, ACT], stage: "authoring", subject: "task", newAskId: () => `person-needed.${++asks}`, ...input });
+}
+
 const call = (value: JsonObject = { to: "the list" }) => ({ callId: "call.1", toolId: ACT.toolId, value });
 
-describe("a build tool result that needs a person", () => {
+describe("a tool result that needs a person", () => {
   it("passes every other result through untouched", async () => {
     const domain = executor({ checks: 0 });
     const asks = thread([]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
     await expect(wrapped.executeTool(call())).resolves.toEqual({ kind: "llm_evidence_tool_execution", evidence: { opened: true }, effectApplied: true, resultCode: "example.opened" });
     expect(asks.opened).toEqual([]);
-    expect(wrapped.endedOnIntervention()).toBeUndefined();
+    expect(wrapped.ended()).toBeUndefined();
   });
 
   it("asks the person in the thread, and on Continue the step stands with a fresh look in place of the check", async () => {
     const domain = executor();
     const asks = thread([choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port, now: () => 1_000 }, newAskId: () => "person-needed.1" });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port, now: () => 1_000 } });
 
     const result = await wrapped.executeTool(call());
 
-    // The question, as the contract fixes it, keyed as the build named it.
+    // The question, as the contract fixes it, keyed as the caller named it.
     expect(asks.opened).toHaveLength(1);
     expect(asks.opened[0]).toMatchObject({
       askId: "person-needed.1", kind: "choice", parks: true, status: "pending", onTimeout: "deny",
@@ -113,7 +122,7 @@ describe("a build tool result that needs a person", () => {
     expect(JSON.stringify(result)).not.toContain("USER_INTERVENTION_REQUIRED");
     expect((result as { personNeeded?: unknown }).personNeeded).toBeUndefined();
     expect(wrapped.signal.aborted).toBe(false);
-    expect(wrapped.endedOnIntervention()).toBeUndefined();
+    expect(wrapped.ended()).toBeUndefined();
   });
 
   // Run `run-mw0jw263-0251c104`: a Next page that moved the list met a check on the way, and a domain
@@ -128,7 +137,7 @@ describe("a build tool result that needs a person", () => {
     const cleared = async (effect: "mutate" | "observe") => {
       const domain = executor();
       const executeTool: typeof domain.executeTool = async (entry) => entry.toolId === ACT.toolId ? stoppedBy(effect) : await domain.executeTool(entry);
-      const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool, tools: [LOOK, ACT], ask: { port: thread([choice("person_done")]).port } });
+      const wrapped = personNeeded({ executeTool, ask: { port: thread([choice("person_done")]).port } });
       return await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
     };
     expect((await cleared("mutate")).effectApplied).toBe(true);
@@ -139,61 +148,59 @@ describe("a build tool result that needs a person", () => {
   it("asks again when the look still meets a check, within the same bound", async () => {
     const domain = executor({ lookChecks: 1 });
     const asks = thread([choice("person_done"), choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
     const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
     expect(asks.opened).toHaveLength(2);
     expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });
   });
 
   it.each([
-    ["Stop", [choice("person_stop")] as Answer[], "person_needed.stopped"],
-    ["nobody answering in time", [undefined] as Answer[], "person_needed.timed_out"],
-    ["a thread that could not be read", ["throw"] as Answer[], "person_needed.no_thread"]
-  ])("ends the build on %s, and shows the model nothing", async (_name, answers, issueCode) => {
+    ["Stop", [choice("person_stop")] as Answer[], "stopped", "person_needed.stopped"],
+    ["nobody answering in time", [undefined] as Answer[], "timed_out", "person_needed.timed_out"],
+    ["a thread that could not be read", ["throw"] as Answer[], "unreachable", "person_needed.no_thread"]
+  ])("ends the work on %s, and shows the model nothing", async (_name, answers, ending, issueCode) => {
     const domain = executor();
     const asks = thread(answers);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
 
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
     expect(wrapped.signal.aborted).toBe(true);
-    // No look after a refusal: the build is over.
+    // No look after a refusal: the work is over.
     expect(domain.calls.map((entry) => entry.toolId)).toEqual([ACT.toolId]);
-    const ending = wrapped.endedOnIntervention();
-    expect(ending?.diagnostic).toMatchObject({ code: "flow_bootstrap.user_intervention_required", retryable: false, issueCodes: [issueCode] });
-    // What Core writes, Core reads back.
-    expect(parseAutomationStudioFlowBootstrapFailureDiagnostic(JSON.parse(JSON.stringify(ending!.diagnostic)))).toEqual(ending!.diagnostic);
+    expect(wrapped.ended()).toBe(ending);
+    expect(AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES[wrapped.ended()!]).toBe(issueCode);
   });
 
-  it("ends the build at once when there is no thread to ask in", async () => {
+  it("ends the work at once when there is no thread to ask in", async () => {
     const domain = executor();
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT] });
+    const wrapped = personNeeded({ executeTool: domain.executeTool });
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
-    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.no_thread"]);
+    expect(wrapped.ended()).toBe("unreachable");
   });
 
-  it("ends the build when the thread cannot hold the work while it waits", async () => {
+  it("ends the work when the thread cannot hold the work while it waits", async () => {
     const domain = executor();
     const asks = thread([], { canWait: false });
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port } });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
-    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.no_thread"]);
+    expect(wrapped.ended()).toBe("unreachable");
   });
 
   it("caps how long it waits, whatever the caller asks for", async () => {
     const asks = thread([choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: executor().executeTool, tools: [LOOK, ACT], ask: { port: asks.port, timeoutMs: 3_600_000, now: () => 0 } });
+    const wrapped = personNeeded({ executeTool: executor().executeTool, ask: { port: asks.port, timeoutMs: 3_600_000, now: () => 0 } });
     await wrapped.executeTool(call());
     expect(asks.waits).toEqual([{ expiresAtMs: AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
   });
 
-  it("asks at most as often as it may in a row about a check that stays, then ends the build", async () => {
+  it("asks at most as often as it may in a row about a check that stays, then ends the work", async () => {
     // Continue each time, and every look after it still meets the check.
     const domain = executor({ checks: 1, lookChecks: 5 });
     const asks = thread([choice("person_done"), choice("person_done"), choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, maxAsks: 2 });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port }, maxAsks: 2 });
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
     expect(asks.opened).toHaveLength(2);
-    expect(wrapped.endedOnIntervention()?.diagnostic.issueCodes).toEqual(["person_needed.asks_exhausted"]);
+    expect(wrapped.ended()).toBe("asks_exhausted");
   });
 
   it("asks at every fresh check a person clears, however many, and each call stands in place", async () => {
@@ -201,21 +208,21 @@ describe("a build tool result that needs a person", () => {
     // never put to anyone, the round threw, and the next round started again from the check left on the page.
     const domain = executor({ checks: 5 });
     const asks = thread(Array.from({ length: 5 }, () => choice("person_done")));
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: domain.executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, maxAsks: 2 });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port }, maxAsks: 2 });
     for (let each = 0; each < 5; each += 1) {
       const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
       expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });
     }
     expect(asks.opened).toHaveLength(5);
     expect(wrapped.signal.aborted).toBe(false);
-    expect(wrapped.endedOnIntervention()).toBeUndefined();
+    expect(wrapped.ended()).toBeUndefined();
   });
 
   it("answers a replayed step in the replay's own words once the person has cleared the check", async () => {
     // The dry run reads only `core.replay.*`: a step whose replay met a check
     // and was cleared ran, and must not be counted failed or unreproducible.
     const asks = thread([choice("person_done")]);
-    const wrapped = automationStudioFlowBootstrapPersonNeeded({ executeTool: executor().executeTool, tools: [LOOK, ACT], ask: { port: asks.port }, clearedResultCode: automationStudioFlowDraftReplayClearedCode });
+    const wrapped = personNeeded({ executeTool: executor().executeTool, ask: { port: asks.port }, clearedResultCode: automationStudioFlowDraftReplayClearedCode });
     const result = await wrapped.executeTool(call({ to: "the list", replay: "step" })) as AutomationStudioLlmEvidenceToolExecutionResult;
     expect(result.resultCode).toBe(AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES.replayed);
     expect(asks.opened).toHaveLength(1);

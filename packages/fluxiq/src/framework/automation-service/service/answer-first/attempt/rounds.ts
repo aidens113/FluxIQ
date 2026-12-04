@@ -60,6 +60,7 @@ import { automationStudioAnswerFirstRound } from "./round.ts";
 import { automationStudioAnswerFirstRoundNote } from "./round-note.ts";
 import { automationStudioAnswerFirstModelServiceWait, automationStudioAnswerFirstSay } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
+import { automationStudioAnswerFirstStopped } from "../stop/index.ts";
 import { automationStudioAnswerFirstStuckAsking, type AutomationStudioAnswerFirstStuckAsking } from "./stuck-ask.ts";
 
 /** How the rounds ended: an ending, or a wait nothing here can end (a check only a person can clear, a client only they can connect). `taken_unverified` is a caller's result taken unchecked, its judge off and no check (`../completion/check.ts`): a result, never a failure. */
@@ -107,12 +108,12 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, asking: Automa
   let note = firstNote;
   let idleRounds = 0;
   for (let ordinal = 1; ; ordinal += 1) {
-    if (stopped(run)) return "stopped_by_person";
+    if (automationStudioAnswerFirstStopped(run)) return "stopped_by_person";
     if (automationStudioAnswerFirstClientMissing(run)) return "waiting_for_client";
     const spentBefore = purse.spentCalls();
     const end = await automationStudioAnswerFirstRound(run, { ordinal, note });
     const { achieved, takenUnverified } = run.completion.state;
-    const next = automationStudioAnswerFirstNext({ end, aborted: stopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: run.backoffs });
+    const next = automationStudioAnswerFirstNext({ end, aborted: automationStudioAnswerFirstStopped(run), purseRefused: run.completion.state.purseRefused || purse.refusal !== undefined, achieved: achieved || takenUnverified === true, backoffs: run.backoffs });
     if (next.kind === "achieved") return achieved ? "achieved" : "taken_unverified";
     if (next.kind === "budget_out") return "budget_out";
     if (next.kind === "stopped") return "stopped_by_person";
@@ -146,7 +147,7 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, asking: Automa
     const steer = run.askPerson ? await steerStuck(run, asking) : undefined;
     idleRounds = purse.spentCalls() === spentBefore ? idleRounds + 1 : 0;
     if (idleRounds > 0) await wait(run, automationStudioAnswerFirstBackoff(idleRounds - 1).waitMs);
-    if (stopped(run)) return "stopped_by_person";
+    if (automationStudioAnswerFirstStopped(run)) return "stopped_by_person";
     automationStudioAnswerFirstSay("Carrying on", next.why);
     // A fresh round is no longer a repair of the step the Flow stopped at (`./path.ts`).
     if (run.path === "run_flow_then_repair") run.path = "run_flow_then_explore";
@@ -172,11 +173,6 @@ function refusedBeforeModel(end: AutomationStudioAnswerFirstRoundEnd): { error: 
   const code = parseAutomationStudioFlowBootstrapGenerationError(end.error)?.code;
   const step = code === undefined ? undefined : automationStudioAnswerFirstPreModelStep(code);
   return step ? { error: end.error, step } : undefined;
-}
-
-/** A person's Stop, however it came: the build's cancellation, or their answer to a check. */
-function stopped(run: AutomationStudioAnswerFirstAttemptRun): boolean {
-  return run.input.cancellation.signal()?.aborted === true || run.personEnded === "stopped" || run.personEnded === "cancelled" || run.controlStopped === true;
 }
 
 async function wait(run: AutomationStudioAnswerFirstAttemptRun, ms: number): Promise<void> {

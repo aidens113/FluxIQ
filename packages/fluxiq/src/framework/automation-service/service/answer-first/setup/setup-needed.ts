@@ -1,7 +1,9 @@
 // A refusal made before any model call, as the answer-first path returns it (plan, "Keep Going
 // Until The Result"): a normal `status: "setup_needed"` that says what to do, with no attempt
 // started. No failure is reported, because no task was tried. A code the table does not answer
-// for, and a person's Stop, go on as they were thrown.
+// for, and a person's Stop, go on as they were thrown. **Whatever a stopped build threw is its Stop**
+// (`stopping`, the build's own cancellation), however the stage it was in classified it: a Stop is
+// nothing a person can set up.
 //
 // **The return is not in the build's result union**, which this lane does not own and which a
 // caller reads field by field. It travels under that type and `automationStudioAnswerFirstSetupOf`
@@ -27,8 +29,8 @@ export type AutomationStudioAnswerFirstSetupNeeded = {
 };
 
 /** The setup step for a refusal the table answers for, said in the chat; anything else thrown again (header). */
-export function automationStudioAnswerFirstSetupOnRefusal(request: { projectId: string; flowId: string }, error: unknown): AutomationStudioGenerateFlowBootstrapAdaptationResult {
-  const code = (error as { name?: unknown } | null)?.name === "AbortError" ? undefined : parseAutomationStudioFlowBootstrapGenerationError(error)?.code;
+export function automationStudioAnswerFirstSetupOnRefusal(request: { projectId: string; flowId: string }, error: unknown, stopping?: AbortSignal): AutomationStudioGenerateFlowBootstrapAdaptationResult {
+  const code = stopping?.aborted === true || (error as { name?: unknown } | null)?.name === "AbortError" ? undefined : parseAutomationStudioFlowBootstrapGenerationError(error)?.code;
   const step = code === undefined ? undefined : automationStudioAnswerFirstPreModelStep(code);
   if (code === undefined || !step) throw error;
   emitAutomationStudioActivity({ phase: "building", label: TITLE, detail: { kind: "note", title: TITLE, text: step.say } });

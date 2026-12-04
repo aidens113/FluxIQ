@@ -33,7 +33,7 @@ async function watched<T>(work: () => Promise<T>): Promise<{ value: T; rows: Cli
 
 const offlineOf = (): AutomationStudioAnswerFirstOfflineInput => ({
   settings: { recordings: { value: true, setBy: "default" }, offlineEngine: { value: true, setBy: "default" } },
-  recordings: { list: async () => [], save: async () => undefined, replace: async () => undefined, notes: async () => [] },
+  recordings: { list: async () => [], ofAttempt: async () => undefined, save: async () => undefined, mark: async () => undefined, replace: async () => undefined, notes: async () => [] },
   currentRecording: () => undefined,
   traceStateDomain: undefined
 });

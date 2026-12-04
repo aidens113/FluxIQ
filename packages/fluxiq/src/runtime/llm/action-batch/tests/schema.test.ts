@@ -69,7 +69,7 @@ describe("one strict action-batch variant across native tools and readers", () =
     const { batchable: _flag, ...unmarked } = host;
     expect(automationStudioLlmActionBatchAdmits(unmarked, { batchable: true })).toBe(false);
     expect(automationStudioLlmActionBatchAdmits(unmarked, { batchable: false })).toBe(false);
-    expect(automationStudioLlmActionBatchAdmits({ ...host, toolId: "core.run_nodes" }, {})).toBe(false);
+    expect(automationStudioLlmActionBatchAdmits({ ...host, toolId: "core.run_part" }, {})).toBe(false);
     expect(automationStudioLlmEvidenceValidTools([host])).toBe(true);
     const invalid = { ...host, batchable: false } as unknown as typeof host;
     expect(automationStudioLlmEvidenceValidTools([invalid])).toBe(false);

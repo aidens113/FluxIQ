@@ -1,7 +1,7 @@
 import { automationStudioFlowBootstrapCatalogNames } from "../../flow-authoring/bootstrap/plan/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../harness/index.ts";
 import { automationStudioLlmPlaceDescribedNodes } from "./described-nodes.ts";
-import { automationStudioLlmEvidenceDecisionSchemaDrafts } from "../evidence-loop-decision.ts";
+import { automationStudioLlmDecisionSchemaDrafts } from "./decision-schema-drafts.ts";
 import { automationStudioLlmLiftDraftGuide } from "./draft-guide.ts";
 import { automationStudioOverriddenText } from "../../run-overrides/index.ts";
 import { automationStudioLlmTaskOutputSchema } from "./output-schema.ts";
@@ -136,7 +136,7 @@ function providerEvidenceDecisionPayload(
   // Constant once its situations are in the window; a context that still lists them grows, and goes after it.
   const routingInFront = routing !== undefined && routing.situations.length === 0;
   const outputSchema = transport === "decision_tools" ? undefined : automationStudioLlmTaskOutputSchema(request);
-  const { guide, evidence } = automationStudioLlmLiftDraftGuide(automationStudioLlmPlaceDescribedNodes(request.context.flowBootstrap?.describedNodes ?? [], loop.evidence), automationStudioLlmEvidenceDecisionSchemaDrafts(loop.decisionSchema));
+  const { guide, evidence } = automationStudioLlmLiftDraftGuide(automationStudioLlmPlaceDescribedNodes(request.context.flowBootstrap?.describedNodes ?? [], loop.evidence), automationStudioLlmDecisionSchemaDrafts(loop.decisionSchema));
   return {
     taskKind: request.taskKind,
     promptVersion: request.promptVersion,

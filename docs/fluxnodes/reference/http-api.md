@@ -275,7 +275,7 @@ pass `onPersonNeeded`.
 ### POST /runs/{runId}/stop
 
 Body: `{}` or `{ "reason": "..." }` (an empty body is `{}`). The run ends `stopped` with what it
-has. The answer waits up to 30 seconds for the run to end, then returns its state. A run that
+has: its attempt, what that cost, and the verdict of a result already confirmed. The answer waits up to 30 seconds for the run to end, then returns its state. A run that
 already ended answers `run_ended`. A run a person stopped carries a `resumeHandle`, so it can be
 carried on; a program's Stop leaves none.
 

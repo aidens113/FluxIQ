@@ -97,6 +97,9 @@ The five endings are described in the [README](../README.md#how-a-run-ends). Wha
   never waits for one.
 - **A person's Stop can be carried on.** A run a person stopped ends `stopped` with a
   `resumeHandle`. A program's Stop, a timeout and an engine shutting down leave none.
+- **A stopped run keeps what it did.** Whenever the Stop comes, the result has the attempt, its steps
+  and what its calls cost. A result that had already been confirmed stays confirmed on the `stopped`
+  run, and carrying it on finishes what the Stop cut short.
 - **More budget on resume.** `POST /runs` with `resumeHandle` and `addBudgetUsd` continues the run
   with its budget raised by that much. The budget cannot go above $100,000.
 - **A resume carries the same attempt on.** Where the run ended with an attempt (its result names

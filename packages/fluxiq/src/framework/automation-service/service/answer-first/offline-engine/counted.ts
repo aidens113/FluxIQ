@@ -3,43 +3,36 @@
 // **What a recording's own result is worth.** The attempt's own, a yes when its result was achieved and confirmed; a saved
 // one, a yes when the attempt that made it ended so.
 //
-// **An attempt that waited part way has a recording for each time it went on** (it was carried on once a client connected, a
-// person answered or money was added), and each holds only its own part of the way. None of them can answer a Flow that goes the whole way,
-// so each is counted as a part, which the engine says it cannot vouch by (`./engine.ts`), and nothing is repaired to fit it.
-//
-// **One that sent its target nothing is not counted**: a part that waited at its start for a client to connect, or an attempt
-// that never did anything else. There is nothing in it to run a Flow on.
+// **An attempt has one recording, and only a whole one can answer a Flow that goes the whole way** (`../../flow-recordings/`).
+// The attempt's own is one it has not ended yet, so it is run as it stands, what it did before it waited joined to it.
+// A saved one whose attempt never reached its result, and any that lacks something its attempt did, is counted as the
+// part it is, which the engine says it cannot vouch by (`./engine.ts`): nothing is run on it and nothing repaired to fit it.
 
 import type { AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../attempt/index.ts";
-import { automationStudioAnswerFirstNotBegun } from "../carry-on/index.ts";
 import type { AutomationStudioAnswerFirstOfflineCounted } from "./engine.ts";
 
-type Run = Pick<AutomationStudioAnswerFirstAttemptRun, "attemptId" | "prior" | "input" | "store">;
+type Run = Pick<AutomationStudioAnswerFirstAttemptRun, "input" | "store">;
 
 /** `confirmed`: this attempt's own result was achieved and confirmed. */
 export async function automationStudioAnswerFirstOfflineCountedOf(run: Run, stored: readonly AutomationStudioFlowRecording[], current: AutomationStudioFlowRecording | undefined, confirmed: boolean): Promise<AutomationStudioAnswerFirstOfflineCounted[]> {
-  const own = current && !stored.some((each) => each.recordingId === current.recordingId) ? [current] : [];
-  const all = [...stored, ...own].map((recording) => ({ recording, of: recording === current ? run.attemptId : recording.attemptId }));
-  const counted: (AutomationStudioAnswerFirstOfflineCounted & { of: string })[] = [];
-  for (const { recording, of } of all) {
-    const made = recording === current ? { judgedYes: confirmed, sentNothing: false } : await madeBy(run, of);
-    const alone = all.filter((each) => each.of === of).length === 1;
-    if (recording !== current && recording.operations.length === 0 && (!alone || made.sentNothing)) continue;
-    counted.push({ recording, of, reference: made.judgedYes ? "judged_yes" : "unjudged", current: recording === current });
+  const counted: AutomationStudioAnswerFirstOfflineCounted[] = [];
+  for (const recording of stored) {
+    // What is kept of the attempt's own so far is in its own, as it stands.
+    if (recording.recordingId === current?.recordingId) continue;
+    const { way } = recording;
+    counted.push({ recording, reference: await judgedYes(run, recording.attemptId) ? "judged_yes" : "unjudged", current: false, ...(way === "whole" ? {} : { part: way === "cut" ? "cut" as const : "unfinished" as const }) });
   }
-  return counted.map(({ of, ...each }) => {
-    const wentOn = of === run.attemptId && run.prior !== undefined && !automationStudioAnswerFirstNotBegun(run.prior);
-    return wentOn || counted.filter((other) => other.of === of).length > 1 ? { ...each, part: true as const } : each;
-  });
+  if (current !== undefined) counted.push({ recording: current, reference: confirmed ? "judged_yes" : "unjudged", current: true, ...(current.way === "cut" ? { part: "cut" as const } : {}) });
+  return counted;
 }
 
-/** How the attempt that made a saved recording ended. One whose row cannot be read, or is gone, vouches for nothing and is not known to have sent nothing. */
-async function madeBy(run: Run, attemptId: string): Promise<{ judgedYes: boolean; sentNothing: boolean }> {
+/** Whether the attempt that made a saved recording ended confirmed. One whose row cannot be read, or is gone, vouches for nothing. */
+async function judgedYes(run: Run, attemptId: string): Promise<boolean> {
   try {
     const made = await run.store.get(run.input.projectId, run.input.flowId, attemptId);
-    return { judgedYes: made?.attempt.status === "achieved" && made.result?.label === "confirmed", sentNothing: made?.attempt.liveSteps === 0 };
+    return made?.attempt.status === "achieved" && made.result?.label === "confirmed";
   } catch {
-    return { judgedYes: false, sentNothing: false };
+    return false;
   }
 }

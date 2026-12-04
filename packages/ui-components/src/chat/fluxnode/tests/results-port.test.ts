@@ -77,3 +77,16 @@ test("an attempt the client's own record tells of too is told once, by whichever
   assert.deepEqual((await newer.read()).map((outcome) => outcome.attempt.status), ["working"]);
   assert.equal((await read()).length, 1);
 });
+
+test("run again on a followed chat task starts the FluxNode's own name (chat.<hex>), never a task's id", async () => {
+  const { port, follower, results } = await followed(RESULT);
+  // The followed run's attempt is keyed by the name Core gave the FluxNode, so that is what the press carries.
+  assert.equal(follower.outcomes()[0]?.attempt.taskId, "chat.abc");
+  const answer = await results.runAgain({ projectId: "project-1", taskId: "chat.abc" });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(port.calls.filter(([name]) => name === "start"), [["start", { name: "chat.abc" }]]);
+  // A task id Core's own records use is not a followed run's: it is the client's own results port's to start, and this one has none.
+  const own = await results.runAgain({ projectId: "project-1", taskId: `task.${"a".repeat(40)}` });
+  assert.equal(own.ok, false);
+  assert.equal(port.calls.filter(([name]) => name === "start").length, 1);
+});

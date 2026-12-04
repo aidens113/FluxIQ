@@ -1,16 +1,15 @@
 // A dry run whose replay meets a check asks the person too.
 //
-// The replay runs through the same executor the build's calls do
-// (`../../llm/node-tools/replay-draft.ts`), so the wrapper sees it. Without
+// The replay runs through the same executor the loop's calls do
+// (`../../llm/node-tools/replay/draft.ts`), so the wrapper sees it. Without
 // that, a check on the replay was a step that "did not run again" -- refused
 // as failed, or put to the model as unreproducible -- and the model was asked
 // to amend a Flow that had nothing wrong with it.
 
 import { describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "../../../../core/index.ts";
-import { automationStudioFlowDraftReplayClearedCode, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../llm/index.ts";
-import type { AutomationStudioAsk, AutomationStudioParkingPort } from "../../../automation-parking/index.ts";
-import { automationStudioFlowBootstrapPersonNeeded } from "../person-needed.ts";
+import type { JsonObject } from "../../../core/index.ts";
+import { automationStudioFlowDraftReplayClearedCode, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../llm/index.ts";
+import { automationStudioPersonNeededToolCalls, type AutomationStudioAsk, type AutomationStudioParkingPort } from "../index.ts";
 
 const tool = { toolId: "core.run_node", description: "Run a node.", inputSchema: { type: "object" }, effect: "mutate" as const, perCallEffect: true };
 
@@ -41,7 +40,7 @@ async function build(answer: "person_done" | "person_stop") {
     open: (ask) => { opened.push(ask); },
     awaitAnswer: async (ask) => ({ askId: ask.askId, answeredAt: 1, kind: "choice", value: answer, actorId: "person" })
   };
-  const personNeeded = automationStudioFlowBootstrapPersonNeeded({ executeTool, tools: [tool], ask: { port }, clearedResultCode: automationStudioFlowDraftReplayClearedCode });
+  const personNeeded = automationStudioPersonNeededToolCalls({ executeTool, tools: [tool], stage: "authoring", subject: "task", newAskId: () => "person-needed.1", ask: { port }, clearedResultCode: automationStudioFlowDraftReplayClearedCode });
   const result = await runAutomationStudioLlmEvidenceLoop({
     tools: [tool], decide, executeTool: personNeeded.executeTool, signal: personNeeded.signal,
     minToolCalls: 1,
@@ -60,12 +59,12 @@ describe("a dry run whose replay meets a check", () => {
     expect(result.steps.map((step) => step.replayed?.status)).toEqual(["replayed"]);
   });
 
-  it("ends the build as needing a person on Stop, never as a failed or unreproducible step", async () => {
+  it("ends the work as needing a person on Stop, never as a failed or unreproducible step", async () => {
     const { result, decide, personNeeded } = await build("person_stop");
     expect(result.ok).toBe(false);
     expect(result.ok ? undefined : result.code).toBe("llm_evidence_loop.cancelled");
     expect(decide).toHaveBeenCalledTimes(2);
     expect(result.steps.map((step) => step.replayed?.status)).toEqual([undefined]);
-    expect(personNeeded.endedOnIntervention(result)?.diagnostic).toMatchObject({ code: "flow_bootstrap.user_intervention_required", issueCodes: ["person_needed.stopped"] });
+    expect(personNeeded.ended()).toBe("stopped");
   });
 });
