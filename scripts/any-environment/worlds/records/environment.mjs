@@ -1,8 +1,8 @@
 // The records world's environment: a records program on a desk computer. A ledger of 300 lines,
 // listed 40 at a time, with boxes that narrow the list, and a pane that holds one open record.
 //
-// A line has nothing of its own that names it but what it shows: its name and its account. Two
-// lines entered twice are alike in both, so only where they stand tells them apart.
+// A line shows its name, its account and its number in the ledger. Two lines entered twice are alike
+// in name and account, so only the line number tells them apart, as it does on a real program's screen.
 
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 
@@ -18,6 +18,8 @@ export default defineEnvironment({
     label: { weight: 60, showToModel: true, modelFormat: "quoted" },
     // A row's account number. Two rows with other accounts are never the same row.
     account: { weight: 30, compare: "exact", showToModel: true },
+    // A row's line in the ledger. It never changes, so it names a line whatever part or narrowing it is on.
+    line: { weight: 40, compare: "exact", showToModel: true },
     // What a field, a switch or a text holds now. It carries no weight, because it changes.
     value: { showToModel: true },
     town: { showToModel: true },
@@ -30,7 +32,7 @@ export default defineEnvironment({
     part: { showToModel: true }
   },
 
-  identity: { idFrom: ["kind", "label", "account"] },
+  identity: { idFrom: ["kind", "label", "account", "line"] },
 
   actions: {
     type: {

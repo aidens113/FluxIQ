@@ -21,6 +21,11 @@ function rowsOf(request) {
   return linesOf(request).filter((line) => line.id && line.text.includes('kind="row"'));
 }
 
+/** Whether the field named `label` already holds `text`: typing it again would change nothing, and the world is never reset between runs. */
+function holds(request, label, text) {
+  return linesOf(request).some((line) => line.text.includes(`"${label}"`) && line.text.includes(`value="${text}"`));
+}
+
 /** The acts that change a record, out of everything the client performed. Typing into a field that narrows the list changes no record. */
 function recordActs(acts) {
   return acts.filter((act) => act.action === "pause" || (act.action === "enter" && act.refs.target === "ctl-pane-limit"));
@@ -114,12 +119,63 @@ const pauseOwing = defineFluxNode({
   name: "records.pause-owing",
   runtime: "records",
   start: "ledger",
-  goal: "Pause every line whose town is {town} and that owes at least {amount}, a record entered on two lines on both of them. Change no other record.",
+  goal: "Pause every line whose town is {town} and that owes at least {amount}. Change no other record.",
   inputs: z.object({ town: z.string(), amount: z.number() }),
   scope: { acts: ["change"] },
   outputs: z.any(),
   check: ({ outputs }) => (outputs?.acts?.length ?? 0) > 0 || "the task asks for changes"
 });
+
+const pauseTwins = defineFluxNode({
+  name: "records.pause-twins",
+  runtime: "records",
+  start: "ledger",
+  goal: "Pause every line of the town {town} that owes at least {amount}. Some of them are the same record entered on two lines: pause both lines of such a record. Change no other record.",
+  inputs: z.object({ town: z.string(), amount: z.number() }),
+  scope: { acts: ["change"] },
+  outputs: z.any(),
+  check: ({ outputs }) => (outputs?.acts?.length ?? 0) > 0 || "the task asks for changes"
+});
+
+/**
+ * The simulated model of a task that does one act for each row: narrow the list, read it, write the pause for each row's own node,
+ * put a repeat over the read on that step, and run the Flow forward from the read.
+ */
+function pauseEachRow(node) {
+  return (request) => {
+    const asked = askedOf(request, node);
+    const draft = draftOf(request);
+    // The steps of the draft, as the request numbers them: the read of the list, and the pause written for each of its rows.
+    const readStep = draft.find((each) => each.actionId === "records.read" && each.disposition !== "dropped")?.step;
+    const pauseStep = draft.find((each) => each.actionId === "records.pause" && each.disposition !== "dropped")?.step;
+    const done = (id) => answersOf(request).some((answer) => answer.callId === id && answer.done);
+    const plan = [
+      step("declare", (callId) => noData(callId, "The task pauses lines and asks for no data.")),
+      step("town", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Town is"'), text: asked.town })),
+      step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: Number(asked.amount) })),
+      // The list now holds exactly the lines to pause. Reading it gives the rows the repeat goes over.
+      step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
+      // The pause is written for the row's own node, not done: the repeat does it once on each row.
+      step("write", (callId) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "records.pause", parameters: { target: { $row: "row" }, paused: true }, consequences: ["modify_existing"], write: true } }))
+    ];
+    // Once the step is written: put the repeat over the read on it, then run the Flow forward from the read.
+    // An amendment has no call id: Core writes it in its account of the decisions as an amendment that was applied.
+    const repeated = answersOf(request).some((answer) => answer.kind === "amendment" && answer.code === "applied");
+    if (done("write") && !repeated) return amend({ step: pauseStep, change: "repeat", over: readStep });
+    if (repeated) plan.push(step("forward", (callId) => callTool(callId, "core.run_flow", { from: readStep })));
+    return follow(request, plan, "Every line of the town that owes at least the amount is paused.");
+  };
+}
+
+/** The oracle of both: exactly one pause on each line of the town that owes at least the amount, and nothing else changed. */
+function pausedEachLine({ before, after, acts, inputs }) {
+  const reasons = [];
+  const lines = listedLines(before.lines, { town: inputs.town, least: inputs.amount }).map((line) => line.line);
+  if (lines.length < 2) reasons.push(`Only ${lines.length} line(s) fit ${JSON.stringify(inputs)}, so the task is not well put.`);
+  checkPauses(reasons, acts, lines);
+  checkLines(reasons, before, after, Object.fromEntries(lines.map((line) => [line, { paused: true }])));
+  return { ok: reasons.length === 0, reasons };
+}
 
 export default [
   {
@@ -142,7 +198,7 @@ export default [
     }
   },
   {
-    // Two acts on two lines nothing tells apart but where they stand.
+    // Two acts on two lines that are alike in name, account and town and differ only in their line number.
     name: "pause-both",
     node: pauseBoth,
     simulate(request) {
@@ -151,12 +207,14 @@ export default [
         if (rows.length !== 2) throw new Error(`The list shows ${rows.length} line(s) named ${TWICE.name}, and the task speaks of two.`);
         return rows;
       };
-      return follow(request, [
-        step("declare", (callId) => noData(callId, "The task pauses two lines and asks for no data.")),
-        step("find", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Find"'), text: TWICE.name })),
+      const plan = [step("declare", (callId) => noData(callId, "The task pauses two lines and asks for no data."))];
+      // A field that already holds the name needs no typing: the last run left it so.
+      if (!holds(request, "Find", TWICE.name) || answersOf(request).some((answer) => answer.callId === "find")) plan.push(step("find", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Find"'), text: TWICE.name })));
+      plan.push(
         step("upper", (callId) => runNode(callId, "records.pause", { target: both()[0].id, paused: true }, ["modify_existing"])),
         step("lower", (callId) => runNode(callId, "records.pause", { target: both()[1].id, paused: true }, ["modify_existing"]))
-      ], `Both lines of ${TWICE.name} are paused.`);
+      );
+      return follow(request, plan, `Both lines of ${TWICE.name} are paused.`);
     },
     oracle({ before, after, acts }) {
       const reasons = [];
@@ -194,17 +252,13 @@ export default [
     // Data: the narrowed list as a typed table, every expected record checked one by one, a record entered twice given once.
     name: "owing-list",
     node: owingList,
-    pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
-    },
     simulate(request) {
       return follow(request, [
         step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: OWING_AT_LEAST })),
         step("hide", (callId) => runNode(callId, "records.switch", { target: idOf(request, '"Hide paused"'), on: true })),
         step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
         step("shape", (callId) => callTool(callId, "core.set_result_processing", {
-          process: { dedupe: { by: OWING_COLUMNS }, columns: OWING_COLUMNS },
+          process: { dedupe: { by: [...OWING_COLUMNS] }, columns: [...OWING_COLUMNS] },
           why: "Each record is wanted once, in the program's own order, with its account, name, town, amount owed, opening date and whether it is paused."
         }))
       ], "Every record that owes at least the amount and is not paused is listed once.");
@@ -241,41 +295,24 @@ export default [
     // For each row do: one act on every line a condition keeps. Later runs name another town and another amount.
     name: "pause-owing",
     node: pauseOwing,
-    inputs: [{ town: "Malton", amount: 700 }, { town: "Selby", amount: 900 }, { town: "Ripon", amount: 700 }, { town: "Skipton", amount: 900 }],
+    inputs: [{ town: "Ripon", amount: 700 }, { town: "Skipton", amount: 900 }, { town: "Whitby", amount: 1000 }, { town: "Otley", amount: 900 }],
     pendingOn: {
-      task: "t1134",
-      why: "A Flow that does one act for each row needs the rows of a read kept, each with its own node to act on. On dev Core keeps no rows of a data action for an environment made with defineEnvironment."
+      task: "defect WE-4",
+      why: "Run 1 passes. A Flow whose typed input narrows a list cannot replay with another input: the step's recorded effect is the old input's rows, so the replay stops at step 1 as core.step.effect_not_seen."
     },
-    simulate(request) {
-      const asked = askedOf(request, pauseOwing);
-      const draft = draftOf(request);
-      // The steps of the draft, as the request numbers them: the read of the list, and the pause done by hand on its first line.
-      const readStep = draft.find((each) => each.actionId === "records.read" && each.disposition !== "dropped")?.step;
-      const pauseStep = draft.find((each) => each.actionId === "records.pause" && each.disposition !== "dropped")?.step;
-      const repeats = draft.some((each) => each.actionId === "records.pause" && (each.repeat !== undefined || each.over !== undefined || each.repeats !== undefined));
-      const ranForward = answersOf(request).some((answer) => answer.callId === "forward");
-      const plan = [
-        step("declare", (callId) => noData(callId, "The task pauses lines and asks for no data.")),
-        step("town", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Town is"'), text: asked.town })),
-        step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: Number(asked.amount) })),
-        // The list now holds exactly the lines to pause. Reading it gives the rows the repeat goes over.
-        step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
-        // The first line is done by hand, so a wrong step shows after one line.
-        step("first", (callId) => runNode(callId, "records.pause", { target: rowsOf(request)[0].id, paused: true }, ["modify_existing"]))
-      ];
-      const done = (id) => answersOf(request).some((answer) => answer.callId === id && answer.done);
-      // Once the first line is paused by hand: put the repeat over the read on that step, then run the Flow forward from it.
-      if (done("first") && !repeats && !ranForward) return amend({ step: pauseStep, change: "repeat", over: readStep });
-      if (done("first")) plan.push(step("forward", (callId) => callTool(callId, "core.run_flow", { from: pauseStep })));
-      return follow(request, plan, "Every line of the town that owes at least the amount is paused.");
+    simulate: pauseEachRow(pauseOwing),
+    oracle: pausedEachLine
+  },
+  {
+    // The same, in towns where a record is entered on two lines that nothing in their cells tells apart but the line number.
+    name: "pause-twins",
+    node: pauseTwins,
+    inputs: [{ town: "Malton", amount: 900 }, { town: "Selby", amount: 900 }, { town: "Thirsk", amount: 900 }, { town: "Malton", amount: 500 }],
+    pendingOn: {
+      task: "defect WE-3",
+      why: "A repeat over a read's rows does one act per distinct row, read by its cells, so the second line of a record entered twice (every cell alike, only its node differs) is skipped as already done. After it, replay with another input also stops (defect WE-4)."
     },
-    oracle({ before, after, acts, inputs }) {
-      const reasons = [];
-      const lines = listedLines(before.lines, { town: inputs.town, least: inputs.amount }).map((line) => line.line);
-      if (lines.length < 2) reasons.push(`Only ${lines.length} line(s) fit ${JSON.stringify(inputs)}, so the task is not well put.`);
-      checkPauses(reasons, acts, lines);
-      checkLines(reasons, before, after, Object.fromEntries(lines.map((line) => [line, { paused: true }])));
-      return { ok: reasons.length === 0, reasons };
-    }
+    simulate: pauseEachRow(pauseTwins),
+    oracle: pausedEachLine
   }
 ];

@@ -21,12 +21,12 @@ const FAILED_IN_A_ROW = 3;
  * the acts the client performed meanwhile, the run's model calls and events, and what the watch
  * said. No row is made and no oracle is asked.
  *
- * - `inputs`, `overrides`, `resume`: as the harness's own `run` takes them.
+ * - `inputs`, `overrides`, `resume`: as the harness's own `run` takes them. `unanswered`: the program answers no question for a person; `answer`: it answers each as given; `context`: the run's context in place of the task's.
  * - `during({ program, folder, ended })`: runs beside the run. `ended` settles when the run's answer is in.
  *
  * A simulated model that cannot decide, or repeats itself, is stopped as the harness's own runs are.
  */
-export async function plainRun(stage, task, name, { inputs, overrides, resume, during } = {}) {
+export async function plainRun(stage, task, name, { inputs, overrides, resume, unanswered, context, answer, during } = {}) {
   const folder = path.join(stage.directory, name);
   mkdirSync(folder, { recursive: true });
   await stage.engine.ask("run.folder", { folder });
@@ -46,12 +46,12 @@ export async function plainRun(stage, task, name, { inputs, overrides, resume, d
     alerts.push(alert);
     if (stage.model !== "simulated" || stopped) return;
     stopped = true;
-    program.ask("stop").catch(() => {});
+    program.ask("stop").catch((error) => alerts.push(`The run could not be stopped: ${error.message}`));
   });
   let outcome;
   try {
     await program.next("program.started");
-    const asked = program.ask("run", { world: stage.world, task: task.name, inputs, folder, overrides, resume }, Infinity);
+    const asked = program.ask("run", { world: stage.world, task: task.name, inputs, folder, overrides, resume, unanswered, context, answer }, Infinity);
     const ended = asked.then(() => undefined, () => undefined);
     const beside = during?.({ program, folder, ended });
     try {
@@ -66,6 +66,49 @@ export async function plainRun(stage, task, name, { inputs, overrides, resume, d
     if (stage.engine.running()) await stage.engine.ask("run.folder", {});
   }
   return { outcome, acts: stage.client.acts().slice(actsBefore), calls: callsIn(folder), events: eventsIn(folder), alerts, folder };
+}
+
+/**
+ * Runs several tasks at once, each from a program process of its own, on one engine and one client.
+ * `jobs` is `[{ name, task, inputs }]`. The engine's account of model calls and steps is one folder
+ * (`<stage>/<name>`), since the engine keeps one; each program's events are in `<that>/<job name>/`.
+ * Answers `{ runs: [{ name, outcome, events }], acts, calls, alerts, folder }`.
+ */
+export async function runTogether(stage, name, jobs) {
+  const folder = path.join(stage.directory, name);
+  mkdirSync(folder, { recursive: true });
+  await stage.engine.ask("run.folder", { folder });
+  const actsBefore = stage.client.acts().length;
+  const programs = jobs.map(() => stage.startProgram());
+  const alerts = [];
+  let stopped = false;
+  stage.hearModelCalls(({ call }) => {
+    const alert = call.stuck ? `The simulated model could not decide: ${call.error}` : call.sameSoFar >= SAME_ON_ONE_VIEW ? `The same ${call.kind} answer has now come ${call.sameSoFar} times on the same view.` : undefined;
+    if (!alert) return;
+    alerts.push(alert);
+    if (stage.model !== "simulated" || stopped) return;
+    stopped = true;
+    for (const program of programs) program.ask("stop").catch((error) => alerts.push(`The run could not be stopped: ${error.message}`));
+  });
+  try {
+    await Promise.all(programs.map((program) => program.next("program.started")));
+    const runs = await Promise.all(jobs.map(async (job, index) => {
+      const own = path.join(folder, job.name);
+      mkdirSync(own, { recursive: true });
+      let outcome;
+      try {
+        outcome = await programs[index].ask("run", { world: stage.world, task: job.task.name, inputs: job.inputs, folder: own }, Infinity);
+      } catch (error) {
+        outcome = { status: "program_failed", error: { message: error instanceof Error ? error.message : String(error) } };
+      }
+      return { name: job.name, outcome, events: eventsIn(own) };
+    }));
+    return { runs, acts: stage.client.acts().slice(actsBefore), calls: callsIn(folder), alerts, folder };
+  } finally {
+    stage.hearModelCalls(undefined);
+    await Promise.all(programs.map((program) => program.stop()));
+    if (stage.engine.running()) await stage.engine.ask("run.folder", {});
+  }
 }
 
 /** Asks a new program process one question (`runs`, say) and ends it. */

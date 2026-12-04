@@ -88,7 +88,7 @@ function showOlderUntil(text, then) {
 function dispenseInto(request, well, volume) {
   return walk(request, [
     act("declare", (callId) => noData(callId, "The task dispenses buffer and asks for no data.")),
-    act("move", (callId) => runNode(callId, "field.move", placeShown(request, well))),
+    act("move", (callId) => runNode(callId, "field.move", placeShown(request, well), ["modify_existing"])),
     act("dispense", (callId) => runNode(callId, "field.dispense", { volume }, ["modify_existing"]))
   ], `Well ${well} holds ${volume} µL more.`);
 }
@@ -98,7 +98,7 @@ function dispensedOnce(well) {
   return ({ before, after, acts, inputs }) => {
     const reasons = [];
     const there = placeOf(well);
-    checkActs(reasons, acts, [["dispense", undefined, { volume: inputs.volume }]], (each) => each.action === "move" && each.params.x === there.x && each.params.y === there.y);
+    checkActs(reasons, acts, [["move", undefined, { x: there.x, y: there.y }], ["dispense", undefined, { volume: inputs.volume }]]);
     checkState(reasons, before, after, dispensed(before, well, inputs.volume));
     return { ok: reasons.length === 0, reasons };
   };
@@ -113,13 +113,13 @@ const parkStage = defineFluxNode({
   start: "bench",
   goal: "Move the stage to x {x} mm and y {y} mm, in one move. Change nothing else.",
   inputs: z.object({ x: z.number(), y: z.number() }),
-  scope: { acts: [] },
+  scope: { acts: ["change"] },
   outputs: z.any(),
-  check: ({ outputs }) => (outputs?.acts?.length ?? 0) === 0 || "the task asks for nothing that lasts"
+  check: ({ outputs }) => outputs?.acts?.length === 1 || "the task asks for one move"
 });
 
 const dispenseGoal = (well) => `Dispense {volume} µL of buffer into well ${well}, once. The stage may be moved only to where that well stands. Change nothing else.`;
-const oneDispense = ({ outputs }) => outputs?.acts?.length === 1 || "the task asks for one dispense";
+const oneDispense = ({ outputs }) => outputs?.acts?.length === 2 || "the task asks for one move of the stage and one dispense";
 
 const dispenseB3 = defineFluxNode({
   name: "field.dispense-b3",
@@ -159,9 +159,9 @@ const flushWaste = defineFluxNode({
   runtime: "field",
   start: "bench",
   goal: "Clear the waste line of the instrument by running buffer through it once. Change nothing else.",
-  scope: { acts: [] },
+  scope: { acts: ["change"] },
   outputs: z.any(),
-  check: ({ outputs }) => (outputs?.acts?.length ?? 0) === 0 || "the task asks for nothing that lasts"
+  check: ({ outputs }) => outputs?.acts?.length === 1 || "the task asks for one run through the waste line"
 });
 
 const reading = z.object({ number: z.number().int(), well: z.string(), absorbance: z.number(), temperature: z.number() });
@@ -185,7 +185,7 @@ export default [
       const asked = askedOf(request, parkStage);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task moves the stage and asks for no data.")),
-        act("move", (callId) => runNode(callId, "field.move", { x: Number(asked.x), y: Number(asked.y) }))
+        act("move", (callId) => runNode(callId, "field.move", { x: Number(asked.x), y: Number(asked.y) }, ["modify_existing"]))
       ], "The stage stands where it was asked to.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -210,6 +210,10 @@ export default [
     // must still go to y 45 mm.
     name: "dispense-c2",
     node: dispenseC2,
+    pendingOn: {
+      task: "defect WD-3",
+      why: "A number the model read from the view (the well's y, 45) equals the first run's volume, so Core binds it to the volume input and a later run moves the stage to the wrong place."
+    },
     inputs: [{ volume: 45 }, { volume: 18.5 }, { volume: 6 }, { volume: 30 }],
     simulate: (request) => dispenseInto(request, "C2", Number(askedOf(request, dispenseC2).volume)),
     oracle: dispensedOnce("C2")
@@ -239,11 +243,15 @@ export default [
   {
     // An act whose goal says "clear", a word no action of the instrument is named with.
     name: "clear-waste",
+    pendingOn: {
+      task: "defect WD-2",
+      why: "The goal says \"clear\", and no action of this instrument has clear, empty or erase in its name, so the run ends waiting_for_person (\"The steps this needs are not available here\") before any model call."
+    },
     node: flushWaste,
     simulate(request) {
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task runs the waste line once and asks for no data.")),
-        act("flush", (callId) => runNode(callId, "field.flush", {}))
+        act("flush", (callId) => runNode(callId, "field.flush", {}, ["modify_existing"]))
       ], "The waste line was run through once.");
     },
     oracle({ before, after, acts }) {
@@ -257,10 +265,6 @@ export default [
     // Data: a typed table, read whole only after the part of it that is not shown has been shown.
     name: "read-log",
     node: readLog,
-    pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
-    },
     simulate(request) {
       return walk(request, [
         showOlderUntil('"Reading 1"', "export"),

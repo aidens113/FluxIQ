@@ -158,8 +158,9 @@ export default [{
 | `simulate(request)` | the simulated model: one decision from what that request shows |
 | `judge(request)` | only for a FluxNode with no `check`: answers `"yes"`, `"no"` or `"unknown"`, or `{ answersRequest, why }` |
 | `oracle({ before, after, acts, result, inputs })` | answers `{ ok, reasons }`. `before` and `after` are the world's `state()` around the run, `acts` the act log entries of this run, `result` what `fluxiq.run` answered (`status`, `path`, `outputs`, `cost`, ...), `inputs` the run's inputs. |
-| `answerPerson({ event, inputs })` | optional. Answers a question for a person as the program: `"done"`, `"declined"`, or `{ outcome, note }`. Without it such a run ends `waiting_for_person`. |
-| `pendingOn: { task, why }` | optional. The task waits on other work. Its rows are reported as they ran and marked, and do not fail the exit code. A row that passes anyway says so. |
+| `context` | optional. The run's `context`, as `fluxiq.run` takes it (`{ confirmActs: "at_start" }` makes the run ask its permission question as it starts; a `defineEnvironment` world has no other way to make a run ask a person anything). Not given on a resume, which keeps the first run's. |
+| `answerPerson({ event, inputs })` | optional. Answers a question for a person as the program: `"done"`, `"declined"`, or `{ outcome, note }`. Without it such a run ends `waiting_for_person`. A situation may leave it out of one run (`unanswered`, below). |
+| `pendingOn: { task, why }` | optional. The task waits on other work: a task id, or `defect <LABEL>` for a confirmed Core defect in `reports/t1140-defects.md`. Its rows are reported as they ran and marked, and do not fail the exit code. A row that passes anyway says so. A situation marks one row or one run the same way (below). |
 | `notLive` | optional. A reason, in words, why the task must not be run with a live model. A live run then leaves it out and says why. A live run also leaves out a pending task unless `--task` names it. |
 
 Rules for a task:
@@ -233,7 +234,12 @@ simulate(request) {
 ```
 
 When Core refuses a step because its node changed since it was shown, `follow` decides the step
-again from the newest view, and answers "continue" when Core asks how to go on. Any other refusal,
+again from the newest view, and answers "continue" when Core asks how to go on. A step Core refuses
+with `attempt.act_look_first` (a second act on a control already acted on, with other inputs) takes a third
+argument, `step(id, decide, look)`: a call that only reads (`look(callId)`; the call ids end `.look0`, `.look1`
+because Core wants a node described before it runs it), after which the step is decided once more. A person's
+"no" (`permission_required` with `declined: true`) ends the plan with a completion that says nothing was done.
+Any other refusal,
 and a completion Core turned down, throws `Stuck` with what Core answered. A `Stuck`, and the same
 decision made three times on the same view, stop a simulated run and fail its row with the reason.
 That is how a simulated model that cannot do a task from what it is shown becomes a finding
@@ -254,20 +260,20 @@ Give two inputs of one run different values, or neither is bound.
 
 Each simulated call costs a made-up $0.001, so a run's cost counts its calls.
 
-### Data tasks today
+### Data tasks
 
 An action with `returns: "data"` answers `{ data: { columns: [{ key }], rows: [...], coverage: { complete } } }`
-from `perform`. The simulated model runs that node and then declares the result's shape with
-`callTool(callId, "core.set_result_processing", { process: {}, why })`. On `dev` Core does not keep
-what such an action read as the run's rows for an environment made with `defineEnvironment`, so the
-declaration is answered `result_processing.invalid` and the run cannot end `achieved`. Write data
-tasks to the newer environment contract and mark them `pendingOn: { task: "t1134", why }`
-(`worlds/hub/tasks.mjs`, `read-schedule`).
+from `perform`. The model is shown the answer whole, so it can read a value from it and pass it on as a
+later act's parameter, and it declares the result's shape with
+`callTool(callId, "core.set_result_processing", { process: {}, why })`. t1134 changed how a data action's rows are
+kept for an environment made with `defineEnvironment`. A data task that still does not end `achieved` is marked
+`pendingOn` with its traced cause in its world's `tasks.mjs`; this file does not repeat which.
 
 ## Situations
 
 A situation is something that happens around runs: the engine is started again, the client goes
-away, a person is asked. It is a file `situations/<name>.mjs`:
+away, a person is asked, the budget is spent, a definition is wrong. Each says what an outside developer should get,
+not what Core happens to do; the files are `situations/*.mjs` and `--list` names them with one sentence each. It is a file `situations/<name>.mjs`:
 
 ```js
 export default {
@@ -287,8 +293,8 @@ The stage is handed over with nothing started, so a situation can start things i
 
 | Given | What it is |
 | --- | --- |
-| `run(n, options)` | runs the task once as its run number `n` and keeps the row. Options: `label` (a word for the row), `inputs`, `expect: { status, path, calls }` in place of what a run must do (a member set to `undefined` is not looked at), `overrides` (the run's options, such as `budgetUsd`), `resume: { handle, addBudgetUsd?, secretInputs? }`, and `during({ program, folder })`, which runs beside the run. `program.ask("stop")` stops the run as a person pressing Stop does. The row's `outcome` is what `fluxiq.run` answered, `resumeHandle` included. |
-| `row(label, ok, reasons)` | keeps a row for a check of the situation's own |
+| `run(n, options)` | runs the task once as its run number `n` and keeps the row, held to the task's oracle. Options: `label` (a word for the row), `inputs`, `expect: { status, path, calls }` in place of what a run must do (a member set to `undefined` is not looked at), `overrides` (the run's options, such as `budgetUsd`), `resume: { handle, addBudgetUsd?, secretInputs? }`, `pendingOn: { task, why }` (the row waits on a task or a `defect <LABEL>`), and `during({ program, folder })`, which runs beside the run. `program.ask("stop")` stops the run as a person pressing Stop does. The row's `outcome` is what `fluxiq.run` answered, `resumeHandle` included. |
+| `row(label, ok, reasons, pendingOn)` | keeps a row for a check of the situation's own; `pendingOn` is `{ task, why }` as above |
 | `say(line)` | prints a line |
 | `stage.start()` | starts the engine, then the client |
 | `stage.engine` | `start()`, `stop()` (asks it to end), `kill()` (ends it at once), `restart({ hard })` (the same data folder and the same ports), `running()`, `addresses()`, `output()` |
@@ -298,6 +304,27 @@ The stage is handed over with nothing started, so a situation can start things i
 `dropAfterNextAct()` closes the connection after the act is done and before its answer leaves; the
 client library then delivers the answer when it connects again. `exitAfterNextAct()` ends the
 process there, so the answer is truly lost; `stage.client.start()` brings the client back.
+
+### A run a situation means to end some other way
+
+`run` holds a run to the task's oracle and to "explored once, then replayed". A run that is meant to end
+`stopped`, `budget_out`, `waiting_for_person`, or with the engine ended under it has no such row to pass, so a
+situation makes it with `lib/situations/parts.mjs` and writes rows of its own about it:
+
+| Part | What it does |
+| --- | --- |
+| `plainRun(stage, task, name, { inputs, overrides, resume, unanswered, during })` | one run from a program process, in `<stage>/<name>`. Answers `{ outcome, acts, calls, events, alerts, folder }`; no row is made and no oracle is asked. `unanswered` makes the program answer no question for a person. `during({ program, folder, ended })` runs beside it. A simulated model that cannot decide is stopped as the harness's own runs are. |
+| `runTogether(stage, name, jobs)` | `jobs` are `{ name, task, inputs }`, run at once from a program each, on one engine and one client. The engine keeps one account of model calls, so `calls` is shared and each job's `events` are its own. |
+| `askProgram(stage, op, payload)` | one question to a new program process and its answer (`runs`: every run the engine keeps). |
+| `callsIn`, `eventsIn`, `requestsIn` | what a run folder holds: model calls, events, the whole simulated requests |
+| `said(outcome)`, `endedLine(run)` | what a run's answer tells the developer in words, and one line for `say` |
+| `until(what, holds, withinMs)` | waits for something to be so, and says what it waited for when it never is |
+| `beside(troubles, say, what)` | wraps what happens beside a run so a failure in it becomes a row, not the end of the run's own account |
+| `verdict(task, seen)` | the task's oracle as a row needs it |
+
+The program (`program.mjs`) answers `run`, `stop` and `runs`. A situation that must find a run again after the engine
+was ended under it asks `runs` (each as `fluxiq.getRun` answers it, newest first) and carries the one it wants on with
+its `resumeHandle`.
 
 A second world on one engine is not built: a stage has one world, because `fluxiq dev` takes one
 host module.

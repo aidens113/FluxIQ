@@ -160,6 +160,8 @@ export async function openStage({ world, model, directory, onModelCall, say = ()
     dropAfterNextAct: () => clientProcess.ask("drop-after-next-act"),
     /** After the next act is done, end the process before its answer leaves. */
     exitAfterNextAct: () => clientProcess.ask("exit-after-next-act"),
+    /** A person uses the client: `{ eventType, ref, perform: { action, refs, params }, payload }`. The client library reports it as a recorded act. */
+    person: (act) => clientProcess.ask("person", act),
     /** Changes the world to another version of itself. */
     version: (version) => clientProcess.ask("version", { version }),
     /** Every act the client performed, oldest first, read from its log. */

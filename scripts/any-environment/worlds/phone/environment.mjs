@@ -68,6 +68,13 @@ export default defineEnvironment({
     }
   },
 
+  // A person's own acts on the phone, as its client reports them: each event carries the node the person used.
+  recording: {
+    "chat.opened": (event) => (event.payload?.node ? { action: "tap", params: { target: event.payload.node } } : null),
+    "text.entered": (event) => (event.payload?.node && typeof event.payload.text === "string" ? { action: "type", params: { target: event.payload.node, text: event.payload.text } } : null),
+    "message.sent": (event) => (event.payload?.node ? { action: "send", params: { target: event.payload.node } } : null)
+  },
+
   guidance: {
     instructions: "You are using a phone. Its words are in the languages its owner uses, several of them, some written right to left. One view holds its settings, its contacts and its conversations. Settings sit inside boxes inside boxes. A conversation is opened by tapping it; a message is typed into the message field and then sent."
   }

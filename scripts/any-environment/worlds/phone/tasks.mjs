@@ -6,8 +6,8 @@
 // languages would; it knows nothing of the phone that the request does not show.
 
 import { defineFluxNode, z } from "@fluxiq/sdk";
-import { callTool, follow, noData, runNode, step } from "../../lib/decisions.mjs";
-import { answersOf, askedOf, idOf, linesOf } from "../../lib/request.mjs";
+import { amend, callTool, follow, noData, runNode, step } from "../../lib/decisions.mjs";
+import { answersOf, askedOf, draftOf, idOf, linesOf, viewOf } from "../../lib/request.mjs";
 import { FAMILY, TO_STAR, WRITES_TO } from "./people.mjs";
 
 const NIGHT = "الوضع الليلي";
@@ -61,11 +61,24 @@ function actionsOf(line) {
   return at < 0 ? [] : line.text.slice(at + 3).split(", ");
 }
 
-/** The id of the one node of the newest view that offers `action`. */
+/** The ids of the nodes that offer `action`, in the newest view and in what Core answered when more of a folded run was asked for. */
+function offeringIds(request, action) {
+  const asked = answersOf(request).filter((answer) => answer.toolId === "core.show_more").flatMap((answer) => textsIn(answer.value)).flatMap((text) => text.split("\n")).map((line) => line.trim());
+  const texts = [...linesOf(request).map((line) => line.text), ...asked];
+  const ids = texts.filter((text) => /^\[[A-Za-z0-9]+\]/u.test(text) && actionsOf({ text }).includes(action)).map((text) => /^\[([A-Za-z0-9]+)\]/u.exec(text)[1]);
+  return [...new Set(ids)];
+}
+
+/** Whether the newest view itself, not an earlier answer to a look at a folded run, shows a node that offers `action`. */
+function offeringInView(request, action) {
+  return linesOf(request).some((line) => line.id && actionsOf(line).includes(action));
+}
+
+/** The id of the one node that offers `action`. */
 function offering(request, action) {
-  const found = linesOf(request).filter((line) => line.id && actionsOf(line).includes(action));
-  if (found.length !== 1) throw new Error(`${found.length} lines of the newest view offer ${action}, and one was expected:\n${found.map((line) => line.text).join("\n")}`);
-  return found[0].id;
+  const found = offeringIds(request, action);
+  if (found.length !== 1) throw new Error(`${found.length} nodes shown offer ${action}, and one was expected:\n${viewOf(request)}`);
+  return found[0];
 }
 
 /** Every text inside a value, at any depth. */
@@ -76,14 +89,25 @@ function textsIn(value) {
 }
 
 /**
- * The id of the contact named `name`, read from the newest view or from what Core answered when
- * more of a folded run was asked for. Undefined when the request shows that contact nowhere.
+ * The id of the node of the given kind named `name`, read from the newest view or from what Core
+ * answered when more of a folded run was asked for. Undefined when the request shows that node nowhere.
  */
-function contactId(request, name) {
+function namedId(request, kind, name) {
   const asked = answersOf(request).filter((answer) => answer.toolId === "core.show_more").flatMap((answer) => textsIn(answer.value)).flatMap((text) => text.split("\n"));
   const lines = [...linesOf(request).map((line) => line.text), ...asked.map((line) => line.trim())];
-  const found = lines.find((line) => line.includes('kind="contact"') && line.includes(`"${name}"`));
+  const found = lines.find((line) => line.includes(`kind="${kind}"`) && line.includes(`"${name}"`));
   return found === undefined ? undefined : /^\[([A-Za-z0-9]+)\]/u.exec(found)?.[1];
+}
+
+const contactId = (request, name) => namedId(request, "contact", name);
+
+/** Every folded run the newest view shows, the one with the fewest entries still hidden first: `{ run, shown, total }`. */
+function foldedRuns(request) {
+  const folds = linesOf(request).flatMap((line) => {
+    const fold = /^\[(run-[^\]]+)\] (\d+) of (\d+) similar entries shown/u.exec(line.text);
+    return fold ? [{ run: fold[1], shown: Number(fold[2]), total: Number(fold[3]) }] : [];
+  });
+  return folds.sort((a, b) => a.total - a.shown - (b.total - b.shown));
 }
 
 /** The folded run of contacts in the newest view: its id, how many of it are shown, and how many it has. */
@@ -190,13 +214,9 @@ export default [
     // Data: the contacts of one group, named in Arabic, every one checked.
     name: "family-list",
     node: familyList,
-    pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
-    },
     simulate(request) {
       return follow(request, [
-        step("read", (callId) => runNode(callId, "phone.read", { target: idOf(request, 'kind="list"') })),
+        step("read",(callId) => runNode(callId, "phone.read", { target: idOf(request, 'kind="list"') })),
         step("shape", (callId) => callTool(callId, "core.set_result_processing", {
           process: { where: [{ field: "group", equals: FAMILY }], columns: ["name", "number"] },
           why: "Only the contacts of the asked group are wanted, in the phone's own order, each with its name and its number."
@@ -229,13 +249,60 @@ export default [
     inputs: [{ text: "Привет, как дела?" }, { text: "مرحبا، سأتصل بك غدا" }, { text: "明日の会議は十時です" }, { text: "שלום, נדבר בערב" }, { text: "नमस्ते, कल मिलते हैं" }, { text: "Καλησπέρα, τα λέμε αύριο" }],
     simulate(request) {
       const asked = askedOf(request, sendNote);
+      const plan = [step("declare", (callId) => noData(callId, "The task sends one message and asks for no data."))];
+      // The conversations are in a part of the view that is folded. They are asked for, the smallest hidden part first, only while no conversation of that name is shown.
+      const looked = answersOf(request).some((answer) => answer.callId === "more");
+      if (!looked && namedId(request, "chat", WRITES_TO) === undefined) {
+        plan.push(step("more", (callId) => {
+          const [fold] = foldedRuns(request);
+          if (!fold) throw new Error(`The newest view shows neither the conversation with ${WRITES_TO} nor anything folded.`);
+          return callTool(callId, "core.show_more", { run: fold.run, startIndex: fold.shown, endIndexExclusive: fold.total });
+        }));
+      }
+      // A saved Flow that stopped: Core names the step in its round note. The conversation is already open, so only the changed steps are written again as new steps, and the old ones dropped.
+      const stopped = (request?.context?.evidenceLoop?.evidence ?? []).find((entry) => entry.toolId === "core.attempt_note")?.value?.flowRun?.stoppedAt;
+      // The offline engine ran the repaired Flow against every recording kept for it. A recording of the phone before its redesign cannot hold the new controls: it is replaced by the newer one of the same place.
+      const checked = (request?.context?.evidenceLoop?.evidence ?? []).find((entry) => entry.toolId === "core.attempt_note")?.value?.offlineCheck?.result?.recordings ?? [];
+      const current = checked.find((recording) => recording.current === true && recording.status === "passed");
+      const outdated = current === undefined ? [] : checked.filter((recording) => recording.status === "failed" && recording.place === current.place);
+      if (outdated.length > 0) {
+        return follow(request, [
+          plan[0],
+          ...outdated.map((recording, index) => step(`replace-${index}`, (callId) => callTool(callId, "core.run_offline", { replace: { old: recording.recording, new: current.recording, why: "The phone was redesigned: the newer recording shows the controls as they are now." } })))
+        ], `The message is sent to ${WRITES_TO}.`);
+      }
+      if (stopped !== undefined) {
+        const stale = draftOf(request).filter((entry) => (entry.actionId === "phone.type" || entry.actionId === "phone.send") && (entry.callId === "write" || entry.callId === "send") && entry.disposition === "kept").map((entry) => entry.step);
+        const fixed = [
+          step("rewrite", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: asked.text })),
+          step("resend", (callId) => runNode(callId, "phone.send", { target: offering(request, "send") }, ["send_or_publish"])),
+          ...(stale.length === 0 ? [] : [step("drop-old", () => amend(...stale.map((number) => ({ step: number, change: "drop" }))))])
+        ];
+        return follow(request, [plan[0], ...fixed], `The message is sent to ${WRITES_TO}.`);
+      }
+      plan.push(step("open", (callId) => {
+        const target = namedId(request, "chat", WRITES_TO);
+        if (target === undefined) throw new Error(`Nothing the request shows names the conversation with ${WRITES_TO}, after asking for the folded part.`);
+        return runNode(callId, "phone.tap", { target });
+      }));
+      // An act changes a part of the view that is folded, and a node asked for before it is no longer shown (`environment.node.not_shown`): the part is asked for again,
+      // once before each act that needs a node the newest view does not show.
+      const showAgain = (id, action) => {
+        if (offeringInView(request, action) || answersOf(request).some((answer) => answer.callId === id)) return [];
+        return [step(id, (callId) => {
+          const [fold] = foldedRuns(request);
+          if (!fold) throw new Error(`The newest view shows no node that offers ${action} and nothing folded.`);
+          return callTool(callId, "core.show_more", { run: fold.run, startIndex: fold.shown, endIndexExclusive: fold.total });
+        })];
+      };
       // The message field and the send button are known by what they offer, whatever words they carry in this version of the phone.
-      return follow(request, [
-        step("declare", (callId) => noData(callId, "The task sends one message and asks for no data.")),
-        step("open", (callId) => runNode(callId, "phone.tap", { target: idOf(request, 'kind="chat"', `"${WRITES_TO}"`) })),
+      plan.push(
+        ...showAgain("again", "type"),
         step("write", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: asked.text })),
+        ...showAgain("again-send", "send"),
         step("send", (callId) => runNode(callId, "phone.send", { target: offering(request, "send") }, ["send_or_publish"]))
-      ], `The message is sent to ${WRITES_TO}.`);
+      );
+      return follow(request, plan, `The message is sent to ${WRITES_TO}.`);
     },
     oracle({ before, after, acts, inputs }) {
       const reasons = [];

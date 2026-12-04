@@ -4,8 +4,14 @@
 // and the hub's state, and a simulated model that decides from one request alone.
 
 import { defineFluxNode, z } from "@fluxiq/sdk";
-import { callTool, follow, noData, runNode, step } from "../../lib/decisions.mjs";
-import { askedOf, idOf } from "../../lib/request.mjs";
+import { amend, callTool, follow, noData, runNode, step } from "../../lib/decisions.mjs";
+import { askedOf, draftOf, idOf } from "../../lib/request.mjs";
+import { act, edit, walk } from "../orders/walk.mjs";
+
+/** A call that only reads, for a step Core holds to a look: the hub's schedule, which Core wants described before it is run (`look0`, then `look1`). */
+function readTheHub(callId) {
+  return callId.endsWith(".look0") ? callTool(callId, "core.describe_nodes", { ids: ["hub.schedule"] }) : runNode(callId, "hub.schedule", {});
+}
 
 /** The values that change by themselves, which no task is held to. */
 const MOVES_BY_ITSELF = new Set(["clock.seconds", "hall.temperature", "tank.temperature"]);
@@ -154,12 +160,13 @@ export default [
         step("declare", (callId) => noData(callId, "The task switches a boost and waits; it asks for no data.")),
         step("on", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: true }, ["modify_existing"])),
         step("wait", (callId) => runNode(callId, "hub.wait_until", { target: idOf(request, '"Water tank temperature"'), atLeast: TANK_AT_LEAST })),
-        step("off", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: false }, ["modify_existing"]))
+        step("off", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: false }, ["modify_existing"]), readTheHub)
       ], `The tank reached ${TANK_AT_LEAST} and its boost is off again.`);
     },
     oracle({ before, after, acts }) {
       const reasons = [];
-      checkActs(reasons, acts, [["switch", "tank.boost", { on: true }], ["wait_until", "tank.temperature", { atLeast: TANK_AT_LEAST }], ["switch", "tank.boost", { on: false }]], { inOrder: true });
+      // Core holds the second switch of a control to a look, so the model reads the hub between (the schedule): a read is no act of the task.
+      checkActs(reasons, acts.filter((act) => act.action !== "schedule"), [["switch", "tank.boost", { on: true }], ["wait_until", "tank.temperature", { atLeast: TANK_AT_LEAST }], ["switch", "tank.boost", { on: false }]], { inOrder: true });
       const waited = acts.find((act) => act.action === "wait_until" && act.status === "succeeded");
       if (waited && !(waited.facts.after >= TANK_AT_LEAST)) reasons.push(`The wait ended with the tank at ${waited.facts.after}, below ${TANK_AT_LEAST}.`);
       checkValues(reasons, before, after, { "tank.boost": "off" });
@@ -171,8 +178,8 @@ export default [
     name: "read-schedule",
     node: readSchedule,
     pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
+      task: "t1134 round 3",
+      why: "The read arrives, but the client library blanks every cell that holds the words of a node it shows (D5): the sets column of the schedule reads as withheld text, so the rows are not the hub's own."
     },
     simulate(request) {
       return follow(request, [
@@ -204,7 +211,7 @@ export default [
     node: modeByName,
     inputs: [{ mode: "heat" }, { mode: "cool" }, { mode: "off" }, { mode: "heat" }],
     pendingOn: {
-      task: "no task yet (finding D3 of the h1 report)",
+      task: "defect WD-1",
       why: "A text input that equals a shown attribute of the step's own target is bound inside the saved target's record, so the Flow does not save and every run explores again."
     },
     simulate(request) {
@@ -222,19 +229,23 @@ export default [
     }
   },
   {
-    // An act a person is asked about first: the run asks its one permission question as it starts,
-    // and the program answers as this person does, who lets a program lock the door and never
-    // unlock it. Every run of the task itself locks; the situation `person-question` asks for both.
+    // A plain change with a boolean input. Core asks a person only about money, sending and deleting, never
+    // about a change, so a question to a person is `person-question`'s, on the orders desk's refund.
     name: "lock-door",
     node: lockDoor,
-    context: { confirmActs: "at_start" },
-    inputs: [{ locked: true }],
-    answerPerson: ({ inputs }) => (inputs.locked ? "done" : { outcome: "declined", note: "A program may lock this door. It may not unlock it." }),
+    inputs: [{ locked: true }, { locked: false }],
     simulate(request) {
       const asked = askedOf(request, lockDoor);
-      return follow(request, [
-        step("declare", (callId) => noData(callId, "The task changes one setting and asks for no data.")),
-        step("lock", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Front door lock"'), on: asked.locked === "true" }, ["modify_existing"]))
+      // The switch's `on` is not the input as it stands (it is "on" when the input is true), so the model
+      // binds it to the input, as the draft says it may (`bindable`).
+      return walk(request, [
+        act("declare", (callId) => noData(callId, "The task changes one setting and asks for no data.")),
+        act("lock", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Front door lock"'), on: asked.locked === "true" }, ["modify_existing"])),
+        edit(
+          "bind",
+          () => amend({ step: draftOf(request).find((each) => each.callId === "lock" || each.callId?.startsWith("lock."))?.step, change: "bind", input: { on: { $input: "locked", test: asked.locked === "true" } } }),
+          (_request, answers) => answers.some((answer) => answer.kind === "amendment" && answer.code === "applied")
+        )
       ], "The front door lock is as asked.");
     },
     oracle({ before, after, acts, inputs }) {

@@ -42,6 +42,8 @@ export async function runWorldClient(environment, makeWorld) {
   const kept = readJson(truthFile);
   let afterNextAct;
   let connected = false;
+  /** The client library's `emit` for a person's own acts, once the client has started. */
+  let emitPersonAct;
   let version = kept?.version ?? 1;
   let acts = existsSync(actsFile) ? readFileSync(actsFile, "utf8").split("\n").filter(Boolean).length : 0;
 
@@ -81,6 +83,12 @@ export async function runWorldClient(environment, makeWorld) {
       logAct(entry);
       await actDone();
       return outcome;
+    },
+    record: (emit) => {
+      emitPersonAct = emit;
+      return () => {
+        emitPersonAct = undefined;
+      };
     },
     onPairing: (code, reason) => {
       console.log(`Waiting for approval. Code: ${code} (${reason})`);
@@ -127,6 +135,25 @@ export async function runWorldClient(environment, makeWorld) {
     },
     "exit-after-next-act": () => {
       afterNextAct = "exit";
+    },
+    // A person uses the client: the act is done on the truth, kept in `person.jsonl` (it is no act of FluxIQ's), and reported as the library reports it.
+    person: async (message) => {
+      if (!emitPersonAct) throw new Error("The client library gave no emit function: the client has not started.");
+      const found = [];
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          found.push(node);
+          walk(node.children ?? []);
+        }
+      };
+      walk((await world.capture()).nodes);
+      const node = message.ref === undefined ? undefined : found.find((each) => each.ref === message.ref);
+      if (message.ref !== undefined && !node) throw new Error(`The client's view has no node ${message.ref}.`);
+      if (message.perform) await world.perform(message.perform.action, message.perform.refs ?? {}, message.perform.params ?? {});
+      appendFileSync(path.join(directory, "person.jsonl"), `${JSON.stringify({ at: Date.now(), eventType: message.eventType, ref: message.ref, perform: message.perform })}
+`);
+      keep();
+      await emitPersonAct({ eventType: message.eventType, payload: { ...message.payload, ...(node ? { node } : {}) } });
     },
     version: async (message) => {
       if (!world.setVersion) throw new Error(`The ${environment.id} world has one version only.`);

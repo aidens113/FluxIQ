@@ -132,6 +132,11 @@ function makeHub({ saved, changed }) {
     capture,
     state: () => ({ values: values(), schedule: SCHEDULE }),
     save: () => ({ values: { ...truth } }),
+    /** Any version change puts the hub back as it started, so a situation can begin each run from the same hub. */
+    setVersion() {
+      Object.assign(truth, START);
+      at = Date.now();
+    },
     async perform(action, refs, params) {
       // The one act that is on no value: it reads the whole schedule, every column and every row.
       if (action === "schedule") {

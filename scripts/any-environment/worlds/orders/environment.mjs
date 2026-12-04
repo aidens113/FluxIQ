@@ -63,7 +63,8 @@ export default defineEnvironment({
     },
     weigh: {
       description: "Weigh an order's parcel on the desk scale and show the weight on the order.",
-      params: z.object({ target: environmentNodeId() })
+      params: z.object({ target: environmentNodeId() }),
+      lasting: "change"
     },
     receipt: {
       description: "Print a till receipt for an order.",

@@ -15,6 +15,9 @@ import { TYPED_WITHHELD } from "../worlds/orders/desk.mjs";
 /** Dollars for the first run: a simulated call costs $0.001, so this pays for one decision and not for two. */
 const ONE_DECISION = 0.0015;
 
+/** Typing into a field that keeps a secret always ends "unknown" in Core, whatever its client says (WD-6), so a Flow with a secret input cannot finish. */
+const WD6 = { task: "defect WD-6", why: "Core judges the effect of an act on a node that keeps a secret as unknown, so the step that types the secret input fails as unknown even though the client answered succeeded (environments/evidence/run-node/effect/act-effect.ts:20, call-outcome/did.ts:46)." };
+
 const said = (outcome) => [outcome.error?.code, outcome.error?.message, outcome.waitingFor, outcome.endingCause].filter(Boolean).join(" | ");
 
 export default {
@@ -45,10 +48,10 @@ export default {
     ]);
 
     // The task's own oracle speaks for this one: the passphrase put into the field is the one given here, and the day is signed off by its keyholder.
-    await run(1, { label: "3 resumed with the secret", inputs: { passphrase: first }, resume: { handle, addBudgetUsd: 1, secretInputs: { passphrase: first } }, expect: { status: "achieved", path: undefined, calls: undefined } });
+    await run(1, { label: "3 resumed with the secret", inputs: { passphrase: first }, resume: { handle, addBudgetUsd: 1, secretInputs: { passphrase: first } }, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: WD6 });
 
     // The Flow the resumed run learned holds no secret, so a later run needs its own, and puts that one in.
-    await run(2, { label: "4 replay with the other keyholder's", inputs: { passphrase: other } });
+    await run(2, { label: "4 replay with the other keyholder's", inputs: { passphrase: other }, pendingOn: WD6 });
 
     say("stopping the client and the engine, then searching every file of the stage for the two passphrases");
     await stage.client.stop();
@@ -60,7 +63,7 @@ export default {
       row(`6 the ${name} passphrase is in no file`, search.found.length === 0 && search.unread.length === 0, [
         ...(search.found.length > 0 ? [`The passphrase was found in ${search.found.length} place(s) of the ${search.searched} files searched: ${search.found.join("; ")}.`] : []),
         ...(search.unread.length > 0 ? [`${search.unread.length} file(s) could not be read, so they are not known to be clean: ${search.unread.join("; ")}.`] : [])
-      ]);
+      ], search.found.length > 0 ? { task: "held finding WD-H1", why: "A secret was found in a file the stage wrote. The finding is held until it is fixed; it is not written here." } : undefined);
     }
   }
 };

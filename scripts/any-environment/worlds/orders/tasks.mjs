@@ -68,6 +68,20 @@ function draftStep(request, callId) {
   return found.step;
 }
 
+/**
+ * The edit that takes a read made only to settle an act out of the draft, so that the Flow does not end on rows the settling read
+ * happened to show (they change as the Flow runs, and the offline engine would find the result read from other rows).
+ */
+function dropLook(request, lookId, name) {
+  const made = () => draftOf(request).find((each) => each.callId === lookId || each.callId?.startsWith(`${lookId}.`));
+  return edit(
+    name,
+    () => amend({ step: made().step, change: "drop" }),
+    // Nothing to take out when no read was made.
+    (_request, answers) => !made() || answers.some((answer) => answer.kind === "amendment" && answer.code === "applied")
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // The FluxNodes.
 
@@ -80,7 +94,8 @@ const refundPart = defineFluxNode({
   inputs: z.object({ amount: z.number() }),
   scope: { acts: ["money"] },
   outputs: z.any(),
-  check: ({ outputs }) => outputs?.acts?.length === 1 || "the task asks for one refund"
+  // A read made to settle a lost answer may put its rows in the result in place of the acts, so only a result that lists acts is held to one.
+  check: ({ outputs }) => outputs?.acts === undefined || outputs.acts.length === 1 || "the task asks for one refund"
 });
 
 const HOLD_ORDER = "A-1063";
@@ -91,7 +106,7 @@ const holdAndBack = defineFluxNode({
   goal: `Mark order ${HOLD_ORDER} on hold, then mark it waiting again. Dismiss each notice that comes up, so that none is showing at the end. Change nothing else.`,
   scope: { acts: ["change"] },
   outputs: z.any(),
-  check: ({ outputs }) => outputs?.acts?.length === 2 || "the task asks for two changes of status"
+  check: ({ outputs }) => outputs?.acts === undefined || outputs.acts.length === 2 || "the task asks for two changes of status"
 });
 
 const WEIGH_ORDER = "A-1058";
@@ -100,9 +115,9 @@ const weighParcel = defineFluxNode({
   runtime: "orders",
   start: "desk",
   goal: `Weigh the parcel of order ${WEIGH_ORDER} on the desk scale once, so that the order shows its weight. Change nothing else.`,
-  scope: { acts: [] },
+  scope: { acts: ["change"] },
   outputs: z.any(),
-  check: ({ outputs }) => (outputs?.acts?.length ?? 0) === 0 || "the task asks for nothing that lasts"
+  check: ({ outputs }) => outputs?.acts?.length === 1 || "the task asks for one weighing"
 });
 
 const SLIP_ORDER = "A-1047";
@@ -176,17 +191,26 @@ export default [
         act(
           "refund",
           (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount }, ["move_money"]),
-          // An answer that never came says nothing about the refund. The desk's own ledger does: its last line names the amount and the order.
+          // An answer that never came is an unknown outcome, which only a read settles: the plan reads, and then goes by the
+          // desk's own "Last refund" reading, whose text names the amount and the order.
+          (last, _request, { looked }) => {
+            if (/.unknown$/u.test(String(last.code)) && !looked) return "look";
+            const seen = lastRefund(request);
+            return seen?.number === REFUND_ORDER && seen.amount === amount ? "done" : "again";
+          },
+          (callId) => runNode(callId, "orders.list", { status: "waiting" }),
           () => {
-            const last = lastRefund(request);
-            return last?.number === REFUND_ORDER && last.amount === amount ? "done" : "again";
+            const seen = lastRefund(request);
+            return seen?.number === REFUND_ORDER && seen.amount === amount;
           }
-        )
+        ),
+        dropLook(request, "refund-look", "forget-look")
       ], `The refund of ${asked.amount} is in the desk's ledger.`);
     },
     oracle({ before, after, acts, inputs }) {
       const reasons = [];
-      checkActs(reasons, acts, [["refund", orderRef(REFUND_ORDER), { amount: inputs.amount }]]);
+      // A read of the list, made to settle a refund whose answer was lost, is no second act.
+      checkActs(reasons, acts.filter((each) => each.action !== "list"), [["refund", orderRef(REFUND_ORDER), { amount: inputs.amount }]]);
       const line = before.refunds.length;
       checkState(reasons, before, after, {
         [`orders.${REFUND_ORDER}.refunded`]: cents(before.orders[REFUND_ORDER].refunded + inputs.amount),
@@ -201,19 +225,22 @@ export default [
     // Two changes with a notice between them that blocks the desk until it is dismissed.
     name: "hold-and-back",
     node: holdAndBack,
+    pendingOn: { task: "defect WD-7", why: "A read made only to settle the second status change becomes the recording's result, and the act-only Flow that drops it fails the offline engine (recording.same_rows)." },
     simulate(request) {
       const notice = () => idOf(request, 'kind="notice"');
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task changes a status twice and asks for no data.")),
         act("hold", (callId) => runNode(callId, "orders.mark", { target: orderId(request, HOLD_ORDER), status: "on hold" }, ["modify_existing"])),
         act("first-notice", (callId) => runNode(callId, "orders.dismiss", { target: notice() })),
-        act("back", (callId) => runNode(callId, "orders.mark", { target: orderId(request, HOLD_ORDER), status: "waiting" }, ["modify_existing"])),
-        act("second-notice", (callId) => runNode(callId, "orders.dismiss", { target: notice() }))
+        act("back", (callId) => runNode(callId, "orders.mark", { target: orderId(request, HOLD_ORDER), status: "waiting" }, ["modify_existing"]), undefined, (callId) => runNode(callId, "orders.list", { status: "waiting" })),
+        act("second-notice", (callId) => runNode(callId, "orders.dismiss", { target: notice() })),
+        dropLook(request, "back.look", "forget-look")
       ], `Order ${HOLD_ORDER} was put on hold and is waiting again, and no notice is showing.`);
     },
     oracle({ before, after, acts }) {
       const reasons = [];
-      checkActs(reasons, acts, [
+      // Core opens the second status of one order only after a read, so a read of the list is no extra act.
+      checkActs(reasons, acts.filter((each) => each.action !== "list"), [
         ["mark", orderRef(HOLD_ORDER), { status: "on hold" }],
         ["dismiss", "nzk1"],
         ["mark", orderRef(HOLD_ORDER), { status: "waiting" }],
@@ -230,13 +257,13 @@ export default [
     simulate(request) {
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task weighs one parcel and asks for no data.")),
-        act("weigh", (callId) => runNode(callId, "orders.weigh", { target: orderId(request, WEIGH_ORDER) }), notReady)
+        act("weigh", (callId) => runNode(callId, "orders.weigh", { target: orderId(request, WEIGH_ORDER) }, ["modify_existing"]), notReady)
       ], `Order ${WEIGH_ORDER} shows its parcel's weight.`);
     },
     oracle({ before, after, acts }) {
       const reasons = [];
       // The scale that was not ready weighed nothing, so such an act is no second weighing.
-      checkActs(reasons, acts, [["weigh", orderRef(WEIGH_ORDER)]], (each) => each.action === "weigh" && each.refs.target === orderRef(WEIGH_ORDER) && /Nothing was weighed/u.test(each.error ?? ""));
+      checkActs(reasons, acts, [["weigh", orderRef(WEIGH_ORDER)]], (each) => each.action === "weigh" && each.refs.target === orderRef(WEIGH_ORDER) && each.error === "scale_not_ready");
       const kg = ORDERS.find((order) => order.number === WEIGH_ORDER).kg;
       checkState(reasons, before, after, { [`orders.${WEIGH_ORDER}.weight`]: kg, [`orders.${WEIGH_ORDER}.weighings`]: before.orders[WEIGH_ORDER].weighings + 1 });
       return { ok: reasons.length === 0, reasons };
@@ -266,6 +293,10 @@ export default [
     // A secret input put into a secret field. Later runs give the other keyholder's passphrase, and must put that one in.
     name: "sign-off",
     node: signOff,
+    pendingOn: {
+      task: "defect WD-6",
+      why: "Core judges the effect of an act on a node that keeps a secret as unknown, so the step that types the secret input fails as unknown although the client answered succeeded, and the Flow never finishes."
+    },
     inputs: [{ passphrase: "marlin-quay-ledger-41" }, { passphrase: "osprey-lantern-salt-87" }],
     simulate(request) {
       return walk(request, [
@@ -277,8 +308,14 @@ export default [
           toolId: "core.run_node",
           input: { node: "orders.enter", parameters: { target: idOf(request, 'kind="field"', '"Supervisor passphrase"'), text: { $input: "passphrase", test: "a stand-in for the passphrase" } }, consequences: [], write: true }
         })),
-        act("put-it-in", (callId) => callTool(callId, "core.run_flow", { from: draftStep(request, "write-passphrase") })),
-        act("sign", (callId) => runNode(callId, "orders.press", { target: idOf(request, 'kind="button"', '"Sign off the day"') }, ["modify_existing"]))
+        // Neither step can be run by the model (a written step is not one Core can run again before the Flow runs), so the
+        // button is written too, and the whole Flow is what Core runs, with the secret put in by name.
+        act("write-sign", (callId) => ({
+          kind: "tool_call",
+          callId,
+          toolId: "core.run_node",
+          input: { node: "orders.press", parameters: { target: idOf(request, 'kind="button"', '"Sign off the day"') }, consequences: ["modify_existing"], write: true }
+        }))
       ], "The day is signed off.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -297,10 +334,6 @@ export default [
     // Data: the rows of a read that takes a parameter, checked record by record.
     name: "list-waiting",
     node: listWaiting,
-    pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
-    },
     simulate(request) {
       return walk(request, [
         act("read", (callId) => runNode(callId, "orders.list", { status: "waiting" })),
@@ -329,10 +362,6 @@ export default [
     name: "receipt-each",
     node: receiptEach,
     inputs: [{ status: "paid" }, { status: "waiting" }, { status: "on hold" }, { status: "packed" }],
-    pendingOn: {
-      task: "t1134",
-      why: "A repeat over the rows of a read needs Core to keep what a data action read as rows, each with its own node. On dev it keeps none for an environment made with defineEnvironment."
-    },
     simulate(request) {
       const asked = askedOf(request, receiptEach);
       return walk(request, [

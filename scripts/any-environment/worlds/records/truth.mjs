@@ -38,7 +38,7 @@ export function makeRecords({ saved }) {
 
   /** A line as a row node's attributes: everything the program shows of it. */
   function rowAttributes(line) {
-    return { kind: "row", label: line.name, account: line.account, town: line.town, owed: line.owed, opened: line.opened, paused: line.paused, limit: line.limit };
+    return { kind: "row", label: line.name, account: line.account, line: line.line, town: line.town, owed: line.owed, opened: line.opened, paused: line.paused, limit: line.limit };
   }
 
   function capture() {

@@ -61,7 +61,7 @@ export function counted(provider, { folder, keepWhole }) {
       }
       run.failed = 0;
       const decision = reply?.response?.decision;
-      const made = fingerprint([kind, decision?.kind, decision?.toolId, decision?.input, decision?.result, decision?.amendments, reply?.response?.diagnosis, viewOf(request)]);
+      const made = fingerprint([kind, decision?.kind, decision?.callId, decision?.toolId, decision?.input, decision?.result, decision?.amendments, reply?.response?.diagnosis, viewOf(request)]);
       run.seen.set(made, (run.seen.get(made) ?? 0) + 1);
       run.costUsd += reply?.usage?.estimatedCostUsd ?? 0;
       Object.assign(entry, {

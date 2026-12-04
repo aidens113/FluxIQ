@@ -93,7 +93,8 @@ function makeDesk({ saved }) {
     weigh(order) {
       if (!truth.scaleReady) {
         truth.scaleReady = true;
-        throw new Error("The scale was still settling. Nothing was weighed. Weigh again.");
+        // The scale knows nothing was weighed, and says so as a failed act that did nothing (`acted: false`), not as a throw.
+        return { failed: "scale_not_ready", message: "The scale was still settling. Nothing was weighed. Weigh again.", number: order.number };
       }
       truth.scaleReady = false;
       order.weight = order.kg;
@@ -187,7 +188,8 @@ function makeDesk({ saved }) {
       if (!order || !onOrder[action]) throw new Error("The desk has no such order.");
       if (truth.notice) throw new Error("A notice is showing. Dismiss it first; nothing was done to the order.");
       const { failed, message, ...facts } = onOrder[action](order, params);
-      if (failed) return { status: "failed", error: failed, message, facts };
+      // A device that was not ready did nothing, and says so: Core may then make the act again by itself.
+      if (failed) return { status: "failed", acted: false, error: failed, message, facts };
       // The desk shows the order worked on last at the top, so the orders move as the desk is worked.
       if (MOVES) truth.orders = [order, ...truth.orders.filter((each) => each !== order)];
       return { facts };

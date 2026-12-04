@@ -27,6 +27,7 @@ const FAILED_IN_A_ROW = 3;
  * - `expect`: `{ status, path, calls }` in place of what the harness expects; a member set to `undefined` is not looked at.
  * - `overrides`: the run's options and overrides, as `fluxiq.run` takes them.
  * - `resume`: `{ handle, addBudgetUsd?, secretInputs? }` to go on with a run that ended waiting.
+ * - `context`, `answer`: the run's context, and how the program answers a question for a person (`"done"`, `"declined"`), in place of the task's own.
  * - `during({ program, calls })`: runs beside the run, for a situation that acts while it goes.
  * - `label`: a word for the row in place of the run's number.
  * - `watch(line)`: hears one line for each model call, and the alerts.
@@ -60,7 +61,7 @@ export async function runOnce(stage, task, run, options = {}) {
   try {
     await program.next("program.started");
     const beside = options.during?.({ program, folder });
-    outcome = await program.ask("run", { world: stage.world, task: task.name, inputs, folder, overrides: options.overrides, resume: options.resume }, Infinity);
+    outcome = await program.ask("run", { world: stage.world, task: task.name, inputs, folder, overrides: options.overrides, resume: options.resume, context: options.context, answer: options.answer }, Infinity);
     await beside;
   } catch (error) {
     outcome = { status: "program_failed", error: { message: error instanceof Error ? error.message : String(error) } };

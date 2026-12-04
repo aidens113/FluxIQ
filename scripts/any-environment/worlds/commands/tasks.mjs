@@ -5,8 +5,9 @@
 // command needs is read from what the request shows an earlier command answered, never from here.
 
 import { defineFluxNode, z } from "@fluxiq/sdk";
-import { callTool, follow, noData, runNode, step, Stuck } from "../../lib/decisions.mjs";
-import { answersOf, askedOf } from "../../lib/request.mjs";
+import { amend, callTool, follow, noData, runNode, step, Stuck } from "../../lib/decisions.mjs";
+import { answersOf, askedOf, draftOf } from "../../lib/request.mjs";
+import { act, edit, walk } from "../orders/walk.mjs";
 
 /** One act as a short text, so two can be compared and a reason can name one. */
 function actText(action, params) {
@@ -45,9 +46,35 @@ function codeOf(state, name) {
  */
 export function rowsAnswered(request, stepId) {
   const answer = answersOf(request).filter((each) => each.callId === stepId || each.callId?.startsWith(`${stepId}.`)).at(-1);
-  const rows = answer?.value?.data?.rows ?? answer?.value?.rows ?? answer?.value?.value?.data?.rows;
+  const data = answer?.value?.data ?? answer?.value?.value?.data ?? answer?.value;
+  const rows = data?.rows;
   if (!Array.isArray(rows)) throw new Stuck(`The request does not show the rows the "${stepId}" command answered. It shows: ${JSON.stringify(answer?.value)}`);
-  return rows;
+  // The request shows a read as its columns and, for each row, a list of cells in that order.
+  const columns = data.columns;
+  return rows.map((row) => (Array.isArray(row) && Array.isArray(columns) ? Object.fromEntries(columns.map((column, index) => [typeof column === "string" ? column : column.key, row[index]])) : row));
+}
+
+/** The number of the draft's step that the call `callId` made, as the request's draft shows it. */
+function draftStep(request, callId) {
+  const found = draftOf(request).find((each) => each.callId === callId || each.callId?.startsWith(`${callId}.`));
+  if (!found) throw new Stuck(`The draft the request shows has no step made by the call "${callId}": ${JSON.stringify(draftOf(request))}`);
+  return found.step;
+}
+
+/**
+ * The edit that makes a chain general: the steps after a lookup are done for each row the lookup answered (one), with the
+ * part's code taken from that row, never typed as the first run's. `through` is the last of those steps' call ids.
+ */
+function chainOver(request, { lookup, first, through }) {
+  const steps = [first, ...(through === first ? [] : [through])];
+  return edit(
+    "chain",
+    () => amend(
+      { step: draftStep(request, first), change: "repeat", over: draftStep(request, lookup), ...(through === first ? {} : { through: draftStep(request, through) }) },
+      ...steps.map((callId) => ({ step: draftStep(request, callId), change: "bind", input: { code: { $row: "code" } } }))
+    ),
+    (_request, answers) => answers.some((answer) => answer.kind === "amendment" && answer.code === "applied")
+  );
 }
 
 /** The one code the lookup of the step `stepId` answered. */
@@ -94,8 +121,9 @@ const findTakeAsked = defineFluxNode({
   name: "commands.find-take-asked",
   runtime: "commands",
   start: "counter",
-  goal: "Look up the part named {name}, then take {count} units of the part that was found, in one go. Do nothing else.",
-  inputs: z.object({ name: z.string(), count: z.number().int() }),
+  // The input is not called "count": a Flow input named as an output of a step in the Flow is refused as shadowed (flow_draft.input_shadowed).
+  goal: "Look up the part named {name}, then take {units} units of the part that was found, in one go. Do nothing else.",
+  inputs: z.object({ name: z.string(), units: z.number().int() }),
   scope: { acts: ["change"] },
   outputs: z.any(),
   check: oneTake
@@ -155,11 +183,12 @@ export default [
     name: "find-take-count",
     node: findTakeCount,
     simulate(request) {
-      return follow(request, [
-        step("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
-        step("find", (callId) => runNode(callId, "commands.find", { name: "brass hinge" })),
-        step("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: 3 }, ["modify_existing"])),
-        step("count", (callId) => runNode(callId, "commands.count", { code: codeFound(request, "find") }))
+      return walk(request, [
+        act("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
+        act("find", (callId) => runNode(callId, "commands.find", { name: "brass hinge" })),
+        act("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: 3 }, ["modify_existing"])),
+        act("count", (callId) => runNode(callId, "commands.count", { code: codeFound(request, "find") })),
+        chainOver(request, { lookup: "find", first: "take", through: "count" })
       ], "Three brass hinges are taken and what is left is counted.");
     },
     oracle({ before, after, acts }) {
@@ -178,20 +207,21 @@ export default [
     // its take needs is the one that run's own lookup answers.
     name: "find-take-asked",
     node: findTakeAsked,
-    inputs: [{ name: "copper elbow", count: 4 }, { name: "pine shim", count: 7 }, { name: "brass hinge plate", count: 2 }, { name: "copper elbow", count: 9 }],
+    inputs: [{ name: "copper elbow", units: 4 }, { name: "pine shim", units: 7 }, { name: "brass hinge plate", units: 2 }, { name: "copper elbow", units: 9 }],
     simulate(request) {
       const asked = askedOf(request, findTakeAsked);
-      return follow(request, [
-        step("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
-        step("find", (callId) => runNode(callId, "commands.find", { name: asked.name })),
-        step("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: Number(asked.count) }, ["modify_existing"]))
+      return walk(request, [
+        act("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
+        act("find", (callId) => runNode(callId, "commands.find", { name: asked.name })),
+        act("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: Number(asked.units) }, ["modify_existing"])),
+        chainOver(request, { lookup: "find", first: "take", through: "take" })
       ], "The units asked for are taken from the part that was found.");
     },
     oracle({ before, after, acts, inputs }) {
       const reasons = [];
       const code = codeOf(before, inputs.name);
-      checkActs(reasons, acts, [["find", { name: inputs.name }], ["take", { code, count: inputs.count }]]);
-      checkStock(reasons, before, after, { [code]: inputs.count });
+      checkActs(reasons, acts, [["find", { name: inputs.name }], ["take", { code, count: inputs.units }]]);
+      checkStock(reasons, before, after, { [code]: inputs.units });
       return { ok: reasons.length === 0, reasons };
     }
   },
@@ -199,10 +229,6 @@ export default [
     // Data: every row of a read, checked record by record.
     name: "list-shelf",
     node: listShelf,
-    pendingOn: {
-      task: "t1134",
-      why: "On dev Core does not keep what a data action read as the run's rows for an environment made with defineEnvironment, so a FluxNode whose outputs are read values cannot end achieved."
-    },
     simulate(request) {
       return follow(request, [
         step("read", (callId) => runNode(callId, "commands.shelf", { shelf: "C" })),

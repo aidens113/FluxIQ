@@ -35,7 +35,8 @@ export default defineEnvironment({
   actions: {
     move: {
       description: "Move the stage so that the nozzle is over a place of the tray, given in millimetres along x and along y.",
-      params: z.object({ x: z.number().min(0).max(STAGE.x), y: z.number().min(0).max(STAGE.y) })
+      params: z.object({ x: z.number().min(0).max(STAGE.x), y: z.number().min(0).max(STAGE.y) }),
+      lasting: "change"
     },
     dispense: {
       description: "Dispense buffer into the well that is under the nozzle now, as a volume in microlitres. It does nothing when no well is under the nozzle.",
@@ -53,7 +54,8 @@ export default defineEnvironment({
     },
     flush: {
       description: "Run buffer through the waste line once, so that nothing is left in it.",
-      params: z.object({})
+      params: z.object({}),
+      lasting: "change"
     },
     readings: {
       description: "Export the readings the log shows now, newest first, each with its number, well, absorbance in AU, temperature in degrees Celsius and correction in AU. It says whether the log holds older readings that were not shown. The log then shows its newest six readings again.",

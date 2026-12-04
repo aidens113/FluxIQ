@@ -44,8 +44,8 @@ export function amend(...amendments) {
 }
 
 /** One step of a plan: a plain word for its id, and what to decide for it from the request. */
-export function step(id, decide) {
-  return { id, decide };
+export function step(id, decide, look) {
+  return { id, decide, look };
 }
 
 /**
@@ -57,6 +57,9 @@ export function step(id, decide) {
  *   newest view, under a new call id (`wait.4`, `wait.6`): the refusal carried that view.
  * - When Core then refuses that as a repeat and asks how to go on, the answer is to continue,
  *   because the node moves by itself; then the step is decided again.
+ * - A step Core refused because a person declined the permission it needs ends the plan: the model says nothing was done.
+ * - A step Core refused with `attempt.act_look_first` (an act on a control already acted on, with other inputs)
+ *   is read first when the step has a `look` (a call that only reads), then decided again once, as the refusal invites.
  * - Any other refusal or failure, and a completion Core has already turned down, is `Stuck`: the
  *   plan has no other move, and the row says what Core answered.
  */
@@ -66,6 +69,15 @@ export function follow(request, steps, summary) {
     const mine = answers.filter((answer) => answer.callId === each.id || answer.callId?.startsWith(`${each.id}.`));
     const last = mine.at(-1);
     if (!last) return each.decide(each.id, request);
+    const refused = mine.filter((answer) => answer.code === "attempt.act_look_first").length;
+    if (refused === 1 && each.look) {
+      // Core opens such an act only after a call that reads: the plan reads, then makes the call again.
+      // Core describes a node before it runs it, so a look may take two calls: the description, then the read.
+      const looks = mine.filter((answer) => answer.callId?.startsWith(`${each.id}.look`));
+      const looked = looks.find((answer) => answer.done && answer.toolId === "core.run_node");
+      if (!looked) return each.look(`${each.id}.look${looks.length}`, request);
+      if (last === looked) return each.decide(`${each.id}.${answers.length}`, request);
+    }
     if (last.done) continue;
     if (last.code === "environment.node.changed") {
       // Core counts its refusals of a repeat in its account of the decisions, and keeps each answer to "how to go on" beside it.
@@ -75,6 +87,14 @@ export function follow(request, steps, summary) {
         return callTool(`go-on.${refusals}`, "core.loop_decision", { decision: "continue", why: "The value this step is on moves by itself, so the same call is right again once it is read from the newest view." });
       }
       return each.decide(`${each.id}.${answers.length + refusals + goneOn}`, request);
+    }
+    if (String(last.code).includes("permission_required") && JSON.stringify(last).includes('"declined":true')) {
+      // The person said no. A model that is told so reports that nothing was done, rather than trying the act another way.
+      return complete("The person did not allow this, so nothing was done.");
+    }
+    if (last.code === "attempt.act_look_first" && mine.filter((answer) => answer.code === "attempt.act_look_first").length === 1) {
+      // Core refuses a second act on a control it already acted on, with other inputs, until it is read; the refusal invites the same call once more.
+      return each.decide(`${each.id}.${answers.length}`, request);
     }
     throw new Stuck(`Core answered the simulated model's "${last.callId}" with ${last.code}${said(last)}, and its plan has no other move.`);
   }
