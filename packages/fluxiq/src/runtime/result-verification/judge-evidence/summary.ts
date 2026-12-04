@@ -157,8 +157,14 @@ export function automationStudioResultJudgeSummary(summary: AutomationStudioRunR
   // The pages the result rests on, as the model read them: kept beside this copy, never in it, for a judge asked on its
   // own request (`./page-views.ts`, t1067, t1084). Whatever the run did, from the views and from the trail as held, before
   // its projection left the pages out; the before view only where a lasting act ran, as above.
-  AutomationStudioJudgePageViews.keep(shown, AutomationStudioJudgePageViews.read({ endView: held.endView, witnesses: held.witnesses, trail: summary.trail?.entries }, lastingActs || lastingSteps, options.deniedEvidenceKeys));
+  AutomationStudioJudgePageViews.keep(shown, AutomationStudioJudgePageViews.read({ endView: held.endView, witnesses: held.witnesses, trail: summary.trail?.entries, stated: statedViews(Object.fromEntries(entries) as JsonObject) }, lastingActs || lastingSteps, options.deniedEvidenceKeys));
   return shown;
+}
+
+/** What a projected summary says of the state before, after and at the end: the views it states whole are among them. */
+function statedViews(shown: JsonObject): (JsonValue | undefined)[] {
+  const witnesses = object(shown.witnesses);
+  return [shown.endView, witnesses?.after, witnesses?.before];
 }
 
 function object(value: JsonValue | undefined): JsonObject | undefined {

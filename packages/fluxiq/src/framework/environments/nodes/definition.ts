@@ -1,8 +1,15 @@
-import { environmentActionInputSchema, environmentActionNodeParams, type EnvironmentAction } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER, environmentActionInputSchema, environmentActionNodeParams, type EnvironmentAction } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationNodeParameter, AutomationNodeValueType, AutomationStudioNodeDefinition } from "../../automation-service/nodes/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
+import { ENVIRONMENT_RECORDS_PATH } from "../data/index.ts";
 import { environmentActConsequences } from "../permission/index.ts";
+
+/** Where a dispatched read's answer holds its rows (`../dispatch/dispatcher.ts`). */
+const ENVIRONMENT_ROWS_RESULT_PATH = "data";
+
+/** Where a read's rows are saved, as Core's own nodes declare it. No binding may replace it, and with it the columns it keeps. */
+const RECORD_OUTPUT: AutomationNodeParameter = { id: ENVIRONMENT_RECORD_OUTPUT_PARAMETER, label: "Save rows", description: "Where the rows this reads are saved. Core writes it.", valueType: "json", allowStateBinding: false, ui: { control: "record-output" } };
 
 /**
  * One action as a native node, `<environment>.<action>`: the node a saved step
@@ -10,7 +17,9 @@ import { environmentActConsequences } from "../permission/index.ts";
  * taking the target's saved identity record (any value, and a target field
  * Core's refresh may write). Its effect follows the action: a lasting one
  * commits with the consequences of its class, one that returns data only
- * observes, and the rest change state. A per-call lasting act (`lastingAct`)
+ * observes, hands its rows on at the port `rows`, which a repeat walks, and saves
+ * them where its record output says (a parameter of Core's, which the step of a
+ * read that ran is written with), and the rest change state. A per-call lasting act (`lastingAct`)
  * cannot be stated here; the step declares it, from the call that drafted it.
  */
 export function environmentNodeDefinition(names: EnvironmentNames, name: string, action: EnvironmentAction): AutomationStudioNodeDefinition {
@@ -34,10 +43,11 @@ export function environmentNodeDefinition(names: EnvironmentNames, name: string,
     inputs: [{ id: "in", label: "In", valueType: "signal", role: "control" }],
     outputs: [
       { id: "success", label: "Success", valueType: "any", role: "success" },
-      { id: "failed", label: "Failed", valueType: "any", role: "failure" }
+      { id: "failed", label: "Failed", valueType: "any", role: "failure" },
+      ...(action.returns === "data" ? [{ id: "rows", label: "Rows", valueType: "array" as const, role: "data" as const, resultPath: ENVIRONMENT_ROWS_RESULT_PATH }] : [])
     ],
-    parameters: parametersOf(action),
-    metadata: { domainId: names.domainId, outputId: id }
+    parameters: [...parametersOf(action), ...(action.returns === "data" ? [RECORD_OUTPUT] : [])],
+    metadata: { domainId: names.domainId, outputId: id, ...(action.returns === "data" ? { recordsPath: ENVIRONMENT_RECORDS_PATH } : {}) }
   };
 }
 

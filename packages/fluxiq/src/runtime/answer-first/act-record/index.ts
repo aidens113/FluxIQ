@@ -15,4 +15,5 @@ export * from "./row-words.ts";
 export * from "./rows-left-out.ts";
 export * from "./same-row.ts";
 export * from "./seed.ts";
+export * from "./targets/index.ts";
 export * from "./words.ts";

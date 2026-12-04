@@ -66,6 +66,22 @@ describe("a command whose answer never came", () => {
     await gateway.close();
   });
 
+  it("asks with what the command was sent as, and reads its answers by that", async () => {
+    for (const lasting of [true, false]) {
+      const asked = await harness(() => ({ state: "unknown", lasting: !lasting }));
+      const response = asked.gateway.executeAction(asked.sessionId, { actionType: "example.press", lasting });
+      await expect(response.result).resolves.toMatchObject(lasting ? { status: "timed_out" } : { status: "failed", failure: { retryable: true, effect: "unacted" } });
+      expect(asked.sent.map(({ payload }) => (payload as { lasting?: boolean }).lasting)).toEqual([lasting, lasting]);
+      await asked.gateway.close();
+
+      const lost = await harness(() => undefined, [ANSWERS], 60_000);
+      const answered = lost.gateway.executeAction(lost.sessionId, { actionType: "example.press", lasting });
+      await lost.gateway.receive(lost.sessionId, message("client.action_result", { commandId: answered.commandId, status: "interrupted", failure: { category: "action_failed", code: "example.lost", retryable: true, effect: "unacted" } }));
+      await expect(answered.result).resolves.toMatchObject(lasting ? { status: "unknown", failure: { effect: "ambiguous" } } : { status: "failed", failure: { effect: "unacted" } });
+      await lost.gateway.close();
+    }
+  });
+
   it("unknown: stays timed out", async () => {
     const { gateway, sessionId, sent } = await harness(() => ({ state: "unknown" }));
     const response = gateway.executeAction(sessionId, { actionType: "example.press" });

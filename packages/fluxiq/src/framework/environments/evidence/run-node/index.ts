@@ -1,3 +1,4 @@
+export { environmentStateDigest } from "./effect/index.ts";
 export * from "./call-input.ts";
 export type * from "./call-scope.ts";
 export * from "./live-call.ts";

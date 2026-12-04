@@ -1,82 +1,72 @@
-// The parts of the projection of model text, each on its own: the lens's keys
-// in text, what counts as shaped like a record, which values are held, and how
-// a held value withholds its container.
+// The projection of a model's request, on its own: which objects are Core's own
+// node records, what is kept of each, and that nothing else of a request is
+// read or changed.
 
-import type { ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE } from "@fluxiq/contracts/environment-nodes";
+import { defineEnvironment } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../../../../core/index.ts";
-import { environmentNames } from "../../../names/index.ts";
-import { fakeKioskClient } from "../../../tests/fake-client.ts";
-import { kioskEnvironment, kioskNode } from "../../../tests/made-up-environment.ts";
-import { EnvironmentViewStore } from "../../../views/index.ts";
-import { EnvironmentFoundValues, environmentModelLens, environmentProjectedValue, environmentRecordLike, environmentScreenedValue, EnvironmentSeenValues, environmentTextHoldsRecordKeys } from "../index.ts";
+import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
+import { kioskEnvironment } from "../../../tests/made-up-environment.ts";
+import { environmentModelLens, environmentModelProjection, environmentProjectedValue } from "../index.ts";
 
 const lens = environmentModelLens(kioskEnvironment);
-const VALUE_WITHHELD = `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (environment.value_withheld)`;
+const read = (value: unknown): JsonValue => environmentProjectedValue(lens, value as JsonValue);
+const RECORD = { attributes: { handle: "hidden-handle", text: "Pay", role: "button", accountNo: "hidden-account" } };
+const SHOWN = { attributes: { role: "button", text: "Pay" } };
 
 describe("the kiosk's lens", () => {
-  it("reads which attributes are shown, and the words the kiosk itself gives the model", () => {
+  it("holds the attributes the model is shown in declared order, and none that refers to another node", () => {
     expect(lens.shown).toEqual(["role", "text", "value"]);
-    expect([...lens.hiddenKeys]).toEqual(["handle", "path", "area", "pin"]);
-    expect(lens.ownWords.has("screen")).toBe(true);
-    expect(lens.ownWords.has("tap")).toBe(true);
-  });
-
-  it("finds a record's or an attribute's key written in text in any quoting, and not a word inside a value", () => {
-    for (const text of ["{\"attributes\":{}}", "{'Attributes': {}}", "{\\\"attributes\\\":{}}", "{`ATTRS`=1}", "{ attributes : 1 }", "a, attributes= b"]) expect(environmentTextHoldsRecordKeys(lens, text)).toBe(true);
-    expect(environmentTextHoldsRecordKeys(lens, "{\"text\":\"Pay\",\"handle\":\"x\"}")).toBe(true);
-    expect(environmentTextHoldsRecordKeys(lens, "{'TEXT': 'Pay', 'Path': 'x'}")).toBe(true);
-    // One declared key, or two the model is shown, or a name inside a quoted value: not a record.
-    for (const text of ["{\"handle\":\"x\"}", "{\"role\":\"button\",\"text\":\"Pay\"}", "[n1] text=\"path: x\" role=button", "the attributes of the control", "\"attributes: none\""]) expect(environmentTextHoldsRecordKeys(lens, text)).toBe(false);
-  });
-
-  it("calls an object shaped like a record when it has an attributes key in any spelling, or two declared keys with one not shown", () => {
-    expect(environmentRecordLike(lens, { attrs: {} })).toBe(true);
-    expect(environmentRecordLike(lens, { ATTRIBUTES: {} })).toBe(true);
-    expect(environmentRecordLike(lens, { Text: "Pay", HANDLE: "x" })).toBe(true);
-    expect(environmentRecordLike(lens, { role: "assistant", text: "Hello" })).toBe(false);
-    expect(environmentRecordLike(lens, { $step: 1, path: "rows" })).toBe(false);
+    const covering = defineEnvironment({ ...kioskEnvironment, attributes: { ...kioskEnvironment.attributes, coveredBy: { showToModel: true, modelFormat: "node" } } });
+    expect(environmentModelLens(covering).shown).toEqual(["role", "text", "value"]);
   });
 });
 
-describe("the values text is screened for", () => {
-  it("holds a hidden value only when it has three letters or digits and a word the model is not shown", () => {
-    const found = new EnvironmentFoundValues();
-    found.show("Pay now");
-    for (const value of ["on", "3", "pay", "Pay now", "ACCT-99121", 4821, true, { x: 1, y: 2 }]) found.hide(value);
-    const held = found.held([]);
-    const screened = environmentScreenedValue({ a: "turn on", b: "step 3", c: "Pay", d: "acct 99121 failed", e: "total 4,821.00", f: { [`k ACCT-99121`]: 1 }, g: [1, 4821] }, [held]) as JsonObject;
-    expect(screened).toEqual({ a: "turn on", b: "step 3", c: "Pay", d: VALUE_WITHHELD, e: VALUE_WITHHELD, f: VALUE_WITHHELD, g: VALUE_WITHHELD });
+describe("a node record Core wrote", () => {
+  it("keeps the attributes the model is shown, at any depth", () => {
+    expect(JSON.stringify(read(RECORD))).toBe(JSON.stringify(SHOWN));
+    expect(read({ steps: [{ parameters: { target: RECORD, list: [RECORD, "Pay"], amount: 18 } }] })).toEqual({ steps: [{ parameters: { target: SHOWN, list: [SHOWN, "Pay"], amount: 18 } }] });
   });
 
-  it("keeps a client's values for as long as its session is connected, and forgets them when it leaves", () => {
-    const client = fakeKioskClient();
-    const listeners = new Set<(event: ClientGatewayEvent) => void>();
-    const port = { ...client, onEvent: (handler: (event: ClientGatewayEvent) => void) => {
-      listeners.add(handler);
-      return client.onEvent(handler);
-    } };
-    const store = new EnvironmentViewStore(kioskEnvironment, environmentNames(kioskEnvironment), port);
-    store.listen();
-    const seen = new EnvironmentSeenValues(lens, store);
-    client.sendView({ settled: true, nodes: [kioskNode("ref-kiosk-7781", { role: "button", text: "Pay", handle: "pay-desk-5521" }, ["pay"])] });
-    const text = { ref: "about ref-kiosk-7781", handle: "about pay-desk-5521", shown: "Pay at the desk" };
-    expect(environmentScreenedValue(text, seen.held())).toEqual({ ref: VALUE_WITHHELD, handle: VALUE_WITHHELD, shown: "Pay at the desk" });
-    for (const handler of listeners) handler({ type: "session.disconnected", session: client.sessions()[0]! } as ClientGatewayEvent);
-    expect(environmentScreenedValue(text, seen.held())).toEqual(text);
+  it("is cut the same after one of Core's own screens has been through it", () => {
+    expect(read({ attributes: { text: null, handle: { count: 2, items: ["hidden-handle"] } } })).toEqual({ attributes: { text: null } });
+  });
+
+  it("keeps a shown value as it is, one spelled like a record included", () => {
+    const styled = defineEnvironment({ ...kioskEnvironment, attributes: { ...kioskEnvironment.attributes, look: { showToModel: true } } });
+    const held = { attributes: { look: { attributes: "wide" } } };
+    expect(environmentProjectedValue(environmentModelLens(styled), held)).toEqual(held);
+  });
+
+  it("that a row holds is cut where it stands, with the values kept beside it, and the rest of the cell stays", () => {
+    expect(read({ item: { rowNode: RECORD, attributes: { text: ["Pay"], path: { deep: ["hidden-path"] } }, children: [{ rowNode: RECORD }], note: "kept" } }))
+      .toEqual({ item: { rowNode: SHOWN, attributes: { text: ["Pay"] }, children: [{ rowNode: SHOWN }], note: "kept" } });
+  });
+
+  it("of a row's unshown columns says only that they are there", () => {
+    expect(read({ title: "Ferry", not_shown: { attributes: { staffNote: "hidden-note", text: "Ferry" }, capturedOnly: true } })).toEqual({ title: "Ferry", not_shown: { capturedOnly: true } });
   });
 });
 
-describe("the projection by structure", () => {
-  it("reads JSON inside text once, so a record encoded twice is withheld, never unwrapped", () => {
-    const record = { attributes: { text: "Pay", handle: "hidden-x" } };
-    const found = new EnvironmentFoundValues();
-    const once = environmentProjectedValue(lens, `go ${JSON.stringify(record)} now`, found);
-    expect(once).toBe("go {\"attributes\":{\"text\":\"Pay\"}} now");
-    const twice = environmentProjectedValue(lens, `go ${JSON.stringify({ step: JSON.stringify(record) })} now`, found);
-    expect(twice).toBe(`go ${JSON.stringify({ step: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (environment.record_withheld)` })} now`);
-    // JSON with nothing to withhold is left exactly as it was written.
-    expect(environmentProjectedValue(lens, "keep { \"a\" : 1 } as is", found)).toBe("keep { \"a\" : 1 } as is");
+describe("everything else of a request", () => {
+  it("is as it was: text, numbers, keys, and objects of another shape that have a key of the same name", () => {
+    const others = {
+      "handle": "hidden-handle", "path": "screen/actions/pay", "text": `target=${JSON.stringify(RECORD)}`, "half": "{\"attributes\":{\"handle\":",
+      "schema": { type: "object", properties: { attributes: { type: "object" }, handle: { type: "string" } } },
+      "column": { title: "Deck", attributes: { deck: 3 } }, "list": { attributes: ["a"] }, "word": { attributes: "none" }, "captured": { attributes: {}, capturedOnly: false },
+      "count": 128, "flag": true, "none": null
+    };
+    expect(JSON.stringify(read(others))).toBe(JSON.stringify(others));
+  });
+
+  it("keeps its keys' order, and a key an object's prototype has", () => {
+    const given = JSON.parse("{\"b\":1,\"__proto__\":{\"attributes\":{\"handle\":\"h\",\"text\":\"Pay\"}},\"a\":2}") as JsonObject;
+    expect(JSON.stringify(read(given))).toBe("{\"b\":1,\"__proto__\":{\"attributes\":{\"text\":\"Pay\"}},\"a\":2}");
+  });
+
+  it("is never changed in place", () => {
+    const given = { target: RECORD };
+    const before = JSON.stringify(given);
+    environmentModelProjection(lens)(given);
+    expect(JSON.stringify(given)).toBe(before);
   });
 });

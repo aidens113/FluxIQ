@@ -15,6 +15,18 @@ export type EnvironmentNodeAttributeDeclaration = {
   separators?: string;
   /** The model sees it; absent or false means never. */
   showToModel?: boolean;
-  /** When shown: `name="value"` (default), the value alone, or `"value"`. */
+  /**
+   * When shown: `name="value"` (default), the value alone (quoted unless it is one plain word), `"value"`, `flag` (the bare name when true, nothing when
+   * false), or `node` (the value is another node's `ref`, or a list of them, read as that node's Core id).
+   */
   modelFormat?: EnvironmentNodeModelFormat;
+  /**
+   * It says how the node is now, not which node it is: what an act changes and a
+   * later visit finds otherwise (whether a switch is on, what a field holds, a
+   * count). A state never counts toward identity, so it takes no weight and no
+   * place in `identity.idFrom`. `"chosen"` is a state that, when true, says the
+   * node stands chosen (checked, selected, switched on), which Core reads to
+   * tell a press that flipped it from one that did not; `true` is any other.
+   */
+  state?: true | "chosen";
 };

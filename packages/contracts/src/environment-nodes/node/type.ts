@@ -10,5 +10,12 @@ export type EnvironmentNode = {
   secret?: readonly string[];
   /** Which declared actions apply to this node; always shown. */
   actions?: readonly string[];
+  /**
+   * The client's report that this node, with everything beneath it, is not in
+   * front of a person now (a closed menu, a collapsed section). Core still gives
+   * it an id and keeps it, but leaves it out of the view the model reads, until a
+   * view of the client no longer marks it.
+   */
+  hidden?: true;
   children?: EnvironmentNode[];
 };

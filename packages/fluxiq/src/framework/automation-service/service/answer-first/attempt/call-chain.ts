@@ -4,7 +4,12 @@
 //
 // The permission gate is the build's own (`flow-bootstrap/action-permissions.ts`), and wraps what
 // this returns. A forward run's passes reach this too, because each is sent through the loop's
-// executor. The first lasting act reads the "before" witness first, and only then is dispatched.
+// executor. The first lasting act reads the "before" witness first, and only then is dispatched: one the gate reads as
+// lasting by whatever says so, the model's declaration or the environment's own word of it (`beforeSend`).
+//
+// **A call that is admitted where it sends its act (`admitsAtSend`)** is handed the gate's admission, and asks it once it
+// knows what it acts on. One refused there touched nothing, so it counts as no step and is in no trail, as one refused
+// before it was handed over never was.
 //
 // **What the sink is told is the call's answer alone**, never a model's words (plan D9), and
 // the chain counts what reached the domain as the attempt's live steps. The sink stores every read's
@@ -53,7 +58,7 @@
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { automationStudioAttemptActAnswerRead, automationStudioAttemptActGate, type AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioFlowDraftDeclaresLasting } from "../../../../../runtime/flow-authoring/draft/index.ts";
-import type { AutomationStudioHarnessOptionLoopBinding, AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
+import type { AutomationStudioHarnessOptionLoopBinding, AutomationStudioLlmActAdmission, AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
 import { automationStudioResultTrailStepOfCall, type AutomationStudioResultTrailStep, type AutomationStudioResultTrailSemanticOptions } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioAnswerFirstResultFeed } from "../result-feed/index.ts";
 import type { AutomationStudioAnswerFirstRowSink } from "../rows/index.ts";
@@ -83,6 +88,8 @@ export function automationStudioAnswerFirstCallChain(input: {
   witnesses: Pick<AutomationStudioAnswerFirstWitnesses, "beforeFirstLastingAct"> & Partial<Pick<AutomationStudioAnswerFirstWitnesses, "settled">>;
   readRowsKey: string | undefined;
   describe: ((call: { toolId: string; value: JsonObject }) => { target?: string | undefined; wouldRunWith?: JsonObject | undefined } | undefined) | undefined;
+  /** Whether a call is admitted where it sends its act (header), as the bound domain says it. Absent, none is. */
+  admitsAtSend?: ((call: { toolId: string; value: JsonObject }) => boolean) | undefined;
   /** One call reached the domain. */
   stepped(): void;
   /** A call was answered and not refused: the page has got to where the work starts. */
@@ -105,9 +112,23 @@ export function automationStudioAnswerFirstCallChain(input: {
     handedOn.add(key);
     input.looked(input.judgeEvidence?.judgeEvidenceVersion === 1 ? { ...look, callId } : look);
   };
-  const stored: Execute = async (call) => {
-    input.stepped();
-    const answer = await input.domain(call);
+  const stored = async (call: Parameters<Execute>[0], admitAct?: AutomationStudioLlmActAdmission): ReturnType<Execute> => {
+    let refused = false;
+    if (!admitAct) input.stepped();
+    let answer: Awaited<ReturnType<Execute>>;
+    try {
+      answer = await input.domain(!admitAct ? call : {
+        ...call,
+        admitAct: async (act) => {
+          const told = await admitAct(act);
+          refused = !told.admitted;
+          return told;
+        }
+      });
+    } finally {
+      if (admitAct && !refused) input.stepped();
+    }
+    if (refused) return answer;
     if (!refusedAnswer(answer)) input.answered();
     const rows = isExecution(answer) ? await input.sink.fromCall({ callId: call.callId, toolId: call.toolId, value: call.value }, answer) : undefined;
     try {
@@ -138,6 +159,10 @@ export function automationStudioAnswerFirstCallChain(input: {
   const gated = automationStudioAttemptActGate({
     record: input.record,
     executeTool: stored,
+    admitsAtSend: input.admitsAtSend,
+    beforeSend: async (call, { lasting }) => {
+      if (lasting || declaresLasting(call.value)) await input.witnesses.beforeFirstLastingAct();
+    },
     settled(ref) {
       if (input.judgeEvidence?.judgeEvidenceVersion !== 1) return;
       const actual = [...pending.entries()].filter(([call]) => call.callId === ref.callId);
@@ -162,7 +187,6 @@ export function automationStudioAnswerFirstCallChain(input: {
   });
   return async (call) => {
     if (call.value.replay === "reset") return { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: NO_RESET_CODE, instruction: NO_RESET_SAID }, effectApplied: false, targetsUnchanged: true, resultCode: NO_RESET_CODE };
-    if (declaresLasting(call.value)) await input.witnesses.beforeFirstLastingAct();
     try { return await gated(call); }
     finally {
       const step = pending.get(call);

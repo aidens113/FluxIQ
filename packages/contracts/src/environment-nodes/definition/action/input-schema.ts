@@ -1,7 +1,7 @@
 import type { ZodTypeAny } from "zod";
 import type { JsonObject, JsonValue } from "../../../core.ts";
 import { EnvironmentDefinitionError } from "../error/index.ts";
-import { isEnvironmentNodeIdSchema } from "../node-id/index.ts";
+import { environmentNodeIdTree } from "../node-id/index.ts";
 import type { EnvironmentAction } from "./type.ts";
 
 type Def = {
@@ -19,27 +19,28 @@ function unsupported(path: string, what: string): never {
   throw new EnvironmentDefinitionError("environment.unsupported_param", `${path} is ${what}; a model tool takes strings, numbers, booleans, enums, literals, optionals, arrays and objects.`);
 }
 
-function convertObject(shape: Record<string, ZodTypeAny>, path: string, top: boolean): JsonObject {
+function convertObject(shape: Record<string, ZodTypeAny>, path: string): JsonObject {
   const properties: JsonObject = {};
   const required: string[] = [];
   for (const [name, schema] of Object.entries(shape)) {
-    properties[name] = convert(schema, `${path}.${name}`, top);
+    // A node id is named by the path of keys to it, so no key on the way may read as two, or as a list's item.
+    if ((name.includes(".") || name === "*" || name === "") && environmentNodeIdTree(schema) !== undefined) unsupported(`${path}.${name}`, 'a node id under a name that is empty, "*" or holds "."');
+    properties[name] = convert(schema, `${path}.${name}`);
     if ((schema._def as Def).typeName !== "ZodOptional") required.push(name);
   }
   return { type: "object", properties, required, additionalProperties: false };
 }
 
-function convert(schema: ZodTypeAny, path: string, top: boolean): JsonObject {
+function convert(schema: ZodTypeAny, path: string): JsonObject {
   const def = schema._def as Def;
-  const out = convertKind(schema, def, path, top);
+  const out = convertKind(def, path);
   if (def.description !== undefined && out.description === undefined) out.description = def.description;
   return out;
 }
 
-function convertKind(schema: ZodTypeAny, def: Def, path: string, top: boolean): JsonObject {
+function convertKind(def: Def, path: string): JsonObject {
   switch (def.typeName) {
     case "ZodString":
-      if (isEnvironmentNodeIdSchema(schema) && !top) unsupported(path, "a node id outside a top-level parameter");
       return { type: "string" };
     case "ZodNumber": {
       const out: JsonObject = { type: "number" };
@@ -60,14 +61,11 @@ function convertKind(schema: ZodTypeAny, def: Def, path: string, top: boolean): 
       return { type: typeof value, const: value as JsonValue };
     }
     case "ZodOptional":
-      return convert(def.innerType as ZodTypeAny, path, top);
-    case "ZodArray": {
-      const item = def.type as ZodTypeAny;
-      if (isEnvironmentNodeIdSchema(item)) unsupported(path, "a list of node ids");
-      return { type: "array", items: convert(item, `${path}[]`, false) };
-    }
+      return convert(def.innerType as ZodTypeAny, path);
+    case "ZodArray":
+      return { type: "array", items: convert(def.type as ZodTypeAny, `${path}[]`) };
     case "ZodObject":
-      return convertObject((def.shape as () => Record<string, ZodTypeAny>)(), path, false);
+      return convertObject((def.shape as () => Record<string, ZodTypeAny>)(), path);
     default:
       return unsupported(path, `a ${def.typeName ?? "value"} schema`);
   }
@@ -75,5 +73,5 @@ function convertKind(schema: ZodTypeAny, def: Def, path: string, top: boolean): 
 
 /** The JSON Schema of an action's parameters, for a model tool. Throws `environment.unsupported_param` for a kind a model tool cannot take. */
 export function environmentActionInputSchema(action: EnvironmentAction): JsonObject {
-  return convertObject(action.params.shape, "params", true);
+  return convertObject(action.params.shape, "params");
 }

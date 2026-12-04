@@ -41,6 +41,23 @@ describe("ClientGatewayCommandReconciliation records", () => {
     expect(JSON.stringify(record)).not.toMatch(/secret-value/u);
   });
 
+  it("records what Core sent with the command, holds one that said nothing as able to last, and answers from the record after a restart", async () => {
+    const area = clientGatewayMemoryArea();
+    const asSent = (_actionType: string, _parameters: unknown, lasting: boolean | undefined) => lasting;
+    const c = client(area, { commits: asSent });
+    await c.reconciliation.begin({ ...typing, commandId: "cmd-lasts", lasting: true });
+    await c.reconciliation.begin({ ...typing, commandId: "cmd-passes", lasting: false });
+    await c.reconciliation.begin({ ...typing, commandId: "cmd-silent" });
+    const after = client(area, { commits: asSent });
+    // The question's own word never outranks what was recorded.
+    const question = { actionType: "demo.type", lasting: false };
+    expect(await after.reconciliation.reconcile("cmd-lasts", question)).toEqual({ commandId: "cmd-lasts", state: "unknown", lasting: true });
+    expect(await after.reconciliation.reconcile("cmd-passes", { ...question, lasting: true })).toEqual({ commandId: "cmd-passes", state: "unknown", lasting: false });
+    expect(await after.reconciliation.reconcile("cmd-silent", question)).toEqual({ commandId: "cmd-silent", state: "unknown", lasting: true });
+    // Nothing recorded, and a session it cannot vouch for: what Core's question says of the command.
+    expect(await after.reconciliation.reconcile("cmd-none", { ...question, sessionId: "wire.0", lasting: true })).toEqual({ commandId: "cmd-none", state: "unknown", lasting: true });
+  });
+
   it("reports a leftover record after a restart as interrupted, then clears it", async () => {
     const area = clientGatewayMemoryArea();
     const before = client(area);

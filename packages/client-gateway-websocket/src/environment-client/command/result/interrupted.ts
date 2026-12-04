@@ -4,8 +4,8 @@ import type { ClientGatewayInFlightRecord } from "../../../reconcile/index.ts";
 /**
  * The result reported for a command this client started and never answered:
  * the client stopped while it was being carried out, or its answer could not
- * be sent. It is never carried out again by this client. What Core does next
- * depends on the act, as it does for the web client:
+ * be sent. It is never carried out again by this client. What is said of it
+ * follows what Core sent with the command and this client recorded:
  *
  * - an act that can make a lasting change (`record.committing`) is `unknown`
  *   with its effect ambiguous: the client cannot rule out that it landed, and

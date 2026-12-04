@@ -1,4 +1,5 @@
 import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
+import { jsonCopy } from "@fluxiq/contracts/core";
 import type { ClientGatewayActionCommand, ClientGatewayActionResult, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayConfig } from "../config.ts";
 import type { ClientGatewayTimer, ClientGatewayTimerSource, InternalSession, ClientGatewayServiceOptions } from "../types.ts";
@@ -7,7 +8,7 @@ import type { ClientGatewaySessionRegistry } from "../sessions.ts";
 import type { ClientGatewayTransport } from "../transport.ts";
 import type { ClientGatewayEventBus } from "../event-bus.ts";
 import { COMMAND_ANSWER_MARGIN_MS } from "../command-answer-margin.ts";
-import { clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "../command-reconcile/index.ts";
+import { clientGatewayLostNotLastingResult, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile } from "../command-reconcile/index.ts";
 import { clientGatewayHostLeaseStamp, isClientGatewayHostLease, type ClientGatewayHostLeaseTarget } from "../host-lease/index.ts";
 import { clientGatewayChannelScopeAdmission } from "../channel-scope/index.ts";
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "./unsent-refusal.ts";
@@ -29,6 +30,8 @@ type Entry = {
   context: ClientGatewayCommandContext; observer?: ClientGatewayCommandOutcomeObserver; proof?: object;
   uncertainty?: Promise<void>;
   target: ClientGatewayHostLeaseTarget; sent: boolean;
+  /** Whether the command was sent as one that can last; undefined: it said neither. */
+  lasting: boolean | undefined;
   beforeSendCode?: "timeout_before_send";
   /** The timer source of the channel scope the command was dispatched in, read once at dispatch; undefined: the gateway's own (`../channel-scope/source.ts`). */
   timers: ClientGatewayTimerSource | undefined;
@@ -78,7 +81,7 @@ export class ClientGatewayDurableDispatch {
       reject = (error) => no(error ?? new Error("durable_command.outcome_unknown")); });
     void answer.catch(/* best-effort: preadmission cancellation is reported by public completion */ () => undefined);
     const observer = ClientGatewayCommandOutcome.observer(options.context);
-    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current() };
+    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, lasting: command.lasting, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current() };
     const abort = () => { if (!entry.sent) entry.abort.abort(options.signal?.reason); else this.uncertain(entry); };
     options.signal?.addEventListener("abort", abort, { once: true });
     entry.detach = () => options.signal?.removeEventListener("abort", abort);
@@ -112,6 +115,7 @@ export class ClientGatewayDurableDispatch {
       result = this.parseResult(input);
       this.freeze(result); }
     catch { return this.suppressed(entry, "invalid_result"); }
+    if ((result.status === "unknown" || result.status === "timed_out") && entry.lasting === false) return await this.accept(entry, clientGatewayLostNotLastingResult(entry.claim.binding.commandId), delivered);
     if (result.status === "unknown" || result.status === "timed_out" || result.status === "cancelled") { this.uncertain(entry);
       await entry.completion;
       return this.suppressed(entry, "uncertain_status"); }
@@ -175,7 +179,7 @@ export class ClientGatewayDurableDispatch {
           refuse: (error) => { entry.sent = false;
             if (Unsent.is(error)) throw error;
             throw Unsent.create(entry.claim, entry.abort.signal.aborted ? entry.beforeSendCode ?? "cancelled_before_send" : "preparation_failed", this.ports.config.now()); }
-        }).catch((error) => { if (!entry.sent && Unsent.is(error)) entry.reject(error); else this.uncertain(entry); });
+        }).catch((error) => { if (!entry.sent && Unsent.is(error)) entry.reject(error); else this.answerLost(entry); });
         return await entry.answer;
       }, entry.abort.signal);
       if (outcome.status === "refused_unsent") return outcome;
@@ -185,7 +189,7 @@ export class ClientGatewayDurableDispatch {
         return { status: "outcome_unknown" }; }
       const proof = Object.freeze({});
       entry.proof = proof;
-      const value = { context, claim: entry.claim, receipt: structuredClone(outcome.receipt), result: structuredClone(outcome.result) };
+      const value = { context, claim: entry.claim, receipt: structuredClone(outcome.receipt), result: jsonCopy(outcome.result) };
       this.freeze(value.claim);
       this.freeze(value.receipt);
       this.freeze(value.result);
@@ -240,35 +244,47 @@ export class ClientGatewayDurableDispatch {
   // the result it kept is taken as the command's answer and committed like any
   // answer, so the act is never made twice; `not_seen` is committed as a
   // failure that did nothing, so a retry may follow; `running`, `unknown`, a
-  // kept result that is itself uncertain, or nobody to ask leave it unknown, as
-  // before. The command stays waiting meanwhile, so its own answer still wins.
+  // kept result that is itself uncertain, or nobody to ask leave it unknown,
+  // unless its act cannot last (`answerLost`). The command stays waiting meanwhile, so its own answer still wins.
   // A result that only arrives after this is late and is never committed.
   private async answerNeverCame(entry: Entry, waitMs: number): Promise<void> {
     if (entry.phase !== "waiting" || !this.ports.reconcile) {
-      this.uncertain(entry);
+      this.answerLost(entry);
       return;
     }
     const commandId = entry.claim.binding.commandId;
     const answer = await this.ports.reconcile(commandId, entry.timers);
     if (entry.phase !== "waiting") return;
-    const result = clientGatewayReconciledResult(commandId, answer, waitMs);
+    const result = clientGatewayReconciledResult(commandId, answer, waitMs, entry.lasting);
     this.ports.trace.synthesized(commandId, "server.execute_action", { outcome: "answer_never_came", reconcileState: answer?.state ?? null, waitMs, result });
     await this.accept(entry, result);
     if (entry.phase === "waiting") this.uncertain(entry);
   }
   /** A question that could not be asked at all leaves the command unknown, as before it could be asked. */
   private answerNeverCameOrUnknown(entry: Entry, waitMs: number): void {
-    void this.answerNeverCame(entry, waitMs).catch(/* best-effort: an unaskable client leaves the outcome unknown, which the ledger records */ () => this.uncertain(entry));
+    void this.answerNeverCame(entry, waitMs).catch(/* best-effort: an unaskable client leaves the outcome unknown, which the ledger records */ () => this.answerLost(entry));
   }
   // A dropped session usually means the client's worker restarted mid-command.
   // A client that answers reconcile questions may come back on a new session
   // and say what became of the command, so the command keeps waiting out its
   // own answer window and is reconciled then; any other client's command is
-  // unknown at once, as before.
+  // lost at once, as before.
   private disconnected(entry: Entry, answersReconcile: boolean): void {
     if (!entry.sent) return;
     if (answersReconcile && entry.phase === "waiting" && this.ports.reconcile) return;
-    this.uncertain(entry);
+    this.answerLost(entry);
+  }
+  /**
+   * Nothing will say what became of a sent command. One whose act cannot last
+   * is committed as a retryable failure that did nothing, so a retry may
+   * follow and a required run goes on; any other is uncertain.
+   */
+  private answerLost(entry: Entry): void {
+    if (entry.lasting !== false || entry.phase !== "waiting") {
+      this.uncertain(entry);
+      return;
+    }
+    void this.accept(entry, clientGatewayLostNotLastingResult(entry.claim.binding.commandId)).catch(/* best-effort: an answer that could not be committed leaves the outcome unknown, which the ledger records */ () => this.uncertain(entry));
   }
   private uncertain(entry: Entry): void {
     if ((!entry.observer && entry.phase === "reserved") || entry.phase === "terminal") return;
@@ -317,9 +333,9 @@ export class ClientGatewayDurableDispatch {
     if (Controller.digest(leased.command) !== entry.claim.requestDigest) refuse("target_changed");
   }
   private validateCommand(command: ClientGatewayActionCommand): void {
-    const fields = ["actionType", "parameters", "target", "timeoutMs", "metadata", "lease"];
+    const fields = ["actionType", "parameters", "target", "timeoutMs", "metadata", "lease", "lasting"];
     if (command?.lease !== undefined && !isClientGatewayHostLease(command.lease)) throw new Error("durable_command.invalid_command");
-    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
+    if (!command || typeof command !== "object" || Array.isArray(command) || Object.keys(command).some(key => !fields.includes(key)) || typeof command.actionType !== "string" || !command.actionType.trim() || command.actionType.length > 200 || command.lasting !== undefined && typeof command.lasting !== "boolean" || command.timeoutMs !== undefined && (!Number.isSafeInteger(command.timeoutMs) || command.timeoutMs <= 0 || command.timeoutMs > 2_147_483_647 - COMMAND_ANSWER_MARGIN_MS)) throw new Error("durable_command.invalid_command");
     for (const field of [command.parameters, command.target, command.metadata]) if (field !== undefined && (!field || typeof field !== "object" || Array.isArray(field))) throw new Error("durable_command.invalid_command");
   }
   private parseResult(input: ClientGatewayActionResult): ClientGatewayActionResult {
@@ -331,8 +347,16 @@ export class ClientGatewayDurableDispatch {
     for (const field of [input.target, input.payload, input.metadata]) if (field !== undefined && (!field || typeof field !== "object" || Array.isArray(field))) throw new Error("durable_command.invalid_result_object");
     if (input.failure !== undefined && !parseAutomationStudioFailureRecord(input.failure)) throw new Error("durable_command.invalid_failure");
     if (input.clearedWait !== undefined && (Object.keys(input.clearedWait).length !== 1 || !Object.hasOwn(input.clearedWait, "waitedMs") || !Number.isSafeInteger(input.clearedWait.waitedMs) || input.clearedWait.waitedMs < 0)) throw new Error("durable_command.invalid_cleared_wait");
-    return structuredClone(input);
+    return jsonCopy(input);
   }
-  private freeze(value: unknown): void { if (value && typeof value === "object") { for (const item of Object.values(value)) this.freeze(item);
-    Object.freeze(value); } }
+  /** Freezes a JSON value and all it holds, over a list of what is left rather than by calls inside calls: a result is as deep as the client made it. */
+  private freeze(value: unknown): void {
+    const left: unknown[] = [value];
+    while (left.length > 0) {
+      const item = left.pop();
+      if (!item || typeof item !== "object") continue;
+      for (const inner of Object.values(item)) left.push(inner);
+      Object.freeze(item);
+    }
+  }
 }

@@ -9,13 +9,14 @@ import { environmentHeldValues, type Environment, type EnvironmentHeldValues, ty
  */
 export function environmentClientHeldValues(environment: Environment, views: readonly (EnvironmentView | undefined)[]): EnvironmentHeldValues {
   const values: unknown[] = [];
-  const visit = (node: EnvironmentNode): void => {
+  // What is left to read, in any order: a list rather than calls inside calls, so depth never matters.
+  const left: EnvironmentNode[] = views.flatMap((view) => view?.nodes ?? []);
+  for (let node = left.pop(); node !== undefined; node = left.pop()) {
     const secret = new Set(Array.isArray(node.secret) ? node.secret : []);
     for (const [name, value] of Object.entries(node.attributes ?? {})) {
       if (secret.has(name) || environment.attributes[name]?.showToModel !== true) values.push(value);
     }
-    for (const child of node.children ?? []) visit(child);
-  };
-  for (const view of views) for (const node of view?.nodes ?? []) visit(node);
+    for (const child of node.children ?? []) left.push(child);
+  }
   return environmentHeldValues(values);
 }

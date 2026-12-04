@@ -53,8 +53,10 @@
 // came, so neither undoes the other and a record left in flight is reported
 // once.
 //
-// Which acts commit and what an interrupted or never-received command is
-// reported as are the domain's facts, handed in as dependencies.
+// Which acts commit is what Core sent with the command, or the domain's own
+// rule; what an interrupted or never-received command is reported as is the
+// domain's. Both are handed in as dependencies, and what was decided is kept
+// with the command, so every later answer is read from it.
 
 import type {
   ClientGatewayActionResult,
@@ -78,8 +80,13 @@ export type ClientGatewayCommandReconciliationDeps = {
   readonly queuedResult: (commandId: string) => Promise<ClientGatewayActionResult | undefined>;
   /** Sends a result as `client.action_result`, or queues it while the socket is down. */
   readonly send: (result: ClientGatewayActionResult) => Promise<void>;
-  /** Whether making this action is a committing act, in the domain's words. */
-  readonly commits: (actionType: string, parameters: JsonObject | undefined) => boolean;
+  /**
+   * Whether making this action is a committing act: what Core sent with it
+   * (`lasting`), or, for a client whose commands do not carry it, the domain's
+   * own rule. Undefined when neither says: the act is then recorded as one that
+   * can last, and Core's question about it is answered without saying.
+   */
+  readonly commits: (actionType: string, parameters: JsonObject | undefined, lasting: boolean | undefined) => boolean | undefined;
   /** The result reported for a command lost in flight, from its record. */
   readonly interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number) => ClientGatewayActionResult;
   /** The result a late copy of a command answered `not_seen` is refused with: it did not run, and never will. */
@@ -137,15 +144,15 @@ export class ClientGatewayCommandReconciliation {
    * its in-flight record. Once the mark is kept, no later failure can make it
    * read as never received. Either write failing throws
    * `ClientGatewayRecordNotKeptError`, and the host then carries the command
-   * out only when its act cannot last. Its parameters decide committing and
-   * are never kept.
+   * out only when its act cannot last. What it was sent with decides
+   * committing, which is kept; its parameters never are.
    */
-  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; sessionId?: string | undefined }, place?: ClientGatewayCommandPlace): Promise<void> {
+  async begin(command: { commandId: string; actionType: string; parameters?: JsonObject | undefined; lasting?: boolean | undefined; sessionId?: string | undefined }, place?: ClientGatewayCommandPlace): Promise<void> {
     this.running.add(command.commandId);
     const record: ClientGatewayInFlightRecord = {
       commandId: command.commandId,
       actionType: command.actionType,
-      committing: this.deps.commits(command.actionType, command.parameters),
+      committing: this.deps.commits(command.actionType, command.parameters, command.lasting) ?? true,
       startedAt: this.now()
     };
     if (place !== undefined) record.place = { ...place };
@@ -401,10 +408,10 @@ export class ClientGatewayCommandReconciliation {
     return referenced;
   }
 
-  /** Whether the act Core names can be lasting, by the domain's own rule; unknown when Core named no act. */
+  /** Whether the act Core names can be lasting, as the command would have been recorded; unknown when Core named no act. */
   private lastingOf(question: ClientGatewayReconcileQuestion): boolean | undefined {
     if (typeof question.actionType !== "string") return undefined;
-    return this.deps.commits(question.actionType, question.parameters);
+    return this.deps.commits(question.actionType, question.parameters, typeof question.lasting === "boolean" ? question.lasting : undefined);
   }
 
   private async reportInterrupted(record: ClientGatewayInFlightRecord): Promise<void> {

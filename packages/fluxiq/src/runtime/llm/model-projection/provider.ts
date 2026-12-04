@@ -1,5 +1,6 @@
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmTaskRequest } from "../harness/index.ts";
+import { automationStudioLlmContextWithOwnSlots } from "./own-slots.ts";
 import type { AutomationStudioLlmModelProjection } from "./projection.ts";
 
 /**
@@ -13,6 +14,11 @@ import type { AutomationStudioLlmModelProjection } from "./projection.ts";
  * reaches a provider the service resolved for the domain's work, so the domain's
  * projection is applied once, here, and covers them all
  * (`../domain-instructions/resolver.ts` puts it on every resolved provider).
+ *
+ * **Core's own slots.** What Core and the person wrote (the instructions, the
+ * policy, the tools and the schemas a decision is held to) is nothing the domain
+ * gave and is sent as it is, whatever the projection answers for it
+ * (`./own-slots.ts`).
  *
  * **Failing closed.** A projection that throws, or answers anything but a plain
  * object, stops the request: nothing is sent rather than the unprojected text.
@@ -42,5 +48,5 @@ function projectedContext(project: AutomationStudioLlmModelProjection, context: 
   if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
     throw new Error("The bound domain's model projection did not answer the request's context as an object, so the request was not sent.");
   }
-  return answer as JsonObject;
+  return automationStudioLlmContextWithOwnSlots(context, answer as JsonObject);
 }

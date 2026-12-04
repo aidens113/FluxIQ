@@ -1,5 +1,6 @@
 export * from "./attributes/index.ts";
 export * from "./compare.ts";
+export * from "./data/index.ts";
 export * from "./definition/index.ts";
 export * from "./identity/index.ts";
 export * from "./key-digest.ts";

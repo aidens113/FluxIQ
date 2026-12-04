@@ -144,13 +144,10 @@
 // page fact's: a fact names an element to read, not a control the step
 // presses (`../../flow-bootstrap/script-statements/toggle-idempotent.ts`).
 //
-// A resolved executable node may carry host control intent
-// (`docs/architecture/automation-studio/resolved-control-intent.md`). It is
-// strictly validated, and a malformed one refuses the node, but nothing of it
-// is kept: it never reaches parameters, persisted metadata or anything beside
-// the plan. The candidate controller that read it is gone, and the sidecar
-// this returned for it had no reader (t1125 item 6). A press that took an
-// offer is told to Core on the press itself (`tookOffer` on the drafted step).
+// A resolved answer carries only its parameters, handle views and effect; a
+// `controlIntent` beside it is an unexpected key and refuses the node. A press
+// that took an offer is told to Core on the press itself (`tookOffer` on the
+// drafted step).
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { automationStudioToggleStateSignature } from "../../../../framework/automation-service/toggle-state/index.ts";
@@ -162,7 +159,6 @@ import { automationStudioFlowBootstrapIssueDetailSentence } from "../../../flow-
 // From the module that owns them: `../harness.ts` and the harness barrel both lead back into this module's import cycle, and through them the two read as undefined when this module loads inside it.
 import { AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_MAX_LENGTH, AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN } from "../../harness/structured-response.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioPlanControlState, AutomationStudioPlanHandleReach, AutomationStudioPlanHandleView } from "../binding.ts";
-import { automationStudioReadResolvedControlIntent } from "../../resolved-control-intent/index.ts";
 import { AUTOMATION_STUDIO_PLAN_FACT_TARGET_DEFINITION_ID, automationStudioPlanFactTargetSites, automationStudioPlanFactTargetsNotNamingHandles, automationStudioPlanMetadataFactHandlePaths } from "./fact-targets.ts";
 import { automationStudioPlanNodeHandleSites, automationStudioPlanNodeParametersNameHandle } from "./node-handles.ts";
 import { automationStudioPlanStepConsequences } from "./step-consequences.ts";
@@ -411,8 +407,6 @@ async function resolveNode(
     return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.failed);
   }
   if (!isRecord(answer)) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);
-  // The host's control intent is held to its contract and kept nowhere (header).
-  if (automationStudioReadResolvedControlIntent(answer) === false) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);
   if (answer.status === "refused" && keysWithin(answer, ["status", "issueCodes"], ["issues"]) && Array.isArray(answer.issueCodes) && (answer.issues === undefined || Array.isArray(answer.issues))) {
     const codes = [...new Set(answer.issueCodes.filter((code): code is string => typeof code === "string" && ISSUE_CODE.test(code)))].slice(0, MAX_REFUSAL_CODES);
     const details = Array.isArray(answer.issues) ? refusalDetails(answer.issues) : [];
@@ -429,7 +423,7 @@ async function resolveNode(
   if (answer.status === "unchanged" && exactKeys(answer, ["status"])) outcome = stripped(step, parameters);
   else if (answer.status === "resolved" && isBoundedJsonObject(answer.parameters)
     // `handleViews` only on an answer to a resolution that asked for the view history; `effect` on any (header).
-    && keysWithin(answer, ["status", "parameters"], input.handleReach !== undefined ? ["handleViews", "effect", "controlIntent"] : ["effect", "controlIntent"])
+    && keysWithin(answer, ["status", "parameters"], input.handleReach !== undefined ? ["handleViews", "effect"] : ["effect"])
     && (!Object.hasOwn(answer, "handleViews") || isHandleViews(answer.handleViews))) {
     const effect = Object.hasOwn(answer, "effect") ? automationStudioReadRouteSignature(answer.effect) : undefined;
     if (effect && !effect.ok) return refused(AUTOMATION_STUDIO_PLAN_PARAMETER_ISSUE_CODES.invalid);

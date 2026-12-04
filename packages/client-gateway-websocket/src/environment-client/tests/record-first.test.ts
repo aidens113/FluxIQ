@@ -42,7 +42,7 @@ async function keys(area: ClientGatewayStorageArea): Promise<string[]> {
 describe("createEnvironmentClient keeps a command's record before it acts", () => {
   it("refuses an act that can last when its record could not be kept, answering a retryable failure that did nothing", async () => {
     const lane = await ready({ storage: storageWithoutInFlightRecords() }, { environment: payingKioskEnvironment });
-    command(lane.socket(), "command.pay.r1", "kiosk.pay", { target: "r-start" });
+    command(lane.socket(), "command.pay.r1", "kiosk.pay", { target: "r-start" }, true);
     await settle();
     expect(lane.performed).toHaveLength(0);
     expect(sentOf(lane.socket(), "client.action_result").map((message) => message.payload)).toMatchObject([{
@@ -69,7 +69,7 @@ describe("createEnvironmentClient acknowledges what it applied", () => {
     const lane = await ready({ perform: (action) => (action === "tap" ? {} : new Promise((resolve) => { finish = () => resolve({}); })) }, { environment: payingKioskEnvironment });
     command(lane.socket(), "command.ack.1", "kiosk.tap", { target: "r-start" });
     await settle();
-    command(lane.socket(), "command.ack.2", "kiosk.pay", { target: "r-start" });
+    command(lane.socket(), "command.ack.2", "kiosk.pay", { target: "r-start" }, true);
     await settle();
     lane.socket().serverSays("server.retire_commands", { commandIds: ["command.ack.1", "command.ack.2"] });
     await settle();

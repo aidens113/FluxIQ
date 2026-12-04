@@ -9,7 +9,10 @@ export class ClientGatewayEventBus {
     return () => this.handlers.delete(handler);
   }
 
+  /** Every handler hears the event, whatever another makes of it; what the first of them threw is thrown once all have. */
   async emit(event: ClientGatewayEvent): Promise<void> {
-    await Promise.all([...this.handlers].map((handler) => handler(event)));
+    const heard = await Promise.allSettled([...this.handlers].map(async (handler) => await handler(event)));
+    const failed = heard.find((each) => each.status === "rejected");
+    if (failed) throw failed.reason;
   }
 }

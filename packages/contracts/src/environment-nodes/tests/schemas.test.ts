@@ -58,4 +58,53 @@ describe("environment node schemas", () => {
     expect(ok({ label: { compare: "fuzzy" } })).toBe(false);
     expect(ok({ label: { modelFormat: "bare" } })).toBe(false);
   });
+
+  it("accepts the flag model format", () => {
+    expect(environmentNodeAttributesSchema.safeParse({ checked: { showToModel: true, modelFormat: "flag" } }).success).toBe(true);
+  });
+
+  it("accepts the node model format, and refuses a weight on it", () => {
+    const ok = (declaration: object) => environmentNodeAttributesSchema.safeParse({ coveredBy: declaration }).success;
+    expect(ok({ showToModel: true, modelFormat: "node" })).toBe(true);
+    expect(ok({ showToModel: true, modelFormat: "node", weight: 0 })).toBe(true);
+    expect(ok({ showToModel: true, modelFormat: "node", weight: 2 })).toBe(false);
+  });
+
+  it("reads nodes nested however deep, and names the first that is not a node by its place", () => {
+    const chain = (depth: number, deepest: object): unknown => {
+      let node: object = { ref: "deepest", ...deepest };
+      for (let level = 1; level < depth; level += 1) node = { ref: `n${level}`, attributes: {}, children: [node] };
+      return node;
+    };
+    const view = { settled: true, nodes: [chain(10_000, { attributes: { label: "Ledger" } })] };
+    const read = environmentViewSchema.parse(view);
+    let levels = 0;
+    let at: EnvironmentNode | undefined = read.nodes[0];
+    let deepest: EnvironmentNode | undefined;
+    for (; at !== undefined; at = at.children?.[0]) {
+      levels += 1;
+      deepest = at;
+    }
+    expect(levels).toBe(10_000);
+    expect(deepest).toEqual({ ref: "deepest", attributes: { label: "Ledger" } });
+    const refused = environmentViewSchema.safeParse({ settled: true, nodes: [chain(4, {})] });
+    expect(refused.error?.issues.map((issue) => issue.path.join("."))).toEqual(["nodes.0.children.0.children.0.children.0.attributes"]);
+  });
+
+  it("drops what a node does not declare at every depth, and refuses a node that holds itself", () => {
+    const read = environmentNodeSchema.parse({ ref: "a", attributes: {}, extra: 1, children: [{ ref: "b", attributes: {}, extra: 2, children: [] }, { ref: "c", attributes: {} }] });
+    expect(read).toEqual({ ref: "a", attributes: {}, children: [{ ref: "b", attributes: {}, children: [] }, { ref: "c", attributes: {} }] });
+    const looping: EnvironmentNode = { ref: "a", attributes: {}, children: [] };
+    looping.children!.push({ ref: "b", attributes: {}, children: [looping] });
+    expect(environmentNodeSchema.safeParse(looping).success).toBe(false);
+    const shared: EnvironmentNode = { ref: "s", attributes: {} };
+    expect(environmentNodeSchema.safeParse({ ref: "a", attributes: {}, children: [shared, shared] }).success).toBe(true);
+  });
+
+  it("accepts a node marked hidden and refuses any other hidden value", () => {
+    const node = { ref: "r1", attributes: { label: "Offers" }, hidden: true, children: [{ ref: "r2", attributes: { label: "Claim" }, actions: ["open"] }] };
+    expect(environmentNodeSchema.parse(node)).toEqual(node);
+    expect(environmentNodeSchema.safeParse({ ref: "r1", attributes: {}, hidden: false }).success).toBe(false);
+    expect(environmentNodeSchema.safeParse({ ref: "r1", attributes: {}, hidden: "yes" }).success).toBe(false);
+  });
 });

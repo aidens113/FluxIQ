@@ -54,6 +54,7 @@
 // Commands are handled one at a time in the order the gateway sent them.
 
 import type { ClientGatewayClientHello, ClientGatewaySession, ClientGatewaySocket } from "@fluxiq/contracts/client-gateway";
+import { jsonText } from "@fluxiq/contracts/core";
 import { clientGatewayTraceGapAnswer } from "./gap-answer.ts";
 import { CLIENT_GATEWAY_TRACE_MATCHER_GAP_REASONS } from "./gap-reasons.ts";
 import { matchClientGatewayTraceOperation, readClientGatewayTraceOperation } from "./operation/index.ts";
@@ -242,7 +243,7 @@ export class ClientGatewayTraceMatcher implements ClientGatewaySocket {
     this.cursor += 1;
     this.feed.translate(recorded.commandId, gap.commandId);
     this.matched.push({ ...gap, recordedCommandId: recorded.commandId, recordedSequence: recorded.sequence, answeredFrom: "reevaluated", fields: match.fields });
-    const replacement = JSON.stringify({ ...ask.envelope, payload: { ...answer.result, commandId: recorded.commandId } });
+    const replacement = jsonText({ ...ask.envelope, payload: { ...answer.result, commandId: recorded.commandId } });
     await this.feed.deliver(segment, recorded.logicalMs, gap, new Map([[ask.replaced.event.sequence, replacement]]));
     return true;
   }

@@ -3,6 +3,7 @@ export * from "./allowance.ts";
 export * from "./answer-reading.ts";
 export * from "./declaration.ts";
 export * from "./forgotten-reading.ts";
+export * from "./lost-not-lasting-result.ts";
 export * from "./reconciled-result.ts";
 export * from "./reconciler.ts";
 export * from "./retirement.ts";

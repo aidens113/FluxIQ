@@ -102,6 +102,17 @@ describe("environmentValueHoldsValue", () => {
     loop.self = loop;
     expect(environmentValueHoldsValue(loop, held)).toBe(false);
   });
+
+  it("reads a value, and holds a value, nested however deep", () => {
+    const nested = (deepest: unknown): unknown => {
+      let value = deepest;
+      for (let level = 0; level < 10_000; level += 1) value = level % 2 === 0 ? [value] : { inner: value };
+      return value;
+    };
+    expect(environmentValueHoldsValue(nested("Open the secret plan"), held)).toBe(true);
+    expect(environmentValueHoldsValue(nested("Open the plan"), held)).toBe(false);
+    expect(holds("Open the attic", nested("attic"))).toBe(true);
+  });
 });
 
 describe("screenEnvironmentText", () => {

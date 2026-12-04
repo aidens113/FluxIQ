@@ -1,7 +1,8 @@
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { FluxIQRuntimeAdapter, FluxIQRuntimeCommand, FluxIQRuntimeCommandResult, FluxIQRuntimeExecutionContext } from "../../../runtime/index.ts";
-import type { EnvironmentDispatchOutcome, EnvironmentDispatchRequest } from "../dispatch/index.ts";
+import { environmentDeclaredConsequences, type EnvironmentDispatchOutcome, type EnvironmentDispatchRequest } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
+import { environmentOutcomeResult } from "./outcome-result.ts";
 
 /**
  * The runtime adapter: Core's runtime commands for the environment's actions
@@ -12,15 +13,8 @@ export function environmentRuntimeAdapter(environment: Environment, names: Envir
   const outputIds = Object.keys(environment.actions).map((name) => names.action(name));
   const run = async (command: FluxIQRuntimeCommand, context: FluxIQRuntimeExecutionContext): Promise<FluxIQRuntimeCommandResult> => {
     const outputId = command.outputId ?? command.actionType ?? "";
-    const outcome = await dispatch({ outputId, parameters: command.parameters ?? {}, commandContext: context.commandContext, signal: context.signal, timeoutMs: command.timeoutMs });
-    return {
-      commandId: command.commandId ?? outcome.commandId ?? `${outputId}.unsent`,
-      status: outcome.status,
-      payload: outcome.payload,
-      ...(outcome.message === undefined ? {} : { message: outcome.message }),
-      ...(outcome.error === undefined ? {} : { error: outcome.error }),
-      ...(outcome.failure === undefined ? {} : { failure: outcome.failure })
-    };
+    const outcome = await dispatch({ outputId, parameters: command.parameters ?? {}, commandContext: context.commandContext, signal: context.signal, timeoutMs: command.timeoutMs, consequences: environmentDeclaredConsequences(command.metadata) });
+    return { commandId: command.commandId ?? outcome.commandId ?? `${outputId}.unsent`, ...environmentOutcomeResult(outcome) };
   };
   return {
     adapterId: names.adapterId,

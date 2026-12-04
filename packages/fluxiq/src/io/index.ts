@@ -36,6 +36,8 @@ export type OutputDispatchResult<TPayload = unknown> = {
   outputId: string;
   domainId?: string | null;
   payload?: TPayload;
+  /** Why it came out as it did, in words the adapter lets a run and a model read; `error` is its code. */
+  message?: string;
   error?: string;
   /** The command status when the adapter knows it, for example `timed_out`; `ok` stays the success flag. */
   status?: FluxIQRuntimeCommandStatus;

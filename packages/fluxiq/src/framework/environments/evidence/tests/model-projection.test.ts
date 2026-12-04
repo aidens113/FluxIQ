@@ -1,22 +1,20 @@
-// The kiosk's projection of model text (`projectForModel`). A saved identity
-// record exactly as Core writes it keeps only the attributes the kiosk shows;
-// any other value shaped like a record or an attribute map, however it is
-// wrapped or written, is withheld whole; and text that repeats a value the
-// model is not shown, of a record in the request or a view the client sent, is
-// withheld whole. The chain the projection closes is Core's own, as a FluxNode
-// run's repair or later attempt walks it: the task memory keeps a saved Flow's
-// steps, the attempt's route reads them back (`automationStudioAnswerFirstRoute`,
-// `answer-first/attempt/opening.ts`), its round seeds the evidence loop's draft
-// with them (`answer-first/attempt/round.ts`, `draft.seed`), and the loop shows
-// the draft to every decision as its `core.flow_draft` entry.
+// The kiosk's projection of what a model reads (`projectForModel`). A saved
+// identity record keeps only the attributes the kiosk shows, wherever in a
+// request it is, and nothing else of a request is changed. The chain the
+// projection closes is Core's own, as a FluxNode run's repair or later attempt
+// walks it: the task memory keeps a saved Flow's steps, the attempt's route reads
+// them back (`automationStudioAnswerFirstRoute`, `answer-first/attempt/opening.ts`),
+// its round seeds the evidence loop's draft with them
+// (`answer-first/attempt/round.ts`, `draft.seed`), and the loop shows the draft to
+// every decision as its `core.flow_draft` entry.
 
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 // The model layer's barrel first: `runtime/loop-limits/` imports back into it (`runtime/llm/tests/evidence-loop/tests/evidence-loop-draft-shown.test.ts`).
-import { automationStudioLlmResolverWithDomainInstructions, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
+import { automationStudioLlmProjectedEach, automationStudioLlmResolverWithDomainInstructions, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 import { automationStudioFlowDraftStepId, type AutomationStudioFlowDraftStep } from "../../../../runtime/flow-authoring/draft/index.ts";
 import { automationStudioAnswerFirstRoute, automationStudioAnswerFirstStepsDigest, AutomationStudioAnswerFirstTaskMemoryStore } from "../../../automation-service/service/answer-first/index.ts";
+import { automationStudioAnswerFirstEarlierRounds } from "../../../automation-service/service/answer-first/earlier-rounds/index.ts";
 import { AutomationStudioProjectPaths } from "../../../automation-service/service/paths/index.ts";
 import { environmentEvidenceRuntime, environmentSystemInstructions } from "../index.ts";
 import { kioskContext } from "../../tests/kiosk-context.ts";
@@ -24,10 +22,7 @@ import { kioskNode } from "../../tests/made-up-environment.ts";
 
 const DECLARED = "mark-declared-31";
 const UNDECLARED = "mark-undeclared-62";
-const SECRET = "mark-secret-93";
-const MARKS = [DECLARED, UNDECLARED, SECRET];
-const RECORD_WITHHELD = `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (environment.record_withheld)`;
-const VALUE_WITHHELD = `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (environment.value_withheld)`;
+const MARKS = [DECLARED, UNDECLARED];
 
 /** What a saved kiosk step keeps of its target: shown `role` and `text`, and values the kiosk never shows. */
 const RECORD = { attributes: { role: "button", text: "Pay", handle: `pay-${DECLARED}`, path: "screen/actions/pay", accountNo: UNDECLARED } };
@@ -98,65 +93,23 @@ describe("the kiosk's projection of what a model reads", () => {
     expect(route.saved.steps[0]!.ranWith?.parameters).toEqual({ target: RECORD, amount: 18 });
   });
 
-  it("projects records at any depth and records written as JSON inside text, and withholds a node whole", () => {
-    const node = { ref: "r-pin", attributes: { role: "field", text: "PIN", value: SECRET, pin: SECRET, accountNo: UNDECLARED }, actions: ["type"], secret: ["value", "pin"] };
-    const sent = project({
-      trail: [{ step: 1, ranWith: { parameters: { target: RECORD } } }, { node }],
-      script: `kiosk.pay target=${JSON.stringify(RECORD)} amount=18`,
-      spaced: `{ "attributes" : ${JSON.stringify(RECORD.attributes, null, 2)} }`
-    });
-    expect(marksIn(sent)).toEqual([]);
-    expect(sent.trail).toEqual([{ step: 1, ranWith: { parameters: { target: { attributes: { role: "button", text: "Pay" } } } } }, { node: RECORD_WITHHELD }]);
-    expect(sent.script).toBe("kiosk.pay target={\"attributes\":{\"role\":\"button\",\"text\":\"Pay\"}} amount=18");
-    expect(sent.spaced).toBe("{\"attributes\":{\"role\":\"button\",\"text\":\"Pay\"}}");
-  });
-
-  it("withholds whole text holding a record that cannot be read, and leaves values that hold none as they were", () => {
-    const cut = `target={"attributes":{"role":"button","handle":"pay-${DECLARED}"`;
-    const sent = project({ cut, plain: "Pay 18 at the kiosk", count: 3, flag: true, none: null, list: ["a", { role: "button" }], step: { $step: 1, path: "rows" } });
-    expect(marksIn(sent)).toEqual([]);
-    expect(sent).toEqual({ cut: RECORD_WITHHELD, plain: "Pay 18 at the kiosk", count: 3, flag: true, none: null, list: ["a", { role: "button" }], step: { $step: 1, path: "rows" } });
-  });
-
-  it("withholds whole every value shaped like a record that is not one exactly as Core writes it", () => {
-    const record = { attributes: { role: "button", text: "Pay", handle: `pay-${DECLARED}`, accountNo: UNDECLARED } };
-    const sent = project({
-      exact: { target: record },
-      extraKey: { target: { ...record, version: 1 } },
-      flatMap: { target: { role: "button", text: "Pay", handle: `pay-${DECLARED}` } },
-      reEncoded: { line: JSON.stringify({ inner: JSON.stringify(record) }) },
-      otherQuoting: { line: `kiosk.pay target={'attributes': {'text': 'Pay', 'handle': 'pay-${DECLARED}'}}` },
-      otherCasing: { target: { Attributes: record.attributes } },
-      wrongValue: { target: { attributes: { text: "Pay", handle: { inner: { deeper: DECLARED } } } } }
-    });
-    expect(marksIn(sent)).toEqual([]);
-    expect(sent.exact).toEqual({ target: { attributes: { role: "button", text: "Pay" } } });
-    for (const name of ["extraKey", "flatMap", "otherCasing", "wrongValue"]) expect((sent[name] as JsonObject).target).toBe(RECORD_WITHHELD);
-    expect(sent.reEncoded).toEqual({ line: JSON.stringify({ inner: RECORD_WITHHELD }) });
-    expect((sent.otherQuoting as JsonObject).line).toBe(RECORD_WITHHELD);
-  });
-
-  it("withholds whole any text or value repeating a value of a view the client sent that the model is not shown", () => {
+  it("cuts every record a trail holds, and leaves the person's words, Core's and any text as they were", () => {
     const { context, binding: runtime } = setup();
-    context.client.sendView({
-      settled: true,
-      nodes: [
-        kioskNode("r-pay", { role: "button", text: "Pay", handle: "pay", path: "screen/actions/pay" }, ["pay"]),
-        kioskNode("r-account", { role: "text", text: "Account", handle: `h-${DECLARED}`, accountNo: UNDECLARED })
-      ]
-    });
-    const sent = runtime.projectForModel!({
-      said: `The control h-${DECLARED} did not answer.`,
-      keyed: { [UNDECLARED]: 1, other: "kept" },
-      untouched: "Pay 12.50 for the Night ferry at the kiosk",
-      deep: { list: [`see ${UNDECLARED.toUpperCase()}`, "and this"] }
-    });
+    context.client.sendView({ settled: true, nodes: [kioskNode("r-account", { role: "text", text: "Account", handle: "input", path: "screen", accountNo: "instructions", pin: "step" }, [], { secret: ["pin"] })] });
+    const rest = { asked: "Put the input of step 2 on screen and follow the instructions", keyed: { input: 1, step: 2, handle: "pay" }, list: ["a", { role: "button" }], step: { $step: 1, path: "rows" } };
+    const sent = runtime.projectForModel!({ trail: [{ step: 1, ranWith: { parameters: { target: RECORD } } }], ...rest });
     expect(marksIn(sent)).toEqual([]);
-    expect(sent.said).toBe(VALUE_WITHHELD);
-    expect(sent.keyed).toBe(VALUE_WITHHELD);
-    // `pay` is a value the kiosk does not show, but the model is shown "Pay" anyway, so text naming it stands.
-    expect(sent.untouched).toBe("Pay 12.50 for the Night ferry at the kiosk");
-    expect(sent.deep).toEqual({ list: [VALUE_WITHHELD, "and this"] });
+    expect(sent).toEqual({ trail: [{ step: 1, ranWith: { parameters: { target: { attributes: { role: "button", text: "Pay" } } } } }], ...rest });
+  });
+
+  it("is what Core's line of an earlier call is written from, so no record is in its words", () => {
+    const { projectForModel } = binding();
+    const trail = [{ callId: "call.pay", did: "kiosk.pay", asked: { parameters: { target: { attributes: { handle: DECLARED, text: "Pay" } } } }, outcome: "core.replay.failed" }] as unknown as Parameters<typeof automationStudioAnswerFirstEarlierRounds>[0]["trail"];
+    const earlier = (projected: typeof trail) => JSON.stringify(automationStudioAnswerFirstEarlierRounds({ trail: projected, deniedEvidenceKeys: ["ref"] }));
+    expect(marksIn(earlier(trail))).toEqual([DECLARED]);
+    expect(marksIn(earlier(automationStudioLlmProjectedEach(projectForModel, trail)))).toEqual([]);
+    expect(earlier(automationStudioLlmProjectedEach(projectForModel, trail))).toContain("#1 call.pay");
+    expect(automationStudioLlmProjectedEach(undefined, trail)).toBe(trail);
   });
 
   it("is applied to every request on the way to the provider the service resolves for the kiosk's work", async () => {

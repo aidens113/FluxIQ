@@ -84,6 +84,9 @@ describe("defineEnvironment", () => {
     expect(codeOf(withAction({ description: "", params }))).toBe("environment.invalid_action");
     expect(codeOf(withAction({ description: "x", params: z.string() }))).toBe("environment.invalid_params");
     expect(codeOf(withAction({ description: "x", params: { shape: {} } }))).toBe("environment.invalid_params");
+    const records = z.object({ recordOutput: z.string() });
+    expect(codeOf(withAction({ description: "x", params: records, returns: "data" }))).toBe("environment.invalid_params");
+    expect(codeOf(withAction({ description: "x", params: records }))).not.toBe("environment.invalid_params");
     expect(codeOf(withAction({ description: "x", params, returns: "bogus" }))).toBe("environment.invalid_returns");
     expect(codeOf(withAction({ description: "x", params, lasting: "burn" }))).toBe("environment.invalid_lasting");
     expect(codeOf(withAction({ description: "x", params: z.object({ when: z.date() }) }))).toBe("environment.unsupported_param");

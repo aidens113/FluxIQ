@@ -14,6 +14,6 @@ const client = createTestEnvironmentClient(shop, {
 
 // Hand it the message the engine would send, and see what it did.
 await client.attach({ send: async () => {} });
-await client.receive({ type: "server.execute_action", payload: { commandId: "1", actionType: "shop.click", parameters: { target: "mug-link" } } });
+await client.receive({ type: "server.execute_action", payload: { commandId: "1", actionType: "shop.click", lasting: false, parameters: { target: "mug-link" } } });
 assert.equal(client.screen(), "mug");
 console.log("The shop environment works.");

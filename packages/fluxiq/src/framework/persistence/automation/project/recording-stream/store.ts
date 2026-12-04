@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import type { RecordingSession } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioProjectDatabaseLease } from "../database.ts";
 import type { AutomationStudioChunkEvent, AutomationStudioProjectEventChunkStore } from "../event-chunk-store.ts";
@@ -124,9 +123,9 @@ export class AutomationStudioRecordingStreamStore {
     const next = AutomationStudioRecordingStreamStore.merge(input.next.timeline);
     const { entries, cursors } = await this.history(input.previous.recordingId);
     const durable = AutomationStudioRecordingStreamStore.merge(entries);
-    if (!equal(durable, previous)) throw new Error("Stale recording removal conflicts with durable entries.");
+    if (!entryCodec.same(durable, previous)) throw new Error("Stale recording removal conflicts with durable entries.");
     const previousById = new Map(previous.map(entry => [String(entry.id), entry]));
-    for (const entry of next) if (!equal(previousById.get(String(entry.id)), entry)) throw new Error("Recording removal content conflict.");
+    for (const entry of next) if (!entryCodec.same(previousById.get(String(entry.id)), entry)) throw new Error("Recording removal content conflict.");
     const nextIds = new Set(next.map(entry => String(entry.id)));
     const removedIds = previous.filter(entry => !nextIds.has(String(entry.id))).map(entry => String(entry.id));
     if (!removedIds.length) throw new Error("Recording removal requires existing entries.");
@@ -146,7 +145,7 @@ export class AutomationStudioRecordingStreamStore {
     for (const entry of entries) {
       if (typeof entry.id !== "string" || !entry.id || !Number.isSafeInteger(entry.sequence) || entry.sequence < 0) throw new Error("Invalid recording entry identity or public sequence.");
       const existing = byId.get(entry.id);
-      if (existing && !equal(existing, entry)) throw new Error("Recording entry identity/content conflict.");
+      if (existing && !entryCodec.same(existing, entry)) throw new Error("Recording entry identity/content conflict.");
       if (bySequence.has(entry.sequence) && bySequence.get(entry.sequence) !== entry.id) throw new Error("Recording public sequence conflict.");
       byId.set(entry.id, entry);
       bySequence.set(entry.sequence, entry.id);
@@ -170,7 +169,7 @@ export class AutomationStudioRecordingStreamStore {
         if (entry) {
           const id = String(entry.id);
           const previous = active.get(id);
-          if (previous && !equal(previous, entry)) throw new Error("Recording entry identity/content conflict.");
+          if (previous && !entryCodec.same(previous, entry)) throw new Error("Recording entry identity/content conflict.");
           if (!previous && packets.has(id)) {
             const key = entryCodec.packetKey(entry);
             if (captures.get(id)!.has(entryCodec.captureDigest(entry)) || [...packets.get(id)!].some(old => entryCodec.samePacket(old, key))) throw new Error("Recording entry conflicts with explicit removal.");
@@ -201,10 +200,6 @@ export class AutomationStudioRecordingStreamStore {
     }
     return { entries: [...active.values()], removed, cursors };
   }
-}
-
-function equal(left: unknown, right: unknown): boolean {
-  return isDeepStrictEqual(left === undefined ? left : JSON.parse(JSON.stringify(left)), right === undefined ? right : JSON.parse(JSON.stringify(right)));
 }
 
 function identity(entry: AutomationStudioChunkEvent): string {
