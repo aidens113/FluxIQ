@@ -70,6 +70,13 @@ describe("FluxIQ.runPipeline", () => {
     await expect(fluxiq.runPipeline(wrong, { rows: [{ n: 1 }] })).rejects.toThrow(/record 0/u);
   });
 
+  it("t1131 finding 16: says how many more records missed the type than the ten it names", async () => {
+    const { fluxiq } = await connect(pipelineScenario());
+    const wrong = pipeline("demo.many-wrong").fromInput("rows").transform({ fn: (records) => records.map(() => ({ n: "not a number" })) }).outputs(doubled).build();
+    const rows = Array.from({ length: 14 }, () => ({ n: 1 }));
+    await expect(fluxiq.runPipeline(wrong, { rows })).rejects.toThrow(/and 4 more/u);
+  });
+
   it("returns a budget_out ending as it is and continues it with resumePipeline", async () => {
     const { fluxiq } = await connect(pipelineScenario({ endBudgetOut: true }));
     const built = doublingPipeline();

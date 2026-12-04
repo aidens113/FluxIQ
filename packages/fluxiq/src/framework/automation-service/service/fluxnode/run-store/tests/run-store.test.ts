@@ -45,7 +45,7 @@ describe("a run's record", () => {
   it("a run Core stopped under reads back waiting for a person, with a handle that continues it", () => {
     const back = fluxNodeRunRestored(recordOf("fnr-3", "p1"), "resume.fnr-0000000003", () => 50);
     expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
-    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000003", projectId: "p1", waitingFor: expect.stringMatching(/Core restarted/u) });
+    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000003", projectId: "p1", waitingFor: expect.stringMatching(/FluxIQ restarted/u) });
     expect(back.owner).toEqual({ principal: "person", actorUserId: "user.ana" });
     expect(back.eventsAfter(0).map((event) => event.type)).toEqual(["step", "cost", "ended"]);
   });
@@ -68,13 +68,13 @@ describe("a run's record", () => {
   });
 
   it("one whose ending was kept asks for its secret inputs beside what it waits for, once, and only where it waits for a person", () => {
-    const kept = (over: Partial<FluxNodeRunResult>) => recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "waiting_for_person", resumeHandle: "resume.fnr-0000000009", waitingFor: "A person needs to allow a lasting act before the run can go on.", waitingReason: "person", ...over } });
+    const kept = (over: Partial<FluxNodeRunResult>) => recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "waiting_for_person", resumeHandle: "resume.fnr-0000000009", waitingFor: "It needs your OK before it does something that cannot be taken back.", waitingReason: "person", ...over } });
     const words = (record: FluxNodeRunRecord) => {
       const back = fluxNodeRunRestored(record, "resume.fnr-0000000009", () => 50);
       expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
       return back.result?.waitingFor;
     };
-    expect(words(kept({}))).toBe(`A person needs to allow a lasting act before the run can go on. ${FLUXNODE_SECRETS_NEEDED}`);
+    expect(words(kept({}))).toBe(`It needs your OK before it does something that cannot be taken back. ${FLUXNODE_SECRETS_NEEDED}`);
     // A run Core restarted under says it once, whichever way its ending was kept, and however often it is read back.
     expect(words(kept({ waitingFor: FLUXNODE_INTERRUPTED }))).toBe(FLUXNODE_SECRETS_NEEDED);
     expect(words(kept({ waitingFor: `Allow it. ${FLUXNODE_SECRETS_NEEDED}` }))).toBe(`Allow it. ${FLUXNODE_SECRETS_NEEDED}`);
@@ -82,7 +82,7 @@ describe("a run's record", () => {
     expect(words(kept({ waitingFor: "w".repeat(4000) }))).toMatch(/^w+ Core restarted, and it never keeps.* from where it was\.$/u);
     const spent = recordOf("fnr-9", "p1", { secretsWithheld: true, result: { ...ended("fnr-9", "p1"), status: "budget_out", resumeHandle: "resume.fnr-0000000009" } });
     expect(words(spent)).toBeUndefined();
-    expect(words({ ...kept({}), secretsWithheld: false })).toBe("A person needs to allow a lasting act before the run can go on.");
+    expect(words({ ...kept({}), secretsWithheld: false })).toBe("It needs your OK before it does something that cannot be taken back.");
   });
 
   it("names exactly the inputs to give again, text or JSON, on every ending that can be carried on, a pipeline's rows included, and tells the same ending", () => {

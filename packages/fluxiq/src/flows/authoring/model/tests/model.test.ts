@@ -48,6 +48,8 @@ describe("automation studio canonical model", () => {
         }
       ]
     };
+    const overRetried = { ...policy, nodes: policy.nodes.map((node) => ({ ...node, retry: { maxAttempts: Number.MAX_SAFE_INTEGER } })) };
+    expect(validatePolicyGraph(overRetried).issues.map((issue) => issue.code)).toContain("policy.too_many_attempts");
     const invalidRegistry = {
       ...signalRegistry,
       definitions: [

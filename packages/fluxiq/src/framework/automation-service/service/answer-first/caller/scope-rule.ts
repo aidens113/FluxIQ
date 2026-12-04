@@ -16,10 +16,6 @@ import type { JsonValue } from "../../../../../core/index.ts";
 import { isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "../../../../../runtime/action-permission-requests/index.ts";
 import type { AutomationStudioAnswerFirstCallerScope } from "../../flow-bootstrap-commands/index.ts";
 
-/** How deep into a value addresses are looked for, and how many strings at most: a call's value is small, and this bounds a strange one. */
-const MOST_DEPTH = 6;
-const MOST_STRINGS = 400;
-
 export type AutomationStudioAnswerFirstScopeRule = {
   /** The classes among `classes` the scope does not grant. */
   notGranted(classes: readonly unknown[]): AutomationStudioActionConsequence[];
@@ -49,20 +45,19 @@ export function automationStudioAnswerFirstScopeRule(scope: AutomationStudioAnsw
 
 function hostsIn(value: JsonValue): string[] {
   const hosts = new Set<string>();
-  let seen = 0;
-  const visit = (node: JsonValue, depth: number): void => {
-    if (seen >= MOST_STRINGS || depth > MOST_DEPTH) return;
+  // Every string of the value, at any depth and in any number, on a stack of its own: the scope is a
+  // check, so an address anywhere in a call's value is held to it (t1131 finding 16).
+  const pending: JsonValue[] = [value];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (typeof node === "string") {
-      seen += 1;
       const host = hostOf(node);
       if (host !== undefined) hosts.add(host);
     } else if (Array.isArray(node)) {
-      for (const item of node) visit(item, depth + 1);
+      for (const item of node) pending.push(item);
     } else if (node !== null && typeof node === "object") {
-      for (const item of Object.values(node)) visit(item, depth + 1);
+      for (const item of Object.values(node)) pending.push(item);
     }
-  };
-  visit(value, 0);
+  }
   return [...hosts];
 }
 

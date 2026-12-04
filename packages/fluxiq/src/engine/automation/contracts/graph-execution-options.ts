@@ -82,10 +82,10 @@ export type AutomationStudioGraphExecutionOptions = {
   startTimer?: (wait: { readonly kind: "region_timeout" | "run_deadline" }, delayMs: number, fire: () => void) => { cancel(): void };
   /**
    * The retry policy every node of this run starts from, overriding Core's
-   * default of three attempts at 250 ms, 1 s and 2 s. A Flow's own metadata and
+   * default of four attempts, 250 ms, 1 s and 2 s apart. A Flow's own metadata and
    * a node's own declaration both outrank it, and `maxRetriesPerAction` caps it.
    */
-  retryPolicy?: { maxAttempts: number; backoffMs: readonly number[] };
+  retryPolicy?: { maxAttempts: number; backoffMs: readonly number[]; growth?: "linear" | "exponential" };
   /** Absolute parent deadline inherited by nested Call Flow executions. */
   deadlineAt?: number;
   /**

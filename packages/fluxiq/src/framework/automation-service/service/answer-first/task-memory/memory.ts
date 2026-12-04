@@ -28,7 +28,7 @@ export type AutomationStudioAnswerFirstTaskMemory = {
   latest?: AutomationStudioAnswerFirstSavedFlow;
   /** Newest last, the last 10. */
   notes: AutomationStudioAnswerFirstTaskNote[];
-  /** Newest last, the last 100. */
+  /** Newest last: the last 100, and any the task can still go on from (`./named-attempts.ts`). */
   attempts: AutomationStudioAnswerFirstAttemptProvenance[];
   /** What the task's latest attempt that acted has done on the site, whatever has run on its Flow since. */
   acts?: AutomationStudioAnswerFirstTaskActs;
@@ -36,6 +36,6 @@ export type AutomationStudioAnswerFirstTaskMemory = {
   actsByScope?: Record<string, AutomationStudioAnswerFirstTaskActs>;
   /** Immutable pipeline enumerations by execution scope. Dataset storage owns rows; the pipeline validates these references and refuses an unreadable one. */
   pipelineSourcesByScope?: Record<string, { snapshotId: string; count: number }>;
-  /** Each Flow this task saved under, newest last, the last 20: what its steps were last known against (`./flow-base.ts`). */
+  /** Each Flow this task saved under, newest last, the last 20 and those it can still go on with: what its steps were last known against (`./flow-base.ts`). */
   flowBases?: AutomationStudioAnswerFirstFlowBase[];
 };

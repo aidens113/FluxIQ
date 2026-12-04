@@ -4,9 +4,13 @@ import type { AutomationStudioProjectDatabaseLease, AutomationStudioProjectDatab
 import { AutomationStudioProjectUnitOfWork } from "../unit-of-work.ts";
 import { AutomationStudioSchemaMigrationRunner } from "../../schema-migrations.ts";
 import { automationStudioSchemaMigrationOrder } from "../../migration-order/index.ts";
-import { AUTOMATION_STUDIO_COMMAND_SCAN_LIMIT as SCAN_LIMIT, AUTOMATION_STUDIO_COMMAND_SCAN_PAGE as SCAN_PAGE, type AutomationStudioCommandRunObservation, type AutomationStudioCommandLedgerMutationProof, type AutomationStudioCommandLedgerOperation, type AutomationStudioCommandConsumptionOwner } from "./contracts.ts";
+import { type AutomationStudioCommandRunObservation, type AutomationStudioCommandLedgerMutationProof, type AutomationStudioCommandLedgerOperation, type AutomationStudioCommandConsumptionOwner } from "./contracts.ts";
 import { AutomationStudioCommandRunAdmission } from "./admission.ts";
 import { AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION } from "./migration.ts";
+import { assertAutomationStudioCommandHistory, assertAutomationStudioCommandRows } from "./project-history.ts";
+import { AutomationStudioCommandRunStanding, type AutomationStudioCommandFacts } from "./run-standing.ts";
+import { automationStudioCommandChangesHead, automationStudioCommandRunChanges } from "./change-log.ts";
+import { AUTOMATION_STUDIO_COMMAND_RUN_MIGRATION } from "./run-migration.ts";
 import { AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION } from "./unsent-migration.ts";
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "../../../../../client-gateway/service/command-ledger/index.ts";
 
@@ -16,18 +20,20 @@ type UnknownRow = { command_id: string; reason: ClientGatewayCommandUnknownReaso
 type UnsentRow = { command_id: string; code: string; refused_at_ms: number; proof_digest: string };
 /** Receipt-only project storage; closed run admission is not wired to Flow execution. */
 export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayCommandLedgerPort {
-  private readonly admissions = new WeakMap<AutomationStudioCommandRunAdmission, { runId: string; first: ClientGatewayCommandClaim | null; owner?: AutomationStudioCommandConsumptionOwner; consumed: Map<string, { ticket: object; claim: ClientGatewayCommandClaim; receipt: ClientGatewayCommandReceipt }> }>();
+  private readonly admissions = new WeakMap<AutomationStudioCommandRunAdmission, { runId: string; first: ClientGatewayCommandClaim | null; owner?: AutomationStudioCommandConsumptionOwner; standing: AutomationStudioCommandRunStanding }>();
   private readonly pipelines = new Set<Promise<unknown>>();
   private closed = false;
   private closing?: Promise<void>;
   /** Commands this store settled as refused before sending: a run's first command may be passed over only for one of these, confirmed again from storage. */
   private readonly refusedUnsent = new Set<string>();
+  /** Set once the project's whole command history was read and held together, by the first run this store admitted or read. */
+  private historyHeld = false;
   private constructor(private readonly lease: AutomationStudioProjectDatabaseLease, private readonly unitOfWork: AutomationStudioProjectUnitOfWork) {}
   static async open(input: { pool: AutomationStudioProjectDatabasePool; projectId: string }): Promise<AutomationStudioProjectCommandLedgerStore> {
     const lease = await input.pool.acquire(input.projectId);
     let unitOfWork: AutomationStudioProjectUnitOfWork | undefined;
     try {
-      await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: automationStudioSchemaMigrationOrder(AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS, [AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION, AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION]) }).migrate();
+      await new AutomationStudioSchemaMigrationRunner({ database: lease.database, migrations: automationStudioSchemaMigrationOrder(AUTOMATION_STUDIO_PROJECT_ADMINISTRATION_MIGRATIONS, [AUTOMATION_STUDIO_COMMAND_LEDGER_MIGRATION, AUTOMATION_STUDIO_COMMAND_UNSENT_MIGRATION, AUTOMATION_STUDIO_COMMAND_RUN_MIGRATION]) }).migrate();
       unitOfWork = await AutomationStudioProjectUnitOfWork.open(input);
       return new AutomationStudioProjectCommandLedgerStore(lease, unitOfWork);
     } catch (error) { await unitOfWork?.close(); await lease.release(); throw error; }
@@ -39,16 +45,17 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
   }
   readRun(runId: string): Promise<AutomationStudioCommandRunObservation> {
     this.runId(runId);
-    return this.pipeline(() => this.lease.database.transaction(sql => this.scanRun(sql, runId)));
+    return this.pipeline(() => this.lease.database.readTransaction(sql => this.scanRun(sql, runId)));
   }
   openRunAdmission(runId: string, owner?: AutomationStudioCommandConsumptionOwner): Promise<AutomationStudioCommandRunAdmission> {
     this.runId(runId);
     if (owner !== undefined && (!owner || typeof owner.resolveConsumed !== "function")) throw new Error("command_ledger.invalid_consumption_owner");
     return this.pipeline(async () => {
-      const observed = await this.lease.database.transaction(sql => this.scanRun(sql, runId));
+      // A snapshot, which holds no writer out while the whole history is read: a claim is judged again in its own transaction.
+      const { observed, seen } = await this.lease.database.readTransaction(async sql => ({ observed: await this.scanRun(sql, runId), seen: await automationStudioCommandChangesHead(sql) }));
       if (observed.records.length) throw new Error("command_ledger.prior_run_claim");
       if (this.closed) throw new Error("command_ledger.closed");
-      const admission = AutomationStudioCommandRunAdmission.create(); this.admissions.set(admission, { runId, first: null, ...(owner ? { owner } : {}), consumed: new Map() }); return admission;
+      const admission = AutomationStudioCommandRunAdmission.create(); this.admissions.set(admission, { runId, first: null, ...(owner ? { owner } : {}), standing: new AutomationStudioCommandRunStanding(owner, seen) }); return admission;
     });
   }
   claimForRun(input: ClientGatewayCommandClaim, admission: AutomationStudioCommandRunAdmission): Promise<{ sendAllowed: boolean; record: ClientGatewayCommandRecord }> {
@@ -57,34 +64,30 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     // A different command after the first is refused at once, before the admission changes, unless the first was
     // consumed, or settled here as never sent; that settlement is confirmed from storage in the claim's own transaction.
     const previous = registered.first;
-    const passesOver = previous !== null && Rules.digest(previous) !== Rules.digest(claim) && (!registered.owner || !registered.consumed.has(previous.binding.commandId));
+    const passesOver = previous !== null && Rules.digest(previous) !== Rules.digest(claim) && (!registered.owner || !registered.standing.hasConsumed(previous.binding.commandId));
     if (passesOver && !this.refusedUnsent.has(previous.binding.commandId)) throw new Error("command_ledger.first_command_only");
     registered.first = this.freeze(structuredClone(claim));
     return this.pipeline(() => this.claimStored(claim, async sql => {
-      const observed = await this.scanRun(sql, registered.runId);
-      if (passesOver && observed.records.find((record) => record.claim.binding.commandId === previous.binding.commandId)?.state !== "refused_unsent") {
+      await this.readChanged(sql, registered.runId, registered.standing);
+      if (passesOver && (await this.readChecked(previous, sql))?.state !== "refused_unsent") {
         registered.first = previous;
         throw new Error("command_ledger.first_command_only");
       }
-      for (const record of observed.records) {
-        if (Rules.digest(record.claim) === Rules.digest(claim)) continue;
-        if (record.state === "refused_unsent") continue;
-        const consumed = registered.consumed.get(record.claim.binding.commandId), original = consumed && registered.owner?.resolveConsumed(consumed.ticket);
-        if (!consumed || !original || Rules.digest(original) !== Rules.digest({ claim: consumed.claim, receipt: consumed.receipt }) || Rules.digest(record.claim) !== Rules.digest(consumed.claim) || Rules.digest(record.receipt) !== Rules.digest(consumed.receipt) || record.state !== "committed" || observed.historicalUnknownCommandIds.includes(record.claim.binding.commandId)) throw new Error("command_ledger.run_claim_conflict");
-      }
+      registered.standing.assertLetsClaim(claim);
     }));
   }
   consumeForRun(admission: AutomationStudioCommandRunAdmission, ticket: object): Promise<void> {
     const registered = this.admissions.get(admission), resolved = registered?.owner?.resolveConsumed(ticket);
     if (!registered || !resolved) throw new Error("command_ledger.foreign_consumption");
     const value = this.freeze(structuredClone(resolved)), claim = this.prepare(value.claim); Rules.validateReceipt(claim, value.receipt);
-    if (claim.binding.runId !== registered.runId || !registered.first || Rules.digest(registered.first) !== Rules.digest(claim) || registered.consumed.has(claim.binding.commandId)) throw new Error("command_ledger.consumption_conflict");
+    if (claim.binding.runId !== registered.runId || !registered.first || Rules.digest(registered.first) !== Rules.digest(claim) || registered.standing.hasConsumed(claim.binding.commandId)) throw new Error("command_ledger.consumption_conflict");
     return this.pipeline(() => this.lease.database.transaction(async sql => {
-      const observed = await this.scanRun(sql, registered.runId), record = observed.records.find(item => item.claim.binding.commandId === claim.binding.commandId);
-      if (!record || record.state !== "committed" || Rules.digest(record.claim) !== Rules.digest(claim) || Rules.digest(record.receipt) !== Rules.digest(value.receipt) || observed.historicalUnknownCommandIds.includes(claim.binding.commandId)) throw new Error("command_ledger.unavailable_consumption");
+      await this.readChanged(sql, registered.runId, registered.standing);
+      const facts = registered.standing.openFacts(claim.binding.commandId);
+      if (!facts || facts.everUnknown || facts.record.state !== "committed" || Rules.digest(facts.record.claim) !== Rules.digest(claim) || Rules.digest(facts.record.receipt) !== Rules.digest(value.receipt)) throw new Error("command_ledger.unavailable_consumption");
       const still = registered.owner!.resolveConsumed(ticket);
-      if (this.closed || !still || Rules.digest(still) !== Rules.digest(value) || registered.consumed.has(claim.binding.commandId)) throw new Error("command_ledger.consumption_conflict");
-      registered.consumed.set(claim.binding.commandId, { ticket, claim: value.claim, receipt: value.receipt });
+      if (this.closed || !still || Rules.digest(still) !== Rules.digest(value) || registered.standing.hasConsumed(claim.binding.commandId)) throw new Error("command_ledger.consumption_conflict");
+      registered.standing.consume(claim.binding.commandId, ticket, value);
     }));
   }
   async claim(input: ClientGatewayCommandClaim): Promise<{ sendAllowed: boolean; record: ClientGatewayCommandRecord }> { const claim = this.prepare(input); return await this.pipeline(() => this.claimStored(claim)); }
@@ -92,7 +95,7 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     const claim = this.prepare(input), commandId = claim.binding.commandId;
     const outcome = await this.unitOfWork.runIdempotent({ ...this.mutation(claim, "claim", claim), ...(validateAdmission ? { validateAdmission } : {}) }, async context => {
       const claimedAt = context.changedAt, proofDigest = Rules.digest({ claim, claimedAt });
-      await context.sql.run("insert into gateway_command_claims(command_id,claim_json,proof_digest,claimed_at_ms) values(?,?,?,?)", [commandId, JSON.stringify(claim), proofDigest, claimedAt]);
+      await context.sql.run("insert into gateway_command_claims(command_id,run_id,claim_json,proof_digest,claimed_at_ms) values(?,?,?,?,?)", [commandId, claim.binding.runId, JSON.stringify(claim), proofDigest, claimedAt]);
       return { commandId, operation: "claim" as const, proofDigest };
     });
     const record = await this.required(claim);
@@ -236,37 +239,46 @@ export class AutomationStudioProjectCommandLedgerStore implements ClientGatewayC
     return promise;
   }
   private freeze<T>(value: T): T { if (value && typeof value === "object") { for (const nested of Object.values(value)) this.freeze(nested); Object.freeze(value); } return value; }
-  private async inventory(sql: AutomationStudioSqlExecutor, table: string, key: string, where = "", limit = SCAN_LIMIT): Promise<Record<string, unknown>[]> {
-    const rows: Record<string, unknown>[] = []; let cursor: string | null = null;
-    for (let page = 0; page <= Math.ceil(limit / SCAN_PAGE); page++) {
-      const found: Record<string, unknown>[] = await sql.all<Record<string, unknown>>(`select * from ${table} where (? is null or ${key}>? collate binary) ${where} order by ${key} collate binary limit ?`, [cursor, cursor, SCAN_PAGE]);
-      if (!found.length) return rows;
-      for (const row of found) { const id = row[key]; if (typeof id !== "string" || !id || cursor !== null && id <= cursor) throw new Error("command_ledger.invalid_inventory_key"); rows.push(row); if (rows.length > limit) throw new Error("command_ledger.scan_limit"); cursor = id; }
-      if (found.length < SCAN_PAGE) return rows;
+  /**
+   * Brings what the run is judged by up to what storage holds now: each of its commands whose rows changed since it was
+   * last asked, read and held together again, and then the rows Core could not have written, of any run. What a command
+   * costs so never depends on how many the run sent before it, and anything another process changed or took away of one
+   * is still refused before the next claim.
+   */
+  private async readChanged(sql: AutomationStudioSqlExecutor, runId: string, standing: AutomationStudioCommandRunStanding): Promise<void> {
+    const changes = await automationStudioCommandRunChanges(sql, runId, standing.seen);
+    for (const { commandId } of changes) {
+      const row = await sql.get<{ claim_json: string }>("select claim_json from gateway_command_claims where command_id = ? and filed_run_id = ?", [commandId, runId]);
+      standing.reread(commandId, row ? await this.facts(sql, runId, commandId, row.claim_json) : undefined);
     }
-    throw new Error("command_ledger.scan_exhausted");
+    await this.assertHistory(sql);
+    // Only once all of it held: a refusal is given again for as long as what it was given for stands.
+    standing.seen = changes.at(-1)?.change ?? standing.seen;
   }
+  private async facts(sql: AutomationStudioSqlExecutor, runId: string, commandId: string, claimJson: string): Promise<AutomationStudioCommandFacts> {
+    const claim = this.decode<ClientGatewayCommandClaim>(claimJson);
+    this.prepare(claim);
+    if (commandId !== claim.binding.commandId || claim.binding.runId !== runId) throw new Error("command_ledger.corrupt_claim_key");
+    const record = await this.readChecked(claim, sql);
+    if (!record) throw new Error("command_ledger.missing_claim");
+    const unknown = await sql.get("select command_id from gateway_command_unknowns where command_id = ?", [commandId]);
+    return { record: this.freeze(record), everUnknown: unknown !== undefined };
+  }
+  private async assertHistory(sql: AutomationStudioSqlExecutor): Promise<void> {
+    if (this.historyHeld) await assertAutomationStudioCommandRows(sql, this.lease.projectId);
+    else await assertAutomationStudioCommandHistory(sql, this.lease.projectId);
+    this.historyHeld = true;
+  }
+  /**
+   * The run's own claims, each read with everything stored of it, in a project whose history holds together. The whole
+   * history is read once by a store; what another process writes after that is still noticed before every claim
+   * (`readChanged`): a row Core could not have written, of any run, and anything changed or lost of this run's own.
+   */
   private async scanRun(sql: AutomationStudioSqlExecutor, runId: string): Promise<AutomationStudioCommandRunObservation> {
-    const rows = await this.inventory(sql, "gateway_command_claims", "command_id"), claims = new Map<string, ClientGatewayCommandClaim>(), records: ClientGatewayCommandRecord[] = [];
-    for (const row of rows) {
-      const claim = this.decode<ClientGatewayCommandClaim>(row.claim_json as string); this.prepare(claim);
-      if (row.command_id !== claim.binding.commandId) throw new Error("command_ledger.corrupt_claim_key");
-      const record = await this.readChecked(claim, sql); if (!record) throw new Error("command_ledger.missing_claim"); claims.set(claim.binding.commandId, claim);
-      if (claim.binding.runId === runId) records.push(record);
-    }
-    const historicalUnknownCommandIds: string[] = [];
-    for (const table of ["gateway_command_receipts", "gateway_command_unknowns", "gateway_command_unsent_refusals"]) {
-      for (const row of await this.inventory(sql, table, "command_id")) {
-        const claim = claims.get(row.command_id as string); if (!claim) throw new Error("command_ledger.orphan_history");
-        if (table === "gateway_command_unknowns" && claim.binding.runId === runId) historicalUnknownCommandIds.push(claim.binding.commandId);
-      }
-    }
-    for (const row of await this.inventory(sql, "mutation_records", "mutation_id", "and (owner_kind='gateway_command' or operation_kind like 'gateway_command.%' or mutation_id like 'command.%')", SCAN_LIMIT * 4)) {
-      const mutationId = row.mutation_id as string, match = /^(command\.[a-f0-9]{64})\.(claim|receipt|unknown|unsent_refusal)$/.exec(mutationId);
-      if (!match || row.owner_kind !== "gateway_command" || row.owner_id !== match[1] || row.operation_kind !== `gateway_command.${match[2]}` || typeof row.request_digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(row.request_digest)) throw new Error("command_ledger.invalid_mutation_inventory");
-      if (row.status === "committed") { if (!claims.has(match[1]!)) throw new Error("command_ledger.orphan_mutation"); }
-      else if (row.status !== "failed" || row.response_json !== null || typeof row.error_json !== "string" || Buffer.byteLength(row.error_json, "utf8") > 8192) throw new Error("command_ledger.invalid_mutation_status");
-    }
-    return this.freeze({ projectId: this.lease.projectId, runId, records, historicalUnknownCommandIds });
+    const rows = await sql.all<{ command_id: string; claim_json: string }>("select command_id, claim_json from gateway_command_claims where filed_run_id = ? order by command_id", [runId]);
+    const facts: AutomationStudioCommandFacts[] = [];
+    for (const row of rows) facts.push(await this.facts(sql, runId, row.command_id, row.claim_json));
+    await this.assertHistory(sql);
+    return Object.freeze({ projectId: this.lease.projectId, runId, records: Object.freeze(facts.map(({ record }) => record)), historicalUnknownCommandIds: Object.freeze(facts.filter(({ everUnknown }) => everUnknown).map(({ record }) => record.claim.binding.commandId)) });
   }
 }

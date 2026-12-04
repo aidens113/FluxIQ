@@ -146,12 +146,13 @@ describe("a Flow-less judge's check whose reply could not be read", () => {
           throw new AutomationStudioLlmProviderError("llm.provider_malformed_response", "Reply was not JSON.", false, 200);
         }
       };
-      const judged = judge(provider, { deadlineMs: 1_000 });
-      await vi.advanceTimersByTimeAsync(1_001);
+      const judged = judge(provider, { deadlineMs: 10_000 });
+      await vi.advanceTimersByTimeAsync(10_001);
       const judgement = await judged;
       expect(judgement).toMatchObject({ verdict: "not_judged", unanswered: true });
       expect(judgement.reason).toContain("ran out of time");
-      expect(seen.length).toBeGreaterThan(2);
+      // At 0 s, again at once, then after 1, 2 and 4 s (t1131): as fast as it failed, it was asked 1,000 times here.
+      expect(seen).toHaveLength(5);
     } finally {
       vi.useRealTimers();
     }

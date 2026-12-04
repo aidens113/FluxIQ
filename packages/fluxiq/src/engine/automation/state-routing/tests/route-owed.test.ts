@@ -66,7 +66,7 @@ function hostAnswering(answer: AutomationStudioRouteReachAnswer | (() => never))
 }
 
 const decide = (hostRuntime: AutomationStudioHostRuntimeBoundary | undefined, node: AutomationStudioFlowNode = viewCart) =>
-  decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt: viewCartNotFound(node), attempts: [addAlreadyDone(), viewCartNotFound(node)], options: { ...click, ...(hostRuntime ? { hostRuntime } : {}) }, guard: automationStudioStateRouteGuard() });
+  decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt: viewCartNotFound(node), attempts: [addAlreadyDone(), viewCartNotFound(node)], options: { ...click, ...(hostRuntime ? { hostRuntime } : {}) }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 
 describe("run-mwz29d50 attempt 2: View cart passed over as never arisen", () => {
   it("is passed over only once the host has brought the page to the cart its recorded effect went to", async () => {

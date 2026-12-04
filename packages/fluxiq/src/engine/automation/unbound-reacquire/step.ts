@@ -3,6 +3,7 @@ import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
 import type { AutomationStudioStepLoopContext } from "../step-loop/index.ts";
 import type { AutomationStudioTargetRefreshResolution } from "../../../runtime/automation-host/contracts/index.ts";
 import type { AutomationStudioParameterRefreshOverlay } from "../parameter-refresh/index.ts";
+import { AutomationStudioHostRun } from "../frames/index.ts";
 import { automationStudioRefreshInputs } from "../parameter-refresh/index.ts";
 import { automationStudioRefreshScope } from "../parameter-refresh/index.ts";
 import { automationStudioRefreshSnapshot } from "../parameter-refresh/index.ts";
@@ -28,8 +29,10 @@ export async function automationStudioUnboundReacquire(ctx: AutomationStudioStep
     scope = { kind: "unreadable", reason: "registry_unreadable" };
   }
   if (scope.kind !== "declared") return ended("unavailable", scope.kind === "absent" ? "no_refresh_declaration" : scope.kind === "unreadable" ? "scope_unreadable" : "scope_rejected");
+  const run = AutomationStudioHostRun.scope(ctx.options.invocation);
+  if (!run) return ended("unavailable", "place_unproved");
   const beforeAction = retried.stateRefs?.beforeAction;
-  const payload = automationStudioRefreshSnapshot({ node, parameters: resolved.values, refresh: scope.refresh, previousAttempt: { attemptId: retried.attemptId, ...(beforeAction ? { beforeAction: { stateSnapshotId: beforeAction.stateSnapshotId, stateRef: beforeAction.stateRef, capturedAt: beforeAction.capturedAt } } : {}) }, failure: retried.failure! });
+  const payload = automationStudioRefreshSnapshot({ ...run, node, parameters: resolved.values, refresh: scope.refresh, previousAttempt: { attemptId: retried.attemptId, ...(beforeAction ? { beforeAction: { stateSnapshotId: beforeAction.stateSnapshotId, stateRef: beforeAction.stateRef, capturedAt: beforeAction.capturedAt } } : {}) }, failure: retried.failure! });
   if (payload.kind !== "copied") return ended("unavailable", "parameters_unreadable");
   const snapshot = payload.value as unknown as AutomationStudioUnboundTargetReacquireRequest;
   const overlay: AutomationStudioParameterRefreshOverlay = { nodeId: node.id, definitionId: node.definitionId, ...(node.definitionVersion ? { definitionVersion: node.definitionVersion } : {}), refresh: scope.refresh, baseline: snapshot.parameters, patches: [], active: false };

@@ -1,7 +1,7 @@
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import { automationStudioActivityInBuild, automationStudioActivityRecoveryChoice, emitAutomationStudioActivityStepRecovering, emitAutomationStudioActivityThought, type AutomationStudioRecoveryNext } from "../../../runtime/activity/index.ts";
 import type { AutomationStudioGraphExecutionTrace, AutomationStudioNodeAttemptTrace } from "../index.ts";
-import { automationStudioAssessAttemptFault, automationStudioContinuationAfterFailure, automationStudioPlannedRetryWait, automationStudioRunEffectCheck, automationStudioRunMayStillAbsorb, automationStudioStopMessage, type AutomationStudioEffectCheckResult, type AutomationStudioFaultAssessment } from "../defensive/index.ts";
+import { automationStudioAssessAttemptFault, automationStudioContinuationAfterFailure, automationStudioPlannedRetryWait, automationStudioRunEffectCheck, automationStudioStopMessage, type AutomationStudioEffectCheckResult, type AutomationStudioFaultAssessment } from "../defensive/index.ts";
 import { chooseAutomationStudioEdge, missingTargetTrace } from "../graph-navigation/index.ts";
 import { runAutomationStudioRecoveryLadder } from "../recovery/index.ts";
 import { executeAutomationStudioNode } from "../node-execution/index.ts";
@@ -76,7 +76,6 @@ export async function automationStudioStepFailedAttempt(
   // Its hint counts from when the refused attempt settled, as the retry wait counts it, not from after its snapshot (t485).
   // A rate limit that stated no wait slows it too, by a growing step (`pacing/rate-limit-pace.ts`, P6 CC8).
   attempts[attemptIndex] = automationStudioPaceAfterRateLimit(runState.pace, failedNode, attempts[attemptIndex]!, fault?.hintedWaitMs);
-  const mayAbsorb = automationStudioRunMayStillAbsorb(runState.defence.runWaitedMs());
   // Settles the step as failed, with its failure's code, so a card can say
   // why ("the page was busy", D8); it opens no "Recovery started" row of
   // its own (D5): the recovery thought below says what recovery chose.
@@ -107,7 +106,6 @@ export async function automationStudioStepFailedAttempt(
     policy: retryPolicy,
     attemptsForNode: ctx.arrival.attempts,
     consumed: ctx.arrival.consumed,
-    mayAbsorb,
     executeNode: async (interference) => {
       const cleared = await executeAutomationStudioNode(flow, interference, values, options, ctx.nextAttemptNumber(), withholding, runState);
       await options.commandRun?.checkpoint();
@@ -127,12 +125,13 @@ export async function automationStudioStepFailedAttempt(
   const settled = attempts[attemptIndex]!;
   const { wait, hint, siteAsked } = automationStudioPlannedRetryWait({
     retryBackoffMs: ladder.kind === "retry" ? ladder.backoffMs : undefined, hintedWaitMs: fault?.hintedWaitMs, settledAt: settled.finishedAt ?? settled.startedAt, now: now(),
-    nodeWaitedMs: runState.defence.nodeWaitedMs(failedNode.id), runWaitedMs: runState.defence.runWaitedMs(), node: failedNode
+    nodeWaitedMs: runState.defence.nodeWaitedMs(failedNode.id), runWaitedMs: runState.defence.runWaitedMs(),
+    lastWaitMs: runState.defence.lastWaitMs(), maxAttempts: retryPolicy.maxAttempts, attemptsMade: ctx.arrival.attempts, node: failedNode
   });
   // What the ladder chose, in a person's words. A stop says what happens next,
   // so it is said once that is known: before On Fail when the Flow has a way on
   // from the failure, else where the run goes on, is fixed or ends (t428).
-  const runFacts = { attempts: ctx.arrival.attempts, actUncertain: fault?.actUncertain === true, mayAbsorb, retryable: automationStudioAttemptIsRetryable(attempts[attemptIndex]!, failedNode, actionEffect), test: automationStudioActivityInBuild(), ...siteAsked };
+  const runFacts = { attempts: ctx.arrival.attempts, actUncertain: fault?.actUncertain === true, retryable: automationStudioAttemptIsRetryable(attempts[attemptIndex]!, failedNode, actionEffect), test: automationStudioActivityInBuild(), ...siteAsked };
   let said = false;
   const tell = (next?: AutomationStudioRecoveryNext): void => {
     if (said) return;

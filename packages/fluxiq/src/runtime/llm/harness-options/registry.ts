@@ -22,7 +22,7 @@ import { automationStudioActionPermissionDenied, type AutomationStudioActionPerm
 import type { AutomationStudioAdaptationPolicy, AutomationStudioFlowScope } from "../../../flows/authoring/model/index.ts";
 import type { AutomationStudioNodeAvailability } from "../../../framework/automation-service/nodes/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
-import { automationStudioLlmEvidenceIsOpeningCallId, automationStudioLlmEvidenceOpeningCallScope } from "../evidence-loop/call-id.ts";
+import { automationStudioLlmEvidenceIsOpeningCallId, automationStudioLlmEvidenceOpeningCallScope } from "../evidence-loop/index.ts";
 import { automationStudioLlmEvidenceRecallBinding, automationStudioLlmEvidenceRecallStore, type AutomationStudioLlmEvidenceRecallStore } from "../evidence-recall/index.ts";
 import { automationStudioLlmPageChannelBinding, type AutomationStudioLlmPageChannel, type AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import { builtinAutomationStudioHarnessOptions } from "./builtin.ts";

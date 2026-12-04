@@ -37,7 +37,7 @@ import {
   AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_MAX_LENGTH,
   AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN,
   AUTOMATION_STUDIO_RUNTIME_TARGET_MAX_HANDLES
-} from "../../harness/structured-response.ts";
+} from "../../harness/index.ts";
 
 /** The key of a handle reference. */
 export const AUTOMATION_STUDIO_PLAN_NODE_HANDLE_KEY = "handle";

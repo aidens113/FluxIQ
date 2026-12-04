@@ -64,6 +64,13 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    */
   loopSignal?: ((signal: AutomationStudioLlmLoopSignal) => AutomationStudioLlmLoopSignalAnswer) | undefined;
   /**
+   * How the loop waits before asking again a provider that did not answer
+   * (`../models/failures/unanswered.ts`), or a model whose decisions in a row could not be used
+   * (`./evidence-loop/unusable-pacing.ts`). Absent, as the run around it waits
+   * (`../models/retry/wait.ts`); a test passes one that spends no time. It resolves early when the signal aborts.
+   */
+  waitForProvider?: ((milliseconds: number, signal?: AbortSignal) => Promise<void>) | undefined;
+  /**
    * Whether the model's loop decision may ask a person (`ask_person`). Absent, it may wherever a `loopSignal` is
    * given. A build ends its round on loop detection's signal but has nobody to ask mid-build, so it says `false`
    * (t1056, `framework/.../flow-bootstrap-commands/loop-signal.ts`).

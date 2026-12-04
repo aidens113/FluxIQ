@@ -78,6 +78,18 @@ describe("the attempt store", () => {
     await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
   });
 
+  it("t1131 finding 16: keeps an attempt that can be carried on however many ended since, and drops ended ones past the newest", async () => {
+    const { store, dir, flows } = await onDisk();
+    const of = (attemptId: string, taskId: string, status: "achieved" | "working"): AutomationStudioAnswerFirstAttemptRecord => ({ ...record(attemptId), attempt: { ...attempt(attemptId, status), taskId } });
+    await store.save("project.1", "flow.1", of("attempt.waiting", "task.waiting", "working"));
+    for (let at = 0; at < 120; at += 1) await store.save("project.1", "flow.1", of(`attempt.${at}`, "task.repeated", "achieved"));
+    const kept = (await new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS).list("project.1", "flow.1")).map((each) => each.attempt.attemptId);
+    expect(kept).toEqual(["attempt.waiting", ...Array.from({ length: 100 }, (_, at) => `attempt.${at + 20}`)]);
+    // Once a later attempt at its task is what the task goes on with, it is ended history too.
+    await store.save("project.1", "flow.1", of("attempt.later", "task.waiting", "achieved"));
+    expect((await store.list("project.1", "flow.1")).map((each) => each.attempt.attemptId)).not.toContain("attempt.waiting");
+  });
+
   it("lives in memory with no data root", async () => {
     const store = new AutomationStudioAnswerFirstAttemptStore({ root: undefined }, { flowDirectory: () => "" }, PROJECTS);
     await store.save("project.1", "flow.1", record("attempt.1"));

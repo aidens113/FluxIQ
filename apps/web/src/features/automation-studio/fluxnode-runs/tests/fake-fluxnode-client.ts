@@ -18,6 +18,8 @@ export type FakeFluxNodeOptions = {
   refuseResume?: { apiCode: string; message: string; issues?: Array<{ path: string; code: string; message: string }> };
   /** Runs `listRuns` lists, newest first, with the result `getRun` answers for each. */
   runs?: Array<{ runId: string; name: string; state: string; startedAt: number; endedAt?: number; result?: Record<string, unknown> }>;
+  /** How many runs one page of `listRuns` holds; all of them when absent. */
+  pageSize?: number;
   /** What `control` and `stop` throw, as a refusal. */
   failControl?: string;
 };
@@ -52,9 +54,13 @@ export function fakeFluxNodeClient(options: FakeFluxNodeOptions = {}) {
       if (options.refuseResume) throw Object.assign(new Error(options.refuseResume.message), options.refuseResume);
       return { runId: `run-${resumed.length + 1}`, name: lastName, state: "running", startedAt: 1, eventsPath: "/x", cost: { calls: 0, tokens: 0, usd: 0 } };
     },
-    listRuns: async (query: { name?: string; state?: string } = {}) => ({
-      runs: (options.runs ?? []).filter((run) => (query.name === undefined || run.name === query.name) && (query.state === undefined || run.state === query.state)).map(({ result: _result, ...run }) => ({ ...run, cost: { calls: 0, tokens: 0, usd: 0 } }))
-    }),
+    listRuns: async (query: { name?: string; state?: string; cursor?: string } = {}) => {
+      const matching = (options.runs ?? []).filter((run) => (query.name === undefined || run.name === query.name) && (query.state === undefined || run.state === query.state));
+      const from = query.cursor === undefined ? 0 : matching.findIndex((run) => run.runId === query.cursor) + 1;
+      const page = matching.slice(from, from + (options.pageSize ?? matching.length));
+      const more = from + page.length < matching.length && page.length > 0;
+      return { runs: page.map(({ result: _result, ...run }) => ({ ...run, cost: { calls: 0, tokens: 0, usd: 0 } })), ...(more ? { nextCursor: page.at(-1)!.runId } : {}) };
+    },
     startFlowRun: async (flowId: string, home: string, request: NonNullable<Parameters<PanelFluxNodeClient["startFlowRun"]>[2]> = {}) => {
       started.push({ flowId, home, ...request });
       if (options.failStart) throw new Error(options.failStart);

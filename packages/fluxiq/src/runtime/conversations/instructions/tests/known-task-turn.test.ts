@@ -22,7 +22,7 @@ const CAPABILITIES = [
   ...parseAutomationStudioPanelCapabilities([{ id: "run.execute", title: "Run a Flow", summary: "Run the Flow now.", phrases: ["run the flow"], consequences: ["create_new"], arguments: [{ name: "projectId", required: true }, { name: "flowId", required: true }] }]),
   AUTOMATION_STUDIO_CONVERSATION_CREATE_HERE.capability
 ];
-const QUICK = { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
 const PAGE = "http://127.0.0.1:4100/classifieds";
 
 let rootDir = "";

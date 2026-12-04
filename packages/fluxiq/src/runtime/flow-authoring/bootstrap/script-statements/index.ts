@@ -48,6 +48,7 @@ export * from "./loop-body.ts";
 export * from "./repeat/index.ts";
 // t785: advice, never a refusal, for a condition that lists literal values the request never says (`./listed-values-advice.ts`), given beside an accepted submission.
 export * from "./part-port-name.ts";
+export * from "./quoted-words.ts";
 export * from "./record-replace-in-repeat.ts";
 export * from "./script-spans.ts";
 export * from "./step-done-when.ts";

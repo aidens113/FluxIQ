@@ -8,6 +8,7 @@ import type { AutomationStudioUnboundTargetReacquireAnswer } from "./contracts/i
 import type { AutomationStudioUnboundTargetReacquireRequest } from "./contracts/index.ts";
 import type { AutomationStudioHostResourcePort } from "./resources.ts";
 import type { AutomationStudioHostStateCapture } from "./capture.ts";
+import type { AutomationStudioHostRunScope } from "./run-scope.ts";
 import type { AutomationStudioRuntimeRepeatObservation, AutomationStudioRuntimeRepeatObservationInput } from "../repeat/index.ts";
 
 export type { AutomationStudioRuntimeRepeatObservation, AutomationStudioRuntimeRepeatObservationInput } from "../repeat/index.ts";
@@ -28,6 +29,8 @@ export type AutomationStudioHostStateSnapshotRef = {
   stateRef: string;
   capturedAt: number;
   summary?: JsonObject;
+  /** The host's digest of the state, the same for two captures of one state; compared for equality alone (`engine/automation/progress/`). */
+  stateDigest?: string;
   /**
    * The host's own token for putting the target back to the state this
    * snapshot was taken in: the same token its tool results state as a step's
@@ -42,7 +45,7 @@ export type AutomationStudioHostStateSnapshotRef = {
   from?: JsonObject;
 };
 
-export type AutomationStudioHostRuntimeActionContext = {
+export type AutomationStudioHostRuntimeActionContext = AutomationStudioHostRunScope & {
   node: AutomationStudioFlowNode;
   attemptId: string;
   inputs: Readonly<Record<string, JsonValue>>;
@@ -200,8 +203,18 @@ export type AutomationStudioHostRuntimeBoundary = {
    * row the step was recorded on (job rerun round 4: every pass's `spot` was
    * the template row's). Optional so a caller that has none still diffs.
    */
-  inspectStateDiff?(input: { before?: AutomationStudioHostStateSnapshotRef; after?: AutomationStudioHostStateSnapshotRef; node: AutomationStudioFlowNode; attemptId: string; inputs?: Readonly<Record<string, JsonValue>> }): JsonObject | Promise<JsonObject>;
+  inspectStateDiff?(input: AutomationStudioHostRunScope & { before?: AutomationStudioHostStateSnapshotRef; after?: AutomationStudioHostStateSnapshotRef; node: AutomationStudioFlowNode; attemptId: string; inputs?: Readonly<Record<string, JsonValue>> }): JsonObject | Promise<JsonObject>;
   rollbackHint?(input: AutomationStudioHostRuntimeActionContext): JsonObject | Promise<JsonObject>;
+  /**
+   * The run `runId` has ended: it finished, failed, was stopped, was parked on a
+   * question, or threw. Told once for each run, when the root graph and all it
+   * ran is over, and never for an invocation nested in it, so a host that keeps
+   * anything for a run keeps it until here and lets it all go now. Core asks the
+   * host nothing more about that run; an attempt that outlived it is captured no
+   * more. It is a notice, not a step: the host acts on nothing, and a throw
+   * changes nothing about the run.
+   */
+  runEnded?(run: { runId: string }): void;
   /**
    * Decides whether an expected state holds. Bound with the rest of the host
    * runtime, so a host that binds nothing keeps Core's unconditional pass.

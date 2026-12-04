@@ -21,6 +21,7 @@ import type { AutomationStudioAnswerFirstRowSink, AutomationStudioAnswerFirstSes
 import type { AutomationStudioAnswerFirstAttemptProvenance, AutomationStudioAnswerFirstTaskMemoryStore } from "../task-memory/index.ts";
 import type { AutomationStudioAnswerFirstWitnesses } from "../witnesses/index.ts";
 import type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
+import type { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import type { AutomationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import type { AutomationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import type { AutomationStudioRunControlGate } from "../../../../../runtime/automation-host/index.ts";
@@ -91,6 +92,10 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   /** A call came back answered, so the page has got to where the Flow starts. */
   arrived: boolean;
   loopsCaught: AutomationStudioTaskAttemptLoopsCaught;
+  /** How its waits for a failing model are taken and what they share: one for all its model work, whichever stage, round or repair turn it is in (`../../../../../runtime/models/retry/pacing.ts`). */
+  pacing: AutomationStudioLlmModelPacing;
+  /** A repair turn ended on what would end every turn after it the same way, and it was said: no other turn asks (`./rounds.ts`). */
+  repairEnded?: boolean | undefined;
   /** Silences of the model service in a row (`../../../../../runtime/answer-first/keep-going/backoff.ts`). */
   backoffs: number;
   /** Time spent waiting on a person or a silent service, which a round's own clock leaves out. */
@@ -106,7 +111,7 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   /** A completion refused again ended this round (`./round.ts`): it reads as a round that kept repeating itself. */
   refusalEndedRound?: boolean | undefined;
   /** Set by a round whose person-only check ended it. */
-  personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | "asks_exhausted" | undefined;
+  personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | undefined;
   /** The refusal the rounds ended on where no model call was ever made: thrown on, to become a setup step (`../setup/`). */
   setupRefusal?: unknown;
   /** The clients its runtime acts through (`../client-wait/`); absent, the runtime needs none. */

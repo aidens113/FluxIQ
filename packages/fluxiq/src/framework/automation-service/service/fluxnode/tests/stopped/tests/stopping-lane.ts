@@ -1,7 +1,8 @@
 // Test support: a kiosk whose runs a Stop is pressed on part way (t1138), and what a stopped run must say. The Stop is the
 // run's own person's (its result is resumable) or a program's (it is not). Every request the scripted model is sent is counted
 // (`asked`), so the cost a stopped run reports is held against the calls it really made, at the price the lane gives each. A
-// call the Stop cut off was made and never answered, so it counts and has no price.
+// call the Stop cut off was made, so it counts; it is charged what its model said it cost where the answer came within the
+// turn an ended call is given (t1131, `runtime/models/retry/call.ts`), as the scripted model's does, and nothing where none came.
 import type { FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { expect, vi } from "vitest";
 import { automationStudioActivityHub } from "../../../../../../../runtime/activity/index.ts";

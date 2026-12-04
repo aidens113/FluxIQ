@@ -167,10 +167,10 @@ All in milliseconds, all optional.
 
 | Field | Min | Max | Core's default | What it bounds |
 | --- | --- | --- | --- | --- |
-| `llmCallMs` | 1000 | 45000 | 20000 | One model call. |
-| `judgeMs` | 30000 | 1800000 | the larger of 120000 and (every call the judge may make × the model-call deadline) + 30000 | The judge. |
+| `llmCallMs` | 1000 | 45000 | 20000 | How long the model service may be silent while it answers one call. Each piece of a reply starts it again. Where the model's adapter reports no progress, the whole call. |
+| `judgeMs` | 30000 | 1800000 | the larger of 120000 and (every call the judge may make × the model-call deadline) + 30000 | How long the judge may go on asking. A reply still coming in is read to its end. |
 | `personWaitMs` | 1000 | 604800000 (7 days) | 600000 (10 minutes) | How long a `person_needed` event waits for your answer before the run ends `waiting_for_person`. |
-| `modelSilence.baseMs` | 1000 | 60000 | 5000 | The first wait when the model service is silent. It doubles each time. |
+| `modelSilence.baseMs` | 1000 | 60000 | 1000 | The first wait when the model service is silent. It doubles each time. |
 | `modelSilence.capMs` | 1000 | 600000 | 60000 | The longest single wait when the model service is silent. |
 
 `modelSilence` changes only the delay between asks. How many times Core asks is never bounded,
@@ -181,8 +181,8 @@ because a run ends with its result or with its budget, not on an outage.
 | Field | Min | Max | Core's default | What it is |
 | --- | --- | --- | --- | --- |
 | `backoffMs` | each 0 | each 30000 | `[250, 1000, 2000]` | The waits between a step's attempts, in order. 1 to 100 entries. |
-| `perNodeMs` | 0 | 3600000 | 60000 (more when you raise `retries`) | The most all waits at one step may add up to. |
-| `perRunMs` | 0 | 86400000 | 300000 (more when you raise `retries`) | The most all waits in one run may add up to. |
+| `perNodeMs` | 0 | 3600000 | 60000 (more when you raise `retries`) | The most all waits at one step may add up to. One you set is shared over the step's retries. |
+| `perRunMs` | 0 | 86400000 | none | The most all waits in one run may add up to. Past it the last wait repeats, so no attempt is made at once. |
 
 `retries` sets how many attempts a step gets. These fields set how long it waits between
 them. See [retries and deadlines](../guides/retries-and-deadlines.md).

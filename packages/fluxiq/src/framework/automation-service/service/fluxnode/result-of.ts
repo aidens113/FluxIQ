@@ -29,13 +29,14 @@ import { fluxNodePathOfAttempt } from "./attempt-path.ts";
 import { FLUXNODE_SUMMARY_ROWS, type FluxNodeCheckBridge } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
 import { fluxNodeInferredType, fluxNodeShapedOutputs, fluxNodeStoredRows, type FluxNodeShapedOutputs } from "./outputs/index.ts";
+import { FLUXNODE_PARKED } from "./run-control/index.ts";
 import { FLUXNODE_INTERRUPTED } from "./run-store/index.ts";
 
 const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> = Object.freeze({
-  permission: "A person needs to allow a lasting act before the run can go on.",
-  person_only_check: "A person needs to clear a check on the page before the run can go on.",
-  stuck_in_a_loop: "The run kept getting stuck, and a person needs to say whether it should keep going.",
-  model_key_locked: "Model access was unavailable. A person needs to check the model configuration before the run can go on.",
+  permission: "It needs your OK before it does something that cannot be taken back.",
+  person_only_check: "It reached something only you can do, such as a sign-in or a check. Finish it there, then carry on.",
+  stuck_in_a_loop: "It kept getting stuck, so it stopped spending to ask you whether to keep going.",
+  model_key_locked: "Model access was unavailable. Check the model settings in FluxIQ, then carry on.",
   client_not_connected: "Connect the client this runs in, then carry this on.",
   interrupted: FLUXNODE_INTERRUPTED
 });
@@ -61,16 +62,18 @@ export type FluxNodeResultInput = {
   endedAt: number;
   /** The run was carrying on an attempt that never opened again: `answered` is that attempt as it stood, and the run ends stopped, or waiting for what must be set up. */
   unopened?: boolean | undefined;
-  /** What a person must set up before the attempt can start (`../answer-first/setup/`): no attempt began, so the run waits for them, in these words. */
+  /** What a person must set up before the attempt can start or go on (`../answer-first/setup/`): the run waits for them, in these words. */
   setup?: { say: string } | undefined;
   /** What a person must connect, in the environment's own words, where the attempt waits for a client (`../answer-first/client-wait/`). */
   connect?: string | undefined;
+  /** The run's host took its place back while a person held it (t1131 H-3): it waits to be resumed, and says so. */
+  parked?: boolean | undefined;
 };
 
 export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<FluxNodeRunResult> {
   const { run, answered } = input;
   const attempt = answered?.attempt;
-  const setup = answered && !input.unopened ? undefined : setupWords(input.setup);
+  const setup = setupWords(input.setup);
   const status = input.failed ? "failed" : setup ? "waiting_for_person" : input.unopened ? "stopped" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
@@ -85,7 +88,7 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     // caller asked of the run is a person's, given where they answered a check or held the run.
     ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && (run.stoppedByPerson || (attempt?.status === "stopped_by_person" && !run.stopRequested))) ? { resumeHandle: input.resumeHandle } : {}),
     ...(input.failed ? { endingCode: input.failed.code, endingCause: failureWords(input.failed.cause) } : {}),
-    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? waitOf(attempt?.status === "waiting_for_person" ? attempt.waitingFor : "person_only_check", input.connect) : {}),
+    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? input.parked ? { waitingFor: FLUXNODE_PARKED, waitingReason: "person" as const } : waitOf(attempt?.status === "waiting_for_person" ? attempt.waitingFor : "person_only_check", input.connect) : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
     ...(lineage.length ? { lineage } : {}),

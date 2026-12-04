@@ -6,16 +6,19 @@
 // **In memory only, on purpose.** A reading is a page view, and it holds page text. What is
 // persisted beside a Flow (the act record, the task's memory) holds none, because it carries
 // across tasks (`runtime/answer-first/act-record/item-names.ts`). So nothing here is written
-// anywhere: a Core that restarted holds none, and the judge is then told the reading was the
-// earlier attempt's and is not held (`./witnesses.ts`), never shown one made up.
+// where another process can read it: a Core that restarted holds none, and the judge is then told
+// the reading was the earlier attempt's and is not held (`./witnesses.ts`), never shown one made up.
+//
+// **Owned by its attempt while it goes on, and by the attempt's task after** (t1131 finding 10): once the attempt's work
+// here is over the reading leaves memory, sealed, and is read back by the task's next attempt, until the task no longer
+// names the attempt (`../held-evidence/`).
 //
 // Keyed by the attempt that holds the reading. A later attempt carrying it keeps the same
 // reading under its own id, so a third attempt, which carries the second's record, finds it too.
 
 import type { JsonObject } from "../../../../../core/index.ts";
-
-/** The most attempts whose reading is held per service: the oldest goes first. A reading is one page view. */
-const MOST_HELD = 32;
+import { AutomationStudioJudgeWitnessPages } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
+import { AutomationStudioAnswerFirstHeldEvidence } from "../held-evidence/index.ts";
 
 export type AutomationStudioAnswerFirstBeforeReadings = {
   /** Holds the reading from before every act `attemptId`'s judge sees. */
@@ -30,16 +33,17 @@ const HELD = new WeakMap<object, AutomationStudioAnswerFirstBeforeReadings>();
 export function automationStudioAnswerFirstBeforeReadingsOf(owner: object): AutomationStudioAnswerFirstBeforeReadings {
   const known = HELD.get(owner);
   if (known) return known;
-  const readings = new Map<string, JsonObject>();
+  const readings = AutomationStudioAnswerFirstHeldEvidence.of(owner).shelf<JsonObject>("before", {
+    // A carried-on attempt's is its journal's finding, with the page kept beside it.
+    written: (before) => JSON.stringify({ before, page: AutomationStudioJudgeWitnessPages.of(before) }),
+    read: (text) => {
+      const { before, page } = JSON.parse(text) as { before: JsonObject; page?: JsonObject };
+      if (page !== undefined) AutomationStudioJudgeWitnessPages.hold({ page }, before);
+      return before;
+    }
+  });
   const made: AutomationStudioAnswerFirstBeforeReadings = {
-    keep(attemptId, before) {
-      readings.delete(attemptId);
-      readings.set(attemptId, before);
-      for (const oldest of readings.keys()) {
-        if (readings.size <= MOST_HELD) break;
-        readings.delete(oldest);
-      }
-    },
+    keep: (attemptId, before) => readings.hold(attemptId, before),
     get: (attemptId) => readings.get(attemptId)
   };
   HELD.set(owner, made);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowDocument } from "./fixture-contracts.ts";
 import type { AutomationNodeExecutionResult } from "../../../components/automation/index.ts";
-import { AUTOMATION_STUDIO_PERSON_NEEDED_CONTROL_KIND, AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../../../runtime/parking/index.ts";
+import { AUTOMATION_STUDIO_PERSON_NEEDED_CONTROL_KIND, AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, automationStudioAskEffect, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../../../runtime/parking/index.ts";
 import { AUTOMATION_STUDIO_PERSON_NEEDED_ASKS_PER_RUN, resumeAutomationStudioGraph, runAutomationStudioGraph, type AutomationStudioGraphExecutionOptions, type AutomationStudioGraphExecutionTrace } from "../index.ts";
 
 const NOW = 1_000;
@@ -132,26 +132,54 @@ describe("a step that meets something only a person can get past", () => {
     expect(trace.values["check.answer"]).toBeUndefined();
   });
 
-  it.each([
-    ["the person presses Stop", AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION, "the person pressed Stop", "answered"],
-    ["nobody answers", null, "nobody answered in time", "expired"]
-  ] as const)("ends failed with a person-needed ending when %s, and runs no ladder", async (_case, value, said, status) => {
+  it("t1131 finding 16: a wait nobody answered parks the run where it stands, takes no route, and goes on from there on Continue", async () => {
     const host = pageHost(new Set(["check"]));
-    const { port } = inPlacePort(value);
+    // A failed route the Flow has: nobody having come must not take it.
+    const flow = pageFlow(["check", "read"], [{ id: "e.failed", sourceNodeId: "check", targetNodeId: "done", sourcePortId: "failed", targetPortId: "in" }]);
+    const asked: AutomationStudioAsk[] = [];
+    const waits: Array<{ expiresAtMs?: number }> = [];
+    const trace = await runAutomationStudioGraph(flow, { ...host.options, parking: { open: (ask) => void asked.push(ask), awaitAnswer: async (_ask, wait) => {
+      waits.push(wait);
+      return undefined;
+    } } });
+
+    expect(waits).toHaveLength(1);
+    expect(waits[0]!.expiresAtMs).toBeUndefined();
+    expect(trace).toMatchObject({ status: "waiting", currentNodeId: "check", parked: { nodeId: "check", ask: { askId: asked[0]!.askId, status: "pending" } } });
+    expect(trace.parked!.expiresAtMs).toBeUndefined();
+    expect(host.executed).toEqual(["check"]);
+    expect(attemptOf(trace, "check")?.ask).toMatchObject({ status: "pending", personNeeded: true });
+
+    const resumed = await resumeAutomationStudioGraph({ flow, trace, resumption: { kind: "answer", answer: choice(asked[0]!.askId, AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION) }, options: host.options });
+    expect(resumed).toMatchObject({ outcome: "resumed", trace: { status: "succeeded" } });
+    expect(host.executed).toEqual(["check", "read"]);
+  });
+
+  it("t1131 finding 16: a question its author gave a time of its own still takes its own way out when nobody answers in it", async () => {
+    const host = pageHost(new Set());
+    const raised: AutomationNodeExecutionResult = { status: "success", route: "success", outputs: {}, effects: [automationStudioAskEffect({ kind: "confirm", parks: true, timeoutMs: 500, onTimeout: "deny", routes: { granted: "success", denied: "failed", timedOut: "failed" }, text: "Go on?" })] };
+    const trace = await runAutomationStudioGraph(pageFlow(["one", "two"]), { ...host.options, nativeNodeExecutor: (request) => Promise.resolve({ result: request.node.id === "one" ? raised : { status: "success", route: "success", outputs: {} } }), parking: { open: () => undefined, awaitAnswer: () => Promise.resolve(undefined) } });
+    expect(trace.status).toBe("failed");
+    expect(attemptOf(trace, "one")?.ask).toMatchObject({ status: "expired", route: "failed" });
+  });
+
+  it("ends failed with a person-needed ending when the person presses Stop, and runs no ladder", async () => {
+    const host = pageHost(new Set(["check"]));
+    const { port } = inPlacePort(AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION);
 
     const trace = await runAutomationStudioGraph(pageFlow(["check", "read"]), { ...host.options, parking: port });
 
     expect(trace.status).toBe("failed");
     expect(trace.currentNodeId).toBe("check");
     expect(trace.message).toContain("a person was needed");
-    expect(trace.message).toContain(said);
+    expect(trace.message).toContain("the person pressed Stop");
     expect(trace.message).toContain("user_intervention_required");
     expect(trace.message).toContain(CHECK_CODE);
     expect(host.executed).toEqual(["check"]);
     const last = trace.attempts.at(-1)!;
     expect(last.nodeId).toBe("check");
     expect(last.failure).toMatchObject({ category: "user_intervention_required", code: CHECK_CODE });
-    expect(last.ask).toMatchObject({ status, route: "failed", personNeeded: true });
+    expect(last.ask).toMatchObject({ status: "answered", route: "failed", personNeeded: true });
     expect(last.recoveryDecision).toBeUndefined();
   });
 
@@ -257,7 +285,7 @@ describe("a run parked durably on a person-needed ask", () => {
     expect(trace.status).toBe("waiting");
     expect(trace.parked?.ask.control?.kind).toBe(AUTOMATION_STUDIO_PERSON_NEEDED_CONTROL_KIND);
     expect(trace.parked?.routes).toEqual({ granted: "success", denied: "failed", timedOut: "failed" });
-    expect(trace.parked?.expiresAtMs).toBe(NOW + 300_000);
+    expect(trace.parked).not.toHaveProperty("expiresAtMs");
     expect(attemptOf(trace, "check")?.ask).toMatchObject({ status: "pending", personNeeded: true });
   });
 
@@ -289,19 +317,22 @@ describe("a run parked durably on a person-needed ask", () => {
     expect(host.executed).toEqual(["read", "check"]);
   });
 
-  it.each([
-    ["Stop", { kind: "answer" as const, answer: choice("check.attempt.2", AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION) }, NOW, "the person pressed Stop"],
-    ["nobody answering", { kind: "timeout" as const }, NOW + 300_000, "nobody answered in time"]
-  ])("resumes down failed on %s and ends with the person-needed ending", async (_case, resumption, resumedAt, said) => {
+  it("t1131 finding 16: is never settled by nobody having answered, however long it has stood", async () => {
+    const { trace, host, flow } = await parkedAtCheck();
+    const resumed = await resumeAutomationStudioGraph({ flow, trace, resumption: { kind: "timeout" }, options: { ...host.options, now: () => NOW + 365 * 24 * 3_600_000 } });
+    expect(resumed).toMatchObject({ outcome: "refused", reason: "not_expired" });
+    expect(host.executed).toEqual(["check"]);
+  });
+
+  it("resumes down failed on Stop and ends with the person-needed ending", async () => {
     const { trace, host, flow } = await parkedAtCheck();
 
-    const actualResumption = resumption.kind === "answer" ? { ...resumption, answer: { ...resumption.answer, askId: trace.parked!.ask.askId } } : resumption;
-    const resumed = await resumeAutomationStudioGraph({ flow, trace, resumption: actualResumption, options: { ...host.options, now: () => resumedAt } });
+    const resumed = await resumeAutomationStudioGraph({ flow, trace, resumption: { kind: "answer", answer: choice(trace.parked!.ask.askId, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION) }, options: host.options });
 
     expect(resumed.outcome).toBe("resumed");
     const run = (resumed as { trace: AutomationStudioGraphExecutionTrace }).trace;
     expect(run.status).toBe("failed");
-    expect(run.message).toContain(said);
+    expect(run.message).toContain("the person pressed Stop");
     expect(run.message).toContain(CHECK_CODE);
     expect(host.executed).toEqual(["check"]);
     const last = run.attempts.at(-1)!;

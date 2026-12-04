@@ -1,3 +1,4 @@
+import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../../../components/automation/timing/index.ts";
 import type { PolicyGraph } from "../index.ts";
 import { validateConditionExpression } from "./condition.ts";
 import { addIssue, result, type AutomationStudioValidationIssue, type AutomationStudioValidationResult } from "../../../executable/validation/index.ts";
@@ -21,6 +22,9 @@ export function validatePolicyGraph(policy: PolicyGraph): AutomationStudioValida
     }
     if (node.retry.maxAttempts < 0) {
       addIssue(issues, "error", "policy.invalid_retry", "Node retry maxAttempts must be zero or greater.", `${path}.retry.maxAttempts`);
+    }
+    if (node.retry.maxAttempts > AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS) {
+      addIssue(issues, "error", "policy.too_many_attempts", `A step can be tried at most ${AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS} times, the first try included.`, `${path}.retry.maxAttempts`);
     }
     validateConditionExpression(node.eligibility, issues, `${path}.eligibility`);
     validateConditionExpression(node.successConditions, issues, `${path}.successConditions`);

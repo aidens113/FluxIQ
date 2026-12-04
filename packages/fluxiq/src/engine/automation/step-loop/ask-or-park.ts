@@ -60,7 +60,7 @@ export async function automationStudioStepAskOrPark(
         variables: Object.fromEntries(runState.variables),
         loops: Object.fromEntries(runState.loops),
         stepsTaken: step.stepIndex + 1,
-        maxSteps: ctx.maxSteps,
+        maxSteps: ctx.allowance.carried(ctx, step.stepIndex),
         ...(options.callFlowAttemptPath?.length ? { callFlowAttemptPath: [...options.callFlowAttemptPath] } : {})
       }
     });
@@ -148,6 +148,11 @@ async function openAutomationStudioAsk(options: AutomationStudioGraphExecutionOp
  * Waits for the answer without returning from the run, for a port that can hold
  * one open. Nothing back means this run parks instead and is resumed from its
  * trace later, which is the shape that survives a restart.
+ *
+ * A question with no deadline of its own is never settled by nobody having
+ * answered (t1131 finding 16): a port that stops waiting on one leaves the run
+ * parked on it, whatever the ask's routes say. A cancelled run is not parked:
+ * it leaves by the route and is ended before another step.
  */
 async function settleAskInPlace(options: AutomationStudioGraphExecutionOptions, parked: AutomationStudioParkedRun): Promise<AutomationStudioAskSettlement | undefined> {
   const port = options.parking;
@@ -156,6 +161,7 @@ async function settleAskInPlace(options: AutomationStudioGraphExecutionOptions, 
     ...(parked.expiresAtMs !== undefined ? { expiresAtMs: parked.expiresAtMs } : {}),
     ...(options.signal ? { signal: options.signal } : {})
   });
+  if (!answer && parked.expiresAtMs === undefined && options.signal?.aborted !== true) return undefined;
   // A port that waited as long as it was told and came back with nothing has
   // established the expiry by having waited, so no clock is consulted here.
   return automationStudioAskSettlement(parked, answer, options.now?.() ?? Date.now());

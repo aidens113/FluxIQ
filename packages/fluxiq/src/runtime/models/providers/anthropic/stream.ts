@@ -4,8 +4,13 @@ import { isRecord } from "../../transport/index.ts";
 
 export type AutomationStudioAnthropicStreamReply = { envelope: Record<string, unknown>; raw: Uint8Array };
 
-/** Bounded SSE assembly. Delta usage is cumulative, and a message_stop is mandatory. */
-export async function readAutomationStudioAnthropicStream(response: Response, maxBytes: number, signal: AbortSignal, progress: (envelope: Record<string, unknown>) => void): Promise<AutomationStudioAnthropicStreamReply> {
+/**
+ * SSE assembly, bounded in what it holds: the message, and one unfinished frame. The frames it travels in are many times its
+ * size, and are kept, for the caller's record, only while they are within the same bound; past it `raw` is the message itself. Delta usage is cumulative, and a message_stop is mandatory. `progress` is told, as each event is
+ * read, the message so far and how many bytes of the model's own output have arrived: what a call that fails part-way is
+ * charged by. `heard` is told every piece once the message has begun, a ping included: what a reply still on its way is known by.
+ */
+export async function readAutomationStudioAnthropicStream(response: Response, maxBytes: number, signal: AbortSignal, progress: (envelope: Record<string, unknown>, outputBytes: number) => void, heard: () => void): Promise<AutomationStudioAnthropicStreamReply> {
   if (Number(response.headers.get("content-length")) > maxBytes) throw oversize();
   if (!response.body) throw malformed();
   const reader = response.body.getReader();
@@ -13,12 +18,23 @@ export async function readAutomationStudioAnthropicStream(response: Response, ma
   const chunks: Uint8Array[] = [];
   let total = 0;
   let pending = "";
+  let outputBytes = 0;
+  let held = 0;
+  const hold = (bytes: number): void => {
+    held += bytes;
+    if (held > maxBytes) throw oversize();
+  };
   let envelope: Record<string, unknown> | undefined;
   let stopped = false;
   const blocks: Array<Record<string, unknown>> = [];
   const active = new Set<number>();
   const toolInputs = new Map<number, string>();
-  const cancel =() => { void reader.cancel(signal.reason).catch(/* best-effort: the call has already ended */ () => undefined); };
+  const holding = (piece: string): number => {
+    const bytes = Buffer.byteLength(piece, "utf8");
+    hold(bytes);
+    return bytes;
+  };
+  const cancel = () => { void reader.cancel(signal.reason).catch(/* best-effort: the call has already ended */ () => undefined); };
   const event = (frame: string) => {
     const data = frame.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
     if (!data) return;
@@ -26,6 +42,7 @@ export async function readAutomationStudioAnthropicStream(response: Response, ma
     try { value = JSON.parse(data); } catch { throw malformed(); }
     if (!isRecord(value) || typeof value.type !== "string") throw malformed();
     if (value.type === "ping") return;
+    if (value.type !== "content_block_delta") hold(Buffer.byteLength(data, "utf8"));
     if (value.type === "error") {
       const type = isRecord(value.error) ? value.error.type : undefined;
       // Prose is never attached to a stream failure, which could quote input.
@@ -42,6 +59,8 @@ export async function readAutomationStudioAnthropicStream(response: Response, ma
     } else if (value.type === "content_block_delta") {
       if (!Number.isInteger(value.index) || !active.has(value.index as number) || !isRecord(value.delta)) throw malformed();
       const block = blocks[value.index as number]!;
+      for (const piece of [value.delta.text, value.delta.partial_json, value.delta.thinking]) if (typeof piece === "string") outputBytes += holding(piece);
+      if (typeof value.delta.signature === "string") holding(value.delta.signature);
       if (value.delta.type === "text_delta") {
         if (block.type !== "text" || typeof value.delta.text !== "string") throw malformed();
         block.text = String(block.text ?? "") + value.delta.text;
@@ -68,15 +87,15 @@ export async function readAutomationStudioAnthropicStream(response: Response, ma
       if (!envelope || active.size || !envelope.stop_reason) throw malformed();
       stopped = true;
     }
-    if (envelope) progress(envelope);
+    if (envelope) progress(envelope, outputBytes);
   };
   try {
     while (!stopped) {
       const next = await raceAutomationStudioProviderSignal(reader.read(), signal, cancel);
       if (next.done) break;
       total += next.value.byteLength;
-      if (total > maxBytes) throw oversize();
-      chunks.push(next.value);
+      if (total <= maxBytes) chunks.push(next.value);
+      else chunks.length = 0;
       // Normalize CRLF before frame splitting, including a CR split over chunks.
       try { pending += decoder.decode(next.value, { stream: true }); } catch { throw malformed(); }
       pending = pending.replace(/\r\n/g, "\n");
@@ -87,10 +106,13 @@ export async function readAutomationStudioAnthropicStream(response: Response, ma
         if (stopped && frame.trim()) throw malformed();
         event(frame);
       }
+      if (envelope) heard();
+      if (pending.length > maxBytes) throw oversize();
     }
     try { pending += decoder.decode(); } catch { throw malformed(); }
     if (!stopped && pending.trim()) event(pending);
     if (!stopped || !envelope) throw malformed();
+    if (total > maxBytes) return { envelope, raw: new TextEncoder().encode(JSON.stringify(envelope)) };
     const raw = new Uint8Array(total);
     let offset = 0;
     for (const chunk of chunks) {

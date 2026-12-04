@@ -1,5 +1,5 @@
-// A model provider that is not answering: counted on its own, and an unbroken
-// run of it ends the loop as exactly that.
+// A model provider that is not answering: counted on its own, and asked again,
+// with a widening wait, until it answers.
 //
 // **The failure this closes (live run `run-muq05kas-058193f0`, 2026-10-01,
 // during a DeepSeek outage).** Every decision call waited out its 45-second
@@ -13,13 +13,20 @@
 // Nothing arrived, so nothing was wrong with the model's work and nothing is
 // said to the model. A timeout, an unreachable network, a server error and a
 // rate limit are the provider not answering; one of them followed by an answer
-// is a moment, and the loop asks again. Three in a row is an outage, and the
-// loop ends `llm_evidence_loop.provider_unavailable` rather than spending the
-// person's time on more waits: the build says so plainly and keeps what it
-// had (`../flow-bootstrap/unfinished-build/provider-unavailable.ts`).
+// is a moment, and the loop asks again.
+//
+// **No count of them ends the loop (t1131).** Three in a row used to end it
+// `llm_evidence_loop.provider_unavailable`, and the round with it. A provider
+// that is not answering is a recoverable failure, and "a build never gives up on
+// a recoverable failure" (user, 2026-10-07): the loop asks again until the
+// provider answers or the person stops it, waiting between asks
+// (`unansweredWaitMs`). Every one of them waits the one schedule's own wait
+// first (`../retry/schedule.ts`), so an outage is never a tight loop: a timeout
+// too, since only the adapter knows whether it really waited out its deadline. A
+// provider that answers with a refusal (a rejected key, an empty balance) is not
+// one of these and ends the loop as before (`./failure-disposition.ts`).
 
-/** Unanswered decision calls in a row after which the loop ends. */
-export const AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_MAX_PROVIDER_UNANSWERED_IN_A_ROW = 3;
+import { automationStudioLlmModelWaitMs } from "../retry/schedule.ts";
 
 /**
  * The provider codes for a call that got no answer. A reply that arrived and
@@ -31,15 +38,18 @@ const UNANSWERED_CODES: ReadonlySet<string> = new Set([
   "llm.provider_timeout",
   "llm.provider_network_error",
   "llm.provider_http_error",
-  "llm.provider_rate_limited"
+  "llm.provider_rate_limited",
+  // A throw nobody named: nothing arrived, and nothing says it will not next time.
+  "llm.provider_request_failed"
 ]);
 
 /** What each code means for the person, as a clause. */
 const CODE_SAID: Readonly<Record<string, string>> = Object.freeze({
-  "llm.provider_timeout": "it did not answer before the time allowed for each request ran out",
+  "llm.provider_timeout": "it went silent for longer than FluxIQ waits for a word from it",
   "llm.provider_network_error": "it could not be reached",
   "llm.provider_http_error": "it answered with a server error",
-  "llm.provider_rate_limited": "it turned the requests away as too many"
+  "llm.provider_rate_limited": "it turned the requests away as too many",
+  "llm.provider_request_failed": "the request to it failed"
 });
 
 /** Whether a failed decision call's codes say the provider gave no answer. */
@@ -49,7 +59,7 @@ export function automationStudioLlmProviderUnanswered(issueCodes: readonly strin
 
 /** How a loop the provider stopped answering ended. */
 export type AutomationStudioLlmEvidenceLoopProviderUnavailable = {
-  /** The unbroken run of unanswered calls that ended the loop. */
+  /** The unbroken run of unanswered calls the loop is in. */
   inARow: number;
   /** The codes of that run, commonest first. */
   codes: string[];
@@ -63,16 +73,21 @@ export type AutomationStudioLlmEvidenceLoopProviderUnavailable = {
   replied: boolean;
 };
 
-/** The loop's count of unanswered decision calls. */
+/** The loop's run of unanswered decision calls. */
 export type AutomationStudioLlmProviderUnansweredCount = {
   /** Something arrived, whatever it then said: the run is broken. */
   answered(): void;
-  /** One more call with no answer. True when it is the one that ends the loop. */
-  unanswered(code: string): boolean;
+  /** One more call with no answer: how long to wait before asking again (header). Never an ending. */
+  unanswered(code: string): number;
   summary(): AutomationStudioLlmEvidenceLoopProviderUnavailable;
 };
 
-export function automationStudioLlmProviderUnansweredCount(maxInARow: number = AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_MAX_PROVIDER_UNANSWERED_IN_A_ROW): AutomationStudioLlmProviderUnansweredCount {
+/** The wait before asking again after the `inARow`th unanswered call of a run (header). */
+export function automationStudioLlmProviderUnansweredWaitMs(inARow: number): number {
+  return automationStudioLlmModelWaitMs(inARow - 1);
+}
+
+export function automationStudioLlmProviderUnansweredCount(): AutomationStudioLlmProviderUnansweredCount {
   let run: string[] = [];
   let replied = false;
   return {
@@ -82,7 +97,7 @@ export function automationStudioLlmProviderUnansweredCount(maxInARow: number = A
     },
     unanswered(code) {
       run.push(code);
-      return run.length >= maxInARow;
+      return automationStudioLlmProviderUnansweredWaitMs(run.length);
     },
     summary() {
       const counts = new Map<string, number>();

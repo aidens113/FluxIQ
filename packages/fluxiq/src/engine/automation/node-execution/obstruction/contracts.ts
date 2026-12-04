@@ -31,13 +31,13 @@ export type AutomationStudioObstructionWayOut = {
 export type AutomationStudioObstruction = {
   /** The layer's opaque identity, as `AutomationStudioClearedLayer.id`. */
   id?: string;
-  /** The layer's own name, bounded to 120 characters. */
+  /** The layer's own name, screened and kept whole. */
   name?: string;
   kind: AutomationStudioClearedLayerKind;
   /** The client's opaque reference to the target it covered, at most 80 characters. */
   covers?: string;
   /** For a `rate_limit` only, and only when the page stated it: how long until the site lets one more act through, in milliseconds. */
   retryAfterMs?: number;
-  /** Its ways out, in the client's order; at most six are kept. */
+  /** Its ways out, in the client's order; every one is kept. */
   dismiss: AutomationStudioObstructionWayOut[];
 };

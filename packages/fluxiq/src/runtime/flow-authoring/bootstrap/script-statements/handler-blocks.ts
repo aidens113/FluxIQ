@@ -36,6 +36,7 @@ import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_STATE_NODE_IDS } from "../plan/index.t
 import { automationStudioDispositionAllowedAt, type AutomationStudioLifecycleEvent } from "../../../../components/automation/control-flow/index.ts";
 import type { AutomationStudioFlowScriptBlock, AutomationStudioFlowScriptEntry, AutomationStudioFlowScriptStep } from "../authoring/index.ts";
 import { automationStudioFlowScriptFactGone, automationStudioFlowScriptFacts } from "./fact-condition.ts";
+import { scriptStatementQuoted } from "./quoted-words.ts";
 import { scriptStatementRefusal } from "./statement-refusal.ts";
 
 /** The event each `on <event>` word registers for (C3). */
@@ -78,7 +79,7 @@ export function automationStudioFlowScriptHandlerSteps(input: {
   }
   const scope = readScope(handler.scope.toLowerCase().replace(/\s+/gu, " ").trim());
   if (!scope) {
-    return refused("flow_script.handler_invalid", `${at} says "on ${handler.event} ${handler.scope.slice(0, 60)}". Say where it applies after the event: \`for <step label>\` (several with commas), \`for this part\`, or \`everywhere\`; with none it applies to the block it is written in.`, handler.line);
+    return refused("flow_script.handler_invalid", `${at} says ${scriptStatementQuoted(`on ${handler.event} ${handler.scope}`)}. Say where it applies after the event: \`for <step label>\` (several with commas), \`for this part\`, or \`everywhere\`; with none it applies to the block it is written in.`, handler.line);
   }
   if (scope.kind !== "automation" && handler.parent === undefined) {
     return refused("flow_script.handler_invalid", `${at} is written where no block has a step, so "for this part" names nothing. Write it inside the block whose steps it covers, or say \`everywhere\`.`, handler.line);
@@ -91,8 +92,8 @@ export function automationStudioFlowScriptHandlerSteps(input: {
       const key = input.keyOf(label);
       if (key === undefined) {
         return refused("flow_script.handler_invalid", input.elsewhere(label)
-          ? `${at} is for "${label.slice(0, 60)}", a step of another block. A handler for steps is written inside their block.`
-          : `${at} is for "${label.slice(0, 60)}", which labels no step of the block it is written in.`, handler.line);
+          ? `${at} is for ${scriptStatementQuoted(label)}, a step of another block. A handler for steps is written inside their block.`
+          : `${at} is for ${scriptStatementQuoted(label)}, which labels no step of the block it is written in.`, handler.line);
       }
       nodeIds.push(key);
     }
@@ -103,7 +104,7 @@ export function automationStudioFlowScriptHandlerSteps(input: {
   }
   const disposition = readDisposition(then.text);
   const thenAt = `The \`then:\` at line ${then.line}`;
-  if (!disposition) return refused("flow_script.handler_then_invalid", `${thenAt} says ${JSON.stringify(then.text.slice(0, 60))}. Write \`carry on\`, \`go to <checkpoint step>\`, \`use <output> = <value>\` or \`give up\`.`, then.line);
+  if (!disposition) return refused("flow_script.handler_then_invalid", `${thenAt} says ${scriptStatementQuoted(then.text)}. Write \`carry on\`, \`go to <checkpoint step>\`, \`use <output> = <value>\` or \`give up\`.`, then.line);
   // The static half of C5's table is the handler-end node's own (`nodes/control-flow/handler-end.ts`).
   const allowed = automationStudioDispositionAllowedAt(EVENTS[handler.event]!, disposition.kind);
   if (!allowed && disposition.kind === "resume") {
@@ -116,7 +117,7 @@ export function automationStudioFlowScriptHandlerSteps(input: {
   if (disposition.kind === "route") {
     const checkpointId = input.checkpointOf(disposition.label);
     if (checkpointId === undefined) {
-      return refused("flow_script.handler_then_invalid", `${thenAt} goes to "${disposition.label.slice(0, 60)}", which is not a step marked \`checkpoint: yes\`. A handler brings the run back only to a checkpoint: mark that step, or name one that is.`, then.line);
+      return refused("flow_script.handler_then_invalid", `${thenAt} goes to ${scriptStatementQuoted(disposition.label)}, which is not a step marked \`checkpoint: yes\`. A handler brings the run back only to a checkpoint: mark that step, or name one that is.`, then.line);
     }
     parameters.checkpointId = checkpointId;
   }
@@ -125,7 +126,7 @@ export function automationStudioFlowScriptHandlerSteps(input: {
     parameters.outputs = {};
     for (const pair of disposition.pairs) {
       const written = OUTPUT_PAIR.exec(pair);
-      if (!written) return refused("flow_script.handler_then_invalid", `${thenAt} uses ${JSON.stringify(pair.slice(0, 60))}. Name each value the failed step should have given and what stands in for it: \`use <output> = $step.<label>.<output>\`, comma separated.`, then.line);
+      if (!written) return refused("flow_script.handler_then_invalid", `${thenAt} uses ${scriptStatementQuoted(pair)}. Name each value the failed step should have given and what stands in for it: \`use <output> = $step.<label>.<output>\`, comma separated.`, then.line);
       entries.push({ key: `outputs.${written[1]}`, lines: [written[2]!.trim()], line: then.line });
     }
   }

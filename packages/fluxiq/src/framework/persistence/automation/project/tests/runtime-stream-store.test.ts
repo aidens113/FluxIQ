@@ -43,6 +43,31 @@ describe("AutomationStudioProjectRuntimeStreamStore", () => {
     await rm(rootDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
   });
 
+  it("B-12: lists the newest run of each Flow in one read, however far behind the project's newest a Flow's last run is", async () => {
+    const pool = openPool();
+    for (const flowId of ["flow.busy", "flow.quiet", "flow.never"]) await seedFlow(pool, "project.runtime", flowId);
+    const store = await AutomationStudioProjectRuntimeStreamStore.open({ pool, projectId: "project.runtime" });
+    await store.upsertRunSummary(runOf("flow.quiet", "run.quiet.old", 5));
+    await store.upsertRunSummary(runOf("flow.quiet", "run.quiet.new", 10));
+    for (let index = 0; index < 150; index += 1) await store.upsertRunSummary(runOf("flow.busy", `run.busy.${String(index).padStart(3, "0")}`, 1_000 + index));
+
+    const newest = await store.listRunSummaries({ onePerFlow: true, sort: "updated", direction: "desc", limit: 100, offset: 0 });
+    expect(newest.total).toBe(2);
+    expect(newest.runs.map((run) => [run.flowId, run.runId])).toEqual([["flow.busy", "run.busy.149"], ["flow.quiet", "run.quiet.new"]]);
+    // The plain listing's first page of 100 never reaches the quiet Flow's run.
+    const plain = await store.listRunSummaries({ sort: "updated", direction: "desc", limit: 100, offset: 0 });
+    expect(plain.total).toBe(152);
+    expect(plain.runs.some((run) => run.flowId === "flow.quiet")).toBe(false);
+    // Pages of one run for each Flow never share a Flow, and a filter applies before the one is chosen.
+    const second = await store.listRunSummaries({ onePerFlow: true, sort: "updated", direction: "desc", limit: 1, offset: 1 });
+    expect(second.runs.map((run) => run.runId)).toEqual(["run.quiet.new"]);
+    const oldest = await store.listRunSummaries({ onePerFlow: true, sort: "updated", direction: "asc", limit: 10, offset: 0 });
+    expect(oldest.runs.map((run) => run.runId)).toEqual(["run.quiet.old", "run.busy.000"]);
+    const one = await store.listRunSummaries({ onePerFlow: true, flowId: "flow.quiet", limit: 10, offset: 0 });
+    expect(one).toMatchObject({ total: 1, runs: [{ runId: "run.quiet.new" }] });
+    await store.close();
+  });
+
   it("stores run summaries and one ordered runtime event stream without legacy JSONL rewrites", async () => {
     const pool = openPool();
     await seedFlow(pool, "project.runtime", "flow.checkout");
@@ -457,6 +482,11 @@ async function filesUnder(directory: string): Promise<string[]> {
 async function seedProject(pool: AutomationStudioProjectDatabasePool, projectId: string): Promise<void> {
   const admin = await AutomationStudioProjectAdministration.open({ pool, projectId });
   await admin.close();
+}
+
+/** A run of `flowId` last updated at `updatedAt`. */
+function runOf(flowId: string, runId: string, updatedAt: number): any {
+  return { ...runSummary({ runId, actionAttemptCount: 0, updatedAt }), flowId };
 }
 
 async function seedFlow(pool: AutomationStudioProjectDatabasePool, projectId: string, flowId: string): Promise<void> {

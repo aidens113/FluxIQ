@@ -494,11 +494,13 @@ steps, withheld excusal and per-step verdicts; the walker sends the same calls.
   member's pass failing, and the loop goes no further. `ended` from any other
   member, or outside a do-while, reads as `failed`. A last member the test
   only checks (`replay: "verify"`) never moves on, so the span runs once.
-- **The bound** of a list or while span is For Each's default `maxIterations`
-  (`automationStudioFlowDraftReplayLoopBound`, 100). More rows than that, or a
-  while span past it, fail every member `core.replay.loop_bound`. A do-while's
-  bound is its routing's `most`, else the Repeat node's default `most` (50);
-  reaching it ends the loop without a failure, as the Repeat's `done` does.
+- **No count of passes ends a span** (t1131). A list runs every row. A do-while
+  ends by its last member, or at an author's `most`, which is no failure, as the
+  Repeat's `done` is none. A do-while, and a while whose check still holds, fail
+  their last member `core.replay.no_progress` once three passes in a row made no
+  progress, by the engine's own rule ([what progress is](#what-progress-is)).
+  Under an author's `most` a pass no state was seen in is not counted, for up to
+  1,000 of them.
 - **No rows known** -- the list step was verified or failed, the host sent no
   `outputs`, the rows are not records, or the caller gave no `nodeOf` node
   lookup -- leaves the span unplanned: it runs once on the explored row and is
@@ -681,12 +683,13 @@ do-while repeat on the read through that step:
 `{"step": <read>, "change": "repeat", "while": <next page>, "most"?: n}`
 (`runtime/flow-authoring/draft/amendment/schema.ts`; `through` defaults to `while`).
 The parse (`runtime/llm/evidence-loop-decision.ts`) drops as malformed a
-`while` with `over`, a `most` without `while`, a `most` that is not an integer
-from 1 to 500, and a `through` that differs from `while`. The routing is
+`while` with `over`, a `most` without `while`, a `most` that is not a whole
+number from 1, and a `through` that differs from `while`. The routing is
 `{kind: "repeat", through, while, most?}` (`runtime/flow-authoring/draft/routing.ts`,
 `automationStudioFlowDraftRepeatIsWhile`): the span, from the read through
 the moving step, runs, then runs again while its last step succeeds. Absent
-`most`, the Repeat node's default of 50 passes applies. `over` keeps its two
+`most`, no count of passes applies: the loop runs until its last step ends it,
+or fails for repair once three passes in a row got nowhere (`repeat.no_progress`). `over` keeps its two
 meanings, a list loop and a while loop whose check comes first. Every step
 between the read and the moving step is in the span and runs on every pass
 (a dialog dismissed, a wait).
@@ -696,18 +699,65 @@ between the read and the moving step is in the span and runs on every pass
 with `last.success` back to the loop's Merge, every `branch`-role output of
 the last step's node (`ended` for Next page) and the Repeat's `done` into an
 exit Merge, and the exit falling into the step after the span. The Repeat
-node (`components/automation/control-flow/repeat.ts`) is a bounded pass counter: it keeps its
+node (`components/automation/control-flow/repeat.ts`) is a pass counter: it keeps its
 count through `context.iteration` as For Each does, routes `body` with
-`{pass: n}` while fewer than `most` passes have begun, and otherwise routes
-`done`, a success whose message says the loop reached its most passes, and
-the Flow carries on. Neither an `ended` exit nor the bound fails the run; a
+`{pass: n}` while fewer than `most` passes have begun, when its author wrote
+`most`, and otherwise routes `done`, a success whose message says the loop reached
+its most passes, and the Flow carries on. Neither an `ended` exit nor the bound fails the run; a
 `failed` from the last step is a failure as anywhere else. A do-while whose
 last step declares no `branch` output and that carries no `most` is refused
 `flow_draft.repeat_while_never_ends`, and one on the Flow's first step is
-refused `flow_draft.repeat_not_after_its_source`. The executor's step
-allowance (`framework/automation-service/executor/graph-run.ts`) and the state-routing progress
-mark (`engine/automation/state-routing/progress-guard.ts`) count Repeat passes
-as they count For Each's.
+refused `flow_draft.repeat_not_after_its_source`.
+
+#### What progress is
+
+One rule, in one place (`engine/automation/progress/`; t1131, user, 2026-10-02: "if
+it keeps looping back to the same step and not progressing enough times, it
+should count as failed"). A pass of a loop makes progress when one of its steps
+stores a row no earlier pass of that loop stored, or is in a state that loop has
+not been in. Coming back to a state it was in is none: the same thing loaded
+again, two views taking turns. A pass nothing can be seen of is none either. Each
+step is weighed once, as it settles, against the loop's own set of digests, which
+is kept for the run, per frame, across every time the loop is entered again on
+the same item of the list loops around it. A called Subflow's steps count for the
+pass that called it.
+
+A row is told apart by its own fields: what a read mints afresh each time (a
+key starting `$`, a handle, an evidence reference; `minted-field.ts`) is no part
+of it (`stored-row-digest.ts`), so the same rows read again store nothing new.
+And a row is progress by what it holds that the run was given
+(`own-making.ts`). What the run makes itself, a loop's pass number, a constant,
+a sum or a random number from Core's own nodes, a variable only such values
+were written to, makes no row new: rows a step of Core's own wrote out are
+weighed by the fields bound to something a host, a called Flow or a person
+gave, and not at all when there is none. A Repeat that only numbers its own
+passes therefore ends as one storing the same row again does, unless its author
+wrote `most`. Not told apart, and so still counted as given: a value this frame
+did not see made (one a called Flow's caller handed it, one a run carried over a
+park), a variable read by a binding rather than Get Variable, and the output of
+any node outside the list in `own-making.ts`.
+
+A state is compared by digest: the host's own (`stateDigest` on a captured
+snapshot, which leaves out what differs between two captures of one state), else
+the digest of the snapshot's summary.
+
+| Who reads it | What it does |
+| --- | --- |
+| `repeat-progress/` | A Repeat whose last three passes made no progress fails its arrival for the next one, `repeat.no_progress`, and the Flow goes to repair. Under an author's `most`, a pass no state was seen in is not counted, since that number ends the loop, for as many as `AUTOMATION_STUDIO_MAX_UNSEEN_PASSES` (1,000, a safety bound on the number itself). |
+| `iteration-allowance.ts` | Without a caller's own `maxSteps`, a run may take 250 steps in a row without progress (`AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS`). A Repeat's pass that begins after one that progressed (or one its author's number asked for and nothing could be seen of) holds `maxStepsPerIteration` steps of its own when that is more, counted from the arrival that begins it; they go back when the loop's head is arrived at again or a step settles outside the loop, so a cycle the run goes round after or beside a loop has only the 250, counted from where the pass's steps went back (what a pass took on its own is not held against the steps after it). The written number is held to `AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS` (10,000, a safety bound on the number itself): more is refused in plain words where a Flow is saved, imported, compiled or patched (`flows/executable/validation/steps-per-pass.ts`), and a stored one is held to it where it is read. A parked run carries no more than its progress gave it. A node's first success, a For Each item not reached before and each of that item's steps, a new row, and a loop's new state are progress; a pass, a list read again and a repeated visit are not. A retry is not one of those steps: how often one arrival at a node may try it is its policy's. The ending says how many steps got nowhere, after which node and step of the run, and where it stopped. |
+| `state-routing/progress-guard.ts`, `step-loop/lifecycle/route-guard.ts` | A run may be sent back to one place three times with no progress in between; the next return fails the step. After a route that is taken, the steps and items walked again are given their steps again. |
+| `runtime/llm/node-tools/replay/span.ts` | A build's test of a repeat, over the same tracker. |
+
+Between steps a run gives the process a turn, one every
+`AUTOMATION_STUDIO_STEPS_BETWEEN_TURNS` steps (`step-loop/turn.ts`): a run whose
+steps never leave the thread, with or without a command run to check, holds no
+timer, deadline, Stop or other run up. The runtime repeat guard reads the list a
+For Each holds once, for the list the loop holds
+(`engine/automation/repeat/checkpoint.ts`), so a pass costs what its own item
+costs however long the list.
+
+No saved Flow's run is given a `maxSteps`: it ends by its end, a failing step, a
+person's Stop, its deadline, or these.
 
 **The route comes from the dispatch** (`framework/automation-service/io-policy.ts`,
 `engine/automation/node-execution/`). An action names the route a success

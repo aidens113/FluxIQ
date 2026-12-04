@@ -136,6 +136,22 @@ describe("the runs waiting for their secret inputs", () => {
     expect((await loadWaitingRuns(client, { flowId: "f1" })).runs.map((each) => each.runId)).toEqual(["run-3"]);
   });
 
+  it("leave out one a later run carried on, however many pages of its FluxNode's runs come before that run (t1131)", async () => {
+    const runs = [
+      ...Array.from({ length: 5 }, (_each, at) => run(`run-${9 - at}`, 90 - at * 10, { status: "achieved", attemptId: `attempt-${9 - at}`, secretInputsNeeded: undefined, waitingFor: undefined, resumeHandle: undefined })),
+      run("run-4", 40, { status: "achieved", attemptId: "attempt-2", secretInputsNeeded: undefined, waitingFor: undefined, resumeHandle: undefined }),
+      run("run-2", 20, { attemptId: "attempt-2" })
+    ];
+    expect((await loadWaitingRuns(fakeFluxNodeClient({ runs, pageSize: 2 }))).runs.map((each) => each.runId)).toEqual([]);
+  });
+
+  it("say so when the server gives the same page cursor twice, and never read round again (t1131)", async () => {
+    const client = fakeFluxNodeClient({ runs: [run("run-2", 20, { attemptId: "attempt-2" })] });
+    const listRuns = client.listRuns.bind(client);
+    const repeating = { ...client, listRuns: async (query: Parameters<typeof client.listRuns>[0]) => (query?.name === undefined ? listRuns(query) : { runs: [], nextCursor: "page-2" }) };
+    await expect(loadWaitingRuns(repeating)).rejects.toThrow("The server gave the runs page cursor page-2 twice.");
+  });
+
   itShows("show each with its form, and one carried on is gone", async () => {
     const client = fakeFluxNodeClient({ runs: [run("run-3", 30, { attemptId: undefined })] });
     replacePanelFluxNodeClient(client);

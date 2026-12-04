@@ -166,7 +166,7 @@ function isSkippedCount(value: unknown): value is number {
 }
 
 function readActs(value: unknown, issues: Set<string>): AutomationStudioAttemptAct[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) {
+  if (!Array.isArray(value)) {
     issues.add("task_result.invalid_acts");
     return null;
   }
@@ -187,7 +187,7 @@ function readAnswer(value: unknown): { text: string; author: "model" } | null {
 }
 
 function readFrom(value: unknown): AutomationStudioTaskResultFrom[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const from: AutomationStudioTaskResultFrom[] = [];
   for (const item of value) {
     if (!isPlainRecord(item) || !hasOnlyKeys(item, FROM_KEYS)) return null;

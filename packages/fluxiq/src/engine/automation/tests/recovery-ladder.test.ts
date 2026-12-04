@@ -75,6 +75,13 @@ describe("the recovery ladder and the run's LLM setting", () => {
     expect(trace.attempts[0]?.recoveryDecision?.selected).toMatchObject({ kind: "deterministic_path", edgeId: "act.recover", targetNodeId: "recover" });
   });
 
+  it("asks no model in a part run's budget, which states written routes and no count of model attempts (t1131)", async () => {
+    // As `project-parts/run/run-part.ts` starts a part run: the model is off by `allowLlmDiagnosis`, not by a zero count.
+    const trace = await run(recoverableFlow, { allowLlmDiagnosis: false, recoveryBudget: { maxRecoveryAttemptsPerSubflow: 1, maxReroutesPerRun: 1 } });
+    expect(candidateKinds(trace.attempts[0])).not.toContain("llm_diagnosis");
+    expect(trace.status).toBe("succeeded");
+  });
+
   it("offers the LLM rung when the LLM is on", async () => {
     const trace = await run(failingFlow, { allowLlmDiagnosis: true });
 

@@ -33,7 +33,7 @@ function opening(outcome: ChatTaskOutcome, options: AnswerModelOptions): Opening
       return undefined;
     case "waiting_for_person": {
       const words = waitingWords(attempt.waitingFor, content);
-      // What a FluxNode run waits for is said as Core said it.
+      // What a FluxNode run waits for (setup, the person, a client) is said as Core said it.
       if (outcome.waitingWords !== undefined) return { kind: "waiting", headline: outcome.waitingReason === "setup" ? "It needs setting up first" : words.headline, lead: outcome.waitingWords };
       return { kind: "waiting", ...words };
     }

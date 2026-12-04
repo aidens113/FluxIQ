@@ -12,16 +12,10 @@
 
 import type { AutomationStudioSiteResetValueWitness } from "./value-tracker.ts";
 
-/** Core's bound on one read's shown values, as on its controls: a read reporting more reports none. */
-const MAX_VALUES = 2_000;
-/** Core's bound on one step's replaced values (`./value-witness.ts`). */
-const MAX_REPLACED = 256;
-
-/** A read's shown values, when every place and value is an opaque token and there are at most `MAX_VALUES` (header); otherwise none. */
+/** A read's shown values, however many, when every place and value is an opaque token (header); otherwise none. */
 export function automationStudioSiteResetValuesOf(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value);
-  if (entries.length > MAX_VALUES) return undefined;
   const values: Record<string, string> = {};
   for (const [place, shown] of entries) {
     if (!token(place) || !token(shown)) return undefined;
@@ -32,10 +26,11 @@ export function automationStudioSiteResetValuesOf(value: unknown): Record<string
 
 /**
  * A step diff's replaced values (header), with `location` -- the address the run executed the step at, as its caller reads
- * it -- in place of the diff's own; none where its page or any replacement is malformed, or it replaced none or too many.
+ * it -- in place of the diff's own; none where its page or any replacement is malformed, or it replaced none. Every replacement is
+ * kept, however many the step made.
  */
 export function automationStudioSiteResetValueWitnessOf(value: unknown, location?: string): AutomationStudioSiteResetValueWitness | undefined {
-  if (!isRecord(value) || !token(value.page) || !Array.isArray(value.replaced) || !value.replaced.length || value.replaced.length > MAX_REPLACED) return undefined;
+  if (!isRecord(value) || !token(value.page) || !Array.isArray(value.replaced) || !value.replaced.length) return undefined;
   const replaced: Array<AutomationStudioSiteResetValueWitness["replaced"][number]> = [];
   for (const entry of value.replaced as unknown[]) {
     if (!isRecord(entry) || !token(entry.place) || !token(entry.from) || !token(entry.to)) return undefined;

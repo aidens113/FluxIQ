@@ -78,7 +78,7 @@ const decisionsAsked = {
 
 /** A loop with no loop signal, as a candidate build, a subflow builder or the project supervisor runs one. */
 const unsignalled = (decide: ReturnType<typeof vi.fn>, extra: Partial<AutomationStudioLlmEvidenceLoopInput> = {}) => runAutomationStudioLlmEvidenceLoop({
-  tools, decide, executeTool: stuckSite(), dryRun: false, propagateDecisionErrors: true, unusableDecisions: { stalled: () => stalled }, ...extra
+  tools, decide, executeTool: stuckSite(), dryRun: false, propagateDecisionErrors: true, unusableDecisions: { stalled: () => stalled }, waitForProvider: async () => {}, ...extra
 });
 
 describe("a loop with no loop signal", () => {
@@ -211,7 +211,7 @@ describe("a loop with no loop signal that never stops repeating", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: stuckSite(), dryRun: false, completionSchema: { type: "object" }, propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => stalled }, budget: { maxCostUsd: 0.25 }
+      unusableDecisions: { stalled: () => stalled }, waitForProvider: async () => {}, budget: { maxCostUsd: 0.25 }
     });
 
     expect(result).toMatchObject({ ok: false, code: "llm_evidence_loop.iteration_limit", exhaustion: { bound: "budget", budgetBound: "cost" } });
@@ -225,23 +225,29 @@ describe("a loop with no loop signal that never stops repeating", () => {
 // of what a failed call means (`../../unusable-decision.ts`, `../../../models/failures/disposition.ts`).
 describe("a provider that keeps failing and bills nothing", () => {
   /** A provider whose every call fails with `error` and reports no usage. */
-  const failing = (error: () => Error) => {
+  const failing = (error: () => Error, stopAfter?: { calls: number; controller: AbortController }) => {
     let calls = 0;
     const provider: AutomationStudioLlmProvider = {
       metadata: { provider: "deepseek", model: "deepseek-flash" },
       estimateCostUsd: ({ inputTokens, outputTokens }) => (inputTokens * 0.3 + outputTokens * 1.2) / 1_000_000,
-      runTask: async () => {
+      runTask: async (_request, execution) => {
+        // A sign of a reply each time: without one, several timeouts in a row wait for the person (`../../../../../models/retry/timeouts-in-a-row.ts`).
+        execution?.progress?.();
         calls += 1;
         if (calls > RUNAWAY) throw new Error("runaway: nothing ended the loop");
+        // The person pressing Stop, after this many calls.
+        if (stopAfter && calls >= stopAfter.calls) stopAfter.controller.abort();
         throw error();
       }
     };
     return { provider, calls: () => calls };
   };
   /** The build's own decide: a failure that only spent a call is asked again; any other ends the loop (`automationStudioLlmUnusableDecisionError`). */
-  const decideThrough = (provider: AutomationStudioLlmProvider) => vi.fn(async ({ iteration, tools: offered, evidence, decisionSchema, canComplete }: Parameters<AutomationStudioLlmEvidenceLoopInput["decide"]>[0]) => {
+  const decideThrough = (provider: AutomationStudioLlmProvider) => vi.fn(async ({ iteration, tools: offered, evidence, decisionSchema, canComplete, signal }: Parameters<AutomationStudioLlmEvidenceLoopInput["decide"]>[0]) => {
     const result = await runAutomationStudioLlmHarness({
       taskKind: "evidence_tool_decision", projectId: "project.one", flowId: "flow.one", instructions: [],
+      // The provider retry's waits, spent at once; the loop's stop reaches the call.
+      providerRetry: { wait: async () => {} }, ...(signal ? { signal } : {}),
       evidenceLoop: { iteration, tools: offered, evidence: evidence.map((item) => ({ ...item })), decisionSchema, completionSchema: { type: "object" }, canComplete },
       provider, tokenLimits: { maxInputTokens: 992_000, maxOutputTokens: 8_000, maxTotalTokens: 1_000_000 }, expectedOutput: "evidence_tool_decision", deniedEvidenceKeys: []
     });
@@ -250,9 +256,9 @@ describe("a provider that keeps failing and bills nothing", () => {
     if (spent) throw spent;
     throw new Error(`provider failure: ${result.diagnostics.filter((item) => item.severity === "error").map((item) => item.code).join(",")}`);
   });
-  const run = (provider: AutomationStudioLlmProvider) => runAutomationStudioLlmEvidenceLoop({
+  const run = (provider: AutomationStudioLlmProvider, signal?: AbortSignal) => runAutomationStudioLlmEvidenceLoop({
     tools, decide: decideThrough(provider), executeTool: stuckSite(), dryRun: false, completionSchema: { type: "object" }, propagateDecisionErrors: true,
-    unusableDecisions: { stalled: () => stalled }, budget: { maxCostUsd: 0.25 }
+    unusableDecisions: { stalled: () => stalled }, budget: { maxCostUsd: 0.25 }, waitForProvider: async () => {}, ...(signal ? { signal } : {})
   });
 
   it.each([
@@ -265,18 +271,19 @@ describe("a provider that keeps failing and bills nothing", () => {
     expect(calls()).toBe(1);
   });
 
-  it("ends a provider that never answers as the provider being unavailable, never by looping to the clock", async () => {
-    const { provider, calls } = failing(() => new AutomationStudioLlmProviderError("llm.provider_timeout", "timed out", true));
-    const result = await run(provider);
-    expect(result).toMatchObject({ ok: false, code: "llm_evidence_loop.provider_unavailable", providerUnavailable: { codes: ["llm.provider_timeout"] } });
-    expect(calls()).toBeLessThan(20);
+  it("asks a provider that never answers again, past the old three in a row, until the person stops it (t1131)", async () => {
+    const controller = new AbortController();
+    const { provider, calls } = failing(() => new AutomationStudioLlmProviderError("llm.provider_timeout", "timed out", true), { calls: 12, controller });
+    const result = await run(provider, controller.signal);
+    expect(result).toMatchObject({ ok: false, code: "llm_evidence_loop.cancelled" });
+    expect(calls()).toBe(12);
   });
 
-  it("ends a provider whose replies arrive unreadable and unbilled as the provider failing, not as the model's unusable replies", async () => {
-    const { provider, calls } = failing(() => new AutomationStudioLlmProviderError("llm.provider_malformed_response", "not json"));
-    const result = await run(provider);
-    expect(result).toMatchObject({ ok: false, code: "llm_evidence_loop.provider_unavailable", providerUnavailable: { codes: ["llm.provider_malformed_response"] } });
-    expect(calls()).toBeLessThan(20);
-    expect(result.accounting.estimatedCostUsd).toBe(0);
+  it("asks again a provider whose replies arrive unreadable and unbilled, past the old three, until the person stops it, paying nothing", async () => {
+    const controller = new AbortController();
+    const { provider, calls } = failing(() => new AutomationStudioLlmProviderError("llm.provider_malformed_response", "not json"), { calls: 12, controller });
+    const ended = await run(provider, controller.signal).then((result) => result, (error: unknown) => error);
+    expect(calls()).toBe(12);
+    expect(ended).toMatchObject({ ok: false, code: "llm_evidence_loop.cancelled", accounting: { estimatedCostUsd: 0 } });
   });
 });

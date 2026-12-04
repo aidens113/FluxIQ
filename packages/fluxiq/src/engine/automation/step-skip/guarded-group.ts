@@ -16,18 +16,13 @@ import { chooseAutomationStudioEdge } from "../graph-navigation/edge.ts";
 const MERGE_DEFINITION_ID = "builtin.control.merge";
 
 /**
- * The most steps a guarded group's success path may run before it reaches the
- * join. A guarded group is a handful of steps (a wait, an acknowledgement); the
- * bound keeps the walk finite on any graph, a cycle or a long chain included.
- */
-const MAX_GUARDED_STEPS = 32;
-
-/**
  * The node's join and the steps its success path runs before it, in order
  * (`[]` for a lone optional step), or nothing when the node has not the
  * optional shape: a `failed` edge into a Merge that its `success` path reaches
  * through steps that do not branch -- each has a `success` way on and no
- * `failed` route of its own -- within `MAX_GUARDED_STEPS` steps, none revisited.
+ * `failed` route of its own -- however many, none revisited. The walk is finite
+ * on any graph because it never visits a step twice; it once also stopped at 32
+ * steps, so a longer group was not found (t1131).
  */
 export function automationStudioOptionalStepGuardedGroup(flow: Pick<AutomationStudioFlowDocument, "nodes" | "edges">, node: AutomationStudioFlowNode): { join: string; steps: string[] } | undefined {
   const success = chooseAutomationStudioEdge(flow, node.id, "success", node.definitionId);
@@ -35,10 +30,12 @@ export function automationStudioOptionalStepGuardedGroup(flow: Pick<AutomationSt
   if (!failed || !success || flow.nodes.find((candidate) => candidate.id === failed.targetNodeId)?.definitionId !== MERGE_DEFINITION_ID) return undefined;
   const join = failed.targetNodeId;
   const steps: string[] = [];
+  const visited = new Set<string>();
   let at = success.targetNodeId;
-  for (let count = 0; count <= MAX_GUARDED_STEPS; count += 1) {
+  for (;;) {
     if (at === join) return { join, steps };
-    if (steps.includes(at)) return undefined;
+    if (visited.has(at)) return undefined;
+    visited.add(at);
     const step = flow.nodes.find((candidate) => candidate.id === at);
     if (!step || flow.edges.some((edge) => edge.sourceNodeId === at && edge.sourcePortId === "failed")) return undefined;
     steps.push(at);
@@ -46,5 +43,4 @@ export function automationStudioOptionalStepGuardedGroup(flow: Pick<AutomationSt
     if (!next) return undefined;
     at = next.targetNodeId;
   }
-  return undefined;
 }

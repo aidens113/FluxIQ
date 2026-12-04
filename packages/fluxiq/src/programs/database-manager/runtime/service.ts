@@ -151,7 +151,7 @@ export class DatabaseManagerService {
   private async recordMigrationRun(run: MigrationRun): Promise<MigrationRun> {
     if (!this.state) return run;
     await this.state.update((state) => {
-      state.migrationRuns = [run, ...state.migrationRuns].slice(0, 500);
+      state.migrationRuns = [run, ...state.migrationRuns];
     });
     return run;
   }

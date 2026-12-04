@@ -167,7 +167,7 @@ export type ChatTaskOutcome = {
   secretInputsNeeded?: readonly SecretInputNeeded[];
   /** What the offline engine did in a FluxNode run: shown on the answer. Not part of the contract's records. */
   offline?: { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
-  /** What a FluxNode run waits for, in Core's words, shown in place of the standard line. Not part of the contract's records. */
+  /** What a FluxNode run waits for (setup, the person, a client), in Core's words, shown in place of the standard line. Not part of the contract's records. */
   waitingWords?: string;
   /** Why a FluxNode run waits, where Core says (`FluxNodeRunResultView.waitingReason`). Not part of the contract's records. */
   waitingReason?: "person" | "setup" | "client";

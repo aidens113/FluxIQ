@@ -22,7 +22,7 @@ import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "..
 import { automationStudioAnswerFirstApplyProven } from "../apply-proven/index.ts";
 import { automationStudioAnswerFirstAnswerToConnect } from "../client-to-connect/index.ts";
 import { automationStudioAnswerFirstReplayKept, automationStudioAnswerFirstWholeRunYes } from "../completion/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING } from "../interrupted/index.ts";
+import { AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING, AUTOMATION_STUDIO_ANSWER_FIRST_PERMISSION_MISSING } from "../interrupted/index.ts";
 import { automationStudioAnswerFirstTriedAsContract } from "../loop-signal/index.ts";
 import { automationStudioAnswerFirstAccounting } from "./accounting.ts";
 import { automationStudioAnswerFirstHeldStated, automationStudioAnswerFirstSaveDraft } from "./draft-save.ts";
@@ -42,7 +42,7 @@ const STOP_CONFIRMED_MISSING = "This was confirmed, and you stopped the task bef
 const TAKEN_MISSING = "Nothing checked this result: checking was turned off for this task.";
 /** Said where the runtime whose client the attempt waits for has no words of its own. */
 const CONNECT = "Connect the client this runs in, then carry this on.";
-const SESSION_END = { achieved: "succeeded", taken_unverified: "succeeded", budget_out: "failed", stopped_by_person: "cancelled", waiting_for_check: "failed", waiting_for_client: "failed" } as const;
+const SESSION_END = { achieved: "succeeded", taken_unverified: "succeeded", budget_out: "failed", stopped_by_person: "cancelled", waiting_for_check: "failed", waiting_for_permission: "failed", waiting_for_client: "failed" } as const;
 
 export async function automationStudioAnswerFirstFinish(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationStudioAnswerFirstRoundsEnding): Promise<AutomationStudioGenerateFlowBootstrapAdaptationAnswered> {
   const { input } = run;
@@ -66,10 +66,10 @@ export async function automationStudioAnswerFirstFinish(run: AutomationStudioAns
   const summary = ending === "achieved" ? "What the attempt did, as a Flow." : "What the attempt had done when it ended, as a Flow.";
   const draft = await automationStudioAnswerFirstSaveDraft(run, summary);
   if (draft.kind === "kept") automationStudioAnswerFirstSay("The steps were not saved as a Flow", "I could not write what I did as a Flow this time, so I kept the steps with this attempt.");
-  // A wait is for a check only a person can clear, or for a client only they can connect: a caught loop never parks (t885 fix 34), so no ending waits on one.
+  // A wait is for a check only a person can clear, for the task's permission question as it started, or for a client only they can connect: a caught loop never parks (t885 fix 34), so no ending waits on one.
   const connect = ending === "waiting_for_client" ? run.clients?.connect ?? CONNECT : undefined;
-  const missing = ending === "achieved" ? undefined : ending === "budget_out" ? BUDGET_MISSING : ending === "stopped_by_person" ? (run.completion.state.achieved ? STOP_CONFIRMED_MISSING : STOP_MISSING) : ending === "taken_unverified" ? TAKEN_MISSING : connect ?? AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING;
-  const status = ending === "waiting_for_client" ? { status: "waiting_for_person" as const, waitingFor: "client_not_connected" as const } : ending === "waiting_for_check" ? { status: "waiting_for_person" as const, waitingFor: "person_only_check" as const } : { status: ending === "taken_unverified" ? "achieved" as const : ending };
+  const missing = ending === "achieved" ? undefined : ending === "budget_out" ? BUDGET_MISSING : ending === "stopped_by_person" ? (run.completion.state.achieved ? STOP_CONFIRMED_MISSING : STOP_MISSING) : ending === "taken_unverified" ? TAKEN_MISSING : ending === "waiting_for_permission" ? AUTOMATION_STUDIO_ANSWER_FIRST_PERMISSION_MISSING : connect ?? AUTOMATION_STUDIO_ANSWER_FIRST_CHECK_MISSING;
+  const status = ending === "waiting_for_client" ? { status: "waiting_for_person" as const, waitingFor: "client_not_connected" as const } : ending === "waiting_for_check" ? { status: "waiting_for_person" as const, waitingFor: "person_only_check" as const } : ending === "waiting_for_permission" ? { status: "waiting_for_person" as const, waitingFor: "permission" as const } : { status: ending === "taken_unverified" ? "achieved" as const : ending };
   const checked = automationStudioAnswerFirstEnding({ attempt: automationStudioAnswerFirstAttemptAs(run, status), result: automationStudioAnswerFirstResultAs(run, rows, missing) });
   const saved = await storedEnding(run, checked, draft.kind === "saved" ? draft.record.candidateId : undefined, draft.kind === "kept" ? draft.why : undefined);
   const candidateId = draft.kind === "saved" ? draft.record.candidateId : undefined;

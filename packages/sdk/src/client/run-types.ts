@@ -2,6 +2,7 @@
 
 import type { JsonObject } from "@fluxiq/contracts/core";
 import type { FluxNodeOptions, FluxNodeRunContext, FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
+import type { UnreachableNotice } from "./unreachable-notice.ts";
 import type { AnyFluxNode, FluxNodeOverridesInput } from "../define/index.ts";
 
 /** The `person_needed` event: only a person can go on. */
@@ -21,6 +22,9 @@ export type TransformFunction = (records: JsonObject[]) => JsonObject[] | Promis
  * - `onPersonNeeded`: answers a person-only moment; without it the run ends `waiting_for_person`
  *   with a resume handle;
  * - `onEvent`: sees every event, for progress;
+ * - `onUnreachable`: told on every wait while the server cannot be reached since the last event (how long, and when the
+ *   next try is), so a program can decide to stop: it reads on after the last event when the server returns, and aborting
+ *   `signal` ends the wait;
  * - `transforms`: the SDK transforms the engine may ask for, by callback name;
  * - `context`: where and for whom the run happens (`FluxNodeRunContext`: home project, an existing Flow, task identity,
  *   thread, the client session, ...); the connection's settings still go as its `clientSettings`. Not offered on a
@@ -32,6 +36,7 @@ export type RunOptions = {
   overrides?: FluxNodeOptions & FluxNodeOverridesInput;
   onPersonNeeded?: (event: PersonNeeded) => PersonAnswer | Promise<PersonAnswer>;
   onEvent?: (event: FluxNodeRunEvent) => void;
+  onUnreachable?: (notice: UnreachableNotice) => void;
   transforms?: Record<string, TransformFunction>;
   context?: FluxNodeRunContext;
   correlationId?: string;
@@ -43,11 +48,11 @@ export type RunOptions = {
  *
  * - `after`: the event to read on from (0 for all); `signal`: aborting it stops following, never the run;
  * - `node`: the FluxNode whose `check` answers a `check_needed`; `onPersonNeeded`, `transforms`: as a run's;
- * - `onEvent`: sees every event.
+ * - `onEvent`: sees every event; `onUnreachable`: told on every wait while the server cannot be reached.
  *
  * Only what has a handler here is answered: an event this process cannot answer is left for the one that can.
  */
-export type FollowOptions = Pick<RunOptions, "onPersonNeeded" | "onEvent" | "transforms"> & {
+export type FollowOptions = Pick<RunOptions, "onPersonNeeded" | "onEvent" | "onUnreachable" | "transforms"> & {
   after?: number;
   signal?: AbortSignal;
   node?: AnyFluxNode;

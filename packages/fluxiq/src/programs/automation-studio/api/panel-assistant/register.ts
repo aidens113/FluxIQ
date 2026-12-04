@@ -151,21 +151,15 @@ export function registerPanelAssistantEndpoints(dependencies: PanelAssistantApiD
   return assistant;
 }
 
-/** How far back the person's turn is looked for: Core answers a message at once, so it is among the last few. */
-const PERSON_TURN_WINDOW = 50;
-
 /** The project conversations a project's thread is written through, when the service holds them all. */
 function projectConversationsOf(conversations: Partial<PanelAssistantProjectConversations> | undefined): PanelAssistantProjectConversations | undefined {
-  if (!conversations?.appendTurn || !conversations.appendAutomationTurn || !conversations.recentTurns || !conversations.getAsk || !conversations.answerAsk) return undefined;
+  if (!conversations?.appendTurn || !conversations.appendAutomationTurn || !conversations.recentTurns || !conversations.personTurnBefore || !conversations.getAsk || !conversations.answerAsk) return undefined;
   return conversations as PanelAssistantProjectConversations;
 }
 
 /** The person's own turn that Core's turn `answerTurnId` answered: the last person turn before it. */
 async function personTurnBefore(projects: PanelAssistantProjectConversations, projectId: string, conversationId: string, answerTurnId: string) {
-  const turns = await projects.recentTurns({ projectId, conversationId, count: PERSON_TURN_WINDOW });
-  const answered = turns.findIndex((turn) => turn.turnId === answerTurnId);
-  if (answered < 0) throw new Error("The message this answers is not in the conversation any more.");
-  const person = turns.slice(0, answered).reverse().find((turn) => turn.author === "person");
+  const person = await projects.personTurnBefore({ projectId, conversationId, turnId: answerTurnId });
   if (!person) throw new Error("There is no message of yours before this answer to work on.");
   return person;
 }

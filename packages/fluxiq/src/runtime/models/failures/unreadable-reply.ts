@@ -13,22 +13,16 @@
 //
 // So an unreadable reply has its own count. It is asked again with the same
 // context and a short note of what could not be read (`./unusable-decision.ts`),
-// it is paid for and counted in the budget like any decision, and only an
-// unbroken run of them -- `AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_DEFAULT_MAX_UNREADABLE_REPLIES_IN_A_ROW`
-// -- ends the loop, as `llm_evidence_loop.unreadable_replies` with how many
-// there were and which cases, which the build says to the person in words
-// (`../flow-bootstrap/unfinished-build/replies-unreadable.ts`).
+// it is paid for and counted in the budget like any decision, and no count of
+// them ends a loop (t1056 for the evidence loop, t1131 for the count itself):
+// the count is kept for the note the model is shown and the record, and the
+// same unreadable reply again is loop detection's
+// (`../../llm/evidence-loop/unreadable-reply.ts`). A run of six once ended the
+// loop as `llm_evidence_loop.unreadable_replies`.
 //
 // Codes, counts and the closed case list only: never a word of the reply.
 
 import type { AutomationStudioLlmProviderReplyCase } from "./index.ts";
-
-/**
- * Unreadable replies in a row after which a loop that asks again stops. The
- * live record has runs of up to four followed by a good reply, so this leaves
- * room past that; the budget binds underneath it either way.
- */
-export const AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_DEFAULT_MAX_UNREADABLE_REPLIES_IN_A_ROW = 6;
 
 /**
  * The provider codes for a reply that arrived and could not be read. A
@@ -89,7 +83,7 @@ export function automationStudioLlmUnreadableReplySaid(reply: { case?: string | 
 
 /** How many unreadable replies a loop met, and which kinds. */
 export type AutomationStudioLlmEvidenceLoopUnreadable = {
-  /** The unbroken run that ended the loop. */
+  /** The unbroken run of unreadable replies the loop is in. */
   inARow: number;
   /** Every unreadable reply of the loop, the run included. */
   total: number;
@@ -103,13 +97,13 @@ export type AutomationStudioLlmEvidenceLoopUnreadable = {
 export type AutomationStudioLlmUnreadableReplies = {
   /** A reply was read, whatever it then said: the run is broken. */
   readable(): void;
-  /** One more unreadable reply. True when it is the one that ends the loop. */
-  unread(kind: string): boolean;
+  /** One more unreadable reply: counted, never an ending (header). */
+  unread(kind: string): void;
   readonly inARow: number;
   summary(): AutomationStudioLlmEvidenceLoopUnreadable;
 };
 
-export function automationStudioLlmUnreadableReplies(maxInARow: number): AutomationStudioLlmUnreadableReplies {
+export function automationStudioLlmUnreadableReplies(): AutomationStudioLlmUnreadableReplies {
   let inARow = 0;
   let total = 0;
   const kinds = new Map<string, number>();
@@ -121,7 +115,6 @@ export function automationStudioLlmUnreadableReplies(maxInARow: number): Automat
       inARow += 1;
       total += 1;
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-      return inARow >= maxInARow;
     },
     get inARow() {
       return inARow;

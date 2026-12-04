@@ -29,13 +29,13 @@ describe("private actual action-assessment observation", () => {
     expect(events[1]).toMatchObject({ kind: "settled", value: { effect: expected, permitted: true } });
   });
 
-  it("observes beyond the display-history cap and never carries control text", async () => {
+  it("records and observes every declaration, past the 500 it once kept, and never carries control text", async () => {
     const events: AutomationStudioActionAssessmentEvent[] = [];
     const run = gate();
     await runWithAutomationStudioActionAssessments({ observe: (event) => events.push(event) }, async () => {
       for (let index = 0; index < 501; index++) await run.checkFor(SOURCE)(READ);
     });
-    expect(run.declarations).toHaveLength(500);
+    expect(run.declarations).toHaveLength(501);
     expect(events).toHaveLength(1002);
     expect(JSON.stringify(events)).not.toContain("Read inventory");
   });

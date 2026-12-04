@@ -12,7 +12,6 @@
 import { describe, expect, it } from "vitest";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../../build-purse/index.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL, createAutomationStudioDeepSeekProvider, estimateAutomationStudioDeepSeekCostUsd } from "../../deepseek/index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../provider-retry/index.ts";
 import { AutomationStudioLlmRunBudgetLedger } from "../../run-budget.ts";
 import type { AutomationStudioLlmProvider } from "../provider.ts";
 import { runAutomationStudioLlmHarness } from "../run.ts";
@@ -86,7 +85,7 @@ function harness(input: Partial<AutomationStudioLlmHarnessInput>): Promise<Autom
     tokenLimits: { maxInputTokens: 8_000, maxOutputTokens: 2_000, maxTotalTokens: 10_000 },
     maxEstimatedCostUsd: 0.1,
     ...input,
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger() }
+    providerRetry: { wait: async () => {} }
   });
 }
 

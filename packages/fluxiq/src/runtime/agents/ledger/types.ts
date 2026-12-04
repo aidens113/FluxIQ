@@ -5,9 +5,8 @@ export type ModelRunBudgetAllowance = "run" | "exploration";
 
 export type ModelRunBudgetLimits = {
   /**
-   * The runaway backstop on provider calls. Absent means
-   * `AUTOMATION_STUDIO_LLM_RUN_CALL_BACKSTOP`. Every call counts against it,
-   * whatever its label.
+   * A count of provider calls that ends a run, where a program binds one. Absent (and absent from the program's
+   * policy) means no count: the run's tokens and dollars end it. Every call counts against it, whatever its label.
    */
   maxCallsPerRun?: number;
   maxTotalTokensPerRun: number;

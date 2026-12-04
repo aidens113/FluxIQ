@@ -37,7 +37,7 @@ let pool: AutomationStudioProjectDatabasePool | undefined;
 const PROJECT = "project.verbatim";
 const PAGE = "https://shop.example/kettles";
 const FLOWS = [{ flowId: "flow.kettle", name: "Kettles" }];
-const QUICK = { attempts: 1, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
 const CAPABILITIES = automationStudioConversationCommandVocabulary(parseAutomationStudioPanelCapabilities(["flow.createHere", "flow.explore", "flow.improve", "run.execute"].map((id) => ({ id }))));
 
 type Call = { endpoint: string; payload: Record<string, unknown> };
@@ -174,7 +174,7 @@ describe("a build's instruction is the person's own words", () => {
   it("closes the request on a plain answer, even one that ends in a question", async () => {
     const message = "Make one that collects the first ten kettle prices on this page";
     const world = await chat([
-      { reply: "I can build, run and improve automations here. Want me to build one?" },
+      { intent: "conversation", reply: "I can build, run and improve automations here. Want me to build one?" },
       { do: "flow.createHere", with: { instruction: "Collect ten kettle prices." } }
     ]);
     await world.say("What can you do?");
@@ -206,7 +206,7 @@ describe("a build's instruction is the person's own words", () => {
   it("leaves out a question Core answered without asking anything back", async () => {
     const message = "Create a flow that lists the name and price of the first three kettles on this page";
     const world = await chat([
-      { reply: "I can build, run and improve automations from this page. Tell me what you want in your own words." },
+      { intent: "conversation", reply: "I can build, run and improve automations from this page. Tell me what you want in your own words." },
       { do: "flow.createHere", with: { instruction: "List three kettles." } }
     ]);
     await world.say("What can you do?");
@@ -240,7 +240,7 @@ describe("a build's instruction is the person's own words", () => {
 
   it("leaves out what was said before something was last done in the thread", async () => {
     const world = await chat([
-      { reply: "Running it." },
+      { intent: "conversation", reply: "Running it." },
       { do: "flow.createHere", with: { instruction: "Find towels." } }
     ]);
     await world.say("Run my kettle automation please");

@@ -1,5 +1,5 @@
 import { AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST } from "../../models/limits/index.ts";
-import { automationStudioLlmRequestEvidenceRefusal } from "../harness/request-evidence-check.ts";
+import { automationStudioLlmRequestEvidenceRefusal } from "../harness/index.ts";
 import { isAutomationStudioLlmRecentActionContext } from "../recent-actions/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../harness/index.ts";
 import { AutomationStudioLlmProviderError, type AutomationStudioLlmProviderPreflightErrorCode } from "../provider-contract.ts";

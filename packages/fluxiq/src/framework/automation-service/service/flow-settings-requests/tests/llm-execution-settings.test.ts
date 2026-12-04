@@ -3,8 +3,6 @@
 import { describe, expect, it } from "vitest";
 
 import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD } from "../../../../../flows/authoring/model/index.ts";
-/** The most calls the settings check lets a Flow store (`../llm-execution-settings.ts`); it bounds no run. */
-const AUTOMATION_STUDIO_LLM_RUN_CALL_BACKSTOP = 250;
 import { assertFlowLlmExecutionSettings } from "../index.ts";
 
 describe("Flow LLM execution settings API validation", () => {
@@ -20,13 +18,20 @@ describe("Flow LLM execution settings API validation", () => {
     }
   };
 
-  it("accepts bounded call counts up to the one runaway backstop, not a per-mode cap", () => {
+  it("accepts any whole call count, past the old ceiling of 250: nothing reads it (t1131)", () => {
     expect(() => assertFlowLlmExecutionSettings(valid)).not.toThrow();
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 8 } })).not.toThrow();
     // An iterating recovery needs more than the eight calls the old ceiling allowed.
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 9 } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: AUTOMATION_STUDIO_LLM_RUN_CALL_BACKSTOP } })).not.toThrow();
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 251 } })).not.toThrow();
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 100_000 } })).not.toThrow();
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, timeoutMs: 25_000 } })).not.toThrow();
+  });
+
+  it("t1131 finding 17: a call count is optional, and absent means no count", () => {
+    const { maxCalls: _count, ...without } = valid.llmExecutionSettings;
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: without })).not.toThrow();
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...without, maxCalls: Number.MAX_SAFE_INTEGER + 1 } })).toThrow(/limit/);
   });
 
   it("accepts Claude settings and rejects explicit cross-provider model binding", () => {
@@ -41,7 +46,7 @@ describe("Flow LLM execution settings API validation", () => {
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, tokenLimits: { maxInputTokens: 992_000, maxOutputTokens: 8_000, maxTotalTokens: 1_000_000 } } })).not.toThrow();
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, tokenLimits: { ...valid.llmExecutionSettings.tokenLimits, maxTotalTokens: 1_000_001 } } })).toThrow(/limit/);
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 0 } })).toThrow(/limit/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: AUTOMATION_STUDIO_LLM_RUN_CALL_BACKSTOP + 1 } })).toThrow(/limit/);
+    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 2.5 } })).toThrow(/limit/);
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, retryCount: 1 } })).toThrow(/retries/);
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, timeoutMs: 25001 } })).toThrow(/limit/);
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxEstimatedCostUsd: 0 } })).toThrow(/cost/);

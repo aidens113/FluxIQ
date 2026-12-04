@@ -9,12 +9,17 @@ import type { ClientGatewayStorageArea } from "./area.ts";
 export function clientGatewayMemoryArea(): ClientGatewayStorageArea {
   const items = new Map<string, unknown>();
   return {
-    get: async () => Object.fromEntries(items),
+    get: async (keys) => {
+      if (keys === null) return Object.fromEntries(items);
+      const found: Record<string, unknown> = {};
+      for (const key of keys) if (items.has(key)) found[key] = items.get(key);
+      return found;
+    },
     set: async (values) => {
       for (const [key, value] of Object.entries(values)) items.set(key, structuredClone(value));
     },
-    remove: async (key) => {
-      items.delete(key);
+    remove: async (keys) => {
+      for (const key of typeof keys === "string" ? [keys] : keys) items.delete(key);
     }
   };
 }

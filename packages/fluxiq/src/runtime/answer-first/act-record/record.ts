@@ -173,6 +173,8 @@ export class AutomationStudioAttemptActRecord {
   private readonly persist: ((data: AutomationStudioAttemptActRecordData) => Promise<void>) | undefined;
   private readonly now: () => number;
   private writing: Promise<void> = Promise.resolve();
+  /** The write asked and not begun, which takes every change made until it begins. */
+  private waiting: Promise<boolean> | undefined;
   private failure: { error: unknown; revision: number } | undefined;
   private writeRevision = 0;
   private readonly asked: ((call: AutomationStudioAttemptActCall) => number | undefined) | undefined;
@@ -195,7 +197,7 @@ export class AutomationStudioAttemptActRecord {
     const seed = options.seed === undefined ? undefined : parseAutomationStudioAttemptActRecordData(options.seed);
     if (seed && !seed.ok) throw new TypeError(`An act record's seed was not readable: ${seed.issues.join(", ")}.`);
     this.entries = seed?.ok ? seed.data.acts : [];
-    this.ties = new RowTies(seed?.ok ? seed.data.rows : []);
+    this.ties = new RowTies(seed?.ok ? seed.data : undefined);
     this.place = seed?.ok ? seed.data.place : undefined;
     this.persist = options.persist;
     this.now = options.now ?? Date.now;
@@ -389,7 +391,7 @@ export class AutomationStudioAttemptActRecord {
   noteReadRows(rows: readonly JsonObject[]): void {
     if (rows.length === 0) return;
     for (const row of rows) this.items.noteRow(row);
-    const read = this.ties.note(rows, this.actedRows());
+    const read = this.ties.note(rows);
     this.leftOut.noteList(read);
     // An act made before the read that lists its row, however that read writes it (header of `./row-ties.ts`).
     for (const entry of this.entries) {
@@ -443,7 +445,8 @@ export class AutomationStudioAttemptActRecord {
   }
 
   data(): AutomationStudioAttemptActRecordData {
-    return structuredClone({ kind: "attempt_act_record", schemaVersion: 1, acts: this.entries, rows: this.ties.data(), ...(this.place ? { place: this.place } : {}) });
+    // The rows are handed out themselves: a row held is replaced, never changed in place (`./held-rows.ts`).
+    return { kind: "attempt_act_record", schemaVersion: 1, acts: structuredClone(this.entries), ...this.ties.data(), ...(this.place ? { place: structuredClone(this.place) } : {}) };
   }
 
   /** Waits for every write asked so far; throws an unsuperseded failure. A later committed whole snapshot repairs it. */
@@ -469,7 +472,7 @@ export class AutomationStudioAttemptActRecord {
   /** Holds the row an act is on, so the same row in another shape is known. It is no read: a read's list is what `./same-row.ts` reads a difference by. */
   private noteActedRow(row: JsonObject): void {
     this.items.noteRow(row);
-    this.ties.noteActed(row, this.actedRows());
+    this.ties.noteActed(row);
   }
 
   /** The record as it stood before this call began: the entry gone, or as it was. Says whether there was anything to put back. */
@@ -651,15 +654,21 @@ export class AutomationStudioAttemptActRecord {
     if (rows.length === 1) entry.rowIdentity = rows[0]!;
   }
 
-  /** Written one at a time, in the order asked; each holds the whole record, so a later write still runs after a failed one. Resolves when this write is done, with whether it was. */
+  /**
+   * Written one at a time, in the order asked; each holds the whole record as it stands when that write begins, so one
+   * asked while another is under way takes every change made until then, and no more than one ever waits. A record of
+   * no act yet is not written: nothing is carried from one. Resolves when a write that holds this change is done, with
+   * whether it was.
+   */
   private changed(): Promise<boolean> {
     const persist = this.persist;
-    if (!persist) return Promise.resolve(true);
-    const snapshot = this.data();
+    if (!persist || (this.entries.length === 0 && this.writeRevision === 0)) return Promise.resolve(true);
+    if (this.waiting) return this.waiting;
     const revision = ++this.writeRevision;
     const written = this.writing.then(async () => {
+      this.waiting = undefined;
       try {
-        await persist(snapshot);
+        await persist(this.data());
         // Writes are serial and each replaces the whole record. Only this commit, never an earlier completion, repairs an older gap.
         if (this.failure && this.failure.revision <= revision) this.failure = undefined;
         return true;
@@ -668,6 +677,7 @@ export class AutomationStudioAttemptActRecord {
         return false;
       }
     });
+    this.waiting = written;
     this.writing = written.then(() => undefined);
     return written;
   }

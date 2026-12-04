@@ -52,7 +52,7 @@
 //                 held to a look by a handle that means something else costs one look, where
 //                 losing it costs the act done twice.
 
-import type { AutomationStudioAttemptActEntry, AutomationStudioAttemptActRecordData } from "./contracts.ts";
+import type { AutomationStudioAttemptActEntry, AutomationStudioAttemptActNotedRead, AutomationStudioAttemptActRecordData } from "./contracts.ts";
 
 const DID_NOT_STAND: ReadonlySet<string> = new Set(["undone", "not_done"]);
 
@@ -62,7 +62,19 @@ export function automationStudioAttemptActSeed(before: { data: AutomationStudioA
   const acts = union(records.flatMap((record) => record.acts.filter(carries).map(carried)));
   if (acts.length === 0) return undefined;
   const rows = [...new Map(records.flatMap((record) => record.rows).map((row) => [row.row, { ...row, handles: [] }])).values()];
-  return structuredClone({ kind: before.data.kind, schemaVersion: before.data.schemaVersion, acts, rows });
+  const reads = readsOf(records, new Map(rows.map((row, index) => [row.row, index])));
+  return structuredClone({ kind: before.data.kind, schemaVersion: before.data.schemaVersion, acts, rows, ...(reads.length > 0 ? { reads } : {}) });
+}
+
+/** Every read of both records, over the united rows: a later record's reads come after an earlier one's, so no read of one is taken for a read of the other. */
+function readsOf(records: readonly AutomationStudioAttemptActRecordData[], placeOf: ReadonlyMap<string, number>): AutomationStudioAttemptActNotedRead[] {
+  let before = 0;
+  return records.flatMap((record) => {
+    const earlier = before;
+    const moved = (record.reads ?? []).map((read) => ({ rows: read.rows.map((index) => placeOf.get(record.rows[index]!.row)!), reads: read.reads.map((number) => number + earlier) }));
+    for (const read of moved) before = Math.max(before, ...read.reads.slice(-1));
+    return moved;
+  });
 }
 
 function carries(act: AutomationStudioAttemptActEntry): boolean {

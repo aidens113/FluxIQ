@@ -124,6 +124,29 @@ describe("AutomationStudioProjectConversationStore", () => {
     expect(await store.getConversation({ conversationId: "conversation.absent" })).toBeNull();
   });
 
+  it("t1131 finding 16: finds a waiting ask wherever it sits in the thread, however many turns followed it", async () => {
+    const { store } = await openFixture();
+    await store.openConversation({ mutationId: "m.open", conversationId: CONVERSATION, subjectKind: "run", subjectId: "run.17", changedAt: 10 });
+    await store.appendTurn({ mutationId: "m.old", conversationId: CONVERSATION, turnId: "turn.old", author: "automation", text: "Which one?", changedAt: 11, ask: { askId: "ask.old", kind: "choice", parks: true, options: [{ id: "a", label: "A", route: null }, { id: "b", label: "B", route: null }] } });
+    for (let ordinal = 1; ordinal <= 80; ordinal += 1) {
+      await store.appendTurn({ mutationId: `m.${ordinal}`, conversationId: CONVERSATION, turnId: `turn.${ordinal}`, author: "person", text: `Turn ${ordinal}.`, changedAt: 20 + ordinal });
+    }
+    const waiting = await store.turnsWithPendingAsks(CONVERSATION);
+    expect(waiting.map((turn) => [turn.turnId, turn.ask?.askId])).toEqual([["turn.old", "ask.old"]]);
+  });
+
+  it("t1131 finding 16: finds the person's turn before an answer however many turns lie between", async () => {
+    const { store } = await openFixture();
+    await store.openConversation({ mutationId: "m.open", conversationId: CONVERSATION, subjectKind: "project", subjectId: PROJECT, changedAt: 10 });
+    await store.appendTurn({ mutationId: "m.person", conversationId: CONVERSATION, turnId: "turn.person", author: "person", text: "Please do this.", changedAt: 11 });
+    for (let ordinal = 1; ordinal <= 80; ordinal += 1) {
+      await store.appendTurn({ mutationId: `m.${ordinal}`, conversationId: CONVERSATION, turnId: `turn.${ordinal}`, author: "automation", text: `Step ${ordinal}.`, changedAt: 20 + ordinal });
+    }
+    expect((await store.personTurnBefore(CONVERSATION, "turn.80"))?.turnId).toBe("turn.person");
+    expect(await store.personTurnBefore(CONVERSATION, "turn.person")).toBeNull();
+    expect(await store.personTurnBefore(CONVERSATION, "turn.absent")).toBeNull();
+  });
+
   it("pages the thread and says when the limit cut it short", async () => {
     const { store } = await openFixture();
     await store.openConversation({ mutationId: "m.open", conversationId: CONVERSATION, subjectKind: "project", subjectId: PROJECT, changedAt: 10 });

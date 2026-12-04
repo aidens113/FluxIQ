@@ -18,6 +18,15 @@ describe("runtimeSessionToFlowRunDetail attempt recordCount", () => {
     expect(detail.actionAttempts?.[0]?.metadata).toMatchObject({ recordCount: 3 });
   });
 
+  it("t1131 finding 16: the output shape names every output of a step, however many it has", () => {
+    const outputs = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`port${index}`, index % 2 === 0 ? [1, 2, 3] : "x"]));
+    const detail = runtimeSessionToFlowRunDetail(session([attempt("wide.attempt.1", outputs)]), "project.conversions");
+    const shape = detail.actionAttempts?.[0]?.metadata?.outputShape as Record<string, unknown>;
+    expect(Object.keys(shape)).toHaveLength(20);
+    expect(shape.port0).toBe(3);
+    expect(shape.port1).toBe(true);
+  });
+
   it("writes no recordCount when an attempt has no $dataset marker, or its count is not a finite number", () => {
     const detail = runtimeSessionToFlowRunDetail(session([
       attempt("click.attempt.1", { result: { clicked: true } }),

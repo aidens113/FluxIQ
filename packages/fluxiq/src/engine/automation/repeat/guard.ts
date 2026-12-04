@@ -6,6 +6,7 @@ import type { AutomationStudioRunState } from "../index.ts";
 import type { AutomationStudioHostRuntimeBoundary, AutomationStudioHostStateSnapshotRef } from "../../../runtime/automation-host/index.ts";
 import type { AutomationStudioRuntimeRepeatObservationInput } from "../../../runtime/repeat/index.ts";
 import type { AutomationStudioRuntimeRepeatObservation } from "../../../runtime/repeat/index.ts";
+import { AutomationStudioHostRun } from "../frames/host-run.ts";
 import type { AutomationStudioRuntimeRepeatSample } from "./sample.ts";
 import type { AutomationStudioRuntimeRepeatEvidence } from "../../../runtime/repeat/index.ts";
 import { automationStudioRuntimeRepeatCheckpoint } from "./checkpoint.ts";
@@ -68,12 +69,13 @@ export function automationStudioRuntimeRepeatGuard() {
       let stopped = false;
       let attemptId = "";
       const observe = async (point: "before_action" | "after_action", stateRef: AutomationStudioHostStateSnapshotRef | undefined): Promise<AutomationStudioRuntimeRepeatObservation> => {
-        if (!stateRef || !resolved) return { kind: "unavailable", reason: "missing" };
+        const scope = AutomationStudioHostRun.scope(options.invocation);
+        if (!stateRef || !resolved || !scope) return { kind: "unavailable", reason: "missing" };
         const host = options.hostRuntime;
         try {
           const method = observer(host);
           if (!method) return { kind: "unavailable", reason: "unsupported" };
-          const request: AutomationStudioRuntimeRepeatObservationInput = { node: resolved, attemptId, inputs, stateRef, point, ...(options.signal ? { signal: options.signal } : {}) };
+          const request: AutomationStudioRuntimeRepeatObservationInput = { ...scope, node: resolved, attemptId, inputs, stateRef, point, ...(options.signal ? { signal: options.signal } : {}) };
           return automationStudioReadRuntimeRepeatObservation(await method.call(host, request));
         } catch {
           return { kind: "unavailable", reason: "unreadable" };

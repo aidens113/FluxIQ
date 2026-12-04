@@ -353,6 +353,9 @@ describe("Automation Runtime workspace", () => {
       }
     };
     expect(runtimeFlowInputPorts(flow)).toHaveLength(4);
+    // t1131 finding 16: every declared input is offered, however many a Flow declares.
+    const wide = { interface: { inputs: Array.from({ length: 80 }, (_unused, index) => ({ id: `in${index}`, name: `In ${index}`, valueType: { kind: "string" } })) } };
+    expect(runtimeFlowInputPorts(wide)).toHaveLength(80);
     expect(runtimeTypedInputErrors(flow, { attempts: 2, approved: true, context: { source: "test" } })).toEqual(["Email is required."]);
     expect(runtimeFlowReadinessIssues(flow, { instructions: [], router: null, subflowTotal: 0, error: "" }).map((issue) => issue.action)).toEqual(["Open Instructions", "Open Subflows"]);
     expect(runtimeFlowReadinessIssues(flow, { instructionReadiness: { ready: true, instructionIds: ["task.one"] }, instructions: [{ status: "active" }], router: { rules: [] }, subflowTotal: 2, error: "" }).map((issue) => issue.action)).toEqual(["Open Router"]);

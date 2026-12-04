@@ -44,4 +44,6 @@ export type ProductionTarget = {
 export type ProductionRunnerSnapshot = {
   targets: ProductionTarget[];
   runs: ProductionRun[];
+  /** How many runs the store holds; `runs` is the newest of them. */
+  runsTotal?: number;
 };

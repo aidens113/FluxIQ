@@ -82,6 +82,7 @@ export type FluxNodeRunView = {
   startedAt: number;
   cost: FluxNodeCostView;
   waitingEventIds?: readonly string[];
+  waitingCount?: number;
   result?: FluxNodeRunResultView;
 };
 

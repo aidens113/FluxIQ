@@ -16,8 +16,9 @@ export { decideAutomationStudioStateRoute, type AutomationStudioStateRouteDecisi
 export { AUTOMATION_STUDIO_ALREADY_DONE_OUTPUT, AUTOMATION_STUDIO_STATE_NOT_ARISEN_CODE, automationStudioStateNotArisenWayOn } from "./not-arisen.ts";
 export {
   AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT,
-  automationStudioRunProgressMark,
+  automationStudioReturnsWithoutProgress,
   automationStudioStateRouteGuard,
+  type AutomationStudioRouteTaken,
   type AutomationStudioStateRouteAdmission,
   type AutomationStudioStateRouteGuard
 } from "./progress-guard.ts";

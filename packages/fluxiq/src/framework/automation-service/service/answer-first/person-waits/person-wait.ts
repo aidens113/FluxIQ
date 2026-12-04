@@ -7,7 +7,8 @@
 // then waits until an answer, or the signal the gate hands it, which is the person's Stop.
 //
 // `waiting` lets the attempt say what it waits for while it does (`waiting_for_person`), and the
-// time waited is told so a round's own clock does not count a person's thinking.
+// time waited is told so a round's own clock does not count a person's thinking. What the ask was about and
+// how often an answer left it there (`standing`) goes through as it was told.
 
 import type { AutomationStudioParkingPort } from "../../../../../runtime/automation-parking/index.ts";
 
@@ -20,7 +21,7 @@ export function automationStudioAnswerFirstUnboundedPort(port: AutomationStudioP
         const started = now();
         waiting("started", 0);
         try {
-          return await awaitAnswer(ask, wait.signal ? { signal: wait.signal } : {});
+          return await awaitAnswer(ask, { ...(wait.signal ? { signal: wait.signal } : {}), ...(wait.standing === undefined ? {} : { standing: wait.standing }) });
         } finally {
           waiting("ended", now() - started);
         }

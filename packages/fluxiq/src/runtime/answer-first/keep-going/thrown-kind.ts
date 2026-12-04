@@ -1,23 +1,22 @@
 // What a thrown error says about the money or the model service. Read by the
 // error's class, code and status, never by its message. Anything unknown is "other".
 //
-// `refused` is the provider answering this request with a refusal (a 4xx that is
-// no silence), which asking again cannot change (`./refused-request.ts`, t1100):
-// it is never `silent`, so it is never waited on.
+// `refused` is a call only a person can get past (`./refused-request.ts`, t1100,
+// t1131): it is never `silent`, so it is never waited on. `silent` is the model
+// service not answering this time, whichever way it was thrown: a provider error,
+// or the build failure projected from one.
 
 import { AutomationStudioLlmBuildPurseRefused } from "../../llm/build-purse/index.ts";
-import { AutomationStudioLlmProviderError, normalizedAutomationStudioLlmProviderFailure } from "../../models/failures/index.ts";
-import { automationStudioAnswerFirstRefusedRequest } from "./refused-request.ts";
+import { automationStudioLlmProviderFailureKind } from "../../models/failures/index.ts";
+import { automationStudioAnswerFirstProviderFailure } from "./provider-failure.ts";
 
-const SILENT_CODES: ReadonlySet<string> = new Set(["llm.provider_timeout", "llm.provider_network_error", "llm.provider_rate_limited"]);
+const BALANCE_CODE = "llm.provider_balance_exhausted";
 
 export function automationStudioAnswerFirstThrownKind(error: unknown): "purse" | "empty_balance" | "silent" | "refused" | "other" {
   if (error instanceof AutomationStudioLlmBuildPurseRefused) return "purse";
-  if (automationStudioAnswerFirstRefusedRequest(error)) return "refused";
-  if (!(error instanceof AutomationStudioLlmProviderError)) return "other";
-  const failure = normalizedAutomationStudioLlmProviderFailure(error);
-  if (failure.code === "llm.provider_balance_exhausted") return "empty_balance";
-  if (SILENT_CODES.has(failure.code)) return "silent";
-  if (failure.code === "llm.provider_http_error" && typeof failure.status === "number" && failure.status >= 500 && failure.status <= 599) return "silent";
-  return "other";
+  const failure = automationStudioAnswerFirstProviderFailure(error);
+  if (!failure) return "other";
+  if (failure.code === BALANCE_CODE) return "empty_balance";
+  const kind = automationStudioLlmProviderFailureKind(failure);
+  return kind === "person" ? "refused" : kind === "service" ? "silent" : "other";
 }

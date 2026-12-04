@@ -11,7 +11,7 @@ import { automationStudioTargetFailureProvesUnacted } from "../target-evidence/i
 import { AUTOMATION_STUDIO_DECLARED_CONSEQUENCES_METADATA_KEY, automationStudioNodeExplicitLastingRisk } from "../defensive/index.ts";
 import { automationStudioAbsentStepSkip, automationStudioSkippedStepDoesAct } from "../step-skip/index.ts";
 import { automationStudioStateRouteFactGate, type AutomationStudioStateRouteFactRefusal } from "./checkpoint-facts.ts";
-import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT, automationStudioRunProgressMark, type AutomationStudioStateRouteGuard } from "./progress-guard.ts";
+import { AUTOMATION_STUDIO_STATE_ROUTE_RETURN_LIMIT, type AutomationStudioStateRouteGuard } from "./progress-guard.ts";
 import { automationStudioRankStateRoutes, type AutomationStudioRankedStateRoute, type AutomationStudioStateRouteMatch } from "./ranking.ts";
 import type { AutomationStudioGuardedStateRoutingRecord, AutomationStudioStateRouteRefusal } from "./refusal.ts";
 import { automationStudioStateReopenOpener } from "./reopen.ts";
@@ -295,7 +295,7 @@ function reopen(
     return undefined;
   }
   const record = { candidates, matched: 0, toNodeId: opener.id, direction: "backward" as const };
-  if (!input.guard.reopen(opener.id, automationStudioRunProgressMark(input.attempts))) {
+  if (!input.guard.reopen(opener.id)) {
     const reason = `Node ${input.node.id}'s control was on the page but not shown again after the run went back to node ${opener.id}, whose recorded result showed it, and nothing was done since, so going back again would loop.`;
     return { kind: "stopped", message: `The run stopped: ${reason}`, record: { outcome: "guard_stopped", ...record, reason } };
   }
@@ -373,7 +373,7 @@ function guarded(
   record: Omit<AutomationStudioGuardedStateRoutingRecord, "outcome">,
   why: string
 ): Extract<AutomationStudioStateRouteDecision, { kind: "stopped" }> | undefined {
-  const admission = input.guard.admit(toNodeId, automationStudioRunProgressMark(input.attempts));
+  const admission = input.guard.admit(toNodeId);
   if (admission.admitted) return undefined;
   const reason = `Node ${input.node.id} could not run each time and ${why}, so going on would loop.`;
   return {

@@ -22,7 +22,7 @@ describe("a tool call naming a tool that was not offered", () => {
       .mockResolvedValueOnce({ kind: "complete", result: { done: true } });
     const executeTool = vi.fn(async () => ({ ok: true }));
 
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, minToolCalls: 1, decide, executeTool, unusableDecisions: { stalled } });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, minToolCalls: 1, decide, executeTool, unusableDecisions: { stalled }, waitForProvider: async () => {} });
 
     expect(result).toMatchObject({ ok: true, result: { done: true } });
     const feedback = feedbackOf(decide, 1);
@@ -39,7 +39,7 @@ describe("a tool call naming a tool that was not offered", () => {
   it("asks again when the model keeps naming ids that do not exist, however often, until it corrects itself", async () => {
     let asked = 0;
     const decide = vi.fn(async () => (asked += 1) <= 20 ? { kind: "tool_call", callId: "call.x", toolId: "nonexistent", input: {} } : { kind: "complete", result: { done: true } });
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: async () => ({}), unusableDecisions: { stalled }, propagateDecisionErrors: false });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: async () => ({}), unusableDecisions: { stalled }, waitForProvider: async () => {}, propagateDecisionErrors: false });
 
     expect(result).toMatchObject({ ok: true });
     expect(decide.mock.calls.length).toBe(21);
@@ -50,7 +50,7 @@ describe("a tool call naming a tool that was not offered", () => {
     const decide = vi.fn()
       .mockResolvedValueOnce({ kind: "tool_call", callId: "call.1", toolId: "page.press", input: {} })
       .mockResolvedValueOnce({ kind: "complete", result: {} });
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, minToolCalls: 1, decide, executeTool: async () => ({}), unusableDecisions: { stalled } });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, minToolCalls: 1, decide, executeTool: async () => ({}), unusableDecisions: { stalled }, waitForProvider: async () => {} });
     expect(result).toMatchObject({ ok: true });
     expect(result.trace.some((row) => row.decision === "unusable")).toBe(false);
   });

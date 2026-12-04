@@ -428,6 +428,13 @@ export const CONFIG = {
     }
   ],
 
+  // Every fixed numeric bound under these POSIX prefixes (`*` is one segment) is
+  // registered with a class and a reason; see rules/bounds-register.mjs.
+  boundsRegister: {
+    paths: ["packages/*/src/", "apps/*/src/"],
+    register: "scripts/structure-audit/bounds-register.json"
+  },
+
   workingDocsDir: "docs/working",
   workingDocsIndexKind: "core"
 };

@@ -183,6 +183,11 @@ export class ClientGatewayService {
       lapsed: (challenges) => this.lifecycle.renewLapsedPairings(challenges)
     });
     const trustedClients = new ClientGatewayTrustedClientRegistry(config);
+    // An ended session is its client's no longer once its trust does not hold, whichever way that trust ended.
+    sessions.setTrustHeld((trustedClientId) => {
+      const trusted = trustedClients.get(trustedClientId);
+      return trusted !== undefined && trustedClients.isActive(trusted);
+    });
     // Routes what the gateway sends and receives into the traces of the episodes that claim it; inert without `options.trace`.
     const trace = new ClientGatewayTraceTap({ source: options.trace, clientIdOf: (sessionId) => sessions.get(sessionId)?.clientId, sessionViewOf: (sessionId) => sessions.get(sessionId), holdsOf: (sessionId) => this.traceHolders.of(sessionId) });
     const transport = new ClientGatewayTransport(sessions, config.now, trace, config.createId);

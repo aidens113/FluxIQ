@@ -52,8 +52,6 @@ import { AutomationStudioConversationSignalHub } from "./signals/index.ts";
 import { automationStudioConversationBoundFluxNodes, automationStudioConversationFluxNodeCaller, type AutomationStudioConversationCommandFluxNodes, type AutomationStudioConversationEnvironments, type AutomationStudioConversationFluxNodes } from "./fluxnodes/index.ts";
 
 const STORAGE_UNAVAILABLE = "Conversations require project storage.";
-/** How far back a thread is searched for asks still waiting. */
-const PENDING_ASK_WINDOW = 50;
 
 export type AutomationStudioConversationListRequest = {
   projectId: string;
@@ -365,10 +363,10 @@ export class AutomationStudioConversations {
     return automationStudioConversationEffectiveCaller(actor);
   }
 
-  /** The thread's asks still waiting for an answer, oldest first, from its most recent turns. */
+  /** The thread's asks still waiting for an answer, oldest first, wherever in the thread they sit. */
   pendingAsks(input: { projectId: string; conversationId: string }): Promise<AutomationStudioConversationAsk[]> {
     return this.withStore(input.projectId, async (store) => {
-      const turns = await store.recentTurns(input.conversationId, PENDING_ASK_WINDOW);
+      const turns = await store.turnsWithPendingAsks(input.conversationId);
       return turns.flatMap((turn) => (turn.ask && turn.ask.status === "pending" ? [turn.ask] : []));
     });
   }
@@ -381,6 +379,11 @@ export class AutomationStudioConversations {
   /** The thread's last `count` turns, oldest first: what the panel assistant reads a project thread back as (`assistant/store/project-threads.ts`). */
   recentTurns(input: { projectId: string; conversationId: string; count: number }): Promise<AutomationStudioConversationTurn[]> {
     return this.withStore(input.projectId, (store) => store.recentTurns(input.conversationId, input.count));
+  }
+
+  /** The last turn a person wrote before `turnId`, or null when the thread holds none or not `turnId`. */
+  personTurnBefore(input: { projectId: string; conversationId: string; turnId: string }): Promise<AutomationStudioConversationTurn | null> {
+    return this.withStore(input.projectId, (store) => store.personTurnBefore(input.conversationId, input.turnId));
   }
 
   /** Connects the model a person's message is read with. Null disconnects it. */
@@ -497,7 +500,7 @@ export class AutomationStudioConversations {
    */
   private async waitingAsks(input: { projectId: string; conversationId: string }): Promise<{ asks: AutomationStudioConversationWaitingAsk[]; withheld: boolean }> {
     try {
-      const turns = await this.withStore(input.projectId, (store) => store.recentTurns(input.conversationId, PENDING_ASK_WINDOW));
+      const turns = await this.withStore(input.projectId, (store) => store.turnsWithPendingAsks(input.conversationId));
       const asks = turns.flatMap((turn): AutomationStudioConversationWaitingAsk[] => {
         const ask = turn.ask;
         if (!ask || ask.status !== "pending") return [];

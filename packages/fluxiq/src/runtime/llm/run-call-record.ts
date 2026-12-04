@@ -1,6 +1,6 @@
 import { modelRunCallRecord, modelBuildCallRecord, type ModelRunCallDescription, type ModelRunCallRecord, type ModelRunCallOutcome, type ModelRunCallChargeBasis, type ModelRunCallCharge, type ModelBuildCall } from "../agents/ledger/index.ts";
-import { AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, type AutomationStudioLlmTaskKind } from "./harness/task-kind.ts";
-import { isAutomationStudioLoopStage, type AutomationStudioLoopStage } from "./stages/protocol.ts";
+import { AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, type AutomationStudioLlmTaskKind } from "./harness/index.ts";
+import { isAutomationStudioLoopStage, type AutomationStudioLoopStage } from "./stages/index.ts";
 
 const isTaskKind = (value: unknown): value is AutomationStudioLlmTaskKind => typeof value === "string" && Object.hasOwn(AUTOMATION_STUDIO_LLM_PROMPT_VERSIONS, value);
 const receiptPolicy = { isTaskKind, isStage: isAutomationStudioLoopStage };

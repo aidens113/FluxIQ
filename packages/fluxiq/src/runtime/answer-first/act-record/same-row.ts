@@ -32,71 +32,93 @@
 //      two of them with most words in common stay two.
 
 import type { AutomationStudioAttemptActNotedRow as NotedRow } from "./contracts.ts";
+import type { AutomationStudioAttemptActHeldRows as HeldRows } from "./held-rows.ts";
 
 /** How much of a field's words must be in the other row: an item's words may be cut short (`structure/item-row.ts`). */
 const FIELD_WORDS_NEEDED = 0.6;
 /** A shared address outweighs any words: rows of one list rarely share one that is not their own. */
 const SHARED_ADDRESS_WEIGHT = 8;
 /** Where a row in no counted read sits: all such rows are taken as one list. */
-const UNCOUNTED_READ = -1;
+const UNCOUNTED_LISTS: readonly number[] = [-1];
 /** How much of the longer of two rows left over must be the same words: one word they happen to share (a control's "Accept") says nothing. */
 const LEFT_OVER_WORDS_NEEDED = 0.5;
 
 type Field = NotedRow["fields"][number];
 
-/** The rows of `rows` that are the same row as `carried` (header), itself apart. `carried.reads` is the reads it was seen in. */
-export function automationStudioAttemptActSameRows(carried: NotedRow, rows: readonly NotedRow[]): string[] {
-  const alongside = new Set(carried.reads ?? []);
+/** What is read of a row again and again, worked out once for as long as that row is the one held: a row is never changed in place (`./held-rows.ts`). */
+type Reading = { values: ReadonlyMap<string, boolean>; words: ReadonlySet<string>; telling: readonly Field[]; tellingWords: ReadonlySet<string>; tellingPaths: ReadonlySet<string> };
+const readings = new WeakMap<NotedRow, Reading>();
+
+function readingOf(row: NotedRow): Reading {
+  const known = readings.get(row);
+  if (known) return known;
+  const tellingPaths = new Set(row.paths.filter((path) => !row.commonPaths?.includes(path)));
+  const own = row.fields.filter((field) => field.common !== true);
+  const telling = own.length > 0 || tellingPaths.size > 0 ? own : row.fields;
+  const reading: Reading = { values: valuesIn(row), words: wordsIn(row.fields), telling, tellingWords: wordsIn(telling), tellingPaths };
+  readings.set(row, reading);
+  return reading;
+}
+
+/** The rows held that are the same row as `carried` (header), itself apart. */
+export function automationStudioAttemptActSameRows(carried: NotedRow, held: HeldRows): string[] {
+  const alongside = new Set(held.readIn(carried.row));
+  const carriedWasRead = alongside.size > 0;
   const best = new Map<number, { score: number; rows: string[] }>();
   const byValues: string[] = [];
-  for (const row of rows) {
-    const reads = row.reads ?? [UNCOUNTED_READ];
-    if (row.row === carried.row || reads.some((read) => alongside.has(read))) continue;
-    if (carried.reads === undefined && row.reads === undefined) {
+  for (const row of held.rows()) {
+    const lists = held.readIn(row.row);
+    if (row.row === carried.row || lists.some((list) => alongside.has(list))) continue;
+    if (!carriedWasRead && lists.length === 0) {
       if (sameRow(valuesOf(carried), valuesOf(row))) byValues.push(row.row);
       continue;
     }
     const score = fitOf(carried, row);
     if (score === 0) continue;
-    for (const read of reads) {
-      const held = best.get(read);
-      if (!held || score > held.score) best.set(read, { score, rows: [row.row] });
-      else if (score === held.score) held.rows.push(row.row);
+    for (const list of lists.length > 0 ? lists : UNCOUNTED_LISTS) {
+      const found = best.get(list);
+      if (!found || score > found.score) best.set(list, { score, rows: [row.row] });
+      else if (score === found.score) found.rows.push(row.row);
     }
   }
-  return [...new Set([...byValues, ...[...best.values()].flatMap((held) => held.rows), ...byElimination(carried, rows, best)])];
+  return [...new Set([...byValues, ...[...best.values()].flatMap((found) => found.rows), ...byElimination(carried, held, alongside, best)])];
 }
 
 /** For each earlier list `carried` fits nothing in, the rows of it `carried` may be, all of them where nothing can say which (header, 3). */
-function byElimination(carried: NotedRow, rows: readonly NotedRow[], fitted: ReadonlyMap<number, unknown>): string[] {
-  const seen = carried.reads ?? [];
-  const newest = seen.at(-1);
-  if (newest === undefined) return [];
-  const later = rows.filter((row) => row.reads?.includes(newest));
-  const earlierReads = new Set(rows.flatMap((row) => row.reads ?? []).filter((read) => !seen.includes(read) && !fitted.has(read)));
+function byElimination(carried: NotedRow, held: HeldRows, alongside: ReadonlySet<number>, fitted: ReadonlyMap<number, unknown>): string[] {
+  const later = held.lastReadIn(carried.row);
+  if (later === undefined) return [];
   const found: string[] = [];
-  for (const read of earlierReads) {
-    const earlier = rows.filter((row) => row.reads?.includes(read));
-    if (!unmatched(later, earlier).some((left) => left.row === carried.row)) continue;
-    found.push(...unmatched(earlier, later).filter((gone) => mostWordsShared(carried, gone)).map((gone) => gone.row));
+  for (let earlier = 0; earlier < held.listCount; earlier += 1) {
+    if (alongside.has(earlier) || fitted.has(earlier)) continue;
+    if (!unmatched(held, later, earlier).some((left) => left.row === carried.row)) continue;
+    found.push(...unmatched(held, earlier, later).filter((gone) => mostWordsShared(carried, gone)).map((gone) => gone.row));
   }
   return found;
 }
 
-/** The rows of `list` that plainly match none of `others`. */
-function unmatched(list: readonly NotedRow[], others: readonly NotedRow[]): NotedRow[] {
-  return list.filter((row) => !others.some((other) => other.row === row.row || fitOf(row, other) > 0));
+/** The rows of one list that plainly match none of another. */
+function unmatched(held: HeldRows, list: number, other: number): NotedRow[] {
+  return held.working(`unmatched:${list}:${other}`, () => {
+    const others = held.rowsOf(other);
+    const ids = new Set(others.map((row) => row.row));
+    return held.rowsOf(list).filter((row) => !ids.has(row.row) && !others.some((against) => fitOf(row, against) > 0));
+  });
 }
 
 function mostWordsShared(one: NotedRow, other: NotedRow): boolean {
-  const words = wordsOf(one.fields);
-  const otherWords = wordsOf(other.fields);
+  const { words } = readingOf(one);
+  const otherWords = readingOf(other).words;
   const shared = [...words].filter((word) => otherWords.has(word)).length;
   return shared / Math.max(words.size, otherWords.size) >= LEFT_OVER_WORDS_NEEDED && one.fields.some((field) => field.lettered.some((word) => otherWords.has(word)));
 }
 
 /** A row's values, whatever key holds each, and whether each ties two rows (header, 2). */
-function valuesOf(row: NotedRow): Map<string, boolean> {
+function valuesOf(row: NotedRow): ReadonlyMap<string, boolean> {
+  return readingOf(row).values;
+}
+
+function valuesIn(row: NotedRow): Map<string, boolean> {
   const values = new Map<string, boolean>();
   for (const field of row.fields) {
     const value = `words:${field.words.join(" ")}`;
@@ -122,28 +144,24 @@ export function automationStudioAttemptActSameValues(one: NotedRow, other: Noted
   return sameRow(valuesOf(one), valuesOf(other));
 }
 
-/** How well `row` fits `carried`: 0 where it does not (header, 3). Bare numbers count towards which fits best, never towards whether one fits. */
+/** How well `row` fits `carried`: 0 where it does not (header, 3). Bare numbers count towards which fits best, never towards whether one fits. A row is told by its own fields, and by all of them where nothing else tells it. */
 function fitOf(carried: NotedRow, row: NotedRow): number {
-  const fromCarried = tellingFields(carried);
-  const carriedWords = wordsOf(fromCarried);
-  const rowWords = wordsOf(row.fields);
-  const addresses = tellingPaths(carried).filter((path) => tellingPaths(row).includes(path)).length;
-  if (addresses > 0 || fromCarried.some((field) => fieldFits(field, rowWords)) || tellingFields(row).some((field) => fieldFits(field, carriedWords))) return [...carriedWords].filter((word) => rowWords.has(word)).length + addresses * SHARED_ADDRESS_WEIGHT;
+  const from = readingOf(carried);
+  const to = readingOf(row);
+  let addresses = 0;
+  for (const path of from.tellingPaths) if (to.tellingPaths.has(path)) addresses += 1;
+  if (addresses > 0 || from.telling.some((field) => fieldFits(field, to.words)) || to.telling.some((field) => fieldFits(field, from.tellingWords))) return sharedCount(from.tellingWords, to.words) + addresses * SHARED_ADDRESS_WEIGHT;
   // What tells `carried` is not in `row`, and all `row` says is in `carried`: `row` has nothing else to be told by.
-  return automationStudioAttemptActSameValues(carried, row) ? Math.max(1, [...wordsOf(carried.fields)].filter((word) => rowWords.has(word)).length) : 0;
+  return automationStudioAttemptActSameValues(carried, row) ? Math.max(1, sharedCount(from.words, to.words)) : 0;
 }
 
-/** The fields a row can be told by: all of them where nothing else tells it (header, 3). */
-function tellingFields(row: NotedRow): readonly Field[] {
-  const telling = row.fields.filter((field) => field.common !== true);
-  return telling.length > 0 || tellingPaths(row).length > 0 ? telling : row.fields;
+function sharedCount(words: ReadonlySet<string>, among: ReadonlySet<string>): number {
+  let shared = 0;
+  for (const word of words) if (among.has(word)) shared += 1;
+  return shared;
 }
 
-function tellingPaths(row: NotedRow): readonly string[] {
-  return row.paths.filter((path) => !row.commonPaths?.includes(path));
-}
-
-function wordsOf(fields: readonly Field[]): ReadonlySet<string> {
+function wordsIn(fields: readonly Field[]): ReadonlySet<string> {
   return new Set(fields.flatMap((field) => field.words));
 }
 

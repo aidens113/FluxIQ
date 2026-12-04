@@ -49,6 +49,8 @@ export type FlowExpansionSummaryRequest = FlowIdProjectRequest & {
   search?: string;
   sort?: "updated" | "started" | "duration" | "actions" | "name" | "title" | "status" | "role" | "scope" | "priority" | "risk" | "trigger";
   direction?: "asc" | "desc";
+  /** For a listing of runs: one run of each Flow, the first the chosen order gives it. */
+  onePerFlow?: boolean;
   limit?: unknown;
   offset?: unknown;
 };

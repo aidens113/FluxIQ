@@ -5,17 +5,21 @@
 // instructions to go on with.
 //
 // A run whose attempt is not at a step that can be held here (exploring, waiting on a question, between
-// sessions) is refused in words: nothing was held, and pressing again later may find a step.
+// sessions) is refused in words: nothing was held, and pressing again later may find a step. A run whose
+// host took its place back, held or waiting for an answer, has parked (`./parked-words.ts`), and is told to be resumed.
 
 import type { FluxNodeRunControl } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioService } from "../../../service.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
 import type { FluxNodeServiceRefusal } from "../fluxnode-service.ts";
+import { FLUXNODE_PARKED } from "./parked-words.ts";
 import { fluxNodeRecordRunControl } from "./trace.ts";
 
+const PARKED = "This run was set aside, so there is nothing left to hand back. Resume it, and it goes on from how things stand now.";
 const NOT_LIVE = "Nothing in this run is at a step that can be handed over right now. Try again when it is running its steps.";
 
 export async function fluxNodeRunControl(service: Pick<AutomationStudioService, "runControl" | "instructionAuthority">, run: FluxNodeRun, request: FluxNodeRunControl): Promise<FluxNodeServiceRefusal | undefined> {
+  if (run.result?.waitingFor?.startsWith(FLUXNODE_PARKED)) return { code: "run_ended", message: PARKED };
   if (run.result) return { code: "run_ended", message: "This run has already ended." };
   const projectId = run.target.projectId;
   const live = [...run.sessionRunIds].reverse().find((sessionRunId) => service.runControl.snapshot(projectId, sessionRunId) !== null);

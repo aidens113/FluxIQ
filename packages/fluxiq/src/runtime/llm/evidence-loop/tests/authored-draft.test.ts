@@ -318,11 +318,10 @@ describe("the control's words on a call's draft statement", () => {
     }
   });
 
-  it("are cut to a bound", () => {
+  it("are whole, past the 120 characters they were once cut to", () => {
     const long = `Not now ${"really ".repeat(40)}`.trim();
     const control = automationStudioLlmEvidenceParseToolExecutionResult(execution(long, { page: long }), "mutate")?.draft?.control;
-    expect(control?.length).toBeLessThanOrEqual(120);
-    expect(control?.startsWith("Not now really")).toBe(true);
+    expect(control).toBe(long);
   });
 
   it("are copied onto the call's record", () => {
@@ -500,10 +499,10 @@ describe("a call's statement of what its press changed on the page", () => {
     expect(automationStudioLlmEvidenceToolResultInvalidCode(value, "mutate")).toBeUndefined();
   });
 
-  it("is absent when nothing is left, when it is no list, past sixteen lines, and on a statement that changed nothing", () => {
+  it("is absent when nothing is left, when it is no list, and on a statement that changed nothing", () => {
     const cases: Array<[unknown, "observe" | "mutate"]> = [
       [[{ words: "Proceed to checkout", how: "appeared" }], "mutate"], [[], "mutate"], [{ words: "Cart (3)", how: "rose" }, "mutate"], ["Cart (3)", "mutate"],
-      [Array.from({ length: 17 }, () => CART_CHANGES[0]), "mutate"], [CART_CHANGES, "observe"]
+      [CART_CHANGES, "observe"]
     ];
     for (const [changed, effect] of cases) {
       const value = changing(changed, effect);
@@ -512,7 +511,8 @@ describe("a call's statement of what its press changed on the page", () => {
       expect(parsed?.draft, JSON.stringify(changed)).not.toHaveProperty("changed");
       expect(automationStudioLlmEvidenceToolResultInvalidCode(value, "mutate"), JSON.stringify(changed)).toBeUndefined();
     }
-    expect(automationStudioLlmEvidenceParseToolExecutionResult(changing(Array.from({ length: 16 }, () => CART_CHANGES[0])), "mutate")?.draft?.changed).toHaveLength(16);
+    // Every line the host states, past the sixteen that once withheld the list whole.
+    expect(automationStudioLlmEvidenceParseToolExecutionResult(changing(Array.from({ length: 40 }, () => CART_CHANGES[0])), "mutate")?.draft?.changed).toHaveLength(40);
   });
 
   it("is copied onto the call's record, and onto the step the loop appends", async () => {

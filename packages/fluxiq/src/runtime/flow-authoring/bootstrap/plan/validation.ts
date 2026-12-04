@@ -21,6 +21,7 @@
 // faces exactly the checks a correctly written one faces, and a key with no
 // plausible candidate reaches `bootstrap.unknown_parameter` untouched.
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { validateDeclaredRetries, type AutomationStudioValidationIssue } from "../../../../flows/executable/validation/index.ts";
 import {
   AutomationStudioNodeRegistry,
   isAutomationNodeParameterStateBinding,
@@ -214,6 +215,10 @@ function validateSubflow(
 function validateParameters(values: JsonObject, definition: AutomationStudioNodeDefinition, path: string, scope: ValidationScope, issues: AutomationStudioFlowBootstrapIssue[]): void {
   const byId = new Map(definition.parameters.map((parameter) => [parameter.id, parameter]));
   for (const key of Object.keys(values)) if (!byId.has(key)) issues.push(error("bootstrap.unknown_parameter", "Node parameter is not declared by its definition.", `${path}.parameters.${key}`));
+  // More attempts than a step may have are refused in the words a save refuses them with (t1131 H-1).
+  const retries: AutomationStudioValidationIssue[] = [];
+  validateDeclaredRetries({ nodes: [{ id: definition.id, definitionId: definition.id, label: definition.label, parameterValues: values }] }, retries);
+  for (const refused of retries) issues.push(error("bootstrap.too_many_attempts", refused.message, refused.path.replace("nodes.0.parameterValues", `${path}.parameters`)));
   const contract = scope.registry.getParameterContract(definition.id);
   for (const parameter of definition.parameters) {
     const value = values[parameter.id];

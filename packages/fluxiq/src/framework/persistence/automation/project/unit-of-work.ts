@@ -160,7 +160,8 @@ export class AutomationStudioProjectUnitOfWork {
   }
 
   private async persistFailure(input: { mutationId: string; operationKind: string; ownerKind: string; ownerId: string; requestDigest: string; changedAt: number; expiresAt: number | null; error: unknown }): Promise<void> {
-    const errorJson = stableStringify({ message: input.error instanceof Error ? input.error.message : String(input.error) }).slice(0, 4_000);
+    // The message is shortened before it is written as JSON, so the stored record always parses; the error itself goes on to the caller whole.
+    const errorJson = stableStringify({ message: (input.error instanceof Error ? input.error.message : String(input.error)).slice(0, 4_000) });
     await this.lease.database.run(
       `insert into mutation_records (mutation_id, operation_kind, owner_kind, owner_id, request_digest, status, error_json, created_at_ms, updated_at_ms, completed_at_ms, expires_at_ms)
        values (?, ?, ?, ?, ?, 'failed', ?, ?, ?, ?, ?)

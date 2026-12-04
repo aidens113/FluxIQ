@@ -42,7 +42,7 @@ export const fluxNodeFlowExportSchema = z
     pinned: z.boolean(),
     exportedAt: fluxNodeFieldSchemas.epochMs,
     stepsDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
-    proposals: z.array(fluxNodeFlowProposalSchema).max(64).optional(),
+    proposals: z.array(fluxNodeFlowProposalSchema).optional(),
     flow: jsonObjectSchema
   })
   .strict();

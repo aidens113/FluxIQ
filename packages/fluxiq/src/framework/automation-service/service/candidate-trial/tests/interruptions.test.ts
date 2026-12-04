@@ -33,12 +33,12 @@ describe("what a step's run closed over the page", () => {
     ]);
   });
 
-  it("says each layer once per kind and way out, never the words the client matched, and at most four", () => {
+  it("says each layer once per kind and way out, never the words the client matched, and every one", () => {
     const layers = [{ kind: "rate_limit" as const, control: "OK", wayOut: "way-out.1" }];
     expect(automationStudioTrialInterruptions([attempt("a1", "failed", layers), attempt("a2", "failed", layers)], { "way-out.1": "t901" })).toHaveLength(1);
     const many = (["overlay", "notice", "assistant", "other", "rate_limit"] as const).map((kind) => ({ kind, control: "Close" }));
     const said = automationStudioTrialInterruptions([attempt("a1", "succeeded", many)]);
-    expect(said).toHaveLength(4);
+    expect(said).toHaveLength(5);
     expect(JSON.stringify(said)).not.toMatch(/"Close"|\bOK\b/u);
     expect(automationStudioTrialInterruptions([attempt("a1", "succeeded")])).toEqual([]);
   });

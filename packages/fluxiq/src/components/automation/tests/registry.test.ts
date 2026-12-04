@@ -161,6 +161,9 @@ describe("automation node registry", () => {
     await expect(Promise.resolve(getAutomationNodeDefinition("builtin.database.query")?.execute?.({
       inputs: {},
       parameters: { collection: "runs", where: { status: "ok" }, limit: 10 }
-    }))).resolves.toMatchObject({ route: "success", effects: [{ type: "database.query.requested" }] });
+    }))).resolves.toMatchObject({ route: "success", effects: [{ type: "database.query.requested", payload: { limit: 10 } }] });
+
+    const unlimited = await getAutomationNodeDefinition("builtin.database.query")?.execute?.({ inputs: {}, parameters: { collection: "runs" } });
+    expect(unlimited?.effects?.[0]?.payload, "no limit unless one is given").not.toHaveProperty("limit");
   });
 });

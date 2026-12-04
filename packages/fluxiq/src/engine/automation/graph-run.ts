@@ -7,7 +7,7 @@ import { automationStudioCouldNotRun, automationStudioNotShownAttempt, automatio
 import { nodeAttemptWithAdaptationIds } from "./trace/index.ts";
 import { chooseAutomationStudioEdge, hasUnvisitedAutomationStudioNodes, missingTargetTrace } from "./graph-navigation/index.ts";
 import { automationStudioFaultFromThrownError, automationStudioThrownErrorText } from "./defensive/index.ts";
-import { automationStudioTraceInFrame, runAutomationStudioGraphInFrame } from "./frames/index.ts";
+import { automationStudioCallerProgress, automationStudioTraceInFrame, runAutomationStudioGraphInFrame } from "./frames/index.ts";
 import { executeAutomationStudioNode } from "./node-execution/index.ts";
 import { automationStudioHumannessSeeded, automationStudioPaceAfterRateLimit, automationStudioTraceWithHumanness } from "./pacing/index.ts";
 import { automationStudioTraceWithSharedInputs } from "./node-execution/index.ts";
@@ -22,7 +22,7 @@ import { chooseAutomationStudioStartNode } from "./graph-navigation/index.ts";
 import { automationStudioStopAfterNode } from "./partial-run/index.ts";
 import { automationStudioEndedTrace, automationStudioStepArrival, automationStudioStepAskOrPark, automationStudioStepBeforeNext, automationStudioStepCheckpointRoute, automationStudioStepChildOutcomeStop, automationStudioStepEndFrameIncident, automationStudioStepEntry, automationStudioStepFailedAttempt, automationStudioStepFrameSucceeded, automationStudioStepLearnInterruption, automationStudioStepLifecycle, automationStudioStepLifecycleFrame, automationStudioStepLifecycleRegister, automationStudioStepRequiredOutcomeStop, automationStudioStepRetryBeforeRouting, automationStudioStepSaidAlreadyInState, automationStudioStepStateRoute, automationStudioTraceWithLifecycle, type AutomationStudioStepLifecycleFrame, type AutomationStudioStepLifecycleOutcome, type AutomationStudioStepLoopContext } from "./step-loop/index.ts";
 import { AUTOMATION_STUDIO_REQUIRED_OUTCOME_UNKNOWN } from "./command-scope/index.ts";
-import { automationStudioStepAlreadyDone, automationStudioStepTiming, type AutomationStudioStepTiming } from "./step-loop/index.ts";
+import { automationStudioStepAlreadyDone, automationStudioStepTiming, automationStudioTurnBetweenSteps, type AutomationStudioStepTiming } from "./step-loop/index.ts";
 import { automationStudioCheckpointRow } from "./target-reacquire/index.ts";
 import { automationStudioRepeatNoProgress } from "./repeat-progress/index.ts";
 import { automationStudioTraceWithholding, automationStudioWithholdRunInputs, type AutomationStudioTraceWithholding } from "./trace/index.ts";
@@ -38,6 +38,7 @@ import { automationStudioRuntimeRepeatTraceProvenance } from "./repeat/index.ts"
 import type { AutomationStudioRuntimeRepeatSample } from "./repeat/index.ts";
 import { AutomationStudioGraphInputUseIntegration as InputUse, type AutomationStudioGraphInputUseFrame } from "./input-use/index.ts";
 import { AutomationStudioIterationAllowance } from "./iteration-allowance.ts";
+import { AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS } from "./progress/index.ts";
 
 /**
  * What each saved trace this module returned withheld by value, keyed by that
@@ -197,7 +198,7 @@ async function runGraphWithInputs(
   progress: AutomationStudioGraphExecutionOptions["progress"]
 ): Promise<AutomationStudioGraphExecutionTrace> {
   const withholding = automationStudioTraceWithholding();
-  const runState = automationStudioRunState(options);
+  const runState = automationStudioRunState(options, automationStudioCallerProgress(options.invocation));
   // Before any node runs: a child handoff asks this run's own record owner which originals it captured.
   inputUse?.own(runState.records);
   const repeatTraceProvenance = automationStudioRuntimeRepeatTraceProvenance.frame(options.invocation);
@@ -338,6 +339,7 @@ async function executeAutomationStudioGraph(
     };
   }
 
+  const maxSteps = seed ? seed.maxSteps : Math.max(1, options.maxSteps ?? AUTOMATION_STUDIO_MAX_STEPS_WITHOUT_PROGRESS);
   // The run's step-to-step state, handed to each seam of the loop (`step-loop/`).
   const ctx: AutomationStudioStepLoopContext = {
     flow, options, withholding, runState, now, startedAt, attempts, values, effects, regionTransitions, nodesById,
@@ -349,7 +351,7 @@ async function executeAutomationStudioGraph(
     stepNumbers: automationStudioActivityStepNumbers(flow, (startChoice ?? chooseAutomationStudioStartNode(flow)).node?.id),
     // A do-while pass's step names its page, and the loop's end is said once (`activity/loop/`).
     loopWords: automationStudioActivityLoopWords(flow),
-    routeGuard: automationStudioStateRouteGuard(),
+    routeGuard: automationStudioStateRouteGuard(runState.progress),
     stopAfter: automationStudioStopAfterNode(flow, options.stopAfterNodeId),
     // An attempt's id is its node's id and its number in the run. A re-run of the
     // same run numbers after the attempts its first pass kept, or it would reuse
@@ -358,7 +360,8 @@ async function executeAutomationStudioGraph(
     stoppedAt: (nodeId, message) => ({ status: "succeeded", startedAt, finishedAt: now(), currentNodeId: nodeId, attempts, values, effects, regionTransitions, stopReason: "stopped_at_node", message }),
     lifecycle,
     runtimeRepeat: automationStudioRuntimeRepeatGuard(),
-    maxSteps: seed ? seed.maxSteps : Math.max(1, options.maxSteps ?? 250),
+    allowance: new AutomationStudioIterationAllowance(maxSteps, seed?.stepsTaken ?? 0),
+    maxSteps,
     step: seed?.stepsTaken ?? 0,
     // Reset the moment the run moves to a different node, so a node reached
     // twice -- inside a For Each body, say -- gets the whole ladder again on its
@@ -381,7 +384,6 @@ async function executeAutomationStudioGraph(
     }
   }
   const { stepNumbers, loopWords, stopAfter, stoppedAt } = ctx;
-  const iterationAllowance = new AutomationStudioIterationAllowance();
   // Set only on a resumed run's first pass. The parked node is not executed
   // again: that pass does nothing but leave it by the route the answer chose,
   // so whatever the node already did happened once.
@@ -392,6 +394,9 @@ async function executeAutomationStudioGraph(
   // `stepsTaken` already counted, so it is not a second step either.
   for (let step = seed?.stepsTaken ?? 0; step < ctx.maxSteps; step += 1) {
     ctx.step = step;
+    // The process gets a turn every so many steps, so a run of the engine's own steps holds nothing up (`step-loop/turn.ts`).
+    await automationStudioTurnBetweenSteps(step);
+    runState.progress.runs(ctx.flow);
     timing.begin(currentNode);
     await options.commandRun?.checkpoint();
     if (options.signal?.aborted) return automationStudioEndedTrace(ctx, "cancelled", currentNode.id, "Run cancelled.");
@@ -493,7 +498,8 @@ async function executeAutomationStudioGraph(
       delete lifecycle.pending;
       delete lifecycle.entry;
       // A do-while loop whose last passes made no progress ends here, naming the passes, before it starts another (`repeat-progress/`).
-      const stalled = automationStudioRepeatNoProgress({ node, attempt, attempts, nodesById: ctx.nodesById });
+      const progress = runState.progress.settled(node, attempt, runState.loops.get(node.id), { asked: runState.dispatchedActions.has(node.id), variables: runState.variables, inputs: options.inputs });
+      const stalled = automationStudioRepeatNoProgress({ node, attempt, progress });
       if (stalled) {
         attempts.push(regionId ? { ...stalled, regionId } : stalled);
         return { ...automationStudioEndedTrace(ctx, "failed", node.id, stalled.message ?? "The loop made no progress."), ...(stalled.failure ? { failure: stalled.failure } : {}) };
@@ -519,7 +525,7 @@ async function executeAutomationStudioGraph(
         currentNode = handedBack.node;
         continue;
       }
-      ctx.maxSteps = iterationAllowance.after(ctx, node, attempt);
+      ctx.maxSteps = ctx.allowance.after(ctx, node.id, attempt, progress);
       loopWords.settled(attempt, attempts);
       for (const [key, value] of Object.entries(attempt.outputs)) {
         values[`${node.id}.${key}`] = value;
@@ -618,7 +624,7 @@ async function executeAutomationStudioGraph(
     recordRegionTransition(nextEdge, previousRegionId, options, regionTransitions, now());
   }
 
-  return automationStudioEndedTrace(ctx, "failed", currentNode.id, `Maximum step count exceeded: ${ctx.maxSteps}.`);
+  return automationStudioEndedTrace(ctx, "failed", currentNode.id, ctx.allowance.ended(ctx, currentNode.id));
 }
 
 /** The index of the node's latest attempt, -1 for none: a resumed run's parked attempt. */

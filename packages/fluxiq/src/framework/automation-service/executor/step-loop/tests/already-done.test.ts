@@ -5,6 +5,7 @@
 
 import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import { describe, expect, it } from "vitest";
+import { AutomationStudioFrameProgress } from "../../../../../engine/automation/progress/index.ts";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioFlowEdge } from "../../../../../flows/executable/graph/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../../flows/executable/graph/index.ts";
@@ -107,7 +108,7 @@ describe("the completed-act ledger", () => {
     const done: AutomationStudioNodeAttemptTrace = { ...uncertain, attemptId: "pay.attempt.1", status: "succeeded", route: "success" };
     delete done.fault;
     const invocation = automationStudioRootInvocation(flow, { currentSubflowId: "main" });
-    const guardFrom = (fromNodeId: string, attempts: AutomationStudioNodeAttemptTrace[]) => automationStudioStepLifecycleRouteGuard({ flow, attempts, options: { invocation } } as unknown as AutomationStudioStepLoopContext, fromNodeId)({ checkpointId: "cp.requests", invocationId: invocation.frame.invocationId, graphFlowId: "graph.main", nodeId: "requests" });
+    const guardFrom = (fromNodeId: string, attempts: AutomationStudioNodeAttemptTrace[]) => automationStudioStepLifecycleRouteGuard({ flow, attempts, runState: { progress: new AutomationStudioFrameProgress() }, options: { invocation } } as unknown as AutomationStudioStepLoopContext, fromNodeId)({ checkpointId: "cp.requests", invocationId: invocation.frame.invocationId, graphFlowId: "graph.main", nodeId: "requests" });
 
     expect(guardFrom("pay", [uncertain])).toEqual({ passesUncertainAct: true });
     expect(guardFrom("s3", [uncertain])).toEqual({ passesUncertainAct: true });
@@ -127,7 +128,7 @@ describe("the completed-act ledger", () => {
     const checkedNotLanded: AutomationStudioNodeAttemptTrace = { ...checkedUnknown, effectCheck: { result: "not_landed", checkedAt: 1 } };
     const root = automationStudioRootInvocation(flow, { currentSubflowId: "main" });
     const target = { checkpointId: "cp.requests", invocationId: root.frame.invocationId, graphFlowId: "graph.main", nodeId: "requests" };
-    const ownGuard = (attempts: AutomationStudioNodeAttemptTrace[]) => automationStudioStepLifecycleRouteGuard({ flow, attempts, options: { invocation: root } } as unknown as AutomationStudioStepLoopContext, "call")(target);
+    const ownGuard = (attempts: AutomationStudioNodeAttemptTrace[]) => automationStudioStepLifecycleRouteGuard({ flow, attempts, runState: { progress: new AutomationStudioFrameProgress() }, options: { invocation: root } } as unknown as AutomationStudioStepLoopContext, "call")(target);
 
     expect(ownGuard([checkedUnknown])).toEqual({ passesUncertainAct: true });
     expect(ownGuard([checkedNotLanded])).toEqual({ passesUncertainAct: false });
@@ -135,11 +136,11 @@ describe("the completed-act ledger", () => {
     // The run is in a child frame `call` started; the checkpoint is in the calling frame, before `pay`.
     const called = automationStudioChildInvocation(root, { callNodeId: "call", subflowId: "child", graph: child, graphRevision: null, inputs: {} })!;
     root.run.stack.push(root.frame, called.frame);
-    root.run.lifecycle.frames.set(root.frame.invocationId, { flow, attempts: [checkedUnknown], values: {} });
-    const childGuard = () => automationStudioStepLifecycleRouteGuard({ flow: child, attempts: [], options: { invocation: called } } as unknown as AutomationStudioStepLoopContext, "c2")(target);
+    root.run.lifecycle.frames.set(root.frame.invocationId, { flow, attempts: [checkedUnknown], values: {}, progress: new AutomationStudioFrameProgress() });
+    const childGuard = () => automationStudioStepLifecycleRouteGuard({ flow: child, attempts: [], runState: { progress: new AutomationStudioFrameProgress() }, options: { invocation: called } } as unknown as AutomationStudioStepLoopContext, "c2")(target);
 
     expect(childGuard()).toEqual({ passesUncertainAct: true });
-    root.run.lifecycle.frames.set(root.frame.invocationId, { flow, attempts: [checkedNotLanded], values: {} });
+    root.run.lifecycle.frames.set(root.frame.invocationId, { flow, attempts: [checkedNotLanded], values: {}, progress: new AutomationStudioFrameProgress() });
     expect(childGuard()).toEqual({ passesUncertainAct: false });
   });
 });

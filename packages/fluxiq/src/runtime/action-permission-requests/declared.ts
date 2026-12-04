@@ -14,13 +14,13 @@
 // is summarised, and the control's name obeys the same evidence rule the
 // request does -- a name the model was never shown is withheld here too,
 // because this record travels to the same places.
+//
+// Every declaration is kept, however many the run makes: the gate is the run's
+// own, and the records go when the gate does.
 
 import { automationStudioConsequencesInOrder, type AutomationStudioActionConsequence } from "./consequences.ts";
 import type { AutomationStudioActionEffect } from "./declaration.ts";
 import type { AutomationStudioActionPermissionActionKind } from "./request.ts";
-
-/** How many declarations one gate keeps. Past it the run acts as before and stops recording. */
-export const AUTOMATION_STUDIO_ACTION_DECLARATIONS_MAX = 500;
 
 /** One action, as the domain declared it and as Core answered it. */
 export type AutomationStudioActionDeclarationRecord = {

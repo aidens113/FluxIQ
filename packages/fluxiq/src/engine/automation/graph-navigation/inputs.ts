@@ -62,7 +62,7 @@ export function collectWiredNodeInputs(flow: AutomationStudioFlowDocument, node:
 const SYMBOLIC_KEY_METADATA = "bootstrapSymbolicKey";
 
 /** The parameters with every node-output reference naming the node's id in this graph (see above). */
-export function automationStudioNodeOutputReferences(flow: AutomationStudioFlowDocument, parameterValues: Record<string, JsonValue>): Record<string, JsonValue> {
+export function automationStudioNodeOutputReferences(flow: Pick<AutomationStudioFlowDocument, "nodes">, parameterValues: Record<string, JsonValue>): Record<string, JsonValue> {
   let ids: Map<string, string | null> | undefined;
   return rewriteAutomationNodeStatePaths(parameterValues, (path) => {
     const reference = automationNodeOutputReference(path);
@@ -74,7 +74,7 @@ export function automationStudioNodeOutputReferences(flow: AutomationStudioFlowD
 }
 
 /** Each key a node of the graph carries, with its node's id; `null` for a key more than one carries. */
-function idsByKey(flow: AutomationStudioFlowDocument): Map<string, string | null> {
+function idsByKey(flow: Pick<AutomationStudioFlowDocument, "nodes">): Map<string, string | null> {
   const ids = new Map<string, string | null>();
   for (const node of flow.nodes) {
     const key = node.metadata?.[SYMBOLIC_KEY_METADATA];

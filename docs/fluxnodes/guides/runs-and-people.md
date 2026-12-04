@@ -45,7 +45,7 @@ the spec hash. It is not allowed with a pipeline. A resumed run keeps the first 
 | --- | --- |
 | `home` | The project the Flow lives in (above). |
 | `taskIdentity` | `words` names the task by its words and the start's origin, as the chat does, instead of by name and spec hash. A saved chat Flow then replays with no model call. `spec` (or absent) is the usual FluxNode key. |
-| `confirmActs` | `at_start` asks the one permission question when the run starts, as the chat does. The spec's act classes are the classes asked about, nothing lasting is allowed until the person answers, and the question arrives as a `person_needed` event with `need: "confirm"`. Answering `done` allows them. The spec's `scope` still limits the run: its `sites` or `apps`, and which classes may be allowed at all. Without `confirmActs`, the spec's `scope` is the standing grant and nothing is asked. |
+| `confirmActs` | `at_start` asks the one permission question when the run starts, as the chat does. The spec's act classes are the classes asked about, nothing lasting is allowed until the person answers, and the question arrives as a `person_needed` event with `need: "confirm"`. Answering `done` allows them. If nobody answers in time, nothing is allowed and nothing is done: the run ends `waiting_for_person`, and a resume asks again. The spec's `scope` still limits the run: its `sites` or `apps`, and which classes may be allowed at all. Without `confirmActs`, the spec's `scope` is the standing grant and nothing is asked. |
 | `conversationId` | Notes the chat thread as holding the run's Flow, so the thread lists the attempt. A note that could not be written is told as a failed `step` event; the run goes on. |
 | `evidence.recordingIds` | Recordings linked to the goal as supporting evidence. They need a home project, and each must be in it, finished and described, or the run is refused before anything is made. |
 | `processing` | The client's data-processing description, passed to the attempt as the chat passes it. One Core cannot read is refused. |
@@ -104,7 +104,9 @@ The five endings are described in the [README](../README.md#how-a-run-ends). Wha
   with its budget raised by that much. The budget cannot go above $100,000.
 - **A resume carries the same attempt on.** Where the run ended with an attempt (its result names
   `attemptId`), resuming it goes on with that attempt: the same id, act record, steps and rows,
-  with a purse of what it had left plus `addBudgetUsd`, never a fresh run's whole budget. A run
+  with a purse of what it had left plus `addBudgetUsd`, never a fresh run's whole budget. A resumed
+  run that stops or waits again before its attempt goes on still names that attempt, with what it
+  spent and found so far, so the next resume carries the same one on. A run
   whose budget ran out needs some budget added. A resume that cannot carry the attempt on is
   refused `invalid_request` in plain words, with an issue at `/resumeHandle` saying why, and
   nothing starts. [Chat runs](chat-runs.md#run-again-and-carry-on) lists the reasons.
@@ -174,6 +176,30 @@ next step so the person can use the screen; `hand_back` lets it go on after thei
 on the run's live session, as the panel's Take over and Hand back do. When the run is not at a step
 that can be held (it is exploring, or waiting on a question), nothing is held and the answer says
 so with `invalid_request`. A run that has ended answers `run_ended`.
+
+No clock ends a held run. What a clock can end is the place it holds, where other runs may be waiting
+for it:
+
+- **On this computer, for one person** (the `local` profile, with no managed browsers), a held run
+  keeps its place until it is handed back or stopped. The screen is the person's own, and nobody else
+  waits for it.
+- **On a server people share, or with managed browsers**, a held run keeps its place for 15 minutes,
+  unless the host sets another time (`heldAllowanceMs` of the pool, `heldRunAllowanceMs` of the
+  service). The run is then set aside: its browser and its place go to the next run waiting, and it
+  ends `waiting_for_person` with `waitingReason: "person"`, plain words in `waitingFor` and a
+  `resumeHandle`. Everything it did is kept, its recording and its act record included.
+
+A run that waits for your answer holds a place too, so on such a server a question nobody answers
+gives the place back in the same way, once the run has waited as long as a held run may. This holds
+however long `deadlines.personWaitMs` is: that setting says how long one question stands, and the
+host says how long the place is kept for it. The time of one unanswered question after another adds
+up, and your answer starts it again. The run ends `waiting_for_person` with its `resumeHandle`, and
+nothing it did is lost. On a local engine `personWaitMs` is the only time a question has. A question whose
+own time is out first ends the run the same way, saying what it waits for.
+
+Resuming a run that was set aside carries the same attempt on, from how things stand then: an act
+that landed, or may have, is never pressed again blind. `hand_back` on such a run answers `run_ended`
+and says to resume it. Stop and shutdown let a held run's place go at once.
 
 ## Checks at admission
 

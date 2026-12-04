@@ -35,7 +35,7 @@ function host(page: string, calls: { observe: number; projectId?: string; flowId
 
 async function decide(flow: AutomationStudioFlowDocument, failingId: string, hostRuntime: Host, attempts: AutomationStudioNodeAttemptTrace[] = []) {
   const failing = flow.nodes.find((candidate) => candidate.id === failingId)!;
-  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime }, guard: automationStudioStateRouteGuard() });
+  return await decideAutomationStudioStateRoute({ flow, node: failing, attempt: automationStudioNotShownAttempt(failing, `${failingId}.attempt.9`, 1), attempts, options: { hostRuntime }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 }
 
 describe("the state-routing decision", () => {
@@ -62,7 +62,7 @@ describe("the state-routing decision", () => {
         fallbackCalls += 1;
         return true;
       } },
-      guard: automationStudioStateRouteGuard()
+      guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined })
     });
     expect(decision).toEqual({ kind: "declared", edge: expect.objectContaining({ targetNodeId: "b" }) });
     expect(fallbackCalls).toBe(0);
@@ -79,7 +79,7 @@ describe("the state-routing decision", () => {
     const decision = await decideAutomationStudioStateRoute({
       flow, node: failing, attempt: automationStudioNotShownAttempt(failing, "pop.attempt.1", 1), attempts: [],
       options: { hostRuntime, resolveActionEffect: () => ({ effectClass: "observe", permissionConsequences: [] }) },
-      guard: automationStudioStateRouteGuard()
+      guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined })
     });
     expect(decision.kind).toBe("declared");
     expect(reads).toBe(0);
@@ -130,7 +130,7 @@ describe("the state-routing decision", () => {
   it("stops when the guard refuses the route, naming the node and the count", async () => {
     const flow = flowOf([node("a", "p1", "p2"), node("b", "p2")], [edge("a", "b")]);
     const failing = flow.nodes[1]!;
-    const guard = automationStudioStateRouteGuard();
+    const guard = automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined });
     const input = { flow, node: failing, attempt: automationStudioNotShownAttempt(failing, "b.attempt.1", 1), attempts: [], options: { hostRuntime: host("p1", { observe: 0 }) }, guard };
     for (let index = 0; index < 4; index += 1) expect((await decideAutomationStudioStateRoute(input)).kind).toBe("routed");
     const stopped = await decideAutomationStudioStateRoute(input);
@@ -207,7 +207,7 @@ describe("the state-routing decision", () => {
     it("takes the effect's target through the same progress guard", async () => {
       const flow = flowOf([node("a"), withEffect("b", "Millbrook"), node("c")], [edge("a", "b"), edge("b", "c")]);
       const failing = flow.nodes[1]!;
-      const input = { flow, node: failing, attempt: automationStudioNotShownAttempt(failing, "b.attempt.1", 1), attempts: [], options: { hostRuntime: host("home:Millbrook", { observe: 0 }, holds({ count: 0 })) }, guard: automationStudioStateRouteGuard() };
+      const input = { flow, node: failing, attempt: automationStudioNotShownAttempt(failing, "b.attempt.1", 1), attempts: [], options: { hostRuntime: host("home:Millbrook", { observe: 0 }, holds({ count: 0 })) }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) };
       for (let index = 0; index < 4; index += 1) expect((await decideAutomationStudioStateRoute(input)).kind).toBe("routed");
       expect(await decideAutomationStudioStateRoute(input)).toMatchObject({ kind: "stopped", record: { outcome: "guard_stopped", toNodeId: "c", direction: "forward" } });
     });

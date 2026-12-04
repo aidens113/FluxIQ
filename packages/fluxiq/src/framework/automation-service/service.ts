@@ -194,7 +194,7 @@ import {
   AutomationStudioRecordingEntryRemoval
 } from "./service/index.ts";
 import { AutomationStudioConversations } from "../../runtime/conversations/index.ts";
-import { closeAutomationStudioTaskAttempts, trackAutomationStudioTaskAttempt } from "./service/answer-first/attempt-in-flight/index.ts"; // Static, not a dynamic import: the build must register for cancellation in the same tick it is asked for, or a Stop pressed at once is lost.
+import { automationStudioTaskAttemptsHeldOf, closeAutomationStudioTaskAttempts, trackAutomationStudioTaskAttempt } from "./service/answer-first/attempt-in-flight/index.ts"; // Static, not a dynamic import: the build must register for cancellation in the same tick it is asked for, or a Stop pressed at once is lost.
 import { AutomationStudioDomainBuildStateStore, runAutomationStudioDomainBuild } from "../../runtime/flow-authoring/domain-build-state/index.ts";
 import { AutomationStudioRunControlRegistry } from "./run-control/index.ts";
 import { readAutomationStudioFlowRunDetail } from "./service/run-detail-read/index.ts";
@@ -1371,7 +1371,7 @@ export class AutomationStudioService {
   }
 
   private async runFlowBootstrapLlmHarness(input: Parameters<typeof runAutomationStudioLlmHarness>[0]): ReturnType<typeof runAutomationStudioLlmHarness> {
-    this.buildCancellation.checkpoint(); const signal = this.buildCancellation.signal(); const result = await runAutomationStudioLlmHarness(automationStudioHarnessInputWithDeniedEvidenceKeys({ ...input, ...(signal ? { signal: AbortSignal.any([signal, ...(input.signal ? [input.signal] : [])]) } : {}) }, this.slots.evidence)); return result;
+    this.buildCancellation.checkpoint(); const build = this.buildCancellation.signal(); const signal = AbortSignal.any([automationStudioTaskAttemptsHeldOf(this).closing.signal, ...(build ? [build] : []), ...(input.signal ? [input.signal] : [])]); /* A Stop, the caller's own deadline, and the service closing: a call that retries a silent provider without a count ends on each (t1131). */ const result = await runAutomationStudioLlmHarness(automationStudioHarnessInputWithDeniedEvidenceKeys({ ...input, signal }, this.slots.evidence)); return result;
   }
 
   // The build. Answer First is the only way a build runs (t1114, D7): whatever mode a caller names, this runs one
@@ -2117,7 +2117,7 @@ export class AutomationStudioService {
     return { changeProposals: scoped.slice(offset, offset + limit), total: scoped.length, limit, offset };
   }
 
-  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
+  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; onePerFlow?: boolean; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
     return await this.summaries.listFlowRunSummaries(input);
   }
 

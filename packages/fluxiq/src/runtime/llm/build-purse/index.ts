@@ -2,6 +2,7 @@
 // the call is sent (`./purse.ts` says why a build needs one).
 export * from "./allowance-book.ts";
 export * from "./build-call-reserves.ts";
+export * from "./call-admission.ts";
 export * from "./flow-scope.ts";
 export * from "./harness-hold.ts";
 export * from "./observed-cost.ts";

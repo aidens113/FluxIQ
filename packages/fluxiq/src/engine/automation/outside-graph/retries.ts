@@ -133,6 +133,7 @@ export async function automationStudioDispatchWithNodeRetries<T>(input: {
   const delay = input.delay ?? unreferencedDelay;
   const faults: AutomationStudioFaultAssessment[] = [];
   let waitedMs = 0;
+  let lastWaitMs = 0;
   // Whether this attempt retries a confirmed no-effect attempt, as a graph run marks it.
   let repress = false;
   // The dispatch the attempts use: the caller's, or the one a re-acquire found the fresh target with.
@@ -161,10 +162,14 @@ export async function automationStudioDispatchWithNodeRetries<T>(input: {
       backoffMs: automationStudioRetryBackoffMs(policy, attempt + 1),
       ...(fault.hintedWaitMs === undefined ? {} : { hintedWaitMs: fault.hintedWaitMs }),
       nodeWaitedMs: waitedMs,
-      runWaitedMs: waitedMs
+      runWaitedMs: waitedMs,
+      lastWaitMs,
+      maxAttempts: policy.maxAttempts,
+      attemptsMade: attempt
     });
     if (wait.waitMs > 0) await delay(wait.waitMs, input.signal);
     waitedMs += wait.waitMs;
+    lastWaitMs = wait.waitMs;
     if (input.signal?.aborted) return ended(result, attempt);
     // Immediately before the attempt it comes before, once, on a target lost without acting (t786).
     if (!input.reacquire || reacquire || attempt + 1 !== reacquireBefore || !automationStudioStaleTargetFailure(traced)) continue;

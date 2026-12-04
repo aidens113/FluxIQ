@@ -66,12 +66,14 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime/answer-first/attempt-purse/index.ts";
+import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { automationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import { AUTOMATION_STUDIO_PERMISSION_ASK_TIMEOUT_MS } from "../../../../../runtime/automation-parking/index.ts";
 import { automationStudioFlowBootstrapActionPermissions, automationStudioFlowBootstrapGenerationCatch, flowBootstrapPhaseFailure } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioFlowLessJudge, automationStudioResultEvidenceFromBatches, type AutomationStudioResultEndView } from "../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
 import { automationStudioRunOverrides, runWithAutomationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
+import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import { automationStudioLlmStepLogScope } from "../../../../../runtime/llm/step-log/index.ts";
 import { automationStudioAnswerFirstAttemptStoreOf } from "../attempt-store/index.ts";
 import { automationStudioAnswerFirstCarriedOpening, automationStudioAnswerFirstCarryOnScope, automationStudioAnswerFirstNotBegun, type AutomationStudioAnswerFirstCarriedOpening, type AutomationStudioAnswerFirstCarryOnHold } from "../carry-on/index.ts";
@@ -85,7 +87,7 @@ import { automationStudioEndViewLook } from "../../end-view/index.ts";
 import { automationStudioAnswerFirstKnownParts } from "../../project-parts/index.ts";
 import { automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
 import { automationStudioAnswerFirstTriedAsContract } from "../loop-signal/index.ts";
-import { automationStudioTaskAttemptClosingCancellation, automationStudioTaskAttemptsHeldOf, automationStudioTaskAttemptUntilClosing } from "../attempt-in-flight/index.ts";
+import { automationStudioTaskAttemptClosingCancellation, automationStudioTaskAttemptsHeldOf, automationStudioTaskAttemptStoppedWords, automationStudioTaskAttemptUntilClosing } from "../attempt-in-flight/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioAnswerFirstCopyRows, automationStudioAnswerFirstRowSink, automationStudioAnswerFirstSession } from "../rows/index.ts";
 import { automationStudioAnswerFirstActWrites, automationStudioAnswerFirstRunActStoreOf } from "../run-acts/index.ts";
@@ -164,9 +166,6 @@ async function worked(run: AutomationStudioAnswerFirstAttemptRun, hold: Automati
   }
 }
 
-/** Said to the person when a closing Core stops their task (header). */
-const CLOSING_SAID = "FluxIQ is shutting down, so this task stopped where it was. Everything it did is kept, and it can carry on from there once FluxIQ is back.";
-
 /**
  * Where a closing service stops it (header): every act record write asked so far is waited for, and its row is kept as
  * it stands, unended, so the next Core reads it as cut off. A write that fails costs that record, as a crash would; the
@@ -180,7 +179,8 @@ async function stoppedForClose(run: AutomationStudioAnswerFirstAttemptRun): Prom
   await automationStudioAnswerFirstBestEffort(() => automationStudioAnswerFirstKeep(run));
   const kept = { attempt: automationStudioAnswerFirstAttemptAs(run, { status: "working" }), result: automationStudioAnswerFirstResultAs(run, run.result.rows()), tried: automationStudioAnswerFirstTriedAsContract(run.tried.data()) };
   const { attempt, result } = automationStudioAnswerFirstInterruptedView(kept) ?? kept;
-  automationStudioAnswerFirstSay("Stopped while FluxIQ shuts down", CLOSING_SAID);
+  const said = automationStudioTaskAttemptStoppedWords(input.closing?.reason);
+  automationStudioAnswerFirstSay(said.title, said.text);
   const answer: AutomationStudioGenerateFlowBootstrapAdaptationAnswered = {
     projectId: input.projectId, flowId: input.flowId, status: "answered", sourceInstructionIds: [...input.instructionIds], baseDependencyDigest: input.baseDependencyDigest,
     baseSettingsRevision: input.baseSettingsRevision, accounting: automationStudioAnswerFirstAccounting(run), attempt, ...(result ? { result } : {})
@@ -223,6 +223,9 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   return answer;
 }
 
+/** What stops a saved Flow's run at its permission question when nobody answered it; never shown. */
+const PERMISSION_UNANSWERED = "answer_first.permission_unanswered";
+
 /** A Stop, and not a closing service (header). */
 function stoppedByStop(run: AutomationStudioAnswerFirstAttemptRun): boolean {
   return run.input.closing?.aborted !== true && automationStudioAnswerFirstStopped(run);
@@ -241,22 +244,38 @@ async function stagedUntilStopped(run: AutomationStudioAnswerFirstAttemptRun): P
 
 type Staged = { ending: AutomationStudioAnswerFirstRoundsEnding | "setup_needed"; explored: boolean };
 
-/** The task's one permission question, the saved Flow's run where there is one, then the rounds if that did not end it; `explored` when the rounds ran. */
+/**
+ * The task's one permission question, the saved Flow's run where there is one, then the rounds if that did not end it;
+ * `explored` when the rounds ran. A question nobody answered is never a yes, and no reason to fail (t1131 finding 16):
+ * nothing acts, and the attempt ends waiting for the person. Carried on before it did anything (`../carry-on/not-begun.ts`), it asks again.
+ */
 async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun, began: { exploring: boolean }): Promise<Staged> {
   const { input } = run;
   let started = false;
+  let unanswered = false;
   const start = async (classes: readonly string[] = []): Promise<void> => {
     if (started) return;
     started = true;
-    await automationStudioAnswerFirstPermissionAtStart({ owner: input.owner, stores: input.stores, projectId: input.projectId, flowId: input.flowId, instructionText: input.instructionText, taskActs: [...(input.taskActs ?? []), ...classes], permissions: run.permissions, carriedOn: run.prior !== undefined && !automationStudioAnswerFirstNotBegun(run.prior) });
+    const asked = await automationStudioAnswerFirstPermissionAtStart({ owner: input.owner, stores: input.stores, projectId: input.projectId, flowId: input.flowId, instructionText: input.instructionText, taskActs: [...(input.taskActs ?? []), ...classes], permissions: run.permissions, carriedOn: run.prior !== undefined && !automationStudioAnswerFirstNotBegun(run.prior) });
     run.permissions.closeAsking();
+    unanswered = asked.outcome === "unanswered" && input.cancellation.signal()?.aborted !== true;
+    if (unanswered) throw new Error(PERMISSION_UNANSWERED);
   };
   // With no client to act through, nothing is asked of anyone and nothing runs: the attempt waits for the person to connect one (`../client-wait/`).
   if (input.cancellation.signal()?.aborted !== true && automationStudioAnswerFirstWaitsAtStart(run, run.prior === undefined || automationStudioAnswerFirstNotBegun(run.prior))) return { ending: "waiting_for_client", explored: false };
   // A saved Flow contributes its actual assembled declarations to the same question, before any
   // witness look or engine step. A rejected assembly still starts before the exploration rounds.
   const ended = await automationStudioAnswerFirstFlowStage(run, start);
-  await start();
+  try {
+    await start();
+  } catch (error) {
+    if (!unanswered) throw error;
+  }
+  if (unanswered) {
+    // The Flow was not run: its start stopped at the question.
+    run.flowRun = undefined;
+    return { ending: "waiting_for_permission", explored: false };
+  }
   if (ended !== undefined) return { ending: ended, explored: false };
   began.exploring = true;
   return { ending: await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, undefined)), explored: true };
@@ -274,9 +293,18 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
       automationStudioAnswerFirstStandInOf(run);
       return automationStudioAnswerFirstOfflineCheck(run, input.offline!, { confirmed: ending === "achieved", started });
     },
-    repair: (note) => automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note)),
-    draftKey: () => createHash("sha256").update(JSON.stringify(run.steps)).digest("hex")
+    // A turn that ended on what would end the next one the same way has said so (`./rounds.ts`).
+    repair: async (note) => run.repairEnded ? undefined : await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note)),
+    // The Flow as it would run, and nothing a round leaves beside it: every round's opening look is a step of the draft that is no part
+    // of the Flow, so a key over them all was never the same twice and the same repair was never seen to repeat (t1131 finding 5).
+    draftKey: () => createHash("sha256").update(JSON.stringify([run.steps.filter(automationStudioFlowDraftStepIsProposed).map(asRun), run.resultProcessing ?? null])).digest("hex")
   });
+}
+
+/** A step of the Flow as it would run: not when it was made, nor how running it came out. */
+function asRun(step: AutomationStudioFlowDraftStep): Partial<AutomationStudioFlowDraftStep> {
+  const { position: _position, iteration: _iteration, callId: _callId, resultCode: _resultCode, effectApplied: _effectApplied, stateBefore: _before, stateAfter: _after, replayed: _replayed, rerunPlace: _rerun, priorExecution: _prior, checkedCandidate: _checked, ...made } = step;
+  return made;
 }
 
 /** Nothing was tried, so nothing is kept of it but the session it opened, which says so. A session not written costs that record, and the person is still told what to do. A carry-on tried nothing either: its press hands the row back as it was (`../carry-on/carry-on.ts`). */
@@ -469,8 +497,9 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   });
   // A carried-on attempt that has been on the site goes on from the page as it stands, and only one that never got there goes to the start location.
   const arrived = (carried?.prior.liveSteps ?? 0) > 0;
+  const ports = automationStudioAnswerFirstAttemptPorts(input.owner);
   const run: AutomationStudioAnswerFirstAttemptRun = {
-    input, ports: automationStudioAnswerFirstAttemptPorts(input.owner), store, memory: opening.memory, clients: automationStudioAnswerFirstClientsOf(input),
+    input, ports, pacing: new AutomationStudioLlmModelPacing({ sleep: (ms, signal) => ports.sleep(ms, signal), signal: cancellation.signal() }), store, memory: opening.memory, clients: automationStudioAnswerFirstClientsOf(input),
     taskId: opening.taskId, route: opening.route, startedFrom: opening.startedFrom, startedWith: carried?.startedWith ?? opening.steps, path: carried?.path ?? "explore", decidedAfterRun: carried?.decidedAfterRun ?? false, forwardPassed: new Set(), askedAgain: again !== undefined || carried?.askedAgain === true,
     attemptId, ordinal: opening.ordinal, runId, startedAtMs: carried?.startedAtMs ?? session.startedAt, segmentStartedAtMs: session.startedAt, ...(session.processingReferenceTimeMs === null ? {} : { processingReferenceTimeMs: session.processingReferenceTimeMs }), ...(carried ? { prior: carried.prior } : {}),
     record, actWrites, tried, asked, sink, result, session: ending, witnesses, completion, trail, permissions, options: arrived ? input.continuingOptions() : input.harnessOptions,

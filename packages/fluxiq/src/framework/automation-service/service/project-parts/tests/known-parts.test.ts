@@ -2,9 +2,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
-import { AutomationStudioProjectDatabasePool, AutomationStudioProjectFlowGraphJudgementStore } from "../../../../persistence/automation/index.ts";
+import { AutomationStudioProjectDatabasePool, AutomationStudioProjectFlowGraphJudgementStore, AutomationStudioProjectPartStore } from "../../../../persistence/automation/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_PART_TOOL_ID, type AutomationStudioHarnessOptionLoopBinding, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioNodeRegistryResolution } from "../../../nodes/index.ts";
 import { partGraphFixture, partSubflowFixture } from "../../../../../runtime/project-parts/tests/fixtures.ts";
@@ -70,9 +70,23 @@ describe("the known parts of a project", () => {
     expect((await ask({ startLocation: undefined }))?.parts[0]?.name).toBe("Search the catalogue");
   });
 
-  it("offers at most five", async () => {
+  it("reads the library to its end, past the three pages it once stopped at", async () => {
+    await seed({ key: "search", name: "Search the catalogue" });
+    const read = vi.spyOn(AutomationStudioProjectPartStore.prototype, "query").mockImplementation(async (query = {}) => {
+      const page = query.cursor ? Number(query.cursor) : 0;
+      return { items: [], hasMore: page < 5, nextCursor: page < 5 ? String(page + 1) : null };
+    });
+    try {
+      await ask({ startLocation: undefined });
+      expect(read).toHaveBeenCalledTimes(6);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("offers every part while they fit the model-view allowance, past the old five", async () => {
     await seed(...["a", "b", "c", "d", "e", "f", "g"].map((key) => ({ key, name: `Search the catalogue ${key}` })));
-    expect((await ask())?.parts).toHaveLength(5);
+    expect((await ask())?.parts).toHaveLength(7);
   });
 
   it("never offers an unproven part with a lasting act, nor one whose lasting classes were not asked", async () => {

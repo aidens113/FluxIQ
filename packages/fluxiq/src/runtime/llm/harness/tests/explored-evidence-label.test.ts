@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
 import {
-  AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL,
   AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN,
   automationStudioExploredEvidenceHandle,
   automationStudioExploredEvidenceLabel,
@@ -40,7 +39,7 @@ describe("the explored-packet label", () => {
     for (const handle of ["target.3", "explored.0:target.3", "explored:2:target.3", "Explored.2:target.3", "explored.2:"]) {
       expect(automationStudioExploredEvidenceHandle(handle), handle).toEqual({ kind: "unqualified", handle });
     }
-    for (const ordinal of [0, -1, 1.5, Number.NaN, AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL + 1]) {
+    for (const ordinal of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
       expect(() => automationStudioExploredEvidenceLabel(ordinal), String(ordinal)).toThrow(RangeError);
     }
   });
@@ -78,7 +77,7 @@ describe("the explored-packet label", () => {
 
   // No count of tool calls ends a loop (t1056), so a label is not held to three digits.
   it("can number every packet one exploration is able to return", () => {
-    expect(AUTOMATION_STUDIO_EXPLORED_EVIDENCE_MAX_ORDINAL).toBe(Number.MAX_SAFE_INTEGER);
+    expect(automationStudioExploredEvidenceLabel(1_000_000)).toBe("explored.1000000");
   });
 
   it("is written in one place, and every other module takes it from there", () => {

@@ -3,7 +3,7 @@
 
 import { createProjectCategoryInput, createProjectInput, deleteProjectCategoryInput, deleteProjectInput, listProjectProblemsInput, listProjectsInput, updateProjectCategoryInput, updateProjectInput } from "@fluxiq/contracts/program-api-inputs";
 import { endpointResource } from "../../../_shared/iam/index.ts";
-import { fluxiqPerformanceMetricsSnapshot } from "../../../../framework/persistence/performance-metrics/performance-metrics.ts";
+import { fluxiqPerformanceMetricsPage } from "../../../../framework/persistence/performance-metrics/performance-metrics.ts";
 import { AUTOMATION_STUDIO_ENDPOINTS, type AutomationStudioListHierarchyChildrenRequest, type AutomationStudioProjectChangeFeedRequest } from "../../../../api-contracts/automation.ts";
 import type { AutomationStudioService } from "../../../../framework/automation-service/index.ts";
 import { AutomationStudioProjectOwnerships } from "../../../../framework/persistence/automation/ownership/index.ts";
@@ -20,12 +20,16 @@ export function registerProjectEndpoints(dependencies: AutomationStudioApiDepend
     action: "studio:GetPerformanceMetrics",
     accessLevel: "Read",
     resource: endpointResource.workspace(),
+    // Every statement's and endpoint's totals since the process started, a page at a time: they add up every sample, so none is left out.
     handler: async (request) => {
-      const payload = request.payload && typeof request.payload === "object"
-        ? request.payload as { limit?: unknown }
-        : {};
-      const limit = Math.max(1, Math.min(500, Math.trunc(Number(payload.limit)) || 200));
-      return { ok: true, payload: { metrics: fluxiqPerformanceMetricsSnapshot(limit), limit } };
+      const payload = request.payload && typeof request.payload === "object" ? request.payload as { limit?: unknown; cursor?: unknown } : {};
+      return {
+        ok: true,
+        payload: fluxiqPerformanceMetricsPage({
+          ...(typeof payload.limit === "number" ? { limit: payload.limit } : {}),
+          ...(typeof payload.cursor === "string" ? { cursor: payload.cursor } : {})
+        })
+      };
     }
   });
   registry.register({

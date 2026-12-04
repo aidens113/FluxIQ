@@ -4,7 +4,6 @@
 // measures or prices anything. The judging reserve the purse keeps back is priced at the judge's model.
 import { describe, expect, it } from "vitest";
 import { AutomationStudioLlmBuildPurse, automationStudioLlmBuildPurseScope } from "../../build-purse/index.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../../provider-retry/index.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmHarnessInput, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskResult } from "../../harness/index.ts";
 import { AutomationStudioLlmRunBudgetLedger } from "../../run-budget.ts";
 import { automationStudioLlmProviderRoutedByRole } from "../index.ts";
@@ -38,7 +37,7 @@ function harness(input: Partial<AutomationStudioLlmHarnessInput>): Promise<Autom
     tokenLimits: { maxInputTokens: 8_000, maxOutputTokens: 2_000, maxTotalTokens: 10_000 },
     maxEstimatedCostUsd: 1,
     ...input,
-    providerRetry: { wait: async () => {}, ledger: new AutomationStudioLlmProviderRetryLedger() }
+    providerRetry: { wait: async () => {} }
   });
 }
 

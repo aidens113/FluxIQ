@@ -672,12 +672,12 @@ function readAmendment(item: unknown): AutomationStudioFlowDraftAmendment | "rer
   if (!["through", "over", "while"].every((key) => isPosition(item[key]))) return undefined;
   // A repeat while its last step succeeds (`../flow-draft/routing.ts`) is a
   // loop of its own, never one over an earlier step; and its while is its
-  // through. Its bound is 1 to 500 passes. Beside a repeat over a listing, the
-  // bound takes only the listing's first rows instead (For Each's `stopAfter`,
-  // up to 10,000; F5). A shape saying two loops at once, or a bound on a change
+  // through. Its `most` is an author's own count, 1 or more. Beside a repeat over a listing, the
+  // bound takes only the listing's first rows instead (For Each's `stopAfter`;
+  // F5). A shape saying two loops at once, or a bound on a change
   // that is no repeat, is left out rather than read as one of them.
   if (item.while !== undefined && (item.over !== undefined || (item.through !== undefined && item.through !== item.while))) return undefined;
-  if (item.most !== undefined && (!Number.isSafeInteger(item.most) || (item.most as number) < 1 || (item.most as number) > (item.while === undefined ? 10_000 : 500) || (item.while === undefined && item.change !== "repeat"))) return undefined;
+  if (item.most !== undefined && (!Number.isSafeInteger(item.most) || (item.most as number) < 1 || (item.while === undefined && item.change !== "repeat"))) return undefined;
   // A `rerun` with no argument is dropped, rather than applied as something
   // else: it would rerun the step with the argument that was already wrong.
   if (item.change === "rerun" && item.input === undefined) return "rerun_needs_input";

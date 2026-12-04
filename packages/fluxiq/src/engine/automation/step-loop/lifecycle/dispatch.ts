@@ -65,7 +65,7 @@ export function automationStudioStepLifecycleRegister(ctx: AutomationStudioStepL
   const invocation = ctx.options.invocation;
   if (!invocation) return;
   automationStudioRegisterLifecycleGraph(invocation.run.lifecycle, frameGraph(ctx, invocation));
-  invocation.run.lifecycle.frames.set(invocation.frame.invocationId, { flow: ctx.flow, attempts: ctx.attempts, values: ctx.values });
+  invocation.run.lifecycle.frames.set(invocation.frame.invocationId, { flow: ctx.flow, attempts: ctx.attempts, values: ctx.values, progress: ctx.runState.progress });
   standCursor(invocation, nodeId, "before_attempt");
 }
 
@@ -76,8 +76,8 @@ export function automationStudioStepLifecycleRegister(ctx: AutomationStudioStepL
  * Subflow once: it answers `pass` without asking the dispatcher, and so
  * without a fact call.
  *
- * Each handler body's steps count against the run's steps, and its attempts
- * are kept for this frame's trace. A route to a checkpoint in a calling frame
+ * Each handler body's steps count against the steps a caller stated for the run,
+ * when it stated any, and its attempts are kept for this frame's trace. A route to a checkpoint in a calling frame
  * ends this frame so that frame continues there: the dispatcher judged its
  * `when`, `requires` and path, and charged it, once.
  */
@@ -103,7 +103,7 @@ export async function automationStudioStepLifecycle(ctx: AutomationStudioStepLoo
     ...(boundary.lastingActStatus ? { lastingActStatus: boundary.lastingActStatus } : {}),
     ...(boundary.incidentId ? { incidentId: boundary.incidentId } : {}),
     ...(boundary.requiredOutputIds ? { requiredOutputIds: boundary.requiredOutputIds } : {}),
-    remainingSteps: Math.max(1, ctx.maxSteps - ctx.step),
+    ...(ctx.options.maxSteps !== undefined ? { remainingSteps: Math.max(1, ctx.maxSteps - ctx.step) } : {}),
     priorAttemptCount: (ctx.options.priorAttemptCount ?? 0) + ctx.attempts.length + ctx.lifecycle.bodyAttempts,
     routeGuard: automationStudioStepLifecycleRouteGuard(ctx, node.id)
   });
@@ -169,9 +169,14 @@ function stopTrace(ctx: AutomationStudioStepLoopContext, nodeId: string, decisio
   return automationStudioEndedTrace(ctx, "failed", nodeId, decision.reason);
 }
 
-/** A body's steps count against the run's, and its attempts go on this frame's trace where it ran. */
+/**
+ * A body's steps count against the steps a caller stated for the run, and its
+ * attempts go on this frame's trace where it ran. A run with no stated steps
+ * gives a body its own steps without progress, as any frame has, and what ends
+ * a handler from looping is this frame's (`./route-guard.ts`).
+ */
 function keepBody(ctx: AutomationStudioStepLoopContext, handled: AutomationStudioLifecycleHandlerRun): void {
-  ctx.maxSteps -= handled.bodySteps;
+  if (ctx.options.maxSteps !== undefined) ctx.maxSteps -= handled.bodySteps;
   const attempts = handled.bodyTrace?.attempts ?? [];
   if (!attempts.length) return;
   ctx.lifecycle.bodies.push({ at: ctx.attempts.length, attempts });

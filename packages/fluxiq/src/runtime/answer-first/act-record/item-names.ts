@@ -28,13 +28,10 @@ import { automationStudioAttemptActItemWords } from "./item-words.ts";
 import { automationStudioAttemptActCutItemWords } from "./cut-words.ts";
 import { automationStudioAttemptActRowWords } from "./row-words.ts";
 
-/** The most rows whose words are held, the same bound the record holds rows to (`./row-ties.ts`); the oldest go first, and an act on one falls to its page's words. */
-const MOST_ROWS = 5_000;
-
 export class AutomationStudioAttemptActItems {
   private readonly own = new WeakMap<AutomationStudioAttemptActEntry, string>();
   private readonly cards = new WeakMap<AutomationStudioAttemptActEntry, string>();
-  /** A row's digest to its own words. */
+  /** A row's digest to its own words: every row the attempt read, held as long as its record is (header), as the record holds every row (`./row-ties.ts`). */
   private readonly rows = new Map<string, string>();
 
   /** A row a read returned, or a call came with. */
@@ -42,9 +39,7 @@ export class AutomationStudioAttemptActItems {
     const digest = automationStudioAttemptActRowIdentity(row);
     const words = automationStudioAttemptActRowWords(row);
     if (digest === undefined || words === undefined) return;
-    this.rows.delete(digest);
     this.rows.set(digest, words);
-    if (this.rows.size > MOST_ROWS) this.rows.delete(this.rows.keys().next().value!);
   }
 
   /** What a call's answer said of the act, kept for as long as it was not said before. */

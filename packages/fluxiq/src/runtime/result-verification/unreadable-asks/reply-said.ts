@@ -9,6 +9,7 @@
 //
 // Codes and the closed case list only: never a word of the reply.
 
+import { modelViewFirst } from "../../model-presentation/index.ts";
 import { automationStudioLlmProviderReplyAccount, automationStudioLlmReplyUnreadable, automationStudioLlmUnreadableReplySaid } from "../../models/failures/index.ts";
 
 /** The harness's namespace for a reply that arrived and did not pass Core's checks. */
@@ -30,8 +31,8 @@ export function automationStudioResultUnreadableReplySaid(diagnostics: readonly 
   // Where the reply parts from the schema, by path and rule (t1000): "it did not fit" alone left the next reply nothing to
   // change, and a scripted judge missing one required field was asked again 2,399 times in 90 s (t994, W1). The account
   // carries only schema keys and schema rules, bounded where it was read (`automationStudioLlmProviderReplyAccount`).
-  const misses = reply?.misses ?? [];
-  return misses.length === 0 ? said : `${said}: ${misses.map((miss) => `${miss.path} ${miss.rule}`).join("; ")}`;
+  const { shown, leftOut } = modelViewFirst((reply?.misses ?? []).map((miss) => `${miss.path} ${miss.rule}`));
+  return shown.length === 0 ? said : `${said}: ${shown.join("; ")}${leftOut ? `; and ${leftOut} more places` : ""}`;
 }
 
 /** The reply account the harness carries on a provider failure's diagnostic (`../../llm/harness/run.ts`, `providerReply`). */

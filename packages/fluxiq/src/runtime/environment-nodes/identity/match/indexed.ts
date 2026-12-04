@@ -80,11 +80,11 @@ type Twins = { first: number; found: readonly number[]; positions: readonly numb
 
 type Scored = { score: EnvironmentNodeScore; twins: Twins };
 
-/** The eligible positions among `positions`, in order, up to `most`. */
-function eligibleOf(positions: readonly number[], eligible: (position: number) => boolean, most = Number.POSITIVE_INFINITY): number[] {
+/** The eligible positions among `positions`, in order; with `most`, only the first that many (enough to tell whether there is more than one). */
+function eligibleOf(positions: readonly number[], eligible: (position: number) => boolean, most?: number): number[] {
   const open: number[] = [];
   for (const position of positions) {
-    if (open.length >= most) break;
+    if (most !== undefined && open.length >= most) break;
     if (eligible(position)) open.push(position);
   }
   return open;

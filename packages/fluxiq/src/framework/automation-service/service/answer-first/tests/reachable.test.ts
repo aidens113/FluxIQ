@@ -71,7 +71,7 @@ describe("what an attempt's wiring reaches", () => {
       }),
       script: [runNode("read", READ_LOANS, {}, [], { add: true }), complete("Listed.")]
     }, cleanups);
-    expect(waits).toEqual([5_000, 10_000]);
+    expect(waits).toEqual([1_000, 2_000]);
     expect(attempt.answered).toMatchObject({ status: "answered", attempt: { status: "achieved" } });
     expect(attempt.library.calls.filter((call) => call.value.node === READ_LOANS)).toHaveLength(1);
   });

@@ -1,6 +1,6 @@
 import { runAgentIterations, type AgentIterationResult } from "../agents/iteration/index.ts";
 import type { JsonObject, JsonValue } from "../../core/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/index.ts";
+import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/evidence-loop.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID,
   automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftSettleLoopCovered,
@@ -43,7 +43,7 @@ import {
   automationStudioLlmEvidenceLoopEmptyAccounting,
   automationStudioLlmEvidenceRedirectFacts,
   automationStudioLlmEvidenceLoopFailure as failure, automationStudioLlmEvidenceLoopToolSetIssue,
-  automationStudioLlmEvidenceNoProgress, automationStudioLlmEvidenceRefusalRun, automationStudioLlmEvidenceRefusedAgainEnds, automationStudioLlmEvidenceUnreadableReplies,
+  automationStudioLlmEvidenceNoProgress, automationStudioLlmEvidenceRefusalRun, automationStudioLlmEvidenceRefusedAgainEnds, automationStudioLlmEvidenceUnreadableReplies, automationStudioLlmEvidenceUnusablePacing,
   automationStudioLlmEvidenceUnusedCallId, automationStudioLlmEvidenceOpeningCallId, automationStudioLlmEvidenceLoopProgressTrace, automationStudioLlmEvidenceFinalDecisionRow, automationStudioLlmEvidenceLoopPurse,
   type AutomationStudioLlmEvidenceLoopDecision, type AutomationStudioLlmEvidenceTool,
   type AutomationStudioLlmEvidenceLoopExhaustedBound,
@@ -80,6 +80,7 @@ import {
 } from "./unusable-decision.ts";
 import { automationStudioLlmReplyUnreadable } from "../models/failures/index.ts";
 import { automationStudioLlmProviderUnanswered, automationStudioLlmProviderUnansweredCount } from "../models/failures/index.ts";
+import { automationStudioLlmModelWait } from "../models/retry/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, automationStudioLlmEvidenceDraftKey, automationStudioLlmEvidenceRepeatGuard, automationStudioLlmEvidenceTimingOfNodes, automationStudioLlmLoopWatch } from "./repeat-guard/index.ts";
 import { automationStudioLlmActionBatchAdmissionContext, automationStudioLlmActionBatchRun } from "./action-batch/index.ts";
 export * from "./repeat-guard/loop-detection/index.ts"; // Loop detection's facts, its replay over a saved log (the Lab's `loop-replay/`) and the attempt's record.
@@ -320,10 +321,12 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       recordRow({ iteration, decision: "unusable", resultCode: thrown.issueCodes[0]!, ...(thrown.reply ? { resultReason: thrown.reply.case } : {}), ...(usage ? { usage } : {}) });
     },
     tell: (iteration, feedback) => automationStudioLlmFailedDecisionFeedback({ iteration, toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_FEEDBACK_TOOL_ID, feedback, evidence, accountEvidence }), caught: (iteration, finding) => automationStudioLlmEvidenceLoopCaught(handling, iteration, finding), overdue: (iteration) => handling.loopOverdue(iteration) });
-  // A call that got no answer at all (`./unanswered-calls.ts`): nothing is
-  // said to the model, which did nothing, and an unbroken run of them ends the
-  // loop as an outage rather than as the model's stall.
+  // A call that got no answer at all (`../models/failures/unanswered.ts`): nothing is
+  // said to the model, which did nothing, and it is asked again after the wait
+  // that run of them calls for; no count of them ends the loop (t1131).
   const unanswered = automationStudioLlmProviderUnansweredCount();
+  const waitForProvider = input.waitForProvider ?? automationStudioLlmModelWait;
+  const pacing = automationStudioLlmEvidenceUnusablePacing(waitForProvider, input.signal); // Decisions that cannot be used, in a row: each asked again after a wait that grows (`./evidence-loop/unusable-pacing.ts`).
   // **A loop whose budget ran out ends as that, whatever its last decision
   // was** (`./evidence-loop/exhaustion.ts` says what the other reading cost and
   // which live run it was): the purse's refusal, the tokens or the clock. No
@@ -564,7 +567,6 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     evidence.push(resumed);
   }
   return await runAgentIterations({
-    maxIterations: Number.POSITIVE_INFINITY,
     iterate: async (iteration): Promise<AgentIterationResult<AutomationStudioLlmEvidenceLoopResult>> => {
     if (input.signal?.aborted) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.cancelled", trace, accounting) };
     accounting.iterations = iteration;
@@ -630,21 +632,24 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       const unusableUsage = automationStudioLlmFailedDecisionUsage(input.unusableDecisions !== undefined && thrown instanceof AutomationStudioLlmUnusableDecisionError ? thrown : undefined);
       automationStudioLlmEvidenceLoopAddUsage(accounting, unusableUsage);
       if (unusableUsage) reportedDecisions += 1;
-      // A reply the provider refused as unusable -- unreadable, or not what was asked -- and billed nothing for is the
-      // provider failing, not the model deciding: it joins the run of unanswered calls, which ends the loop as the provider
-      // failing when the same failure comes again (t1056). With no count ending a loop, such replies would otherwise be
-      // asked again, unpaid, until the clock. A reply the provider billed is the model's, asked again and paid for.
-      const unbilledProviderReply = thrown instanceof AutomationStudioLlmUnusableDecisionError && thrown.issueCodes.length > 0 && thrown.issueCodes.every((code) => code.startsWith("llm.provider_")) && !(unusableUsage && ((unusableUsage.totalTokens ?? 0) > 0 || (unusableUsage.estimatedCostUsd ?? 0) > 0));
-      if (input.unusableDecisions && thrown instanceof AutomationStudioLlmUnusableDecisionError && (automationStudioLlmProviderUnanswered(thrown.issueCodes) || unbilledProviderReply)) {
+      // A call the provider did not answer is asked again after the wait its run calls for, never ended by a count
+      // (t1131). A reply that arrived, billed or not, goes on below: unreadable ones to loop detection, which catches the
+      // same one again (`./evidence-loop/unreadable-reply.ts`), and any other to the refusal path and its no-progress guard.
+      if (input.unusableDecisions && thrown instanceof AutomationStudioLlmUnusableDecisionError && automationStudioLlmProviderUnanswered(thrown.issueCodes)) {
         recordRow({ iteration, decision: "unusable", resultCode: thrown.issueCodes[0]!, ...(unusableUsage ? { usage: unusableUsage } : {}) });
-        if (!unanswered.unanswered(thrown.issueCodes[0]!)) return { kind: "continue" };
-        return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.provider_unavailable", trace, accounting, undefined, undefined, unanswered.summary()) };
+        await waitForProvider(unanswered.unanswered(thrown.issueCodes[0]!), input.signal);
+        if (input.signal?.aborted) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.cancelled", trace, accounting) };
+        return { kind: "continue" };
       }
       if (input.unusableDecisions && thrown instanceof AutomationStudioLlmUnusableDecisionError) {
         unanswered.answered(); // A reply arrived, unusable or not.
         if (automationStudioLlmReplyUnreadable(thrown.issueCodes)) {
           const asked = unreadable.reply(iteration, thrown, offers());
-          if (asked === "ask_again") return { kind: "continue" };
+          if (asked === "ask_again") {
+            await pacing.unusable();
+            return { kind: "continue" };
+          }
+          pacing.endedUnusable();
           const rung = asked.overdue; // Loop detection's last rung on a repeated unreadable reply (t1014), ended as every rung ends a round.
           if (rung.kind === "end") return { kind: "complete", result: rung.result };
           if (!input.propagateDecisionErrors) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.repeat_without_progress", trace, accounting) };
@@ -652,7 +657,11 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
         }
         unreadable.readable();
         const refused = refuseDecision(iteration, thrown.issueCodes, offers(), unusableUsage, thrown.reply?.case, thrown.fieldIssues);
-        if (refused === "ask_again") return { kind: "continue" };
+        if (refused === "ask_again") {
+          if (!pacing.paid(unusableUsage, thrown.issueCodes)) await pacing.unusable();
+          return { kind: "continue" };
+        }
+        pacing.endedUnusable();
         error = refused.error;
       }
       if (input.propagateDecisionErrors) throw error;
@@ -662,11 +671,20 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       automationStudioLlmEvidenceLoopAddUsage(accounting, usage);
       if (usage) reportedDecisions += 1;
       const refused = refuseDecision(iteration, refusal.issueCodes, offers(), usage, undefined, undefined, refusal.unknownTool);
-      if (refused === "ask_again") return { kind: "continue" };
+      if (refused === "ask_again") {
+        if (!pacing.paid(usage, refusal.issueCodes)) await pacing.unusable();
+        return { kind: "continue" };
+      }
+      pacing.endedUnusable();
       if (input.propagateDecisionErrors) throw refused.error;
       return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.invalid_decision", trace, accounting) };
     }
+    if (!decision) pacing.endedUnusable();
     if (!decision) return { kind: "complete", result: failure(draftSteps, "llm_evidence_loop.invalid_decision", trace, accounting) };
+    // A call the wrap-up answers unrun is a reply nothing could be done with. One that was paid for is ended by what it spends; a model that costs nothing is asked again at the pace of any other (t1131 finding 5).
+    if (!wrapUp.answersUnrun(decision) || pacing.paid(decision.usage)) pacing.usable();
+    else if (finalDecision && remaining && remaining.limitedBy !== "cost") pacing.endedUnusable();
+    else await pacing.unusable();
     automationStudioLlmEvidenceLoopAddUsage(accounting, decision.usage);
     if (decision.usage) reportedDecisions += 1;
     if (decision.kind === "complete") {
@@ -731,8 +749,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const ended = await runCall(iteration, callId, decision, tool, toolRequestSignature, { replaces: rerunReplaces, held: rerunHeld, verifying });
     if (ended) return { kind: "complete", result: ended };
       return { kind: "continue" };
-    },
-    exhausted: () => { throw new Error("The evidence loop has no count of turns to run out of (t1056)."); }
+    }
   });
   }
 }

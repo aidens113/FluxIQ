@@ -62,7 +62,9 @@ export function buildAutomationStudioDeepSeekRequestBody(
     model,
     temperature: 0,
     thinking: { type: "disabled" },
-    stream: false,
+    // Streamed, so a long reply shows that it is on its way and is never mistaken for silence, with what it cost at its end.
+    stream: true,
+    stream_options: { include_usage: true },
     ...(decisionTools ? automationStudioDeepSeekDecisionToolsWire(decisionTools.tools) : { response_format: { type: "json_object" } }),
     messages
   });

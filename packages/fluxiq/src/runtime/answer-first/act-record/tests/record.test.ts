@@ -232,9 +232,11 @@ describe("persistence", () => {
     });
     record.noteReadRows([{ name: "Oak", rowHandle: "t21" }]);
     record.settled(call({ parameters: { target: { handle: "t21" } } }), { effectApplied: true, words: WORDS, ranWith: { parameters: FROZEN } });
+    // The first write is under way, so what comes now is the next one's; a record of no act yet was not written.
+    await new Promise((resolve) => setImmediate(resolve));
     record.settled(call({ actionId: "tap" }), { effectApplied: false, uncertain: true, words: WORDS });
     await record.flushed();
-    expect(written.map((data) => data.acts.length)).toEqual([0, 1, 2]);
+    expect(written.map((data) => data.acts.length)).toEqual([1, 2]);
     expect(written.at(-1)).toEqual(record.data());
 
     const fresh = new AutomationStudioAttemptActRecord({ seed: JSON.parse(JSON.stringify(written.at(-1))) as AutomationStudioAttemptActRecordData });
@@ -288,6 +290,7 @@ describe("persistence", () => {
       else throw new Error("newer replacement failed");
     } });
     record.settled(call(), { effectApplied: true, words: WORDS });
+    await new Promise((resolve) => setImmediate(resolve));
     record.settled(call({ actionId: "tap" }), { effectApplied: true, words: WORDS });
     release();
     await expect(record.flushed()).rejects.toThrow("newer replacement failed");

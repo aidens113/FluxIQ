@@ -3,13 +3,12 @@
 // contract refuses keeps its place in plainer words instead of being dropped, and an
 // act whose state cannot be read is said as may have landed, never as not done.
 
-import { AUTOMATION_STUDIO_TASK_ATTEMPT_LIMITS as LIMITS, parseAutomationStudioAttemptAct, type AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
+import { parseAutomationStudioAttemptAct, type AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 
-export function automationStudioAnswerFirstCarriedActs(acts: readonly AutomationStudioAttemptAct[]): { acts: AutomationStudioAttemptAct[]; notes: string[] } {
+/** Every act the attempt did, each in words the contract takes; none is left out however many there are. */
+export function automationStudioAnswerFirstCarriedActs(acts: readonly AutomationStudioAttemptAct[]): { acts: AutomationStudioAttemptAct[] } {
   const given = Array.isArray(acts) ? acts : [];
-  const kept = given.slice(0, LIMITS.listMaxEntries).map((act, index) => carried(act, index));
-  const past = given.length - kept.length;
-  return { acts: kept, notes: past > 0 ? [`${past} more lasting acts are not listed here.`] : [] };
+  return { acts: given.map((act, index) => carried(act, index)) };
 }
 
 function carried(act: AutomationStudioAttemptAct, index: number): AutomationStudioAttemptAct {

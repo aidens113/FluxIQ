@@ -24,7 +24,7 @@ type Point = {
   /** Arms the Stop at its point, and what the run is asked. */
   arm(stop: Stopping): Promise<Given & { body?: unknown }>;
   status?: "achieved";
-  /** Calls the Stop cut off. */
+  /** Calls the Stop cut off before their model answered (none here: the scripted model answers at once, so each is charged). */
   cutOff?: number;
   /** It made no call, and this is the way it went. */
   noCalls?: "explored" | "replayed";
@@ -51,8 +51,8 @@ const POINTS: readonly Point[] = [
     });
     return { script: PAST };
   } },
-  { at: "as the model declares how its result is processed", cutOff: 1, arm: async (stop) => ({ script: [pressing(stop, NO_DATA), ...PAST] }) },
-  { at: "in the middle of a round, as the model decides", cutOff: 1, arm: async (stop) => ({ script: [NO_DATA, open(), pressing(stop, pay("late")), ...PAST] }) },
+  { at: "as the model declares how its result is processed", arm: async (stop) => ({ script: [pressing(stop, NO_DATA), ...PAST] }) },
+  { at: "in the middle of a round, as the model decides", arm: async (stop) => ({ script: [NO_DATA, open(), pressing(stop, pay("late")), ...PAST] }) },
   { at: "in the middle of a round, as the client acts", arm: async (stop) => {
     stop.lane.fluxiq.programs.clientGateway.onEvent((event) => { if (event.type === "client.action_result" && stop.lane.client.performed().length === 2) void stop.press(); });
     return { script: [NO_DATA, open(), pay(), ...PAST] };
@@ -137,7 +137,7 @@ describe("a run a person stops", () => {
   it("while a carry-on gets ready leaves the attempt it was carrying on, with what that had cost", async () => {
     const stop = await stopping(cleanups, PERSON);
     const first = await stop.run(run1, { script: [NO_DATA, open(), pressing(stop, pay("late")), ...PAST] });
-    expectCost(first, "stopped", 1);
+    expectCost(first, "stopped");
     const service = stop.lane.fluxiq.programs.automationStudio;
     const binding = service.getLlmExecutionBinding.bind(service);
     const getting = vi.spyOn(service, "getLlmExecutionBinding").mockImplementation(async (...given) => {

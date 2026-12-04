@@ -91,10 +91,10 @@ export class AutomationStudioProjectFlowGraphJudgementStore {
   }
 
   /** Every judgement on one graph Flow, newest revision first. */
-  async listForFlow(input: { flowId: string; limit?: number }): Promise<AutomationStudioFlowGraphJudgementRecord[]> {
+  async listForFlow(input: { flowId: string }): Promise<AutomationStudioFlowGraphJudgementRecord[]> {
     const rows = await this.lease.database.all<JudgementRow>(
-      "select * from flow_graph_judgements where flow_id = ? order by revision_number desc, decided_at_ms desc, run_id limit ?",
-      [requiredId(input.flowId, "flow"), Math.max(1, Math.min(500, Math.trunc(input.limit ?? 100)))]
+      "select * from flow_graph_judgements where flow_id = ? order by revision_number desc, decided_at_ms desc, run_id",
+      [requiredId(input.flowId, "flow")]
     );
     return rows.map(judgementFromRow);
   }

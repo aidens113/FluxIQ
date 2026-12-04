@@ -56,6 +56,47 @@ describe("a tool call in the wrap-up", () => {
   });
 });
 
+describe("calls in a row a wrap-up answers unrun", () => {
+  const inspect = (page: number) => ({ kind: "tool_call", callId: `call.${page}`, toolId: "inspect", input: { page } });
+  const amend = { kind: "amend_draft", amendments: [{ step: 1, change: "rerun", input: { page: 9 } }] };
+  const waitsOf = async (decisions: unknown[], refusing = false) => {
+    const waits: number[] = [];
+    const decide = vi.fn();
+    for (const decision of decisions) decide.mockResolvedValueOnce(decision);
+    const result = await runAutomationStudioLlmEvidenceLoop({
+      tools, decide, completionSchema: { type: "object" },
+      executeTool: vi.fn(async () => ({ kind: "llm_evidence_tool_execution" as const, evidence: { ok: true }, effectApplied: true, draft: { actionId: "inspect", proposes: true } })),
+      waitForProvider: async (ms: number) => { waits.push(ms); },
+      ...(refusing ? { unusableDecisions: { stalled: () => new Error("stalled") } } : {}),
+      // Every decision after the first is in the wrap-up, and the fourth is the last.
+      budget: { maxTotalTokens: 5_000, maxTokensPerDecision: 1_000 }
+    });
+    return { waits, result };
+  };
+
+  it("t1131 finding 5: in the last decisions, are asked again at the schedule's pace, the first at once, and nothing is waited for once the budget ends the round", async () => {
+    const { waits, result } = await waitsOf([inspect(1), inspect(2), inspect(3), inspect(4)]);
+    expect(waits).toEqual([1_000]);
+    expect(result).toMatchObject({ ok: false, code: "llm_evidence_loop.iteration_limit" });
+  });
+
+  it("t1131 finding 5: in the last decisions, are asked again with no wait where they were paid for, as is a decision refused for a reason it is told", async () => {
+    const paid = (decision: Record<string, unknown>) => ({ ...decision, usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11, estimatedCostUsd: 0.001 } });
+    const { waits } = await waitsOf([inspect(1), inspect(2), inspect(3), inspect(4)].map(paid));
+    expect(waits).toEqual([]);
+    const notOffered = paid({ kind: "amend_draft", amendments: [{ step: 1, change: "rerun" }] });
+    const refused = await waitsOf([notOffered, notOffered, notOffered, paid({ kind: "complete", result: { plan: true } })], true);
+    expect(refused.waits).toEqual([]);
+    expect(refused.result.trace.some((row) => row.decision === "unusable")).toBe(true);
+  });
+
+  it("t1131 finding 5: in the last decisions, keep no pace for a rerun the wrap-up runs", async () => {
+    const { waits, result } = await waitsOf([inspect(1), amend, { kind: "complete", result: { plan: true } }]);
+    expect(waits).toEqual([]);
+    expect(result).toMatchObject({ ok: true });
+  });
+});
+
 describe("the answered-request note of a wrap-up", () => {
   it("tells a draft wrap-up its tool is listed and did not run", () => {
     const said = String(automationStudioLlmEvidenceAnsweredRequestNote({ code: "llm_evidence_loop.not_offered", toolId: "inspect", answeredByCallId: "call.1", stepsWithoutProgress: 1 }).instruction);

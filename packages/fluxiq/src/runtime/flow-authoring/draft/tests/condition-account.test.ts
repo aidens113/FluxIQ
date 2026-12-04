@@ -12,11 +12,11 @@ describe("a read's condition account", () => {
       .toEqual([{ kept: 2, rejected: 0, keptValues: ["On loan", "Available"] }, { kept: 1, rejected: 1, keptValues: [] }]);
   });
 
-  it("withholds a value the evidence never showed or that is not plain, and carries at most three", () => {
+  it("withholds a value the evidence never showed or that is not plain, and carries every other, past the old three", () => {
     expect(automationStudioFlowDraftConditionAccount([{ kept: 2, rejected: 0, keptValues: ["Withdrawn", "<b>On loan</b>", "Available"] }], evidence))
       .toEqual([{ kept: 2, rejected: 0, keptValues: ["Available"] }]);
     expect(automationStudioFlowDraftConditionAccount([{ kept: 4, rejected: 0, keptValues: ["On loan", "Available", "Reserved", "Lost"] }], evidence)?.[0]?.keptValues)
-      .toEqual(["On loan", "Available", "Reserved"]);
+      .toEqual(["On loan", "Available", "Reserved", "Lost"]);
   });
 
   it("is withheld whole when any entry is not one, so no condition is renumbered", () => {

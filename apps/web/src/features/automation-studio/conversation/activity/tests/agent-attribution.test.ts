@@ -3,7 +3,7 @@
 // before. The chat ignores `agent` and treats every note as internal, so
 // neither changes what it shows.
 import { describe, expect, it } from "vitest";
-import { CHAT_STEP_MESSAGE_LIMIT, stepMessages } from "@fluxiq/ui-components";
+import { stepMessages } from "@fluxiq/ui-components";
 import { parseConversationActivitySnapshot } from "..";
 
 const at = (sequence: number) => new Date(1_790_000_000_000 + sequence * 1_000).toISOString();
@@ -69,6 +69,6 @@ describe("a project build's activity in Core's panel", () => {
 
   it("keeps the project notes internal, so only the builder's own step is a message", () => {
     const read = parseConversationActivitySnapshot({ current: null, recent: events });
-    expect(stepMessages(read.recent, CHAT_STEP_MESSAGE_LIMIT).map((message) => message.title)).toEqual(["Opening the cookbook"]);
+    expect(stepMessages(read.recent).map((message) => message.title)).toEqual(["Opening the cookbook"]);
   });
 });

@@ -17,11 +17,22 @@ export async function loadWaitingRuns(client: PanelFluxNodeClient, query: { flow
   return { runs: waiting.filter((_result, at) => !carriedOn[at]), ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }) };
 }
 
-/** Whether a later run of the same FluxNode ended in the same attempt: it carried this one on. */
+/**
+ * Whether a later run of the same FluxNode ended in the same attempt: it carried this one on. Every page of that FluxNode's
+ * runs is read, however many it has run since, so a carry-on is never missed for being past the first page (t1131). A
+ * cursor the server already gave is its defect, and is said, never read past.
+ */
 async function isCarriedOn(client: PanelFluxNodeClient, result: PanelRunResult): Promise<boolean> {
   if (result.attemptId === undefined) return false;
-  const named = await client.listRuns({ name: result.name, limit: PAGE });
-  const later = named.runs.filter((run) => run.runId !== result.runId && run.startedAt > result.timings.startedAt && run.endedAt !== undefined);
-  for (const run of later) if ((await client.getRun(run.runId)).result?.attemptId === result.attemptId) return true;
+  const followed = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const named = await client.listRuns({ name: result.name, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
+    const later = named.runs.filter((run) => run.runId !== result.runId && run.startedAt > result.timings.startedAt && run.endedAt !== undefined);
+    for (const run of later) if ((await client.getRun(run.runId)).result?.attemptId === result.attemptId) return true;
+    cursor = named.nextCursor;
+    if (cursor !== undefined && followed.has(cursor)) throw new Error(`The server gave the runs page cursor ${cursor} twice.`);
+    if (cursor !== undefined) followed.add(cursor);
+  } while (cursor !== undefined);
   return false;
 }

@@ -24,12 +24,22 @@ describe("a sort key's reading", () => {
     expect(key?.said).toContain("The rows above are not in that order.");
   });
 
-  it("counts the rows that state no value, which come last, and bounds the readings", () => {
+  it("t1131 finding 16: counts the rows that state no value, which come last, and says every row's reading while they fit the allowance", () => {
     const rows = [{ n: "4" }, { n: "3" }, { n: "2" }, { n: "1" }, { n: "0" }, { n: "none" }];
     const [key] = automationStudioResultSortReadings([{ field: "n", order: "desc", as: "number" }], rows, NOW);
     expect(key?.inOrder).toBe(true);
     expect(key?.said).toContain("5 of 6 rows state one; the other 1 state none and come last.");
-    expect(key?.said).toContain(`Read: "4" as 4; "3" as 3; "2" as 2; "1" as 1; and 2 more rows.`);
+    expect(key?.said).toContain(`Read: "4" as 4; "3" as 3; "2" as 2; "1" as 1; "0" as 0; "none" as no number.`);
+  });
+
+  it("t1131 finding 16: past the allowance it says how many rows it left out, never a fixed number of rows", () => {
+    const rows = Array.from({ length: 6_000 }, (_, index) => ({ n: String(6_000 - index) }));
+    const [key] = automationStudioResultSortReadings([{ field: "n", order: "desc", as: "number" }], rows, NOW);
+    const left = /; and (\d+) more rows\./u.exec(key?.said ?? "");
+    expect(left).not.toBeNull();
+    const said = (key?.said.match(/" as /gu) ?? []).length;
+    expect(said).toBeGreaterThan(100);
+    expect(said + Number(left![1])).toBe(6_000);
   });
 
   it("says nothing for a column no row holds, or one a row holds withheld", () => {

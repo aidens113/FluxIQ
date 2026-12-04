@@ -20,17 +20,19 @@
 // A page whose text an earlier one already showed is not shown again. Core never reads a line's text: texts are compared
 // for equality and measured by length.
 //
-// **Within the page budget.** Page data in one request stays within the page budget, as every decider request's does
-// (`../../llm/view-channel/budget.ts`; user, 2026-11-25: "ensure there is a data limit on pages"). The views share it in
-// the order above, each whole while it fits; a view that does not fit what is left shows the lines that do, whole and in
-// page order, and says how many lines it left out. Nothing is cut silently.
+// **Within the model-view allowance.** Page data in one request stays within the one model-view allowance
+// (`../../model-presentation/view-allowance.ts`, estimated tokens as UTF-8 bytes / 3; user, 2026-11-28: "we can cap it by
+// tokens before collapsing a list"). The views share it in the order above, each whole while it fits; a view that does
+// not fit what is left shows the lines that do, whole and in page order, and says how many lines it left out. Nothing
+// is cut silently.
 //
 // **Beside the summary, never in it.** The views are kept beside the judge's summary (`keep`, `of`), so the deciding
 // digest and a continuing judge's first request are as they were. Every judge asked on its own request carries them,
 // put last by `shown`: the Flow-less judge that continues no decider (`../flow-less/judge.ts`), the Flow judge, which never
 // does (`../verify.ts`), and any ask after an unreadable reply (`../unreadable-asks/note.ts`).
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import { AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS, type AutomationStudioLlmPageView } from "../../llm/view-channel/index.ts";
+import type { AutomationStudioLlmPageView } from "../../llm/view-channel/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../model-presentation/index.ts";
 import type { AutomationStudioResultTrailShownStep } from "../contracts/index.ts";
 import { automationStudioResultEvidenceScreen } from "../result-evidence/index.ts";
 import { automationStudioJudgePageOf } from "./page-of.ts";
@@ -45,10 +47,10 @@ export class AutomationStudioJudgePageViews {
 
   /**
    * The page views of `views` (the summary's `endView`, `witnesses` and the trail's entries, as held), within the page
-   * budget and screened as every value the judge is sent is (header); `undefined` where none holds a page. `before`: a
+   * allowance and screened as every value the judge is sent is (header); `undefined` where none holds a page. `before`: a
    * lasting act ran, so the before view is one the judge needs.
    */
-  static read(views: { endView?: JsonValue | undefined; witnesses?: JsonValue | undefined; trail?: readonly AutomationStudioResultTrailShownStep[] | undefined }, before: boolean, deniedKeys: readonly string[], budgetChars: number = AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS): JsonObject | undefined {
+  static read(views: { endView?: JsonValue | undefined; witnesses?: JsonValue | undefined; trail?: readonly AutomationStudioResultTrailShownStep[] | undefined }, before: boolean, deniedKeys: readonly string[], allowanceTokens: number = MODEL_VIEW_ALLOWANCE_TOKENS): JsonObject | undefined {
     const witnesses = object(views.witnesses);
     const named: [string, AutomationStudioLlmPageView | undefined][] = [
       ["endView", automationStudioJudgePageOf(views.endView)],
@@ -56,7 +58,7 @@ export class AutomationStudioJudgePageViews {
       ...(before ? [["witnesses.before", witnessPage(witnesses?.before)] as [string, AutomationStudioLlmPageView | undefined]] : []),
       ...automationStudioJudgeTrailPages(views.trail).map((each) => [each.name, each.page] as [string, AutomationStudioLlmPageView])
     ];
-    let left = budgetChars;
+    let left = allowanceTokens;
     const shown: JsonObject = {};
     const texts = new Set<string>();
     for (const [name, page] of named) {
@@ -101,12 +103,12 @@ export class AutomationStudioJudgePageViews {
   }
 }
 
-/** How many of `lines` fit `left` characters whole, in order, and their size joined by "\n". */
+/** How many of `lines` fit `left` estimated tokens whole, in order, and their estimated size joined by "\n". */
 function fitting(lines: readonly string[], left: number): { lines: number; size: number } {
   let fit = 0;
   let size = 0;
   for (const line of lines) {
-    const added = (fit ? 1 : 0) + line.length;
+    const added = modelViewTokens(fit ? `\n${line}` : line);
     if (size + added > left) break;
     size += added;
     fit += 1;

@@ -16,7 +16,8 @@
 // **A failure here never stops a task.** Whatever is thrown leaves the rounds to go on.
 //
 // **A robot check is put to the person in place**, and the run goes on from that step once they
-// press Continue; the attempt reads `waiting_for_person` / `person_only_check` while it stands.
+// press Continue; the attempt reads `waiting_for_person` / `person_only_check` while it stands, and
+// ends so, to be carried on, where the wait for them ended with no answer (t1131 finding 16).
 //
 // **A purse of nothing is replay only** (fluxnode-plan N5, a caller's `budgetUsd: 0`): the saved Flow
 // still runs, since a run calls no model. A check of the caller's own, or checking turned off, can
@@ -25,7 +26,8 @@
 // end at once on the same purse (`./rounds.ts`), so nothing anywhere asks a model.
 //
 // **A carried-on attempt never comes here**: the Flow is never run again from its start. Save one that had not begun
-// (`../carry-on/not-begun.ts`), whose Flow never ran: it runs now, as it would have.
+// (`../carry-on/not-begun.ts`: it waited at its start for a client, or ended waiting for the permission it asked for),
+// whose Flow never ran: it runs now, as it would have.
 //
 // **A run its client left is a wait, not a Flow that failed** (`../client-wait/`): the attempt waits for the person to
 // connect one, and where the run stopped is held against nothing the task keeps.
@@ -47,6 +49,7 @@ import type { AutomationStudioInputUseObservation } from "../../../../../engine/
 import { automationStudioProcessingInputs } from "../../../../../components/automation/index.ts";
 import { automationStudioFlowDraftDeclaresLasting, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioInputScope } from "../../../../../runtime/input-basis/index.ts";
+import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import { readAutomationStudioFlowBootstrapGenerationRequest } from "../../flow-bootstrap-commands/index.ts";
 import { AutomationStudioInputUseExecutions } from "../../input-basis/index.ts";
 import { automationStudioAnswerFirstNotBegun } from "../carry-on/index.ts";
@@ -99,6 +102,7 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
   const { input } = run;
   const sentBefore = run.liveSteps;
   let personStopped = false;
+  let personUnanswered = false;
   // Pages the run told the result since the row was last written (`../flow-run/live-pages.ts`).
   let pagedSinceKept = false;
   const result: Pick<typeof run.result, "batches"> = { batches: (entries) => {
@@ -144,7 +148,7 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
     engine: () => automationStudioAnswerFirstFlowRunEngineOf(input),
     sourceAuthority: automationStudioAnswerFirstSourceAuthority({ projectId: input.projectId, flowId: input.flowId, owner: input.owner, drafts: input.stores.drafts }),
     // A check only a person can clear is put to them on the Flow's thread, and the attempt says it waits for one while it stands (`../flow-run/person-check-port.ts`).
-    ...(input.personAsk ? { personCheck: { port: input.personAsk.port, stopped: () => { personStopped = true; }, waiting: (state: "started" | "ended", waitedMs: number) => {
+    ...(input.personAsk ? { personCheck: { port: input.personAsk.port, stopped: () => { personStopped = true; }, unanswered: () => { personUnanswered = true; }, waiting: (state: "started" | "ended", waitedMs: number) => {
       run.waitingFor = state === "started" ? "person_only_check" : undefined;
       run.waitedMs += waitedMs;
       void automationStudioAnswerFirstKeep(run);
@@ -156,6 +160,7 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
   await automationStudioAnswerFirstKeep(run);
   // Stop on a check is the person's Stop of the attempt: no judge call, no round, nothing more spent.
   if (personStopped) return "stopped_by_person";
+  if (personUnanswered) return "waiting_for_check";
   if (outcome.kind === "ran" && outcome.reachedEnd) await judged(run, flowRun);
   const ending = endedBy(run);
   if (ending) return ending;
@@ -171,7 +176,8 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
 /** One Flow-less judge call on what the run left. A refusal by the purse says so on the check's state, which `endedBy` reads. */
 async function judged(run: AutomationStudioAnswerFirstAttemptRun, flowRun: FlowRun): Promise<void> {
   const { check, state } = run.completion;
-  await automationStudioAnswerFirstBestEffort(() => check({ summary: WHOLE_RUN }));
+  // Asked as the rounds ask, so a check that gets no answer is waited for before they ask (`../../../../../runtime/models/retry/asks.ts`).
+  await automationStudioAnswerFirstBestEffort(() => AutomationStudioLlmModelPacing.within(run.pacing, () => check({ summary: WHOLE_RUN })));
   if (state.achieved) flowRun.judged = "yes";
   else if (state.refused) flowRun.judged = state.refused.verdict;
 }

@@ -617,10 +617,9 @@ describe("a span that repeats while its own last step succeeds", () => {
     // Nothing else leaves the loop or enters it: the read is reached only by a pass.
     expect(byRole.filter((edge) => edge.endsWith("-> read:in"))).toEqual(["pass:body -> read:in"]);
     expect(byRole.filter((edge) => edge.startsWith("next:"))).toEqual(["next:success -> loop:branches", "next:ended -> exit:branches"]);
-    // Absent `most`, nothing is written and the Repeat node keeps its own
-    // default, which the assembler fills in as it does any unsaid parameter.
+    // Absent `most`, nothing is written: no count of passes ends the loop (t1131).
     const repeat = assembled.plan!.subflows[0]!.nodes[2]!;
-    expect(repeat.parameters?.most).toBe(50);
+    expect(repeat.parameters).not.toHaveProperty("most");
   });
 
   it("writes most on the Repeat step only when the routing carries it", () => {

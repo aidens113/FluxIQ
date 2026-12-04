@@ -1,7 +1,7 @@
 // A backoff is spread only when other calls share the endpoint (t534), and the
 // spread never takes a wait past its stated bounds.
 //
-// One loop against one endpoint waits the table exactly, as before; concurrent
+// One loop against one endpoint waits the schedule exactly; concurrent
 // builders that met one rate limit together must not all ask again together.
 
 import { describe, expect, it } from "vitest";
@@ -16,12 +16,12 @@ const LIMITS = AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS;
 const ANSWER = { response: { kind: "diagnosis", summary: "The control moved." } };
 
 function decide(input: Partial<Parameters<typeof automationStudioLlmProviderRetryDecision>[0]>) {
-  return automationStudioLlmProviderRetryDecision({ retryable: true, cancelled: false, attempt: 1, elapsedMs: 0, timeoutMs: 20_000, runAddedMs: 0, ...input });
+  return automationStudioLlmProviderRetryDecision({ retryable: true, cancelled: false, attempt: 1, ...input });
 }
 
 describe("a spread backoff", () => {
-  it("adds at most the stated fraction of the table's wait, and nothing for no draw", () => {
-    for (const [attempt, tableMs] of [[1, LIMITS.backoffMs[0]!], [2, LIMITS.backoffMs[1]!]] as const) {
+  it("adds at most the stated fraction of the schedule's wait, and nothing for no draw", () => {
+    for (const [attempt, tableMs] of [[1, LIMITS.baseWaitMs], [2, LIMITS.baseWaitMs * 2]] as const) {
       expect(decide({ attempt })).toEqual({ retry: true, waitMs: tableMs, waitSource: "backoff" });
       expect(decide({ attempt, jitter: 0 })).toEqual({ retry: true, waitMs: tableMs, waitSource: "backoff" });
       expect(decide({ attempt, jitter: 1 })).toEqual({ retry: true, waitMs: Math.round(tableMs * (1 + LIMITS.jitterRatio)), waitSource: "backoff" });
@@ -29,40 +29,37 @@ describe("a spread backoff", () => {
         const decided = decide({ attempt, jitter: draw });
         if (!decided.retry) throw new Error("a spread backoff must still retry");
         expect(decided.waitMs).toBeGreaterThanOrEqual(tableMs);
-        expect(decided.waitMs).toBeLessThanOrEqual(Math.min(LIMITS.maxWaitMs, tableMs * (1 + LIMITS.jitterRatio)));
+        expect(decided.waitMs).toBeLessThanOrEqual(Math.min(LIMITS.longestWaitMs, tableMs * (1 + LIMITS.jitterRatio)));
       }
     }
   });
 
   it("holds a nonsense draw to the bounds rather than trusting it", () => {
-    const tableMs = LIMITS.backoffMs[0]!;
+    const tableMs = LIMITS.baseWaitMs;
     expect(decide({ jitter: -3 })).toMatchObject({ waitMs: tableMs });
     expect(decide({ jitter: 40 })).toMatchObject({ waitMs: Math.round(tableMs * (1 + LIMITS.jitterRatio)) });
     expect(decide({ jitter: Number.NaN })).toMatchObject({ waitMs: tableMs });
   });
 
-  it("still yields to a longer provider hint and never waits past maxWaitMs", () => {
+  it("still yields to a longer provider hint, in full", () => {
     expect(decide({ jitter: 1, hintedWaitMs: 4_800 })).toEqual({ retry: true, waitMs: 4_800, waitSource: "provider_hint" });
-    expect(decide({ attempt: 2, jitter: 1, hintedWaitMs: 60_000 })).toEqual({ retry: true, waitMs: LIMITS.maxWaitMs, waitSource: "provider_hint" });
+    expect(decide({ attempt: 2, jitter: 1, hintedWaitMs: 50_000 })).toEqual({ retry: true, waitMs: 50_000, waitSource: "provider_hint" });
   });
 
-  it("is projected against the run's allowance at the wait actually taken", () => {
-    const spreadMs = Math.round(LIMITS.backoffMs[0]! * (1 + LIMITS.jitterRatio));
-    // Room for the table's wait and the next attempt's deadline, not for the spread one.
-    const runAddedMs = LIMITS.maxRunAddedMs - 20_000 - LIMITS.backoffMs[0]!;
-    expect(decide({ runAddedMs, jitter: 0 })).toMatchObject({ retry: true });
-    expect(decide({ runAddedMs, jitter: 1 })).toEqual({ retry: false, stop: "run_allowance" });
-    expect(spreadMs).toBeGreaterThan(LIMITS.backoffMs[0]!);
+  it("still spreads the longest wait, downwards, so calls that share an endpoint are not asked again together", () => {
+    expect(decide({ attempt: 40, jitter: 0 })).toMatchObject({ waitMs: LIMITS.longestWaitMs });
+    const spread = [0.1, 0.5, 1].map((jitter) => decide({ attempt: 40, jitter }));
+    expect(spread.map((each) => each.retry && each.waitMs)).toEqual([0.1, 0.5, 1].map((draw) => Math.round(LIMITS.longestWaitMs * (1 - LIMITS.jitterRatio * draw))));
   });
 });
 
 describe("a provider call's backoff, alone or beside others on one endpoint", () => {
-  it("waits the table exactly when it is the only call on the endpoint", async () => {
+  it("waits the schedule exactly when it is the only call on the endpoint", async () => {
     const waits: number[] = [];
     const endpoints = new AutomationStudioLlmProviderEndpointLoad();
     const outcome = await automationStudioLlmProviderCall({ provider: provider([rateLimited(), ANSWER]), request: request(), now: () => 0, wait: async (ms) => { waits.push(ms); }, endpoints, random: () => 0.99 });
     expect(outcome.ok).toBe(true);
-    expect(waits).toEqual([LIMITS.backoffMs[0]]);
+    expect(waits).toEqual([LIMITS.baseWaitMs]);
   });
 
   it("spreads the wait when another call is in flight on the same endpoint, and not on another endpoint", async () => {
@@ -70,13 +67,13 @@ describe("a provider call's backoff, alone or beside others on one endpoint", ()
     const sameEndpoint = endpoints.enter(AutomationStudioLlmProviderEndpointLoad.key({ provider: "deepseek" }));
     const waits: number[] = [];
     await automationStudioLlmProviderCall({ provider: provider([rateLimited(), ANSWER]), request: request(), now: () => 0, wait: async (ms) => { waits.push(ms); }, endpoints, random: () => 0.5 });
-    expect(waits).toEqual([Math.round(LIMITS.backoffMs[0]! * (1 + LIMITS.jitterRatio * 0.5))]);
+    expect(waits).toEqual([Math.round(LIMITS.baseWaitMs * (1 + LIMITS.jitterRatio * 0.5))]);
     sameEndpoint();
 
     const elsewhere = endpoints.enter(AutomationStudioLlmProviderEndpointLoad.key({ provider: "deepseek", endpoint: "https://other.example" }));
     const alone: number[] = [];
     await automationStudioLlmProviderCall({ provider: provider([rateLimited(), ANSWER]), request: request(), now: () => 0, wait: async (ms) => { alone.push(ms); }, endpoints, random: () => 0.5 });
-    expect(alone).toEqual([LIMITS.backoffMs[0]]);
+    expect(alone).toEqual([LIMITS.baseWaitMs]);
     elsewhere();
   });
 
@@ -97,8 +94,8 @@ describe("a provider call's backoff, alone or beside others on one endpoint", ()
     expect(one?.ok && two?.ok).toBe(true);
     expect(new Set(waits).size).toBe(2);
     for (const ms of waits) {
-      expect(ms).toBeGreaterThanOrEqual(LIMITS.backoffMs[0]!);
-      expect(ms).toBeLessThanOrEqual(LIMITS.backoffMs[0]! * (1 + LIMITS.jitterRatio));
+      expect(ms).toBeGreaterThanOrEqual(LIMITS.baseWaitMs);
+      expect(ms).toBeLessThanOrEqual(LIMITS.baseWaitMs * (1 + LIMITS.jitterRatio));
     }
     // Both calls left the endpoint when they ended.
     expect(endpoints.shared(AutomationStudioLlmProviderEndpointLoad.key({ provider: "deepseek" }))).toBe(false);

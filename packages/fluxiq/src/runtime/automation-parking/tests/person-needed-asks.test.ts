@@ -2,10 +2,10 @@
 // and a stand-in thread, so every way the question can come out is reachable in
 // milliseconds. Its caller is a task's round (`answer-first/attempt/round.ts`).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES, automationStudioFlowDraftReplayClearedCode, type AutomationStudioLlmEvidenceTool, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../llm/index.ts";
-import { AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS, AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, automationStudioPersonNeededToolCalls, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../index.ts";
+import { AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES, AUTOMATION_STUDIO_PERSON_NEEDED_TEXT, automationStudioPersonNeededToolCalls, type AutomationStudioAsk, type AutomationStudioAskAnswer, type AutomationStudioParkingPort } from "../index.ts";
 
 const LOOK: AutomationStudioLlmEvidenceTool = { toolId: "example.look", description: "Look.", inputSchema: { type: "object" }, effect: "observe", initialObservation: { input: { fresh: true } } };
 const ACT: AutomationStudioLlmEvidenceTool = { toolId: "example.act", description: "Act.", inputSchema: { type: "object" }, effect: "mutate" };
@@ -74,7 +74,7 @@ function executor(options: { checks?: number; lookChecks?: number } = {}) {
 }
 
 /** The wrapper as the work that runs the loop makes it, with each question named in turn. */
-function personNeeded(input: Pick<Parameters<typeof automationStudioPersonNeededToolCalls>[0], "executeTool" | "ask" | "maxAsks" | "clearedResultCode">) {
+function personNeeded(input: Pick<Parameters<typeof automationStudioPersonNeededToolCalls>[0], "executeTool" | "ask" | "signal" | "clearedResultCode">) {
   let asks = 0;
   return automationStudioPersonNeededToolCalls({ tools: [LOOK, ACT], stage: "authoring", subject: "task", newAskId: () => `person-needed.${++asks}`, ...input });
 }
@@ -94,20 +94,20 @@ describe("a tool result that needs a person", () => {
   it("asks the person in the thread, and on Continue the step stands with a fresh look in place of the check", async () => {
     const domain = executor();
     const asks = thread([choice("person_done")]);
-    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port, now: () => 1_000 } });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
 
     const result = await wrapped.executeTool(call());
 
     // The question, as the contract fixes it, keyed as the caller named it.
     expect(asks.opened).toHaveLength(1);
     expect(asks.opened[0]).toMatchObject({
-      askId: "person-needed.1", kind: "choice", parks: true, status: "pending", onTimeout: "deny",
+      askId: "person-needed.1", kind: "choice", parks: true, status: "pending", timeoutMs: null, onTimeout: null,
       text: AUTOMATION_STUDIO_PERSON_NEEDED_TEXT,
       control: { kind: "person_check" },
       options: [{ id: "person_done", label: "Continue", route: null }, { id: "person_stop", label: "Stop", route: "failed" }],
       raisedBy: { stage: "authoring" }
     });
-    expect(asks.waits).toEqual([{ expiresAtMs: 1_000 + AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
+    expect(asks.waits).toEqual([{}]);
     // The look ran after the answer, with the look's own argument.
     expect(domain.calls.map((entry) => [entry.toolId, entry.value])).toEqual([[ACT.toolId, { to: "the list" }], [LOOK.toolId, { fresh: true }]]);
     // The step stands as the domain described it once cleared; nothing about the check survives.
@@ -145,7 +145,7 @@ describe("a tool result that needs a person", () => {
     expect((await cleared("observe")).effectApplied).toBe(false);
   });
 
-  it("asks again when the look still meets a check, within the same bound", async () => {
+  it("asks again when the look still meets a check", async () => {
     const domain = executor({ lookChecks: 1 });
     const asks = thread([choice("person_done"), choice("person_done")]);
     const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
@@ -186,21 +186,42 @@ describe("a tool result that needs a person", () => {
     expect(wrapped.ended()).toBe("unreachable");
   });
 
-  it("caps how long it waits, whatever the caller asks for", async () => {
-    const asks = thread([choice("person_done")]);
-    const wrapped = personNeeded({ executeTool: executor().executeTool, ask: { port: asks.port, timeoutMs: 3_600_000, now: () => 0 } });
-    await wrapped.executeTool(call());
-    expect(asks.waits).toEqual([{ expiresAtMs: AUTOMATION_STUDIO_PERSON_NEEDED_ASK_TIMEOUT_MS }]);
+  it("t1131 finding 16: the question has no clock, and cancelled work stops waiting on it", async () => {
+    const stop = new AbortController();
+    const domain = executor();
+    const waits: Array<{ expiresAtMs?: number; signal?: AbortSignal }> = [];
+    const port: AutomationStudioParkingPort = { open: () => undefined, awaitAnswer: async (_ask, wait) => {
+      waits.push(wait);
+      return await new Promise<undefined>((resolve) => wait.signal!.addEventListener("abort", () => resolve(undefined), { once: true }));
+    } };
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port }, signal: stop.signal });
+    const waiting = wrapped.executeTool(call());
+    await vi.waitFor(() => expect(waits).toHaveLength(1));
+    expect(waits[0]!.expiresAtMs).toBeUndefined();
+    stop.abort();
+    await expect(waiting).rejects.toThrow(/stopped for a person/);
+    expect(wrapped.ended()).toBe("cancelled");
+    expect(AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES[wrapped.ended()!]).toBe("person_needed.cancelled");
   });
 
-  it("asks at most as often as it may in a row about a check that stays, then ends the work", async () => {
-    // Continue each time, and every look after it still meets the check.
+  it("asks again past the old three in a row about a check that stays, while the person keeps answering (t1131)", async () => {
+    // Continue each time, and the next five looks after it still meet the check; the sixth is clear.
     const domain = executor({ checks: 1, lookChecks: 5 });
-    const asks = thread([choice("person_done"), choice("person_done"), choice("person_done")]);
-    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port }, maxAsks: 2 });
+    const asks = thread(Array.from({ length: 6 }, () => choice("person_done")));
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
+    const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
+    expect(asks.opened).toHaveLength(6);
+    expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });
+    expect(wrapped.ended()).toBeUndefined();
+  });
+
+  it("ends a check that stays only when the person says Stop", async () => {
+    const domain = executor({ checks: 1, lookChecks: 10 });
+    const asks = thread([...Array.from({ length: 4 }, () => choice("person_done")), choice("person_stop")]);
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
     await expect(wrapped.executeTool(call())).rejects.toThrow(/stopped for a person/);
-    expect(asks.opened).toHaveLength(2);
-    expect(wrapped.ended()).toBe("asks_exhausted");
+    expect(asks.opened).toHaveLength(5);
+    expect(wrapped.ended()).toBe("stopped");
   });
 
   it("asks at every fresh check a person clears, however many, and each call stands in place", async () => {
@@ -208,7 +229,7 @@ describe("a tool result that needs a person", () => {
     // never put to anyone, the round threw, and the next round started again from the check left on the page.
     const domain = executor({ checks: 5 });
     const asks = thread(Array.from({ length: 5 }, () => choice("person_done")));
-    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port }, maxAsks: 2 });
+    const wrapped = personNeeded({ executeTool: domain.executeTool, ask: { port: asks.port } });
     for (let each = 0; each < 5; each += 1) {
       const result = await wrapped.executeTool(call()) as AutomationStudioLlmEvidenceToolExecutionResult;
       expect(result.evidence).toMatchObject({ personCompletedCheck: true, saw: "the list" });

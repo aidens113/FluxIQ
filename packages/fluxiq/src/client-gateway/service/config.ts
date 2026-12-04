@@ -46,7 +46,6 @@ export function resolveClientGatewayConfig(options: ClientGatewayServiceOptions 
     credentialConfirmGraceMs: options.credentialConfirmGraceMs ?? CLIENT_GATEWAY_DEFAULT_CREDENTIAL_CONFIRM_GRACE_MS,
     pairingLimits: resolveClientGatewayPairingLimits(options.pairingLimits),
     sessionRetention: {
-      limit: options.endedSessionLimit ?? CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION.limit,
       maxAgeMs: options.endedSessionMaxAgeMs === undefined ? CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION.maxAgeMs : options.endedSessionMaxAgeMs
     },
     auditLimit: options.auditLimit ?? CLIENT_GATEWAY_DEFAULT_AUDIT_LIMIT,

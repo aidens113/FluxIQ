@@ -153,4 +153,14 @@ describe("a pipeline maps a FluxNode over records", () => {
     expect(run.result.status).toBe("stopped");
     expect(run.result.resumeHandle).toBeUndefined();
   });
+
+  it("t1131 finding 16: a pipeline that fails says its whole cause, up to the contract's length", async () => {
+    const lane = await fluxNodeLane(cleanups);
+    const callback: DataPipelineInput = { name: "demo.raises-long", source: { kind: "input", field: "rows" }, steps: [{ id: "bad", kind: "transform", callback: "breaks" }] };
+    const cause = `${"the callback broke on a long record, ".repeat(40)}and this is the end`;
+    const raised = await lane.run({ pipeline: callback, inputs: { rows: [{ n: 1 }] } }, {
+      answers: (event) => (event.type === "transform_needed" ? { type: "transform_answer", eventId: event.eventId, error: cause } : undefined)
+    });
+    expect(raised.result).toMatchObject({ status: "failed", endingCode: "pipeline_failed", endingCause: expect.stringContaining("and this is the end") });
+  });
 });
