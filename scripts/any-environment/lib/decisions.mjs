@@ -1,0 +1,89 @@
+// The decisions a simulated model answers with, and a way to walk a plan from the request alone.
+//
+// A decision is one of the forms the request's own decision schema lists. The builders here write
+// the ones a task needs; a task may also write any other form the schema lists by hand.
+
+import { answersOf } from "./request.mjs";
+
+/** The simulated model cannot go on from what the request shows. The message says why, for the row. */
+export class Stuck extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "Stuck";
+  }
+}
+
+/**
+ * Runs one of the environment's nodes: `node` is `<environment id>.<action>`, `parameters` the
+ * action's own, with each node parameter an id read from the request's view. `consequences` are
+ * Core's classes for what the act would lastingly do (`modify_existing`, `create_new`, `delete`,
+ * `send_or_publish`, `move_money`), empty for an act that leaves nothing behind.
+ */
+export function runNode(callId, node, parameters, consequences = []) {
+  return { kind: "tool_call", callId, toolId: "core.run_node", input: { node, parameters, consequences } };
+}
+
+/** Says the task asks for no data, which Core wants said before the first act of such a task. */
+export function noData(callId, why) {
+  return { kind: "tool_call", callId, toolId: "core.set_result_processing", input: { process: null, why } };
+}
+
+/** Calls any other tool the request offers. */
+export function callTool(callId, toolId, input) {
+  return { kind: "tool_call", callId, toolId, input };
+}
+
+/** Says the task is done. `more` adds other members of the result, such as `answer`. */
+export function complete(summary, more = {}) {
+  return { kind: "complete", result: { summary, ...more } };
+}
+
+/** Edits the draft: each amendment is `{ step, change, ... }` as the request's decision schema lists them. */
+export function amend(...amendments) {
+  return { kind: "amend_draft", amendments };
+}
+
+/** One step of a plan: a plain word for its id, and what to decide for it from the request. */
+export function step(id, decide) {
+  return { id, decide };
+}
+
+/**
+ * Walks a plan with no memory. The steps are in order, and each decides with the call id it is
+ * handed. The answer is the decision of the first step Core has not answered as done, read from the
+ * request's own account of the model's earlier decisions, or `complete(summary)` once every step is.
+ *
+ * - A step Core refused because its node changed since it was shown is decided again from the
+ *   newest view, under a new call id (`wait.4`, `wait.6`): the refusal carried that view.
+ * - When Core then refuses that as a repeat and asks how to go on, the answer is to continue,
+ *   because the node moves by itself; then the step is decided again.
+ * - Any other refusal or failure, and a completion Core has already turned down, is `Stuck`: the
+ *   plan has no other move, and the row says what Core answered.
+ */
+export function follow(request, steps, summary) {
+  const answers = answersOf(request);
+  for (const each of steps) {
+    const mine = answers.filter((answer) => answer.callId === each.id || answer.callId?.startsWith(`${each.id}.`));
+    const last = mine.at(-1);
+    if (!last) return each.decide(each.id, request);
+    if (last.done) continue;
+    if (last.code === "environment.node.changed") {
+      // Core counts its refusals of a repeat in its account of the decisions, and keeps each answer to "how to go on" beside it.
+      const refusals = answers.filter((answer) => answer.kind === "unusable" && answer.code === "llm_evidence_loop.repeat_refused").reduce((count, answer) => count + (Array.isArray(answer.at) ? answer.at.length : 1), 0);
+      const goneOn = new Set((request.context?.evidenceLoop?.evidence ?? []).filter((entry) => entry.toolId === "core.loop_decision").map((entry) => entry.callId)).size;
+      if (refusals > goneOn) {
+        return callTool(`go-on.${refusals}`, "core.loop_decision", { decision: "continue", why: "The value this step is on moves by itself, so the same call is right again once it is read from the newest view." });
+      }
+      return each.decide(`${each.id}.${answers.length + refusals + goneOn}`, request);
+    }
+    throw new Stuck(`Core answered the simulated model's "${last.callId}" with ${last.code}${said(last)}, and its plan has no other move.`);
+  }
+  const turnedDown = answers.at(-1)?.kind === "completion" ? answers.at(-1) : undefined;
+  if (turnedDown) throw new Stuck(`Every step of the simulated model's plan is done, and Core turned its completion down with ${turnedDown.code}${said(turnedDown)}.`);
+  return complete(summary);
+}
+
+function said(answer) {
+  const message = answer.value?.message ?? answer.detail?.feedback?.message;
+  return typeof message === "string" ? ` ("${message}")` : "";
+}
