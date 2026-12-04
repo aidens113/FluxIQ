@@ -54,6 +54,7 @@ export {
   fluxNodeMode,
   fluxNodeRunPortOverSdk,
   fluxNodeOutcome,
+  fluxNodeRefusalWords,
   outputsRows,
   routeRunPort,
   runStarted,

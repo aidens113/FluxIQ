@@ -11,8 +11,6 @@ Each member uses the ordinary execution, permission, settlement, repeat and
 drafting path. Every successful new action keeps its own receipt and saved Flow
 step. Complete read/extract results enter the ordinary dataset and result path;
 model preview policies never change an executor's inputs or stored output.
-`core.run_nodes` remains a separate intentional replay of prior successful calls
-and does not author new steps.
 
 The node runner admits the offered executable node IDs, excluding its internal
 opening observation and calls that write a draft without executing. A directly
@@ -24,8 +22,7 @@ offered registry's admitted tool IDs to provider preflight. Preflight rebuilds
 the exact schema with that capability; serialized metadata cannot grant it.
 Concurrent and nested decisions have independent scopes, and execution still
 checks the registry directly.
-Core model-control, completion, draft, loop and prior-call replay tools are not
-batch members.
+Core model-control, completion, draft and loop tools are not batch members.
 
 After each successful action, Core gives the host's `validateActionContinuation`
 hook the retained original observations from before and after it and the

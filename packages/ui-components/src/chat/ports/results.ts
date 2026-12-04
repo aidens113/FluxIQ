@@ -13,6 +13,7 @@
 // chat has no reader of its own for these. A record that fails is a failed read
 // (`ChatResult`, `ok: false`), never a guess. Requests never throw through a port.
 
+import type { SecretInputNeeded } from "../../secret-inputs/index.ts";
 import type { ChatResult } from "./result.ts";
 
 /** A JSON value, as a row holds it. */
@@ -64,12 +65,12 @@ export type ChatTaskAttemptFields = {
  * it. So the chat has no failed ending to draw, only `budget_out`. A wait always says
  * what it waits for: `permission`, `person_only_check`, `stuck_in_a_loop` when
  * fresh approaches looped too and it stopped spending to ask, `model_key_locked`
- * on historical records, or `interrupted` when its Core restarted while it
- * was working.
+ * on historical records, `client_not_connected` when no client for its environment
+ * is connected, or `interrupted` when its Core restarted while it was working.
  */
 export type ChatTaskAttempt = ChatTaskAttemptFields & (
   | { status: "working" | "achieved" | "budget_out" | "stopped_by_person" }
-  | { status: "waiting_for_person"; waitingFor: "permission" | "person_only_check" | "stuck_in_a_loop" | "model_key_locked" | "interrupted" }
+  | { status: "waiting_for_person"; waitingFor: "permission" | "person_only_check" | "stuck_in_a_loop" | "model_key_locked" | "client_not_connected" | "interrupted" }
 );
 
 /** `AutomationStudioTaskResultRows`: rows real reads stored, by the run and dataset that hold them. */
@@ -155,14 +156,21 @@ export type ChatTaskOutcome = {
   /** Where its steps came from, when the attempt's record says. */
   provenance?: ChatAttemptProvenance;
   /**
-   * A FluxNode run's resume handle, on a wait or a budget-out run: what Carry on starts a run from
+   * A FluxNode run's resume handle, on a run that can be carried on: what Carry on starts a run from
    * (`ChatTransport.fluxNodes`). Not part of the contract's records, and never shown.
    */
   resumeHandle?: string;
+  /**
+   * The inputs a FluxNode run needs given again to be carried on, because Core restarted and never keeps a secret: asked
+   * for on the answer, and sent with Carry on (`ChatAddBudgetQuery.secretInputs`). Not part of the contract's records.
+   */
+  secretInputsNeeded?: readonly SecretInputNeeded[];
   /** What the offline engine did in a FluxNode run: shown on the answer. Not part of the contract's records. */
   offline?: { ran: boolean; verdict?: string; passed: number; failed: number; notCovered: number; note?: string };
-  /** A FluxNode run waiting on setup (a missing model key, say): its own words, shown in place of the standard line. Not part of the contract's records. */
+  /** What a FluxNode run waits for, in Core's words, shown in place of the standard line. Not part of the contract's records. */
   waitingWords?: string;
+  /** Why a FluxNode run waits, where Core says (`FluxNodeRunResultView.waitingReason`). Not part of the contract's records. */
+  waitingReason?: "person" | "setup" | "client";
   /** Why a failed FluxNode run failed: its ending code and its cause in plain words. Present exactly when the attempt is `failed`. Not part of the contract's records. */
   failure?: { code: string; cause: string };
 };
@@ -181,9 +189,11 @@ export type ChatRunAgainQuery = { projectId: string; taskId: string };
 
 /**
  * More budget for an attempt that ran out, in dollars, above zero. For an attempt its Core's restart
- * cut off (`waitingFor: "interrupted"`) it is zero: nothing ran out, and it carries on as it was.
+ * cut off (`waitingFor: "interrupted"`), or one that waits, it is zero: nothing ran out, and it carries on as it was.
+ * `secretInputs`: the inputs the outcome's `secretInputsNeeded` names, by name, as the person typed them. A port passes
+ * them on to Core with the carry on and keeps, logs or stores none of it.
  */
-export type ChatAddBudgetQuery = { projectId: string; attemptId: string; addUsd: number };
+export type ChatAddBudgetQuery = { projectId: string; attemptId: string; addUsd: number; secretInputs?: Record<string, unknown> };
 
 /** How a host saves a file for a person. A client's adapter supplies it; the chat never touches a file itself. */
 export type ChatDownload = (fileName: string, contentType: string, body: string) => void;

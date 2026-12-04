@@ -5,7 +5,7 @@
 
 import { createElement } from "../../../dom/index.ts";
 import type { ChatTaskOutcome } from "../../../chat/ports/index.ts";
-import { ownWaitingWords, taskState, waitingReason, whereItGotTo, type TaskActions } from "../model/index.ts";
+import { ownWaitOf, taskState, whereItGotTo, type TaskActions } from "../model/index.ts";
 import type { TaskSummary } from "../port.ts";
 import { attemptsView, type AttemptsHost } from "./attempts.ts";
 import { taskButton } from "./button.ts";
@@ -53,8 +53,7 @@ function actionRow(actions: TaskActions, state: DetailsState, host: DetailsHost)
 }
 
 function ownWait(latest: ChatTaskOutcome): HTMLElement | undefined {
-  const reason = waitingReason(latest.attempt);
-  const words = reason === undefined ? undefined : ownWaitingWords(reason);
+  const words = ownWaitOf(latest);
   if (words === undefined) return undefined;
   return createElement("div", { className: "tasks-wait", attrs: { role: "group", "aria-label": words.headline } }, [
     createElement("p", { className: "tasks-line", text: words.lead })

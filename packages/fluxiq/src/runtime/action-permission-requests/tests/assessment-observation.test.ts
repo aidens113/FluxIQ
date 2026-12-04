@@ -48,29 +48,11 @@ describe("private actual action-assessment observation", () => {
     expect(events[1]).toMatchObject({ kind: "settled", value: { permitted: true } });
   });
 
-  it("vetoes before instruction derivation or a permission request and cannot grant", async () => {
-    const derive = vi.fn(async () => []);
-    const run = new AutomationStudioActionPermissionGate({ stage: "authoring", endsOnRequest: false, deriveInstructed: derive });
-    const declaration: AutomationStudioActionDeclaration = { ...READ, effect: "mutate", consequences: ["delete"], actionEffect: { effectClass: "commit", permissionConsequences: [] } };
-    const events: AutomationStudioActionAssessmentEvent[] = [];
-    const verdict = await runWithAutomationStudioActionAssessments({ observe: (event) => events.push(event), veto: () => true },
-      () => run.checkFor(SOURCE)(declaration));
-    expect(verdict).toEqual({ permitted: false, missing: [], requestId: null });
-    expect(derive).not.toHaveBeenCalled();
-    expect(run.request).toBeUndefined();
-    expect(events[1]).toMatchObject({ kind: "settled", value: { permitted: false } });
-    expect((await runWithAutomationStudioActionAssessments({ observe: () => undefined, veto: () => false },
-      () => run.checkFor(SOURCE)(declaration))).permitted).toBe(false);
-    expect(run.request?.missing).toEqual(["delete"]);
-  });
-
-  it("leaves a failed declaration pending and treats a preflight exception as refusal", async () => {
+  it("leaves a failed declaration pending", async () => {
     const events: AutomationStudioActionAssessmentEvent[] = [];
     await expect(runWithAutomationStudioActionAssessments({ observe: (event) => events.push(event) },
       () => gate().checkFor(SOURCE)({ ...READ, verb: "!" }))).rejects.toThrow();
     expect(events).toHaveLength(1);
-    expect(await runWithAutomationStudioActionAssessments({ observe: () => undefined, veto: () => { throw new Error("private-scope-error"); } },
-      () => gate().checkFor(SOURCE)(READ))).toEqual({ permitted: false, missing: [], requestId: null });
   });
 
   it("notifies active ancestors while isolating concurrent scopes", async () => {

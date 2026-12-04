@@ -62,6 +62,44 @@ describe("a run's result", () => {
     expect((await fluxNodeResultOf({ ...ending, run: byProgram, answered: undefined })).resumeHandle).toBeUndefined();
   });
 
+  /** An attempt's answer, stopped by the person with its result confirmed by `confirmedBy`. */
+  const stoppedAnswer = (confirmedBy?: "judge" | "check") => ({
+    attempt: { attemptId: "attempt.0b6c", status: "stopped_by_person", path: "explore", spend: { calls: 4, inputTokens: 40, outputTokens: 20, usd: 0.004 } },
+    ...(confirmedBy === undefined ? {} : { confirmedBy })
+  }) as unknown as AutomationStudioGenerateFlowBootstrapAdaptationAnswered;
+
+  it("a Stop keeps what confirmed the result it came after, with the outputs that passed", async () => {
+    const stopped = run();
+    stopped.stop("Enough.");
+    const judged = await fluxNodeResultOf({ ...ending, run: stopped, answered: stoppedAnswer("judge") });
+    expect(judged).toMatchObject({ status: "stopped", verdict: { label: "confirmed", by: "judge" }, attemptId: "attempt.0b6c", cost: { calls: 4, tokens: 60, usd: 0.004 } });
+    expect(judged.resumeHandle).toBeUndefined();
+    expect(parseFluxNodeRunResult(judged).ok).toBe(true);
+    const bridge = { check: async () => true, passed: () => ({ outputs: ["card"], lineage: [], by: "type" as const }), refused: () => undefined };
+    const checked = await fluxNodeResultOf({ ...ending, run: stopped, answered: stoppedAnswer("check"), bridge });
+    expect(checked).toMatchObject({ status: "stopped", verdict: { label: "confirmed", by: "type" }, outputs: ["card"] });
+    expect(parseFluxNodeRunResult(checked).ok).toBe(true);
+    expect((await fluxNodeResultOf({ ...ending, run: stopped, answered: stoppedAnswer() })).verdict).toEqual({ label: "unverified" });
+  });
+
+  it("a Stop given where a person answered one of the run's checks leaves a resume handle, as their press on the run does", async () => {
+    const result = await fluxNodeResultOf({ ...ending, run: run(), answered: stoppedAnswer() });
+    expect(result).toMatchObject({ status: "stopped", resumeHandle: "resume.fnr-0000000001", attemptId: "attempt.0b6c" });
+  });
+
+  it("stopped before the attempt it carried on opened, it is that attempt as it stood, and stopped", async () => {
+    const stopped = run();
+    stopped.stop(undefined, true);
+    const before = { attempt: { ...stoppedAnswer().attempt, status: "budget_out" } } as unknown as AutomationStudioGenerateFlowBootstrapAdaptationAnswered;
+    const result = await fluxNodeResultOf({ ...ending, run: stopped, answered: before, unopened: true });
+    expect(result).toMatchObject({ status: "stopped", attemptId: "attempt.0b6c", cost: { calls: 4, tokens: 60, usd: 0.004 }, resumeHandle: "resume.fnr-0000000001" });
+    expect(parseFluxNodeRunResult(result).ok).toBe(true);
+    // Sent to set something up first, it waits for that, and is the same attempt.
+    const waiting = await fluxNodeResultOf({ ...ending, run: run(), answered: before, unopened: true, setup: { say: "Add a model key in Settings, then ask again." } });
+    expect(waiting).toMatchObject({ status: "waiting_for_person", waitingReason: "setup", waitingFor: "Add a model key in Settings, then ask again.", attemptId: "attempt.0b6c", cost: { calls: 4, tokens: 60, usd: 0.004 } });
+    expect(parseFluxNodeRunResult(waiting).ok).toBe(true);
+  });
+
   it("names the attempt it ran as, and a wait that is a person's says so", async () => {
     const answered = {
       projectId: target.projectId, flowId: target.flowId, status: "answered", sourceInstructionIds: [], baseDependencyDigest: "d", baseSettingsRevision: 1, accounting: {},

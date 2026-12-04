@@ -6,6 +6,5 @@ export const FLUXNODE_CORE_TOOL_POLICIES: Readonly<Record<string, "open" | "appe
   "core.run_flow": "open",
   "core.describe_nodes": "open",
   "core.recall_result": "open",
-  "core.run_nodes": "open",
   "core.run_part": "open"
 });

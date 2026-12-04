@@ -65,6 +65,11 @@ export type AutomationStudioGraphExecutionOptions = {
   ) => AutomationStudioTargetRefreshResolution;
   signal?: AbortSignal;
   /**
+   * Set by the bounds a graph runs under (`../composite/child-bounds.ts`) and answered by the graph itself: its attempts
+   * that have ended so far, as its saved trace would hold them. It is this graph's alone and is not handed on to anything it runs.
+   */
+  progress?: { attempts?: () => AutomationStudioGraphExecutionTrace["attempts"] };
+  /**
    * How the run waits between retry attempts. A real timer by default; a test
    * or a simulator supplies its own so a backoff costs no wall clock.
    */

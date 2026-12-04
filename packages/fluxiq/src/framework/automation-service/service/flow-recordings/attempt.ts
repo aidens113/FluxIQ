@@ -11,28 +11,34 @@
 //    its route, since only the attempt itself knows its own id and route until it ends.
 // 3. The attempt runs with its offline input: the settings, the Flow's recordings, the recording
 //    so far and the domain's half of the state engine.
-// 4. An attempt that explored or repaired (its path says so) then has its recording saved with
-//    the Flow under the attempt's id and route. One whose saved Flow held explored nothing and
-//    adds none. With recordings off nothing is recorded and nothing is saved.
-//
-// 5. An attempt that throws keeps its recording too, when it had explored or repaired (t1114 B10c): a
-//    run that fails after its work (its offline engine could not run, a provider refused it) still
-//    leaves what it explored for the next one. The attempt says who it is as soon as it knows,
-//    through `identify` (`AutomationStudioFlowRecordingIdentify`), and what it last said decides:
-//    its id, and its route from its path then. One that tried nothing takes that back, so nothing
-//    is saved for it. The attempt's own error is what the caller gets either way; a recording that
-//    could not be saved then is said in the chat, never in its place.
+// 4. **An attempt has one recording** (t1138). One that waits (for a client, a person or money) and is
+//    carried on goes on with the recording it began, its segments joined in order, read from what is
+//    stored, so a Core that restarted between goes on with it too (`./carried-on.ts`).
+// 5. What it made is saved with the Flow under the attempt's id and route: `whole` once the attempt
+//    reached its result, and until then as the `part` it is, which nothing counts as a way to a result.
+//    An attempt that ran its saved Flow to its result explored nothing and adds none, unless it had
+//    waited part way and so had begun one. A segment that sent nothing adds nothing. With
+//    recordings off nothing is recorded and nothing is saved.
+// 6. An attempt that throws keeps its recording too (t1114 B10c): a run that fails after its work (its
+//    offline engine could not run, a provider refused it) still leaves what it explored for the
+//    next one. The attempt says who it is as soon as it knows, and how it ended once that is stored,
+//    through `identify` (`AutomationStudioFlowRecordingIdentify`), and what it last said decides.
+//    One that tried nothing takes that back, so nothing is saved for it. The attempt's own error is
+//    what the caller gets either way; a recording that could not be saved then is said in the chat,
+//    never in its place.
 
 import { randomUUID } from "node:crypto";
-import type { AutomationStudioTaskAttemptPath } from "@fluxiq/contracts/automation";
+import type { AutomationStudioTaskAttempt } from "@fluxiq/contracts/automation";
 import type { ClientGatewayTraceStateDomain } from "../../../../client-gateway/index.ts";
 import { emitAutomationStudioActivity } from "../../../../runtime/activity/index.ts";
 import {
   automationStudioGatewayTraceAttemptRecordings,
+  automationStudioGatewayTraceJoinedCopy,
   type AutomationStudioGatewayTraceAttemptRecording,
   type AutomationStudioGatewayTraceAttemptRecordings
 } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
 import { automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
+import { automationStudioFlowRecordingGoingOn, type AutomationStudioFlowRecordingCarriedOn } from "./carried-on.ts";
 import { automationStudioFlowRecordingsOf } from "./of.ts";
 import type { AutomationStudioAnswerFirstOfflineInput, AutomationStudioFlowRecording } from "./offline-input.ts";
 import { automationStudioFlowRecordingRouteOf } from "./route-of-path.ts";
@@ -48,77 +54,85 @@ export type AutomationStudioFlowRecordingAttemptTarget = {
   /** Where the attempt begins (its start location), kept with the recording. */
   place: string;
   traceStateDomain: ClientGatewayTraceStateDomain | undefined;
+  /** The attempt this run carries on, where it does: it goes on with the recording that one began. */
+  carriedOn?: AutomationStudioFlowRecordingCarriedOn | undefined;
   /** The recordings to record through; the process's own unless a test gives its own. */
   recordings?: AutomationStudioGatewayTraceAttemptRecordings;
   now?: () => number;
 };
 
+/** What an attempt says of itself: who it is, how it has gone at its task, and where it stands. */
+type Said = Pick<AutomationStudioTaskAttempt, "attemptId" | "path" | "status">;
+
 /**
- * How an attempt says who it is while it runs (header, 5): a reader of its id and path as they stand, or
+ * How an attempt says who it is while it runs (header, 6): a reader of its id, path and status as they stand, or
  * `undefined` once it knows it tried nothing. Read only if it throws.
  */
-export type AutomationStudioFlowRecordingIdentify = (current: (() => { attemptId: string; path: AutomationStudioTaskAttemptPath }) | undefined) => void;
+export type AutomationStudioFlowRecordingIdentify = (current: (() => Said) | undefined) => void;
 
 /** Runs `attempt` with its offline input and keeps its recording with the Flow as described above. */
-export async function automationStudioFlowRecordingAttempt<Answer extends { attempt: { attemptId: string; path: AutomationStudioTaskAttemptPath } }>(
+export async function automationStudioFlowRecordingAttempt<Answer extends { attempt: Said }>(
   target: AutomationStudioFlowRecordingAttemptTarget,
   attempt: (offline: AutomationStudioAnswerFirstOfflineInput, identify: AutomationStudioFlowRecordingIdentify) => Promise<Answer>
 ): Promise<Answer> {
   const { owner, projectId, flowId, place, traceStateDomain } = target;
   const settings = await automationStudioOfflineSettingsFor(owner, projectId);
   const recordings = automationStudioFlowRecordingsOf(owner);
+  // Read before the attempt runs, and with recordings off too: what it began is then gone on past, and says so.
+  const goingOn = await automationStudioFlowRecordingGoingOn({ recordings, projectId, flowId, carriedOn: target.carriedOn, domain: traceStateDomain });
   if (!settings.recordings.value) return await attempt({ settings, recordings, currentRecording: () => undefined, traceStateDomain }, () => undefined);
-  const recordingId = `recording.${randomUUID()}`;
-  const at = (target.now ?? Date.now)();
+  const { kept } = goingOn;
+  const begun = { recordingId: kept?.recordingId ?? `recording.${randomUUID()}`, at: kept?.at ?? (target.now ?? Date.now)(), place: kept?.place ?? place };
+  /** The attempt's recording as it stands: what it began, and what this segment sent. */
+  const asItStands = (made: AutomationStudioGatewayTraceAttemptRecording, said: Pick<AutomationStudioFlowRecording, "attemptId" | "route"> & { achieved: boolean }): AutomationStudioFlowRecording => {
+    const way = goingOn.lacks(made.operations()) ? "cut" : said.achieved ? "whole" : "part";
+    const fields = { ...begun, attemptId: said.attemptId, route: said.route, way, operations: [...(kept?.operations ?? []), ...made.operations()] } as const;
+    return AutomationStudioFlowRecordingTraces.attach(fields, async (options) => {
+      if (kept === undefined) return await made.snapshot(options ?? {});
+      const earlier = await AutomationStudioFlowRecordingTraces.traceOf(kept);
+      if (earlier === undefined) throw new Error(`Recording ${kept.recordingId} carries no trace to go on from.`);
+      return await automationStudioGatewayTraceJoinedCopy({ earlier, later: await made.snapshot(), asTraceId: options?.asTraceId ?? earlier.traceId, into: options?.into });
+    });
+  };
+  /** Keeps what was made, as `said` decides (header, 5). */
+  const keep = async (made: AutomationStudioGatewayTraceAttemptRecording | undefined, said: Said | undefined): Promise<void> => {
+    if (made === undefined) return;
+    const achieved = said?.status === "achieved";
+    if (made.operations().length === 0 || said === undefined) {
+      // It sent nothing more: what is kept of it is what it was, and whole where that was all there was to do.
+      if (kept !== undefined) await recordings.mark(projectId, flowId, kept.recordingId, goingOn.lacks([]) ? "cut" : achieved ? "whole" : "part");
+      return;
+    }
+    const route = automationStudioFlowRecordingRouteOf(said.path) ?? kept?.route ?? (achieved ? undefined : "explore");
+    if (route !== undefined) await recordings.save(projectId, flowId, asItStands(made, { attemptId: said.attemptId, route, achieved }));
+  };
   let made: AutomationStudioGatewayTraceAttemptRecording | undefined;
-  let said: (() => { attemptId: string; path: AutomationStudioTaskAttemptPath }) | undefined;
-  const identify: AutomationStudioFlowRecordingIdentify = (current) => { said = current; };
-  let ran: { answer: Answer; recording: AutomationStudioGatewayTraceAttemptRecording | undefined };
+  let said: (() => Said) | undefined;
+  let answer: Answer;
   try {
-    ran = await (target.recordings ?? automationStudioGatewayTraceAttemptRecordings).record(
+    answer = await (target.recordings ?? automationStudioGatewayTraceAttemptRecordings).record(
       { projectId, flowId, episodeId: target.buildId, context: { flowId, place } },
       async (recording) => {
         made = recording;
-        const currentRecording = (): AutomationStudioFlowRecording | undefined => recording === undefined
-          ? undefined
-          : recordingOf(recording, { recordingId, attemptId: target.buildId, at, route: "explore", place });
-        return { answer: await attempt({ settings, recordings, currentRecording, traceStateDomain }, identify), recording };
+        const currentRecording = () => recording === undefined ? undefined : asItStands(recording, { attemptId: target.buildId, route: kept?.route ?? "explore", achieved: false });
+        return await attempt({ settings, recordings, currentRecording, traceStateDomain }, (current) => { said = current; });
       }
     );
   } catch (error) {
-    await keptAfterThrow({ recordings, projectId, flowId, made, said: said?.(), recordingId, at, place });
+    await keptAfterThrow(() => keep(made, said?.()));
     throw error;
   }
-  const { answer, recording } = ran;
-  const route = automationStudioFlowRecordingRouteOf(answer.attempt.path);
   // Read after the attempt's own episode closed, so a recording made here is kept exactly as it closed.
-  if (recording !== undefined && route !== undefined) await recordings.save(projectId, flowId, recordingOf(recording, { recordingId, attemptId: answer.attempt.attemptId, at, route, place }));
+  await keep(made, answer.attempt);
   return answer;
 }
 
-/** A thrown attempt's recording, saved under what it last said of itself where it explored or repaired (header, 5). */
-async function keptAfterThrow(input: {
-  recordings: AutomationStudioAnswerFirstOfflineInput["recordings"];
-  projectId: string;
-  flowId: string;
-  made: AutomationStudioGatewayTraceAttemptRecording | undefined;
-  said: { attemptId: string; path: AutomationStudioTaskAttemptPath } | undefined;
-  recordingId: string;
-  at: number;
-  place: string;
-}): Promise<void> {
-  const { made, said } = input;
-  const route = said === undefined ? undefined : automationStudioFlowRecordingRouteOf(said.path);
-  if (made === undefined || said === undefined || route === undefined) return;
+/** A thrown attempt's recording, kept under what it last said of itself (header, 6). */
+async function keptAfterThrow(keep: () => Promise<void>): Promise<void> {
   try {
-    await input.recordings.save(input.projectId, input.flowId, recordingOf(made, { recordingId: input.recordingId, attemptId: said.attemptId, at: input.at, route, place: input.place }));
+    await keep();
   } catch (error) {
     const title = "The recording was not kept";
     emitAutomationStudioActivity({ phase: "failed", label: title, detail: { kind: "note", title, text: `What this attempt explored could not be kept with the Flow for the offline engine (${error instanceof Error ? error.name : "unknown fault"}).` } });
   }
-}
-
-/** The recording as it stands, tied to its trace. */
-function recordingOf(recording: AutomationStudioGatewayTraceAttemptRecording, fields: Omit<AutomationStudioFlowRecording, "operations">): AutomationStudioFlowRecording {
-  return AutomationStudioFlowRecordingTraces.attach({ ...fields, operations: recording.operations() }, (options) => recording.snapshot(options ?? {}));
 }

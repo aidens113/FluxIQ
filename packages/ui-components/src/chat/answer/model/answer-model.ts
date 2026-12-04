@@ -32,8 +32,9 @@ function opening(outcome: ChatTaskOutcome, options: AnswerModelOptions): Opening
     case "working":
       return undefined;
     case "waiting_for_person": {
-      if (outcome.waitingWords !== undefined) return { kind: "waiting", headline: "It needs setting up first", lead: outcome.waitingWords };
       const words = waitingWords(attempt.waitingFor, content);
+      // What a FluxNode run waits for is said as Core said it.
+      if (outcome.waitingWords !== undefined) return { kind: "waiting", headline: outcome.waitingReason === "setup" ? "It needs setting up first" : words.headline, lead: outcome.waitingWords };
       return { kind: "waiting", ...words };
     }
     case "stopped_by_person":
@@ -68,6 +69,16 @@ function lastingActs(result: ChatTaskResult | undefined): boolean {
 function carryOnStopped(attempt: ChatTaskOutcome["attempt"], reportsSpend: boolean): NonNullable<AnswerModel["carryOn"]> {
   if (attempt.spend.usd < attempt.budget.usd || attempt.budget.usd <= 0) return { addUsd: 0, words: "Carry on" };
   return { addUsd: attempt.budget.usd, words: reportsSpend ? `Add ${usdWords(attempt.budget.usd)} and carry on` : "Add budget and carry on" };
+}
+
+/**
+ * A wait that can be carried on once the person did what it asked: a FluxNode run's, by its handle, and one for a client
+ * to connect. One that Keep going already carries on, or that is stuck and waits for a word, is not offered it too.
+ */
+function carryOnWait(outcome: ChatTaskOutcome): boolean {
+  const { attempt } = outcome;
+  if (attempt.status !== "waiting_for_person" || attempt.waitingFor === "interrupted" || attempt.waitingFor === "stuck_in_a_loop") return false;
+  return outcome.resumeHandle !== undefined || attempt.waitingFor === "client_not_connected";
 }
 
 /** The answer turn for `outcome`; none while it is still working, or before an ended attempt has a result. */
@@ -105,5 +116,12 @@ export function answerModel(outcome: ChatTaskOutcome, given: AnswerModelOptions)
     model.addBudget = { addUsd: attempt.budget.usd, words: options.reportsSpend ? `Add ${usdWords(attempt.budget.usd)} and carry on` : "Add budget and carry on" };
   }
   if (attempt.status === "stopped_by_person" && options.canAddBudget) model.carryOn = carryOnStopped(attempt, options.reportsSpend);
-  return model;
+  if (options.canAddBudget && carryOnWait(outcome)) model.carryOn = { addUsd: 0, words: "Carry on" };
+  return outcome.secretInputsNeeded === undefined ? model : givingSecrets(model, outcome.secretInputsNeeded, options.canAddBudget);
+}
+
+/** `model` asking for the secret inputs it needs: carrying it on without them is refused, so no other way to is offered. */
+function givingSecrets(model: AnswerModel, needed: NonNullable<ChatTaskOutcome["secretInputsNeeded"]>, canCarryOn: boolean): AnswerModel {
+  const { addBudget, carryOn, ...rest } = model;
+  return { ...rest, stuckActions: false, keepGoingCarriesOn: false, ...(canCarryOn ? { giveSecrets: { ...(addBudget ?? carryOn ?? { addUsd: 0, words: "Carry on" }), needed } } : {}) };
 }

@@ -74,5 +74,7 @@ describe("how a run ended, in one plain line", () => {
   it("uses what a waiting run says it waits for, and says a setup step as one", () => {
     expect(runEndingLine({ status: "waiting_for_person", waitingFor: "Sign in, then press Done." })).toBe("Sign in, then press Done.");
     expect(runEndingLine({ status: "waiting_for_person", waitingReason: "setup" })).toBe("Something needs setting up before I can start.");
+    expect(runEndingLine({ status: "waiting_for_person", waitingReason: "client", waitingFor: "Connect a Kiosk client, then carry this on." })).toBe("Connect a Kiosk client, then carry this on. What I found so far is kept.");
+    expect(runEndingLine({ status: "waiting_for_person", waitingReason: "client" })).toBe("Connect the client this runs in, then carry this on. What I found so far is kept.");
   });
 });

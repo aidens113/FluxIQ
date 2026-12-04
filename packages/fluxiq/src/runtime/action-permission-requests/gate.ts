@@ -417,8 +417,6 @@ export class AutomationStudioActionPermissionGate {
         }
         return verdict;
       };
-      // A host's private repeat scope can only refuse; ordinary permission still decides every other action.
-      if (assessment.veto(observedEffect)) return record({ permitted: false, missing: [], requestId: null });
       // An action that says it causes nothing lasting is permitted without
       // reading the instruction: there is nothing to permit, and a run whose
       // every action answers this way must not be charged for a derivation it
@@ -561,10 +559,6 @@ export const automationStudioActionPermissionDenied: AutomationStudioActionPermi
   // outlasts it, so there is nobody who would need to be asked.
   const projection = automationStudioActionPermissionProjection(read);
   const observedEffect = automationStudioActionAssessmentEffect(read, projection);
-  if (assessment.veto(observedEffect)) {
-    assessment.settle({ effect: observedEffect, permitted: false });
-    return { permitted: false, missing: [], requestId: null };
-  }
   // Nor is there anybody to ask about making or editing something: those are
   // not gated anywhere (`destructive.ts`), so having no run behind the action
   // changes nothing about them. What it changes is that a gated class has no

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useProgramTransport } from "../../automation-studio/data/use-program-transport";
+import { WaitingRuns } from "../../automation-studio/fluxnode-runs";
 import { useResource } from "../../home/data";
 import { PublishPanelPage } from "../../panel-shell";
 import { loadRunRows } from "../data";
@@ -22,6 +23,7 @@ export function RunsListPage() {
     <div className="runs">
       <PublishPanelPage page="runs" selection={flowId ? { flowId } : {}} />
       <h1>Runs</h1>
+      <WaitingRuns />
       {runs.state === "loading" ? <RunsSkeleton /> : null}
       {runs.state === "error" ? <div className="runs-empty runs-error" role="alert"><strong>Could not read your runs</strong><span>Check that the engine is running, then reload.</span></div> : null}
       {runs.state === "ready" ? (() => {

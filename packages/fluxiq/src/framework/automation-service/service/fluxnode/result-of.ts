@@ -6,9 +6,15 @@
 // **Endings.** `achieved`, `budget_out` and `waiting_for_person` are the attempt's own. A result the
 // caller took unchecked (judge `off` and no check: `confirmedBy: "none"`) is `achieved`, labelled
 // `unverified`, whether the attempt stores it as today's `stopped_by_person` or as `achieved`, as a
-// later lane will. Every other ending is the program's Stop: `stopped`. A run that failed (its offline engine could
+// later lane will. Every other ending is a Stop: `stopped`, with what the attempt did, what it spent and what had confirmed
+// it, if anything had. A person's Stop, pressed on the run or said as they answered one of its checks, leaves a handle to
+// carry it on; a program's leaves none. A run whose attempt, being carried on, never opened again
+// (`unopened`: stopped, or sent to set something up, first) is that attempt as it stood. A run that failed (its offline engine could
 // not run on its recordings, `./offline/engine-failed.ts`, or Core could not carry it out) is `failed`, with its
 // `endingCode` and `endingCause` and nothing to carry on, and carries what the attempt spent and its id.
+//
+// **A wait for a client** (the attempt's `client_not_connected`, `../answer-first/client-wait/`) says which one to connect
+// in its environment's own words and carries `waitingReason: "client"`; every other wait of an attempt is for a person.
 //
 // **What confirmed it** (`verdict.by`): the judge, where the attempt says so; where the attempt says
 // its caller's check, whichever part of the bridge passed it, the developer's check or, with no check
@@ -30,6 +36,7 @@ const WAITING: Readonly<Record<AutomationStudioTaskAttemptWaitReason, string>> =
   person_only_check: "A person needs to clear a check on the page before the run can go on.",
   stuck_in_a_loop: "The run kept getting stuck, and a person needs to say whether it should keep going.",
   model_key_locked: "Model access was unavailable. A person needs to check the model configuration before the run can go on.",
+  client_not_connected: "Connect the client this runs in, then carry this on.",
   interrupted: FLUXNODE_INTERRUPTED
 });
 /** What the result reads of an attempt's answer: the attempt, the result it stored, and what confirmed it. */
@@ -52,15 +59,19 @@ export type FluxNodeResultInput = {
   owner: object;
   resumeHandle: string;
   endedAt: number;
+  /** The run was carrying on an attempt that never opened again: `answered` is that attempt as it stood, and the run ends stopped, or waiting for what must be set up. */
+  unopened?: boolean | undefined;
   /** What a person must set up before the attempt can start (`../answer-first/setup/`): no attempt began, so the run waits for them, in these words. */
   setup?: { say: string } | undefined;
+  /** What a person must connect, in the environment's own words, where the attempt waits for a client (`../answer-first/client-wait/`). */
+  connect?: string | undefined;
 };
 
 export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<FluxNodeRunResult> {
   const { run, answered } = input;
   const attempt = answered?.attempt;
-  const setup = answered ? undefined : setupWords(input.setup);
-  const status = input.failed ? "failed" : setup ? "waiting_for_person" : statusOf(answered);
+  const setup = answered && !input.unopened ? undefined : setupWords(input.setup);
+  const status = input.failed ? "failed" : setup ? "waiting_for_person" : input.unopened ? "stopped" : statusOf(answered);
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
@@ -70,10 +81,11 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     path: attempt ? fluxNodePathOfAttempt(attempt.path) : "explored",
     cost: attempt ? { calls: attempt.spend.calls, tokens: attempt.spend.inputTokens + attempt.spend.outputTokens, usd: attempt.spend.usd } : { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
-    // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot.
-    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && run.stoppedByPerson) ? { resumeHandle: input.resumeHandle } : {}),
+    // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot. A Stop no
+    // caller asked of the run is a person's, given where they answered a check or held the run.
+    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && (run.stoppedByPerson || (attempt?.status === "stopped_by_person" && !run.stopRequested))) ? { resumeHandle: input.resumeHandle } : {}),
     ...(input.failed ? { endingCode: input.failed.code, endingCause: failureWords(input.failed.cause) } : {}),
-    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? { waitingFor: attempt?.status === "waiting_for_person" ? WAITING[attempt.waitingFor] : WAITING.person_only_check, waitingReason: "person" as const } : {}),
+    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? waitOf(attempt?.status === "waiting_for_person" ? attempt.waitingFor : "person_only_check", input.connect) : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
     ...(lineage.length ? { lineage } : {}),
@@ -82,6 +94,12 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     ...(run.overridesDigest === undefined ? {} : { overridesDigest: run.overridesDigest })
   };
   return result;
+}
+
+/** What an attempt that waits asks of a person, and whether it is for them or for a client they connect. */
+function waitOf(waitingFor: AutomationStudioTaskAttemptWaitReason, connect: string | undefined): Pick<FluxNodeRunResult, "waitingFor" | "waitingReason"> {
+  if (waitingFor !== "client_not_connected") return { waitingFor: WAITING[waitingFor], waitingReason: "person" };
+  return { waitingFor: [...(connect ?? "").replace(NO_CONTROL, " ").trim()].slice(0, MOST_WORDS).join("") || WAITING.client_not_connected, waitingReason: "client" };
 }
 
 /** A setup step's words as a person reads them: no control characters, at most the contract's length; nothing when it says nothing. */
@@ -105,10 +123,10 @@ function statusOf(answered: FluxNodeAnswered | undefined): FluxNodeRunStatus {
 }
 
 function verdictOf(status: FluxNodeRunStatus, answered: FluxNodeAnswered | undefined, bridge: FluxNodeCheckBridge | undefined): FluxNodeVerdict {
-  if (status === "achieved") {
+  if (status === "achieved" || status === "stopped") {
     if (answered?.confirmedBy === "judge") return { label: "confirmed", by: "judge" };
     if (answered?.confirmedBy === "check") return { label: "confirmed", by: bridge?.passed()?.by ?? "check" };
-    return { label: "unverified" };
+    if (status === "achieved") return { label: "unverified" };
   }
   const refused = bridge?.refused();
   return refused ? { label: "refuted", by: refused.by, reason: refused.reason } : { label: "unverified" };
@@ -118,7 +136,7 @@ function verdictOf(status: FluxNodeRunStatus, answered: FluxNodeAnswered | undef
 async function outputsOf(input: FluxNodeResultInput, status: FluxNodeRunStatus): Promise<FluxNodeShapedOutputs> {
   const { answered, run } = input;
   const storedId = answered?.result?.rows?.datasetId;
-  const passed = status === "achieved" && answered?.confirmedBy === "check" ? input.bridge?.passed() : undefined;
+  const passed = (status === "achieved" || status === "stopped") && answered?.confirmedBy === "check" ? input.bridge?.passed() : undefined;
   if (passed) return { ...(passed.outputs === undefined ? {} : { outputs: passed.outputs }), lineage: storedId ? passed.lineage.map((entry) => named(entry, storedId)) : passed.lineage };
   const shown = answered?.result?.rows;
   const rows = shown ? await fluxNodeStoredRows(input.owner, run.target.projectId, shown) : undefined;

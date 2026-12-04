@@ -65,7 +65,7 @@ export async function twoRecordings() {
   const readyTrace = await ready.recordLive(flowOf(1, ready).candidate);
   const late = await offlineHarness((_parameters, occurrence) => ({ delayMs: 2, status: "succeeded", payload: { rows: occurrence === 1 ? [] : structuredClone([...ROWS]) } }));
   const lateTrace = await late.recordLive(flowOf(2, late).candidate);
-  const recording = (recordingId: string, at: number): AutomationStudioFlowRecording => ({ recordingId, attemptId: `attempt.${recordingId}`, at, route: "explore", place: "list", operations: [] });
+  const recording = (recordingId: string, at: number): AutomationStudioFlowRecording => ({ recordingId, attemptId: `attempt.${recordingId}`, at, route: "explore", place: "list", way: "whole", operations: [] });
   const recordings = { ready: recording("recording.ready", 1), late: recording("recording.late", 2) };
   const sources = new Map([[recordings.ready, { store: ready.store, traceId: readyTrace.traceId }], [recordings.late, { store: late.store, traceId: lateTrace.traceId }]]);
   const sourceOf = async (each: AutomationStudioFlowRecording) => sources.get(each) ?? { why: "no trace" };

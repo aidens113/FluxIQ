@@ -88,7 +88,7 @@ export function FlowEditor(props: { projectId: string; flowId: string }) {
       </nav>
       <div className="flows-title">
         <h1>{name}</h1>
-        <RunControl run={run.run} needs={answer?.outline.interface.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} person={run.person} />
+        <RunControl run={run.run} needs={answer?.outline.interface.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} carriedOn={(runId) => void run.follow(runId)} flowId={flow.flowId} person={run.person} />
       </div>
       {facts.state === "error" ? <p className="flows-note flows-error" role="alert">This Flow’s details could not be loaded: {facts.message} <button type="button" onClick={facts.reload}>Try again</button></p> : null}
       <p className="flows-what"><strong>What it does:</strong> {known ? known.whatItDoes ?? "No description yet. Ask FluxIQ to write one." : "…"}</p>

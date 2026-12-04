@@ -43,7 +43,7 @@ const RESULT_TOOL_ID = "core.result";
 type Decide = AutomationStudioLlmEvidenceLoopInput["decide"];
 
 /** The loop's `decide` for one round. */
-export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFirstAttemptRun, round: { ordinal: number; note: JsonObject | undefined; earlier?: { callId: string; toolId: string; value: JsonObject } | undefined; provider: AutomationStudioLlmProvider; startLocation: string | undefined }): Decide {
+export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFirstAttemptRun, round: { ordinal: number; note: JsonObject | undefined; earlier?: { callId: string; toolId: string; value: JsonObject } | undefined; /** Ends the round where no client is connected (`../client-wait/round-watch.ts`): no model is asked then. */ clientHere(): void; provider: AutomationStudioLlmProvider; startLocation: string | undefined }): Decide {
   const { input } = run;
   const denied = input.binding?.deniedEvidenceKeys ?? [];
   return input.routing.observing(async ({ iteration, tools, evidence, decisionSchema, canComplete, signal }) => {
@@ -55,6 +55,7 @@ export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFir
     const window = [...(round.note ? [{ callId: `${NOTE_TOOL_ID}.${round.ordinal}`, toolId: NOTE_TOOL_ID, value: round.note }] : []), ...(round.earlier ? [round.earlier] : []), ...evidence, slot];
     const shown = input.routing.shown(window, denied);
     for (;;) {
+      round.clientHere();
       const decision = await input.runHarness({
         taskKind: "evidence_tool_decision", projectId: input.projectId, flowId: input.flowId, ...input.promptInstructions,
         evidenceLoop: { iteration, tools, evidence: shown.evidence.map((item) => ({ ...item })), decisionSchema, completionSchema: AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA, canComplete },

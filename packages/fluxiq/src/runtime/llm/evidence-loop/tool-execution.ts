@@ -76,8 +76,8 @@ export type AutomationStudioLlmEvidenceToolExecutionResult = {
    * person completes the check and presses Continue, the call stands as though
    * it had succeeded, with the `draft` given here, and a fresh look at the page
    * replaces its evidence; so a caller setting this describes in `draft` the
-   * step as it would stand once the check is cleared. Otherwise the build ends
-   * `flow_bootstrap.user_intervention_required`.
+   * step as it would stand once the check is cleared. Otherwise the work
+   * stops for the person (`../../automation-parking/person-needed-tool-calls.ts`).
    */
   personNeeded?: true;
   /**

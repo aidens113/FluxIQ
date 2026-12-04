@@ -7,6 +7,8 @@ export * from "./attempt/index.ts";
 export * from "./attempt-store/index.ts";
 export * from "./carry-on/index.ts";
 export * from "./chat-permission/index.ts";
+export * from "./client-to-connect/index.ts";
+export * from "./client-wait/index.ts";
 export * from "./completion/index.ts";
 export * from "./flow-run/index.ts";
 export * from "./interrupted/index.ts";

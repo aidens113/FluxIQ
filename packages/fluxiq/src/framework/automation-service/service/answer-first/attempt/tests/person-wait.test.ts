@@ -6,7 +6,7 @@ import { automationStudioActivityHub, runWithAutomationStudioActivity } from "..
 import { automationStudioAnswerFirstModelServiceWait } from "../say.ts";
 import { automationStudioPermissionAskOutcome, type AutomationStudioParkingPort } from "../../../../../../runtime/automation-parking/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../../person-waits/index.ts";
-import { automationStudioAnswerFirstAnswerOnStop, automationStudioAnswerFirstHoldAnswer } from "../stop-answer.ts";
+import { automationStudioAnswerFirstAnswerOnStop, automationStudioAnswerFirstHoldAnswer } from "../../stop/index.ts";
 
 function port(answer: { kind: "grant" } | { kind: "deny" } | undefined) {
   const seen: { opened?: { timeoutMs: number | null | undefined; onTimeout: string | null | undefined }; wait?: { expiresAtMs?: number; signal?: AbortSignal } } = {};

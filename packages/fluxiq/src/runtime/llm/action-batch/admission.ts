@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceTool } from "../evidence-loop/index.ts";
 
-/** Only host executors participate. Model controls, prior-call replay and draft writing never do. */
+/** Only host executors participate. Model controls and draft writing never do. */
 export function automationStudioLlmActionBatchAdmits(tool: AutomationStudioLlmEvidenceTool, input?: JsonObject): boolean {
   if (tool.toolId.startsWith("core.") && tool.toolId !== "core.run_node") return false;
   if (tool.toolId !== "core.run_node" && tool.batchable !== true) return false;

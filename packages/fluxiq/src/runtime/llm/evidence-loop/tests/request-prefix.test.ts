@@ -48,10 +48,6 @@ function offerChangeStart(earlier: Sent, later: Sent): number | undefined {
   const at = (key: string) => wireOffset(earlier, earlier.user.indexOf(key) + key.length);
   if (JSON.stringify(earlier.payload.outputSchema) !== JSON.stringify(later.payload.outputSchema)) return at('"outputSchema":');
   if (JSON.stringify(earlier.payload.context.evidenceLoop.tools) !== JSON.stringify(later.payload.context.evidenceLoop.tools)) return at('"tools":');
-  // The guide to reading the Flow draft is lifted out of the window and put in front of it (`provider-task/request-messages.ts`,
-  // `flowDraftGuide`) once the first step has landed in the draft, so its first appearance moves the window: one miss, from where the
-  // window opened, once. The guide is the same text on every later call.
-  if (earlier.payload.context.evidenceLoop.flowDraftGuide !== later.payload.context.evidenceLoop.flowDraftGuide) return wireOffset(earlier, earlier.user.indexOf('"evidence":['));
   return undefined;
 }
 
@@ -128,6 +124,11 @@ describe("the cached prefix of a FluxNode run's decisions, through the real prov
     // The fixture exercises the property, or it would hold for no reason: the window gains tool results call after call.
     const results = (request: Sent) => request.payload.context.evidenceLoop.evidence.filter(isToolResult).length;
     expect(results(sent.at(-1)!), "the window gains tool results during the run").toBeGreaterThan(results(sent[0]!));
+    // The guide to reading the Flow draft is in front of the window from the first decision, before any step is drafted, in the same words
+    // on every one (`provider-task/request-messages.ts`, `flowDraftGuide`): its appearing later would be a miss of the whole window.
+    const guide = sent[0]!.payload.context.evidenceLoop.flowDraftGuide;
+    expect(guide, "the first decision carries the draft's guide").toContain("core.flow_draft");
+    for (const request of sent) expect(request.payload.context.evidenceLoop.flowDraftGuide).toBe(guide);
     for (const request of sent) {
       // The schema in front of the task's context, and so of the window, and no routing context behind the window.
       expect(Object.keys(request.payload).slice(0, 4)).toEqual(["taskKind", "promptVersion", "expectedOutput", "outputSchema"]);

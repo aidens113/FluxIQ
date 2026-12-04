@@ -1,7 +1,9 @@
 import { CORE_SHOW_MORE_TOOL_ID } from "../../../runtime/environment-nodes/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, automationStudioLlmAtRunEnd, type AutomationStudioLlmEvidenceRuntimeBinding } from "../../../runtime/llm/index.ts";
+import type { AutomationRuntimeClientsCarrier } from "../../automation-service/service/answer-first/client-wait/index.ts";
 import { environmentClientSession, environmentViewDigest } from "../views/index.ts";
 import type { EnvironmentCallContext } from "./call-context.ts";
+import { environmentClients } from "./environment-clients.ts";
 import { environmentModelLens, environmentModelProjection, EnvironmentSeenValues } from "./model-text/index.ts";
 import { resolveEnvironmentPlanParameters } from "./plan-parameters.ts";
 import { environmentRefusal } from "./refusal.ts";
@@ -22,6 +24,9 @@ type FlowScope = { projectId: string; flowId: string };
  * ids the model wrote in a plan are made into identity records. A client's
  * `ref` is never part of an answer, and is denied as a key in case one ever were.
  *
+ * With no client connected (`clients`), a run waits for the person to connect one
+ * before any model is asked, and a refusal of `environment.no_client` is never put to a model.
+ *
  * What a model reads of any request is projected (`projectForModel`,
  * `./model-text/`): an identity record exactly as Core writes it keeps only the
  * attributes the environment shows; any other value shaped like a record or an
@@ -38,12 +43,13 @@ type FlowScope = { projectId: string; flowId: string };
  * run keeps it for the client session it was made with, until that session
  * leaves; with no one session to keep it for, it goes as the call settles.
  */
-export function environmentEvidenceRuntime(context: EnvironmentCallContext, systemInstructions: NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["systemInstructions"]>): AutomationStudioLlmEvidenceRuntimeBinding {
+export function environmentEvidenceRuntime(context: EnvironmentCallContext, systemInstructions: NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["systemInstructions"]>): AutomationStudioLlmEvidenceRuntimeBinding & AutomationRuntimeClientsCarrier {
   const { environment, names, store } = context;
   const lens = environmentModelLens(environment);
   const hold = viewHolds(context);
   return {
     domainId: names.domainId,
+    clients: environmentClients(environment, store),
     deniedEvidenceKeys: ["ref"],
     projectForModel: environmentModelProjection(lens, new EnvironmentSeenValues(lens, store)),
     observedStateKeys: ["view"],

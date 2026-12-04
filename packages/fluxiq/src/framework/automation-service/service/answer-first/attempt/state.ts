@@ -11,6 +11,7 @@ import type { AutomationStudioFlowBootstrapActionPermissions } from "../../../..
 import type { AutomationStudioHarnessOptionLoopBinding } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioAnswerFirstAttemptStore } from "../attempt-store/index.ts";
 import type { AutomationStudioAnswerFirstAttemptPrior } from "../carry-on/index.ts";
+import type { AutomationRuntimeClients } from "../client-wait/index.ts";
 import type { AutomationStudioAnswerFirstCompletionCheck } from "../completion/index.ts";
 import type { AutomationStudioAnswerFirstFlowRunOutcome } from "../flow-run/index.ts";
 import type { AutomationStudioAnswerFirstStuck } from "../loop-signal/index.ts";
@@ -44,7 +45,7 @@ export type AutomationStudioAnswerFirstAttemptRun = {
    * a whole run, and the run's graph-entry input evidence where a session was opened (`./flow-stage.ts`): a sealed
    * reference or an unknown code, never a value.
    */
-  flowRun?: { outcome: AutomationStudioAnswerFirstFlowRunOutcome; wentOut: boolean; judged?: "yes" | "no" | "unsure"; inputUse?: AutomationStudioInputUseObservation | undefined } | undefined;
+  flowRun?: { outcome: AutomationStudioAnswerFirstFlowRunOutcome; wentOut: boolean; /** Its client went away before its end, so where it stopped says nothing of the Flow. */ clientLeft?: true | undefined; judged?: "yes" | "no" | "unsure"; inputUse?: AutomationStudioInputUseObservation | undefined } | undefined;
   /** A round has made a decision since the saved Flow's run (`./path.ts`). */
   decidedAfterRun: boolean;
   /** A person pressed Run again (`../run-again/`): its record started empty; its run still checks each stated control before it presses. */
@@ -108,6 +109,10 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | "asks_exhausted" | undefined;
   /** The refusal the rounds ended on where no model call was ever made: thrown on, to become a setup step (`../setup/`). */
   setupRefusal?: unknown;
+  /** The clients its runtime acts through (`../client-wait/`); absent, the runtime needs none. */
+  clients?: AutomationRuntimeClients | undefined;
+  /** It has work only a client can do: its saved Flow has steps that act, or its rounds began. The judge is then never asked with none connected. */
+  clientNeeded?: boolean | undefined;
   /** What the attempt waits for right now, for its stored row. */
   waitingFor?: "permission" | "person_only_check" | "stuck_in_a_loop" | undefined;
   /** What the offline engine said of the draft against the Flow's recordings (`../offline-engine/`); absent where it was skipped. */

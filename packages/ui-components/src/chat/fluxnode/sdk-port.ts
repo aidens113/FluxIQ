@@ -3,13 +3,15 @@
 // SDK dependency and no fetch of its own: a client passes its connected SDK client in.
 //
 // The SDK throws on a refusal or a dropped call; a port never throws, so each call answers a failed `ChatResult`
-// carrying the error's own sentence and, when it has one, its code.
+// carrying the error's own sentence and, when it has one, its code. Where Core named what is wrong with an input
+// (`issues`), the sentence says that too. Core's words name inputs and never hold a value that was given.
 
+import { fluxNodeRefusalWords } from "./refusal-words.ts";
 import type { ChatResult, FluxNodeRunEventView, FluxNodeRunPort, FluxNodeRunView } from "../ports/index.ts";
 
 /** What the port asks of the SDK client (`FluxIQ`: `startRun`, `follow`, `answer`, `stop`, `control`, `getRun`). */
 export type FluxNodeSdkClient = {
-  startRun(request: { name?: string; resumeHandle?: string; addBudgetUsd?: number }): Promise<{ runId: string; name: string }>;
+  startRun(request: { name?: string; resumeHandle?: string; addBudgetUsd?: number; secretInputs?: Record<string, unknown> }): Promise<{ runId: string; name: string }>;
   follow(runId: string, after?: number, signal?: AbortSignal): AsyncIterable<unknown>;
   answer(runId: string, answer: { type: "person_answer"; eventId: string; outcome: "done" | "declined"; note?: string }): Promise<unknown>;
   stop(runId: string, reason?: string): Promise<unknown>;
@@ -18,7 +20,7 @@ export type FluxNodeSdkClient = {
 };
 
 function refused(error: unknown): { ok: false; sentence: string; code?: string } {
-  const sentence = error instanceof Error && error.message.trim() !== "" ? error.message : "FluxIQ did not answer that. Try again.";
+  const sentence = error instanceof Error && error.message.trim() !== "" ? fluxNodeRefusalWords(error.message, (error as { issues?: unknown }).issues) : "FluxIQ did not answer that. Try again.";
   const code = typeof (error as { code?: unknown } | null)?.code === "string" ? (error as { code: string }).code : undefined;
   return code === undefined ? { ok: false, sentence } : { ok: false, sentence, code };
 }

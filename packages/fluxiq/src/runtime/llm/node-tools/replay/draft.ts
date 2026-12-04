@@ -207,7 +207,7 @@ export type AutomationStudioFlowDraftReplayResult = {
  *
  * A check is not the step failing to run again: the domain describes the step
  * as it stands once the check is cleared, and the build hands the check to the
- * person (`../../flow-bootstrap/person-needed.ts`). Read the way the replay reads
+ * person (`../../../automation-parking/person-needed-tool-calls.ts`). Read the way the replay reads
  * everything else, a cleared step would carry no code and count as `failed`,
  * and the model would be asked to amend a Flow with nothing wrong in it. So a
  * step answers `replayed`; a reset answers nothing, because the replay reads a

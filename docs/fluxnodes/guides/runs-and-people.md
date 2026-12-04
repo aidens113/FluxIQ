@@ -65,7 +65,8 @@ A run's steps go only to connected clients it may use:
   newer, and never to a named session that is someone else's;
 - with neither, as before: the newest ready client that can do the step.
 
-A step with no session it may use is refused, never sent elsewhere.
+A step with no session it may use is refused, never sent elsewhere. A run whose runtime has no client
+connected at all waits for the person to connect one (below).
 
 ## The offline engine
 
@@ -82,9 +83,23 @@ The five endings are described in the [README](../README.md#how-a-run-ends). Wha
 - **Something needs setting up first.** When the attempt cannot start (for example no model key is
   configured), the run ends `waiting_for_person` with `waitingReason: "setup"` and `waitingFor`
   saying what to do, in the same words the chat shows. Once it is set up, resume it with its
-  `resumeHandle`. Every other wait has `waitingReason: "person"`.
+  `resumeHandle`. Every other wait, but the next one, has `waitingReason: "person"`.
+- **No client is connected.** A runtime that sees and acts through clients has nothing to see or act
+  through while none of them is connected, so the run ends `waiting_for_person` with
+  `waitingReason: "client"`, and `waitingFor` names what to connect in the environment's own words
+  ("Connect a Kiosk client, then carry this on."). It waits before it does anything when none is
+  connected at its start, and part way when its client goes: no model is asked while none is connected.
+  What it did and found is kept, and an act the client took with it keeps its own record, so one that may
+  have landed is never pressed again blind. Connect the client, then resume it with its `resumeHandle`:
+  the same attempt goes on, and one that had not begun replays its saved Flow as it would have. Resumed
+  while none is connected, it waits again and spends nothing. A client that drops and comes back before
+  a step's retries are used up interrupts nothing. A saved Flow with no step that acts through the client
+  never waits for one.
 - **A person's Stop can be carried on.** A run a person stopped ends `stopped` with a
   `resumeHandle`. A program's Stop, a timeout and an engine shutting down leave none.
+- **A stopped run keeps what it did.** Whenever the Stop comes, the result has the attempt, its steps
+  and what its calls cost. A result that had already been confirmed stays confirmed on the `stopped`
+  run, and carrying it on finishes what the Stop cut short.
 - **More budget on resume.** `POST /runs` with `resumeHandle` and `addBudgetUsd` continues the run
   with its budget raised by that much. The budget cannot go above $100,000.
 - **A resume carries the same attempt on.** Where the run ended with an attempt (its result names
@@ -124,7 +139,19 @@ A secret input's value is never written to the record. A run with secret inputs 
 lists as it was, and is carried on like any other once they are given again: resume it with
 `POST /runs` `{ resumeHandle, secretInputs }`, or `fluxiq.resume(node, handle, { secretInputs })` in
 the SDK. A run that waits for a person, one the engine stopped under included, says in `waitingFor`
-that its secret inputs are needed again.
+that its secret inputs are needed again. Every run that can be carried on, one whose budget ran out or
+that a person stopped included, lists them in its result:
+
+```json
+"secretInputsNeeded": [{ "name": "password", "takes": "text" }, { "name": "rows", "takes": "json" }]
+```
+
+`takes` is `text` where the input is text, given as it is, and `json` where it is any other value.
+
+The chat and the panel ask for exactly those inputs, in masked fields, and carry the run on with them.
+In the panel they are on the Flow's Run view, in the Flow editor, and on the Runs page. What a person
+types goes into that one request and is kept nowhere: not in storage, a log, a message or the page. A
+refused answer says what is wrong and leaves the fields empty.
 
 - **Without them** the resume is refused in those same words (`invalid_request`, issue
   `resume.secret_inputs_needed` at `/secretInputs`), and the run keeps waiting.

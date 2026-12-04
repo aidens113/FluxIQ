@@ -1,5 +1,5 @@
 // Core's own calls and bookkeeping steps never reach a host's judge-evidence projector (t1032, with t1029's finding): Core's
-// tools but the four that run the host's nodes, and Core's control-flow and timing nodes. Everything else is the host's.
+// tools but the three that run the host's nodes, and Core's control-flow and timing nodes. Everything else is the host's.
 import { describe, expect, it } from "vitest";
 import { automationStudioJudgeEvidenceIsCoreCall } from "../core-call.ts";
 import { automationStudioProjectJudgeEvidence } from "../project.ts";
@@ -10,7 +10,7 @@ describe("Core's own calls", () => {
   });
 
   it("are never the tools that run the host's nodes, a data node, a host's node, or a step that names none", () => {
-    for (const id of ["core.run_node", "core.run_nodes", "core.run_part", "core.run_flow", "builtin.data.constant", "example.read_list", undefined]) expect(automationStudioJudgeEvidenceIsCoreCall(id), String(id)).toBe(false);
+    for (const id of ["core.run_node", "core.run_part", "core.run_flow", "builtin.data.constant", "example.read_list", undefined]) expect(automationStudioJudgeEvidenceIsCoreCall(id), String(id)).toBe(false);
   });
 
   it("are projected by Core with no gap, and the host's projector is never handed them", () => {

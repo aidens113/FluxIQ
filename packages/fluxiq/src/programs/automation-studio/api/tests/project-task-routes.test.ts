@@ -72,6 +72,20 @@ describe("list-project-tasks", () => {
     expect(response.payload.nextCursor).toBeNull();
   });
 
+  it("names the FluxNode each task is, so a client runs it again by that name and never by the task's id", async () => {
+    const { project, loans, holds, call, task, memory } = await world();
+    const chat = `task.${"a".repeat(40)}`;
+    await task(chat, loans.flowId, SOON);
+    await task("task.holds", holds.flowId, SOON + 100_000);
+    // A task a FluxNode drove is remembered under its own key, which names it; its attempt keeps the key it was driven under.
+    const driven = `task.${"b".repeat(40)}`;
+    await task(driven, holds.flowId, SOON + 200_000);
+    await memory.update(project.id, driven, (current) => ({ ...current, attempts: current.attempts.map((each) => ({ ...each, caller: { taskKey: `fluxnode:market.cheapest:${"c".repeat(64)}` } })) }));
+    const response = await call(AUTOMATION_STUDIO_ENDPOINTS.listProjectTasks, { projectId: project.id });
+    const names = Object.fromEntries(response.payload.tasks.map((item: { taskId: string; fluxNodeName?: string }) => [item.taskId, item.fluxNodeName]));
+    expect(names).toEqual({ [chat]: `chat.${"a".repeat(40)}`, [driven]: "market.cheapest", "task.holds": undefined });
+  });
+
   it("pages, and never lists another project's tasks", async () => {
     const { project, other, loans, holds, call, task } = await world();
     await task("task.loans", loans.flowId, SOON);

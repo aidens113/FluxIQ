@@ -16,6 +16,7 @@ export { fluxNodeRunPortOverSdk, type FluxNodeSdkClient } from "./sdk-port.ts";
 export { fluxNodeOutcome, type FluxNodeOutcomeContext } from "./outcome.ts";
 export { outputsRows } from "./outputs-rows.ts";
 export { createFluxNodeResultsPort } from "./results-port.ts";
+export { fluxNodeRefusalWords } from "./refusal-words.ts";
 export { rowBase, type FluxNodeActivityContext } from "./row-base.ts";
 export { routeRunPort } from "./run-port.ts";
 export { runStarted } from "./run-started.ts";
