@@ -19,6 +19,7 @@
 import type { AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 import type { DataLineage, JsonTypeSchema } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
+import { fluxNodeResultLineage } from "./result-lineage.ts";
 
 /** What outputs may be made from: the rows as stored (keyed by column id), the acts and the inputs. */
 export type FluxNodeOutputSources = {
@@ -31,15 +32,13 @@ export type FluxNodeOutputSources = {
 
 export type FluxNodeShapedOutputs = { outputs?: JsonValue; lineage: DataLineage[] };
 
-/** At most this many lineage entries go with a result (`fluxNodeRunResultSchema`). */
-const MOST_LINEAGE = 1000;
 const ID_UNSAFE = /[^A-Za-z0-9._:-]/gu;
 
 export function fluxNodeShapedOutputs(type: JsonTypeSchema | undefined, sources: FluxNodeOutputSources, onRowsRequired?: () => void): FluxNodeShapedOutputs {
   const lineage: DataLineage[] = [];
   const shaper = new Shaper(sources, lineage, onRowsRequired);
   const outputs = type === undefined || isAny(type) ? shaper.undeclared() : shaper.shape(type, "");
-  return { ...(outputs === undefined ? {} : { outputs }), lineage: lineage.length > MOST_LINEAGE ? coarse(lineage) : lineage };
+  return { ...(outputs === undefined ? {} : { outputs }), lineage: fluxNodeResultLineage(lineage) };
 }
 
 class Shaper {
@@ -166,15 +165,4 @@ function escapePointer(name: string): string {
 
 function safeId(text: string): string {
   return text.replace(ID_UNSAFE, "_").slice(0, 128) || "_";
-}
-
-/** Too many entries: one per output array or value at the top, which still names every source. */
-function coarse(lineage: readonly DataLineage[]): DataLineage[] {
-  const kept = new Map<string, DataLineage>();
-  for (const entry of lineage) {
-    const top = entry.pointer.split("/").slice(0, 2).join("/");
-    const key = `${top} ${entry.source.kind === "input" ? entry.source.pointer : entry.stepId ?? ""}`;
-    if (!kept.has(key)) kept.set(key, { ...entry, pointer: top, ...(entry.source.kind === "read" ? { source: { kind: "read" as const, readId: entry.stepId ?? entry.source.readId } } : {}) });
-  }
-  return [...kept.values()].slice(0, MOST_LINEAGE);
 }

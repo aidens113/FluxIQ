@@ -62,20 +62,20 @@ describe("a channel scope's timer source", () => {
   it("runs the answer wait of a command sent inside the scope, read at dispatch, and its expiry times the command out", async () => {
     const run = setup(PLAIN);
     run.scope.enter("scope.a", run.scoped.source);
-    const response = run.gateway.executeAction(run.session.sessionId, { actionType: "synthetic.act" });
+    const response = run.gateway.executeAction(run.session.sessionId, { lasting: true, actionType: "synthetic.act" });
     run.scope.enter(undefined);
 
     expect(run.own.started).toEqual([]);
     expect(run.scoped.started.map((timer) => ({ wait: timer.wait, delayMs: timer.delayMs }))).toEqual([{ wait: { kind: "answer", commandId: response.commandId }, delayMs: 1_000 }]);
     run.scoped.started[0]!.fire();
-    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 1000ms." });
+    await expect(response.result).resolves.toEqual({ commandId: response.commandId, status: "timed_out", message: "Client action timed out after 1000ms.", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, stage: "execution", effect: "ambiguous" } });
     await run.gateway.close();
   });
 
   it("cancels the scoped wait when the answer comes first", async () => {
     const run = setup(PLAIN);
     run.scope.enter("scope.a", run.scoped.source);
-    const response = run.gateway.executeAction(run.session.sessionId, { actionType: "synthetic.act" });
+    const response = run.gateway.executeAction(run.session.sessionId, { lasting: true, actionType: "synthetic.act" });
     await run.gateway.receive(run.session.sessionId, message("client.action_result", { commandId: response.commandId, status: "succeeded" }));
     await expect(response.result).resolves.toMatchObject({ status: "succeeded" });
     expect(run.scoped.started[0]!.cancelled).toBe(true);
@@ -85,7 +85,7 @@ describe("a channel scope's timer source", () => {
   it("runs the reconcile question's wait on the scope's timers too, even when the deadline fires outside the scope", async () => {
     const run = setup(ANSWERS);
     run.scope.enter("scope.a", run.scoped.source);
-    const response = run.gateway.executeAction(run.session.sessionId, { actionType: "synthetic.act" });
+    const response = run.gateway.executeAction(run.session.sessionId, { lasting: true, actionType: "synthetic.act" });
     run.scope.enter(undefined);
     let outcome: ClientGatewayActionResult | undefined;
     void response.result.then((result) => { outcome = result; });
@@ -106,7 +106,7 @@ describe("a channel scope's timer source", () => {
   it("leaves a command in a scope without timers, and every live command, on the gateway's own timer", async () => {
     const run = setup(PLAIN);
     run.scope.enter("scope.a");
-    const scopedWithout = run.gateway.executeAction(run.session.sessionId, { actionType: "synthetic.act" });
+    const scopedWithout = run.gateway.executeAction(run.session.sessionId, { lasting: true, actionType: "synthetic.act" });
     expect(run.own.started.map((timer) => timer.wait)).toEqual([{ kind: "answer", commandId: scopedWithout.commandId }]);
     expect(run.scoped.started).toEqual([]);
     await run.gateway.close();
@@ -142,7 +142,7 @@ describe("a channel scope's timer source", () => {
     Outcome.require(context, observer);
 
     run.scope.enter("scope.a", run.scoped.source);
-    const response = run.gateway.executeAction(run.session.sessionId, { actionType: "synthetic.act" }, { context });
+    const response = run.gateway.executeAction(run.session.sessionId, { lasting: true, actionType: "synthetic.act" }, { context });
     run.scope.enter(undefined);
     await turns();
 

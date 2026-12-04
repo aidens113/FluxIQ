@@ -2,7 +2,7 @@
 // take it: the capture, the rows a run keeps, the schema, what the conditions
 // left out, the list and place, and the draft statement.
 
-import { environmentHeldValues, type EnvironmentDataResult } from "@fluxiq/contracts/environment-nodes";
+import type { EnvironmentDataResult } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { automationStudioDatasetCaptureData, readAutomationStudioDatasetCaptureRecords } from "../../../../../engine/automation/records/source/index.ts";
@@ -16,7 +16,6 @@ import { attachEnvironmentDataCapture, environmentDataAnswer, environmentExtract
 import { memoryCaptures } from "../../tests/memory-captures.ts";
 import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "../../tests/ticket-data.ts";
 
-const NONE = environmentHeldValues([]);
 const NAMES = { datasetId: "dataset.1", sourceKey: "call.1", schemaKey: "kiosk.read" };
 const WHERE: JsonValue[] = [{ field: "price", op: "below", value: 20 }, { field: "seats", op: "present" }];
 const CALL = { callId: "call.1", toolId: "core.run_node", value: { node: "kiosk.read", parameters: { where: WHERE, fields: { price: "price" } } } };
@@ -33,7 +32,7 @@ async function answered(result: EnvironmentDataResult) {
   const data = ticketData(result);
   const captures = memoryCaptures();
   const capture = await writeEnvironmentDataCapture(captures.writer, data, NAMES);
-  const said = environmentDataAnswer({ environment: kioskEnvironment, data, held: NONE, runData: new EnvironmentRunData(), scope: SCOPE });
+  const said = environmentDataAnswer({ environment: kioskEnvironment, data, runData: new EnvironmentRunData(), scope: SCOPE });
   const raw: AutomationStudioLlmEvidenceToolExecutionResult = {
     kind: "llm_evidence_tool_execution",
     evidence: { view: "", settled: true, ...said.evidence },
@@ -160,7 +159,7 @@ describe("what the read says of itself", () => {
   it("is the account a saved Flow's own run keeps, whole, as Core's summary and the judge of its batch read it", () => {
     const leftOut = Array.from({ length: 3_000 }, (_, index) => ({ row: ticketRow(index, { price: 50 + index }), failed: [0] }));
     const data = ticketData(ticketResult(3, { conditions: { ...CONDITIONS, leftOut: [...CONDITIONS.leftOut, ...leftOut] } }));
-    const extraction = environmentExtractionAccount(kioskEnvironment, data, NONE);
+    const extraction = environmentExtractionAccount(kioskEnvironment, data);
     expect(JSON.stringify(extraction)).not.toMatch(/staff|SECRET-|gate-mark|screen\/list/u);
     expect(extractionSummaryFromOutputs({ result: { extraction } })).toMatchObject({
       recordCount: 3,

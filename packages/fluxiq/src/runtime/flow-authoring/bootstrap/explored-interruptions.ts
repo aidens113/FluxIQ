@@ -67,13 +67,12 @@ const RUN_NODE_TOOL_ID = "core.run_node";
 const NODE_ID = /^[A-Za-z0-9_.:-]{1,200}$/u;
 /** A handle, as the domain prints one. */
 const HANDLE = /^[A-Za-z0-9](?:[A-Za-z0-9_.:-]{0,62}[A-Za-z0-9])?$/u;
-/** The longest signature or parameters kept, as JSON: a layer's description and one step's target, never a page. */
-const MAX_JSON_CHARS = 8_192;
-/** The most presses kept; the oldest goes first. */
-const MAX_RECORDS = 64;
 const MADE = new WeakMap<object, AutomationStudioExploredInterruptions>();
 
-/** Every explored press the domain answered as clearing a layer, oldest first (header). */
+/**
+ * Every explored press the domain answered as clearing a layer, oldest first (header). Every one is kept: the record is
+ * the build's own (`of`), and goes when the build's environment does.
+ */
 export class AutomationStudioExploredInterruptions {
   private readonly records: AutomationStudioExploredInterruption[] = [];
 
@@ -96,11 +95,10 @@ export class AutomationStudioExploredInterruptions {
         const { name, wayOutDefinitionId, controlRef, id } = layer;
         if (!name || !wayOutDefinitionId || !NODE_ID.test(wayOutDefinitionId)) continue;
         const target = objectOf(controlRef);
-        if (!target || !Object.keys(target).length || tooLong(target)) continue;
+        if (!target || !Object.keys(target).length) continue;
         const key = id ?? name;
         if (this.records.some((record) => record.kind === "trial_close" && (record.id ?? record.name) === key)) continue;
         this.records.push({ kind: "trial_close", ...(id ? { id } : {}), name, wayOutDefinitionId, controlRef: structuredClone(target) });
-        if (this.records.length > MAX_RECORDS) this.records.shift();
       }
     }
   }
@@ -115,9 +113,9 @@ export class AutomationStudioExploredInterruptions {
     const cleared = objectOf(evidence.layerCleared);
     const signature = objectOf(cleared?.signature);
     const control = cleared?.control;
-    if (!signature || !Object.keys(signature).length || typeof control !== "string" || !HANDLE.test(control) || tooLong(signature)) return;
+    if (!signature || !Object.keys(signature).length || typeof control !== "string" || !HANDLE.test(control)) return;
     const parameters = objectOf(objectOf(objectOf(result.draft)?.ranWith)?.parameters);
-    if (!parameters || !Object.keys(parameters).length || tooLong(parameters)) return;
+    if (!parameters || !Object.keys(parameters).length) return;
     const written = objectOf(objectOf(call.value.parameters)?.target)?.handle;
     const handles = [...new Set([control, ...(typeof written === "string" && HANDLE.test(written) ? [written] : [])])];
     this.records.push({
@@ -127,17 +125,12 @@ export class AutomationStudioExploredInterruptions {
       parameters: structuredClone(parameters),
       signature: structuredClone(signature)
     });
-    if (this.records.length > MAX_RECORDS) this.records.shift();
   }
 
   /** Every recorded press, oldest first, each its own copy. */
   list(): AutomationStudioExploredInterruption[] {
     return structuredClone(this.records);
   }
-}
-
-function tooLong(value: JsonObject): boolean {
-  return JSON.stringify(value).length > MAX_JSON_CHARS;
 }
 
 function objectOf(value: unknown): Record<string, JsonValue> | undefined {

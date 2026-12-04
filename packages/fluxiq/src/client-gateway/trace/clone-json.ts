@@ -6,7 +6,7 @@
 // non-finite number, a Date or Map, a cycle, an array hole) is refused with
 // the path that held it, never quietly converted.
 
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceJsonValue } from "./types.ts";
 
 /** Throws, naming the path, when `value` is not plain JSON data. */

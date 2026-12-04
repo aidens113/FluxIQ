@@ -10,7 +10,7 @@ export class FluxNodeCarryOns {
   private readonly going = new Map<string, Promise<FluxNodeCarriedLaunch<unknown>>>();
 
   /** Carries the attempt on (`./carried-launch.ts`), or answers what the carry-on of it already under way answered. */
-  async launch<L>(service: AutomationStudioService, at: FluxNodeCarriedAttempt, launch: () => Promise<L>, ended: (launched: L) => Promise<void>): Promise<FluxNodeCarriedLaunch<L>> {
+  async launch<L>(service: AutomationStudioService, at: FluxNodeCarriedAttempt, launch: () => Promise<L>, ended: (launched: L) => Promise<void>, released?: () => void): Promise<FluxNodeCarriedLaunch<L>> {
     const key = JSON.stringify([at.projectId, at.attemptId]);
     const held = this.going.get(key);
     if (held) return await held as FluxNodeCarriedLaunch<L>;
@@ -22,7 +22,7 @@ export class FluxNodeCarryOns {
       } finally {
         over();
       }
-    });
+    }, released);
     this.going.set(key, carried);
     void finished.then(() => {
       if (this.going.get(key) === carried) this.going.delete(key);

@@ -138,7 +138,7 @@ function readCard(value: unknown, issues: Set<string>): AutomationStudioSubflowC
 }
 
 function readSites(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   return value.every(isOrigin) ? [...value] as string[] : null;
 }
 
@@ -149,7 +149,7 @@ function isOrigin(value: unknown): boolean {
 }
 
 function readPorts(value: unknown): AutomationStudioSubflowCardPort[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const ports: AutomationStudioSubflowCardPort[] = [];
   const seen = new Set<string>();
   for (const item of value) {
@@ -163,7 +163,7 @@ function readPorts(value: unknown): AutomationStudioSubflowCardPort[] | null {
 }
 
 function readFixedValues(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const fine = value.every((item) => typeof item === "string" && item.length > 0 && item.length <= LIMITS.wordsMaxLength && !looksLikeToken(item));
   return fine ? [...value] as string[] : null;
 }
@@ -177,7 +177,7 @@ function readCheck(value: unknown): AutomationStudioSubflowCardCheck | null {
 }
 
 function readCalls(value: unknown): AutomationStudioSubflowCardCall[] | null {
-  if (!Array.isArray(value) || value.length > LIMITS.listMaxEntries) return null;
+  if (!Array.isArray(value)) return null;
   const calls: AutomationStudioSubflowCardCall[] = [];
   for (const item of value) {
     if (!isPlainRecord(item) || !hasOnlyKeys(item, CALL_KEYS)) return null;

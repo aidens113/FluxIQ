@@ -15,15 +15,13 @@
 //
 // **The values are page text**, so each passes the screen a control's words
 // pass (`./control-words.ts`): plain text, shown in the call's own evidence, cut
-// past its bound. A value that fails it is withheld and the rest kept; at most
-// `MOST_VALUES` are carried per condition.
+// past its bound. A value that fails it is withheld and the rest kept; every value
+// the host stated is carried, and what the model is shown of them stays within the
+// model-view allowance where the narrowed-nothing line quotes them.
 
 import type { JsonValue } from "../../../core/index.ts";
 import { automationStudioFlowDraftControlWords } from "./control-words.ts";
 import type { AutomationStudioFlowDraftStepCondition } from "./step.ts";
-
-/** The most values carried per condition: a few, to say what it read, never the list. */
-const MOST_VALUES = 3;
 
 /**
  * The account the host stated, or nothing when it stated none or one this
@@ -38,7 +36,7 @@ export function automationStudioFlowDraftConditionAccount(value: unknown, eviden
     if (!isCount(entry.kept) || !isCount(entry.rejected)) return undefined;
     const values = entry.keptValues ?? [];
     if (!Array.isArray(values) || !values.every((item) => typeof item === "string")) return undefined;
-    const keptValues = values.flatMap((item) => automationStudioFlowDraftControlWords(item, evidence) ?? []).slice(0, MOST_VALUES);
+    const keptValues = values.flatMap((item) => automationStudioFlowDraftControlWords(item, evidence) ?? []);
     account.push({ kept: entry.kept, rejected: entry.rejected, keptValues });
   }
   return account;

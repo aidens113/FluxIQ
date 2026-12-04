@@ -35,7 +35,7 @@ describe("Automation Studio DeepSeek provider", () => {
     expect(new Headers(requestedInit?.headers).get("x-request-id")).toBe("request.one");
     expect(new Headers(requestedInit?.headers).get("idempotency-key")).toBe("idempotency.one");
     const outbound = JSON.parse(String(requestedInit?.body)) as { messages: Array<{ role: string; content: string }> };
-    expect(outbound).toMatchObject({ model: "deepseek-flash", temperature: 0, thinking: { type: "disabled" }, stream: false });
+    expect(outbound).toMatchObject({ model: "deepseek-flash", temperature: 0, thinking: { type: "disabled" }, stream: true, stream_options: { include_usage: true } });
     // No reply cap is sent (user, 2026-10-03, t254: "i never told you to add any cap on output. Remove that"): the provider's own maximum applies.
     expect(outbound).not.toHaveProperty("max_tokens");
     const systemPrompt = outbound.messages.find((message) => message.role === "system")!.content;

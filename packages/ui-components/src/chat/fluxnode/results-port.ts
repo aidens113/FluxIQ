@@ -1,7 +1,9 @@
 // The results port of a chat that follows FluxNode runs: the followed runs' outcomes beside the
 // client's own (when it has a results port), and the answer turn's buttons for them going through
 // the FluxNode port. Run again starts the FluxNode by its name; Carry on starts a run from the
-// outcome's resume handle with the budget to add. Rows are not exported here: a file is the host's.
+// outcome's resume handle with the budget to add, and with the secret inputs the person gave, which
+// go to the port's start and nowhere else. A Carry on that is refused reads the run again: one that
+// ended before Core restarted may need its secret inputs since. Rows are not exported here: a file is the host's.
 
 import type { ChatResult, ChatResultsPort, ChatTaskOutcome, FluxNodeRunPort } from "../ports/index.ts";
 import type { FluxNodeFollower } from "./follower.ts";
@@ -18,7 +20,14 @@ export function createFluxNodeResultsPort(follower: FluxNodeFollower, port: Flux
     ...(base?.reportsSpend === undefined ? {} : { reportsSpend: base.reportsSpend }),
     async readThread(query) {
       const earlier = base === undefined ? undefined : await base.readThread(query);
-      return { ok: true, value: { outcomes: [...(earlier?.ok === true ? earlier.value.outcomes : []), ...follower.outcomes()] } };
+      const followed = follower.outcomes();
+      // An attempt both tell of is told once: by the run followed here, unless the client's record of it is newer.
+      const newer = (outcome: ChatTaskOutcome): boolean => {
+        const own = followed.find((each) => each.attempt.attemptId === outcome.attempt.attemptId);
+        return own === undefined || (outcome.attempt.endedAtMs ?? Infinity) > (own.attempt.endedAtMs ?? Infinity);
+      };
+      const kept = earlier?.ok === true ? earlier.value.outcomes.filter(newer) : [];
+      return { ok: true, value: { outcomes: [...kept, ...followed.filter((each) => !kept.some((outcome) => outcome.attempt.attemptId === each.attempt.attemptId))] } };
     },
     async readAttempt(query) {
       const mine = own(query.attemptId);
@@ -44,9 +53,13 @@ export function createFluxNodeResultsPort(follower: FluxNodeFollower, port: Flux
         return carry === undefined ? { ok: false, sentence: "This chat cannot carry that on.", unsupported: true } : carry.call(base, query);
       }
       if (mine.resumeHandle === undefined) return failed("There is nothing to carry on from.", "invalid_request");
-      const started = await port.start({ resumeHandle: mine.resumeHandle, ...(query.addUsd > 0 ? { addBudgetUsd: query.addUsd } : {}) });
-      if (!started.ok) return started;
-      follower.follow({ runId: started.value.runId, name: started.value.name ?? mine.attempt.taskId });
+      const runId = mine.attempt.runId;
+      const started = await port.start({ resumeHandle: mine.resumeHandle, ...(query.addUsd > 0 ? { addBudgetUsd: query.addUsd } : {}), ...(query.secretInputs === undefined ? {} : { secretInputs: query.secretInputs }) });
+      if (!started.ok) {
+        if (runId !== undefined) await follower.refresh(runId);
+        return started;
+      }
+      follower.follow({ runId: started.value.runId, name: started.value.name ?? mine.attempt.taskId, ...(runId === undefined ? {} : { continues: runId }) });
       return { ok: true, value: { attemptId: started.value.runId, budgetUsd: mine.attempt.budget.usd + query.addUsd } };
     }
   };

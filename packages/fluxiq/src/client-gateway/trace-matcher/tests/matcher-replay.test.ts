@@ -11,8 +11,8 @@ import { describe, expect, it } from "vitest";
 import { ANSWERS_RECONCILE, message, recordEpisode, stateUpdate, succeeded, type Script } from "./episode-recording.ts";
 import { openTrial, typesOf, withoutCommandId } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
-const OPEN = { actionType: "example.open", parameters: { index: 0 } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
+const OPEN = { actionType: "example.open", lasting: false, parameters: { index: 0 } };
 
 /** Search answers with rows and an uploaded artifact; open answers with an item. */
 const SCRIPT: Script = (command) => {
@@ -69,14 +69,14 @@ describe("the trace matcher answering a recorded run", () => {
       traceId: "trace.matcher.occurrence",
       script,
       drive: async (episode) => {
-        await episode.execute({ actionType: "example.read" });
-        await episode.execute({ actionType: "example.read" });
+        await episode.execute({ lasting: true, actionType: "example.read" });
+        await episode.execute({ lasting: true, actionType: "example.read" });
       }
     });
     const trial = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId });
 
-    const first = await trial.execute({ actionType: "example.read" });
-    const second = await trial.execute({ actionType: "example.read" });
+    const first = await trial.execute({ lasting: true, actionType: "example.read" });
+    const second = await trial.execute({ lasting: true, actionType: "example.read" });
 
     expect(first.payload).toEqual({ rows: [1] });
     expect(second.payload).toEqual({ rows: [2] });
@@ -89,7 +89,7 @@ describe("the trace matcher answering a recorded run", () => {
       { delayMs: 4, act: (client) => client.say(stateUpdate({ step: "moved" })) },
       { delayMs: 8, act: (client, commandId) => client.say(succeeded(commandId, { done: true })) }
     ];
-    const recorded = await recordEpisode({ traceId: "trace.matcher.order", script, drive: async (episode) => { await episode.execute({ actionType: "example.submit" }); } });
+    const recorded = await recordEpisode({ traceId: "trace.matcher.order", script, drive: async (episode) => { await episode.execute({ lasting: true, actionType: "example.submit" }); } });
     const trial = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId });
     let settled = false;
     const seen: { state: unknown; settled: boolean }[] = [];
@@ -100,7 +100,7 @@ describe("the trace matcher answering a recorded run", () => {
       seen.push({ state, settled });
     };
 
-    const response = trial.execute({ actionType: "example.submit" });
+    const response = trial.execute({ lasting: true, actionType: "example.submit" });
     void response.then(() => { settled = true; });
     const result = await response;
     await trial.matcher.settled();
@@ -122,11 +122,11 @@ describe("the trace matcher answering a recorded run", () => {
   });
 
   it("feeds nothing for a recorded timeout and moves the clock past the recorded wait", async () => {
-    const recorded = await recordEpisode({ traceId: "trace.matcher.timeout", commandTimeoutMs: 20, script: () => [], drive: async (episode) => { await episode.execute({ actionType: "example.wait" }); } });
+    const recorded = await recordEpisode({ traceId: "trace.matcher.timeout", commandTimeoutMs: 20, script: () => [], drive: async (episode) => { await episode.execute({ lasting: true, actionType: "example.wait" }); } });
     expect(recorded.results[0]).toMatchObject({ status: "timed_out" });
     const trial = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId, commandTimeoutMs: 20 });
 
-    const result = await trial.execute({ actionType: "example.wait" });
+    const result = await trial.execute({ lasting: true, actionType: "example.wait" });
     await trial.matcher.settled();
 
     expect(result).toMatchObject({ status: "timed_out" });
@@ -143,12 +143,12 @@ describe("the trace matcher answering a recorded run", () => {
       capabilities: [ANSWERS_RECONCILE],
       script: () => [],
       reconcile: () => [{ delayMs: 1, act: (client, commandId) => client.say(message("client.reconcile_result", { commandId, state: "not_seen" })) }],
-      drive: async (episode) => { await episode.execute({ actionType: "example.press" }); }
+      drive: async (episode) => { await episode.execute({ lasting: true, actionType: "example.press" }); }
     });
     expect(recorded.results[0]).toMatchObject({ status: "failed", metadata: { reconciled: "not_seen" } });
     const trial = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId, commandTimeoutMs: 20 });
 
-    const result = await trial.execute({ actionType: "example.press" });
+    const result = await trial.execute({ lasting: true, actionType: "example.press" });
     await trial.matcher.settled();
 
     expect(trial.session.capabilities).toEqual([ANSWERS_RECONCILE]);

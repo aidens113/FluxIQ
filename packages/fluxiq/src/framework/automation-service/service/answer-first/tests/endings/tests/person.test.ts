@@ -470,6 +470,8 @@ describe("a person's Stop", () => {
     service.buildCancellation.cancel(projectId, flowId);
     const attempt = await generating;
     const answer = expectEnded(attempt, "stopped_by_person");
-    expect(answer.attempt.spend.usd).toBe(0);
+    // The wait costs nothing; the one request that ran out of time may have been billed, so it is charged its hold (t1131 finding 5).
+    expect(answer.attempt.spend.usd).toBeGreaterThan(0);
+    expect(answer.attempt.spend.usd).toBeLessThan(0.05);
   });
 });

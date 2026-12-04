@@ -48,6 +48,25 @@ describe("the attempt store", () => {
     expect((await store.list("project.1", "flow.1")).map((each) => each.attempt.attemptId)).toEqual(["attempt.two"]);
   });
 
+  it("puts what the task's memory decided on the attempt's row and changes nothing else of it, across a new store (t1138)", async () => {
+    const { store, dir, flows } = await onDisk();
+    await store.save("project.1", "flow.1", { ...record("attempt.1"), candidateId: "candidate.1", replay: { stood: true } });
+    await store.save("project.1", "flow.1", record("attempt.2"));
+    const before = await store.list("project.1", "flow.1");
+    expect(before.map((each) => Object.hasOwn(each, "provenWhole"))).toEqual([false, false]);
+    await store.saveProvenWhole("project.1", "flow.1", "attempt.1", false);
+    const again = new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS);
+    expect(await again.list("project.1", "flow.1")).toEqual([{ ...before[0], provenWhole: false }, before[1]]);
+    await again.saveProvenWhole("project.1", "flow.1", "attempt.1", true);
+    expect(await again.get("project.1", "flow.1", "attempt.1")).toEqual({ ...before[0], provenWhole: true });
+    // No row to put it on is said, never a new row made of nothing but a decision.
+    await expect(again.saveProvenWhole("project.1", "flow.1", "attempt.none", true)).rejects.toThrow("no stored row");
+    // A decision that is no yes or no is a file that cannot be read, never a guess.
+    const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
+    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), provenWhole: "yes" }] }));
+    await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
+  });
+
   it("keeps how a replay was checked across a new store, and reads a verdict it does not know as a file it cannot read (t897)", async () => {
     const { store, dir, flows } = await onDisk();
     await store.save("project.1", "flow.1", { ...record("attempt.1"), replay: { stood: true } });
@@ -57,6 +76,18 @@ describe("the attempt store", () => {
     const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
     await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), replay: { stood: false, deviation: "a word nobody wrote" } }] }));
     await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
+  });
+
+  it("t1131 finding 16: keeps an attempt that can be carried on however many ended since, and drops ended ones past the newest", async () => {
+    const { store, dir, flows } = await onDisk();
+    const of = (attemptId: string, taskId: string, status: "achieved" | "working"): AutomationStudioAnswerFirstAttemptRecord => ({ ...record(attemptId), attempt: { ...attempt(attemptId, status), taskId } });
+    await store.save("project.1", "flow.1", of("attempt.waiting", "task.waiting", "working"));
+    for (let at = 0; at < 120; at += 1) await store.save("project.1", "flow.1", of(`attempt.${at}`, "task.repeated", "achieved"));
+    const kept = (await new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS).list("project.1", "flow.1")).map((each) => each.attempt.attemptId);
+    expect(kept).toEqual(["attempt.waiting", ...Array.from({ length: 100 }, (_, at) => `attempt.${at + 20}`)]);
+    // Once a later attempt at its task is what the task goes on with, it is ended history too.
+    await store.save("project.1", "flow.1", of("attempt.later", "task.waiting", "achieved"));
+    expect((await store.list("project.1", "flow.1")).map((each) => each.attempt.attemptId)).not.toContain("attempt.waiting");
   });
 
   it("lives in memory with no data root", async () => {

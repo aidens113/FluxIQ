@@ -45,8 +45,11 @@ runtime detects it mechanically and the run pauses. It sends a `person_needed` e
 person.
 
 - Your program may answer `done` (a person cleared it) or `declined`.
-- If nobody answers in time, the run ends `waiting_for_person` with a resume handle. Resume it
-  when a person has cleared the check.
+- If nobody answers in time, the run ends `waiting_for_person` with a resume handle. No step fails
+  for it, and nothing else is tried in its place. Resume it when a person has cleared the check.
+- A program that answers `done` while the check is still there is asked again, at a pace that grows
+  from 1 second to 60 seconds, as a failing model is asked. A person's answer is never paced, and no
+  number of answers ends the run.
 - Only the wait time can change: `deadlines.personWaitMs`. The pause itself has no knob. The
   run never tries to get past the check by itself.
 

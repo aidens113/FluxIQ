@@ -644,7 +644,7 @@ non-placeholder definition IDs for retained runs.
 
 Flow expansion run details are deliberately split from run summaries. The
 previous-runs view reads `list-flow-runs` with SQL `limit`/`offset`
-pagination, optional Flow/status filtering, case-insensitive run/Flow ID search, and summary-only rows. Updated, started, duration, action-count, and status sorts are allowlisted SQL expressions with explicit ascending/descending direction and a run-ID tie-breaker, so equal-sort pages remain stable. Page sizes are clamped to 1-100 and count/filter/sort are applied before `limit`/`offset`; the in-memory fallback preserves the same semantics. A selected row then
+pagination, optional Flow/status filtering, case-insensitive run/Flow ID search, and summary-only rows. Updated, started, duration, action-count, and status sorts are allowlisted SQL expressions with explicit ascending/descending direction and a run-ID tie-breaker, so equal-sort pages remain stable. Page sizes are clamped to 1-100 and count/filter/sort are applied before `limit`/`offset`; the in-memory fallback preserves the same semantics. With `onePerFlow` the list holds one run for each Flow, the first in the asked order, and `page.total` counts Flows; the choice is made in the same query (a `row_number()` window over each Flow's runs), so a client that shows every Flow's newest run reads it in pages of Flows, never one call per Flow. A selected row then
 uses `get-flow-run-detail` to hydrate exactly one detail document. Adaptation
 history follows the same pattern with `list-flow-adaptations` and
 `get-flow-adaptation`; when project storage is enabled, Flow/subflow filters

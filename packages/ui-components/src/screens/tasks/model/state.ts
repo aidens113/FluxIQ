@@ -6,7 +6,7 @@ import { answerModel } from "../../../chat/answer/index.ts";
 import type { ChatTaskOutcome } from "../../../chat/ports/index.ts";
 import { waitingReason } from "./waiting.ts";
 
-export type TaskStateKey = "working" | "needs_answer" | "needs_page" | "interrupted" | "needs_key" | "waiting" | "budget_out" | "stopped" | "done" | "unconfirmed";
+export type TaskStateKey = "working" | "needs_answer" | "needs_page" | "needs_client" | "needs_secrets" | "interrupted" | "needs_key" | "waiting" | "budget_out" | "stopped" | "done" | "unconfirmed";
 
 /** `attention`: the person is wanted. `good`: confirmed. `quiet`: nothing is asked. */
 export type TaskState = { key: TaskStateKey; words: string; mark: "tick" | "none"; tone: "attention" | "good" | "quiet" | "plain"; needsPerson: boolean };
@@ -19,6 +19,8 @@ function waiting(reason: string): TaskState {
       return { ...base, key: "needs_answer", words: "Needs your answer" };
     case "person_only_check":
       return { ...base, key: "needs_page", words: "Needs you on the page" };
+    case "client_not_connected":
+      return { ...base, key: "needs_client", words: "Waiting for a client to connect" };
     case "interrupted":
       return { ...base, key: "interrupted", words: "Stopped partway. You can carry on." };
     case "model_key_locked":
@@ -37,6 +39,7 @@ function confirmed(outcome: ChatTaskOutcome): boolean {
 export function taskState(outcome: ChatTaskOutcome): TaskState {
   const { attempt } = outcome;
   const reason = waitingReason(attempt);
+  if (reason !== undefined && outcome.secretInputsNeeded !== undefined) return { key: "needs_secrets", words: "Needs its secret inputs again", mark: "none", tone: "attention", needsPerson: true };
   if (reason !== undefined) return waiting(reason);
   switch (attempt.status) {
     case "working":

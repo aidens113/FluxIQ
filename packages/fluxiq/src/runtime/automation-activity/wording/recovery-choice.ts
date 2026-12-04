@@ -32,10 +32,9 @@ const SATISFIED: Choice = { title: "Moving on: the step's result is already ther
  * `{then}` is what happens next (`THEN`).
  */
 const NOT_TRIED_AGAIN = "Not repeating the step";
-const STOPPED: Readonly<Record<"uncertain" | "tried_again" | "out_of_time" | "not_retryable" | "unknown", Choice>> = Object.freeze({
+const STOPPED: Readonly<Record<"uncertain" | "tried_again" | "not_retryable" | "unknown", Choice>> = Object.freeze({
   uncertain: { title: NOT_TRIED_AGAIN, text: "FluxIQ can't tell whether the step went through, and repeating it could do it twice, so {then}." },
   tried_again: { title: "Trying again didn't help", text: "FluxIQ tried the step again and it still didn't work, so {then}." },
-  out_of_time: { title: NOT_TRIED_AGAIN, text: "The {work} has already waited as long as it may, so {then}." },
   not_retryable: { title: NOT_TRIED_AGAIN, text: "Another try wouldn't change what happened, so {then}." },
   unknown: { title: NOT_TRIED_AGAIN, text: "The step didn't work, so {then}." }
 });
@@ -65,8 +64,7 @@ const THEN: Readonly<Record<AutomationStudioRecoveryNext, string>> = Object.free
  * `run` is what the run knows of the step when the ladder stops, read only for
  * these words (`../../executor/graph-run.ts`): whether its failure left a
  * lasting act's outcome unknown; how many times it was attempted at this
- * arrival, the failed attempt included; whether the run may still wait and try
- * again; whether a retry may absorb the failure; and whether the run is a
+ * arrival, the failed attempt included; whether a retry may absorb the failure; and whether the run is a
  * build's test of its Flow. Without it, a stop says nothing of why. A retry
  * whose failure carries the site's own wait (`siteWaitMs`, from `retryAfterMs`
  * or a header) or a slow-down notice (`slowedDown`) says the site asked to slow
@@ -76,7 +74,7 @@ const THEN: Readonly<Record<AutomationStudioRecoveryNext, string>> = Object.free
  */
 export function automationStudioActivityRecoveryChoice(
   outcome: { kind: string; rung?: string | undefined },
-  run: { attempts?: number; actUncertain?: boolean; mayAbsorb?: boolean; retryable?: boolean; test?: boolean; siteWaitMs?: number | undefined; slowedDown?: boolean; presses?: boolean; next?: AutomationStudioRecoveryNext } = {}
+  run: { attempts?: number; actUncertain?: boolean; retryable?: boolean; test?: boolean; siteWaitMs?: number | undefined; slowedDown?: boolean; presses?: boolean; next?: AutomationStudioRecoveryNext } = {}
 ): Choice {
   if (outcome.kind === "retry") {
     const waitMs = typeof run.siteWaitMs === "number" && Number.isFinite(run.siteWaitMs) && run.siteWaitMs > 0 ? run.siteWaitMs : undefined;
@@ -86,12 +84,9 @@ export function automationStudioActivityRecoveryChoice(
   if (outcome.kind === "satisfied") return SATISFIED;
   const stop = run.actUncertain === true ? STOPPED.uncertain
     : (run.attempts ?? 1) > 1 ? STOPPED.tried_again
-    : run.mayAbsorb === false ? STOPPED.out_of_time
     : run.retryable === false ? STOPPED.not_retryable
     : STOPPED.unknown;
   const work = run.test === true ? "test" : "run";
-  // The run that already waited is "it" by then: "The run has already waited as long as it may, so it stops here".
-  const subject = stop === STOPPED.out_of_time ? "it" : `the ${work}`;
-  const then = THEN[run.next ?? "stop"].replace("{subject}", subject);
+  const then = THEN[run.next ?? "stop"].replace("{subject}", `the ${work}`);
   return { title: stop.title, text: stop.text.replace("{then}", then).replace("{work}", work) };
 }

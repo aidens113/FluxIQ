@@ -91,5 +91,7 @@ export type AutomationStudioAnswerFirstFlowRunPorts = {
     waiting(state: "started" | "ended", waitedMs: number): void;
     /** The person pressed Stop on the check: that is their Stop of the whole attempt, not a step's failure. */
     stopped?(): void;
+    /** Nobody answered and whoever the person is reached through stopped waiting: the attempt waits for them. */
+    unanswered?(): void;
   } | undefined;
 };

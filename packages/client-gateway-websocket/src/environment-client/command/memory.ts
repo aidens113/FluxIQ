@@ -47,8 +47,6 @@ export class EnvironmentCommandMemory {
       queuedResult: deps.queuedResult,
       send: deps.send,
       acknowledge: deps.acknowledge,
-      // What Core sent with the command, and nothing decided here.
-      commits: (_actionType, _parameters, lasting) => lasting,
       interruptedResult: environmentInterruptedResult,
       notSeenResult: environmentNotSeenResult,
       ...(deps.now === undefined ? {} : { now: deps.now })
@@ -69,7 +67,7 @@ export class EnvironmentCommandMemory {
     try {
       const seen = await this.seen.read(commandId);
       if (seen === undefined) return false;
-      const result = environmentAnswerNotKeptResult(commandId, this.now(), seen.committing);
+      const result = environmentAnswerNotKeptResult(commandId, this.now());
       await this.deps.send(result);
       await this.reconciliation.settled(result);
       return true;

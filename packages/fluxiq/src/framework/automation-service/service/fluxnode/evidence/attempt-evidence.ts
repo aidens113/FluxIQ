@@ -69,10 +69,17 @@ export async function fluxNodeAttemptEvidence(service: AutomationStudioService, 
   };
 }
 
-/** The attempt's record, wherever it worked; nothing where none is kept. Throws where one cannot be read. */
+/**
+ * The attempt's record, wherever it worked, as every reader sees it: one left unended that nobody is working on any more
+ * (parked, or stopped with its Core) waits for a person (`../../answer-first/interrupted/`). Nothing where none is kept.
+ * Throws where one cannot be read.
+ */
 async function recordOf(service: AutomationStudioService, at: FluxNodeAttemptAt): Promise<AutomationStudioAnswerFirstAttemptRecord | undefined> {
   const { automationStudioAnswerFirstAttemptStoreOf } = await import("../../answer-first/attempt-store/index.ts");
   const store = automationStudioAnswerFirstAttemptStoreOf(service, { paths: service.projectPaths, flows: service.flowPaths, projects: service.projects });
   const flowId = (await store.locator.flowOfAttempt(at.projectId, at.attemptId)) ?? at.flowId;
-  return await store.get(at.projectId, flowId, at.attemptId);
+  const record = await store.get(at.projectId, flowId, at.attemptId);
+  if (!record) return undefined;
+  const { automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirstLiveAttemptsOf } = await import("../../answer-first/interrupted/index.ts");
+  return automationStudioAnswerFirstLiveAttemptsOf(service).has(at.attemptId) ? record : automationStudioAnswerFirstInterruptedView(record) ?? record;
 }

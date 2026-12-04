@@ -16,7 +16,7 @@ const turn = (turnId: string, author: string): CoreTurn => ({ turnId, author, te
 const note = (sequence: number) => activityEvent(sequence, { detail: { kind: "note", title: `Step ${sequence}`, text: `Noted ${sequence}.` } });
 
 function streamOf(outcomes: ChatTaskOutcome[]) {
-  return buildChatStream([{ turn: turn("ask", "person"), at: eventTime(0) }], [note(1), note(9)], undefined, outcomes);
+  return buildChatStream([{ turn: turn("ask", "person"), at: eventTime(0) }], [note(1), note(9)], outcomes);
 }
 
 test("an answer sits among the turns and steps where it ended", async () => {

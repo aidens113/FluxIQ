@@ -71,10 +71,10 @@ function parseOne(value: unknown): AutomationStudioPanelCapability | null {
   };
 }
 
-/** Non-empty strings out of a list, trimmed; anything else is left out rather than refusing the entry. */
+/** Non-empty strings out of a list, trimmed; anything else is left out rather than refusing the entry. Every one is kept: the request frame bounds what a sender can bring. */
 function texts(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.map(text).filter((entry) => entry.length > 0).slice(0, 40);
+  return value.map(text).filter((entry) => entry.length > 0);
 }
 
 function parseArguments(value: unknown): AutomationStudioPanelCapabilityArgument[] {

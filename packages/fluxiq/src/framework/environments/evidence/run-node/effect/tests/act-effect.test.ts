@@ -29,18 +29,28 @@ describe("the effect of an act", () => {
 
   it.each([["on the node it was on", "r-vote"], ["inside the node it was on", "r-queue"]])("is unknown when nothing changed and what could have shown it changes by itself: %s", async (_name, ref) => {
     const kiosk = ticking();
-    expect(await environmentActEffect(kiosk, kiosk.act([ref], tickingScreen({ ...NOW, seconds: 57 })))).toBe("unknown");
+    expect(await environmentActEffect(kiosk, kiosk.act([ref], tickingScreen(NOW)))).toBe("unknown");
   });
 
-  it("is nothing when only what changes by itself elsewhere did", async () => {
+  it.each<[string, { votes?: number; seconds?: number; inside?: number }]>([
+    ["the votes", { votes: 15 }],
+    ["the clock", { seconds: 57 }],
+    ["what is inside another", { inside: 7 }],
+    ["all of them", { votes: 15, seconds: 57, inside: 7 }]
+  ])("is unknown when what changes by itself elsewhere did, and nothing else: %s", async (_name, change) => {
     const kiosk = ticking();
-    expect(await environmentActEffect(kiosk, kiosk.act(["r-release"], tickingScreen({ votes: 15, seconds: 57, inside: 7 })))).toBe("nothing");
+    expect(await environmentActEffect(kiosk, kiosk.act(["r-release"], tickingScreen({ ...NOW, ...change })))).toBe("unknown");
+  });
+
+  it("is nothing when nothing changed, and only other places change by themselves", async () => {
+    const kiosk = ticking();
+    expect(await environmentActEffect(kiosk, kiosk.act(["r-release"], tickingScreen(NOW)))).toBe("nothing");
   });
 
   it("is unknown where all the rest of the view changes by itself, and nothing where none of it does", async () => {
     const kiosk = tickingLockers();
     kiosk.idle(bareScreen(60), bareScreen(59), bareScreen(58));
-    expect(await environmentActEffect(kiosk, kiosk.act(["r-start"], bareScreen(57)))).toBe("unknown");
+    expect(await environmentActEffect(kiosk, kiosk.act(["r-start"], bareScreen(58)))).toBe("unknown");
     const still = tickingLockers();
     still.idle(bareScreen(60));
     expect(await environmentActEffect(still, still.act(["r-start"], bareScreen(60)))).toBe("nothing");

@@ -50,6 +50,7 @@ import type { JsonObject } from "../../core/index.ts";
 import { automationStudioLlmProviderFailureSpendsCall } from "./failure-disposition.ts";
 import type { AutomationStudioLlmTaskResult, AutomationStudioLlmUsageSummary } from "./harness/index.ts";
 import { automationStudioLlmProviderPaidUsage } from "./provider-contract.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewFirst, modelViewLeftOutSaid } from "../model-presentation/index.ts";
 import { automationStudioLlmProviderReplyAccount, type AutomationStudioLlmProviderReplyAccount } from "../models/failures/index.ts";
 import { automationStudioLlmProviderUnanswered } from "../models/failures/index.ts";
 import { automationStudioLlmUnreadableReplySaid } from "../models/failures/index.ts";
@@ -91,8 +92,7 @@ function acceptedDecision(offers: AutomationStudioLlmUnusableDecisionOffers | un
  */
 export type AutomationStudioLlmUnusableDecisionUnknownTool = { toolId: string; offered: readonly string[]; nearest?: string; takenBy?: { toolId: string; key: string } };
 
-/** The most offered ids and characters of the asked id the model is shown back; the full list is already in the decision schema. */
-const UNKNOWN_TOOL_MAX_IDS = 40;
+/** The most characters of an id the model is shown back. */
 const UNKNOWN_TOOL_MAX_ID_LENGTH = 80;
 /** An input key said back is a schema's key with the shape of a name, never anything longer. */
 const INPUT_KEY = /^[A-Za-z_$][\w$-]{0,40}$/u;
@@ -100,7 +100,8 @@ const INPUT_KEY = /^[A-Za-z_$][\w$-]{0,40}$/u;
 /** What the model is told after it named a tool that was not offered. Ids only, each bounded. */
 function unknownToolInstruction(unknown: AutomationStudioLlmUnusableDecisionUnknownTool): string {
   const clip = (id: string): string => id.slice(0, UNKNOWN_TOOL_MAX_ID_LENGTH);
-  const offered = unknown.offered.slice(0, UNKNOWN_TOOL_MAX_IDS).map(clip);
+  // Every offered id while they fit the model-view allowance; past it the first that fit, and how many more the decision schema lists.
+  const { shown: offered, leftOut } = modelViewFirst(unknown.offered.map(clip));
   // t1025: an id that is a value an offered tool's input lists (a node's id where the tool that runs nodes goes) needs more than
   // "the same call with that toolId", whose input would be the wrong one: what goes where is said whole.
   const takenBy = Object.hasOwn(unknown, "takenBy") && unknown.takenBy && INPUT_KEY.test(unknown.takenBy.key) && typeof unknown.takenBy.toolId === "string" ? unknown.takenBy : undefined;
@@ -108,7 +109,7 @@ function unknownToolInstruction(unknown: AutomationStudioLlmUnusableDecisionUnkn
     ? `"${clip(unknown.toolId)}" is not a tool but a value that "${clip(takenBy.toolId)}" takes in input.${takenBy.key}: call "${clip(takenBy.toolId)}" with input.${takenBy.key} "${clip(unknown.toolId)}" and the rest of its input as its input schema in the decision schema declares it. `
     : unknown.nearest ? `The nearest to the one you gave is "${clip(unknown.nearest)}"; if that is what you meant, send the same call with that toolId. ` : "";
   return `There is no tool "${clip(unknown.toolId)}" to call, and nothing ran. `
-    + (offered.length ? `The toolIds offered for this decision are: ${offered.map((id) => `"${id}"`).join(", ")}${unknown.offered.length > offered.length ? ", and more in the decision schema" : ""}. ` : "")
+    + (offered.length ? `The toolIds offered for this decision are: ${offered.map((id) => `"${id}"`).join(", ")}${leftOut ? `, and ${leftOut} more in the decision schema` : ""}. ` : "")
     + nearest
     + "Use a toolId exactly as the decision schema lists it.";
 }
@@ -175,7 +176,8 @@ const UNREADABLE_UNCOUNTED_INSTRUCTION = "A reply that cannot be read the same w
 /**
  * What could not be read of an unreadable reply, as one clause: the case in words and, where the reply parted from the
  * schema, each path and rule it missed (t1000, t1014). The same clause twice in a row is the same unreadable reply
- * again (`./repeat-guard/loop-detection/unreadable/`). Core's words and the schema's only, never a word of the reply.
+ * again (`./repeat-guard/loop-detection/unreadable/`), so every miss is in it. It is compared, never shown. Core's words
+ * and the schema's only, never a word of the reply.
  */
 export function automationStudioLlmUnreadableDecisionSaid(issueCodes: readonly string[], reply: AutomationStudioLlmProviderReplyAccount | undefined): string {
   const said = automationStudioLlmUnreadableReplySaid({ case: reply?.case, issueCodes });
@@ -319,14 +321,15 @@ export function automationStudioLlmUnusableDecisionFeedback(input: {
     // Said only where a tool call could have been the answer.
     const nesting = reply && BRACKET_CASES.has(reply.case) && (!input.offers || input.offers.tools) ? ` ${TOOL_CALL_NESTING_INSTRUCTION}` : "";
     // Where it did not fit, in the schema's words and never its own, read back through the account's bounds at this model boundary.
-    const misses = automationStudioLlmProviderReplyAccount(reply)?.misses ?? [];
-    const atFault = misses.length > 0 ? ` At fault: ${misses.map((miss) => `${miss.path} ${miss.rule}`).join("; ")}.` : "";
+    // Said twice, as the list and in the instruction, so each takes half of the model-view allowance.
+    const { shown: misses, leftOut } = modelViewFirst(automationStudioLlmProviderReplyAccount(reply)?.misses ?? [], MODEL_VIEW_ALLOWANCE_TOKENS / 2);
+    const atFault = misses.length > 0 ? ` At fault: ${misses.map((miss) => `${miss.path} ${miss.rule}`).join("; ")}.${leftOut ? ` ${modelViewLeftOutSaid(leftOut, "places that did not fit the schema")}` : ""}` : "";
     // No count ends the loop (t1014, t1056): the same unreadable reply again is caught as a repeat instead.
     return {
       ok: false,
       code: "llm_evidence_loop.reply_unreadable",
       issueCodes,
-      unreadable: { ...(reply ? { case: reply.case } : {}), said, ...(misses.length > 0 ? { misses } : {}) },
+      unreadable: { ...(reply ? { case: reply.case } : {}), said, ...(misses.length > 0 ? { misses } : {}), ...(leftOut ? { missesLeftOut: leftOut } : {}) },
       unreadableInARow: inARow,
       accepted: acceptedDecision(input.offers),
       instruction: `Your previous reply could not be read: ${said}.${atFault} ${UNREADABLE_INSTRUCTION}${nesting} ${UNREADABLE_UNCOUNTED_INSTRUCTION}`

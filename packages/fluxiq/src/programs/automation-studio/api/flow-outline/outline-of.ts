@@ -12,8 +12,8 @@ async function calleeOf(service: AutomationStudioService, projectId: string, flo
   if (link.kind === "fluxnode") return { name: link.id };
   if (link.kind === "flow") return { name: (await service.getFlow(projectId, link.id)).name };
   if (link.kind === "subflow") {
-    const page = await service.listFlowSubflowSummaries({ projectId, flowId, limit: 100 });
-    const found = page.subflows.find((subflow) => subflow.subflowId === link.id);
+    // Read by its id, so a Flow with any number of Subflows names every one its steps run.
+    const found = await service.getFlowSubflow(projectId, flowId, link.id);
     return found ? { name: found.name } : undefined;
   }
   const part = await service.projectParts.get({ projectId, partId: link.id });

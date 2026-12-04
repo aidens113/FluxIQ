@@ -11,7 +11,7 @@ const KEPT: AutomationStudioAnswerFirstKeptCallerOptions = { taskKey: "node:spec
 
 function carried(caller: unknown, over: Partial<AutomationStudioAnswerFirstCarryOnHold> = {}): AutomationStudioAnswerFirstCarryOnHold {
   const kept = { taskId: "task.1", flowId: AT.flowId, notes: [], attempts: [{ attemptId: "attempt.1", flowId: AT.flowId, ordinal: 1, route: "build" as const, steps: [], caller }] };
-  return { ...AT, taskId: "task.1", attemptId: "attempt.1", before: {} as AutomationStudioAnswerFirstCarryOnHold["before"], kept: kept as AutomationStudioAnswerFirstCarryOnHold["kept"], acts: undefined, askedUsd: 1, budgetUsd: 1, opened: false, ...over };
+  return { ...AT, taskId: "task.1", attemptId: "attempt.1", before: {} as AutomationStudioAnswerFirstCarryOnHold["before"], kept: kept as AutomationStudioAnswerFirstCarryOnHold["kept"], acts: undefined, askedUsd: 1, budgetUsd: 1, opened: false, handBack: async () => undefined, ...over };
 }
 
 describe("what an attempt keeps of its caller's options", () => {

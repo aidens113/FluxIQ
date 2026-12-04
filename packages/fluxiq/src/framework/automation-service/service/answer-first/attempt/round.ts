@@ -27,6 +27,7 @@ import { runWithAutomationStudioLlmModelRole } from "../../../../../runtime/llm/
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY } from "../../../../../runtime/llm/decision-handlers/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA, AUTOMATION_STUDIO_ANSWER_FIRST_NOT_JUDGED_CODE, AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS, AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE, automationStudioAnswerFirstResultHolds } from "../completion/index.ts";
 import { automationStudioAnswerFirstAddLoopsCaught, automationStudioAnswerFirstCompletionRefusedAgain, automationStudioAnswerFirstLoopSignal } from "../loop-signal/index.ts";
+import { automationStudioAnswerFirstClientWatch } from "../client-wait/index.ts";
 import { automationStudioAnswerFirstDecide } from "./decide.ts";
 import { automationStudioAnswerFirstEarlierRounds } from "../earlier-rounds/index.ts";
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
@@ -69,7 +70,9 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     newAskId: () => `person-needed.${randomUUID()}`
   });
   const stop = input.cancellation.signal();
-  const signal = AbortSignal.any([person.signal, ...(stop ? [stop] : [])]);
+  // A call that comes back with no client connected ends the round (`../client-wait/round-watch.ts`).
+  const client = automationStudioAnswerFirstClientWatch(run);
+  const signal = AbortSignal.any([person.signal, client.signal, ...(stop ? [stop] : [])]);
   const binding = input.binding!;
   const startLocation = run.arrived ? undefined : input.startLocation;
   const acts = automationStudioFlowBootstrapDraftActs({ instructionText: input.instructionText, startLocation: input.startLocation, arrival: binding.runsNodes?.arrival, registry: input.registry, resolution: input.resolution, route: input.authority.route, activeInstructions: input.activeInstructions });
@@ -143,11 +146,12 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     decide: automationStudioAnswerFirstDecide(run, {
       ordinal: round.ordinal,
       note: round.note,
+      clientHere: client.checkpoint,
       ...(earlier ? { earlier } : {}),
       provider: automationStudioLlmProviderWithDomainInstructions(input.provider.provider, automationStudioAnswerFirstSystemInstructions(binding.systemInstructions)),
       startLocation
     }),
-    executeTool: automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool)))
+    executeTool: client.executeTool(automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool))))
   };
   const signalled = automationStudioAnswerFirstLoopSignal({
     askPerson: (signal) => {

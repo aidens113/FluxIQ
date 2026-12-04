@@ -1,6 +1,7 @@
 // A trace's payload is screened whole however deep it nests, in time in step with its size.
 import { describe, expect, it } from "vitest";
-import { jsonText, type JsonValue } from "@fluxiq/contracts/core";
+import type { JsonValue } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { environmentWorkGrowth } from "../../../environment-nodes/tests/growth.ts";
 import { screenAutomationStudioGatewayTracePayload } from "../payload-screen.ts";
 

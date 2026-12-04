@@ -114,7 +114,7 @@ export class AutomationStudioProjectCompiledPlanStore {
       await this.run("update background_jobs set status = 'done', output_object_id = ?, finished_at_ms = ?, updated_at_ms = ?, error_json = null where job_id = ?", [manifest.objectId, now, now, job.job_id]);
       return manifest;
     } catch (error) {
-      await this.run("update background_jobs set status = 'failed', error_json = ?, finished_at_ms = ?, updated_at_ms = ? where job_id = ?", [JSON.stringify({ message: error instanceof Error ? error.message : String(error) }).slice(0, 4_000), now, now, job.job_id]);
+      await this.run("update background_jobs set status = 'failed', error_json = ?, finished_at_ms = ?, updated_at_ms = ? where job_id = ?", [JSON.stringify({ message: (error instanceof Error ? error.message : String(error)).slice(0, 4_000) }), now, now, job.job_id]);
       throw error;
     }
   }

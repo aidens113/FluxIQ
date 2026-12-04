@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentNodeAttributeValue, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentViewNodes } from "../../../runtime/environment-nodes/index.ts";
 import { environmentViewWithoutSecrets } from "./without-secrets.ts";

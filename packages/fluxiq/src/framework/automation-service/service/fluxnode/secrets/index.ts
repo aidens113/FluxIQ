@@ -10,6 +10,7 @@ export { fluxNodeWithoutSecretDefaults } from "./secret-defaults.ts";
 export { fluxNodeWithheldRecords } from "./withheld-records.ts";
 export { fluxNodeWithheldCarried } from "./withheld-carried.ts";
 export { fluxNodeInputsWithheld } from "./inputs-withheld.ts";
+export { fluxNodeSecretInputsNeeded } from "./inputs-needed.ts";
 export { fluxNodeFitsKept } from "./fits-kept.ts";
 export { fluxNodeResumeInputs } from "./resume-inputs.ts";
 export { FLUXNODE_SECRETS_NEEDED } from "./secrets-needed.ts";

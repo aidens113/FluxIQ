@@ -30,7 +30,7 @@ export async function automationStudioReacquireFromSource(
   if (!host?.reacquireTarget) return ended("unavailable", "no_matcher");
   const bound = automationStudioReacquireBoundValue(ctx.flow, node, lineage, values);
   if (!bound) return ended("unavailable", "no_stale_value");
-  const place = await automationStudioReacquireSourcePlace({ host, node, source, attempts: ctx.attempts, signal: options.signal });
+  const place = await automationStudioReacquireSourcePlace({ host, node, source, invocation: options.invocation, attempts: ctx.attempts, signal: options.signal });
   const returned = place === "returned";
   if (place === "unavailable") return ended("unavailable", "place_unreachable");
   const outputs = await automationStudioReacquireSourceRerun(ctx, source);

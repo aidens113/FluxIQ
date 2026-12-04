@@ -1,4 +1,4 @@
-// Every evidence loop's hand-off of a check to the person, written once.
+// An evidence loop's hand-off of a check to the person, written once.
 //
 // **The rule.** FluxIQ never presses, types into or solves a check that asks
 // whether it is a person, and no model is ever shown a call that met one. A
@@ -9,12 +9,9 @@
 // (`run-munp80f5-c31ea417`), and a repair model shown one would try to act on
 // it.
 //
-// **Two loops, one wrapper.** A build (`../flow-bootstrap/person-needed.ts`)
-// and a recovery's exploration (`../recovery/runtime-exploration.ts`) both
-// drive the evidence loop against a live target, and both used to be able to
-// meet a check. What differs between them is only how each ends and what it
-// calls itself; the question, the wait, the bound and the fresh look are the
-// same, so they live here and each caller keeps its own ending.
+// **The caller keeps its own ending.** The question, the wait and the fresh
+// look live here; how the work ends, and what it calls itself, is the
+// caller's (a task's round: `answer-first/attempt/round.ts`).
 //
 // **What happens.** The person-needed question goes into the thread through
 // the parking port the caller already holds for permission questions, raised
@@ -34,23 +31,23 @@
 // call as the refusal it was (run `run-mw0jw263-0251c104`, where a Next page that
 // moved the list stood as `did_not_work`, out of the Flow, and was refused as
 // changing nothing when the model asked for it again). On
-// anything else -- Stop, nobody answering, no port to ask through, a port that
+// anything else -- Stop, a wait that ended unanswered, no port to ask through, a port that
 // could not be written -- the wrapper aborts its signal and throws, so the
 // loop stops at its next turn without asking the model anything, and the
 // caller reads `ended()` for why.
 //
-// **Bounded by a check that stays, never by checks a person cleared.** At most
-// `maxAsks` questions in a row with nothing between them getting past a check:
-// the person said Continue and the look, or the next call, met a check again.
-// That is a check nobody is clearing, and past the bound the work ends the same
-// way. A call that comes back without one -- the look after Continue, or any
-// later call -- shows the person got past it, and the count starts again. It
-// used to count every question the wrapper ever put, so a site that raises a
-// fresh check every few loads, each one cleared, ran the bound out on its
-// fourth: that call was never put to anyone, it threw, the round ended with the
-// check left on the page, and the next round began again from there
-// (`run-mwa19obz-abd5d558`, steps 0066-0080). `asks()` still counts every
-// question, for the record.
+// **No count of questions ends the work (t1131).** Each question waits for the
+// person, and the person decides: Continue asks again if the check is still
+// there, and Stop ends the work. The port is told how many Continues in a row
+// left the check where it was, so one a program answers for is paced by it and
+// one a person answers for is not (t1131 H-5). Three questions in a row about a check that
+// stayed used to end the work as `asks_exhausted` while the person was still
+// answering; before that, every question ever put counted, and a site that
+// raised a fresh check every few loads, each one cleared, ran the bound out on
+// its fourth (`run-mwa19obz-abd5d558`, steps 0066-0080). A model that keeps
+// making the call that meets the check is the evidence loop's loop detection to
+// catch, as any repeated call is. `asks()` counts every question, for the
+// record.
 //
 // **Kept free of activity.** The caller says what the person sees happening:
 // the wait and how it ended, by wrapping the port it hands in
@@ -65,19 +62,15 @@ import type { AutomationStudioAsk, AutomationStudioAskStage } from "../interacti
 import { automationStudioAskedPersonNeeded, automationStudioPersonNeededAsk, automationStudioPersonNeededAskDraft, type AutomationStudioPersonNeededOutcome } from "../parking/index.ts";
 import type { AutomationStudioParkingPort } from "../parking/index.ts";
 
-/** How many times in a row one piece of work may put the question about a check that stays (header). */
-export const AUTOMATION_STUDIO_PERSON_NEEDED_MAX_ASKS = 3;
-
-/** Why work stopped for a person: how the last question came out, or the bound. */
-export type AutomationStudioPersonNeededEnding = Exclude<AutomationStudioPersonNeededOutcome, "done"> | "asks_exhausted";
+/** Why work stopped for a person: how the last question came out. */
+export type AutomationStudioPersonNeededEnding = Exclude<AutomationStudioPersonNeededOutcome, "done">;
 
 /** Each ending as the one issue code a build's or a recovery's record carries. */
 export const AUTOMATION_STUDIO_PERSON_NEEDED_ISSUE_CODES: Readonly<Record<AutomationStudioPersonNeededEnding, string>> = Object.freeze({
   stopped: "person_needed.stopped",
   timed_out: "person_needed.timed_out",
   unreachable: "person_needed.no_thread",
-  cancelled: "person_needed.cancelled",
-  asks_exhausted: "person_needed.asks_exhausted"
+  cancelled: "person_needed.cancelled"
 });
 
 /**
@@ -129,7 +122,7 @@ export function automationStudioPersonNeededToolCalls(input: {
   /** What the work calls itself when it stops, as in "The build stopped for a person". */
   subject: string;
   /** Where the question goes. Absent, a person-needed result ends the work at once: there is nobody to ask. */
-  ask?: { port: AutomationStudioParkingPort; timeoutMs?: number | undefined; now?: (() => number) | undefined } | undefined;
+  ask?: { port: AutomationStudioParkingPort } | undefined;
   /** The work's own cancellation, so cancelled work stops waiting. */
   signal?: AbortSignal | undefined;
   /**
@@ -137,7 +130,6 @@ export function automationStudioPersonNeededToolCalls(input: {
    * the call's own argument; absent, or answering nothing, it carries no code.
    */
   clearedResultCode?: ((value: JsonObject) => string | undefined) | undefined;
-  maxAsks?: number | undefined;
   /**
    * Names each new question. Required, and supplied by the caller, because this
    * directory's barrel reaches the browser bundle (`ask-effect.ts`), which cannot
@@ -150,12 +142,9 @@ export function automationStudioPersonNeededToolCalls(input: {
   onCleared?: ((call: ToolCall) => void) | undefined;
 }): AutomationStudioPersonNeededToolCalls {
   const stopped = new AbortController();
-  const maxAsks = input.maxAsks ?? AUTOMATION_STUDIO_PERSON_NEEDED_MAX_ASKS;
   const newAskId = input.newAskId;
   const look = input.tools.find((tool) => tool.initialObservation);
   let asks = 0;
-  // Questions since a call last came back without a check: what the bound counts (header).
-  let inARow = 0;
   let ended: AutomationStudioPersonNeededEnding | undefined;
 
   const end = (reason: AutomationStudioPersonNeededEnding): never => {
@@ -167,19 +156,16 @@ export function automationStudioPersonNeededToolCalls(input: {
   };
 
   /** Puts the question once, and returns only when the person got past the check. */
-  const asked = async (call: ToolCall): Promise<void> => {
-    if (inARow >= maxAsks) end("asks_exhausted");
+  const asked = async (call: ToolCall, standing = 0): Promise<void> => {
     asks += 1;
-    inARow += 1;
     const port = input.ask?.port;
     if (!port) return end("unreachable");
     const ask = automationStudioPersonNeededAsk(
-      { ...automationStudioPersonNeededAskDraft({ timeoutMs: input.ask?.timeoutMs }), askId: newAskId() },
+      { ...automationStudioPersonNeededAskDraft({}), askId: newAskId() },
       { stage: input.stage }
     );
     input.onAsk?.(ask);
-    const now = input.ask?.now;
-    const outcome = await automationStudioAskedPersonNeeded({ port, ...(input.signal ? { signal: input.signal } : {}), ...(now ? { now } : {}) }, ask);
+    const outcome = await automationStudioAskedPersonNeeded({ port, ...(input.signal ? { signal: input.signal } : {}) }, ask, standing);
     if (outcome !== "done") end(outcome);
     input.onCleared?.(call);
   };
@@ -187,7 +173,7 @@ export function automationStudioPersonNeededToolCalls(input: {
   /** A fresh look at the target, or why there is none: no look to take, or one that threw. */
   const freshLook = async (call: ToolCall): Promise<FreshLook> => {
     if (!look) return { seen: false, why: "no_look" };
-    for (;;) {
+    for (let standing = 1; ; standing += 1) {
       let ran: JsonValue | AutomationStudioLlmEvidenceToolExecutionResult;
       try {
         // Core's own look, so the domain answers it as one (`../llm/harness-options/core-move.ts`).
@@ -200,13 +186,12 @@ export function automationStudioPersonNeededToolCalls(input: {
         return { seen: false, why: "look_threw" };
       }
       // The person said Continue and the check is still there, or another one
-      // came up: asked again, within the same bound.
+      // came up: asked again, and the person decides (header).
       if (automationStudioToolResultNeedsPerson(ran)) {
-        await asked(call);
+        await asked(call, standing);
         continue;
       }
       // The look met no check: the person got past this one.
-      inARow = 0;
       if (!executionResult(ran)) return { seen: true, evidence: ran };
       const stateAfter = ran.stateDigests?.after ?? ran.stateDigests?.before;
       return { seen: true, evidence: ran.evidence, ...(stateAfter ? { stateAfter } : {}) };
@@ -216,10 +201,7 @@ export function automationStudioPersonNeededToolCalls(input: {
   return {
     executeTool: async (call) => {
       const ran = await input.executeTool(call);
-      if (!automationStudioToolResultNeedsPerson(ran)) {
-        inARow = 0;
-        return ran;
-      }
+      if (!automationStudioToolResultNeedsPerson(ran)) return ran;
       if (ended) end(ended);
       await asked(call);
       const now = await freshLook(call);

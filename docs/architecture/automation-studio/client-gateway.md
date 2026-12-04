@@ -846,9 +846,13 @@ Node API, used by the extension's background and by `apps/web` alike.
   `SupervisorEnding` track one unit of work; `FanOutGate` limits sends to one per
   `ACTIVITY_FAN_OUT_INTERVAL_MS` (250 ms); `activityAgent` and `projectCard`
   read a project build's authors and cards.
-- **History**: `UnitHistory` with `ACTIVITY_HISTORY_LIMITS` keeps the last 10
-  units and 500 events of each for the chat's step messages; a build in progress
-  is held to 5,000 events instead and is never the unit dropped.
+- **History**: `UnitHistory` keeps every event of the work each thread shows, for
+  the chat's step messages; no count trims it. A unit owns its story: once the
+  unit has sent its final event Core's conversation holds it, and its story is
+  released when newer work begins in a thread where no work goes on. A thread is
+  a conversation, or for work that speaks through none its automation, else its
+  project. Every kept event has a number never used again, so a holder tells
+  others only what came after the last it told (`after`).
 - **Clock**: `systemActivityClock` (`ActivityClock`, `ActivityTimer`); tests
   pass a fake.
 
@@ -1382,17 +1386,29 @@ lineage and project are the current ones and whose recording is none, the
 current one, or one whose own `client.stop_recording` is queued under the same
 lineage and project. Every other entry is dropped, because sending it would
 file it under the wrong owner (`clientGatewayOutboxDeliverable`). A send that
-fails mid-flush keeps only the undelivered matching tail. The queue is bounded
-by a count (1,000 by default) and an optional byte budget
-(`clientGatewayOutboxKeep`, newest kept). Every drop, including the entries a
-refused store write costs, is counted by reason (`count_limit`, `byte_budget`,
-`write_failed`) in a loss record rather than lost silently. The next flush
-sends the gateway one `client.error` with code `client.outbox.entries_lost`
-(`clientGatewayOutboxLossMarker`) before the surviving entries, carrying only
-the counts. A refused write never makes `enqueue` throw: it halves what it
-keeps until a write fits, and holds the loss until one does. The host supplies
-the store (`ClientGatewayOutboxStore`) and so the queue's lifetime; a browser
-keeps it for the browser session only.
+fails mid-flush keeps only the undelivered matching tail.
+
+The store (`ClientGatewayOutboxStore`) holds each entry on its own under a
+rising number, beside a small head: the lineage, the loss record, and the
+count, bytes and number range of what is held. Queueing a message reads the
+head and writes the head and that one entry, whatever the queue already holds,
+so a message costs the same after a long time offline as after a short one.
+Only a flush, a removal by event id and a lookup by command id read every
+entry. A change that lets entries go writes the head first and removes them
+after, so an entry still stored under a number below the head's `first` was
+already delivered or counted lost; the next flush removes it unsent and counts
+what is stored again.
+
+The queue is bounded by a byte budget (16 MiB unless the host passes its own),
+and by a count only when the host asks for one; the oldest entries go first.
+Every drop, including the entries a refused store write costs, is counted by
+reason (`count_limit`, `byte_budget`, `write_failed`) in a loss record rather
+than lost silently. The next flush sends the gateway one `client.error` with
+code `client.outbox.entries_lost` (`clientGatewayOutboxLossMarker`) before the
+surviving entries, carrying only the counts. A refused write never makes
+`enqueue` throw: it lets the oldest half of what is queued go until a write
+fits, and holds the loss until one does. The host supplies the store and so the
+queue's lifetime; a browser keeps it for the browser session only.
 
 **In-flight command reconciliation** (`src/reconcile/`).
 `ClientGatewayCommandReconciliation` is the client's half of the interrupted
@@ -1426,8 +1442,8 @@ How far a store vouches. The client records each session it holds
 (`sessionReady`, ended by `sessionEnded`) in the same storage area as the
 received marks, one key per session, and answers `not_seen` only for a command
 sent on a recorded session. A store that is new or was emptied vouches for
-nothing, and a command on any other session is answered `unknown`, with the
-`lasting` the question named or the client recorded. A session on which a command could not be
+nothing, and a command on any other session is answered `unknown`, whether its
+act can last or not. A session on which a command could not be
 recorded before it was carried out is no longer vouched for, in memory at once
 and in storage by removing its record.
 
@@ -1448,8 +1464,7 @@ entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
 the browser closes. The area carries no claim about how long it lasts: the
 reconciliation vouches only as far back as the sessions it recorded in the area
-itself, so an emptied or new area answers `unknown` (with the `lasting` the
-question named) for every earlier command. `clientGatewayMemoryArea` is the
+itself, so an emptied or new area answers `unknown` for every earlier command. `clientGatewayMemoryArea` is the
 stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
@@ -1520,36 +1535,38 @@ semantic completion or enable candidate promotion/native web execution.
 
 A client that lost a command in flight -- its background worker stopped, or its
 channel to the page closed -- reports it with `status: "interrupted"`
-(`ClientGatewayReportedActionResult`). A client built before that status existed
-sends `unknown` (a committing act) or `failed` (any other) with
-`payload.status: "interrupted"`, which is still accepted. An answer the client
-did not keep (`answer_not_kept`) and an act it calls not lasting
-(`unknown_not_lasting`) are lost answers too, said in the same payload field
-(`CLIENT_GATEWAY_LOST_ANSWER_MARKERS`).
+(`ClientGatewayReportedActionResult`), or with `payload.status: "interrupted"`
+beside another status, which Core reads the same. An answer the client no
+longer holds is `unknown`, as any other lost answer is; no other payload word
+changes how Core reads a result.
 
-**Core alone decides whether an act lasts.** `server.execute_action` carries
-`lasting`: whether what Core gated the act on makes a lasting change. A client
-keeps it with the command and answers by it, never by a rule of its own, and
-`server.reconcile_command` names it again. Core reads a lost answer by what it
-sent, before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+**Every command says whether its act can last.** `server.execute_action` always
+carries `lasting` (`ClientGatewayActionCommand.lasting`, required): the sender
+says it. For a call Core gated, Core does: the consequences it gated the call on
+(an environment's command), or, for a Flow step dispatched through the runtime
+transport, false only on a step Core knows is not lasting (an explicit empty
+consequence list, and nothing marking the node, its action-effect floor or its
+output as acting on the world) and true otherwise
+(`engine/automation/node-execution/attempt.ts`, `framework/automation-service/io-policy.ts`).
+A domain that sends its own commands says it from what it knows of the act. The
+gateway refuses a command without a boolean `lasting` unsent
+(`client_gateway.lasting_missing`, and `durable_command.invalid_command` on the
+durable path), the runtime transport rejects such a runtime command, and a client
+refuses one that reaches it. A client keeps it with the command to decide whether
+it must keep its record before acting, never by a rule of its own. It never
+changes how an answer is read. Core reads a lost answer
+before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+whether the command was sent as one that lasts or not, it is `unknown`, its effect
+ambiguous (`client_gateway.answer_lost`), whatever record the client put beside it,
+on the durable path too. A client that does not know whether the act happened
+cannot know that it did not, and that an act cannot last says what a second one
+would cost, never what the first one did. Only a command it never received
+(`not_seen`), one refused before it was sent, or an answer that is not a lost one
+and states `effect: "unacted"`, did nothing. What becomes of a lost one is its
+caller's to settle (see [environments](../environments.md)).
 
-- sent as `lasting: true`: the answer is `unknown`, its effect ambiguous
-  (`client_gateway.answer_lost`), whatever record the client put beside it. A
-  client that does not know whether the act happened cannot know that it did not.
-  Only a command it never received (`not_seen`), one refused before it was sent,
-  or an answer that is not a lost one and states `effect: "unacted"`, did nothing;
-- sent as `lasting: false`: the answer is `failed`, retryable and `unacted`,
-  however it was lost, on the durable path too. Making the act again cannot do
-  anything twice.
-
-A command that carries no `lasting` belongs to a domain that decides which of
-its acts commit. Of its `interrupted` answers,
-when the result's failure record parses and states `effect: "unacted"`, it is
-`failed`; otherwise -- `ambiguous`, no record, an unparseable record -- it is
-`unknown`, the act's outcome uncertain, because a missing acknowledgement is
-never "did not happen". Which acts commit is the domain's fact, carried on that
-record. No caller, ledger or event listener meets `interrupted`: the durable
-ledger and `ClientGatewayActionResult` keep their five statuses.
+No caller, ledger or event listener meets `interrupted`: the durable ledger and
+`ClientGatewayActionResult` keep their five statuses.
 
 When the gateway has closed a command (its result taken, its reconcile answer
 taken, or its outcome called uncertain or timed out) it retires it on the client
@@ -1568,15 +1585,14 @@ nothing (`client-gateway/service/command-reconcile/forgotten-reading.ts`): a
 malformed payload, another session's declaration, or an id of a command sent
 to another client changes nothing and is audited as
 `command.forgotten_refused`. All three are bookkeeping that nothing answers, so
-a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
-sent on, its `actionType`, its `parameters` and the `lasting` it was sent with, and
-is asked only about a command still open. Any answer but `landed` and `not_seen` for
-a command sent as `lasting: false` settles as `failed`,
-retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
-(payload status `unknown_not_lasting`), so the ordinary retry follows; one sent as
-`lasting: true` stays `timed_out` and is held back, whatever `lasting` its client
-answers with. For a command sent with neither, the client's `unknown` with
-`lasting: false` settles the first way and any other `unknown` the second.
+a traced episode never records any of them. `server.reconcile_command` carries the command id and the session the command
+was sent on, nothing else, and is asked only about a command still open. Any
+answer but `landed` and `not_seen` stays `timed_out`: what the command did is
+not known, whatever it was sent as, and nothing else its client says beside it
+is read. One its client says is still running
+says so (`client_gateway.command_running`), and the engine never makes it again
+while it runs: its effect check never reads it as `not_landed`
+(`engine/automation/defensive/command-running.ts`, `../automation-studio.md`).
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, or closed with the gateway -- is late
@@ -1597,8 +1613,12 @@ retirement. The session a command first went to being dropped from the
 registry decides nothing while its client is still known, so a late result on
 the session it reconnected on is still filed. A client built before the
 acknowledgement never sends one, and its commands are kept while it is known.
-Two installations claiming one client id are not supported: the history takes
-them for one client, so a late result or an acknowledgement from either counts.
+A command's client is the paired client behind the session it went to
+(`client-gateway/service/command-client.ts`), on whichever session that client
+reconnects, or the session alone where it is paired as none. The client id a
+session states decides nothing here: only that paired client's reconcile answer,
+late result or acknowledgement counts, and only its commands are declared to it.
+A browser paired anew is another client.
 A late result resolves nothing and
 nobody's wait, is never committed to the durable ledger, and is still published
 as the `client.action_result` diagnostic event as before. When it comes from the

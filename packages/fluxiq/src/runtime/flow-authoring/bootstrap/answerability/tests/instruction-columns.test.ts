@@ -98,3 +98,11 @@ describe("a colon after a listed column", () => {
       .toEqual({ named: ["author"], leading: ["date - the", "date"] });
   });
 });
+
+describe("a long list of columns", () => {
+  it("is read to its end, past the twelve names and the 200 characters once read", () => {
+    const names = Array.from({ length: 30 }, (_, index) => `column name ${String.fromCharCode(65 + (index % 26))}${index}`);
+    const instruction = `List every bicycle as a table with the columns ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. Then stop.`;
+    expect(automationStudioFlowBootstrapInstructionColumns(instruction)).toEqual(names);
+  });
+});

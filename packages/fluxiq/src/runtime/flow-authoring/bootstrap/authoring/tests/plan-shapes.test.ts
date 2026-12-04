@@ -135,6 +135,14 @@ describe("the wrapper a model put its nodes in", () => {
     expect(accepted.plan.subflows[0]?.nodes.map((node) => node.definitionId)).toEqual(BOTH_STEPS);
   });
 
+  it("t1131 finding 16: keeps every route tag a rule is written with, for the plan's own check to bound", () => {
+    const first = normaliseAutomationStudioFlowBootstrapJsonPlan({ value: { workflow: { nodes: [NAVIGATE, CLICK] } }, registry, resolution, summary: "Open a member." });
+    const target = first.plan?.subflows[0]?.key ?? "";
+    const tags = Array.from({ length: 12 }, (_, index) => `tag ${index}`);
+    const normalised = normaliseAutomationStudioFlowBootstrapJsonPlan({ value: { workflow: { nodes: [NAVIGATE, CLICK] }, router: { rules: [{ name: "Members", targetSubflowKey: target, routeTags: tags }] } }, registry, resolution, summary: "Open a member." });
+    expect(normalised.plan?.router.rules[0]?.routeTags).toEqual(tags);
+  });
+
   it("reads a step written as the bare id of the node it runs", () => {
     const accepted = accept({ plan: { nodes: ["web.browser.navigate"] } });
 

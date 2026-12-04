@@ -6,8 +6,8 @@ import type { RunOptions } from "./run-types.ts";
  * not offered. `addBudgetUsd` raises the run's budget by that many dollars as it carries on.
  *
  * `secretInputs` gives the run its secret inputs (`secret()`) again. Core never keeps them, so a run read back after the
- * engine restarted goes on only once they are given again (one that waits for a person says so in its `waitingFor`); a
- * resume without them is refused in those words and the run keeps waiting. Give every input a secret was in, as the run
+ * engine restarted goes on only once they are given again (its result lists them in `secretInputsNeeded`, and one that
+ * waits for a person says so in its `waitingFor`); a resume without them is refused in those words and the run keeps waiting. Give every input a secret was in, as the run
  * was given it, and no other: the secret inputs, and for a pipeline the input its secrets were read from, such as its
  * rows. A run the engine still holds takes none.
  */

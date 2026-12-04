@@ -39,3 +39,13 @@ it("does not traverse a collapsed preview", () => {
   expect(root.findAllByType(CodeViewer)).toHaveLength(0);
   expect(root.findAllByType(InlineNotice)).toHaveLength(0);
 });
+it("t1131 finding 16: a shortened preview can be opened up to the whole value", () => {
+  const value = Array.from({ length: 400 }, (_, index) => index);
+  const root = mount(value);
+  expect(JSON.parse(root.findByType(CodeViewer).props.code).at(-1)).toContain("Preview truncated");
+  const button = root.findAllByType("button").find((item) => item.children.includes("Show everything"));
+  expect(button).toBeDefined();
+  act(() => button!.props.onClick());
+  expect(JSON.parse(renderer!.root.findByType(CodeViewer).props.code)).toEqual(value);
+  expect(renderer!.root.findAllByType(InlineNotice)).toHaveLength(0);
+});

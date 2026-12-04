@@ -1,15 +1,17 @@
 // What the retry policy decides, and what it refuses to decide.
 //
 // The decision is pure, so these are the bounds themselves: a temporary fault is
-// asked again, a deterministic refusal never is, a provider's own `Retry-After`
-// is honoured up to a ceiling, and each of the three stated bounds -- attempts,
-// this call's wall clock, the run's whole allowance -- stops the loop under its
-// own name rather than by the loop quietly running out.
+// asked again after a wait that grows, a deterministic refusal never is, a provider's
+// own longer `Retry-After` is honoured in full up to the longest wait and waits for
+// the person past it, and no count of attempts and no clock stops a temporary
+// fault's retries (t1131): only an answer, a refusal, the caller's stop or a caller
+// that allowed fewer attempts.
 
 import { describe, expect, it } from "vitest";
+import { runWithAutomationStudioRunOverrides } from "../../../run-overrides/index.ts";
+import { AutomationStudioLlmProviderError } from "../../failures/index.ts";
 import { automationStudioLlmProviderRetryDecision } from "../decision.ts";
 import { automationStudioLlmProviderRetryHintMs } from "../hint.ts";
-import { AutomationStudioLlmProviderRetryLedger } from "../ledger.ts";
 import { AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS } from "../limits.ts";
 
 const LIMITS = AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS;
@@ -19,24 +21,21 @@ function decide(input: Partial<Parameters<typeof automationStudioLlmProviderRetr
     retryable: true,
     cancelled: false,
     attempt: 1,
-    elapsedMs: 0,
-    timeoutMs: 20_000,
-    runAddedMs: 0,
     ...input
   });
 }
 
 describe("whether the provider is asked again", () => {
   it("asks again for a fault the adapter called temporary, and waits the backoff", () => {
-    expect(decide({ attempt: 1 })).toEqual({ retry: true, waitMs: LIMITS.backoffMs[0], waitSource: "backoff" });
-    expect(decide({ attempt: 2 })).toEqual({ retry: true, waitMs: LIMITS.backoffMs[1], waitSource: "backoff" });
+    expect(decide({ attempt: 1 })).toEqual({ retry: true, waitMs: LIMITS.baseWaitMs, waitSource: "backoff" });
+    expect(decide({ attempt: 2 })).toEqual({ retry: true, waitMs: LIMITS.baseWaitMs * 2, waitSource: "backoff" });
   });
 
   it("never asks again for a deterministic refusal, whatever else is available", () => {
     // A 400 the provider explained, an authentication failure, a malformed
     // request of our own making. The adapter's flag is the discriminator and
     // this function derives nothing of its own from the status.
-    expect(decide({ retryable: false, attempt: 1, elapsedMs: 0, runAddedMs: 0 })).toEqual({ retry: false, stop: "not_retryable" });
+    expect(decide({ retryable: false, attempt: 1 })).toEqual({ retry: false, stop: "not_retryable" });
   });
 
   it("never asks again for Core's own deadline, because the loop above already does", () => {
@@ -59,30 +58,42 @@ describe("whether the provider is asked again", () => {
     expect(decide({ cancelled: true, retryable: true })).toEqual({ retry: false, stop: "cancelled" });
   });
 
-  it("stops when the attempts are spent, and a caller may ask for fewer but never more", () => {
-    expect(decide({ attempt: LIMITS.maxAttempts })).toEqual({ retry: false, stop: "attempts_exhausted" });
-    expect(decide({ attempt: 1, maxAttempts: 1 })).toEqual({ retry: false, stop: "attempts_exhausted" });
-    expect(decide({ attempt: LIMITS.maxAttempts, maxAttempts: 99 })).toEqual({ retry: false, stop: "attempts_exhausted" });
+  it("keeps asking past the old three attempts, each wait twice the last up to the longest, however long it has gone on", () => {
+    // No count of attempts and no wall clock ends a temporary fault (t1131).
+    const waits = [1, 2, 3, 4, 5, 6, 7, 8, 50, 5_000].map((attempt) => decide({ attempt }));
+    expect(waits.map((each) => each.retry && each.waitMs)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000, 60_000]);
   });
 
-  it("names the bound that stopped it: this call's wall clock, then the run's allowance", () => {
-    // The projection counts the next attempt's own deadline before it runs, so
-    // the stated ceiling is the whole call's rather than the point past which one
-    // more unbounded attempt begins.
-    const slow = decide({ attempt: 1, elapsedMs: LIMITS.maxCallMs - 20_000, timeoutMs: 20_000 });
-    expect(slow).toEqual({ retry: false, stop: "call_deadline" });
-    const spentRun = decide({ attempt: 1, runAddedMs: LIMITS.maxRunAddedMs - 20_000, timeoutMs: 20_000 });
-    expect(spentRun).toEqual({ retry: false, stop: "run_allowance" });
+  it("takes a run's own first and longest wait, as every wait for a failing model does", () => {
+    const waits = runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { baseMs: 2_000, capMs: 9_000 } } }, () => [1, 2, 3, 4, 5].map((attempt) => decide({ attempt })));
+    expect(waits.map((each) => each.retry && each.waitMs)).toEqual([2_000, 4_000, 8_000, 9_000, 9_000]);
   });
 
-  it("honours a longer wait the provider asked for, and holds it to the ceiling", () => {
+  it("stops at the attempts a caller allowed, when it allowed fewer", () => {
+    expect(decide({ attempt: 1, maxAttempts: 1 })).toEqual({ retry: false, stop: "attempts_allowed" });
+    expect(decide({ attempt: 2, maxAttempts: 3 })).toMatchObject({ retry: true });
+    expect(decide({ attempt: 3, maxAttempts: 3 })).toEqual({ retry: false, stop: "attempts_allowed" });
+  });
+
+  it("honours a longer wait the provider asked for, in full", () => {
     expect(decide({ hintedWaitMs: 2_500 })).toEqual({ retry: true, waitMs: 2_500, waitSource: "provider_hint" });
-    // A provider asking for a minute is asking for something a waiting person
-    // cannot give. Clamped rather than discarded: waiting longer than the table
-    // is the cooperative behaviour, and the clock stays Core's.
-    expect(decide({ hintedWaitMs: 60_000 })).toEqual({ retry: true, waitMs: LIMITS.maxWaitMs, waitSource: "provider_hint" });
-    // A hint shorter than the table does not shorten the table.
-    expect(decide({ attempt: 2, hintedWaitMs: 10 })).toEqual({ retry: true, waitMs: LIMITS.backoffMs[1], waitSource: "backoff" });
+    expect(decide({ hintedWaitMs: LIMITS.longestWaitMs })).toEqual({ retry: true, waitMs: LIMITS.longestWaitMs, waitSource: "provider_hint" });
+    // A hint shorter than the schedule does not shorten it.
+    expect(decide({ attempt: 2, hintedWaitMs: 10 })).toEqual({ retry: true, waitMs: LIMITS.baseWaitMs * 2, waitSource: "backoff" });
+  });
+});
+
+describe("what no sleep gets past", () => {
+  it("t1131 finding 14: a wait longer than the longest there is is never slept on, however few attempts the caller allowed", () => {
+    expect(decide({ hintedWaitMs: LIMITS.longestWaitMs + 1 })).toEqual({ retry: false, stop: "asked_to_wait", waitMs: LIMITS.longestWaitMs + 1 });
+    expect(decide({ hintedWaitMs: 31_536_000_000, maxAttempts: 1 })).toEqual({ retry: false, stop: "asked_to_wait", waitMs: 31_536_000_000 });
+    // A run that set itself a longer longest wait sleeps that long, as it said it would.
+    expect(runWithAutomationStudioRunOverrides({ deadlines: { modelSilence: { baseMs: 1_000, capMs: 600_000 } } }, () => decide({ hintedWaitMs: 300_000 }))).toMatchObject({ retry: true, waitMs: 300_000 });
+  });
+
+  it("t1131 finding 12: the identical throw waits for a person at its threshold and never before", () => {
+    expect(decide({ identicalThrows: LIMITS.identicalThrows - 1 })).toMatchObject({ retry: true });
+    expect(decide({ identicalThrows: LIMITS.identicalThrows })).toEqual({ retry: false, stop: "same_throw" });
   });
 });
 
@@ -97,45 +108,16 @@ describe("the wait a provider asked for", () => {
   it("reads it out of a headers bag, whether the bag answers get or by key", () => {
     expect(automationStudioLlmProviderRetryHintMs({ headers: new Headers({ "retry-after": "3" }) }, 0)).toBe(3_000);
     expect(automationStudioLlmProviderRetryHintMs({ response: { headers: { "retry-after": "4" } } }, 0)).toBe(4_000);
-    // Where a refusal record grows the field, it is read there too. Core's
-    // DeepSeek adapter does not carry it yet: `../refusal-record.ts` holds the
-    // status, the media type, the body's size and the error object, and headers
-    // are not among them.
+    // Core's own adapters state it on the failure they throw.
+    expect(automationStudioLlmProviderRetryHintMs(new AutomationStudioLlmProviderError("llm.provider_rate_limited", "busy", true, 429, undefined, undefined, undefined, undefined, undefined, undefined, 7_000), 0)).toBe(7_000);
+    // Where a refusal record carries the field, it is read there too.
     expect(automationStudioLlmProviderRetryHintMs({ refusal: { status: 429, retryAfterMs: 1_200 } }, 0)).toBe(1_200);
   });
 
-  it("answers nothing for a failure that asked for nothing, so the table decides", () => {
+  it("answers nothing for a failure that asked for nothing, so the schedule decides", () => {
     expect(automationStudioLlmProviderRetryHintMs({ status: 429 }, 0)).toBeUndefined();
     expect(automationStudioLlmProviderRetryHintMs({ retryAfter: "soon" }, 0)).toBeUndefined();
     expect(automationStudioLlmProviderRetryHintMs({ retryAfter: -5 }, 0)).toBeUndefined();
     expect(automationStudioLlmProviderRetryHintMs(undefined, 0)).toBeUndefined();
-  });
-});
-
-describe("the run's retry allowance", () => {
-  it("adds up every wait and every retried attempt in the run, not just in one call", () => {
-    const ledger = new AutomationStudioLlmProviderRetryLedger();
-    ledger.spend("run.one", 1_000);
-    ledger.spend("run.one", 2_500);
-    ledger.spend("run.two", 400);
-
-    expect(ledger.addedMs("run.one")).toBe(3_500);
-    expect(ledger.addedMs("run.two")).toBe(400);
-    // A run nothing has been charged to has spent nothing -- an answer, not an
-    // absence.
-    expect(ledger.addedMs("run.unknown")).toBe(0);
-  });
-
-  it("keeps a bounded number of runs and evicts the least recently charged", () => {
-    const ledger = new AutomationStudioLlmProviderRetryLedger();
-    for (let index = 0; index < LIMITS.ledgerRuns; index += 1) ledger.spend(`run.${index}`, 100);
-    // Touching the oldest makes it the newest, so the next eviction takes the
-    // one after it instead.
-    ledger.spend("run.0", 100);
-    ledger.spend("run.overflow", 100);
-
-    expect(ledger.addedMs("run.0")).toBe(200);
-    expect(ledger.addedMs("run.1")).toBe(0);
-    expect(ledger.addedMs("run.overflow")).toBe(100);
   });
 });

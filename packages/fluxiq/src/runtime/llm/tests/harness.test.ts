@@ -430,6 +430,7 @@ describe("Automation Studio LLM harness", () => {
       runId: "run.throw",
       instructions: [],
       provider: { metadata: { provider: "mock", model: "throw" }, runTask: async () => { throw new Error("sensitive transport detail"); } },
+      providerRetry: { maxAttempts: 1 },
       now: () => 100
     });
     expect(thrown.ok).toBe(false);
@@ -450,7 +451,7 @@ describe("Automation Studio LLM harness", () => {
       // (`../provider-retry/call.ts`). What this test is about is the diagnostic
       // the harness writes, so the waiting is made free; the policy's own
       // arithmetic is proved in `provider-retry/tests/`.
-      providerRetry: { wait: async () => {} }
+      providerRetry: { maxAttempts: 2, wait: async () => {} }
     });
     expect(typedFailure.diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: "llm.provider_rate_limited", message: "The LLM provider rate limited the request.", metadata: { retryable: true, providerStatus: 429 } })
@@ -466,7 +467,7 @@ describe("Automation Studio LLM harness", () => {
         metadata: { provider: "mock", model: "cross-bundle" },
         runTask: async () => { throw { name: "AutomationStudioLlmProviderError", code: "llm.provider_http_error", retryable: true, status: 503, message: "private upstream body" }; }
       },
-      providerRetry: { wait: async () => {} }
+      providerRetry: { maxAttempts: 2, wait: async () => {} }
     });
     expect(crossBundleFailure.diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: "llm.provider_http_error", message: "The LLM provider returned an unsuccessful HTTP status.", metadata: { retryable: true, providerStatus: 503 } })

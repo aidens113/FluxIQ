@@ -5,24 +5,28 @@ import type {
   ClientGatewaySocket,
   ClientGatewayTrustedClient
 } from "@fluxiq/contracts/client-gateway";
+import { clientGatewayCommandClient } from "./command-reconcile/index.ts";
 import { normalizeClientGatewayPeer, type ClientGatewayPeer } from "./security/index.ts";
 import type { InternalSession } from "./types.ts";
 
 /**
- * How many ended (disconnected) sessions the registry keeps, and for how long.
- * Past either bound the oldest-disconnected is dropped. `maxAgeMs: null` keeps
- * them for as long as the count allows.
+ * How long an ended session is kept at most, whoever owns it (see the class).
+ * `maxAgeMs: null` keeps it for as long as it is owned.
  */
 export type ClientGatewaySessionRetention = {
-  limit: number;
   maxAgeMs: number | null;
 };
 
-/** The defaults: at most 1,000 ended sessions, kept however old. */
-export const CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION: Readonly<ClientGatewaySessionRetention> = Object.freeze({ limit: 1000, maxAgeMs: null });
+/** The default: an ended session is kept for as long as it is owned, however old. */
+export const CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION: Readonly<ClientGatewaySessionRetention> = Object.freeze({ maxAgeMs: null });
 
-// How many dropped session ids are remembered, so a command or a message to
-// one still fails as "disconnected" rather than "unknown". Oldest forgotten first.
+// Two resource bounds, so a peer that connects again and again cannot grow the process. Nothing waits on what they
+// drop: a session nobody owns can be neither sent to nor heard from, and a forgotten id is refused all the same.
+
+// How many ended sessions nobody owns are kept, to be read beside the live ones; the one ended first goes first.
+const MAX_UNOWNED_ENDED_SESSIONS = 1_000;
+
+// How many dropped session ids are told apart as "disconnected" rather than "unknown"; the one dropped first goes first.
 const PRUNED_ID_MEMORY = 10_000;
 
 const DISCONNECTED = "Client session is disconnected.";
@@ -31,12 +35,27 @@ const DISCONNECTED = "Client session is disconnected.";
  * Owns the live session map. Holds no transport and raises no events, so every
  * other collaborator may depend on it without a cycle.
  *
- * Ended sessions are kept, bounded by `ClientGatewaySessionRetention`: each
- * one carries its outbound queue, so an unbounded map grew with every
- * reconnect. A dropped session's id is remembered (bounded too), and `require`
- * and `requireReady` refuse it as disconnected, as `requireReady` refused it
- * before it was dropped; `get` answers nothing for it, as for any id it never
- * knew.
+ * An ended session is owned by its client for as long as something of it can
+ * still matter, and no count drops an owned one (t1131): a count that dropped
+ * the oldest also dropped the one session a late result was waiting to be
+ * heard on. Its ownership ends when:
+ *
+ *  - a session of the same trusted client becomes ready: the client is back on
+ *    a newer session, and its late results are heard there;
+ *  - its client's trust no longer holds: revoked, replaced or expired
+ *    (`setTrustHeld`).
+ *
+ * A session never paired, and one under a channel scope, has no owner once it
+ * ended. So a client holds at most the sessions of it that ended since it was
+ * last ready, however often it reconnects, and an unauthenticated peer holds
+ * none. An ended session nobody owns is only kept to be read, within
+ * `MAX_UNOWNED_ENDED_SESSIONS`, because each carries its outbound queue.
+ *
+ * A dropped session goes for good (`onGone`). Its id is remembered, within
+ * `PRUNED_ID_MEMORY`: `require` and `requireReady` refuse it as disconnected, as
+ * `requireReady` refused it before it was dropped, and `isScoped` still answers
+ * for it, so what a scoped session settles after it ended is never taken for a
+ * live client's. `get` answers nothing for it, as for any id it never knew.
  *
  * A session that becomes ready (`attachTrustedClient`) passes a ready gate
  * once, before anything is sent to it as a ready session: on the first
@@ -50,16 +69,19 @@ const DISCONNECTED = "Client session is disconnected.";
  */
 export class ClientGatewaySessionRegistry {
   private readonly sessions = new Map<string, InternalSession>();
-  // Ended sessions in the order they ended, each with when; oldest first.
-  private readonly ended = new Map<string, number>();
-  private readonly pruned = new Set<string>();
+  // Ended sessions still owned by their client, and those nobody owns, each with when it ended.
+  private readonly ownedEnded = new Map<string, number>();
+  private readonly unownedEnded = new Map<string, number>();
+  // Dropped session ids, oldest first, each with whether it was under a channel scope.
+  private readonly pruned = new Map<string, boolean>();
   // Sessions that became ready and have not passed the ready gate yet.
   private readonly gated = new Set<string>();
   private readyGate: ((session: InternalSession) => void) | undefined;
+  private trustHeld: ((trustedClientId: string) => boolean) | undefined;
   // Told each session id the registry drops for good (`onGone`).
-  private readonly goneListeners = new Set<(sessionId: string, clientId: string) => void>();
-  // How many sessions the registry holds per client id, and the client id each
-  // held session was counted under, so a drop always undoes its own count.
+  private readonly goneListeners = new Set<(sessionId: string, client: string) => void>();
+  // How many sessions the registry holds per client (`clientGatewayCommandClient`),
+  // and the one each held session was counted under, so a drop always undoes its own count.
   private readonly perClient = new Map<string, number>();
   private readonly countedAs = new Map<string, string>();
   private readonly now: () => number;
@@ -90,7 +112,7 @@ export class ClientGatewaySessionRegistry {
       outbound: []
     };
     this.sessions.set(session.sessionId, session);
-    this.count(session.sessionId, session.clientId);
+    this.count(session);
     return session;
   }
 
@@ -116,12 +138,12 @@ export class ClientGatewaySessionRegistry {
   }
 
   /**
-   * Hears each ended session the registry drops past its retention: gone for
+   * Hears each ended session the registry drops (see the class): gone for
    * good, never sent to or heard from again, with the client it belonged to.
    * It is called after the session left the map and its count. A listener
    * must not throw.
    */
-  onGone(listener: (sessionId: string, clientId: string) => void): void {
+  onGone(listener: (sessionId: string, client: string) => void): void {
     this.goneListeners.add(listener);
   }
 
@@ -131,6 +153,21 @@ export class ClientGatewaySessionRegistry {
    */
   setReadyGate(gate: (session: InternalSession) => void): void {
     this.readyGate = gate;
+  }
+
+  /**
+   * Installs whether a trusted client's trust still holds (neither revoked, replaced nor expired).
+   * Without one, every trust holds.
+   */
+  setTrustHeld(trustHeld: (trustedClientId: string) => boolean): void {
+    this.trustHeld = trustHeld;
+  }
+
+  /** Whether `sessionId` is, or was until it was dropped, under a channel scope. */
+  isScoped(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (session !== undefined) return session.channelScope !== undefined;
+    return this.pruned.get(sessionId) === true;
   }
 
   /**
@@ -146,13 +183,14 @@ export class ClientGatewaySessionRegistry {
 
   replace(sessionId: string, session: InternalSession): void {
     this.sessions.set(sessionId, session);
-    this.count(sessionId, session.clientId);
+    this.count(session);
     if (session.disconnectedAt === undefined) return;
     // An ended session is never sent to as ready again, so it has no gate left to pass.
     this.gated.delete(sessionId);
     // Ending a session again moves it to the newest end of the queue.
-    this.ended.delete(sessionId);
-    this.ended.set(sessionId, session.disconnectedAt);
+    this.ownedEnded.delete(sessionId);
+    this.unownedEnded.delete(sessionId);
+    (this.owned(session) ? this.ownedEnded : this.unownedEnded).set(sessionId, session.disconnectedAt);
     this.pruneEnded();
   }
 
@@ -166,41 +204,33 @@ export class ClientGatewaySessionRegistry {
   }
 
   /**
-   * Whether the registry holds any session of `clientId`, live or ended and
-   * still kept. It drops nothing, so an `onGone` listener may call it.
+   * Whether the registry holds any session of `client`
+   * (`clientGatewayCommandClient`), live or ended and still kept. It drops
+   * nothing, so an `onGone` listener may call it.
    */
-  hasClient(clientId: string): boolean {
-    return (this.perClient.get(clientId) ?? 0) > 0;
+  hasClient(client: string): boolean {
+    return (this.perClient.get(client) ?? 0) > 0;
   }
 
-  /**
-   * Changes the client id a held session names (a hello may restate it), so
-   * the per-client count follows. A session the registry does not hold only
-   * has its id set.
-   */
-  setClientId(session: InternalSession, clientId: string): void {
-    session.clientId = clientId;
-    if (this.sessions.get(session.sessionId) === session) this.count(session.sessionId, clientId);
+  /** Counts a held session under the client it now stands for, moving it from the one it was counted under. */
+  private count(session: InternalSession): void {
+    const client = clientGatewayCommandClient(session);
+    const before = this.countedAs.get(session.sessionId);
+    if (before === client) return;
+    if (before !== undefined) this.uncount(session.sessionId);
+    this.countedAs.set(session.sessionId, client);
+    this.perClient.set(client, (this.perClient.get(client) ?? 0) + 1);
   }
 
-  /** Counts `sessionId` under `clientId`, moving it from the id it was counted under. */
-  private count(sessionId: string, clientId: string): void {
-    const before = this.countedAs.get(sessionId);
-    if (before === clientId) return;
-    if (before !== undefined) this.uncount(sessionId);
-    this.countedAs.set(sessionId, clientId);
-    this.perClient.set(clientId, (this.perClient.get(clientId) ?? 0) + 1);
-  }
-
-  /** Removes `sessionId`'s count and returns the client id it was under. */
+  /** Removes `sessionId`'s count and returns the client it was under. */
   private uncount(sessionId: string): string | undefined {
-    const clientId = this.countedAs.get(sessionId);
-    if (clientId === undefined) return undefined;
+    const client = this.countedAs.get(sessionId);
+    if (client === undefined) return undefined;
     this.countedAs.delete(sessionId);
-    const left = (this.perClient.get(clientId) ?? 1) - 1;
-    if (left <= 0) this.perClient.delete(clientId);
-    else this.perClient.set(clientId, left);
-    return clientId;
+    const left = (this.perClient.get(client) ?? 1) - 1;
+    if (left <= 0) this.perClient.delete(client);
+    else this.perClient.set(client, left);
+    return client;
   }
 
   touch(session: InternalSession): void {
@@ -228,45 +258,73 @@ export class ClientGatewaySessionRegistry {
     if (session.status !== "ready" && this.readyGate !== undefined) this.gated.add(session.sessionId);
     session.status = "ready";
     session.trustedClientId = trustedClient.trustedClientId;
+    if (this.sessions.get(session.sessionId) === session) this.count(session);
     session.operatorUserId = trustedClient.approvedByUserId;
     session.pairedAt ??= trustedClient.approvedAt;
     // A managed host's role comes from its trust, which Core enrolled; never from anything the client said.
     if (trustedClient.managedHost !== undefined) session.managedHostId = trustedClient.managedHost.hostId;
     else delete session.managedHostId;
-  }
-
-  /** Drops the oldest-ended sessions past the retention bounds; stops at the first one within them. */
-  private pruneEnded(): void {
-    const cutoff = this.retention.maxAgeMs === null ? undefined : this.now() - this.retention.maxAgeMs;
-    for (const [sessionId, endedAt] of this.ended) {
-      const overCount = this.ended.size > this.retention.limit;
-      const overAge = cutoff !== undefined && endedAt <= cutoff;
-      if (!overCount && !overAge) return;
-      this.ended.delete(sessionId);
-      // Only a session that is still ended is dropped; one replaced by a live record since is kept.
-      if (this.sessions.get(sessionId)?.disconnectedAt === undefined) continue;
-      const clientId = this.sessions.get(sessionId)!.clientId;
-      this.sessions.delete(sessionId);
-      const counted = this.uncount(sessionId) ?? clientId;
-      this.rememberPruned(sessionId);
-      for (const listener of this.goneListeners) listener(sessionId, counted);
+    // The client is back on this session: its ended ones have nothing left to answer on.
+    for (const [sessionId, endedAt] of [...this.ownedEnded]) {
+      if (sessionId !== session.sessionId && this.sessions.get(sessionId)?.trustedClientId === trustedClient.trustedClientId) this.disown(sessionId, endedAt);
     }
   }
 
-  private rememberPruned(sessionId: string): void {
-    this.pruned.add(sessionId);
+  /** Whether an ended session's client may still be heard on it: it was paired, and its trust holds. */
+  private owned(session: InternalSession): boolean {
+    return session.trustedClientId !== undefined && (this.trustHeld?.(session.trustedClientId) ?? true);
+  }
+
+  private disown(sessionId: string, endedAt: number): void {
+    this.ownedEnded.delete(sessionId);
+    this.unownedEnded.set(sessionId, endedAt);
+  }
+
+  /** Drops the ended sessions nobody owns past `MAX_UNOWNED_ENDED_SESSIONS`, and every one ended longer than `maxAgeMs` (see the class). */
+  private pruneEnded(): void {
+    for (const [sessionId, endedAt] of [...this.ownedEnded]) {
+      const session = this.sessions.get(sessionId);
+      // One replaced by a live record since is no longer ended.
+      if (session?.disconnectedAt === undefined) this.ownedEnded.delete(sessionId);
+      else if (!this.owned(session)) this.disown(sessionId, endedAt);
+    }
+    for (const sessionId of this.unownedEnded.keys()) {
+      if (this.unownedEnded.size <= MAX_UNOWNED_ENDED_SESSIONS) break;
+      this.drop(sessionId);
+    }
+    if (this.retention.maxAgeMs === null) return;
+    const cutoff = this.now() - this.retention.maxAgeMs;
+    for (const ended of [this.ownedEnded, this.unownedEnded]) {
+      for (const [sessionId, endedAt] of [...ended]) if (endedAt <= cutoff) this.drop(sessionId);
+    }
+  }
+
+  /** Drops one ended session for good, remembering its id, and tells `onGone`. */
+  private drop(sessionId: string): void {
+    this.ownedEnded.delete(sessionId);
+    this.unownedEnded.delete(sessionId);
+    const session = this.sessions.get(sessionId);
+    // Only a session that is still ended is dropped; one replaced by a live record since is kept.
+    if (session?.disconnectedAt === undefined) return;
+    this.sessions.delete(sessionId);
+    this.gated.delete(sessionId);
+    const counted = this.uncount(sessionId) ?? clientGatewayCommandClient(session);
+    this.rememberPruned(sessionId, session.channelScope !== undefined);
+    for (const listener of this.goneListeners) listener(sessionId, counted);
+  }
+
+  private rememberPruned(sessionId: string, scoped: boolean): void {
+    this.pruned.set(sessionId, scoped);
     if (this.pruned.size <= PRUNED_ID_MEMORY) return;
-    const oldest = this.pruned.values().next().value;
+    const oldest = this.pruned.keys().next().value;
     if (oldest !== undefined) this.pruned.delete(oldest);
   }
 }
 
 function resolveRetention(input: Partial<ClientGatewaySessionRetention>): ClientGatewaySessionRetention {
-  const limit = input.limit ?? CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION.limit;
   const maxAgeMs = input.maxAgeMs === undefined ? CLIENT_GATEWAY_DEFAULT_SESSION_RETENTION.maxAgeMs : input.maxAgeMs;
-  if (!Number.isInteger(limit) || limit < 1) throw new Error("client_gateway.session_retention_invalid: endedSessionLimit must be a positive whole number.");
   if (maxAgeMs !== null && (!Number.isFinite(maxAgeMs) || maxAgeMs < 0)) {
     throw new Error("client_gateway.session_retention_invalid: endedSessionMaxAgeMs must be a non-negative number or null.");
   }
-  return { limit, maxAgeMs };
+  return { maxAgeMs };
 }

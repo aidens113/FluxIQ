@@ -7,6 +7,7 @@ import type { JsonObject } from "../../../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult, AutomationStudioLlmTaskRequest } from "../../../../../../../runtime/llm/index.ts";
 import { AutomationStudioLlmProviderError } from "../../../../../../../runtime/models/failures/index.ts";
 import { automationStudioActivityHub } from "../../../../../../../runtime/activity/index.ts";
+import { automationStudioAnswerFirstSetupOf } from "../../../index.ts";
 import { complete, fakeLibrary, LOOK_TOOL, READ_LOANS, RENEW_CARD, runNode, scriptedAttempt, toolCall } from "../../fake-library.ts";
 import { decisions, expectPresses, expectReached, judgedNo, keptAttempt, noWaiting } from "../support.ts";
 
@@ -128,7 +129,7 @@ describe("a round that cannot go on is not an ending", () => {
       }),
       script: [runNode("card", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Renewed.")]
     }, cleanups);
-    expect(waits).toEqual([5_000, 10_000, 20_000]);
+    expect(waits).toEqual([1_000, 2_000, 4_000]);
     // Each wait is a note in the chat, and ends its live status (t1099) with an event that carries a label and no detail.
     const waiting = attempt.said.filter((line) => line.includes("Waiting for the model service"));
     expect(waiting.filter((line) => !line.endsWith("| null"))).toHaveLength(3);
@@ -137,19 +138,20 @@ describe("a round that cannot go on is not an ending", () => {
     const answer = expectReached(attempt);
     expectPresses(attempt, { card: 1 });
     expect(answer.result?.acts).toHaveLength(1);
-    // That silence itself costs nothing is held by the Stop during such a wait, whose spend is exactly zero (`./person.test.ts`).
+    // What a silence costs is held by the Stop during such a wait: the wait nothing, the unanswered request its hold (`./person.test.ts`).
   });
 
   // t1100: the panel's replay (2026-11-28) read every 400 as silence, waiting 5, 10, 20 and 40 seconds and asking the
-  // identical request again each time, with "The model service is not answering" in the chat.
-  it("a request the provider refused is said once in its words, never waited on and never asked again", async () => {
+  // identical request again each time, with "The model service is not answering" in the chat. t1131: it is not the
+  // build failing either, but a step only the person can take, with what was done kept.
+  it("a request the provider refused is said once in its words as what the person must set up, never waited on and never asked again", async () => {
     const waits: number[] = [];
     const said: string[] = [];
     const message = "tools.8.custom: For 'object' type, 'additionalProperties' must be explicitly set to false";
     let refused = 0;
     const stop = automationStudioActivityHub.subscribe((event) => { said.push(`${event.label ?? ""} | ${JSON.stringify(event.detail ?? null)}`); });
     try {
-      const attempt = scriptedAttempt({
+      const attempt = await scriptedAttempt({
         taskProcessing: null,
         instruction: "Renew the card on my library account.",
         permittedConsequences: ["modify_existing"],
@@ -167,17 +169,23 @@ describe("a round that cannot go on is not an ending", () => {
         }),
         script: [runNode("card", RENEW_CARD, {}, ["modify_existing"], { add: true }), complete("Renewed.")]
       }, cleanups);
-      await expect(attempt).rejects.toBeDefined();
+      const setup = automationStudioAnswerFirstSetupOf(attempt.answered);
+      expect(setup).toMatchObject({ status: "setup_needed", say: expect.stringContaining(`The model provider refused the request: ${message}.`) });
+      // What was done before it is kept, so going on from there presses nothing again.
+      const kept = await keptAttempt(attempt.service, attempt.projectId, attempt.flowId);
+      expect(kept?.result?.acts).toHaveLength(1);
+      expectPresses(attempt, { card: 1 });
     } finally {
       stop();
     }
     expect(refused).toBe(1);
     expect(waits).toEqual([]);
     expect(said.filter((line) => line.includes("Waiting for the model service") || line.includes("not answering"))).toEqual([]);
-    // Said once, as the build's ending, in t1093's words.
+    // Said once, as what the person must do, in the provider's words, and never as a failure.
     const told = said.filter((line) => /the model provider refused the request/iu.test(line));
     expect(told, told.join(" || ")).toHaveLength(1);
-    expect(told[0]).toContain(`Build failed: the model provider refused the request: ${message}`);
+    expect(told[0]).toContain("Before I can go on");
+    expect(said.join("\n")).not.toMatch(/Build failed/u);
   });
 
   it("a task with a failing step, a judge's no, a stall and provider errors all in one still reaches its result", async () => {

@@ -90,7 +90,6 @@ import type { AutomationStudioAnswerFirstFlowRunOutcome } from "./outcome.ts";
 import { automationStudioAnswerFirstStampedPlan } from "./stamped-plan.ts";
 import { automationStudioAnswerFirstFlowRunPermission } from "./permission.ts";
 import { automationStudioAnswerFirstFlowRunPersonCheckPort } from "./person-check-port.ts";
-import { automationStudioAnswerFirstFlowRunStepBound } from "./step-bound.ts";
 import { automationStudioAnswerFirstFlowRunStoppedNote } from "./stopped-note.ts";
 import { automationStudioAnswerFirstFlowRunStopSeen } from "./stop-observed.ts";
 import { hasUnvisitedAutomationStudioNodes } from "../../../../../engine/automation/graph-navigation/index.ts";
@@ -180,7 +179,7 @@ async function run(ports: AutomationStudioAnswerFirstFlowRunPorts, assembly: Ass
   const parking = automationStudioAnswerFirstFlowRunPersonCheckPort(ports.personCheck, () => { askedNobody = true; }, halt);
   const use = ports.inputUse;
   const opened: { session?: AutomationStudioGraphInputUseSession } = {};
-  const own = gatedOptions(ports, assembly, engine, watch, signal, startedAt, claimedActs, parking, pages, automationStudioFlowHumanness(parentFlow.metadata), use ? (entry) => (opened.session = use.open(entry)).port : undefined);
+  const own = gatedOptions(ports, engine, watch, signal, startedAt, claimedActs, parking, pages, automationStudioFlowHumanness(parentFlow.metadata), use ? (entry) => (opened.session = use.open(entry)).port : undefined);
   // Outside the act gate, so a step the scope refuses is no act of the attempt's.
   const options = scope ? scope.gated(own) : own;
   let executed: Awaited<ReturnType<typeof runAutomationStudioDetachedCandidate>> | undefined;
@@ -253,16 +252,16 @@ async function handedOver(ports: AutomationStudioAnswerFirstFlowRunPorts, ended:
  * person can clear to the person, so a step that asks anything else stops the run and asks nobody
  * (`./person-check-port.ts`, `./permission.ts`). A caller's input values are the run's inputs, so a
  * step bound to one runs with this attempt's value (`./input-bound-steps.ts`). `flowHumanness` is the run Flow's
- * own stored level (header). `inputUse`, where the run opted in, opens its session over exactly the layers assembled here.
+ * own stored level (header). No step count ends the run: it takes the steps it needs while it gets somewhere (`engine/automation/progress/`). `inputUse`, where the run opted in, opens its session over exactly the layers assembled here.
  * The gate gets the run's host scope, so a press an earlier attempt held only to a look gets that look (`../run-acts/run-gate.ts`).
  */
-function gatedOptions(ports: AutomationStudioAnswerFirstFlowRunPorts, assembly: Assembled, engine: AutomationStudioAnswerFirstFlowRunEngine, watch: AutomationStudioAnswerFirstFlowRunWatch, signal: AbortSignal, referenceNow: number, claimedActs: ReadonlySet<string>, parking: AutomationStudioParkingPort | undefined, pages: AutomationStudioAnswerFirstFlowRunLivePages, flowHumanness: number | undefined, inputUse: ((entry: AutomationStudioInputUseEntry) => AutomationStudioGraphInputUsePort) | undefined): AutomationStudioGraphExecutionOptions {
+function gatedOptions(ports: AutomationStudioAnswerFirstFlowRunPorts, engine: AutomationStudioAnswerFirstFlowRunEngine, watch: AutomationStudioAnswerFirstFlowRunWatch, signal: AbortSignal, referenceNow: number, claimedActs: ReadonlySet<string>, parking: AutomationStudioParkingPort | undefined, pages: AutomationStudioAnswerFirstFlowRunLivePages, flowHumanness: number | undefined, inputUse: ((entry: AutomationStudioInputUseEntry) => AutomationStudioGraphInputUsePort) | undefined): AutomationStudioGraphExecutionOptions {
   const { parking: _theEnginesThread, ...given } = engine.graphOptions({ runId: ports.runId, signal });
   const inputs = ports.input.caller?.inputs;
   const caller = inputs ? structuredClone(inputs) : undefined;
   const port = inputUse?.(entryOf(given.inputs, caller));
   const humanness = resolveHumanness({ runOption: ports.input.caller?.humanness, task: ports.storedHumanness?.task, flow: flowHumanness, startingValue: ports.input.humanness });
-  const own: AutomationStudioGraphExecutionOptions = { ...given, ...(given.maxSteps === undefined ? { maxSteps: automationStudioAnswerFirstFlowRunStepBound(assembly.buildPlan) } : {}), referenceNow, onRecordBatch: async (batch) => {
+  const own: AutomationStudioGraphExecutionOptions = { ...given, referenceNow, onRecordBatch: async (batch) => {
     const stored = await ports.sink.recordBatch(batch);
     pages.captured(batch);
     return stored;

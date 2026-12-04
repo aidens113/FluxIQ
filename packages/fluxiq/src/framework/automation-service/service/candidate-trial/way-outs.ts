@@ -6,11 +6,8 @@
 
 import type { AutomationStudioNodeAttemptTrace } from "../../executor/index.ts";
 
-/** The most references one trial asks the domain to name. */
-const MAX_WAY_OUTS = 24;
-
-/** The way-out references the client reported in `attempts`, each once, in order, at most `MAX_WAY_OUTS`. */
+/** The way-out references the client reported in `attempts`, each once, in order. */
 export function automationStudioTrialWayOuts(attempts: readonly AutomationStudioNodeAttemptTrace[]): string[] {
   const wayOuts = attempts.flatMap((attempt) => (attempt.clearedLayers ?? []).flatMap((layer) => (layer.wayOut === undefined ? [] : [layer.wayOut])));
-  return [...new Set(wayOuts)].slice(0, MAX_WAY_OUTS);
+  return [...new Set(wayOuts)];
 }

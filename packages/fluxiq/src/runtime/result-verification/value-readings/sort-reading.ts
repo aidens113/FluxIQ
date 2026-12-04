@@ -20,10 +20,9 @@ import {
   type AutomationStudioRecordSortReading
 } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../core/index.ts";
+import { modelViewAllowance, type ModelViewAllowance } from "../../model-presentation/index.ts";
 import type { AutomationStudioResultSortRead } from "../record-set-summary.ts";
 
-/** The most rows whose reading is said per key. */
-const READINGS_SHOWN = 4;
 /** What a screened cell reads as in a summary row (`../result-summary.ts`). */
 const WITHHELD_VALUE = "[withheld]";
 const DAY_MS = 86_400_000;
@@ -39,6 +38,8 @@ const KIND_WORDS: Record<AutomationStudioRecordSortReading, string> = { date: "a
 /** Each key Core can say on `rows`, in key order; `now` anchors relative dates, as the sort's did. */
 export function automationStudioResultSortReadings(keys: readonly AutomationStudioRecordSortKey[], rows: readonly JsonObject[], now: number): AutomationStudioResultSortRead[] {
   const said: AutomationStudioResultSortRead[] = [];
+  // The readings the keys quote draw on one model-view allowance, in key order; no count of rows decides how many are said.
+  const allowance = modelViewAllowance();
   for (const [position, key] of keys.entries()) {
     const cells = rows.map((row) => (Object.hasOwn(row, key.field) ? row[key.field] : undefined));
     if (!cells.some((cell) => cell !== undefined && cell !== null) || cells.includes(WITHHELD_VALUE)) continue;
@@ -50,7 +51,7 @@ export function automationStudioResultSortReadings(keys: readonly AutomationStud
     const lead = `${first ? "Core sorts this answer by" : "Then, among rows the keys before tie, by"} ${key.field}, ${ORDER_WORDS[kind][key.order]}, reading ${key.field} as ${KIND_WORDS[kind]}: ${read} of ${rows.length} rows state one`;
     const rest = read < rows.length ? `; the other ${rows.length - read} state none and come last` : "";
     const order = inOrder === undefined ? "" : inOrder ? " The rows above are in that order." : " The rows above are not in that order.";
-    const readings = kind === "text" ? "" : ` Read: ${readingsOf(cells, values, kind)}.`;
+    const readings = kind === "text" ? "" : ` Read: ${readingsOf(cells, values, kind, allowance)}.`;
     said.push({ field: key.field, ...(inOrder !== undefined ? { inOrder } : {}), said: `${lead}${rest}.${order}${readings}` });
   }
   return said;
@@ -69,19 +70,18 @@ function ordered(values: ReadonlyArray<number | string | undefined>, order: Auto
   return true;
 }
 
-/** The first rows' readings: `"Posted 3 days ago" as 2026-10-10`, and how many more rows there are. */
-function readingsOf(cells: readonly unknown[], values: ReadonlyArray<number | string | undefined>, kind: AutomationStudioRecordSortReading): string {
-  const shownValues = values.slice(0, READINGS_SHOWN);
-  const withTime = kind === "date" && sharesADay(shownValues);
-  const shown = cells.slice(0, READINGS_SHOWN).map((cell, index) => {
-    const value = shownValues[index];
-    // A value with parts (a row's own node, a record) holds more than its column shows, so neither it nor what was read of it is quoted.
-    if (typeof cell === "object" && cell !== null) return `a value with parts as ${value === undefined ? `no ${kind}` : KIND_WORDS[kind]}`;
-    const text = typeof cell === "string" ? cell.replace(/\s+/gu, " ").trim() : JSON.stringify(cell ?? null);
+/** The rows' readings, in order, while they fit the allowance: `"Posted 3 days ago" as 2026-10-10`, and how many more rows there are. */
+function readingsOf(cells: readonly unknown[], values: ReadonlyArray<number | string | undefined>, kind: AutomationStudioRecordSortReading, allowance: ModelViewAllowance): string {
+  // A value with parts (a row's own node, a record) holds more than its column shows, so neither it nor what was read of it is quoted (`text` undefined).
+  const rows = cells.map((cell, index) => ({ text: typeof cell === "object" && cell !== null ? undefined : typeof cell === "string" ? cell.replace(/\s+/gu, " ").trim() : JSON.stringify(cell ?? null), value: values[index] }));
+  const fit = allowance.first(rows);
+  const withTime = kind === "date" && sharesADay(fit.shown.map((row) => row.value));
+  const shown = fit.shown.map(({ text, value }) => {
+    if (text === undefined) return `a value with parts as ${value === undefined ? `no ${kind}` : KIND_WORDS[kind]}`;
     const as = value === undefined ? `no ${kind}` : kind === "date" && typeof value === "number" ? dateText(value, withTime) : String(value);
     return `${JSON.stringify(text)} as ${as}`;
   });
-  const more = cells.length - shown.length;
+  const more = fit.leftOut;
   return `${shown.join("; ")}${more > 0 ? `; and ${more} more ${more === 1 ? "row" : "rows"}` : ""}`;
 }
 

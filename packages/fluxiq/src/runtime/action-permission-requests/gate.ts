@@ -47,9 +47,9 @@
 // an internal id, text the model never saw -- is withheld, and the request says
 // "a control it cannot name here" instead. Withheld, not refused: the person is
 // still asked, with the action, the consequence and the reason intact, and
-// nothing new leaves the domain to ask them. The gate keeps a bounded amount of
-// what was shown, forgetting the oldest first, so a name shown only long ago
-// may be withheld and a name on the page in front of the model never is.
+// nothing new leaves the domain to ask them. The gate is its build's or run's
+// own: it keeps everything that was shown until it is let go with it, so a name
+// is withheld only when the model was never shown it, however long ago it was.
 //
 // **A task's own question, and the answer a chat already gave (t976).** A caller
 // that asks once when a task starts raises that question here
@@ -65,11 +65,12 @@ import type { JsonValue } from "../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../llm/index.ts";
 import { automationStudioConsequencesInOrder, isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "./consequences.ts";
 import { automationStudioDestructiveConsequences } from "./destructive.ts";
-import { AUTOMATION_STUDIO_ACTION_DECLARATIONS_MAX, type AutomationStudioActionDeclarationRecord } from "./declared.ts";
+import type { AutomationStudioActionDeclarationRecord } from "./declared.ts";
 import { AutomationStudioActionDeclarationError, readAutomationStudioActionDeclaration, type AutomationStudioActionPermissionCheck, type AutomationStudioActionPermissionVerdict } from "./declaration.ts";
 import type { AutomationStudioInstructedConsequence } from "./instructed.ts";
 import { automationStudioActionPermissionProjection } from "./projection.ts";
 import { automationStudioActionAssessmentEffect, beginAutomationStudioActionAssessment } from "./assessment-observation/index.ts";
+import { AutomationStudioActionPermissionShownText } from "./shown-text.ts";
 import { AUTOMATION_STUDIO_ACTION_PERMISSION_TASK_START, automationStudioActionPermissionTaskStartSentence, isAutomationStudioActionPermissionTaskStart } from "./task-start.ts";
 import {
   AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX,
@@ -84,15 +85,6 @@ import {
 
 /** No class instructed: the answer when there is no instruction to read, or reading it failed. */
 const NOTHING_INSTRUCTED: readonly AutomationStudioInstructedConsequence[] = Object.freeze([]);
-
-/**
- * How much shown text a gate keeps to find names in. Past it, the text shown
- * longest ago is forgotten first, so what the model saw most recently -- the
- * page it is acting on -- can always be named. Until t195-w20g the gate stopped
- * recording at the budget instead, so on a long build the last control shown,
- * "Place order", was asked about unnamed and a person was right to refuse it.
- */
-const MAX_SHOWN_CHARACTERS = 4_000_000;
 
 export type AutomationStudioActionPermissionGateInput = {
   /** What the person allowed this run. Absent permits nothing. */
@@ -126,12 +118,11 @@ export type AutomationStudioActionPermissionGateInput = {
 export class AutomationStudioActionPermissionGate {
   private readonly permitted: Set<AutomationStudioActionConsequence>;
   /**
-   * Every distinct string shown, normalised, oldest first. A string shown again
-   * moves to the newest end rather than counting twice, so a header and footer
-   * on every page cost the budget once and are never the first forgotten.
+   * What the run was shown, kept as long as the gate is, each piece of it once (`./shown-text.ts`). No budget forgets
+   * any of it (t1131): until t195-w20g the gate stopped recording at one, and until t1131 it forgot the oldest, so on
+   * a long build a control the model had been shown was asked about unnamed and a person was right to refuse it.
    */
-  private readonly shown = new Set<string>();
-  private shownCharacters = 0;
+  private readonly shown = new AutomationStudioActionPermissionShownText();
   private readonly records: AutomationStudioActionDeclarationRecord[] = [];
   /** Raised and not declined: still waiting, or nobody answered. While it stands, no new request is raised. */
   private outstanding: AutomationStudioActionPermissionRequest | undefined;
@@ -354,23 +345,12 @@ export class AutomationStudioActionPermissionGate {
     while (pending.length) {
       const item = pending.pop();
       if (typeof item === "string") {
-        const text = normalised(item);
-        if (!text) continue;
-        if (this.shown.delete(text)) this.shownCharacters -= text.length;
-        this.shown.add(text);
-        this.shownCharacters += text.length;
+        this.shown.note(item);
         continue;
       }
       if (!item || typeof item !== "object" || seen.has(item)) continue;
       seen.add(item);
       for (const child of Array.isArray(item) ? item : Object.values(item)) pending.push(child);
-    }
-    // Forget the oldest first. The newest string is always kept, even alone
-    // over the budget: it is what the model is looking at now.
-    for (const oldest of this.shown) {
-      if (this.shownCharacters <= MAX_SHOWN_CHARACTERS || this.shown.size <= 1) break;
-      this.shown.delete(oldest);
-      this.shownCharacters -= oldest.length;
     }
   }
 
@@ -402,26 +382,22 @@ export class AutomationStudioActionPermissionGate {
       const targetsKey = JSON.stringify(read.targets);
       const record = (verdict: AutomationStudioActionPermissionVerdict): AutomationStudioActionPermissionVerdict => {
         assessment.settle({ effect: observedEffect, permitted: verdict.permitted });
-        if (this.records.length < AUTOMATION_STUDIO_ACTION_DECLARATIONS_MAX) {
-          // Every field by name, and an absent one omitted rather than spread
-          // in: this record travels to a person and to a stored proposal, so a
-          // renamed field must be a compile error here.
-          const entry: AutomationStudioActionDeclarationRecord = {
-            action: { kind: action.kind, id: action.id, ref: action.ref, verb: read.verb, effect },
-            control: { name: controlName, kind: read.controlKind },
-            consequences: [...consequences],
-            permitted: verdict.permitted
-          };
-          if (!verdict.permitted) entry.missing = [...verdict.missing];
-          if (!verdict.permitted && verdict.requestId !== null) entry.requestId = verdict.requestId;
-          if (disregarded.length) entry.disregarded = [...disregarded];
-          if (action.undoes) entry.undoes = action.undoes.act;
-          this.records.push(entry);
-        }
+        // Every field by name, and an absent one omitted rather than spread
+        // in: this record travels to a person and to a stored proposal, so a
+        // renamed field must be a compile error here.
+        const entry: AutomationStudioActionDeclarationRecord = {
+          action: { kind: action.kind, id: action.id, ref: action.ref, verb: read.verb, effect },
+          control: { name: controlName, kind: read.controlKind },
+          consequences: [...consequences],
+          permitted: verdict.permitted
+        };
+        if (!verdict.permitted) entry.missing = [...verdict.missing];
+        if (!verdict.permitted && verdict.requestId !== null) entry.requestId = verdict.requestId;
+        if (disregarded.length) entry.disregarded = [...disregarded];
+        if (action.undoes) entry.undoes = action.undoes.act;
+        this.records.push(entry);
         return verdict;
       };
-      // A host's private repeat scope can only refuse; ordinary permission still decides every other action.
-      if (assessment.veto(observedEffect)) return record({ permitted: false, missing: [], requestId: null });
       // An action that says it causes nothing lasting is permitted without
       // reading the instruction: there is nothing to permit, and a run whose
       // every action answers this way must not be charged for a derivation it
@@ -536,16 +512,9 @@ export class AutomationStudioActionPermissionGate {
     return outcome.entries;
   }
 
-  /** Whether the name appears in anything the model was shown and the gate still keeps. */
-  private wasShown(name: string): boolean {
-    if (this.shown.has(name)) return true;
-    for (const text of this.shown) if (text.includes(name)) return true;
-    return false;
-  }
-
   /** The name as a request may carry it, or `null` when it was never shown. */
   private carriedName(name: string): string | null {
-    if (!this.wasShown(name)) return null;
+    if (!this.shown.holds(name)) return null;
     const bounded = name.length > AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX
       ? `${name.slice(0, AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX - 3).trimEnd()}...`
       : name;
@@ -568,10 +537,6 @@ export const automationStudioActionPermissionDenied: AutomationStudioActionPermi
   // outlasts it, so there is nobody who would need to be asked.
   const projection = automationStudioActionPermissionProjection(read);
   const observedEffect = automationStudioActionAssessmentEffect(read, projection);
-  if (assessment.veto(observedEffect)) {
-    assessment.settle({ effect: observedEffect, permitted: false });
-    return { permitted: false, missing: [], requestId: null };
-  }
   // Nor is there anybody to ask about making or editing something: those are
   // not gated anywhere (`destructive.ts`), so having no run behind the action
   // changes nothing about them. What it changes is that a gated class has no
@@ -587,8 +552,4 @@ function shownValue(execution: JsonValue | AutomationStudioLlmEvidenceToolExecut
     return (execution as AutomationStudioLlmEvidenceToolExecutionResult).evidence;
   }
   return execution;
-}
-
-function normalised(text: string): string {
-  return text.replace(/\s+/gu, " ").trim();
 }

@@ -38,6 +38,7 @@ describe("a row nobody is working on", () => {
 
   it.each([
     [{ status: "waiting_for_person", waitingFor: "interrupted" }],
+    [{ status: "waiting_for_person", waitingFor: "client_not_connected" }],
     [{ status: "achieved", endedAtMs: 200 }],
     [{ status: "budget_out", endedAtMs: 200 }],
     [{ status: "stopped_by_person", endedAtMs: 200 }]

@@ -9,6 +9,8 @@ type ComputeControlState = {
   leases: ComputeLease[];
 };
 
+const COMMAND_PREVIEW_ROWS = 100;
+
 export class ComputeControlService {
   private readonly nodes = new Map<string, ComputeNode>();
   private readonly commands = new Map<string, ComputeCommand>();
@@ -141,7 +143,9 @@ export class ComputeControlService {
     await this.load();
     return {
       nodes: [...this.nodes.values()].sort((left, right) => left.label.localeCompare(right.label)),
-      commands: [...this.commands.values()].sort((left, right) => right.createdAtMs - left.createdAtMs).slice(0, 100),
+      // A preview of the newest commands; every command is kept in the store and counted here.
+      commands: [...this.commands.values()].sort((left, right) => right.createdAtMs - left.createdAtMs).slice(0, COMMAND_PREVIEW_ROWS),
+      commandsTotal: this.commands.size,
       leases: [...this.leases.values()]
         .filter((lease) => lease.expiresAtMs > nowMs)
         .sort((left, right) => left.expiresAtMs - right.expiresAtMs)
@@ -162,7 +166,7 @@ export class ComputeControlService {
     if (!this.store) return;
     await this.store.write({
       nodes: [...this.nodes.values()],
-      commands: [...this.commands.values()].sort((left, right) => right.createdAtMs - left.createdAtMs).slice(0, 500),
+      commands: [...this.commands.values()].sort((left, right) => right.createdAtMs - left.createdAtMs),
       leases: [...this.leases.values()]
     });
   }

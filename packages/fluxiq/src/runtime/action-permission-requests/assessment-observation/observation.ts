@@ -1,4 +1,4 @@
-import { readAutomationStudioResolvedActionEffect, type AutomationStudioResolvedActionEffect } from "../../../framework/automation-service/nodes/action-effect/index.ts";
+import { readAutomationStudioResolvedActionEffect } from "../../../framework/automation-service/nodes/action-effect/index.ts";
 import { automationStudioActionAssessmentScopes } from "./context.ts";
 import type { AutomationStudioActionAssessmentSettled, AutomationStudioActionAssessmentSource, AutomationStudioActionAssessmentTicket } from "./types.ts";
 
@@ -11,18 +11,6 @@ export function beginAutomationStudioActionAssessment(source?: AutomationStudioA
     scope.observe(owned === undefined ? { kind: "started", identity } : { kind: "started", identity, source: owned });
   }
   return Object.freeze({
-    veto(effect: AutomationStudioResolvedActionEffect) {
-      let denied = false;
-      for (const scope of scopes) {
-        try {
-          const input = owned === undefined ? { identity, effect } : { identity, source: owned, effect };
-          if (scope.veto?.(input) === true) denied = true;
-        } catch {
-          denied = true;
-        }
-      }
-      return denied;
-    },
     settle(value: AutomationStudioActionAssessmentSettled) {
       const effect = readAutomationStudioResolvedActionEffect(value.effect);
       Object.freeze(effect.permissionConsequences);

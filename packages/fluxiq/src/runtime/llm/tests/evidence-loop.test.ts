@@ -329,7 +329,7 @@ describe("the total the loop gathers", () => {
   it("never ends evidence_limit, however much is gathered", async () => {
     let call = 0;
     const result = await runAutomationStudioLlmEvidenceLoop({
-      tools, unusableDecisions: { stalled: () => new Error("stalled") },
+      tools, unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {},
       decide: async () => (call += 1) <= 11 ? pageCall(call) : { kind: "complete", result: {} },
       executeTool: async ({ value }) => ({ page: value.page ?? null, text: "x".repeat(200_000) })
     });
@@ -575,18 +575,20 @@ describe("the routing words of an amendment", () => {
     expect(read({ step: 2, change: "repeat", while: 3, most: 500 })).toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", while: 3, most: 500 }] });
     expect(read({ step: 2, change: "repeat", while: 0 })).toBeUndefined();
     expect(read({ step: 2, change: "repeat", while: 3, over: 1 })).toBeUndefined();
-    for (const most of [0, 501, 2.5, "5", -1]) expect(read({ step: 2, change: "repeat", while: 3, most })).toBeUndefined();
+    expect(read({ step: 2, change: "repeat", while: 3, most: 900 }), "past the 500 once refused").toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", while: 3, most: 900 }] });
+    for (const most of [0, 2.5, "5", -1]) expect(read({ step: 2, change: "repeat", while: 3, most })).toBeUndefined();
     expect(read({ step: 2, change: "repeat", while: 3, through: 4 })).toBeUndefined();
   });
 
   // F5 (`run-mvecxeci-1c2cc227`): beside a repeat over a listing, most takes only its first rows (For Each's
-  // stopAfter, up to 10,000). It still means nothing on a change that is not a repeat.
+  // stopAfter). It still means nothing on a change that is not a repeat.
   it("reads most beside a repeat over a listing as its first rows, and leaves out a bound with no repeat", () => {
     const read = (amendment: Record<string, unknown>) => automationStudioLlmEvidenceParseDecision({ kind: "amend_draft", amendments: [amendment] });
     expect(read({ step: 2, change: "repeat", over: 1, most: 5 })).toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", over: 1, most: 5 }] });
     expect(read({ step: 2, change: "repeat", most: 3 })).toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", most: 3 }] });
     expect(read({ step: 2, change: "repeat", over: 1, most: 10_000 })).toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", over: 1, most: 10_000 }] });
-    for (const most of [0, 10_001, 2.5, "5", -1]) expect(read({ step: 2, change: "repeat", over: 1, most })).toBeUndefined();
+    expect(read({ step: 2, change: "repeat", over: 1, most: 20_000 }), "past the 10,000 once refused").toEqual({ kind: "amend_draft", amendments: [{ step: 2, change: "repeat", over: 1, most: 20_000 }] });
+    for (const most of [0, 2.5, "5", -1]) expect(read({ step: 2, change: "repeat", over: 1, most })).toBeUndefined();
     expect(read({ step: 2, change: "drop", most: 3 })).toBeUndefined();
   });
 
@@ -628,7 +630,7 @@ describe("the opening arrival (F31)", () => {
       const executeTool = vi.fn(async (call: { callId: string }) => { order.push(`run:${call.callId}`); return arrived; });
       const decide = vi.fn(async () => { order.push("decide"); return complete; });
       const result = await runAutomationStudioLlmEvidenceLoop({
-        tools: [runNode({ input: look, arrival })], decide, executeTool, dryRun: false, unusableDecisions: { stalled }
+        tools: [runNode({ input: look, arrival })], decide, executeTool, dryRun: false, unusableDecisions: { stalled }, waitForProvider: async () => {}
       });
       // The arrival, not the look, and no provider call before it.
       expect(executeTool).toHaveBeenCalledTimes(1);
@@ -647,7 +649,7 @@ describe("the opening arrival (F31)", () => {
       const decide = vi.fn().mockResolvedValueOnce({ kind: "tool_call", callId: "call.1", toolId: "core.run_node", input: look }).mockResolvedValueOnce(complete);
       await runAutomationStudioLlmEvidenceLoop({
         tools: [runNode({ input: look, arrival })], decide, executeTool: vi.fn().mockResolvedValueOnce(arrived).mockResolvedValueOnce(looked),
-        dryRun: false, unusableDecisions: { stalled }
+        dryRun: false, unusableDecisions: { stalled }, waitForProvider: async () => {}
       });
       const history = JSON.stringify(shownAt(decide, 1).find((entry) => entry.toolId === "core.evidence_history")?.value ?? null);
       expect(history).toContain("initial.core.run_node");
@@ -658,7 +660,7 @@ describe("the opening arrival (F31)", () => {
       const decide = vi.fn().mockResolvedValueOnce(complete);
       const result = await runAutomationStudioLlmEvidenceLoop({
         tools: [runNode({ input: look, arrival })], decide, executeTool: vi.fn().mockRejectedValue(new Error("offline")),
-        dryRun: false, toolFailures: "observe", unusableDecisions: { stalled }
+        dryRun: false, toolFailures: "observe", unusableDecisions: { stalled }, waitForProvider: async () => {}
       });
       expect(result.steps.filter((step) => step.disposition === "kept")).toEqual([]);
       expect(result.trace[0]).toMatchObject({ iteration: 0, callId: "initial.core.run_node", resultCode: "llm_evidence_loop.tool_failed" });
@@ -668,7 +670,7 @@ describe("the opening arrival (F31)", () => {
     it("takes the free look exactly as before when no arrival is declared", async () => {
       const executeTool = vi.fn().mockResolvedValue({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: false, draft: { actionId: "web.output.dom-capture", effect: "observe", proposes: false } });
       const result = await runAutomationStudioLlmEvidenceLoop({
-        tools: [runNode({ input: look })], decide: vi.fn().mockResolvedValueOnce(complete), executeTool, dryRun: false, unusableDecisions: { stalled }
+        tools: [runNode({ input: look })], decide: vi.fn().mockResolvedValueOnce(complete), executeTool, dryRun: false, unusableDecisions: { stalled }, waitForProvider: async () => {}
       });
       expect(executeTool.mock.calls[0]![0]).toMatchObject({ callId: "initial.core.run_node", value: look });
       expect(result.steps.map((step) => step.disposition)).toEqual(["taken"]);
@@ -719,7 +721,7 @@ describe("the route the person named, in the loop", () => {
     const unsubscribe = automationStudioActivityHub.subscribe((event) => seen.push(event.label));
     const result = await runWithAutomationStudioActivity({ kind: "build", id: "b1", projectId: "p1" }, () => runAutomationStudioLlmEvidenceLoop(observeAutomationStudioEvidenceLoop(automationStudioLlmEvidenceLoopRouteChecked({
       tools: routeTools, decide, executeTool: routePressing, dryRun: false, propagateDecisionErrors: true, checkCompletion,
-      unusableDecisions: { stalled: () => new Error("stalled") },
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {},
       draft: { route, routeCheck }
     })))).finally(unsubscribe);
     expect(seen).toContain("The proposed Flow was sent back to be fixed");

@@ -107,7 +107,7 @@ export class ProductionRunnerService {
         loopsCompleted,
         nextRunAtMs: completed ? null : Date.now() + (run.waitMs ?? 0),
         updatedAtMs: Date.now(),
-        executions: [...(run.executions ?? []), execution].slice(-100)
+        executions: [...(run.executions ?? []), execution]
       };
       if (completed) next.stoppedAtMs = Date.now();
       else if (run.stoppedAtMs !== undefined) next.stoppedAtMs = run.stoppedAtMs;
@@ -126,7 +126,7 @@ export class ProductionRunnerService {
         status: "failed",
         stoppedAtMs: Date.now(),
         updatedAtMs: Date.now(),
-        executions: [...(run.executions ?? []), execution].slice(-100)
+        executions: [...(run.executions ?? []), execution]
       };
       this.runs.set(failed.id, failed);
       await this.persist();
@@ -166,7 +166,9 @@ export class ProductionRunnerService {
     const targets = [...this.targets.values()].filter((target) => !domain || target.domainId?.trim().toLowerCase() === domain || !target.domainId);
     return {
       targets: targets.sort((left, right) => left.name.localeCompare(right.name)),
-      runs: runs.sort((left, right) => (right.startedAtMs ?? 0) - (left.startedAtMs ?? 0)).slice(0, 100)
+      // A preview of the newest runs; every run is kept in the store and counted here.
+      runs: runs.sort((left, right) => (right.startedAtMs ?? 0) - (left.startedAtMs ?? 0)).slice(0, RUN_PREVIEW_ROWS),
+      runsTotal: runs.length
     };
   }
 
@@ -189,10 +191,12 @@ export class ProductionRunnerService {
     if (!this.store) return;
     await this.store.write({
       targets: [...this.targets.values()],
-      runs: [...this.runs.values()].sort((left, right) => (right.startedAtMs ?? 0) - (left.startedAtMs ?? 0)).slice(0, 500)
+      runs: [...this.runs.values()].sort((left, right) => (right.startedAtMs ?? 0) - (left.startedAtMs ?? 0))
     });
   }
 }
+
+const RUN_PREVIEW_ROWS = 100;
 
 function defaultDispatcher(): ProductionRunDispatcher {
   return {

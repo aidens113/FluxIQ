@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { runInputs } from "../model";
 import type { OutlinePort } from "../wire";
-import { PersonNeededModal, type PersonAsk } from "../../automation-studio/fluxnode-runs";
+import { PersonNeededModal, WaitingRunCard, WaitingRuns, type PersonAsk } from "../../automation-studio/fluxnode-runs";
 import type { RunState } from "./use-run";
 
 /**
  * The Run button, the Flow's inputs when it needs some, and where the run is. Running is never
  * gated by a PIN; what a run may do is the Flow's own declared scope.
  */
-export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]; ask(): void; cancel(): void; start(inputs: Record<string, unknown>): void; stop(): void; takeControl(): void; returnControl(): void; person: PersonAsk }) {
+export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]; ask(): void; cancel(): void; start(inputs: Record<string, unknown>): void; stop(): void; takeControl(): void; returnControl(): void; carriedOn(runId: string): void; flowId?: string | undefined; person: PersonAsk }) {
   const { run, needs } = props;
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string>();
@@ -55,6 +55,8 @@ export function RunControl(props: { run: RunState; needs: readonly OutlinePort[]
         {run.state === "lost" ? <>This page stopped waiting for the run; it may still be going. {runLink(run.runId, "Open it in Runs")}</> : null}
         {run.state === "refused" ? <>The Flow could not be run: {run.reason}{run.runId ? <> {runLink(run.runId, "See the run")}</> : null}</> : null}
       </p>
+      {run.state === "ended" ? <WaitingRunCard key={run.runId} result={run.result} onCarriedOn={props.carriedOn} /> : null}
+      {props.flowId !== undefined && run.state !== "running" ? <WaitingRuns flowId={props.flowId} except={run.state === "ended" ? run.runId : undefined} onCarriedOn={props.carriedOn} /> : null}
       <PersonNeededModal ask={props.person} />
     </div>
   );

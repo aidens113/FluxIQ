@@ -7,7 +7,9 @@ type Scope = { projectId: string; flowId: string };
  * The rows each run's reads came back with, as `core.show_more` reaches them.
  * Owned as the run's views are: `release` is called where theirs are, when the
  * last thing that may name them ends, and nothing else lets them go. An id is
- * never given twice within a run. The rows themselves are the read's own, held
+ * never given twice within a run, a run that goes on in a restarted host
+ * included (`given`, `resume`): its earlier rows are gone, and their ids name
+ * none. The rows themselves are the read's own, held
  * by reference and never cut.
  */
 export class EnvironmentRunData {
@@ -27,6 +29,16 @@ export class EnvironmentRunData {
 
   table(scope: Scope, id: string): EnvironmentRowTable | undefined {
     return this.#scopes.get(keyOf(scope))?.tables.get(id);
+  }
+
+  /** How many reads' rows the run has been given ids for. */
+  given(scope: Scope): number {
+    return (this.#scopes.get(keyOf(scope))?.next ?? 1) - 1;
+  }
+
+  /** A run an earlier process left, which gave ids to `given` reads' rows. */
+  resume(scope: Scope, given: number): void {
+    this.#scopes.set(keyOf(scope), { next: given + 1, tables: new Map() });
   }
 
   release(scope: Scope): void {

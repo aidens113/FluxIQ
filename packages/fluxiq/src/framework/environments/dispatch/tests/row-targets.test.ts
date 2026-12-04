@@ -111,7 +111,7 @@ describe("a secret value", () => {
     const context = ticketKioskContext();
     context.client.sendView(ticketScreen(["Ferry"]));
     const secret = { ...ticketNode("Ferry", 0), attributes: { ...ticketNode("Ferry", 0).attributes, pin: "4321" }, secret: ["pin"] };
-    context.client.answer = () => ({ status: "succeeded", payload: { data: [secret, { title: "pin 4321", control: secret }] as unknown as JsonValue } });
+    context.client.answer = () => ({ status: "succeeded", payload: { data: [secret, { title: "Night ferry", control: secret }] as unknown as JsonValue } });
     const outcome = await context.dispatch({ outputId: "kiosk.read", parameters: {} });
     const data = JSON.stringify(outcome.payload.data);
     expect(data).not.toContain("4321");

@@ -1,5 +1,6 @@
 import { AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "../../catalog/index.ts";
 import type { AutomationStudioLlmUsageSummary } from "../../contracts/index.ts";
+import { estimateAutomationStudioLlmTokensFromUtf8Bytes } from "../../limits/index.ts";
 import { isRecord } from "../../transport/index.ts";
 
 // USD/MTok, read from the official pricing page 2026-11-05: Sonnet 5.5 and Opus
@@ -47,6 +48,21 @@ export function automationStudioAnthropicUsage(value: unknown, model: Automation
     cacheHitInputTokens: hit, cacheMissInputTokens: inputTokens - hit,
     estimatedCostUsd: estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, hit, model, write, hour)
   };
+}
+
+/**
+ * What a call that failed part-way is measured at: its input as `usage` counts it, split by cache as it is billed, or,
+ * before the provider said, as Core measured the body sent, all of it uncached; and its output as the bytes that arrived
+ * measure, never less than `usage` counts.
+ */
+export function automationStudioAnthropicMeasuredUsage(measured: { usage?: unknown; bodyBytes?: number; outputBytes?: number }, model: AutomationStudioAnthropicModel): AutomationStudioLlmUsageSummary | undefined {
+  const received = estimateAutomationStudioLlmTokensFromUtf8Bytes(measured.outputBytes ?? 0);
+  if (measured.usage !== undefined) {
+    if (!isRecord(measured.usage)) return undefined;
+    const counted = count(measured.usage.output_tokens) ? measured.usage.output_tokens : 0;
+    return automationStudioAnthropicUsage({ ...measured.usage, output_tokens: Math.max(counted, received) }, model);
+  }
+  return automationStudioAnthropicUsage({ input_tokens: estimateAutomationStudioLlmTokensFromUtf8Bytes(measured.bodyBytes ?? 0), output_tokens: received }, model);
 }
 
 /** What a reply says it wrote to the cache, for the step log: the usage summary every other reader holds has no such field. */

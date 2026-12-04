@@ -16,8 +16,6 @@
 
 /** The trial verdicts, as `../candidate/contracts.ts` names them; written out here so the diagnostic imports nothing of the authoring loop. */
 const VERDICTS = ["yes", "no", "unsure", "not_judged", "execution_failed"] as const;
-/** The most trials a failure names; later ones are counted only by `trialCount`. */
-const MAX_TRIALS = 16;
 const MAX_COUNT = 10_000;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/u;
 const CODE = /^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/u;
@@ -41,8 +39,8 @@ export type AutomationStudioFlowBootstrapCandidateKeptTrial = {
  *   build was stopped).
  * - `revision`, `digest`: that latest accepted revision; absent with no
  *   accepted submission.
- * - `trials`: the first sixteen trials in the order they ran; `trialCount`
- *   counts them all.
+ * - `trials`: every trial, in the order it ran; `trialCount` counts them
+ *   all, a trial whose verdict or revision would not read back among them.
  */
 export type AutomationStudioFlowBootstrapCandidateKept = {
   candidateId: string;
@@ -62,7 +60,7 @@ export function parseAutomationStudioFlowBootstrapCandidateKept(value: unknown):
   if ((value.revision === undefined) !== (value.digest === undefined)) return null;
   if (value.revision !== undefined && (!count(value.revision) || typeof value.digest !== "string" || !ID.test(value.digest))) return null;
   if (value.draft === "saved" && value.revision === undefined) return null;
-  if (!count(value.trialCount) || !Array.isArray(value.trials) || value.trials.length > MAX_TRIALS || value.trials.length > (value.trialCount as number)) return null;
+  if (!count(value.trialCount) || !Array.isArray(value.trials) || value.trials.length > (value.trialCount as number)) return null;
   const trials: AutomationStudioFlowBootstrapCandidateKeptTrial[] = [];
   for (const trial of value.trials) {
     if (!isRecord(trial) || !exact(trial, ["revision", "verdict", "trialRunId", "code"]) || !count(trial.revision)) return null;
@@ -80,9 +78,9 @@ export function parseAutomationStudioFlowBootstrapCandidateKept(value: unknown):
 }
 
 /**
- * The record for a failure, from what the build knows: trials past the
- * sixteenth are counted, not named, and a code or id that would not read back
- * is left out rather than taking the whole diagnostic down with it.
+ * The record for a failure, from what the build knows: every trial is named,
+ * and a code or id that would not read back is left out rather than taking
+ * the whole diagnostic down with it.
  */
 export function automationStudioFlowBootstrapCandidateKept(input: {
   candidateId: string;
@@ -90,7 +88,7 @@ export function automationStudioFlowBootstrapCandidateKept(input: {
   latest?: { revision: number; digest: string } | undefined;
   trials: ReadonlyArray<{ revision: number; verdict: string; trialRunId?: string | undefined; code?: string | undefined }>;
 }): AutomationStudioFlowBootstrapCandidateKept {
-  const trials = input.trials.slice(0, MAX_TRIALS).flatMap((trial): AutomationStudioFlowBootstrapCandidateKeptTrial[] => (VERDICTS as readonly string[]).includes(trial.verdict) && count(trial.revision)
+  const trials = input.trials.flatMap((trial): AutomationStudioFlowBootstrapCandidateKeptTrial[] => (VERDICTS as readonly string[]).includes(trial.verdict) && count(trial.revision)
     ? [{ revision: trial.revision, verdict: trial.verdict as AutomationStudioFlowBootstrapCandidateKeptTrial["verdict"],
         ...(trial.trialRunId && ID.test(trial.trialRunId) ? { trialRunId: trial.trialRunId } : {}), ...(trial.code && CODE.test(trial.code) ? { code: trial.code } : {}) }]
     : []);

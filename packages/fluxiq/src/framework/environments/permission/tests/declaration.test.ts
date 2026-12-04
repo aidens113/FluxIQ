@@ -95,11 +95,21 @@ describe("the question about a lasting call", () => {
     expect(said).toContain("text (set when it runs)");
   });
 
-  it("never says an attribute the environment does not show, a ref, or a value that repeats either", async () => {
+  it("says every value the call is made with, whatever a target's unshown attributes or ref say, and none of those", async () => {
     const said = await question(call([ada], { text: "Ask staff-r-ada at r-ada", staffCode: "open-sesame" }), view(ada));
-    expect(said).not.toMatch(/staff-r|open-sesame|r-ada/u);
-    expect(said).toContain("text (not shown here)");
-    expect(said).toContain("staffCode (not shown here)");
+    expect(said).toContain('text "Ask staff-r-ada at r-ada"');
+    expect(said).toContain('staffCode "open-sesame"');
+    expect(await question(call([ada], { copies: 2 }), view(ada))).not.toMatch(/staff-r|r-ada|r-drawer/u);
+  });
+
+  it("says the amount a person is asked to pay, whatever the numbers of the screen are", () => {
+    const shown = paymentScreen();
+    const pay = shown.nodes[3]!.children![0]!;
+    // Every one of them is a number of the Pay control's unshown area, and 12.5 the amount field's.
+    for (const amount of [30, 400, 80, 10, 12.5]) {
+      const made = { action: "pay", params: { target: pay.ref, amount }, nodes: { target: environmentNodeIdentityRecord(environmentNodeRules(kioskEnvironment), pay).attributes } };
+      expect(environmentActionDeclaration(kioskEnvironment, made, ["move_money"], shown)).toMatchObject({ values: [{ name: "amount", value: String(amount) }] });
+    }
   });
 
   it("says no value beside a target that keeps one secret, and none where the target's own secrets are not known", async () => {

@@ -90,11 +90,11 @@ describe("a judge asked on its own request after an unreadable reply", () => {
   });
 });
 
-describe("the page views, within the page budget", () => {
-  it("share one budget in order, each whole while it fits, and say how many lines did not", () => {
+describe("the page views, within the model-view allowance", () => {
+  it("share one allowance (estimated tokens) in order, each whole while it fits, and say how many lines did not", () => {
     const end = { view: view("https://garden.test/basket", ["a".repeat(30), "b".repeat(30), "c".repeat(30)]) };
     const before = view("https://garden.test/search", ["d".repeat(30), "e".repeat(30)]);
-    const shown = AutomationStudioJudgePageViews.read({ endView: end, witnesses: { before } }, true, [], 70)!;
+    const shown = AutomationStudioJudgePageViews.read({ endView: end, witnesses: { before } }, true, [], 24)!;
     expect(shown.endView).toEqual({ text: `${"a".repeat(30)}\n${"b".repeat(30)}`, linesNotShown: 1 });
     expect(shown["witnesses.before"]).toEqual({ text: "", linesNotShown: 2 });
   });

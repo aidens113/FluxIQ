@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayServerMessage, ClientGatewaySession, ClientGatewaySocket } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewaySessionRegistry } from "./sessions.ts";
 import { ClientGatewayTraceTap } from "./trace-tap/index.ts";

@@ -224,10 +224,11 @@ export class AutomationStudioProjectPartStore {
     );
   }
 
-  async listRuns(input: { partId: string; version: number; limit?: number }): Promise<AutomationStudioProjectPartRunRecord[]> {
+  /** Every run of one version, oldest first: a version's trust is judged from all of them. */
+  async listRuns(input: { partId: string; version: number }): Promise<AutomationStudioProjectPartRunRecord[]> {
     const rows = await this.lease.database.all<PartRunRow>(
-      "select * from project_part_runs where part_id = ? and version = ? order by finished_at_ms, run_id limit ?",
-      [requiredId(input.partId, "part"), Math.trunc(input.version), Math.max(1, Math.min(1_000, Math.trunc(input.limit ?? 500)))]
+      "select * from project_part_runs where part_id = ? and version = ? order by finished_at_ms, run_id",
+      [requiredId(input.partId, "part"), Math.trunc(input.version)]
     );
     return rows.map(runFromRow);
   }

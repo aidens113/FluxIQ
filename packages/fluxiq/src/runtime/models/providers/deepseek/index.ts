@@ -4,6 +4,7 @@ export * from "./response-envelope.ts";
 export * from "./completion.ts";
 export * from "./endpoints.ts";
 export * from "./send.ts";
+export * from "./stream.ts";
 export * from "./http-failure.ts";
 export * from "./decision-tools-wire.ts";
 export * from "./tool-call-refusal.ts";

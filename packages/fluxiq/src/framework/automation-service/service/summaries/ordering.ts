@@ -49,3 +49,13 @@ export function compareFlowRunSummaries(
   if (directed !== 0) return directed;
   return direction === "asc" ? left.runId.localeCompare(right.runId) : right.runId.localeCompare(left.runId);
 }
+
+/** Of runs already in order, the first of each Flow, still in that order. */
+export function firstRunOfEachFlow(ordered: readonly AutomationStudioFlowRunSummary[]): AutomationStudioFlowRunSummary[] {
+  const seen = new Set<string>();
+  return ordered.filter((run) => {
+    if (seen.has(run.flowId)) return false;
+    seen.add(run.flowId);
+    return true;
+  });
+}

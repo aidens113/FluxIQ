@@ -4,6 +4,7 @@
 
 import type { AutomationStudioFlowPaths, AutomationStudioProjectPaths } from "../../paths/index.ts";
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
+import { AutomationStudioAnswerFirstHeldEvidence } from "../held-evidence/index.ts";
 import { AutomationStudioAnswerFirstAttemptStore } from "./store.ts";
 
 const STORES = new WeakMap<object, AutomationStudioAnswerFirstAttemptStore>();
@@ -12,7 +13,7 @@ const STORES = new WeakMap<object, AutomationStudioAnswerFirstAttemptStore>();
 export function automationStudioAnswerFirstAttemptStoreOf(owner: object, ports: { paths: Pick<AutomationStudioProjectPaths, "root">; flows: Pick<AutomationStudioFlowPaths, "flowDirectory">; projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure"> }): AutomationStudioAnswerFirstAttemptStore {
   const known = STORES.get(owner);
   if (known) return known;
-  const made = new AutomationStudioAnswerFirstAttemptStore(ports.paths, ports.flows, ports.projects);
+  const made = new AutomationStudioAnswerFirstAttemptStore(ports.paths, ports.flows, ports.projects, (attemptId) => AutomationStudioAnswerFirstHeldEvidence.of(owner).achieved(attemptId));
   STORES.set(owner, made);
   return made;
 }

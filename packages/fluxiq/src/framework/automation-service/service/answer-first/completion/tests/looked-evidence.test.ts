@@ -110,8 +110,8 @@ describe("what a refusal says of a look", () => {
 
   it("names a look at the page as new evidence, and how to make it", () => {
     for (const words of [WORDS.judged(UNSURE), WORDS.sameEvidence("unsure", UNSURE), WORDS.freshRound(false)]) {
-      expect(words).toContain("a read of the page that shows what the check said it could not see");
-      expect(words).toContain("core.full_page gives the whole page");
+      expect(words).toContain("a read of what shows what the check said it could not see");
+      expect(words).not.toContain("core.full_page"); // retired: the model is not told to call a tool it is not offered
     }
   });
 

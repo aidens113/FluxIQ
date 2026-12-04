@@ -33,16 +33,21 @@ export async function automationStudioAnswerFirstCarryOn<T>(owner: object, ports
   const store = automationStudioAnswerFirstAttemptStoreOf(owner, ports);
   let started = false;
   try {
-    const decided = await decide(owner, ports, store, request);
-    if (typeof decided === "string") return refused(decided);
+    const found = await decide(owner, ports, store, request);
+    if (typeof found === "string") return refused(found);
+    let handed: Promise<void> | undefined;
+    const decided: AutomationStudioAnswerFirstCarryOnHold = {
+      ...found,
+      handBack: async () => {
+        if (decided.opened) return;
+        handed ??= written(store, decided.projectId, decided.flowId, decided.before).then(() => live.release(decided.attemptId));
+        await handed;
+      }
+    };
     await written(store, decided.projectId, decided.flowId, goingOn(decided));
     const caller = decided.kept?.attempts.find((attempt) => attempt.attemptId === decided.attemptId)?.caller;
     const going: Going = { flowId: decided.flowId, taskId: decided.taskId, ...(decided.kept?.startLocation === undefined ? {} : { startLocation: decided.kept.startLocation }), ...(caller ? { caller } : {}) };
-    const finished = automationStudioAnswerFirstCarryOnScope.run(decided, async () => await run(going)).finally(async () => {
-      if (decided.opened) return;
-      await written(store, decided.projectId, decided.flowId, decided.before);
-      live.release(decided.attemptId);
-    });
+    const finished = automationStudioAnswerFirstCarryOnScope.run(decided, async () => await run(going)).finally(decided.handBack);
     // A press may be answered and then never looked at again, and that is no reason for a failed run to take the process down.
     finished.catch(() => undefined);
     started = true;
@@ -57,7 +62,7 @@ function refused(code: AutomationStudioAnswerFirstCarryOnRefusedCode): { ok: fal
 }
 
 /** May it start: what it goes on with, or why not. Never throws: what cannot be read refuses the press. */
-async function decide(owner: object, ports: Ports, store: AutomationStudioAnswerFirstAttemptStore, request: Request): Promise<AutomationStudioAnswerFirstCarryOnHold | AutomationStudioAnswerFirstCarryOnRefusedCode> {
+async function decide(owner: object, ports: Ports, store: AutomationStudioAnswerFirstAttemptStore, request: Request): Promise<Omit<AutomationStudioAnswerFirstCarryOnHold, "handBack"> | AutomationStudioAnswerFirstCarryOnRefusedCode> {
   const { projectId, attemptId, addUsd } = request;
   if (!Number.isFinite(addUsd) || addUsd < 0) return "no_budget_added";
   const memory = automationStudioAnswerFirstTaskMemoryOf(owner, ports);

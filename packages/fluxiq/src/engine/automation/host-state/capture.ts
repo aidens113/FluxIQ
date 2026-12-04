@@ -2,6 +2,7 @@ import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import type { AutomationStudioHostStateSnapshotRef } from "../../../runtime/automation-host/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttemptTrace } from "../contracts.ts";
+import { AutomationStudioHostRun } from "../frames/index.ts";
 import type { AutomationStudioRunState } from "../state/index.ts";
 
 /**
@@ -26,6 +27,10 @@ const PAGE_ENDED_FRESH_MS = 250;
  * read it. Any attempt's start spends the offer, so a node between the two --
  * one that waits, a Call Flow whose child acts, an interference handler --
  * always leads to a fresh read.
+ *
+ * The host is given the run and the invocation the attempt belongs to, which it
+ * keeps the page under. An attempt of no run, or of one that has ended, is not
+ * captured: nothing would tell the host when to let its page go.
  */
 export async function captureHostState(
   options: AutomationStudioGraphExecutionOptions,
@@ -35,10 +40,11 @@ export async function captureHostState(
   const ended = input.point === "before_action" ? runState.pageEnded : undefined;
   if (input.point === "before_action") runState.pageEnded = undefined;
   const capture = options.hostRuntime?.captureStateSnapshot;
-  if (!capture) return undefined;
+  const scope = AutomationStudioHostRun.scope(options.invocation);
+  if (!capture || !scope) return undefined;
   const offered = ended && now(options) - ended.receivedAt <= PAGE_ENDED_FRESH_MS ? ended.ref : undefined;
   try {
-    const outcome = await Promise.resolve(capture.call(options.hostRuntime, offered ? { ...input, previousStateRef: offered } : input));
+    const outcome = await Promise.resolve(capture.call(options.hostRuntime, { ...scope, ...input, ...(offered ? { previousStateRef: offered } : {}) }));
     if ("stateSnapshotId" in outcome) return outcome;
     return undefined;
   } catch (cause) {
@@ -62,9 +68,11 @@ export async function enrichAttemptWithHostState(
   runState.pageEnded = afterAction ? { ref: afterAction, receivedAt: now(options) } : undefined;
   const inspectStateDiff = options.hostRuntime?.inspectStateDiff;
   let stateDiff: JsonObject | undefined;
-  if (inspectStateDiff && (beforeAction || afterAction)) {
+  const scope = AutomationStudioHostRun.scope(options.invocation);
+  if (inspectStateDiff && scope && (beforeAction || afterAction)) {
     try {
       stateDiff = await Promise.resolve(inspectStateDiff.call(options.hostRuntime, {
+        ...scope,
         ...(beforeAction ? { before: beforeAction } : {}),
         ...(afterAction ? { after: afterAction } : {}),
         node,

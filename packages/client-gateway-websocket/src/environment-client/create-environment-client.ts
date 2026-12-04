@@ -7,10 +7,11 @@ import { clientGatewayMayActUnrecorded, clientGatewayReadDeclaration, type Clien
 import { clientGatewayMemoryArea } from "../storage-area/index.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
 import { EnvironmentCommandMemory, environmentLastingMissingResult, environmentRecordNotKeptResult, environmentRefusedResult } from "./command/index.ts";
+import { environmentClientId } from "./client-id.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
-import { environmentClientHeldValues, screenEnvironmentClientResult } from "./result-text/index.ts";
+import { environmentClientHeldValues, environmentSecretInputs, screenEnvironmentClientResult } from "./result-text/index.ts";
 import { environmentClientServerUrl } from "./server-url.ts";
 import type { EnvironmentClient, EnvironmentClientOptions } from "./types.ts";
 import { environmentClientViewIssues } from "./view-check.ts";
@@ -25,7 +26,7 @@ type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error" | "
 /** The failure record of an act its host says did nothing: it may be tried again. */
 const HOST_DID_NOTHING: NonNullable<ClientGatewayActionResult["failure"]> = Object.freeze({ category: "action_failed", code: "environment_client.nothing_done", retryable: true, stage: "execution", effect: "unacted" });
 
-/** A command as it arrived, with the session it came on. */
+/** A command as it arrived, with the session it came on: `lasting` is what the wire carried, which a command that breaks the contract lacks. */
 type Command = { commandId: string; actionType: string; parameters: JsonObject | undefined; lasting: boolean | undefined; sessionId: string | undefined };
 
 /**
@@ -37,11 +38,10 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * definition before it leaves; one that fails is refused, never sent. Nothing
  * leaves with a secret value in it: every view, action result and recorded act
  * has the values of attributes a node marks secret dropped, names kept. A
- * result's words never name a value the model is not shown either: its
- * message, its error and every string in its data are screened whole against
- * the secret values and the values of unshown attributes in the screens this
- * client captured (`./result-text/`), so text a host's `perform` wrote cannot
- * carry one out.
+ * result's own words (its message, its error) are screened too, for the secret
+ * values of the screens this client captured and of the act itself
+ * (`./result-text/`), so text a host's `perform` wrote cannot carry one out.
+ * What an act captured is sent as it was captured, whatever it repeats.
  *
  * It takes part in Core's command reconciliation as every client does
  * (`./command/memory.ts`): a command id is carried out at most once, on this
@@ -49,9 +49,10 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * what was kept; Core asking what became of a command is answered the same
  * way, never by acting; a command left without an answer (the client stopped,
  * or the answer could not be sent) is never made again by this client, and is
- * reported as a retryable failure when its act cannot last, else as unknown;
- * whether it can is what Core sent with the command (`lasting`) and this client
- * recorded, and a command that does not say is refused, never carried out; and
+ * reported as unknown whether its act can last or not, for Core to settle by
+ * looking; whether it can is what Core sent with the command (`lasting`) and
+ * this client recorded, and a command that does not say is refused, never
+ * carried out; and
  * what is kept of a command is forgotten when Core retires it
  * (`server.retire_commands`) or, as a later session becomes ready, declares it
  * will never ask about it (`server.outstanding_commands`, applied only for the
@@ -64,6 +65,7 @@ type Command = { commandId: string; actionType: string; parameters: JsonObject |
  * as a retryable failure that did nothing.
  */
 export function createEnvironmentClient(environment: Environment, options: EnvironmentClientOptions): EnvironmentClient {
+  const clientId = environmentClientId(options.clientId);
   const initialToken = environmentClientCredentialToken(options.connection);
   const url = environmentClientServerUrl(options.connection, { allowUnencryptedConnection: options.allowUnencryptedConnection });
   const actionTypes = Object.keys(environment.actions).map((name) => `${environment.id}.${name}`);
@@ -79,7 +81,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
   let heldConnected = false;
 
   const hello = (): Omit<ClientGatewayClientHello, "token" | "enrolmentTicket"> => ({
-    ...(options.clientId === undefined ? {} : { clientId: options.clientId }),
+    clientId,
     clientType: "custom",
     name: options.name ?? environment.title,
     capabilities: [{ id: `${environment.id}.actions`, label: environment.title, kind: "action", actionTypes, metadata: { [CLIENT_GATEWAY_RECONCILE_ANSWER_METADATA_KEY]: true } }],
@@ -97,7 +99,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     autoReconnect: () => wanted && (options.autoReconnect ?? true),
     outbox,
     context: () => ({ projectId: null, recordingId: null }),
-    clientId: () => options.clientId,
+    clientId: () => clientId,
     // A connection that leaves `connected` no longer holds its session: a socket that comes back holds a new one.
     emitStatus: () => {
       if (heldConnected && connection.state() !== "connected") endHeldSession();
@@ -150,7 +152,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
 
   const memory = new EnvironmentCommandMemory({
     area: options.storage ?? clientGatewayMemoryArea(),
-    keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
+    keyPrefix: `fluxiq.environment.${clientId}.`,
     queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
     send: async (result) => await connection.send("client.action_result", result),
     // After everything queued before it: a result still in the queue reaches Core before the acknowledgement that lets Core forget its command.
@@ -262,11 +264,13 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     }
   }
 
-  /** Carries the command out and screens its result against the screen the act was aimed at and the one it left, before anything else sees it. */
+  /** Carries the command out and screens its result's words for the secrets of the screen the act was aimed at, the one it left and the act itself, before anything else sees it. */
   async function carriedOut(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<ClientGatewayActionResult> {
     const before = lastCaptured;
+    const asked = environmentParseCommand(environment, actionType, parameters);
+    const given = asked.ok ? environmentSecretInputs(before, asked.refs, asked.params) : [];
     const answered = await resultOf(commandId, actionType, parameters);
-    return screenEnvironmentClientResult(answered, environmentClientHeldValues(environment, [before, lastCaptured]));
+    return screenEnvironmentClientResult(answered, environmentClientHeldValues([before, lastCaptured], given));
   }
 
   async function answerReconcile(commandId: string, question: ClientGatewayReconcileQuestion): Promise<void> {
@@ -298,7 +302,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
             throw new EnvironmentClientError("environment_client.recording_unmapped", `${environment.id} declares no recording mapper for "${event.eventType}".`);
           }
           eventCount += 1;
-          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${options.clientId ?? environment.id}.${Date.now().toString(36)}.${eventCount}` });
+          await connection.send("client.recording_event", { ...withoutEnvironmentSecretValues(event), domainId: environment.id, eventId: `${clientId}.${Date.now().toString(36)}.${eventCount}` });
         });
         stopListening = stop ?? (() => undefined);
       }

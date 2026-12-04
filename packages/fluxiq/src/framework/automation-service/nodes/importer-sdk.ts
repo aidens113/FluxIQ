@@ -97,7 +97,7 @@ export type AutomationStudioNativeNodeImplementation = (context: AutomationStudi
 export type AutomationStudioRecordingMapperContext = {
   signal: AbortSignal;
   elementMatcher: ElementMatcher;
-  /** The mapper-visible entries after this observation, in timeline order, at most 32: where a mapper reads what an action led to. */
+  /** Every mapper-visible entry after this observation, in timeline order: where a mapper reads what an action led to. */
   following: readonly AutomationStudioRecordingMapperObservation[];
 };
 export type AutomationStudioRecordingMapperImplementation = (observation: AutomationStudioRecordingMapperObservation, context: AutomationStudioRecordingMapperContext) => AutomationStudioRecordingMapperResult | Promise<AutomationStudioRecordingMapperResult>;

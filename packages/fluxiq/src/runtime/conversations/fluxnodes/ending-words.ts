@@ -22,6 +22,7 @@ export function automationStudioConversationRunEndingWords(result: FluxNodeRunRe
       return `This failed, so I could not finish it. ${result.endingCause ?? "Something went wrong that I could not get past."} What I found so far is kept.`;
     case "waiting_for_person":
       if (result.waitingReason === "setup" && result.waitingFor) return result.waitingFor;
+      if (result.waitingReason === "client" && result.waitingFor) return `${result.waitingFor} What I found so far is kept.`;
       return result.waitingFor ? `This needs you before it can go on: ${result.waitingFor.replace(/\.$/u, "")}. What I found so far is kept.` : "This needs you before it can go on. What I found so far is kept.";
   }
 }

@@ -99,7 +99,9 @@ describe("a parameter value against the schema its node publishes", () => {
       .toBe("The step's \"zoom\" takes no field of the name written. The fields \"zoom\" takes are \"mode\", \"steps\" and \"layers\". Write only those.");
   });
 
-  it("stops at five misfits for one parameter", () => {
-    expect(misfits("zoom", { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 })).toHaveLength(5);
+  it("says every misfit of one parameter, past the five it was once refused with", () => {
+    const found = misfits("zoom", { mode: "in", layers: Array.from({ length: 40 }, () => 7), ...Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`extra${index}`, 1])) });
+    expect(found).toHaveLength(70);
+    expect(found.at(-1)?.field).toBe("zoom.extra29");
   });
 });

@@ -13,6 +13,8 @@
 // result and is accounted for everywhere a call already was -- its usage, its
 // cost, its line on the run's receipt.
 
+import type { AutomationStudioLlmUsageSummary } from "../contracts/index.ts";
+
 /** One provider request that failed, and what followed it. */
 export type AutomationStudioLlmProviderRetryAttempt = {
   /** Which attempt this was, counting the first as 1. */
@@ -29,6 +31,8 @@ export type AutomationStudioLlmProviderRetryAttempt = {
   waitedMs: number;
   /** Where the wait came from. Absent when nothing followed. */
   waitSource?: "backoff" | "provider_hint";
+  /** What the attempt cost, where it reported or measured it: each is charged as it fails (`../failures/charge.ts`). */
+  usage?: AutomationStudioLlmUsageSummary;
 };
 
 /**
@@ -37,14 +41,20 @@ export type AutomationStudioLlmProviderRetryAttempt = {
  * `answered` is the ordinary end. `not_retryable` is the adapter's verdict --
  * a 400, an authentication failure, a malformed request of our own making --
  * and is the *correct* end for those: retrying one spends the run's money to be
- * told the same thing. The three bounds are the ones `limits.ts` states.
+ * told the same thing. `attempts_allowed` is a caller that asked for fewer
+ * attempts (`maxAttempts`); Core sets no count of its own (`limits.ts`).
+ * `asked_to_wait` and `same_throw` are the two faults a person is waited for
+ * rather than slept on (`decision.ts`), and `same_timeout` is the third. `budget` is the purse: what the attempts
+ * so far were charged leaves nothing for another.
  */
 export type AutomationStudioLlmProviderRetryStop =
   | "answered"
   | "not_retryable"
-  | "attempts_exhausted"
-  | "call_deadline"
-  | "run_allowance"
+  | "attempts_allowed"
+  | "asked_to_wait"
+  | "same_throw"
+  | "same_timeout"
+  | "budget"
   | "cancelled";
 
 /** The whole account of one provider call's attempts. */
@@ -58,7 +68,7 @@ export type AutomationStudioLlmProviderRetryAccount = {
   /**
    * The wall clock the retrying added: the waits, plus the attempts after the
    * first. What a caller subtracts to compare this call against an unretried
-   * one, and what the run's allowance is charged.
+   * one.
    */
   addedMs: number;
   stop: AutomationStudioLlmProviderRetryStop;

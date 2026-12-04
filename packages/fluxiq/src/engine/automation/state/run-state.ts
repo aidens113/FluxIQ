@@ -4,6 +4,7 @@ import type { AutomationStudioHostStateSnapshotRef } from "../../../runtime/auto
 import type { AutomationStudioGraphExecutionOptions } from "../contracts.ts";
 import { automationStudioDefenceLedger, type AutomationStudioDefenceLedger } from "../defensive/index.ts";
 import { automationStudioPaceKeeper, type AutomationStudioPaceKeeper } from "../pacing/index.ts";
+import { AutomationStudioFrameProgress } from "../progress/index.ts";
 import { automationStudioRecordTraceSummary, type AutomationStudioRecordTraceSummary } from "../records/index.ts";
 
 /**
@@ -33,6 +34,8 @@ export type AutomationStudioRunState = {
    * of nodes a Flow arrives at.
    */
   defence: AutomationStudioDefenceLedger;
+  /** What this frame has got done: its loops' progress, and the mark the route guards read (`../progress/`). It ends with the run. */
+  progress: AutomationStudioFrameProgress;
   /** Each node's pace between starts, authored or learned from a wait hint, for this run only (`pacing/pace-keeper.ts`). */
   pace: AutomationStudioPaceKeeper;
   /**
@@ -43,7 +46,8 @@ export type AutomationStudioRunState = {
   pageEnded?: { ref: AutomationStudioHostStateSnapshotRef; receivedAt: number } | undefined;
 };
 
-export function automationStudioRunState(options: Pick<AutomationStudioGraphExecutionOptions, "variables"> = {}): AutomationStudioRunState {
+/** `caller` is the progress of the frame that called this run's, and the node it called it from. */
+export function automationStudioRunState(options: Pick<AutomationStudioGraphExecutionOptions, "variables"> = {}, caller?: ConstructorParameters<typeof AutomationStudioFrameProgress>[0]): AutomationStudioRunState {
   return {
     records: automationStudioRecordTraceSummary(),
     variables: new Map(Object.entries(options.variables ?? {})),
@@ -51,6 +55,7 @@ export function automationStudioRunState(options: Pick<AutomationStudioGraphExec
     actionEffects: new Map(),
     dispatchedActions: new Set(),
     defence: automationStudioDefenceLedger(),
+    progress: new AutomationStudioFrameProgress(caller),
     pace: automationStudioPaceKeeper()
   };
 }

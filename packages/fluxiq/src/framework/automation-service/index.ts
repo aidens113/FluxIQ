@@ -25,12 +25,11 @@ export * from "../../runtime/llm/index.ts";
 // Hosts bind a provider through the runtime's execution-provider port; the
 // provider's prompt construction, transport and answer decoding stay in Core.
 export { createAutomationStudioAnthropicProvider, type AutomationStudioAnthropicProviderOptions } from "../../runtime/llm/anthropic/index.ts";
-// Host-local adapter readers only. Capture/frozen-call factories remain Core-private.
-export { automationStudioLlmRerunCapture, automationStudioLlmRerunExecution } from "../../runtime/llm/rerun-provenance/index.ts";
-export type { AutomationStudioLlmRerunCaptureAccess, AutomationStudioLlmRerunCaptureSnapshot, AutomationStudioLlmRerunDispatchAttempt, AutomationStudioLlmRerunExecutionAccess, AutomationStudioLlmRerunExecutionInput, AutomationStudioLlmRerunExecutionRefused, AutomationStudioLlmRerunUnavailable, AutomationStudioLlmRerunUnavailableReason } from "../../runtime/llm/rerun-provenance/index.ts";
 export * from "./panel-capabilities/index.ts";
 export * from "../../runtime/automation-parking/index.ts";
 export * from "./run-control/index.ts";
+// What a runtime that acts through clients says of them, so a run waits for a person to connect one.
+export type { AutomationRuntimeClients } from "./service/answer-first/client-wait/index.ts";
 export * from "../../runtime/recording/recording-controller.ts";
 export * from "../../runtime/adaptation/recovery/index.ts";
 export * from "../../runtime/result-verification/check-schedule/index.ts";

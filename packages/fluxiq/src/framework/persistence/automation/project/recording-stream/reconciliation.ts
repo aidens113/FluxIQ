@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { RecordingSession } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioProjectDatabaseLease } from "../database.ts";
 import type { AutomationStudioChunkEvent, AutomationStudioProjectEventChunkStore } from "../event-chunk-store.ts";

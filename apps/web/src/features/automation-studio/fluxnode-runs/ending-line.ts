@@ -9,6 +9,9 @@ const SAID: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export function runEndingLine(result: Pick<PanelRunResult, "status" | "waitingFor" | "waitingReason">): string {
-  if (result.status === "waiting_for_person") return result.waitingFor ?? (result.waitingReason === "setup" ? "Something needs setting up before I can start." : "This needs you before it can go on. What I found so far is kept.");
+  if (result.status === "waiting_for_person") {
+    if (result.waitingReason === "client") return `${result.waitingFor ?? "Connect the client this runs in, then carry this on."} What I found so far is kept.`;
+    return result.waitingFor ?? (result.waitingReason === "setup" ? "Something needs setting up before I can start." : "This needs you before it can go on. What I found so far is kept.");
+  }
   return SAID[result.status] ?? SAID.stopped!;
 }

@@ -6,19 +6,21 @@
 //
 // - **Order.** Saves of one run land in the order made. A save made while another of the same run waits to be
 //   written replaces it, so a run telling many events writes its newest record, not each one in turn.
-// - **What is kept.** The newest 5,000 runs per project are listed; an older one's record stays where it is
-//   but is no longer read back.
+// - **What is kept.** The newest 5,000 runs per project are listed, and every run a person or program can still go on
+//   with (no result yet, or a result that holds a resume handle) stays listed however old; an older ended run's
+//   record stays where it is but is no longer read back (t1131 finding 16).
 // - **A record that does not read** fails `load`, so the service refuses with `internal` until it is repaired: a run
 //   is never read as absent. An index naming a run whose record is missing (an empty document) leaves that run out.
 
 import type { JsonObject } from "../../../../../core/index.ts";
 import { ProgramJsonStore, safeSegment } from "../../../../persistence/program-state/storage.ts";
 import type { AutomationStudioService } from "../../../service.ts";
+import { fluxNodeRunCanGoOn } from "./can-go-on.ts";
+import { keptFluxNodeRuns } from "./kept-runs.ts";
 import type { FluxNodeRunRecord } from "./record.ts";
 import type { FluxNodeRunStore } from "./store.ts";
 
-const KEPT = 5_000;
-type Index = { kind: "fluxnode_run_index"; version: 1; runIds: string[] };
+type Index = { kind: "fluxnode_run_index"; version: 1; runIds: string[]; /** The listed runs that can still be gone on with. */ open?: string[] };
 type Projects = { kind: "fluxnode_run_projects"; version: 1; projects: string[] };
 type Queued = { record: FluxNodeRunRecord; done: Promise<void> };
 
@@ -32,6 +34,8 @@ export function createProjectFluxNodeRunStore(service: Pick<AutomationStudioServ
   const projectsOf = (projectId: string) => new ProgramJsonStore<Projects>(file(projectId, "run-projects.json"), () => ({ kind: "fluxnode_run_projects", version: 1, projects: [] }));
   const recordOf = (projectId: string, runId: string) => new ProgramJsonStore<JsonObject>(file(projectId, "runs", `${safeSegment(runId)}.json`), () => ({}));
   const listed = new Set<string>();
+  /** Whether each run listed can still be gone on with, as its index says. */
+  const open = new Map<string, boolean>();
   const waiting = new Map<string, Queued>();
   const writing = new Map<string, Promise<void>>();
 
@@ -44,12 +48,22 @@ export function createProjectFluxNodeRunStore(service: Pick<AutomationStudioServ
     const owner = await locator.make();
     if (owner !== projectId) await projectsOf(owner).update((held) => (held.projects.includes(projectId) ? held : { ...held, projects: [...held.projects, projectId] }));
     await service.projects.ensureProjectStructure(projectId);
-    await indexOf(projectId).update((index) => ({ ...index, runIds: [...index.runIds.filter((runId) => runId !== record.runId), record.runId].slice(-KEPT) }));
+    await indexOf(projectId).update((index) => ({ ...index, runIds: keptFluxNodeRuns([...index.runIds.filter((runId) => runId !== record.runId), record.runId], new Set(index.open), record.runId) }));
     listed.add(key);
+  };
+
+  /** Notes in the project's index whether the run can still be gone on with, when that has changed. */
+  const track = async (record: FluxNodeRunRecord): Promise<void> => {
+    const key = JSON.stringify([record.target.projectId, record.runId]);
+    const goesOn = fluxNodeRunCanGoOn(record);
+    if ((open.get(key) ?? false) === goesOn) return;
+    await indexOf(record.target.projectId).update((index) => ({ ...index, open: [...(index.open ?? []).filter((runId) => runId !== record.runId), ...(goesOn ? [record.runId] : [])] }));
+    open.set(key, goesOn);
   };
 
   const write = async (record: FluxNodeRunRecord): Promise<void> => {
     await list(record);
+    await track(record);
     await recordOf(record.target.projectId, record.runId).write(JSON.parse(JSON.stringify(record)) as JsonObject);
   };
 
@@ -69,6 +83,7 @@ export function createProjectFluxNodeRunStore(service: Pick<AutomationStudioServ
           if (!isRecord(stored, runId)) throw new Error(`The stored record of FluxNode run ${runId} in project ${projectId} does not read as a run.`);
           records.push(stored);
           listed.add(JSON.stringify([projectId, runId]));
+          open.set(JSON.stringify([projectId, runId]), (index.open ?? []).includes(runId));
         }
       }
       return records;

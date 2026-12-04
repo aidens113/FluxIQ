@@ -1,40 +1,44 @@
-// Which values a client's own text is screened for: the ones of the views a
-// call saw that the model is not shown, and no other call's or session's.
-
-import { environmentTextHoldsValue } from "@fluxiq/contracts/environment-nodes";
+import { environmentTextScreen, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../../../../core/index.ts";
 import { kioskEnvironment, kioskNode } from "../../tests/made-up-environment.ts";
-import { environmentClientHeldValues } from "../index.ts";
+import { environmentClientHeldValues, environmentGivenSecrets } from "../index.ts";
 
-const holds = (seen: readonly unknown[], text: string): boolean => environmentTextHoldsValue(text, environmentClientHeldValues(kioskEnvironment, seen));
-const view = (over: Record<string, unknown> = {}) => ({ settled: true, nodes: [kioskNode("ref-77", { role: "button", text: "Pay", handle: "desk-5521", pin: "4321", area: { x: 640, y: 2, width: 3, height: 4 } }, ["pay"], { secret: ["pin"] })], ...over });
+const holds = (seen: readonly unknown[], text: string, given: readonly unknown[] = []): boolean => environmentTextScreen(environmentClientHeldValues(seen, given), [text]).repeats(text);
+const view = (over: Record<string, unknown> = {}) => ({ settled: true, nodes: [kioskNode("ref-7701", { role: "button", text: "Pay", handle: "desk-5521", pin: "4321", area: { x: 6400, y: 2, width: 3, height: 4 } }, ["pay"], { secret: ["pin"] })], ...over });
 
-describe("the values a client's text is screened for", () => {
-  it("are every ref, every secret and every value of an attribute the model is not shown", () => {
-    for (const text of ["at ref-77", "on desk-5521", "code 4321", "near 640"]) expect(holds([view()], text), text).toBe(true);
-    for (const text of ["Pay", "the button", "nothing here"]) expect(holds([view()], text), text).toBe(false);
+describe("the values a client's words are screened for", () => {
+  it("are every secret, and no value an environment only does not show, and no ref", () => {
+    expect(holds([view()], "code 4321")).toBe(true);
+    for (const text of ["at ref-7701", "on desk-5521", "near 6400", "Pay", "nothing here"]) expect(holds([view()], text), text).toBe(false);
   });
 
-  it("are none the model reads anyway: a shown value, a view's context, or a word the kiosk itself gives it", () => {
-    const node = kioskNode("r", { role: "row", text: "Night ferry", handle: "night ferry", path: "Ticket kiosk", pin: "screen", area: "Deck 4" });
-    const seen = [view({ nodes: [node], context: { where: "Deck 4" } }), view({ nodes: [{ ...node, attributes: { handle: "tap" } }] })];
-    for (const text of ["Night ferry", "the ticket kiosk", "this screen", "at Deck 4", "tap it"]) expect(holds(seen, text), text).toBe(false);
-    // A secret and a ref are held whatever else is shown.
-    expect(holds([view({ nodes: [{ ...node, secret: ["pin"] }] })], "this screen")).toBe(true);
-    expect(holds([view({ nodes: [{ ...node, ref: "night ferry" }] })], "Night ferry")).toBe(true);
+  it("are every value of a node whose mark is unreadable, and the one a mark of one name names", () => {
+    const marked = (secret: unknown) => [{ ...view(), nodes: [{ ...view().nodes[0], secret }] }];
+    expect(holds(marked(true), "on desk-5521")).toBe(true);
+    expect(holds(marked("pin"), "code 4321")).toBe(true);
+    expect(holds(marked("pin"), "on desk-5521")).toBe(false);
   });
 
-  it("are the given views' alone, whatever another call or session showed or hid before", () => {
-    const other = { settled: true, nodes: [kioskNode("ref-other", { role: "text", text: "desk-5521", handle: "other-handle" })] };
-    environmentClientHeldValues(kioskEnvironment, [other]);
-    expect(holds([view()], "on desk-5521")).toBe(true);
-    for (const text of ["ref-other", "other-handle"]) expect(holds([view()], text)).toBe(false);
+  it("are the given views' alone, whatever another call or session hid before", () => {
+    environmentClientHeldValues([{ settled: true, nodes: [kioskNode("r", { pin: "other-5521" }, [], { secret: ["pin"] })] }]);
+    expect(holds([view()], "other-5521")).toBe(false);
   });
 
-  it("are found in a value nested however deep, and a name the prototype has is not a declared attribute", () => {
-    let deep: unknown = { attributes: { handle: "deep-9" } };
+  it("are found in a value nested however deep", () => {
+    let deep: unknown = { attributes: { pin: "deep-9137" }, secret: ["pin"] };
     for (let depth = 0; depth < 50_000; depth += 1) deep = { inner: [deep] };
-    expect(holds([deep], "see deep-9")).toBe(true);
-    expect(holds([{ attributes: { constructor: "hidden-c" } }], "see hidden-c")).toBe(true);
+    expect(holds([deep], "see deep-9137")).toBe(true);
+  });
+});
+
+describe("what a person gave as a secret input", () => {
+  const screen: EnvironmentView = { settled: true, nodes: [{ ref: "r-group", attributes: { role: "group" }, children: [kioskNode("r-code", { role: "field", text: "Code" }, ["type"], { secret: ["value"] }), kioskNode("r-name", { role: "field", text: "Name" }, ["type"])] }] };
+  const given = (parameters: JsonObject) => environmentGivenSecrets(kioskEnvironment.actions.type!, parameters, screen);
+
+  it("is every value of a call on a target that marks a secret, and of no other call", () => {
+    expect(given({ target: "r-code", text: "open-4417" })).toContain("open-4417");
+    expect(given({ target: "r-name", text: "open-4417" })).toEqual([]);
+    expect(holds([], "open-4417 was refused", given({ target: "r-code", text: "open-4417" }))).toBe(true);
   });
 });

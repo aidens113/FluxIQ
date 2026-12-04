@@ -7,8 +7,7 @@
 // candidate the one way (`../draft-assembly/candidate.ts`). Nothing on the attempt changes.
 //
 // **The recordings it counts** are the Flow's own (`list`) and this attempt's so far
-// (`currentRecording`). What a recording's own result is worth: the attempt's own, a yes when its
-// result was achieved and confirmed; a saved one, a yes when the attempt that made it ended so.
+// (`currentRecording`), each worth what `./counted.ts` says.
 //
 // **Three answers.** `ran`, with the report. `nothing`: there is nothing to run on, or nothing to
 // run (no recordings yet, recordings turned off, a domain with no half of the state engine, steps
@@ -19,12 +18,12 @@
 import { ClientGatewayTraceMemoryStore } from "../../../../../client-gateway/index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../../../runtime/automation-runtimes/index.ts";
 import { AutomationStudioFlowRecordingTraces, type AutomationStudioAnswerFirstOfflineInput, type AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
-import type { AutomationStudioStateTrialReference } from "../../offline-trial/index.ts";
 import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../attempt/index.ts";
 import { automationStudioAnswerFirstDraftAssembled, automationStudioAnswerFirstDraftCandidate, type AutomationStudioAnswerFirstDraftAssembly } from "../draft-assembly/index.ts";
 import type { AutomationStudioAnswerFirstOfflineRange, AutomationStudioAnswerFirstOfflineReport } from "./contracts.ts";
-import { runAutomationStudioAnswerFirstOfflineEngine, type AutomationStudioAnswerFirstOfflineCounted } from "./engine.ts";
+import { automationStudioAnswerFirstOfflineCountedOf } from "./counted.ts";
+import { runAutomationStudioAnswerFirstOfflineEngine } from "./engine.ts";
 import { automationStudioAnswerFirstOfflineWorld } from "./world.ts";
 
 export type AutomationStudioAnswerFirstOfflineChecked =
@@ -54,7 +53,8 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     return { kind: "failed", cause: `The Flow's recordings could not be read, so the offline engine cannot run the Flow on them (${error instanceof Error ? error.name : "unknown fault"}).` };
   }
   const current = offline.currentRecording();
-  const recordings = [...stored, ...(current && !stored.some((each) => each.recordingId === current.recordingId) ? [current] : [])];
+  // The attempt's own as it stands is in place of what is kept of it so far.
+  const recordings = [...stored.filter((each) => each.recordingId !== current?.recordingId), ...(current ? [current] : [])];
   if (recordings.length === 0) return { kind: "nothing", note: offline.settings.recordings.value ? "This Flow has no recordings yet, so the offline engine had nothing to run it on." : `Recordings are turned off (set by ${offline.settings.recordings.setBy}), so the offline engine had nothing to run the Flow on.` };
   const domain = offline.traceStateDomain;
   // A domain with no half of the state engine has no way for it to read a recording: the engine was never able to, so this is no failure.
@@ -68,8 +68,7 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     return { kind: "nothing", note: `The steps could not be made into a Flow (${error instanceof Error ? error.name : "unknown fault"}), so there was nothing for the offline engine to run.` };
   }
   if (!made.ok) return { kind: "nothing", note: `The steps do not make a Flow yet (${made.codes.join(", ") || "no reason given"}), so there was nothing for the offline engine to run.` };
-  const counted: AutomationStudioAnswerFirstOfflineCounted[] = [];
-  for (const recording of recordings) counted.push({ recording, current: recording === current, reference: recording === current ? (options.confirmed ? "judged_yes" : "unjudged") : await referenceOf(run, recording) });
+  const counted = await automationStudioAnswerFirstOfflineCountedOf(run, stored, current, options.confirmed);
   const binding = input.binding;
   // A domain whose acts Core itself sends gives the engine those acts on its own gateway (`./world.ts`).
   const acts = AutomationStudioOfflineEngineActsRegistry.of(domain);
@@ -97,14 +96,4 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     range: options.range
   });
   return { kind: "ran", report, recordings, viewChars: run.options.pageChannel?.budgetChars };
-}
-
-/** A saved recording's own result: a yes when the attempt that made it ended achieved and confirmed. */
-async function referenceOf(run: Run, recording: AutomationStudioFlowRecording): Promise<AutomationStudioStateTrialReference> {
-  try {
-    const made = await run.store.get(run.input.projectId, run.input.flowId, recording.attemptId);
-    return made?.attempt.status === "achieved" && made.result?.label === "confirmed" ? "judged_yes" : "unjudged";
-  } catch {
-    return "unjudged";
-  }
 }

@@ -24,7 +24,7 @@ export type AutomationStudioClearedLayerKind = "overlay" | "notice" | "rate_limi
 /**
  * One layer the client closed: its kind, and `control`, the words of the
  * dismiss control it pressed ("Not now"), whitespace-collapsed, with
- * token-shaped runs hidden and held to 40 characters. `control` stays in the
+ * token-shaped runs hidden, kept whole. `control` stays in the
  * trace; the chat never shows it.
  */
 export type AutomationStudioClearedLayer = {
@@ -40,12 +40,12 @@ export type AutomationStudioClearedLayer = {
    */
   id?: string;
   /**
-   * The layer's own name as the client's page view labels it (t516), bounded
-   * as `control` is but to 120 characters: what a handler learned from this
+   * The layer's own name as the client's page view labels it (t516), screened
+   * as `control` is and kept whole: what a handler learned from this
    * close waits for the layer by. Absent when the page gave the layer none.
    */
   name?: string;
-  /** The pressed control's own name (t516), bounded as `name` is: what that handler presses. */
+  /** The pressed control's own name (t516), screened and kept as `name` is: what that handler presses. */
   controlName?: string;
   /** The domain's opaque reference to the control it pressed (t470), handed back for that control's handle (`../../service/candidate-trial/interruptions.ts`). */
   wayOut?: string;

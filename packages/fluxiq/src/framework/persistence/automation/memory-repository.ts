@@ -1,4 +1,4 @@
-import { jsonCopy } from "@fluxiq/contracts/core";
+import { jsonCopy } from "@fluxiq/contracts/json";
 import type { CanonicalAutomationStudioRepositories, AutomationStudioRepository } from "./contracts.ts";
 import type { AutomationStudioDocumentIdentity } from "./ids.ts";
 import {

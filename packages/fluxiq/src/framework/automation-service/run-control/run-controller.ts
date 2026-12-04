@@ -14,30 +14,34 @@
 // paused -- only the page may differ, if a person acted on it, and the next
 // node reads the page as it finds it.
 //
-// A held run is bounded. Past `maxPausedMs` it stops itself, cancelled, rather
-// than holding a browser and an admission for as long as nobody
-// comes back.
+// A held run is held until a person resumes or stops it, or the run's own
+// signal stops it (t1131). No clock ends it: "a task ends only with its final
+// result or with its budget gone" (user, 2026-11-03), and a paused run spends
+// nothing. What a clock does end is the place it holds: a host that others wait
+// for gives a held run an allowance (`./held-allowance.ts`), and once the hold
+// has lasted it the host takes its place back and the run parks, to be carried
+// on from what it kept (t1131 H-3). Stop and close release it at once.
+//
+// Its control history is the run's own and goes with it when it ends
+// (`./registry.ts`, `close`): how many of each event there were, and the latest
+// of them, so what a snapshot carries never grows with how often a client asks
+// (t1131 H-5).
 
 import type {
   AutomationStudioRunCheckpoint,
   AutomationStudioRunCheckpointOutcome,
   AutomationStudioRunControlEvent,
+  AutomationStudioRunControlEventCounts,
   AutomationStudioRunControlGate,
   AutomationStudioRunControlHolder,
   AutomationStudioRunControlPhase,
   AutomationStudioRunControlSnapshot,
   AutomationStudioRunControlState
 } from "../../../runtime/automation-host/index.ts";
+import type { AutomationStudioHeldRunAllowance } from "./held-allowance.ts";
 
-/**
- * How long a run may stay held before it stops itself. It matches how long the
- * web panel reads a run back after its request was cut short, so a run held
- * past it would be one no open panel was still watching.
- */
-export const AUTOMATION_STUDIO_RUN_CONTROL_MAX_PAUSED_MS = 15 * 60_000;
-
-/** The most control events one run keeps; a run toggled without end keeps its latest. */
-const MAX_HISTORY = 50;
+/** How many of a run's latest control events it keeps; the rest are counted. */
+const MAX_EVENTS_KEPT = 50;
 
 /** How much of a person's reason or note is kept. */
 const MAX_TEXT = 500;
@@ -47,16 +51,18 @@ export type AutomationStudioRunControllerInput = {
   runId: string;
   /** The run's own abort signal: stopping a held run lets it go as stopped. */
   signal?: AbortSignal;
+  /** What the run's host gives a run a person holds (`./held-allowance.ts`). Absent, it keeps holding. */
+  allowance?: AutomationStudioHeldRunAllowance;
   now?: () => number;
-  maxPausedMs?: number;
 };
 
 export class AutomationStudioRunController implements AutomationStudioRunControlGate {
   private readonly projectId: string;
   private readonly runId: string;
   private readonly signal: AbortSignal | undefined;
+  private readonly allowance: AutomationStudioHeldRunAllowance | undefined;
   private readonly now: () => number;
-  private readonly maxPausedMs: number;
+  private allowed: ReturnType<typeof setTimeout> | undefined;
   private state: AutomationStudioRunControlState = "running";
   private holder: AutomationStudioRunControlHolder | null = null;
   private phase: AutomationStudioRunControlPhase = "executing";
@@ -66,16 +72,16 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   private heldAt: AutomationStudioRunCheckpoint | undefined;
   private lastNodeId: string | undefined;
   private release: ((outcome: AutomationStudioRunCheckpointOutcome) => void) | undefined;
-  private expiry: ReturnType<typeof setTimeout> | undefined;
-  private readonly history: AutomationStudioRunControlEvent[] = [];
+  private readonly latest: AutomationStudioRunControlEvent[] = [];
+  private readonly counts: AutomationStudioRunControlEventCounts = { pause_requested: 0, paused: 0, resumed: 0, stopped_while_paused: 0, parked: 0 };
   private readonly onAbort = () => this.stopHeld();
 
   constructor(input: AutomationStudioRunControllerInput) {
     this.projectId = input.projectId;
     this.runId = input.runId;
     this.signal = input.signal;
+    this.allowance = input.allowance;
     this.now = input.now ?? Date.now;
-    this.maxPausedMs = Math.max(1, input.maxPausedMs ?? AUTOMATION_STUDIO_RUN_CONTROL_MAX_PAUSED_MS);
     this.signal?.addEventListener("abort", this.onAbort, { once: true });
   }
 
@@ -131,8 +137,8 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.heldAt = { nodeId: at.nodeId, step: at.step };
     this.pausedAt = this.now();
     this.record({ kind: "paused", at: this.pausedAt, holder: this.holder ?? "fluxiq", nodeId: at.nodeId, step: at.step });
-    this.expiry = setTimeout(() => this.expire(), this.maxPausedMs);
-    (this.expiry as { unref?: () => void }).unref?.();
+    const { allowance } = this;
+    if (allowance) this.allowed = setTimeout(() => this.park(allowance), allowance.ms);
     return new Promise((resolve) => { this.release = resolve; });
   }
 
@@ -149,10 +155,11 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
       phase: this.phase,
       ...(this.state === "paused" && this.heldAt ? { nodeId: this.heldAt.nodeId, step: this.heldAt.step } : {}),
       ...(this.state !== "running" && this.requestedAt !== undefined ? { requestedAt: this.requestedAt } : {}),
-      ...(this.state === "paused" && this.pausedAt !== undefined ? { pausedAt: this.pausedAt, expiresAt: this.pausedAt + this.maxPausedMs } : {}),
+      ...(this.state === "paused" && this.pausedAt !== undefined ? { pausedAt: this.pausedAt } : {}),
       ...(this.state !== "running" && this.reason ? { reason: this.reason } : {}),
       ...(this.lastNodeId ? { lastNodeId: this.lastNodeId } : {}),
-      history: [...this.history]
+      counts: { ...this.counts },
+      history: [...this.latest]
     };
   }
 
@@ -161,6 +168,15 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     this.stopHeld();
     this.signal?.removeEventListener("abort", this.onAbort);
     return this.snapshot();
+  }
+
+  /** The hold has lasted its host's allowance: the host takes its place back, and the run lets go of what it was doing. */
+  private park(allowance: AutomationStudioHeldRunAllowance): void {
+    if (this.state !== "paused" || !this.heldAt) return;
+    const { nodeId } = this.heldAt;
+    this.record({ kind: "parked", at: this.now(), nodeId });
+    this.letGo({ outcome: "stop", message: "The run was set aside while it was held, and its place was given back." });
+    allowance.over();
   }
 
   private stopHeld(): void {
@@ -172,17 +188,9 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
     }
   }
 
-  private expire(): void {
-    if (this.state !== "paused" || !this.heldAt || this.pausedAt === undefined) return;
-    const pausedMs = this.now() - this.pausedAt;
-    this.record({ kind: "expired", at: this.now(), nodeId: this.heldAt.nodeId, pausedMs });
-    const minutes = Math.max(1, Math.round(this.maxPausedMs / 60_000));
-    this.letGo({ outcome: "stop", message: `The run was stopped because it stayed paused for more than ${minutes} ${minutes === 1 ? "minute" : "minutes"}.` });
-  }
-
   private letGo(outcome: AutomationStudioRunCheckpointOutcome): void {
-    if (this.expiry !== undefined) clearTimeout(this.expiry);
-    this.expiry = undefined;
+    if (this.allowed !== undefined) clearTimeout(this.allowed);
+    this.allowed = undefined;
     const release = this.release;
     this.release = undefined;
     this.state = "running";
@@ -195,8 +203,9 @@ export class AutomationStudioRunController implements AutomationStudioRunControl
   }
 
   private record(event: AutomationStudioRunControlEvent): void {
-    this.history.push(event);
-    if (this.history.length > MAX_HISTORY) this.history.splice(0, this.history.length - MAX_HISTORY);
+    this.counts[event.kind] += 1;
+    this.latest.push(event);
+    if (this.latest.length > MAX_EVENTS_KEPT) this.latest.shift();
   }
 }
 

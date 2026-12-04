@@ -17,3 +17,4 @@ export * from "./same-row.ts";
 export * from "./seed.ts";
 export * from "./targets/index.ts";
 export * from "./words.ts";
+export * from "./writes.ts";

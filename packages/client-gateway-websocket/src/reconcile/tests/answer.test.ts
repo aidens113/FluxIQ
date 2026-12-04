@@ -25,10 +25,9 @@ describe("clientGatewayReconcileAnswer", () => {
     expect(clientGatewayReconcileAnswer("cmd-1", { running: false, result: undefined, recordLeft: false, seen: false })).toEqual({ commandId: "cmd-1", state: "not_seen" });
   });
 
-  it("answers unknown, never not_seen, when what is kept does not reach back far enough, and says whether the act can be lasting", () => {
+  it("answers unknown, never not_seen, when what is kept does not reach back far enough", () => {
     expect(clientGatewayReconcileAnswer("cmd-1", { running: false, recordLeft: false, seen: false, reachesBack: false })).toEqual({ commandId: "cmd-1", state: "unknown" });
-    expect(clientGatewayReconcileAnswer("cmd-1", { running: false, recordLeft: false, seen: false, reachesBack: false, lasting: false })).toEqual({ commandId: "cmd-1", state: "unknown", lasting: false });
-    expect(clientGatewayReconcileAnswer("cmd-1", { running: false, recordLeft: true, seen: true, lasting: true })).toEqual({ commandId: "cmd-1", state: "unknown", lasting: true });
-    expect(clientGatewayReconcileAnswer("cmd-1", { running: false, result: kept, recordLeft: false, seen: true, lasting: false }), "lasting rides only on unknown").toEqual({ commandId: "cmd-1", state: "landed", result: kept });
+    expect(clientGatewayReconcileAnswer("cmd-1", { running: false, recordLeft: true, seen: true })).toEqual({ commandId: "cmd-1", state: "unknown" });
+    expect(clientGatewayReconcileAnswer("cmd-1", { running: false, result: kept, recordLeft: false, seen: true })).toEqual({ commandId: "cmd-1", state: "landed", result: kept });
   });
 });

@@ -157,7 +157,7 @@ import type { AutomationStudioSiteResetWitnessStamp } from "../../../flow-author
 // From the plan barrel, not the flow-bootstrap barrel, whose imports lead back here (t489).
 import { automationStudioFlowBootstrapIssueDetailSentence } from "../../../flow-authoring/bootstrap/plan/index.ts";
 // From the module that owns them: `../harness.ts` and the harness barrel both lead back into this module's import cycle, and through them the two read as undefined when this module loads inside it.
-import { AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_MAX_LENGTH, AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN } from "../../harness/structured-response.ts";
+import { AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_MAX_LENGTH, AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN } from "../../harness/index.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioPlanControlState, AutomationStudioPlanHandleReach, AutomationStudioPlanHandleView } from "../binding.ts";
 import { AUTOMATION_STUDIO_PLAN_FACT_TARGET_DEFINITION_ID, automationStudioPlanFactTargetSites, automationStudioPlanFactTargetsNotNamingHandles, automationStudioPlanMetadataFactHandlePaths } from "./fact-targets.ts";
 import { automationStudioPlanNodeHandleSites, automationStudioPlanNodeParametersNameHandle } from "./node-handles.ts";
@@ -191,8 +191,6 @@ const ISSUE_CODE = /^[a-z0-9_.:-]{1,100}$/i;
 const MAX_REFUSAL_CODES = 16;
 /** A field or name a refusal's detail names: identifier characters only, so never a sentence or a page value (header, t489). */
 const DETAIL_NAME = /^[A-Za-z0-9_.:-]{1,200}$/u;
-/** The most names a refusal's detail lists as usable: as many as a read may have columns. */
-const MAX_DETAIL_NAMES = 64;
 const MAX_RESOLVED_PARAMETER_BYTES = 16_384;
 /** Bounds on a node's `handleViews` (header): as many as a node may name handles, each location as long as a handle reference's. */
 const MAX_HANDLE_VIEWS = 64;
@@ -200,8 +198,6 @@ const MAX_VIEW_LOCATION_LENGTH = 2_048;
 /** Bounds on a view's `control` (header, CC9): its `state` a short word, its `ensures` a state's digest as JSON, never a page, its `idempotentWith` a node id. */
 const MAX_CONTROL_STATE_LENGTH = 40;
 const CONTROL_NODE_ID = /^[A-Za-z0-9_.:-]{1,200}$/u;
-/** The most steps before a node it is told of (header, t748 U1b); a node with more is told none. */
-const MAX_PRECEDING_STEPS = 200;
 const handleToken = (): RegExp => new RegExp(AUTOMATION_STUDIO_RUNTIME_TARGET_HANDLE_PATTERN, "u");
 
 /** The view one handle of a plan node came from (header), with the node named `<subflow key>.<node key>`. */
@@ -291,7 +287,7 @@ export async function resolveAutomationStudioFlowBootstrapPlanParameters(input: 
       delete node.resetWitness;
       const told: { witness?: AutomationStudioSiteResetWitnessStamp | undefined } = {};
       const permission = input.permissionFor?.({ definitionId: node.definitionId, ref, witnessed: (stamp) => { told.witness = stamp; } }) ?? automationStudioActionPermissionDenied;
-      const preceding = runOrder && position <= MAX_PRECEDING_STEPS ? structuredClone(runOrder.slice(0, position)) : undefined;
+      const preceding = runOrder ? structuredClone(runOrder.slice(0, position)) : undefined;
       const outcome = await resolveNode(node, input, permission, input.inheritedNodeRefs?.has(ref) === true, input.modelWrittenParameters?.get(ref), preceding);
       const path = `plan.subflows.${subflowIndex}.nodes.${nodeIndex}.parameters`;
       if (outcome.status === "needs_permission") {
@@ -520,7 +516,7 @@ function refusalDetails(entries: readonly unknown[]): RefusalDetail[] {
   return entries.slice(0, MAX_REFUSAL_CODES).flatMap((entry): RefusalDetail[] => {
     if (!isRecord(entry) || !keysWithin(entry, ["code"], ["field", "valid"]) || typeof entry.code !== "string" || !ISSUE_CODE.test(entry.code)) return [];
     const field = typeof entry.field === "string" && DETAIL_NAME.test(entry.field) ? entry.field : undefined;
-    const valid = Array.isArray(entry.valid) ? [...new Set(entry.valid.filter((name): name is string => typeof name === "string" && DETAIL_NAME.test(name)))].slice(0, MAX_DETAIL_NAMES) : [];
+    const valid = Array.isArray(entry.valid) ? [...new Set(entry.valid.filter((name): name is string => typeof name === "string" && DETAIL_NAME.test(name)))] : [];
     if (field === undefined && !valid.length) return [];
     return [{ code: entry.code, ...(field !== undefined ? { field } : {}), ...(valid.length ? { valid } : {}) }];
   });

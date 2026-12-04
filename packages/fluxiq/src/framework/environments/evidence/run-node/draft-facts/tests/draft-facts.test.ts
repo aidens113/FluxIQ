@@ -7,7 +7,7 @@ import type { JsonObject } from "../../../../../../core/index.ts";
 import { automationStudioLlmEvidenceParseToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
 import { environmentNodeStatement } from "../../statement.ts";
 import { lockerEnvironment, lockerNode, lockers, lockerScreen } from "../../tests/parcel-lockers.ts";
-import { environmentActedOnItem, environmentDraftFactsLeftOut } from "../index.ts";
+import { environmentActedOnItem } from "../index.ts";
 
 const environment: Environment = lockerEnvironment;
 
@@ -121,23 +121,12 @@ describe("the item an act was on", () => {
   });
 });
 
-describe("what a step does not keep", () => {
+describe("what a step keeps of what a call did", () => {
   const notes = (count: number) => Array.from({ length: count }, (_each, at) => lockerNode(`r-note-${at}`, { kind: "note", label: `Parcel ${at} moved` }));
   const options = (count: number) => lockerScreen({ extra: Array.from({ length: count }, (_each, at) => lockerNode(`r-option-${at}`, { kind: "option", label: `Option ${at}`, slot: `option-${at}`, chosen: true }, ["press"])) });
-  const leftOut = (before: EnvironmentView, after: EnvironmentView, effect: "observe" | "mutate" = "mutate") => environmentDraftFactsLeftOut({ environment, nodes: {}, views: { before, after }, effect });
-  const REST = "Those that still stand are all in the screen above; where it collapses like lines, core.show_more shows them.";
 
-  it("is counted, and where to see it is said", () => {
-    const after = lockerScreen({ extra: notes(20) });
-    expect(statement("press", "r-release", lockerScreen(), after).changed).toHaveLength(16);
-    expect(leftOut(lockerScreen(), after)).toBe(`This call changed 20 lines of the screen; its step keeps 16 of them, what rose or reads otherwise first. ${REST}`);
-    expect(statement("press", "r-release", options(18), options(18)).chosen).toHaveLength(16);
-    expect(leftOut(options(18), options(18))).toBe(`18 stood chosen in the screen as this call found it; its step keeps the first 16. ${REST}`);
-  });
-
-  it("is nothing where the step keeps all of it, and for a read", () => {
-    expect(leftOut(lockerScreen(), lockerScreen({ extra: notes(16) }))).toBeUndefined();
-    expect(leftOut(options(16), options(16))).toBeUndefined();
-    expect(leftOut(options(18), options(18), "observe")).toBeUndefined();
+  it("is every line it changed and every option that stood chosen, however many: Core's statement reads them all", () => {
+    expect(statement("press", "r-release", lockerScreen(), lockerScreen({ extra: notes(20) })).changed).toHaveLength(20);
+    expect(statement("press", "r-release", options(18), options(18)).chosen).toHaveLength(18);
   });
 });

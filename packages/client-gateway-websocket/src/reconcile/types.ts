@@ -11,7 +11,7 @@ export type ClientGatewayCommandPlace = Record<string, string | number>;
 export type ClientGatewayInFlightRecord = {
   commandId: string;
   actionType: string;
-  /** Whether the act commits, as decided when it was received: a lost answer leaves its effect unknown. */
+  /** Whether the act can last, as the command said when it was received (`ClientGatewayActionCommand.lasting`): one that can is carried out only once this record is kept. */
   committing: boolean;
   startedAt: number;
   place?: ClientGatewayCommandPlace;

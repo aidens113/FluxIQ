@@ -13,7 +13,7 @@ const heldByRun = new WeakMap<EnvironmentViewStore, WeakMap<object, string>>();
  * store's own, `../host-runtime/run-sessions/`): the one the run already acts
  * in while it is among them, so a client that connects during a run neither
  * takes the run over nor stops it; otherwise the only one. With none, or more
- * than one and nothing to choose by, it is refused with what there is, never
+ * than one and nothing to choose by, it is refused, naming no session, and never
  * guessed. A run is told by its own overrides frame; work outside every run
  * holds nothing.
  */
@@ -23,7 +23,7 @@ export function environmentClientSession(environment: Environment, store: Enviro
   const held = run === undefined ? undefined : heldByRun.get(store)?.get(run);
   const sessionId = held !== undefined && sessions.includes(held) ? held : sessions[0];
   if (sessionId === undefined) return { ok: false, code: "environment.no_client", message: `No ${environment.title} client has sent a ${environment.words.view}.` };
-  if (sessionId !== held && sessions.length > 1) return { ok: false, code: "environment.client_ambiguous", message: `${sessions.length} ${environment.title} clients are connected (${sessions.join(", ")}); one must be chosen.` };
+  if (sessionId !== held && sessions.length > 1) return { ok: false, code: "environment.client_ambiguous", message: `${sessions.length} ${environment.title} clients are connected; one must be chosen.` };
   if (run !== undefined) {
     const runs = heldByRun.get(store) ?? new WeakMap<object, string>();
     heldByRun.set(store, runs.set(run, sessionId));

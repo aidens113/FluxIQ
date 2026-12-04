@@ -21,7 +21,7 @@ const WITH_CREATE_HERE = parseAutomationStudioPanelCapabilities([AUTOMATION_STUD
 // A library's catalogue, a kind of site no realistic scenario uses.
 const PAGE = "https://library.example.test/";
 const MESSAGE = "List every atlas on the reserve shelf with its call number.";
-const QUICK = { attempts: 3, attemptTimeoutMs: 1_000, deadlineMs: 5_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 5_000, backoffMs: 1 };
 
 function context(overrides: Partial<AutomationStudioConversationDecisionContext> = {}): AutomationStudioConversationDecisionContext {
   return { projectId: "project.home", capabilities: WITH_CREATE_HERE, flows: [], onScreen: { pageUrl: PAGE }, message: MESSAGE, ...overrides };
@@ -94,8 +94,10 @@ describe("the interpretation with the check", () => {
   it("retries on the same model throughout the turn, then answers with the model's reply when no task was ever declared and none can start", async () => {
     const seen: AutomationStudioConversationModelRequest[] = [];
     const reading = await interpretAutomationStudioConversationTurn({ model: scripted(['{"reply": "Hello there."}'], seen), message: "hello", transcript: [], transcriptWithheld: false, context: context({ onScreen: {}, message: "hello" }), limits: QUICK });
-    expect(reading).toMatchObject({ source: "model", attempts: 3, decision: { kind: "reply", text: "Hello there." } });
-    expect(seen.map((request) => request.climb)).toEqual([undefined, undefined, undefined]);
+    // Asked again once with the correction; a reply after it is the model's answer (t1131: no count of attempts ends the turn).
+    expect(reading).toMatchObject({ source: "model", attempts: 2, decision: { kind: "reply", text: "Hello there." } });
+    expect(seen.map((request) => request.climb)).toEqual([undefined, undefined]);
+    expect(seen[1]!.correction).toBeDefined();
   });
 
   it("settles on the same model's corrected declaration: a task it starts, a conversation it may answer", async () => {

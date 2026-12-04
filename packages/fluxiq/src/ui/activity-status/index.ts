@@ -22,7 +22,6 @@ export { ACTIVITY_FAN_OUT_INTERVAL_MS, FanOutGate } from "./fan-out-gate.ts";
 export { activityHeadline, type ActivityHeadlineSituation, type ActivityWaitReason } from "./headline.ts";
 export { activityWithoutHeadline, isHeadlineEcho } from "./headline-echo.ts";
 export type { ActivityHostWords } from "./host-words.ts";
-export { ACTIVITY_HISTORY_LIMITS } from "./history-limits.ts";
 export { isInternalStep } from "./internal-step.ts";
 export { isModelThought, modelMessageText } from "./model/index.ts";
 export { notTriedOutcome } from "./not-tried.ts";
@@ -33,7 +32,7 @@ export { ACTIVITY_PAGE_PREPARATION_WORDS, ACTIVITY_RECORDED_CHECK_WORDS, activit
 export { stepRecovery, type ActivityStepRecovery } from "./step-recovery.ts";
 export { stepSkip, type ActivityStepSkip } from "./step-skip.ts";
 export { SupervisorEnding, type SupervisorEndingWords } from "./supervisor-ending.ts";
-export { UnitHistory, type UnitHistoryLimits } from "./unit-history.ts";
+export { UnitHistory, type UnitHistoryAccepted, type UnitHistoryRow } from "./unit-history.ts";
 export { UnitSituation, type UnitState } from "./unit-situation.ts";
 export { longestWordCut } from "./word-cut.ts";
 export { activityWording, type ActivityWording } from "./wording.ts";

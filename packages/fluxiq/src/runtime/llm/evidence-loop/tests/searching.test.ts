@@ -79,6 +79,18 @@ describe("looks in a row with nothing done between them", () => {
     expect(shownAt(decide, 8).find((entry) => entry.toolId === "core.loop_check")?.value).toMatchObject({ code: "llm_evidence_loop.loop_steered", pattern: "no_progress" });
   });
 
+  it("lists each look's input whole, past the 300 characters it was once listed within, and past the model-view allowance says its size", async () => {
+    const query = (index: number) => (index === 3 ? "y".repeat(90_000) : `${index} ${"x".repeat(2_000)}`);
+    const decide = vi.fn().mockImplementation(async () => decide.mock.calls.length <= 5 ? find(decide.mock.calls.length, query(decide.mock.calls.length)) : { kind: "complete", result: { done: true } });
+
+    await expect(loop(decide, site())).resolves.toMatchObject({ ok: true });
+
+    const looks = shownAt(decide, 5).find((entry) => entry.toolId === "core.search_check")?.value.looks as JsonObject[];
+    expect(looks.map((look) => look.callId)).toEqual([1, 2, 3, 4, 5].map((index) => `find.${index}`));
+    expect(looks.filter((_, index) => index !== 2).map((look) => look.input)).toEqual([1, 2, 4, 5].map((index) => ({ query: query(index) })));
+    expect(looks[2]).toEqual({ callId: "find.3", toolId: "find", inputLeftOut: expect.stringMatching(/^an estimated \d+ tokens$/u) });
+  });
+
   it("starts counting again after anything that is not a look", async () => {
     const decide = vi.fn();
     for (let index = 0; index < 4; index += 1) decide.mockResolvedValueOnce(find(index, `q${index}`));

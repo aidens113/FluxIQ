@@ -19,10 +19,7 @@
 /** One shown value an act replaced: its place, the value before and after it, and whether the new value was new to the page (header). */
 export type AutomationStudioSiteResetValueReplacement = { place: string; from: string; to: string; newValue?: true };
 
-/** Core's bound on one act's replaced values: an act with more has no value witness. */
-const MAX_REPLACED = 256;
-
-/** Each place in both reads whose value the act between them replaced (header), in `before`'s order; none past the bound. */
+/** Each place in both reads whose value the act between them replaced (header), in `before`'s order, however many there are. */
 export function automationStudioSiteResetValueReplacements(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): AutomationStudioSiteResetValueReplacement[] {
   const was = tally(before), now = tally(after);
   const replaced: AutomationStudioSiteResetValueReplacement[] = [];
@@ -31,7 +28,7 @@ export function automationStudioSiteResetValueReplacements(before: Readonly<Reco
     if (to === undefined || to === from || (now.get(from) ?? 0) >= (was.get(from) ?? 0)) continue;
     replaced.push({ place, from, to, ...((now.get(to) ?? 0) > (was.get(to) ?? 0) ? { newValue: true as const } : {}) });
   }
-  return replaced.length > MAX_REPLACED ? [] : replaced;
+  return replaced;
 }
 
 /** How many places show each value. */

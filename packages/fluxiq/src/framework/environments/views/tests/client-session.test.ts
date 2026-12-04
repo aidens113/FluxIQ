@@ -36,7 +36,7 @@ function kiosks() {
 }
 
 describe("the session an action goes to", () => {
-  it("is the only one, or is refused with the list", () => {
+  it("is the only one, or is refused without naming any", () => {
     const { choose, connect } = kiosks();
     expect(choose()).toMatchObject({ ok: false, code: "environment.no_client" });
     connect("kiosk.a");
@@ -44,7 +44,7 @@ describe("the session an action goes to", () => {
     connect("kiosk.b");
     const refused = choose();
     expect(refused).toMatchObject({ ok: false, code: "environment.client_ambiguous" });
-    expect(refused).toHaveProperty("message", expect.stringContaining("kiosk.a, kiosk.b"));
+    expect(refused).toHaveProperty("message", "2 Ticket kiosk clients are connected; one must be chosen.");
   });
 
   it("stays the one a run acts in when another connects, for that run alone", async () => {

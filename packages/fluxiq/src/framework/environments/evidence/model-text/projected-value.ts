@@ -1,4 +1,4 @@
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { JsonValue } from "../../../../core/index.ts";
 import type { EnvironmentModelLens } from "./lens.ts";
 import { environmentRecordForModel } from "./record-for-model.ts";

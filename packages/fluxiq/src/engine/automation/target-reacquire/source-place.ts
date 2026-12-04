@@ -3,6 +3,8 @@
 
 import type { AutomationStudioFlowNode } from "../../../flows/executable/graph/index.ts";
 import type { AutomationStudioHostRuntimeBoundary } from "../../../runtime/automation-host/index.ts";
+import { AutomationStudioHostRun } from "../frames/index.ts";
+import type { AutomationStudioInvocationOptions } from "../frames/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../index.ts";
 import type { AutomationStudioSourcePlaceAnswer, AutomationStudioSourcePlaceRequest } from "../../../runtime/automation-host/contracts/index.ts";
 
@@ -19,13 +21,17 @@ export async function automationStudioReacquireSourcePlace(input: {
   host: AutomationStudioHostRuntimeBoundary | undefined;
   node: AutomationStudioFlowNode;
   source: AutomationStudioFlowNode;
+  invocation: AutomationStudioInvocationOptions | undefined;
   attempts: readonly AutomationStudioNodeAttemptTrace[];
   signal?: AbortSignal | undefined;
 }): Promise<AutomationStudioSourcePlaceAnswer> {
   const returnToSourcePlace = input.host?.returnToSourcePlace;
   if (!returnToSourcePlace) return "same_place";
+  const scope = AutomationStudioHostRun.scope(input.invocation);
+  if (!scope) return "unavailable";
   const ran = latestAttemptOf(input.attempts, input.source.id);
   const request: AutomationStudioSourcePlaceRequest = {
+    ...scope,
     node: input.node,
     source: input.source,
     ...(ran ? { sourceAttempt: { attemptId: ran.attemptId, outputs: ran.outputs, startedAt: ran.startedAt } } : {}),

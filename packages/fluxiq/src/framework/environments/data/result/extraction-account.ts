@@ -1,4 +1,4 @@
-import type { Environment, EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
+import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { environmentCellForModel } from "../model/index.ts";
 import type { EnvironmentReadData } from "../read/index.ts";
@@ -10,12 +10,12 @@ import type { EnvironmentReadData } from "../read/index.ts";
  * left out with the conditions that did. A dispatched read puts it beside its
  * rows, so a saved Flow's own run tells the judge what it left out.
  */
-export function environmentExtractionAccount(environment: Environment, data: EnvironmentReadData, held: EnvironmentHeldValues): JsonObject {
+export function environmentExtractionAccount(environment: Environment, data: EnvironmentReadData): JsonObject {
   const fieldNames = data.columns.filter((column) => column.kind === "value").map((column) => column.id);
   const conditions = data.conditions;
   const leftOut = conditions?.leftOut ?? [];
   const text = (value: JsonValue | undefined): string | null => {
-    const cell = environmentCellForModel(environment, value, held);
+    const cell = environmentCellForModel(environment, value);
     return cell === null ? null : String(cell);
   };
   const account: JsonObject = {

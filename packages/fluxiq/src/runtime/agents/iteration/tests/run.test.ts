@@ -44,4 +44,13 @@ describe("the policy-driven agent iteration runner", () => {
     }, exhausted: () => { throw new Error("must not exhaust"); } })).rejects.toBe(failure);
     expect(seen).toBe(1);
   });
+  it("t1131 finding 17: with no count it runs until its policy completes, however many turns that takes", async () => {
+    let turns = 0;
+    const result = await runAgentIterations({ iterate: async (iteration) => {
+      turns = iteration;
+      return iteration === 5_000 ? { kind: "complete", result: "answered" } : { kind: "continue" };
+    } });
+    expect(result).toBe("answered");
+    expect(turns).toBe(5_000);
+  });
 });

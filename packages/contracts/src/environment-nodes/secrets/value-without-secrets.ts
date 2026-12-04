@@ -1,3 +1,6 @@
+import { environmentNodeSecretNames } from "./node-secret-names.ts";
+import { isEnvironmentPlainRecord } from "./plain-record.ts";
+
 /**
  * A copy of `value` with the secret values of every environment node in it
  * dropped, wherever the nodes sit. A node is any object with an `attributes`
@@ -18,7 +21,7 @@ export function withoutEnvironmentSecretValues<T>(value: T): T {
     if (done.has(item)) return { result: done.get(item) };
     done.set(item, item);
     const list = Array.isArray(item);
-    if (!list && !isPlainRecord(item)) return { result: item };
+    if (!list && !isEnvironmentPlainRecord(item)) return { result: item };
     const entries = list ? Array.from(item, (inner: unknown, index): [string, unknown] => [String(index), inner]) : Object.entries(item);
     open.push({ value: item, list, entries, screened: [] });
     return undefined;
@@ -60,18 +63,10 @@ function closed(open: Open): unknown {
 }
 
 function withoutNodeSecrets(record: Record<string, unknown>): Record<string, unknown> {
-  const attributes = record.attributes;
-  const secret = record.secret;
-  if (secret === undefined || !isPlainRecord(attributes)) return record;
-  // A `secret` that is not a list is malformed, and it fails toward hiding: a string names one attribute, and anything else drops every attribute value of the node.
-  const names = Array.isArray(secret) ? new Set(secret.filter((name): name is string => typeof name === "string")) : typeof secret === "string" ? new Set([secret]) : undefined;
-  const kept = names === undefined ? [] : Object.entries(attributes).filter(([name]) => !names.has(name));
+  const secret = environmentNodeSecretNames(record);
+  if (secret === undefined) return record;
+  const attributes = record.attributes as Record<string, unknown>;
+  const kept = Object.entries(attributes).filter(([name]) => !secret(name));
   if (kept.length === Object.keys(attributes).length) return record;
   return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, key === "attributes" ? Object.fromEntries(kept) : item]));
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }

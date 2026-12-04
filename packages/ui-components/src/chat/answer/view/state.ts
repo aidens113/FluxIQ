@@ -2,6 +2,8 @@
 // apart from the model so that a re-read which changes nothing changes nothing on screen,
 // and "Show all" stays open across it.
 
+import type { SecretInputsAnswer } from "../../../secret-inputs/index.ts";
+
 /** The buttons that call the results port and so can be busy. */
 export type AnswerBusy = "csv" | "json" | "run_again" | "budget";
 
@@ -17,8 +19,10 @@ export type AnswerHandlers = {
   exportRows(format: "csv" | "json"): void;
   runAgain(): void;
   addBudget(): void;
-  /** Carry on, on an attempt the person stopped. */
+  /** Carry on, on an attempt the person stopped or a wait they have answered. */
   carryOn(): void;
+  /** Carries it on with the secret inputs the person typed; answers how it came out, and keeps none of them. */
+  giveSecrets(inputs: Record<string, unknown>): Promise<SecretInputsAnswer>;
   whatIDid(): void;
   keepGoing(): void;
   tellMore(): void;

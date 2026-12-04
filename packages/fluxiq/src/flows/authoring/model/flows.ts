@@ -1,5 +1,3 @@
-import { AUTOMATION_STUDIO_DEFAULT_MAX_REROUTES_PER_RUN, AUTOMATION_STUDIO_DEFAULT_MAX_RECOVERY_ATTEMPTS_PER_SUBFLOW, AUTOMATION_STUDIO_DEFAULT_MAX_HANDLER_RUNS_PER_INCIDENT, AUTOMATION_STUDIO_DEFAULT_MAX_HANDLER_RUNS_PER_RUN } from "../../executable/recovery/index.ts";
-export { AUTOMATION_STUDIO_DEFAULT_MAX_REROUTES_PER_RUN, AUTOMATION_STUDIO_DEFAULT_MAX_RECOVERY_ATTEMPTS_PER_SUBFLOW, AUTOMATION_STUDIO_DEFAULT_MAX_HANDLER_RUNS_PER_INCIDENT, AUTOMATION_STUDIO_DEFAULT_MAX_HANDLER_RUNS_PER_RUN } from "../../executable/recovery/index.ts";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { EvidenceReference, AutomationStudioSchemaVersion } from "./evidence.ts";
 import type { AutomationStudioFlowEdge, AutomationStudioFlowNode } from "./artifacts.ts";
@@ -219,21 +217,15 @@ export function defaultAutomationStudioFlowSettingsMetadata(): JsonObject {
     proposalApprovalMode: "auto",
     allowPromotion: true,
     requireFirstManualReviewBeforeAutoPromotion: false,
-    recoveryBudget: {
-      // The runtime's own default retries, `AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY`
-      // less its first attempt: three since the user's rule of 2026-10-07 (t355).
-      // Written as a number because the model layer imports no runtime value;
-      // `runtime/executor/tests/retry-policy.test.ts` fails if the two disagree,
-      // and the runtime floors every node at its default whatever this says, so
-      // settings stored at the old 2 still get three retries.
-      maxRetriesPerAction: 3,
-      maxRecoveryAttemptsPerSubflow: AUTOMATION_STUDIO_DEFAULT_MAX_RECOVERY_ATTEMPTS_PER_SUBFLOW,
-      maxReroutesPerRun: AUTOMATION_STUDIO_DEFAULT_MAX_REROUTES_PER_RUN
-    },
-    // No `maxTokensPerRun`: a run's tokens are bounded by its cost ceiling, not by
-    // a count (see `AUTOMATION_STUDIO_TOKENS_PER_RUN_DEFAULT_CLEARED_KEY`).
+    // No recovery counts and no intervention count (t1131): a Flow's retries,
+    // reroutes, recovery attempts and repairs end by its result, its purse, a
+    // person's Stop or loop detection, never by a default count. Every node keeps
+    // the user's first attempt and three retries
+    // (`AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY`), which is the runtime's own
+    // floor and needs no setting. A person may still set any of them on a Flow.
+    // No `maxTokensPerRun` either: a run's tokens are bounded by its cost ceiling,
+    // not by a count (see `AUTOMATION_STUDIO_TOKENS_PER_RUN_DEFAULT_CLEARED_KEY`).
     budgets: {
-      maxInterventionsPerRun: 2,
       maxCostUsdPerTrainingWindow: 5,
       exhaustedBehavior: "ask"
     }
@@ -258,7 +250,6 @@ export function defaultAutomationStudioFlowSettingsMetadata(): JsonObject {
     allowExternalSideEffects: true,
     requireApprovalForDestructiveChanges: false,
     requireApprovalForExternalSideEffects: false,
-    maxInterventionsPerRun: 3,
     // A user-facing default, independent of an isolated test runtime's ceiling.
     maxEstimatedCostUsdPerRun: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD
   };

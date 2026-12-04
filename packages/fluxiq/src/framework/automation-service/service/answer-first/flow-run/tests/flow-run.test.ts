@@ -297,12 +297,26 @@ describe("what a run does not end", () => {
     expect(small.target.reads).toBe(0);
   });
 
+  it("t1131 finding 4: a repeat over a list of several hundred rows runs whole, with no step count of Core's own", async () => {
+    const titles = Array.from({ length: 320 }, (_, index) => `Book ${index + 1}`);
+    let stated: number | undefined = 1;
+    const fixture = await flowRunFixture({ target: libraryTarget(titles), engine: (engine) => ({ ...engine, graphOptions: (input) => {
+      const options = engine.graphOptions(input);
+      stated = options.maxSteps;
+      return options;
+    } }) }, cleanups);
+    const outcome = await ran(fixture);
+    expect(outcome).toMatchObject({ kind: "ran", reachedEnd: true });
+    expect(stated).toBeUndefined();
+    expect(fixture.target.presses).toHaveLength(titles.length);
+  });
+
   it("a step bound the engine really reaches is a failing step, not an ending", async () => {
     const fixture = await flowRunFixture({ engine: (engine) => ({ ...engine, graphOptions: (input) => ({ ...engine.graphOptions(input), maxSteps: 3 }) }) }, cleanups);
-    // A straight line: each pass of a repeat raises the engine's bound (`graph-run.ts`, `withIterationAllowance`).
+    // A straight line, under a bound its host states.
     const steps = [1, 2, 3, 4, 5].map((position) => savedStep(position, READ_LOANS, { recordOutput: LOANS_OUTPUT }));
     const outcome = await ran(fixture, steps);
-    expect(outcome).toMatchObject({ kind: "ran", reachedEnd: false, failing: { happened: "The run took as many steps as it is allowed and stopped here." } });
+    expect(outcome).toMatchObject({ kind: "ran", reachedEnd: false, failing: { happened: "The run went round without getting anywhere new, so it stopped here." } });
     if (outcome.kind !== "ran") return;
     expect(outcome.steps.find((step) => step.position === outcome.failing!.position)?.ran).toBe("failed");
     expect(outcome.steps.at(-1)?.ran).toBe("not_reached");

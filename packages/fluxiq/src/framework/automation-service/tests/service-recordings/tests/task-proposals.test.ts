@@ -169,7 +169,7 @@ describe("AutomationStudioService recording persistence", () => {
     const proposal = await service.proposePolicyFromModel({ projectId: project.id, recordingId: recording.recordingId });
     const node = proposal.policy.nodes[0]!;
 
-    expect(miningRun.conditionCandidates.some((candidate) => candidate.signalPath === "task.status" && candidate.metadata?.actionEntryId === "entry.3")).toBe(true);
+    expect(miningRun.conditionCandidates.some((candidate) => candidate.signalPath === "task.status" && candidate.metadata?.throughActionEntryId === "entry.3")).toBe(true);
     expect(miningRun.actionEffects.some((effect) => effect.actionOccurrenceId === "entry.3" && effect.signalPath === "task.status")).toBe(true);
     expect(node.eligibility.conditions.length).toBeGreaterThan(0);
     expect(node.successConditions.conditions.length).toBeGreaterThan(0);

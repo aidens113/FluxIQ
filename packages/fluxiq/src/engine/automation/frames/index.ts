@@ -17,7 +17,9 @@ export { automationStudioPartCallPaths, type AutomationStudioPartCallStep } from
 // The run holder, the root and child frames, and framing a graph run.
 export { automationStudioRunFrames } from "./run-holder.ts";
 export { automationStudioRootInvocation, runAutomationStudioGraphInFrame } from "./graph-frame.ts";
+export { AutomationStudioHostRun } from "./host-run.ts";
 export { automationStudioChildInvocation } from "./child-frame.ts";
+export { automationStudioCallerProgress } from "./caller-progress.ts";
 export { automationStudioTraceInFrame } from "./framed-trace.ts";
 // Call Subflow: a sibling Subflow graph run as a frame of its own.
 export { automationStudioCallSubflow, type AutomationStudioCalledSubflow } from "./call-subflow.ts";

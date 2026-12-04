@@ -37,5 +37,7 @@ export type ComputeLease = {
 export type ComputeControlSnapshot = {
   nodes: ComputeNode[];
   commands: ComputeCommand[];
+  /** How many commands the store holds; `commands` is the newest of them. */
+  commandsTotal?: number;
   leases: ComputeLease[];
 };

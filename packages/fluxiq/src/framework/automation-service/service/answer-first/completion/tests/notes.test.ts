@@ -43,7 +43,7 @@ describe("completion notes", () => {
     expect(check.check.length).toBe(1);
     expect(check.state.achieved).toBe(true);
     expect(check.state.notes?.worked).toBe("the loans tab");
-    expect(check.state.notes?.quirks).toHaveLength(600);
+    expect(check.state.notes?.quirks).toHaveLength(900);
     expect(check.state.notes?.failed).toBeUndefined();
     expect(JSON.stringify(summaries)).not.toContain("the loans tab");
   });

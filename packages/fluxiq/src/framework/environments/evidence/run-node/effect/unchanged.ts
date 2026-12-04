@@ -1,4 +1,4 @@
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentViewNodes, type EnvironmentNodeRules } from "../../../../../runtime/environment-nodes/index.ts";
 import { environmentMaskBesides, environmentViewWithoutSelfChanges, type EnvironmentSelfChangeMask } from "./mask.ts";

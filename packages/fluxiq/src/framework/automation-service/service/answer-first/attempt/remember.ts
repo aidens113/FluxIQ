@@ -18,6 +18,7 @@ import type { AutomationStudioTaskResultLabel } from "@fluxiq/contracts/automati
 import { automationStudioAttemptActMarkDoneInAchieved } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { automationStudioAnswerFirstBetterFlow, automationStudioAnswerFirstStepsDigest, type AutomationStudioAnswerFirstSavedFlow, type AutomationStudioAnswerFirstStatedToggle, type AutomationStudioAnswerFirstStepOrigin, type AutomationStudioAnswerFirstTaskNote } from "../task-memory/index.ts";
+import { automationStudioAnswerFirstKeepProven } from "../attempt-store/index.ts";
 import { automationStudioAnswerFirstKeptCallerOptions } from "../caller/index.ts";
 import { automationStudioRouteSignedSteps } from "../../../route-state/index.ts";
 import { automationStudioAnswerFirstReadShapeOf, automationStudioAnswerFirstWholeRunYes } from "../completion/index.ts";
@@ -29,6 +30,7 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 const JUDGED_NOT_RESULT = "The saved Flow ran to its end, and the check said that was not the result.";
 const BUDGET_GONE = "The budget ran out before the result was confirmed.";
 const NEEDS_A_PERSON = "It needed a person to clear a check on the page.";
+const NEEDS_PERMISSION = "It asked for permission as it started and nobody answered, so it did nothing yet.";
 
 type Ended = { label: AutomationStudioTaskResultLabel; candidateId: string | undefined; stated: readonly AutomationStudioAnswerFirstStatedToggle[]; spend: { calls: number; usd: number }; atMs: number };
 
@@ -60,8 +62,10 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
     };
     const note = noteOf(run, ending, ended.atMs);
     const row = { attemptId: run.attemptId, flowId, ordinal: run.ordinal, route: run.route.kind, ...(run.askedAgain ? { askedAgain: true as const } : {}), ...(ending === "stopped_by_person" ? { stoppedByPerson: true as const } : {}), ...(run.startedFrom ? { startedFrom: run.startedFrom } : {}), ...(run.input.caller ? { caller: automationStudioAnswerFirstKeptCallerOptions(run.input.caller) } : {}), steps: originsOf(run) };
-    return await run.memory.update(projectId, run.taskId, (current) => {
-      const best = automationStudioAnswerFirstBetterFlow(current.best, next, { flowFailedLive: flowFailedLive(run), wholeRunYes: automationStudioAnswerFirstWholeRunYes(run), keptAssembles: keptAssembles(run, current.best) });
+    const kept = await run.memory.update(projectId, run.taskId, (current) => {
+      // A wait for a client decided nothing of the Flow it has run no further: the one the task keeps stays as it is, proof and all (`../client-wait/`).
+      const waitsUnchanged = ending === "waiting_for_client" && current.best?.stepsDigest === stepsDigest;
+      const best = waitsUnchanged ? current.best : automationStudioAnswerFirstBetterFlow(current.best, next, { flowFailedLive: flowFailedLive(run), wholeRunYes: automationStudioAnswerFirstWholeRunYes(run), keptAssembles: keptAssembles(run, current.best) });
       const known = current.attempts.some((each) => each.attemptId === run.attemptId);
       const scoped = scope !== undefined && current.actsByScope && Object.hasOwn(current.actsByScope, scope) ? current.actsByScope[scope] : undefined;
       return {
@@ -74,10 +78,15 @@ export async function automationStudioAnswerFirstRemember(run: AutomationStudioA
         attempts: known ? current.attempts.map((each) => (each.attemptId === run.attemptId ? row : each)) : [...current.attempts, row]
       };
     }, { scoped: scope !== undefined });
+    // What the memory decided of the Flow goes on the attempt's row, which is what a person is told it by (`../attempt-store/keep-proven.ts`, t1138).
+    return await automationStudioAnswerFirstKeepProven(run.store, { projectId, flowId, attemptId: run.attemptId }, kept);
   };
-  if (scope === undefined) return { ok: (await automationStudioAnswerFirstBestEffort(save)).ok && written };
-  await save();
-  return { ok: written };
+  if (scope === undefined) {
+    const saved = await automationStudioAnswerFirstBestEffort(save);
+    return { ok: saved.ok && saved.value.ok && written };
+  }
+  const rowed = await save();
+  return { ok: rowed.ok && written };
 }
 
 /** The last write of the whole record, marked, to the Flow's store and the task's memory (header). A failure is said by the ending, as a record write's is. */
@@ -115,11 +124,11 @@ function keptAssembles(run: AutomationStudioAnswerFirstAttemptRun, kept: Automat
   return route.kind === "use";
 }
 
-/** The Flow as it was saved did not do the task on the site as it stands. A person's Stop, or a run that never went out, says nothing of the Flow. */
+/** The Flow as it was saved did not do the task on the site as it stands. A person's Stop, a run that never went out, or one its client left, says nothing of the Flow. */
 function flowFailedLive(run: AutomationStudioAnswerFirstAttemptRun): boolean {
   if (run.prior?.flowFailedLive) return true;
   const flowRun = run.flowRun;
-  if (!flowRun?.wentOut || flowRun.outcome.kind !== "ran") return false;
+  if (!flowRun?.wentOut || flowRun.clientLeft || flowRun.outcome.kind !== "ran") return false;
   return !flowRun.outcome.reachedEnd || flowRun.judged === "no";
 }
 
@@ -131,14 +140,15 @@ function noteOf(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationSt
 }
 
 function whatFailed(run: AutomationStudioAnswerFirstAttemptRun, ending: AutomationStudioAnswerFirstRoundsEnding): string | undefined {
-  const outcome = run.flowRun?.wentOut ? run.flowRun.outcome : undefined;
+  const outcome = run.flowRun?.wentOut && !run.flowRun.clientLeft ? run.flowRun.outcome : undefined;
   const failing = outcome?.kind === "ran" ? outcome.failing : undefined;
   const words = [
     ...(failing ? [`The saved Flow stopped at step ${failing.position}. ${failing.happened}`] : []),
     ...(run.flowRun?.judged === "no" ? [JUDGED_NOT_RESULT] : []),
     ...(ending === "budget_out" ? [BUDGET_GONE] : []),
-    // A stuck attempt is steered and never parks (R7, `./rounds.ts`), so a check only a person can clear is the one wait that ends a segment.
-    ...(ending === "waiting_for_check" ? [NEEDS_A_PERSON] : [])
+    // A stuck attempt is steered and never parks (R7, `./rounds.ts`), so only a check a person must clear, or the permission asked for as it started, is a wait that ends a segment.
+    ...(ending === "waiting_for_check" ? [NEEDS_A_PERSON] : []),
+    ...(ending === "waiting_for_permission" ? [NEEDS_PERMISSION] : [])
   ];
   return words.length ? words.join(" ") : undefined;
 }
@@ -150,7 +160,9 @@ function originsOf(run: AutomationStudioAnswerFirstAttemptRun): AutomationStudio
   const ran = new Map(outcome?.kind === "ran" ? outcome.steps.map((step) => [step.position, step.ran]) : (run.prior?.origins ?? []).flatMap((origin) => (origin.ran ? [[origin.position, origin.ran] as const] : [])));
   return run.steps.filter(automationStudioFlowDraftStepIsProposed).map((step) => {
     const saved = startedWith.has(oneStep(step));
-    const went = saved ? ran.get(step.position) : undefined;
+    const told = saved ? ran.get(step.position) : undefined;
+    // A run its client left got no further: the step it was on, and those after it, neither failed nor were passed by.
+    const went = run.flowRun?.clientLeft && told !== "passed" && told !== "skipped" ? undefined : told;
     return { position: step.position, ...(step.words?.target ? { label: step.words.target } : {}), from: saved ? "saved" : "worked_out", ...(went ? { ran: went } : {}) };
   });
 }

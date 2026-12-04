@@ -39,17 +39,16 @@
 import { AUTOMATION_STUDIO_RESULT_VERIFICATION_ASKS_PER_CHECK } from "./verify.ts";
 
 /**
- * How long the whole of a verification may take: resolving a provider, reading
- * the instructions and the run detail, and both calls.
- *
- * Two calls at the harness's own per-call ceiling fit inside it with room for
- * the reads around them, so a deadline reached here means something stopped
- * settling rather than that the model was slow.
+ * How long a verification goes on asking: resolving a provider, reading the
+ * instructions and the run detail, and both calls. A reply still arriving when
+ * it passes is read to its end, and nothing is asked after it
+ * (`./flow-less/judge.ts`, t1131 finding 5): a per-call timeout is how long the
+ * model service may be silent, so how long a reply takes says nothing of it.
  */
 export const AUTOMATION_STUDIO_RESULT_VERIFICATION_DEADLINE_MS = 120_000;
 
 /**
- * The deadline for a verification whose calls each run under `timeoutMs`
+ * The deadline for a verification whose calls may each be silent for `timeoutMs`
  * (t473): every call it may make -- each check asked again after a temporary
  * fault (`./verify.ts`) -- at that timeout, with 30 seconds for the reads and
  * waits around them, and never less than the default above. A build's judge runs

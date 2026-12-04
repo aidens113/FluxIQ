@@ -119,7 +119,7 @@ describe("a node run inside a fixture environment", () => {
 
     const result = await environment.within(async () => {
       expect(gateway.snapshot().sessions.map((session) => session.sessionId)).not.toContain(live.sessionId);
-      return await gateway.executeAction(live.sessionId, { actionType: ACTION, parameters: { amount: 3 } }).result;
+      return await gateway.executeAction(live.sessionId, { lasting: true, actionType: ACTION, parameters: { amount: 3 } }).result;
     });
 
     expect(result).toMatchObject({ status: "failed", failure: { category: "blocked_by_capability_or_policy", code: "channel_scope.outside_scope", retryable: false, effect: "unacted" } });
@@ -132,7 +132,7 @@ describe("a node run inside a fixture environment", () => {
     ]);
 
     expect(gateway.snapshot().sessions.map((session) => session.sessionId)).toEqual([live.sessionId]);
-    const result = await gateway.executeAction(scoped.sessionId, { actionType: ACTION, parameters: { amount: 4 } }).result;
+    const result = await gateway.executeAction(scoped.sessionId, { lasting: true, actionType: ACTION, parameters: { amount: 4 } }).result;
 
     expect(result).toMatchObject({ status: "failed", failure: { code: "channel_scope.scoped_session", effect: "unacted" } });
     expect(fixture.received).toEqual([]);

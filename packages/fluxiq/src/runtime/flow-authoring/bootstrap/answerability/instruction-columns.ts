@@ -11,7 +11,9 @@
 // up to the end of the sentence, split at commas, semicolons, "and" and "&".
 // A name is kept only when it looks like a column name -- a letter first, at
 // most three words, at most 32 characters -- so the rest of a long sentence is
-// not mistaken for one. An instruction that names its columns some other way
+// not mistaken for one. Every name the list holds is read, however many: no count
+// of columns and no length of list ends it (t1131), only the sentence and the
+// rules below. An instruction that names its columns some other way
 // names none here, and the Flow keeps every column it reads, as before.
 //
 // **Where the list ends (t515).** Live run `run-mv6v2kzn-d593231f` named its
@@ -52,14 +54,11 @@
 // candidate is also trimmed of its trailing punctuation, so a list that still
 // runs on offers "date" rather than "date:".
 
-const MAX_COLUMNS = 12;
 const MAX_COLUMN_NAME = 32;
 const MAX_COLUMN_WORDS = 3;
-/** How far past the word "columns" a named list may run. */
-const MAX_COLUMN_LIST = 200;
 
-/** The words after "columns", where an instruction names them. */
-const COLUMN_LIST = new RegExp(`(?<![A-Za-z0-9])columns?(?![A-Za-z0-9])([^.;\n]{0,${MAX_COLUMN_LIST}})`, "iu");
+/** The words after "columns", where an instruction names them, to the end of the sentence. */
+const COLUMN_LIST = /(?<![A-Za-z0-9])columns?(?![A-Za-z0-9])([^.;\n]*)/iu;
 const COLUMN_NAME = /^[A-Za-z][A-Za-z0-9 _-]*$/u;
 /** Split keeping each separator, so the reader knows which one introduced an item. */
 const COLUMN_SEPARATOR = /(,|;| and | & )/iu;
@@ -110,7 +109,7 @@ export function automationStudioFlowBootstrapInstructionColumns(instructionText:
       break;
     }
     if (name.length <= MAX_COLUMN_NAME && COLUMN_NAME.test(name) && !names.includes(name)) names.push(name);
-    if (explained || names.length >= MAX_COLUMNS) break;
+    if (explained) break;
   }
   return names;
 }

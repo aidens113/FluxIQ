@@ -26,7 +26,7 @@ export async function recordedKiosk(traceId: string, start: EnvironmentView, act
   gateway.traceHolders.add(() => [viewUpdate(start)]);
   const client = await pairClient(gateway, "kiosk.recorded", { domainId: "kiosk" });
   for (const act of acts) {
-    const running = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { actionType: names.action(act.action), parameters: act.params, target: { ref: String(act.params.target ?? "") } }));
+    const running = scope.within(trace.recorder, () => gateway.executeAction(client.sessionId, { lasting: recordedLasting(act.action), actionType: names.action(act.action), parameters: act.params, target: { ref: String(act.params.target ?? "") } }));
     const { status, view, data, error } = act.answer;
     const payload = { ...(view === undefined ? {} : { view }), ...(data === undefined ? {} : { data }) } as unknown as JsonObject;
     await gateway.receive(client.sessionId, clientMessage("client.action_result", { commandId: running.commandId, status, payload, ...(error === undefined ? {} : { error }) }));
@@ -36,6 +36,11 @@ export async function recordedKiosk(traceId: string, start: EnvironmentView, act
   await trace.recorder.close({ terminationReason: "completed", terminationDetail: null });
   await gateway.close();
   return trace;
+}
+
+/** Whether a recorded act was sent as one that can last: as its definition says, the environment's own reading of the call aside. */
+function recordedLasting(action: string): boolean {
+  return (kioskEnvironment.actions as Record<string, { lasting?: unknown }>)[action]?.lasting !== undefined;
 }
 
 function viewUpdate(view: EnvironmentView): { metadata: JsonObject; state: JsonObject } {

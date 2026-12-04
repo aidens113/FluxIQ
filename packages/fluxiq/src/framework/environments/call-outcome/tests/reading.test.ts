@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
-import { environmentCallDid, environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome } from "../index.ts";
+import { CLIENT_GATEWAY_COMMAND_RUNNING_CODE } from "../../../../client-gateway/index.ts";
+import { environmentCallDid, environmentLostReadFailure, environmentNotLandedFailure, environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome } from "../index.ts";
 
 const LASTING = ["create_new"];
 const unacted = { category: "unexpected_state", code: "kiosk.busy", retryable: true, effect: "unacted" } as const;
@@ -15,13 +16,32 @@ describe("what one call did", () => {
     expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "succeeded", failure: unacted }), result: { status: "failed" } })).toBe("unknown");
   });
 
-  it("is nothing only where its client states it of a call it answered, and is never that for a lasting call whose answer is missing", () => {
+  it("is nothing only where its client states it of a call it answered, and is never that for a call whose answer is missing, lasting or not", () => {
     expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: unacted }) })).toBe("nothing");
     expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: { ...unacted, effect: "nothing" } as unknown as typeof unacted }) })).toBe("unknown");
-    for (const missing of [answered({ status: "unknown", failure: unacted }), answered({ status: "timed_out", failure: unacted }), answered({ status: "failed", failure: unacted, payload: { status: "answer_not_kept" } })]) {
-      expect(environmentCallDid({ consequences: LASTING, outcome: missing })).toBe("unknown");
-      expect(environmentCallDid({ consequences: [], outcome: missing })).toBe("nothing");
+    // No other word beside a failure changes what its client said of the act.
+    for (const word of ["answer_not_kept", "unknown_not_lasting"]) expect(environmentCallDid({ consequences: LASTING, outcome: answered({ status: "failed", failure: unacted, payload: { status: word } }) })).toBe("nothing");
+    for (const missing of [answered({ status: "unknown", failure: unacted }), answered({ status: "timed_out", failure: unacted })]) {
+      for (const consequences of [LASTING, []]) {
+        expect(environmentCallDid({ consequences, outcome: missing })).toBe("unknown");
+        expect(readEnvironmentCallOutcome("kiosk.press", { consequences, outcome: missing })).toEqual({ did: "unknown", lost: true, failure: { category: "ambiguous_or_unknown", code: "kiosk.busy", retryable: false, effect: "ambiguous" } });
+      }
     }
+    for (const consequences of [LASTING, []]) {
+      expect(readEnvironmentCallOutcome("kiosk.press", { consequences, outcome: { status: "unanswered", code: "client.no_answer" } })).toEqual({ did: "unknown", lost: true, failure: { category: "ambiguous_or_unknown", code: "client.no_answer", retryable: false, effect: "ambiguous" } });
+    }
+  });
+
+  it("is made again by a lost read, unless it still runs, and by a call the look shows did nothing", () => {
+    const lost = { category: "ambiguous_or_unknown", code: "client.no_answer", retryable: false, effect: "ambiguous" } as const;
+    expect(environmentLostReadFailure(lost)).toEqual({ category: "timeout", code: "client.no_answer", retryable: true, stage: "dispatch" });
+    expect(environmentLostReadFailure({ ...lost, code: CLIENT_GATEWAY_COMMAND_RUNNING_CODE })).toMatchObject({ retryable: false });
+    expect(environmentNotLandedFailure(lost)).toMatchObject({ code: "client.no_answer", retryable: true, effect: "unacted" });
+  });
+
+  it("is as its client says where the client answered, for a call that cannot last", () => {
+    expect(readEnvironmentCallOutcome("kiosk.press", { consequences: [], outcome: answered({ status: "failed", failure: unacted }) })).toEqual({ did: "nothing", lost: false, failure: unacted });
+    expect(readEnvironmentCallOutcome("kiosk.press", { consequences: [], outcome: answered({ status: "failed" }) })).toEqual({ did: "unknown", lost: false });
   });
 
   it("keeps what a client expected and saw on the record of an act nothing settled, and nothing that calls it retryable", () => {

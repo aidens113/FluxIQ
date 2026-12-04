@@ -18,6 +18,16 @@ The first run of a FluxNode has no Flow to follow, so a model works the task out
 environment, one step at a time. FluxIQ saves the steps that worked as a **Flow**, and it records what
 the model was shown and what happened at each step. These recordings are the evidence the next stage uses.
 
+A run keeps **one recording, even when it waits**. If no client is connected, a person is needed or the budget runs
+out, and you carry the run on later, it goes on with the recording it began. That holds after Core restarts too. The
+recording is whole once the run reaches its result. Until then it is a part, and a part is never counted as a whole
+way to the result: the engine lists it as not covered, says why, and asks for no repair because of it. A run that is
+never carried on leaves its part as it is. A recording also stays a part when something the run did is missing from it:
+
+- recordings were off for some of the run;
+- Core stopped without shutting down while the run was working;
+- an act was sent and its answer never arrived before the wait, so nothing recorded what it did.
+
 ## 2. The build tests the Flow offline
 
 Once the Flow is drafted, Core's state engine plays it back against **every recording** of that Flow's
@@ -30,9 +40,10 @@ call the engine itself as a tool, `core.run_offline`, to try a change before it 
 
 This repeats until one of these ends it:
 
-- every recording passes;
+- no recording fails;
 - the run's budget is spent;
-- a person presses Stop;
+- a person, or your program, stops the run: it ends `stopped` with its cost and its confirmed result, and the
+  `offline` note says the check did not finish;
 - loop detection finds the build repeating itself.
 
 A recording that the model marks as replaced by a newer one of the same place (a redesign, say) is deleted,

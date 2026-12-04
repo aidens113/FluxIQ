@@ -13,19 +13,19 @@ import { markReplacedChoices } from "./replaced-choices.ts";
 // **What Core reads and what the domain reads.** An entry's act and its control
 // are the domain's own record, so its implementation bundle reads them
 // (`recordedStepReader`). Core keeps what holds for any domain: the order, the
-// undoing, the bounds, and the two screens below, which every reading passes
-// through whatever the domain said.
+// undoing, and the two screens below, which every reading passes through
+// whatever the domain said. Every step is read, however many the recording
+// has: a model sees them only through the token allowance.
 //
 // **It fails closed.** A secret's step reaching the model cannot be taken back,
 // so with no reader every step is withheld and only counted: Core has no way to
 // tell a secret's step from any other, and it never guesses.
 
-export const RECORDING_STEPS_MAX = 100;
 const LABEL_MAX = 80;
 const KIND_MAX = 40;
 
 export type SupportingRecordingStep = { kind: string; label?: string; role?: string; valueEntered?: true; undone?: true; undoes?: number };
-export type SupportingRecordingSteps = { steps: SupportingRecordingStep[]; stepsTruncated: boolean; withheldSteps: number };
+export type SupportingRecordingSteps = { steps: SupportingRecordingStep[]; withheldSteps: number };
 
 const TOGGLE_ROLE = /^(checkbox|switch|menuitemcheckbox)$/;
 // A control whose own words say it holds a secret or payment detail. A generic rule over words, whatever domain they came from, so it stays here.
@@ -96,10 +96,10 @@ export function supportingRecordingSteps(timeline: readonly TimelineEntry[], rea
     steps.push(step);
   }
   markReplacedChoices(steps);
-  return { steps: steps.slice(0, RECORDING_STEPS_MAX), stepsTruncated: steps.length > RECORDING_STEPS_MAX, withheldSteps };
+  return { steps, withheldSteps };
 }
 
 export function supportingRecordingStepsJson(timeline: readonly TimelineEntry[], read: AutomationStudioRecordedStepReader | undefined): JsonObject {
-  const { steps, stepsTruncated, withheldSteps } = supportingRecordingSteps(timeline, read);
-  return { steps: steps as unknown as JsonObject[], stepsTruncated, withheldSteps };
+  const { steps, withheldSteps } = supportingRecordingSteps(timeline, read);
+  return { steps: steps as unknown as JsonObject[], withheldSteps };
 }

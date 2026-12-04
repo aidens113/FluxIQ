@@ -196,7 +196,7 @@ describe("a managed host's credentials stay out of what Core records", () => {
     const first = gateway.managedHosts.issueHostEnrolment({ hostId: "host-1", domainId: WEB, profile: "fresh" }).ticket;
     const enrolled = await connectWith(gateway, { clientId: "extension.traced", enrolmentTicket: first });
     // Claims the client for the trace, so its next connection's hello is recorded.
-    scope.within(trace.recorder, () => gateway.executeAction(enrolled.sessionId, { actionType: "example.press" }));
+    scope.within(trace.recorder, () => gateway.executeAction(enrolled.sessionId, { lasting: true, actionType: "example.press" }));
     const second = gateway.managedHosts.issueHostEnrolment({ hostId: "host-1", domainId: WEB, profile: "fresh" }).ticket;
     const traced = await connectWith(gateway, { clientId: "extension.traced", enrolmentTicket: second });
     await connectWith(gateway, { clientId: "extension.traced", enrolmentTicket: second });
@@ -222,7 +222,7 @@ describe("a managed host's credentials stay out of what Core records", () => {
     const trace = openTrace("trace.connect-hello");
     const gateway = new ClientGatewayService({ commandTimeoutMs: 1_000, trace: scope.source });
     const paired = await pairClient(gateway, "extension.handed", { domainId: WEB });
-    scope.within(trace.recorder, () => gateway.executeAction(paired.sessionId, { actionType: "example.press" }));
+    scope.within(trace.recorder, () => gateway.executeAction(paired.sessionId, { lasting: true, actionType: "example.press" }));
     const { ticket } = gateway.managedHosts.issueHostEnrolment({ hostId: "host-1", domainId: WEB, profile: "fresh" });
     gateway.connect({ socket: { send: () => undefined }, hello: { clientId: "extension.handed", clientType: "extension", enrolmentTicket: ticket, metadata: { domainId: WEB } } });
 

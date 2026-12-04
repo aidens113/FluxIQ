@@ -4,7 +4,7 @@
 // hidden values of a screen are.
 
 import type { ClientGatewayEvent, ClientGatewaySession } from "@fluxiq/contracts/client-gateway";
-import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { withoutEnvironmentSecretValues, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioActionPermissionCheck } from "../../../../runtime/action-permission-requests/index.ts";
 import { automationStudioLlmProviderWithModelProjection, packAutomationStudioLlmContext, type AutomationStudioLlmEvidenceToolExecutionResult, type AutomationStudioLlmHarnessInput, type AutomationStudioLlmProvider, type AutomationStudioLlmTaskRequest } from "../../../../runtime/llm/index.ts";
@@ -69,11 +69,11 @@ describe("what the kiosk does not show", () => {
     context.client.sendView(marked());
     const opened = await call("core.show_more", {}, "initial.core.show_more");
     const view = String((opened.evidence as JsonObject).view);
-    // Core drops a secret as it arrives, so one a message repeats is known from the answer that carries both.
-    context.client.answer = () => ({ status: "failed", payload: { view: marked() as unknown as JsonObject }, error: "mark-handle.failed", message: "could not reach mark-ref-pay, which holds mark-secret-typed at mark-path/pay", failure: { category: "unexpected_state", code: "mark-stray", retryable: false, expected: "mark-secret-pin", actual: "mark-handle was gone" } });
-    const failed = await call("core.run_node", { node: "kiosk.tap", parameters: { target: idOf(view, '"Pay"') }, consequences: [] });
+    // Every answer comes through the gateway's door, which drops a secret as it arrives: of a secret a client's words repeat, Core knows what was given.
+    context.client.answer = () => withoutEnvironmentSecretValues({ status: "failed" as const, payload: { view: marked() as unknown as JsonObject }, error: "mark-secret-typed.failed", message: "could not enter mark-secret-typed in Code", failure: { category: "unexpected_state" as const, code: "mark-secret-typed", retryable: false, expected: "mark-secret-typed", actual: "no mark-secret-typed" } });
+    const failed = await call("core.run_node", { node: "kiosk.type", parameters: { target: idOf(view, '"Code"'), text: "mark-secret-typed" }, consequences: [] });
     const item = kioskNode("mark-ref-row", { role: "row", text: "Night ferry", handle: "mark-handle-row", pin: "mark-secret-row" }, [], { secret: ["pin"] }) as EnvironmentNode;
-    context.client.answer = () => ({ status: "succeeded", payload: { data: [{ title: "Night ferry for mark-secret-row", item }] as unknown as JsonValue } });
+    context.client.answer = () => withoutEnvironmentSecretValues({ status: "succeeded" as const, payload: { data: [{ title: "Night ferry", item }] as unknown as JsonValue } });
     const rows = await call("core.run_node", { node: "kiosk.read", parameters: {}, consequences: [] });
     const refused = await call("core.run_node", { node: "kiosk.type", parameters: { target: idOf(view, '"Pay"'), text: "x" }, consequences: [] });
     context.client.answer = () => ({ status: "succeeded", payload: { view: marked("mark-path/later", "Ferries") as unknown as JsonObject } });
@@ -86,7 +86,7 @@ describe("what the kiosk does not show", () => {
       const { sent } = await request({ evidenceLoop: loop([{ callId: name, toolId: "core.run_node", value }]) });
       expect(`${name}: ${JSON.stringify(sent)}`).not.toMatch(MARK);
     }
-    expect((failed.evidence as JsonObject).message).toBe("could not reach [withheld], which holds [withheld] at [withheld]");
+    expect((failed.evidence as JsonObject).message).toBe("could not enter [withheld] in Code");
     expect(JSON.stringify(rows.evidence)).toContain("Night ferry");
     expect(view).toContain('field "Code"');
   });
@@ -140,6 +140,20 @@ describe("a request on a screen whose hidden values are ordinary words", () => {
     expect(JSON.stringify(sent)).not.toContain("withheld");
   });
 
+  it("shows the rows a read captured whole, whatever they repeat of the screen's refs, its unshown attributes and its secrets", async () => {
+    const { context, call, request } = setup();
+    context.client.sendView(screen());
+    await call("core.show_more", {}, "initial.core.show_more");
+    const rows = ordinary.map((word, index) => ({ text: `${word} of row ${index}`, value: index % 2 ? word : 128, node: kioskNode(word, { role: "row", text: word, path: word, pin: word }, ["tap"], { secret: ["pin"] }) }));
+    context.client.answer = () => withoutEnvironmentSecretValues({ status: "succeeded" as const, payload: { data: rows as unknown as JsonValue } });
+    const read = await call("core.run_node", { node: "kiosk.read", parameters: {}, consequences: [] });
+    const { sent } = await request({ evidenceLoop: loop([{ callId: "c2", toolId: "core.run_node", value: read.evidence }]) });
+    const said = ((read.evidence as JsonObject).data as JsonObject).rows as JsonValue[][];
+    expect(said.map((row) => row.slice(0, 2))).toEqual(rows.map(({ text, value }) => [text, value]));
+    expect(JSON.stringify(sent)).toContain(JSON.stringify(said).slice(1, -1));
+    expect(JSON.stringify(sent)).not.toContain("withheld");
+  });
+
   it("says the same whatever another session's screens hold or show, and so does a client's message", async () => {
     const said = async (others: readonly EnvironmentView[]) => {
       const client = fakeKioskClient();
@@ -168,10 +182,10 @@ describe("a request on a screen whose hidden values are ordinary words", () => {
       const { message } = (await call("core.run_node", { node: "kiosk.tap", parameters: { target }, consequences: [] })).evidence as JsonObject;
       return { message, sent: runtime.projectForModel!({ view: view.replace(/n[a-z2-7]{4,}/gu, "id"), note: "terminal 7781 is busy", target: RECORD }) };
     };
-    const hides: EnvironmentView = { settled: true, nodes: [kioskNode("7781", { role: "text", text: "Away", handle: "terminal" })] };
+    const hides: EnvironmentView = { settled: true, nodes: [kioskNode("7781", { role: "text", text: "Away", handle: "terminal", pin: "7781" }, [], { secret: ["pin"] })] };
     const shows: EnvironmentView = { settled: true, nodes: [kioskNode("r", { role: "text", text: "mark-handle" })] };
     const alone = await said([]);
-    expect(alone.message).toBe("terminal 7781 is busy; [withheld] did not answer");
+    expect(alone.message).toBe("terminal 7781 is busy; mark-handle did not answer");
     expect(await said([hides])).toEqual(alone);
     expect(await said([shows, hides])).toEqual(alone);
   });

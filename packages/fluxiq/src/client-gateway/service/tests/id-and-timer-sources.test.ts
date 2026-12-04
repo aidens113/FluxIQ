@@ -27,7 +27,7 @@ describe("the gateway's id and timer sources", () => {
       }
     });
     const client = await pairClient(gateway, "client.sources");
-    const response = gateway.executeAction(client.sessionId, { actionType: "example.press" });
+    const response = gateway.executeAction(client.sessionId, { lasting: true, actionType: "example.press" });
 
     expect(response.commandId).toMatch(/^command-\d+$/u);
     expect(response.message.id).toMatch(/^message-\d+$/u);

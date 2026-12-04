@@ -26,7 +26,7 @@ export function automationStudioLlmActionBatchSchema(tools: readonly AutomationS
   });
   return actions.length ? [{
     type: "object", additionalProperties: false, required: ["kind", "actions"],
-    description: "Run known executable actions in order. Each receives its own result and saved step. Stop at a failure, a permission or person question, or changed source/targets. Use one call when fresh evidence is needed before choosing the next action. This is new work; core.run_nodes only replays prior calls.",
+    description: "Run known executable actions in order. Each receives its own result and saved step. Stop at a failure, a permission or person question, or changed source/targets. Use one call when fresh evidence is needed before choosing the next action.",
     properties: {
       kind: { const: "action_batch" },
       actions: { type: "array", minItems: 1, items: { oneOf: actions } }

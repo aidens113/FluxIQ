@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AUTOMATION_STUDIO_RUN_PROGRESS_STATUSES, automationStudioRunProgress, type AutomationStudioRunControlSnapshot } from "../index.ts";
 
-const base: AutomationStudioRunControlSnapshot = { projectId: "p", runId: "r", state: "running", holder: null, phase: "executing", history: [] };
+const base: AutomationStudioRunControlSnapshot = { projectId: "p", runId: "r", state: "running", holder: null, phase: "executing", counts: { pause_requested: 0, paused: 0, resumed: 0, stopped_while_paused: 0, parked: 0 }, history: [] };
 
 describe("the one progress status a person is shown", () => {
   it("covers every status the product promises", () => {

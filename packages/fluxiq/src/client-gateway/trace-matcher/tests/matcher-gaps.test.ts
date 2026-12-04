@@ -11,8 +11,8 @@ import { copiedTraceStore, recordedTraceEvents } from "../../trace-replay/tests/
 import { ACTIONS, message, recordEpisode, stateUpdate, succeeded, type Recorded, type Script } from "./episode-recording.ts";
 import { openTrial } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
-const OPEN = { actionType: "example.open", parameters: { index: 0 } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
+const OPEN = { actionType: "example.open", lasting: false, parameters: { index: 0 } };
 /** A refused trace yields no recorded session view, so the trial supplies one to send its commands through. */
 const SUPPLIED_VIEW = { clientType: "extension" as const, capabilities: [ACTIONS] };
 const SCRIPT: Script = (command) => [{ delayMs: 1, act: (client, commandId) => client.say(succeeded(commandId, { answered: command.actionType })) }];
@@ -97,7 +97,7 @@ describe("the trace matcher where the trace holds no support", () => {
   it("answers a new operation, and one past the recorded end, with a missing transition (T07)", async () => {
     const recorded = await recordTwoSteps("trace.gap.new");
     const added = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId });
-    expect(failure(await added.execute({ actionType: "example.delete" }))).toEqual(gapOf("missing_transition"));
+    expect(failure(await added.execute({ lasting: true, actionType: "example.delete" }))).toEqual(gapOf("missing_transition"));
 
     const beyond = await openTrial({ store: recorded.trace.store, traceId: recorded.trace.traceId });
     await beyond.execute(SEARCH);
@@ -171,7 +171,7 @@ describe("the trace matcher where the trace holds no support", () => {
     const pairing = trial.gateway.snapshot().pairings.find((item) => item.requestedBySessionId === live.sessionId);
     if (pairing) await trial.gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "user.live" });
 
-    const result = await trial.execute({ actionType: "example.transfer", parameters: { amount: 10 } });
+    const result = await trial.execute({ lasting: true, actionType: "example.transfer", parameters: { amount: 10 } });
     await trial.matcher.settled();
 
     expect(failure(result)).toEqual(gapOf("missing_transition"));

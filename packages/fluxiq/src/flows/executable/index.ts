@@ -8,5 +8,4 @@ export * from "./composite/index.ts";
 export * from "./execution/index.ts";
 export * from "./version/index.ts";
 export * from "./adaptation/index.ts";
-export * from "./recovery/index.ts";
 export * from "./regions/compilation/index.ts";

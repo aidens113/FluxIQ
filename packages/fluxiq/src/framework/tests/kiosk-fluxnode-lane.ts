@@ -32,19 +32,17 @@ const RUN_GUARD_MS = 120_000;
 export type KioskDecision = JsonObject | ((request: AutomationStudioLlmTaskRequest) => JsonObject);
 
 export type KioskLane = {
+  /** Where the instance stores what it keeps. */
+  rootDir: string;
   fluxiq: FluxIQ;
   fluxNodes: FluxNodeService;
   client: TestEnvironmentClient;
   /** The client's gateway session, and its way in: what it sends reaches Core as this session's messages. */
   sessionId: string;
   send: ClientGatewayConnectionSender;
-  /** Ends the client's session, as a client that went away. */
-  away(): void;
-  /** The same client on a session of its own again, paired and showing what it shows. */
-  back(): Promise<void>;
   /** Every model request the instance made, of every kind, in order. */
   requests: AutomationStudioLlmTaskRequest[];
-  run(body: unknown, given?: { script?: readonly KioskDecision[]; judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined }): Promise<KioskRun>;
+  run(body: unknown, given?: { script?: readonly KioskDecision[]; judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined; /** Who starts and reads the run; absent, the owner. A person acts only in clients they paired (`kiosk.owner`). */ caller?: FluxNodeCaller; /** Told the run's id as soon as it has one. */ started?: (runId: string) => void }): Promise<KioskRun>;
 };
 
 export type KioskRun = {
@@ -104,16 +102,22 @@ function collectViews(value: JsonValue | undefined, into: string[]): void {
   }
 }
 
-/** Opens an instance with the kiosk registered and its test client paired, showing `screens`. */
-export async function kioskLane(cleanups: (() => Promise<void>)[], world: { screens: Record<string, EnvironmentView>; on: readonly TestEnvironmentTransition[] }): Promise<KioskLane> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "fluxiq-kiosk-fluxnode-"));
+/**
+ * Opens an instance with the kiosk registered and its test client paired, showing `screens`. With `after`, the instance
+ * is another lane's, closed, opened again on what it stored, its client standing where it stood.
+ */
+export async function kioskLane(cleanups: (() => Promise<void>)[], world: { screens: Record<string, EnvironmentView>; on: readonly TestEnvironmentTransition[]; after?: KioskLane }): Promise<KioskLane> {
+  const root = world.after?.rootDir ?? await mkdtemp(path.join(os.tmpdir(), "fluxiq-kiosk-fluxnode-"));
   const options = { rootDir: root, domainId: kioskEnvironment.id, loadEnv: false, envFiles: [], modelProvidersEnabled: false };
-  const setup = FluxIQ.create(options);
-  try { await setup.setup(); } finally { await setup.close(); }
+  if (world.after === undefined) {
+    const setup = FluxIQ.create(options);
+    try { await setup.setup(); } finally { await setup.close(); }
+  }
   const fluxiq = FluxIQ.create(options);
-  cleanups.push(async () => {
+  cleanups.unshift(async () => {
     await fluxiq.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    // The first lane on a root removes it, once every lane after it is closed.
+    if (world.after === undefined) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   registerEnvironment(fluxiq, kioskEnvironment);
 
@@ -144,23 +148,18 @@ export async function kioskLane(cleanups: (() => Promise<void>)[], world: { scre
   fluxiq.programs.automationStudio.bindLlmExecutionProvider(() => ({ provider }));
   fluxNodes = createFluxNodeService({ service: fluxiq.programs.automationStudio, domainId: fluxiq.activeDomainId });
 
-  const client = createTestEnvironmentClient(kioskEnvironment, { screens: world.screens, on: world.on, clientId: "kiosk.test-client" });
+  const client = createTestEnvironmentClient(kioskEnvironment, { screens: world.screens, on: world.on, clientId: "kiosk.test-client", ...(world.after ? { start: world.after.client.screen() } : {}) });
   const gateway = fluxiq.programs.clientGateway;
+  const session = gateway.connect({ socket: { send: (raw) => { void client.receive(JSON.parse(raw) as { type: string; payload?: unknown }); } } });
   let message = 0;
-  let sessionId = "";
   const send: ClientGatewayConnectionSender = async (type, payload) => {
     message += 1;
-    await gateway.receive(sessionId, { id: `kiosk.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type, payload } as ClientGatewayClientMessage);
+    await gateway.receive(session.sessionId, { id: `kiosk.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type, payload } as ClientGatewayClientMessage);
   };
-  const back = async (): Promise<void> => {
-    sessionId = gateway.connect({ socket: { send: (raw) => { void client.receive(JSON.parse(raw) as { type: string; payload?: unknown }); } } }).sessionId;
-    await client.attach({ send });
-    const pairing = gateway.snapshot().pairings.find((each) => each.requestedBySessionId === sessionId);
-    if (!pairing) throw new Error("the kiosk client asked for no pairing");
-    await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.owner" });
-  };
-  await back();
-  const away = (): void => { gateway.disconnect(sessionId); };
+  await client.attach({ send });
+  const pairing = gateway.snapshot().pairings.find((each) => each.requestedBySessionId === session.sessionId);
+  if (!pairing) throw new Error("the kiosk client asked for no pairing");
+  await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.owner" });
 
   const run: KioskLane["run"] = async (body, given = {}) => {
     const parsed = parseFluxNodeRunRequest(body);
@@ -168,13 +167,15 @@ export async function kioskLane(cleanups: (() => Promise<void>)[], world: { scre
     Object.assign(current, { script: given.script ?? [], judge: [...(given.judge ?? [])], decided: [], runId: undefined });
     const from = requests.length;
     const nodes = fluxNodes!;
-    const started = await nodes.start(KIOSK_OWNER, parsed.value as FluxNodeRunRequest);
+    const caller = given.caller ?? KIOSK_OWNER;
+    const started = await nodes.start(caller, parsed.value as FluxNodeRunRequest);
     if (!started.ok) throw new Error(`start refused: ${JSON.stringify(started.refusal)}`);
     current.runId = started.value.runId;
+    given.started?.(started.value.runId);
     const guard = setTimeout(() => void nodes.stop(KIOSK_OWNER, started.value.runId, { reason: "The test's guard ran out." }), RUN_GUARD_MS);
     try {
-      const events = await readToEnd(nodes, started.value.runId, given.answers);
-      const state = await nodes.get(KIOSK_OWNER, started.value.runId);
+      const events = await readToEnd(nodes, started.value.runId, given.answers, caller);
+      const state = await nodes.get(caller, started.value.runId);
       if (!state.ok || !state.value.result) throw new Error("the run has no result after its ended event");
       const asked = requests.slice(from);
       return {
@@ -186,19 +187,19 @@ export async function kioskLane(cleanups: (() => Promise<void>)[], world: { scre
       clearTimeout(guard);
     }
   };
-  return { fluxiq, fluxNodes, client, sessionId, send, away, back, requests, run };
+  return { rootDir: root, fluxiq, fluxNodes, client, sessionId: session.sessionId, send, requests, run };
 }
 
 /** Every event of a run up to `ended`, answering each that waits as `answers` says. */
-async function readToEnd(nodes: FluxNodeService, runId: string, answers: ((event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined) | undefined): Promise<FluxNodeRunEvent[]> {
-  const stream = await nodes.events(KIOSK_OWNER, runId, 0, new AbortController().signal);
+async function readToEnd(nodes: FluxNodeService, runId: string, answers: ((event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined) | undefined, caller: FluxNodeCaller): Promise<FluxNodeRunEvent[]> {
+  const stream = await nodes.events(caller, runId, 0, new AbortController().signal);
   if (!stream.ok) throw new Error(`events refused: ${JSON.stringify(stream.refusal)}`);
   const events: FluxNodeRunEvent[] = [];
   for await (const event of stream.value) {
     events.push(event);
     const answer = answers?.(event);
     if (answer) {
-      const taken = await nodes.answer(KIOSK_OWNER, runId, answer);
+      const taken = await nodes.answer(caller, runId, answer);
       if (!taken.ok) throw new Error(`answer refused: ${JSON.stringify(taken.refusal)}`);
     }
   }

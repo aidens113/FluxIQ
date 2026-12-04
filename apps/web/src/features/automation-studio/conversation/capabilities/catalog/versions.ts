@@ -5,12 +5,13 @@
 // that", "put it back", "that made it worse" -- rather than the word the
 // panel uses on the button.
 
-import { listFlowAdaptations, reviewFlowAdaptation } from "../../../adaptations";
+import { reviewFlowAdaptation } from "../../../adaptations";
 import { AUTOMATION_FLOW_ENDPOINTS } from "../../../flow-editor";
 import { automationStudioViewId } from "../../../views";
 import { definePanelCapability, panelCapabilityResult, type PanelCapability, type PanelCapabilityContext } from "../contract";
 import { PROJECT, FLOW } from "./argument";
 import { str } from "./value";
+import { readEveryPage } from "../../../data/read-every-page";
 
 export const VERSION_CAPABILITIES: readonly PanelCapability[] = [
   definePanelCapability({
@@ -151,12 +152,12 @@ async function changeInEffect(
   flowId: string,
   adaptationId: string
 ): Promise<ChangeInEffect> {
-  const listed = await listFlowAdaptations(transport, { projectId, flowId, sort: "updated", direction: "desc", limit: 50, offset: 0 });
+  const listed = await readEveryPage(transport, "list-flow-adaptations", { projectId, flowId, sort: "updated", direction: "desc" }, "adaptations", 100);
   if (!listed.ok) {
     const retryable = (listed as { retryable?: boolean }).retryable === true;
     return { ok: false, summary: "The Flow's changes could not be read, so nothing was rolled back.", ...(retryable ? { retryable } : {}) };
   }
-  const changes: Array<{ adaptationId?: unknown; status?: unknown }> = listed.payload?.adaptations ?? listed.payload?.page?.adaptations ?? [];
+  const changes: Array<{ adaptationId?: unknown; status?: unknown }> = listed.payload?.adaptations ?? [];
   const change = adaptationId
     ? changes.find((entry) => entry.adaptationId === adaptationId)
     : changes.find((entry) => typeof entry.status === "string" && IN_EFFECT.has(entry.status));

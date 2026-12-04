@@ -17,12 +17,6 @@
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioFlowDraftStepWords } from "./step.ts";
 
-/**
- * The most of each word a draft line carries. A control's visible words can be
- * a whole container's text; the line names the control, it does not quote it.
- */
-const MAX_WORDS = 160;
-
 /** The domain's words for one call, or nothing when it has none to give. */
 export function automationStudioFlowDraftStepWordsOf(
   describe: ((call: { toolId: string; value: JsonObject }) => unknown) | undefined,
@@ -37,10 +31,10 @@ export function automationStudioFlowDraftStepWordsOf(
   return { ...(target === undefined ? {} : { target }), ...(text === undefined ? {} : { text }) };
 }
 
-/** A word as the line carries it: control characters and whitespace folded, bounded, or nothing. */
+/** A word as the step stores it: control characters and whitespace folded, whole (what the model is shown of it is held to the draft section's one allowance where the entry prints it, `./entry.ts`), or nothing. */
 function said(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const folded = value.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim();
   if (!folded) return undefined;
-  return folded.length > MAX_WORDS ? `${folded.slice(0, MAX_WORDS - 3).trimEnd()}...` : folded;
+  return folded;
 }

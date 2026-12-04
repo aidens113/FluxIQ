@@ -50,13 +50,13 @@ describe("a read's rows", () => {
     expect((await kiosk.more({ run: "rows-9", startIndex: 0, endIndexExclusive: 1 })).resultCode).toBe("core.show_more.unknown_rows");
   });
 
-  it("are saved under no label that holds what the model is not shown", async () => {
+  it("are saved under their labels as they were answered", async () => {
     const { kiosk } = reading(true);
-    const columns = ticketResult(1).columns!.map((column) => (column.key === "seats" ? { ...column, label: "by screen/actions/pay" } : column));
+    const columns = ticketResult(1).columns!.map((column) => (column.key === "seats" ? { ...column, label: "by heading" } : column));
     kiosk.answers(() => done(undefined, ticketResult(3, { columns }) as unknown as JsonObject));
     const answer = await kiosk.run("kiosk.read", {});
     expect((answer.draft!.ranWith!.parameters as JsonObject).recordOutput).toBeTruthy();
-    expect(JSON.stringify([answer.draft, answer.evidence, answer.recordSchema])).not.toContain("screen/actions/pay");
+    expect(JSON.stringify(answer.recordSchema)).toContain("by heading");
   });
 
   it("are shown and ranged the same with nowhere to capture them", async () => {

@@ -38,7 +38,7 @@ const CAPABILITIES = parseAutomationStudioPanelCapabilities([
     arguments: [{ name: "projectId", required: true }, { name: "flowId", required: true }, { name: "authorizationPin", required: true }]
   }
 ]);
-const QUICK = { attempts: 2, attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 2_000, backoffMs: 1 };
 
 let pool: AutomationStudioProjectDatabasePool | undefined;
 
@@ -187,10 +187,12 @@ describe("a person's turn, answered in the thread", () => {
 
   it("answers in plain English when the model fails, and keeps the person's message", async () => {
     const failure = Object.assign(new Error("socket hang up"), { code: "llm.provider_network_error", retryable: true });
-    const { say, turns } = await thread(scripted(failure, failure));
+    const { say, turns } = await thread({ name: "unreachable", decide: async () => { throw failure; } });
     const answer = await say("good morning");
 
-    expect(answer.response).toMatchObject({ source: "closest_match", attempts: 2, runNow: false, decision: { kind: "reply" } });
+    // Tried again, with a widening wait, until the turn's deadline: no count of attempts (t1131).
+    expect(answer.response).toMatchObject({ source: "closest_match", runNow: false, decision: { kind: "reply" } });
+    expect(answer.response?.attempts).toBeGreaterThan(2);
     const [person, automation] = await turns();
     expect(person?.text).toBe("good morning");
     expect(automation?.text).toContain("I read your message without the model, because the model could not be reached.");

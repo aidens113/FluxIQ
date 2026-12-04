@@ -33,8 +33,6 @@ import { isAutomationNodeParameterStateBinding, type AutomationStudioNodeDefinit
 const PARAMETER_SCHEMA_KEY = "parameterSchema";
 /** A name a sentence may quote: identifier characters only. */
 const NAME = /^[A-Za-z0-9_.:-]{1,200}$/u;
-/** How many misfits one parameter is refused with; the rest follow once these are fixed. */
-const MAX_MISFITS = 5;
 /** How deep a value is followed: deeper than any schema a domain writes, and bounded against a cyclic one. */
 const MAX_DEPTH = 16;
 
@@ -49,6 +47,9 @@ type Misfit =
  * each misfit's field (the parameter id, then the path inside it), Core's
  * sentence for it, and the field names or words the schema allows there.
  * Empty when it fits or when the node publishes no schema for the parameter.
+ * Every misfit, however many: a parameter refused with its first five cost a
+ * round for each five more. The feedback the model reads fits them to the
+ * model-view allowance (`../plan/issue-feedback.ts`).
  * Validation refuses each as `bootstrap.parameter_schema_mismatch`
  * (`../plan/validation.ts`).
  */
@@ -61,7 +62,7 @@ export function automationStudioParameterSchemaMisfits(input: {
   if (!isObject(schema)) return [];
   const misfits: Misfit[] = [];
   collect(input.value, schema, input.parameterId, misfits, 0);
-  return misfits.slice(0, MAX_MISFITS).map((misfit) => ({
+  return misfits.map((misfit) => ({
     field: misfit.field,
     message: sentence(misfit),
     ...("valid" in misfit && misfit.valid.length ? { valid: misfit.valid } : {})
@@ -69,7 +70,7 @@ export function automationStudioParameterSchemaMisfits(input: {
 }
 
 function collect(value: JsonValue, schema: JsonObject, field: string, misfits: Misfit[], depth: number): void {
-  if (depth > MAX_DEPTH || misfits.length >= MAX_MISFITS || isAutomationNodeParameterStateBinding(value)) return;
+  if (depth > MAX_DEPTH || isAutomationNodeParameterStateBinding(value)) return;
   const types = declaredTypes(schema.type);
   if (types.length && !types.some((type) => ofType(value, type))) {
     misfits.push({ kind: "type", field, types });

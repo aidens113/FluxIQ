@@ -29,7 +29,7 @@ through `@fluxiq/sdk`. These pages are readable here and through the Docs progra
 - [Connecting to servers](fluxnodes/examples/connecting-to-servers.md): the local engine, hosted, self-hosted and
   cloud servers, with each credential.
 - [An Android environment](fluxnodes/examples/android-environment.md)
-- [A scraping FluxNode with a check](fluxnodes/examples/scraping-with-check.md)
+- [Reading a list, with a check](fluxnodes/examples/scraping-with-check.md)
 - [Custom prompts and criteria](fluxnodes/examples/custom-prompts-and-criteria.md)
 - [A pipeline](fluxnodes/examples/pipeline.md)
 - [Per-run overrides over HTTP](fluxnodes/examples/per-run-overrides-http.md)

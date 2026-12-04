@@ -64,7 +64,7 @@ describe("screened field feedback from the actual provider schema", () => {
     const decision = await schemaDecision({ ...look("cost-only"), write: true }, paid);
     const error = automationStudioLlmUnusableDecisionError(decision)!;
     expect(error.usage).toEqual(paid);
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide: vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce(complete), executeTool: async () => ({}), unusableDecisions: { stalled: () => new Error("stalled") } });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide: vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce(complete), executeTool: async () => ({}), unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {} });
     expect(result.accounting.estimatedCostUsd).toBe(0.001);
     expect(result.trace[0]?.usage).toEqual(paid);
     expect(result.trace[0]?.usage).not.toHaveProperty("outputTokens");
@@ -88,7 +88,7 @@ describe("screened field feedback from the actual provider schema", () => {
     let asked = 0;
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, executeTool: host, propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => new Error("stalled") },
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {},
       decide: async () => {
         asked += 1;
         const decision = await schemaDecision(asked === 1 ? { ...look("bad-paid"), write: true } : complete, asked === 1 ? paid : completed);
@@ -120,7 +120,7 @@ describe("screened field feedback from the actual provider schema", () => {
     const decide = vi.fn()
       .mockRejectedValueOnce(new AutomationStudioLlmUnusableDecisionError(["llm.provider_timeout"], undefined, undefined, usage))
       .mockResolvedValueOnce(complete);
-    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: host, unusableDecisions: { stalled: () => new Error("stalled") } });
+    const result = await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: host, unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {} });
     expect(result.ok).toBe(true);
     expect(host).not.toHaveBeenCalled();
     expect(result.accounting).toMatchObject({ inputTokens: 10, outputTokens: 1, totalTokens: 11, estimatedCostUsd: 0.001 });
@@ -178,7 +178,7 @@ describe("screened field feedback from the actual provider schema", () => {
     let asked = 0;
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, executeTool: host, propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => new Error("stalled") },
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {},
       decide: async ({ evidence }) => {
         asked += 1;
         if (asked === 1) throw automationStudioLlmUnusableDecisionError(await schemaDecision({ ...look("call.bad"), write: true }));
@@ -262,7 +262,7 @@ describe("the evidence loop after an unusable decision", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true,
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
 
     // Two in a row, then a usable decision: the streak never reached three.
@@ -289,7 +289,7 @@ describe("the evidence loop after an unusable decision", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true,
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, accounting: { iterations: 5, toolCalls: 1 } });
@@ -308,7 +308,7 @@ describe("the evidence loop after an unusable decision", () => {
         if ((asked += 1) <= 20) throw unusable();
         return complete;
       }, executeTool: async () => ({}),
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: true, accounting: { iterations: 21 } });
   });
 
@@ -336,7 +336,7 @@ describe("the evidence loop after an unusable decision", () => {
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true,
       budget: { maxDurationMs: 1_500, now: () => now },
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     })).resolves.toMatchObject({
       ok: false,
       code: "llm_evidence_loop.iteration_limit",
@@ -359,7 +359,7 @@ describe("the evidence loop after an unusable decision", () => {
         if ((asked += 1) <= 30) throw unusable();
         return complete;
       }, executeTool: async () => ({}), propagateDecisionErrors: true,
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: true });
     expect(stalled).not.toHaveBeenCalled();
   });
@@ -368,7 +368,7 @@ describe("the evidence loop after an unusable decision", () => {
     const final = new Error("key gone");
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide: async () => { throw final; }, executeTool: async () => ({}), propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).rejects.toBe(final);
     const once = unusable();
     const decide = vi.fn().mockRejectedValue(once);
@@ -384,7 +384,7 @@ describe("the evidence loop after an unusable decision", () => {
     });
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, signal: controller.signal,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: false, code: "llm_evidence_loop.cancelled" });
     expect(decide).toHaveBeenCalledTimes(1);
   });
@@ -404,7 +404,7 @@ describe("the evidence loop after a completed result its caller refuses", () => 
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools: initial, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, checkCompletion,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true, result: { attempt: 2 }, accounting: { iterations: 2, inputTokens: 20 } });
@@ -441,7 +441,7 @@ describe("the evidence loop after a completed result its caller refuses", () => 
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools: initial, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, loopSignal: () => "end",
       checkCompletion: () => refusal("bootstrap.missing_parameter"),
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     })).rejects.toThrow("named outcome");
     expect(decide.mock.calls.length).toBeGreaterThan(3);
     expect(stalled.mock.calls[0]![0]).toMatchObject({ issueCodes: ["bootstrap.missing_parameter"], accounting: { evidenceBytes: expect.any(Number) } });
@@ -462,7 +462,7 @@ describe("the evidence loop after a completed result its caller refuses", () => 
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools: initial, decide, executeTool: async () => ({}), propagateDecisionErrors: true,
       checkCompletion: () => refusal("bootstrap.invalid_plan"),
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     })).rejects.toThrow("script exhausted");
     // Bad reply, refusal, bad reply, refusal: four unusable decisions in a row, each asked again (t1056).
     expect(decide).toHaveBeenCalledTimes(5);
@@ -478,7 +478,7 @@ describe("the evidence loop after a completed result its caller refuses", () => 
       await expect(runAutomationStudioLlmEvidenceLoop({
         tools: initial, decide: async () => ({ kind: "complete", result: {} }), executeTool: async () => ({}),
         checkCompletion: () => answer as never,
-        unusableDecisions: { stalled: () => new Error("stalled") }
+        unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
       })).resolves.toMatchObject({ ok: false, code: "llm_evidence_loop.invalid_decision" });
     }
   });
@@ -488,7 +488,7 @@ describe("the evidence loop after a completed result its caller refuses", () => 
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools: initial, decide: async () => ({ kind: "complete", result: {} }), executeTool: async () => ({}), propagateDecisionErrors: true,
       checkCompletion: () => { throw thrown; },
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).rejects.toBe(thrown);
   });
 
@@ -521,7 +521,7 @@ describe("which unusable decisions are progress", () => {
         const codes = refusals[(result.attempt as number) - 1];
         return codes ? refusal(...codes) : { ok: true as const };
       },
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
     return { promise, decide, stalled };
   };
@@ -596,7 +596,7 @@ describe("which unusable decisions are progress", () => {
 
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: true });
   });
 
@@ -616,7 +616,7 @@ describe("which unusable decisions are progress", () => {
     const input = {
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true, 
       checkCompletion: (result: { attempt?: unknown }) => (result.attempt as number) <= 20 ? refusal(`demo.issue_${String(result.attempt)}`) : { ok: true as const },
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     };
     await expect(runAutomationStudioLlmEvidenceLoop(input as unknown as Parameters<typeof runAutomationStudioLlmEvidenceLoop>[0])).resolves.toMatchObject({ ok: true, result: { attempt: 21 } });
   });
@@ -645,7 +645,7 @@ describe("repeated requests beside unusable decisions", () => {
         return decision.callId && decision.callId !== "call.1" ? { ...decision, input: { area: "call.1" } } : decision;
       },
       executeTool, propagateDecisionErrors: true, 
-      unusableDecisions: { stalled }
+      unusableDecisions: { stalled }, waitForProvider: async () => {}
     });
     expect(result).toMatchObject({ ok: true, result: { done: true } });
     // Repeat (one), new issue (restarts at one), repeat (two), seen issue (three): the count the old guard stopped at.
@@ -666,7 +666,7 @@ describe("repeated requests beside unusable decisions", () => {
 
     await expect(runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, 
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     })).resolves.toMatchObject({ ok: true, accounting: { iterations: 5, toolCalls: 1 } });
   });
 });
@@ -681,7 +681,7 @@ describe("what the model is told after an unusable reply", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({}), propagateDecisionErrors: true,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     });
 
     expect(result).toMatchObject({ ok: true });
@@ -741,7 +741,7 @@ describe("the account of an unreadable reply on an unusable decision", () => {
 
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools, decide, executeTool: async () => ({ seen: true }), propagateDecisionErrors: true, minToolCalls: 0,
-      unusableDecisions: { stalled: () => new Error("stalled") }
+      unusableDecisions: { stalled: () => new Error("stalled") }, waitForProvider: async () => {}
     });
 
     expect(result.trace[0]).toMatchObject({ iteration: 1, decision: "unusable", resultCode: "llm.provider_malformed_response", resultReason: "content_unclosed", usage });

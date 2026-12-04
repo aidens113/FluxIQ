@@ -151,6 +151,16 @@ describe("AutomationStudioProjectPartStore", () => {
     await pool.closeAll();
   });
 
+  it("B-9: searches every word of a long request, so a part named only by its last word is found", async () => {
+    const { pool, store } = await open("project.long-request");
+    await store.writeVersion(write({ name: "Read the ledger", purpose: "Ledger rows", ports: ["Ledger rows"] }));
+    const filler = Array.from({ length: 3_000 }, (_, index) => `filler${index}`).join(" ");
+    expect((await store.query({ text: `${filler} ledger` })).items.map((item) => item.part.partId)).toEqual(["part.one"]);
+    expect((await store.query({ text: filler })).items).toEqual([]);
+    await store.close();
+    await pool.closeAll();
+  });
+
   it("keeps what a graph pins true of the graph as saved: a pin recorded, a node that no longer calls forgotten, a sibling's call left alone", async () => {
     const { pool, store } = await open("project.pins");
     await store.writeVersion(write());
@@ -176,6 +186,8 @@ describe("AutomationStudioProjectPartStore", () => {
     expect(await store.listRuns({ partId: "part.one", version: 1 })).toEqual([{ partId: "part.one", version: 1, runId: "run.1", outcome: "succeeded", modelCalls: 0, finishedAtMs: 10 }]);
     await store.recordRun({ partId: "part.one", version: 1, runId: "run.2", outcome: "failed", modelCalls: 1, finishedAtMs: 20, judged: "no" });
     expect((await store.listRuns({ partId: "part.one", version: 1 })).map((run) => [run.runId, run.judged ?? null]), "a judged run keeps its verdict").toEqual([["run.1", null], ["run.2", "no"]]);
+    for (let index = 3; index <= 505; index += 1) await store.recordRun({ partId: "part.one", version: 1, runId: `run.${index}`, outcome: "succeeded", modelCalls: 0, finishedAtMs: index * 10 });
+    expect((await store.listRuns({ partId: "part.one", version: 1 })).length, "past the 500 oldest it once read").toBe(505);
     await store.close();
     await pool.closeAll();
   });

@@ -5,7 +5,7 @@
 import { FluxIQ } from "@fluxiq/sdk/client";
 
 /** The calls the panel makes on a run. A test supplies a fake with these and nothing else. */
-export type PanelFluxNodeClient = Pick<FluxIQ, "startFlowRun" | "getRun" | "follow" | "stop" | "control" | "answer">;
+export type PanelFluxNodeClient = Pick<FluxIQ, "startFlowRun" | "startRun" | "listRuns" | "getRun" | "follow" | "stop" | "control" | "answer">;
 
 let connected: Promise<PanelFluxNodeClient> | null = null;
 let replacement: PanelFluxNodeClient | null = null;

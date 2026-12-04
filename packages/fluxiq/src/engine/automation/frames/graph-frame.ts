@@ -10,6 +10,7 @@ import type { AutomationStudioFlowDocument } from "../../../flows/executable/gra
 import { automationStudioFlowGraphVersion } from "../../../flows/executable/version/index.ts";
 import type { AutomationStudioGraphExecutionOptions, AutomationStudioGraphExecutionTrace } from "../index.ts";
 import { chooseAutomationStudioStartNode } from "../graph-navigation/index.ts";
+import { AutomationStudioHostRun } from "./host-run.ts";
 import type { AutomationStudioInvocationOptions, AutomationStudioSubflowGraphRunner } from "./invocation-options.ts";
 import { automationStudioRunFrames } from "./run-holder.ts";
 
@@ -55,6 +56,9 @@ export function automationStudioRootInvocation(
  * otherwise as a new root whose holder runs a called Subflow with `runGraph`.
  * The frame is on the stack for exactly as long as `run` executes.
  *
+ * The first frame of a run to execute is its root, and the host is told that the
+ * run has ended when that frame ends, on every way out (`./host-run.ts`).
+ *
  * A frame already on the stack is not pushed twice, and is then left for the
  * run that pushed it to pop.
  */
@@ -68,11 +72,13 @@ export async function runAutomationStudioGraphInFrame<T>(
   const { stack } = invocation.run;
   const pushed = !stack.includes(invocation.frame);
   if (pushed) stack.push(invocation.frame);
+  const root = AutomationStudioHostRun.begins(invocation.run, invocation.frame);
   try {
     return await run(options.invocation === invocation ? options : { ...options, invocation });
   } finally {
     const at = pushed ? stack.lastIndexOf(invocation.frame) : -1;
     if (at >= 0) stack.splice(at, 1);
+    if (root) AutomationStudioHostRun.ended(invocation.run, options.hostRuntime);
   }
 }
 

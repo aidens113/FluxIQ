@@ -1,6 +1,6 @@
-// A value declared without `showToModel` reaches a model by no path: not the
-// view, the view a change or a refusal answers with, the look Core takes for a
-// judge, a range of a collapsed run, nor a refusal's own words.
+// A value declared without `showToModel` is put before a model by no path of
+// Core's: not the view, the view a change or a refusal answers with, the look
+// Core takes for a judge, a range of a collapsed run, nor a refusal's own words.
 
 import { describe, expect, it } from "vitest";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -29,7 +29,7 @@ function screen(over: { text?: string; covers?: string } = {}): EnvironmentView 
     nodes: [
       marked("pay", over.text ?? "Pay", { attributes: { "covered-by": over.covers ?? "mark-ref-notice" } }),
       marked("notice", "Closing soon"),
-      marked("pin", "Code", { secret: ["pin"], attributes: { pin: "mark-secret-pin" } }),
+      marked("pin", "Code", { secret: ["pin"], actions: ["tap", "type"], attributes: { pin: "mark-secret-pin" } }),
       marked("menu", "More", { hidden: true, children: [marked("refund", "Refund")] }),
       ...Array.from({ length: 3_000 }, (_, index) => marked(`row-${index}`, `Ticket number ${index}`, { children: [marked(`note-${index}`, `Note ${index}`, { hidden: true })] }))
     ]
@@ -60,8 +60,9 @@ describe("a value the environment does not show", () => {
     answers.unknown = (await tap("nzzzz")).evidence;
     answers.byRef = (await tap("mark")).evidence;
     answers.notOffered = (await call("core.run_node", { node: "kiosk.type", parameters: { target: idOf(view, '"Pay"'), text: "x" }, consequences: [] })).evidence;
-    context.client.answer = () => ({ status: "failed", message: "could not reach mark-handle-pay", error: "mark-ref-pay", payload: { data: { note: "mark-stray-pay" } } });
-    answers.failed = (await tap(idOf(view, '"Pay"'))).evidence;
+    context.client.answer = () => ({ status: "failed", message: "could not take mark-secret-given", error: "mark-secret-given.refused" });
+    answers.failed = (await call("core.run_node", { node: "kiosk.type", parameters: { target: idOf(view, '"Code"'), text: "mark-secret-given" }, consequences: [] })).evidence;
+    context.client.answer = () => ({ status: "failed", message: "could not reach it" });
     context.client.sendView(screen({ text: "Pay now" }));
     answers.gone = (await tap(idOf(view, '"Pay"'))).evidence;
     context.client.sendView(screen({ covers: "mark-ref-unknown" }));
@@ -76,15 +77,15 @@ describe("a value the environment does not show", () => {
     for (const [name, answer] of Object.entries(answers)) expect(`${name}: ${JSON.stringify(answer)}`).not.toMatch(/mark-/u);
   });
 
-  it("is replaced alone where a client's message repeats it, and a hidden value the view's context says is no reason to withhold anything", async () => {
-    const { context, runtime, call, tap } = setup();
+  it("stands where a client's own words or the view's context say it, and a secret there is replaced alone", async () => {
+    const { context, runtime, call } = setup();
     const view = screen();
     context.client.sendView({ ...view, nodes: view.nodes.slice(0, 4), context: { title: "Checkout", where: "mark-path/pay" } });
     const shown = String(((await call("core.show_more", {}, "initial.core.show_more")).evidence as JsonObject).view);
     expect(shown.split("\n").slice(0, 2)).toEqual(["title: Checkout", "where: mark-path/pay"]);
-    context.client.answer = () => ({ status: "failed", message: "the handle is mark-handle-pay, under mark-ref-notice, at mark-path/pay" });
-    const { message } = (await tap(idOf(shown, '"Pay"'))).evidence as JsonObject;
-    expect(message).toBe("the handle is [withheld], under [withheld], at mark-path/pay");
+    context.client.answer = () => ({ status: "failed", message: "mark-secret-given was refused by mark-handle-pay, under mark-ref-notice, at mark-path/pay" });
+    const { message } = (await call("core.run_node", { node: "kiosk.type", parameters: { target: idOf(shown, '"Code"'), text: "mark-secret-given" }, consequences: [] })).evidence as JsonObject;
+    expect(message).toBe("[withheld] was refused by mark-handle-pay, under mark-ref-notice, at mark-path/pay");
     expect(runtime.projectForModel!({ view: shown, message: message! })).toEqual({ view: shown, message });
   });
 });

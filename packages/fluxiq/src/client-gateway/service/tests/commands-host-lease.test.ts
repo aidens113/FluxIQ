@@ -35,7 +35,7 @@ async function flush(): Promise<void> {
 
 describe("client gateway host lease on action commands", () => {
   it("sends today's payload byte for byte when no lease is in scope", async () => {
-    const command: ClientGatewayActionCommand = { actionType: "synthetic.act", parameters: { list: [1, 2] }, timeoutMs: 500 };
+    const command: ClientGatewayActionCommand = { lasting: true, actionType: "synthetic.act", parameters: { list: [1, 2] }, timeoutMs: 500 };
     for (const options of [{}, { hostLease: source({}) }]) {
       const { gateway, sessionId, actions } = await paired(options);
       const response = gateway.executeAction(sessionId, command);
@@ -47,9 +47,9 @@ describe("client gateway host lease on action commands", () => {
 
   it("stamps the scope's lease on the command it sends", async () => {
     const { gateway, sessionId, actions } = await paired({ hostLease: source({ scoped: lease }) });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.act" });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act" });
     await flush();
-    expect(actions()).toEqual([{ actionType: "synthetic.act", lease, commandId: response.commandId }]);
+    expect(actions()).toEqual([{ lasting: true, actionType: "synthetic.act", lease, commandId: response.commandId }]);
     expect(response.message.payload).toMatchObject({ lease });
     await gateway.close();
   });
@@ -61,7 +61,7 @@ describe("client gateway host lease on action commands", () => {
     ["missing under strict mode", source({ strict: true }), {}, "host_lease.missing"]
   ])("refuses a %s lease unsent, answering failed and unacted", async (_name, hostLease, extra, code) => {
     const { gateway, sessionId, actions } = await paired({ hostLease });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.act", ...extra });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act", ...extra });
     const result = await response.result;
     await flush();
     expect(actions()).toEqual([]);
@@ -78,12 +78,12 @@ describe("client gateway host lease on action commands", () => {
     const a = await connectClient(gateway, "client.a");
     const b = await connectClient(gateway, "client.b");
     strictSessions.add(a.sessionId);
-    const refused = await gateway.executeAction(a.sessionId, { actionType: "to.a" }).result;
-    const sentToB = gateway.executeAction(b.sessionId, { actionType: "to.b" });
+    const refused = await gateway.executeAction(a.sessionId, { lasting: true, actionType: "to.a" }).result;
+    const sentToB = gateway.executeAction(b.sessionId, { lasting: true, actionType: "to.b" });
     await flush();
     expect(refused.failure?.code).toBe("host_lease.missing");
     expect(a.actions()).toEqual([]);
-    expect(b.actions()).toEqual([{ actionType: "to.b", commandId: sentToB.commandId }]);
+    expect(b.actions()).toEqual([{ lasting: true, actionType: "to.b", commandId: sentToB.commandId }]);
     await gateway.close();
   });
 });

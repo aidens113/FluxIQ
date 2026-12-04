@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioRecordField, AutomationStudioRecordOutput } from "@fluxiq/contracts/records";
 import type { EnvironmentReadData } from "../../read/index.ts";
 import { environmentRecordSchema } from "../record-schema.ts";
@@ -21,8 +20,8 @@ import { ENVIRONMENT_RECORDS_PATH } from "./records-path.ts";
  * order and labels, so the parts of one list fill one dataset, and reads with
  * other columns never meet in it.
  */
-export function environmentRecordOutput(node: string, data: EnvironmentReadData, held?: EnvironmentHeldValues): AutomationStudioRecordOutput | undefined {
-  const schema = environmentRecordSchema(data, held === undefined ? {} : { held });
+export function environmentRecordOutput(node: string, data: EnvironmentReadData): AutomationStudioRecordOutput | undefined {
+  const schema = environmentRecordSchema(data);
   if (!schema) return undefined;
   const fields = schema.fields.map((field): AutomationStudioRecordField => ({ ...field, valueType: field.valueType === "string" || field.valueType === "url" || field.valueType === "datetime" ? "string" : "json" }));
   const named = fields.map(({ label: _label, ...field }) => field).sort((a, b) => (a.id < b.id ? -1 : 1));

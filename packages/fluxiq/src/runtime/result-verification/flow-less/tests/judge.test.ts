@@ -12,6 +12,7 @@ import {
   type AutomationStudioLlmTaskRequest
 } from "../../../llm/index.ts";
 import { automationStudioLlmTaskMessages } from "../../../llm/provider-task/index.ts";
+import { AutomationStudioLlmModelPacing } from "../../../models/retry/index.ts";
 import { automationStudioFlowLessJudge } from "../judge.ts";
 import { AUTOMATION_STUDIO_FLOW_LESS_ASKED_AGAIN } from "../asked-again.ts";
 import { AUTOMATION_STUDIO_FLOW_LESS_QUESTION } from "../question.ts";
@@ -260,12 +261,36 @@ describe("a call that gave nothing", () => {
     expect(again.seen).toHaveLength(2);
   });
 
-  it("is not judged on a timeout, and is not asked again", async () => {
+  // A silence is no answer, so the same question is asked again after a wait, within the check (t1131): not judged, it was the
+  // deciding model that was asked again, and paid for, to send the check once more.
+  it("is asked again after a timeout, once the model service has been given time, and judged", async () => {
+    const { provider, seen } = scriptedThen({ thrown: new AutomationStudioLlmProviderError("llm.provider_timeout", "Provider request ended.", true) }, YES);
+    const waits: number[] = [];
+    const judged = await AutomationStudioLlmModelPacing.within(new AutomationStudioLlmModelPacing({ sleep: async (ms) => { waits.push(ms); } }), () => judge(provider));
+    expect(judged).toMatchObject({ verdict: "yes" });
+    expect(seen).toHaveLength(2);
+    expect(waits).toEqual([1_000]);
+  });
+
+  it("is not judged, for time, where nothing but its deadline can end its waits", async () => {
+    vi.useFakeTimers();
     const { provider, seen } = scripted({ thrown: new AutomationStudioLlmProviderError("llm.provider_timeout", "Provider request ended.", true) });
-    const judged = await judge(provider);
+    const judging = judge(provider, { deadlineMs: 10_000 });
+    await vi.advanceTimersByTimeAsync(10_001);
+    const judged = await judging;
     expect(judged).toMatchObject(notJudged);
     expect(judged.reason).toContain("ran out of time");
-    expect(seen).toHaveLength(1);
+    // At 0, 1, 3 and 7 s.
+    expect(seen).toHaveLength(4);
+  });
+
+  it("asks once, and hands back the call, where only a person can get past the refusal", async () => {
+    for (const [code, status] of [["llm.provider_auth_failed", 401], ["llm.provider_http_error", 404], ["llm.provider_http_error", 400]] as const) {
+      const { provider, seen } = scripted({ thrown: new AutomationStudioLlmProviderError(code, "refused", false, status) });
+      const judged = await judge(provider);
+      expect(judged).toMatchObject({ ...notJudged, failedCall: { ok: false } });
+      expect(seen).toHaveLength(1);
+    }
   });
 
   it("is not judged when a call never settles inside the deadline", async () => {
@@ -393,7 +418,7 @@ describe("what the judge is shown", () => {
     expect(AUTOMATION_STUDIO_FLOW_LESS_QUESTION).toContain("'May already be done' counts as got only where the views show it");
   });
 
-  // The same lists the in-run repair instruction is held to (`../../../llm/harness/tests/in-run-repair-slot.test.ts`).
+  // The same lists the in-run repair instruction is held to (`../../../llm/harness/tests/in-run-repair/tests/slot.test.ts`).
   it("names none of the ten realistic scenarios, their sites or their tasks", () => {
     const SCENARIOS = ["everything-store", "crossborder-marketplace", "bigbox-retail", "job-board", "local-classifieds", "auction-marketplace", "photo-social", "social-network-feed", "company-website", "professional-network"];
     const SITE_WORDS = /store|shop|marketplace|retail|bigbox|crossborder|classified|auction|photo|social|network|feed|company|website|professional|product|seller|listing|follow|like\b|post\b|profile|resume|vacanc|apply/iu;

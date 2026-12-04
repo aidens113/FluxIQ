@@ -133,11 +133,11 @@ export class AutomationStudioFlowWriter {
     // The role of the Subflow a graph belongs to, which the graph does not carry (t398).
     const context = await automationStudioFlowValidationContext(flow, (parentFlowId, subflowId) => this.facade.getFlowSubflow(project.id, parentFlowId, subflowId), input.validation);
     const validation = validateAutomationStudioFlow(flow, context);
-    if (!validation.ok) throw new Error(`Invalid Automation Studio Flow: ${validation.issues.map((issue) => `${issue.path} (${issue.code})`).join(", ")}`);
+    if (!validation.ok) throw new Error(`Invalid Automation Studio Flow: ${validation.issues.map(saidIssue).join(", ")}`);
     if (!verifyCodeOwnedFlowCompilation(flow)) throw new Error("Code-owned Flow IR does not match its compiler digest.");
     flow = withFlowSourceFileMetadata(flow);
     const validationWithSourceMetadata = validateAutomationStudioFlow(flow, context);
-    if (!validationWithSourceMetadata.ok) throw new Error(`Invalid Automation Studio Flow: ${validationWithSourceMetadata.issues.map((issue) => `${issue.path} (${issue.code})`).join(", ")}`);
+    if (!validationWithSourceMetadata.ok) throw new Error(`Invalid Automation Studio Flow: ${validationWithSourceMetadata.issues.map(saidIssue).join(", ")}`);
     const saved = await this.repositories.flows.put(flow);
     await this.flows.writeProjectFlow(project.id, saved);
     if (!this.authority) await this.flows.reconcileCanonicalGraphFromDocument(project.id, saved);
@@ -422,4 +422,9 @@ function safeRelativePathParts(moduleId: string): string[] {
     .map((part) => safeSegment(part))
     .filter((part) => part && part !== "." && part !== "..");
   return parts.length ? parts : ["flows", "flow.flow.ts"];
+}
+
+/** A refused save's issue: where it is, its code, and what is wrong in plain words. */
+function saidIssue(issue: { path: string; code: string; message: string }): string {
+  return `${issue.path} (${issue.code}: ${issue.message})`;
 }

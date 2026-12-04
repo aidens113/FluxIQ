@@ -5,7 +5,7 @@
 // so Core reads it with its own decoder; it never carries a recorded answer.
 
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceMatcherGapReason } from "./types.ts";
 
 export function clientGatewayTraceGapAnswer(commandId: string, reason: ClientGatewayTraceMatcherGapReason | (string & {})): string {

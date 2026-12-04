@@ -26,10 +26,7 @@ export const AUTOMATION_STUDIO_LLM_PASSING_NOTE_TOOL_IDS: ReadonlySet<string> = 
   "core.repeat_check", "core.loop_check", "core.search_check", "core.refusal_run", "core.rerun_result", "core.rerun_check"
 ]);
 
-/** The list of a build's earlier calls it may run again, offered afresh on one decision under the tool's own id (`../prior-nodes/loop.ts`). */
-const OFFERED_CALLS = /^core\.run_nodes\.available\./u;
-
 /** Whether this entry may read differently, or be gone, on the next request. */
 export function automationStudioLlmEvidenceEntryMoves(entry: { callId: string; toolId: string }): boolean {
-  return REWRITTEN_TOOL_IDS.has(entry.toolId) || AUTOMATION_STUDIO_LLM_PASSING_NOTE_TOOL_IDS.has(entry.toolId) || OFFERED_CALLS.test(entry.callId);
+  return REWRITTEN_TOOL_IDS.has(entry.toolId) || AUTOMATION_STUDIO_LLM_PASSING_NOTE_TOOL_IDS.has(entry.toolId);
 }

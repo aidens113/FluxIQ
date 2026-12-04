@@ -19,10 +19,10 @@ test("only this project's finished, described recordings are offered, newest fir
   assert.equal(attachableRecordings(items, "p1")[0]?.label, "shows r3");
 });
 
-test("at most ten are offered", () => {
+test("t1131 finding 16: every finished, described recording is offered, newest first", () => {
   const items = Array.from({ length: 14 }, (_, index) => rec(`r${index + 1}`));
   const offered = attachableRecordings(items, "p1");
-  assert.equal(offered.length, 10);
+  assert.equal(offered.length, 14);
   assert.equal(offered[0]?.id, "r14");
 });
 

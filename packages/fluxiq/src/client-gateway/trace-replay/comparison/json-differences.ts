@@ -4,7 +4,7 @@
 // order)`. A path is dotted, with array items as `[n]`; the root is its own
 // prefix.
 
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 
 export function clientGatewayTraceJsonDifferences(whole: unknown, other: unknown, from: string, ordered: boolean): string[] {
   const differences: string[] = [];

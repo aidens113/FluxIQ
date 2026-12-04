@@ -10,4 +10,5 @@ export * from "./next-view.ts";
 export * from "./self-changes.ts";
 export * from "./state-digest.ts";
 export * from "./unchanged.ts";
+export * from "./views-differ.ts";
 export * from "./views-effect.ts";

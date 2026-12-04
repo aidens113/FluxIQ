@@ -101,10 +101,10 @@ describe("the same row in another shape", () => {
     for (const [, row] of SHAPES) expect(fresh.rowDone(row)).toBe(true);
   });
 
-  it("keeps the row an act is on past the bound on rows held, so another shape of it still counts", () => {
+  it("keeps the row an act is on and every row read, past the 5,000 once held, so another shape of it still counts", () => {
     const record = acted(BY_HAND);
     record.noteReadRows(Array.from({ length: 5_100 }, (_, at) => ({ title: `Book ${at}` })));
-    expect(record.data().rows.length).toBeLessThanOrEqual(5_001);
+    expect(record.data().rows.length).toBeGreaterThan(5_100);
     expect(record.rowDone(SHAPES.at(-1)![1])).toBe(true);
   });
 

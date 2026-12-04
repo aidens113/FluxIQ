@@ -1,7 +1,8 @@
 // A client's screen and its answer are checked, screened, sent and kept however deep they nest.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jsonText, type JsonObject, type JsonValue } from "@fluxiq/contracts/core";
-import { environmentHeldValues, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
+import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FakeSocket } from "../connection/tests/fake-socket.ts";
 import { environmentClientViewIssues } from "../environment-client/index.ts";
 import { environmentClientHeldValues, screenEnvironmentClientResult } from "../environment-client/result-text/index.ts";
@@ -41,13 +42,12 @@ describe.each([1_000, 10_000])("a screen %i levels deep", (levels) => {
     expect(issue!.path === `nodes[0]${".children[0]".repeat(levels - 1)}.secret`).toBe(true);
   });
 
-  it("holds its innermost control's secret, so an answer as deep that repeats it is screened and nothing else is", () => {
-    const held = environmentClientHeldValues(kioskEnvironment, [view]);
-    const answer = (said: string) => screenEnvironmentClientResult({ commandId: "c", status: "succeeded", payload: { data: chain(levels, { ref: "r", attributes: { text: said } }) as unknown as JsonObject } }, held);
-    expect(jsonText(answer("PIN tidewater"))).not.toContain("tidewater");
-    expect(jsonText(answer("PIN tidewater")) === jsonText(answer("PIN tidewater again"))).toBe(true);
-    expect(jsonText(answer("Harbour tour"))).toContain("Harbour tour");
-    expect(jsonText(screenEnvironmentClientResult({ commandId: "c", status: "succeeded", payload: { data: { at: view as unknown as JsonValue } } }, environmentHeldValues(["Tickets"])))).not.toContain("\"Tickets\"");
+  it("holds its innermost control's secret, so a message that repeats it is screened, and an answer as deep is sent as it is", () => {
+    const held = environmentClientHeldValues([view]);
+    const payload = { data: chain(levels, { ref: "r", attributes: { text: "PIN tidewater" } }) as unknown as JsonObject };
+    const said = screenEnvironmentClientResult({ commandId: "c", status: "succeeded", message: "PIN tidewater rejected", payload }, held);
+    expect(said.message).toBe("PIN [withheld] rejected");
+    expect(said.payload).toBe(payload);
   });
 
   it("is sent by a client, and answered from, through its own connection", async () => {

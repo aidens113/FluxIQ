@@ -47,7 +47,7 @@ describe("the trail's pages beside the end and before views", () => {
     const shown = AutomationStudioJudgePageViews.read({ endView: { view: { pageView: BASKET } }, witnesses: { before: { pageView: SEARCH }, after: { pageView: BASKET } }, trail }, true, [])!;
     expect(Object.keys(shown)).toEqual(["note", "endView", "witnesses.before", "trail.2"]);
     expect((shown["trail.2"] as JsonObject).text).toBe('PAGE "Seed Tray, 24 Cells"\nt9 "Collect today"\nt10 button "+ Add"');
-    const tight = AutomationStudioJudgePageViews.read({ endView: { view: { pageView: BASKET } }, trail }, false, [], 70)!;
+    const tight = AutomationStudioJudgePageViews.read({ endView: { view: { pageView: BASKET } }, trail }, false, [], 24)!;
     expect(tight["trail.2"]).toEqual({ text: 'PAGE "Seed Tray, 24 Cells"', linesNotShown: 2 });
   });
 

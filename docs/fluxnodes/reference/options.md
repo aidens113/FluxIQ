@@ -89,9 +89,10 @@ Both are on by default, and you may turn either off.
 
 - `recordings`: every run that explores or repairs keeps a recording of what the environment and the
   Flow's steps did, and links it to the Flow. A Flow keeps every one, so later runs can improve
-  it.
+  it. A run that waits and is carried on keeps one recording, and one that never reaches its
+  result leaves a part, which is not counted as a whole way to it.
 - `offlineEngine`: after a Flow is drafted, the engine runs it against all of its recordings,
-  and the model repairs what fails and runs them again until every recording passes. A run
+  and the model repairs what fails and runs them again until no recording fails. A run
   that only replays an already learned Flow successfully, with nothing to repair, has nothing
   for it to check.
 
@@ -100,7 +101,8 @@ options: { recordings: true, offlineEngine: false }
 ```
 
 Each run's result carries an `offline` block: whether the engine ran, its verdict, how many
-recordings passed, failed or were not covered, and the two settings with the level that set
+recordings passed, failed or were not covered (a part of a run is not covered, and does not
+change the verdict), and the two settings with the level that set
 each one (`default`, `server`, `workspace`, `project`, `client`, `fluxnode` or `run`).
 
 What a run says when something is off or cannot run:

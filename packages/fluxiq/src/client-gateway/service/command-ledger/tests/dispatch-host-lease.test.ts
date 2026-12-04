@@ -63,7 +63,7 @@ async function answer(gateway: ClientGatewayService, sessionId: string, commandI
 
 describe("durable dispatch host lease", () => {
   it("digests and sends the command as it was before leases when none is in scope", async () => {
-    const command: ClientGatewayActionCommand = { actionType: "synthetic.act", parameters: { n: 1 } };
+    const command: ClientGatewayActionCommand = { lasting: true, actionType: "synthetic.act", parameters: { n: 1 } };
     const { gateway, sessionId, ledger, actions } = await paired({ hostLease: source({}) });
     const response = gateway.executeAction(sessionId, command, { context: Context.issue(owner) });
     await tick();
@@ -75,14 +75,14 @@ describe("durable dispatch host lease", () => {
   });
 
   it("stamps the scope's lease before the request digest and sends it", async () => {
-    const command: ClientGatewayActionCommand = { actionType: "synthetic.act" };
+    const command: ClientGatewayActionCommand = { lasting: true, actionType: "synthetic.act" };
     const { gateway, sessionId, ledger, actions } = await paired({ hostLease: source({ scoped: lease }) });
     const response = gateway.executeAction(sessionId, command, { context: Context.issue(owner) });
     await tick();
     const digest = vi.mocked(ledger.claim).mock.calls[0]![0].requestDigest;
     expect(digest).toBe(Rules.digest({ ...command, lease }));
     expect(digest).not.toBe(Rules.digest(command));
-    expect(actions()).toEqual([{ actionType: "synthetic.act", lease, commandId: response.commandId }]);
+    expect(actions()).toEqual([{ lasting: true, actionType: "synthetic.act", lease, commandId: response.commandId }]);
     await answer(gateway, sessionId, response.commandId);
     expect((await response.result).status).toBe("completed");
     await gateway.close();
@@ -91,7 +91,7 @@ describe("durable dispatch host lease", () => {
   it("refuses a malformed lease as an invalid command", async () => {
     const { gateway, sessionId, resolveCommandLedger } = await paired({ hostLease: source({ scoped: lease }) });
     for (const malformed of [{ ...lease, epoch: "5" }, { ...lease, holder: { role: "builder" } }, null]) {
-      expect(() => gateway.executeAction(sessionId, { actionType: "synthetic.act", lease: malformed as unknown as ClientGatewayHostLease }, { context: Context.issue(owner) })).toThrow("durable_command.invalid_command");
+      expect(() => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act", lease: malformed as unknown as ClientGatewayHostLease }, { context: Context.issue(owner) })).toThrow("durable_command.invalid_command");
     }
     expect(resolveCommandLedger).not.toHaveBeenCalled();
     await gateway.close();
@@ -103,7 +103,7 @@ describe("durable dispatch host lease", () => {
     ["missing under strict mode", source({ strict: true }), {}, "durable_command.host_lease.missing"]
   ])("throws on a %s lease before the claim, sending nothing", async (_name, hostLease, extra, message) => {
     const { gateway, sessionId, ledger, resolveCommandLedger, actions } = await paired({ hostLease });
-    expect(() => gateway.executeAction(sessionId, { actionType: "synthetic.act", ...extra }, { context: Context.issue(owner) })).toThrow(message);
+    expect(() => gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act", ...extra }, { context: Context.issue(owner) })).toThrow(message);
     await tick();
     expect(resolveCommandLedger).not.toHaveBeenCalled();
     expect(ledger.claim).not.toHaveBeenCalled();
@@ -113,10 +113,10 @@ describe("durable dispatch host lease", () => {
 
   it("strict mode on another session lets the durable command through", async () => {
     const { gateway, sessionId, ledger, actions } = await paired({ hostLease: source({ strict: "session.elsewhere" }) });
-    const response = gateway.executeAction(sessionId, { actionType: "synthetic.act" }, { context: Context.issue(owner) });
+    const response = gateway.executeAction(sessionId, { lasting: true, actionType: "synthetic.act" }, { context: Context.issue(owner) });
     await tick();
     expect(ledger.claim).toHaveBeenCalledTimes(1);
-    expect(actions()).toEqual([{ actionType: "synthetic.act", commandId: response.commandId }]);
+    expect(actions()).toEqual([{ lasting: true, actionType: "synthetic.act", commandId: response.commandId }]);
     await answer(gateway, sessionId, response.commandId);
     expect((await response.result).status).toBe("completed");
     await gateway.close();

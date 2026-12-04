@@ -30,6 +30,10 @@ export type AutomationStudioSubflowGraphRunner = (
  * Subflow.
  */
 export type AutomationStudioRunFrames = {
+  /** This run's id as the host is given it (`./host-run.ts`): every frame's, and no other run's. */
+  runId: string;
+  /** The frame the run executes as, from its start to its end; absent before it and after. */
+  root?: AutomationStudioInvocationFrame | undefined;
   /** The active frames, outermost first. A frame is pushed when it starts and popped when it ends. */
   stack: AutomationStudioInvocationFrame[];
   /** The next invocation id of this run; ids are unique within the run. */

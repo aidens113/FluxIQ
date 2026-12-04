@@ -8,7 +8,7 @@
 // follower is disposed: a dropped connection never ends a run.
 
 import type { ClientGatewayActivity } from "fluxiq/ui";
-import type { ChatResult, ChatTaskOutcome, FluxNodeRunEventView, FluxNodeRunPort } from "../ports/index.ts";
+import type { ChatResult, ChatTaskOutcome, FluxNodeRunEventView, FluxNodeRunPort, FluxNodeRunResultView } from "../ports/index.ts";
 import { fluxNodeActivities } from "./activities.ts";
 import { fluxNodeAskResolved } from "./ask-resolved.ts";
 import { fluxNodeHeld } from "./held.ts";
@@ -33,7 +33,8 @@ export type FluxNodeFollowerDeps = {
 
 /** The follower. */
 export type FluxNodeFollower = {
-  follow(run: { runId: string; name?: string }): void;
+  /** `continues`: the run this one carries on, whose own ending then offers nothing more to press. */
+  follow(run: { runId: string; name?: string; continues?: string }): void;
   owns(runId: string): boolean;
   /** Every followed run's rows, oldest run first. */
   activities(): ClientGatewayActivity[];
@@ -41,7 +42,9 @@ export type FluxNodeFollower = {
   mode(): "live" | "offline";
   /** The question waiting on the person, if any. */
   question(): FluxNodeQuestion | null;
-  /** Each ended run's outcome, oldest first. */
+  /** Reads an ended run again, as Core now has it: one read before Core restarted may ask for its secret inputs since. */
+  refresh(runId: string): Promise<void>;
+  /** Each ended run's outcome, oldest first; of an attempt carried on, the newest run's. */
   outcomes(): ChatTaskOutcome[];
   answer(question: FluxNodeQuestion, answer: "done" | "declined"): Promise<ChatResult<void>>;
   stop(runId: string): Promise<ChatResult<void>>;
@@ -59,7 +62,14 @@ type Run = {
   steps: number;
   question: FluxNodeQuestion | null;
   outcome?: ChatTaskOutcome;
+  /** Another followed run carries this one on. */
+  carriedOn?: true;
 };
+
+/** What a run that is being carried on still shows: what it found and why it waited, with nothing left to press. */
+function withoutCarryOn({ resumeHandle: _handle, secretInputsNeeded: _needed, ...outcome }: ChatTaskOutcome): ChatTaskOutcome {
+  return outcome;
+}
 
 const newest = (run: Run): { seq: number; at: number } => {
   const last = run.events[run.events.length - 1];
@@ -79,8 +89,12 @@ export function createFluxNodeFollower(deps: FluxNodeFollowerDeps): FluxNodeFoll
     if (event.type === "person_needed") run.question = { runId: run.runId, eventId: event.eventId, need: event.need, reason: event.reason };
     if (event.type === "ended") {
       run.question = event.result.status === "waiting_for_person" ? run.question : null;
-      run.outcome = fluxNodeOutcome(event.result, { ...(run.where.projectId === undefined ? {} : { projectId: run.where.projectId }), ...(run.budgetUsd === undefined ? {} : { budgetUsd: run.budgetUsd }), liveSteps: run.steps });
+      run.outcome = outcomeOf(run, event.result);
     }
+  }
+
+  function outcomeOf(run: Run, result: FluxNodeRunResultView): ChatTaskOutcome {
+    return fluxNodeOutcome(result, { ...(run.where.projectId === undefined ? {} : { projectId: run.where.projectId }), ...(run.budgetUsd === undefined ? {} : { budgetUsd: run.budgetUsd }), liveSteps: run.steps });
   }
 
   async function watch(run: Run): Promise<void> {
@@ -111,6 +125,8 @@ export function createFluxNodeFollower(deps: FluxNodeFollowerDeps): FluxNodeFoll
   return {
     follow(started) {
       if (disposed || runs.has(started.runId)) return;
+      const before = started.continues === undefined ? undefined : runs.get(started.continues);
+      if (before !== undefined) before.carriedOn = true;
       const run: Run = { runId: started.runId, ...(started.name === undefined ? {} : { name: started.name }), where: deps.where(), events: [], extra: [], steps: 0, question: null };
       runs.set(started.runId, run);
       deps.onChange("events");
@@ -125,7 +141,26 @@ export function createFluxNodeFollower(deps: FluxNodeFollowerDeps): FluxNodeFoll
       for (const run of [...runs.values()].reverse()) if (run.question !== null && run.outcome === undefined) return run.question;
       return null;
     },
-    outcomes: () => [...runs.values()].flatMap((run) => (run.outcome === undefined ? [] : [run.outcome])),
+    async refresh(runId) {
+      const run = runs.get(runId);
+      if (run?.outcome === undefined) return;
+      const state = await deps.port.read(runId);
+      const result = state.ok ? state.value.result : undefined;
+      if (disposed || result === undefined) return;
+      run.outcome = outcomeOf(run, result);
+      deps.onChange("outcome");
+    },
+    outcomes() {
+      const newest = new Map<string, ChatTaskOutcome>();
+      for (const run of runs.values()) {
+        if (run.outcome === undefined) continue;
+        const { attemptId } = run.outcome.attempt;
+        // Put back at the end: the order is that of the runs that tell them.
+        newest.delete(attemptId);
+        newest.set(attemptId, run.carriedOn === true ? withoutCarryOn(run.outcome) : run.outcome);
+      }
+      return [...newest.values()];
+    },
     async answer(question, answer) {
       const run = ofQuestion(question);
       const reply = await deps.port.answer(question.runId, question.eventId, answer);

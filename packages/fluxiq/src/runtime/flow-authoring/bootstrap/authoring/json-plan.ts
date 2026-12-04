@@ -40,7 +40,7 @@ import { AUTOMATION_STUDIO_EVIDENCE_FLOW_BOOTSTRAP_LIMITS } from "../plan/index.
 import { derivedOutputActionId } from "./assemble.ts";
 import { readAuthoringConsequences } from "./consequences.ts";
 import { authoringError } from "./issue.ts";
-import { authoringKey, authoringSymbol } from "./keys.ts";
+import { authoringKey, authoringSymbol, authoringUniqueKeys } from "./keys.ts";
 import { matchAuthoringDefinition, matchAuthoringParameter } from "./matching.ts";
 import type { AuthoringPartOfStep } from "../record-defaults/index.ts";
 import { normaliseAuthoringNodeParameters } from "./normalise.ts";
@@ -75,7 +75,7 @@ export function normaliseAutomationStudioFlowBootstrapJsonPlan(input: {
     return { issues };
   }
   const definitions = input.registry.list(input.resolution);
-  const keys = uniqueSymbols(read.subflows.map((subflow, index) => symbolOf(subflow, index)));
+  const keys = authoringUniqueKeys(read.subflows.map((subflow, index) => symbolOf(subflow, index)));
   const subflows: AutomationStudioFlowBootstrapSubflow[] = [];
   for (const [index, subflow] of read.subflows.entries()) {
     const path = `plan.subflows.${index}`;
@@ -152,7 +152,7 @@ function buildSubflow(input: {
       continue;
     }
     const wrote = typeof value.key === "string" ? value.key : typeof value.id === "string" ? value.id : "";
-    const key = uniqueSymbols([...nodes.map((node) => node.key), authoringSymbol(wrote) ?? `s${index + 1}`]).at(-1)!;
+    const key = authoringUniqueKeys([...nodes.map((node) => node.key), authoringSymbol(wrote) ?? `s${index + 1}`]).at(-1)!;
     if (wrote) renamed.set(wrote, key);
     const normalised = normaliseAuthoringNodeParameters({
       definition: found.definition,
@@ -312,12 +312,12 @@ function router(
     if (!isJsonObject(rule)) return [];
     const target = typeof rule.targetSubflowKey === "string" ? authoringSymbol(rule.targetSubflowKey) : undefined;
     if (!target || !keys.has(target)) return [];
-    const tags = Array.isArray(rule.routeTags) ? rule.routeTags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0).slice(0, 8) : [];
+    const tags = Array.isArray(rule.routeTags) ? rule.routeTags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0) : [];
     return [{
       key: `r${index + 1}`,
       name: bounded(typeof rule.name === "string" ? rule.name : target, NAME_LIMIT),
       targetSubflowKey: target,
-      routeTags: tags.map((tag) => tag.slice(0, 100))
+      routeTags: tags
     }];
   });
   const fallback = isJsonObject(source.fallback) && source.fallback.kind === "fail"
@@ -330,16 +330,6 @@ function role(written: JsonValue | undefined, index: number): AutomationStudioFl
   const roles = ["primary", "integration", "recovery", "fallback", "utility"] as const;
   const match = roles.find((candidate) => candidate === authoringKey(String(written ?? "")));
   return match ?? (index === 0 ? "primary" : "utility");
-}
-
-function uniqueSymbols(candidates: string[]): string[] {
-  const seen = new Set<string>();
-  return candidates.map((candidate, index) => {
-    let key = candidate;
-    while (seen.has(key)) key = `${candidate}-${index}`.slice(0, 64);
-    seen.add(key);
-    return key;
-  });
 }
 
 function bounded(text: string, limit: number): string {

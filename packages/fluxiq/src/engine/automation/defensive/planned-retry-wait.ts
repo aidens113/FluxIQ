@@ -6,8 +6,8 @@ import { automationStudioBoundedRetryWaitMs } from "./retry-wait.ts";
  * The wait before a retry, and what the run says about it.
  *
  * The wait is the longer of the backoff table and whatever the failing source
- * itself asked for, held to one wait, to this arrival's allowance, and to the
- * run's (`retry-wait.ts`). A hint counts from the refusal, so the time since
+ * itself asked for, held to one wait, to this arrival's allowance, sized by the
+ * node's own policy, and to the run's (`retry-wait.ts`). A hint counts from the refusal, so the time since
  * the failed attempt settled is credited against it (`credited-hint.ts`). It is
  * settled before the recovery is worded, so a retry the site asked to wait for
  * says how long FluxIQ actually waits (t378).
@@ -27,6 +27,11 @@ export function automationStudioPlannedRetryWait(input: {
   now: number;
   nodeWaitedMs: number;
   runWaitedMs: number;
+  /** The last wait the run took, which repeats once an allowance is spent. */
+  lastWaitMs: number;
+  /** The policy's attempts, and how many of them this arrival has made. */
+  maxAttempts: number;
+  attemptsMade: number;
   node: AutomationStudioFlowNode;
 }): {
   wait?: { waitMs: number; bounded: boolean };
@@ -39,7 +44,10 @@ export function automationStudioPlannedRetryWait(input: {
     backoffMs: input.retryBackoffMs,
     ...(hint ? { hintedWaitMs: hint.remainingMs } : {}),
     nodeWaitedMs: input.nodeWaitedMs,
-    runWaitedMs: input.runWaitedMs
+    runWaitedMs: input.runWaitedMs,
+    lastWaitMs: input.lastWaitMs,
+    maxAttempts: input.maxAttempts,
+    attemptsMade: input.attemptsMade
   });
   const siteAsked = hint ? { slowedDown: true as const, siteWaitMs: wait.waitMs, presses: nodePresses(input.node) } : {};
   return { wait, ...(hint ? { hint } : {}), siteAsked };

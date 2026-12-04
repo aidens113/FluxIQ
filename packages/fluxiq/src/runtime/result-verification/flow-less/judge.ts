@@ -26,6 +26,17 @@
 // check's own deadline do, the deadline as `not_judged` for time as before. A refused key, an empty balance and a
 // purse's refusal are not asked again. A readable reply is read exactly as a first one is.
 //
+// **At a pace that cannot hammer (t1131).** Unreadable replies in a row after the first, and calls the model service did
+// not answer, are asked again after waits that grow (`../unreadable-asks/pace.ts`). Those waits, like a person's, are no
+// part of the deadline, which bounds the asking; with no signal to end one, the deadline is what does. A call refused for what only a person can put right is asked once: the
+// check is `not_judged` and carries the call (`failedCall`), for the attempt to wait for them.
+//
+// **Its deadline never cuts off a reply that is arriving (t1131 finding 5).** It bounds the asking. A reply on its way has
+// been paid for, and the same question asked again would be cut off in the same place, so it is read to its end: what
+// ends it is its own call, once its provider goes silent (`../../models/retry/call.ts`). Past the deadline nothing more
+// is asked. A provider that gives no sign of a reply is cut off at the deadline as before, and the run counts those: several
+// in a row wait for the person.
+//
 // **Reused, by import:** the harness and `taskKind: "loop_verification"`, the deadline
 // (`../deadline.ts`), the reply reading and its fail-closed rule (`../verdict/`,
 // so only an explicit yes passes and a yes citing a cell the rows do not hold is
@@ -71,6 +82,7 @@
 
 import type { AutomationStudioFlowInstruction } from "../../../flows/authoring/model/index.ts";
 import { automationStudioLlmBuildTrace, automationStudioLlmStepLogNote, type AutomationStudioLlmTaskResult } from "../../llm/index.ts";
+import { AutomationStudioLlmModelPacing } from "../../models/retry/index.ts";
 import { AUTOMATION_STUDIO_LLM_FLOW_LESS_JUDGE_SOURCE } from "../../llm/verification-checked/index.ts";
 import { automationStudioLlmUnboundedJsonAt } from "../../llm/provider-task/index.ts";
 import { automationStudioWhileThinking, emitAutomationStudioActivityThought } from "../../automation-activity/index.ts";
@@ -86,13 +98,13 @@ import { automationStudioFlowLessJudgedNoFound } from "./judged-no-found.ts";
 import { automationStudioFlowLessNoNamesContradiction } from "./named-contradiction.ts";
 import { automationStudioFlowLessHeldYesReason } from "./held-yes.ts";
 import { automationStudioFlowLessSummaryFitting } from "./window-fitting.ts";
-import { automationStudioLlmUnreadableReplySaid } from "../../models/failures/index.ts";
+import { AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS, automationStudioLlmProviderFailureKind, automationStudioLlmUnreadableReplySaid } from "../../models/failures/index.ts";
 import {
   automationStudioResultSummaryWithUnreadableNote,
   automationStudioResultUnreadableAsks,
   automationStudioResultUnreadableReplySaid,
   automationStudioResultUnreadableRouting,
-  automationStudioResultUnreadableTurn,
+  automationStudioResultAskPace,
   type AutomationStudioResultUnreadableStep
 } from "../unreadable-asks/index.ts";
 import { AUTOMATION_STUDIO_RESULT_SIZE_REFUSED, automationStudioResultSummaryFormForWindow } from "../run-trail/index.ts";
@@ -109,6 +121,8 @@ const NO_BALANCE = "The model service says the account has no balance left, so t
 const PURSE_REFUSED = "The attempt's budget could not pay for the check, so it was not judged.";
 /** The most of the check's own words a result keeps: a result's words are bounded, and one over the bound is left off whole. */
 const READING_MOST = 450;
+/** Past its call's own clock by this much, so a call that went silent is ended by that clock and by its own account. */
+const ARRIVING_GRACE_MS = 250;
 const WITHHELD_SENTENCE = "(withheld)";
 const NO_ANSWER = "The check answered without saying whether this is what was asked for, so it was not judged.";
 /** A no read as unknown (header, t1072): Core's words, before the check's own. */
@@ -117,15 +131,22 @@ const NAMED_NOTHING = "The check answered no without naming a contradiction in t
 /** The harness's refusals of a call by what its purse or run budget holds: a request too large for the model is another matter. */
 const PURSE_CODES: ReadonlySet<string> = new Set(["llm_budget.run_cost_limit", "llm_budget.run_call_limit", "llm_budget.run_total_limit", "llm_budget.run_output_limit", "llm_budget.allowance_unavailable"]);
 
-/** Calls `expired` once `deadlineMs` has passed, not counting what `heldMs` grew by. Answers how to stop it. */
-function automationStudioFlowLessJudgeDeadline(deadlineMs: number, heldMs: (() => number) | undefined, expired: () => void): () => void {
+/**
+ * Calls `expired` once `deadlineMs` has passed, not counting what `heldMs` grew by, and never while a reply is arriving:
+ * `arrivingMs` says how much longer one may still be silent before its own call ends it (header, t1131). Answers how to stop it, and whether it has passed.
+ */
+function automationStudioFlowLessJudgeDeadline(deadlineMs: number, heldMs: (() => number) | undefined, arrivingMs: () => number, expired: () => void): { past(): boolean; stop(): void } {
+  let past = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let counted = heldMs?.() ?? 0;
   const arm = (ms: number): void => {
     timer = setTimeout(() => {
       const held = heldMs?.() ?? 0;
       if (held <= counted) {
-        expired();
+        past = true;
+        const arriving = arrivingMs();
+        if (arriving > 0) arm(arriving);
+        else expired();
         return;
       }
       const owed = held - counted;
@@ -135,7 +156,7 @@ function automationStudioFlowLessJudgeDeadline(deadlineMs: number, heldMs: (() =
     timer.unref?.();
   };
   arm(deadlineMs);
-  return () => clearTimeout(timer);
+  return { past: () => past, stop: () => clearTimeout(timer) };
 }
 
 export async function automationStudioFlowLessJudge(input: AutomationStudioFlowLessJudgeInput): Promise<AutomationStudioFlowLessJudgement> {
@@ -151,7 +172,16 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
   // The check's deadline: the caller's, else the run's own (`judgeMs`), else today's derivation from the per-call timeout, which a run's `llmCallMs` replaces because the harness will use it for each call.
   const deadlines = automationStudioRunOverrides()?.deadlines;
   const callMs = deadlines?.llmCallMs ?? input.timeoutMs;
-  const disarm = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? deadlines?.judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), input.personHeldMs, () => expiry.abort());
+  // How soon it is asked again, and how long it waited for that: no part of the deadline where a Stop can end the wait (header, t1131).
+  const pace = automationStudioResultAskPace();
+  const heldMs = (): number => (input.personHeldMs?.() ?? 0) + (input.signal ? pace.heldMs() : 0);
+  // When the reply being waited for last showed that it was on its way; nothing between calls (header, t1131).
+  let heardAt: number | undefined;
+  const silenceMs = callMs ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
+  const arrivingMs = (): number => (heardAt === undefined ? 0 : Math.max(0, heardAt + silenceMs + ARRIVING_GRACE_MS - performance.now()));
+  // Ended as out of time, which is what a call it cuts off is then counted as (`../../models/retry/timeouts-in-a-row.ts`).
+  const outOfTime = (): void => expiry.abort(new DOMException("The check reached its deadline.", "TimeoutError"));
+  const deadline = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? deadlines?.judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), heldMs, arrivingMs, outOfTime);
   // A yes whose citations Core refutes is asked again, within this one check and its one deadline, until the refuted citations repeat.
   const tried = new Set<string>();
   let sentNow: AutomationStudioRunResultSummary = sent;
@@ -173,12 +203,14 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
   // This check's unreadable replies: the note and the request its next ask carries (header, t979).
   const unreadable = automationStudioResultUnreadableAsks({ continuesDecider: input.continuesDecider === true });
   const noted = (shown: AutomationStudioRunResultSummary): AutomationStudioRunResultSummary => (unreadable.said === undefined ? shown : automationStudioResultSummaryWithUnreadableNote(shown, unreadable.said, unreadable.steer));
+  // A call that waits to ask again past the deadline asks nothing more.
+  const asking = async <T>(call: () => Promise<T>): Promise<T> => await AutomationStudioLlmModelPacing.observing(() => { if (deadline.past()) outOfTime(); }, call);
   try {
     for (;;) {
       const bounded = await automationStudioResultVerificationWithinDeadline({
         deadlineMs: 0,
         signal,
-        judge: () => automationStudioWhileThinking({ role: "result_check", label: "Checking the result", phase: "verifying" }, () => input.run({
+        judge: () => automationStudioWhileThinking({ role: "result_check", label: "Checking the result", phase: "verifying" }, () => pace.asking(() => asking(() => input.run({
           taskKind: "loop_verification",
           projectId: input.projectId,
           flowId: input.flowId,
@@ -193,11 +225,13 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
           ...(callMs !== undefined ? { timeoutMs: callMs } : {}),
           ...(input.tokenLimits ? { tokenLimits: input.tokenLimits } : {}),
           signal,
+          progress: () => { heardAt = performance.now(); },
           // A judge continuing the decider's conversation says so, for its routing and its adapter (`./types.ts`, t965), until
           // an unreadable reply keeps it in that conversation, the reply answered there, on the same model (header, t979, t1065).
           metadata: { source: SOURCE, expectedOutput: "diagnosis", ...automationStudioResultUnreadableRouting(unreadable, input.continuesDecider === true) }
-        }))
+        }))))
       });
+      heardAt = undefined;
       if (input.signal?.aborted) throw input.signal.reason ?? cancelled();
       if (!bounded.settled || expiry.signal.aborted) {
         if (!expiry.signal.aborted && !bounded.settled && bounded.reason === "threw" && isCancellation(bounded.error)) throw bounded.error;
@@ -209,13 +243,23 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
         continue;
       }
       const got = reading(bounded.value, read, input.summary);
+      // Past its deadline while the reply came in: what came is all there is (header, t1131).
+      if (deadline.past() && (got.unread !== undefined || got.silent || got.refuted)) return got.refuted ? got.judgement : ended(input.signal, got.judgement, read);
       // Unreadable: asked again with the note, on the same model (header, t979).
       if (got.unread !== undefined) {
         automationStudioFlowLessUnreadableNoted(unreadable.unread(got.unread), got.unread);
-        await automationStudioResultUnreadableTurn();
+        await pace.unreadable(signal);
+        if (signal.aborted) return ended(input.signal, got.judgement, read);
+        continue;
+      }
+      // The model service did not answer: the same question again, once it has been given time (header, t1131).
+      if (got.silent) {
+        await pace.unanswered(signal);
+        if (signal.aborted) return ended(input.signal, got.judgement, read);
         continue;
       }
       unreadable.readable();
+      pace.read();
       if (!got.refuted) return got.judgement;
       const key = [...got.refuted].sort().join("|");
       if (tried.has(key)) return got.judgement;
@@ -225,8 +269,14 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       form = formFor(sentNow, forms);
     }
   } finally {
-    disarm();
+    deadline.stop();
   }
+}
+
+/** A check whose wait was ended: the person's Stop is thrown, as anywhere; the check's own deadline leaves it not judged, in time's words. */
+function ended(stop: AbortSignal | undefined, last: AutomationStudioFlowLessJudgement, read: AutomationStudioRunResultSummary): AutomationStudioFlowLessJudgement {
+  if (stop?.aborted) throw stop.reason ?? cancelled();
+  return { ...last, ...unanswered(read, "llm.provider_timeout") };
 }
 
 /** The provider refused the request as larger than its model's window (`../run-trail/window.ts`). */
@@ -236,9 +286,9 @@ function refusedForSize(result: AutomationStudioLlmTaskResult): boolean {
 
 /**
  * A judgement, and where it is an unsure for citations Core refuted, Core's sentences for them (the re-ask's grounds);
- * where the reply arrived and could not be read, what could not be read (`unread`, header, t979).
+ * where the reply arrived and could not be read, what could not be read (`unread`, header, t979); where none arrived and one may yet, `silent` (t1131).
  */
-type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; unread?: string };
+type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; unread?: string; silent?: true };
 
 /** A check asked again after an unreadable reply, said in the run's step log: Core's words only, never the reply. */
 function automationStudioFlowLessUnreadableNoted(step: AutomationStudioResultUnreadableStep, said: string): void {
@@ -266,7 +316,10 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
       const where = code === UNBOUNDED_CODE ? automationStudioLlmUnboundedJsonAt(result.request.context) : undefined;
       automationStudioFlowLessJudgeNotSent({ code, message: [error?.message, where ? `The request held ${where}.` : undefined].filter(Boolean).join(" ") });
     }
-    return { judgement: unanswered(read, code) };
+    const providerStatus = error?.metadata?.providerStatus;
+    const failure = { code: code ?? "", status: typeof providerStatus === "number" ? providerStatus : undefined };
+    const judgement: AutomationStudioFlowLessJudgement = { ...unanswered(read, code), failedCall: result };
+    return automationStudioLlmProviderFailureKind(failure) === "service" ? { judgement, silent: true } : { judgement };
   }
   // A reply cut off after its verdict is read from its whole fields alone (`../verify.ts`, t653).
   const cut = response.truncatedAfterVerdict === true;

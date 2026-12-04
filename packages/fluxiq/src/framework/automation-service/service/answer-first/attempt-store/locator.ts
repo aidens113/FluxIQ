@@ -19,13 +19,17 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { ProgramJsonStore } from "../../../../persistence/program-state/storage.ts";
 import { AutomationStudioProjectPaths } from "../../paths/index.ts";
 import type { AutomationStudioProjectStore } from "../../projects/index.ts";
+import { automationStudioAnswerFirstKeptNewest } from "../kept-newest/index.ts";
 import { AutomationStudioAnswerFirstAttemptLocatorUnreadable } from "./locator-unreadable.ts";
 
 const KIND = "answer_first_attempt_locator";
-/** The most entries of each kind kept per project, oldest dropped: an attempt that old is still readable by Flow. */
+/**
+ * The newest entries of each kind kept per project, besides those of an attempt that can still be carried on, which stay
+ * however old, as does the thread that holds its Flow (t1131 finding 16). An ended attempt older than that is readable by Flow.
+ */
 const KEPT = 5_000;
 
-type AttemptSpot = { attemptId: string; flowId: string };
+type AttemptSpot = { attemptId: string; flowId: string; /** It can still be carried on. */ open?: true };
 type ThreadFlow = { conversationId: string; flowId: string; sinceMs: number };
 type Stored = { kind: typeof KIND; schemaVersion: 1; projectId: string; attempts: AttemptSpot[]; threads: ThreadFlow[] };
 
@@ -35,7 +39,8 @@ export type AutomationStudioAnswerFirstThreadFlow = { flowId: string; sinceMs: n
 export class AutomationStudioAnswerFirstAttemptLocator {
   private readonly memory = new Map<string, Stored>();
   private readonly queues = new Map<string, Promise<unknown>>();
-  private readonly noted = new Set<string>();
+  /** Per Flow, what was last noted of it: an attempt's row is saved many times and says the same. */
+  private readonly noted = new Map<string, string>();
 
   constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">) {}
 
@@ -63,16 +68,23 @@ export class AutomationStudioAnswerFirstAttemptLocator {
     return (await this.read(projectId))?.threads.filter((thread) => thread.flowId === flowId).at(-1)?.conversationId;
   }
 
-  /** Notes which Flow an attempt is on. It writes once per attempt: an attempt's row is saved many times. */
-  async noteAttempt(projectId: string, attemptId: string, flowId: string): Promise<void> {
-    const key = JSON.stringify([projectId, attemptId]);
-    if (this.noted.has(key)) return;
+  /** Notes which Flow an attempt is on, and which of that Flow's attempts can still be carried on. It writes only what changed: an attempt's row is saved many times. */
+  async noteAttempt(projectId: string, attemptId: string, flowId: string, goingOn: ReadonlySet<string> = new Set()): Promise<void> {
+    const key = JSON.stringify([projectId, flowId]);
+    const said = JSON.stringify([attemptId, ...goingOn]);
+    if (this.noted.get(key) === said) return;
     await this.changed(projectId, (stored) => {
-      if (stored.attempts.some((spot) => spot.attemptId === attemptId)) return false;
-      stored.attempts.push({ attemptId, flowId });
-      return true;
+      const known = stored.attempts.some((spot) => spot.attemptId === attemptId);
+      if (!known) stored.attempts.push({ attemptId, flowId });
+      return markedOpen(stored, flowId, goingOn) || !known;
     });
-    this.noted.add(key);
+    this.noted.set(key, said);
+  }
+
+  /** Notes which of a Flow's attempts can still be carried on. */
+  async noteGoingOn(projectId: string, flowId: string, goingOn: ReadonlySet<string>): Promise<void> {
+    this.noted.delete(JSON.stringify([projectId, flowId]));
+    await this.changed(projectId, (stored) => markedOpen(stored, flowId, goingOn));
   }
 
   /** Notes that this thread holds this Flow from now, unless it already does. */
@@ -94,7 +106,13 @@ export class AutomationStudioAnswerFirstAttemptLocator {
   private async applied(projectId: string, change: (stored: Stored) => boolean): Promise<void> {
     const stored: Stored = (await this.readOrSetAside(projectId)) ?? { kind: KIND, schemaVersion: 1, projectId, attempts: [], threads: [] };
     if (!change(stored)) return;
-    await this.write({ ...stored, attempts: stored.attempts.slice(-KEPT), threads: stored.threads.slice(-KEPT) });
+    const open = new Set(stored.attempts.filter((spot) => spot.open).map((spot) => spot.flowId));
+    const holders = new Set(new Map(stored.threads.map((thread) => [thread.flowId, thread])).values());
+    await this.write({
+      ...stored,
+      attempts: automationStudioAnswerFirstKeptNewest(stored.attempts, KEPT, (spot) => spot.open === true),
+      threads: automationStudioAnswerFirstKeptNewest(stored.threads, KEPT, (thread) => open.has(thread.flowId) && holders.has(thread))
+    });
   }
 
   private async read(projectId: string): Promise<Stored | undefined> {
@@ -144,9 +162,21 @@ function readStored(value: JsonObject, projectId: string): Stored | undefined {
   return { kind: KIND, schemaVersion: 1, projectId, attempts, threads };
 }
 
+/** Marks the Flow's attempts that can be carried on, and no other of its attempts. Whether that changed anything. */
+function markedOpen(stored: Stored, flowId: string, goingOn: ReadonlySet<string>): boolean {
+  let changed = false;
+  for (const spot of stored.attempts) {
+    if (spot.flowId !== flowId || (spot.open === true) === goingOn.has(spot.attemptId)) continue;
+    if (spot.open) delete spot.open;
+    else spot.open = true;
+    changed = true;
+  }
+  return changed;
+}
+
 function isAttemptSpot(value: unknown): value is AttemptSpot {
   const held = value as Partial<AttemptSpot> | null;
-  return typeof held === "object" && held !== null && typeof held.attemptId === "string" && typeof held.flowId === "string";
+  return typeof held === "object" && held !== null && typeof held.attemptId === "string" && typeof held.flowId === "string" && (held.open === undefined || held.open === true);
 }
 
 function isThreadFlow(value: unknown): value is ThreadFlow {

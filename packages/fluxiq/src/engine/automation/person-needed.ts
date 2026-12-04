@@ -14,9 +14,11 @@
 // (`person-cleared.ts`): a step whose act was not made runs again, one whose
 // effect the page shows gone runs again, a lasting act nothing settles is held,
 // and otherwise the run resumes down the node's `success` route and the next
-// node reads the page fresh. Stop, or nobody answering, goes down
-// `failed`, and a Flow with no failed route of its own ends there with an
-// ending that says a person was needed (`automationStudioPersonNeededEnding`).
+// node reads the page fresh. Stop goes down `failed`, and a Flow with no failed
+// route of its own ends there with an ending that says a person was needed
+// (`automationStudioPersonNeededEnding`). Nobody having answered takes no route
+// (t1131 finding 16): the ask carries no deadline, and a wait in place that ends
+// without an answer parks the run where it stands (`step-loop/ask-or-park.ts`).
 //
 // **Only with a port.** An unbound run has nobody to ask, so it fails as it
 // always did rather than parking on a question nobody will ever see.

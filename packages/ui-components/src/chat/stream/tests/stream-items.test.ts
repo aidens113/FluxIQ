@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { CoreTurn } from "../../conversation/index.ts";
 import { activityEvent, eventTime } from "../../tests/activity-fixture.ts";
-import { buildChatStream, CHAT_STEP_MESSAGE_LIMIT, type ChatStreamItem } from "../stream-items.ts";
+import { buildChatStream, type ChatStreamItem } from "../stream-items.ts";
 
 function turn(turnId: string, author = "person"): CoreTurn {
   return { turnId, author, text: turnId, ask: null };
@@ -47,13 +47,12 @@ test("every step is its own item, however many there are between two turns", () 
   assert.equal(items[41]!.key, "turn:answer", "the answer comes after the work that led to it");
 });
 
-test("at most the limit of step messages are kept, the newest; turns are never dropped", () => {
-  const events = Array.from({ length: CHAT_STEP_MESSAGE_LIMIT + 5 }, (_, index) => note(index + 1, `n${index + 1}`));
-  const steps = buildChatStream([], events).items.filter((item) => item.kind === "step");
-  assert.equal(steps.length, CHAT_STEP_MESSAGE_LIMIT);
-  assert.equal(steps[0]!.key, "step:build-1#6");
-  const small = buildChatStream([{ turn: turn("t"), at: 0 }], events, 1);
-  assert.deepEqual(keys(small.items), ["turn:t", `step:build-1#${CHAT_STEP_MESSAGE_LIMIT + 5}`]);
+test("t1131 finding 16: every step message of a long run is kept, the oldest included; turns are never dropped", () => {
+  const events = Array.from({ length: 3_005 }, (_, index) => note(index + 1, `n${index + 1}`));
+  const steps = buildChatStream([{ turn: turn("t"), at: 0 }], events).items.filter((item) => item.kind === "step");
+  assert.equal(steps.length, 3_005);
+  assert.equal(steps[0]!.key, "step:build-1#1");
+  assert.equal(steps.at(-1)!.key, "step:build-1#3005");
 });
 
 test("an empty relay state is an empty stream", () => {

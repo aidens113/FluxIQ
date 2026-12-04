@@ -1,4 +1,4 @@
-import { deepFold, type DeepFoldStep } from "@fluxiq/contracts/core";
+import { deepFold, type DeepFoldStep } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 
 /**

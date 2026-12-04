@@ -31,7 +31,7 @@ import {
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 const RECORDED = ["run-mwoqy6fo-f44d3e98", "run-mwos5phg-115e3a15", "run-mwosbjsl-2f856c26"] as const;
-const QUICK = { attempts: 3, attemptTimeoutMs: 1_000, deadlineMs: 5_000, backoffMs: 1 };
+const QUICK = { attemptTimeoutMs: 1_000, deadlineMs: 5_000, backoffMs: 1 };
 
 type Recording = { runId: string; system: string; message: string; pageUrl: string; domainText: string; thinking: unknown; model: string; reply: string };
 
@@ -135,6 +135,7 @@ describe.each(RECORDED)("the recorded chat request %s", (runId) => {
 
     expect(reading.decision).toMatchObject({ kind: "invoke", invocation: { capabilityId: "flow.createHere", arguments: { instruction: recorded.message } } });
     expect(reading.source).toBe("model");
-    expect(seen.map((request) => request.climb?.reason)).toEqual([undefined, undefined, undefined]);
+    // Asked once, then once more with the correction: still words after it, the job starts (t1131: the ignored correction ends the asking, not a count).
+    expect(seen.map((request) => request.climb?.reason)).toEqual([undefined, undefined]);
   });
 });

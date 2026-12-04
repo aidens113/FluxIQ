@@ -293,7 +293,7 @@ function runtimeActionAttemptRecord(session: AutomationStudioRuntimeSession, pla
  */
 function attemptOutputShape(outputs: unknown): JsonObject | undefined {
   if (!isJsonRecord(outputs)) return undefined;
-  const entries = Object.entries(outputs).slice(0, 12)
+  const entries = Object.entries(outputs)
     .map(([key, value]) => [key, Array.isArray(value) ? value.length : true] as const);
   return entries.length ? Object.fromEntries(entries) : undefined;
 }

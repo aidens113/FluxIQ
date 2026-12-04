@@ -11,9 +11,9 @@ import type { ClientGatewayActionResult, ClientGatewayTraceReevaluation, ClientG
 import { message, recordEpisode, stateUpdate, succeeded, type Recorded, type Script } from "./episode-recording.ts";
 import { openTrial, typesOf, withoutCommandId } from "./trial-gateway.ts";
 
-const SEARCH = { actionType: "example.search", parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
+const SEARCH = { actionType: "example.search", lasting: false, parameters: { query: "lamps", page: 1 }, target: { ref: "search-box" } };
 const CHANGED = { ...SEARCH, parameters: { query: "chairs", page: 1 } };
-const OPEN = { actionType: "example.open", parameters: { index: 0 } };
+const OPEN = { actionType: "example.open", lasting: false, parameters: { index: 0 } };
 const SCRIPT: Script = (command) => [{ delayMs: 1, act: (client, commandId) => client.say(succeeded(commandId, { answered: command.actionType })) }];
 
 /** Search, a state event, open, another state event. */

@@ -4,6 +4,7 @@
 export type * from "./offline-input.ts";
 export { AutomationStudioFlowRecordingTraces } from "./trace-source.ts";
 export { AUTOMATION_STUDIO_FLOW_RECORDINGS_MIGRATION } from "./schema.ts";
+export { AUTOMATION_STUDIO_FLOW_RECORDINGS_WAY_MIGRATION } from "./way-schema.ts";
 export { automationStudioFlowRecordingTraceOperations } from "./trace-operations.ts";
 export { automationStudioFlowRecordingChecked } from "./recording-check.ts";
 export { AutomationStudioProjectFlowRecordings } from "./project-store.ts";

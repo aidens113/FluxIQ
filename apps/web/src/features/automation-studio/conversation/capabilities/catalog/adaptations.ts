@@ -14,11 +14,12 @@
 // still waiting -- because a person says "show me what it wants to change",
 // never an adaptation id.
 
-import { getFlowAdaptation, listFlowAdaptations, reviewFlowAdaptation } from "../../../adaptations";
+import { getFlowAdaptation, reviewFlowAdaptation } from "../../../adaptations";
 import { automationStudioViewId } from "../../../views";
 import { definePanelCapability, panelCapabilityResult, type PanelCapability, type PanelCapabilityContext, type PanelCapabilityOutcome } from "../contract";
 import { PROJECT, FLOW } from "./argument";
 import { str } from "./value";
+import { readEveryPage } from "../../../data/read-every-page";
 
 const CHANGE = { name: "adaptationId", kind: "id", describe: "The suggested change. Leave it out for the Flow's newest one still waiting for review.", required: false } as const;
 
@@ -110,12 +111,12 @@ type WaitingChange =
 
 /** The named change, or the Flow's newest one still waiting for review. */
 async function waitingChange(transport: PanelCapabilityContext["transport"], projectId: string, flowId: string, adaptationId: string): Promise<WaitingChange> {
-  const listed = await listFlowAdaptations(transport, { projectId, flowId, sort: "updated", direction: "desc", limit: 50, offset: 0 });
+  const listed = await readEveryPage(transport, "list-flow-adaptations", { projectId, flowId, sort: "updated", direction: "desc" }, "adaptations", 100);
   if (!listed.ok) {
     const summary = "The Flow's suggested changes could not be read.";
     return { ok: false, outcome: { status: "failed", summary, error: listed.error ?? summary, ...((listed as { retryable?: boolean }).retryable ? { retryable: true } : {}) } };
   }
-  const changes: Array<{ adaptationId?: unknown; status?: unknown }> = listed.payload?.adaptations ?? listed.payload?.page?.adaptations ?? [];
+  const changes: Array<{ adaptationId?: unknown; status?: unknown }> = listed.payload?.adaptations ?? [];
   const change = adaptationId
     ? changes.find((entry) => entry.adaptationId === adaptationId)
     : changes.find((entry) => typeof entry.status === "string" && WAITING.has(entry.status));

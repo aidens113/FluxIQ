@@ -65,7 +65,7 @@ const PAGE_SAYS: Readonly<Record<AutomationStudioEffectCheckResult, string>> = {
 export async function automationStudioStepRequiredOutcomeStop(ctx: AutomationStudioStepLoopContext, node: AutomationStudioFlowNode, attemptIndex: number): Promise<AutomationStudioGraphExecutionTrace> {
   const { attempts, options, runState, now } = ctx;
   const actionEffect = runState.actionEffects.get(node.id);
-  const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(node, options, actionEffect), attempts[attemptIndex]!, ctx.arrival.attempts);
+  const result = await automationStudioRunEffectCheck(automationStudioHostEffectCheck(node, options, actionEffect), attempts[attemptIndex]!, ctx.arrival.attempts, attempts[attemptIndex]!.failure);
   attempts[attemptIndex] = { ...attempts[attemptIndex]!, effectCheck: { result, checkedAt: now() } };
   const reason = `${STOPPED} ${PAGE_SAYS[result]}`;
   emitAutomationStudioActivityThought({ phase: "repairing", title: "Outcome uncertain", text: reason, ref: node.id });

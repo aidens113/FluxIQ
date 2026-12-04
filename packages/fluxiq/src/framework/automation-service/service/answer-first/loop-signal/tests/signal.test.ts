@@ -66,4 +66,17 @@ describe("what the attempt row and a fresh round hold of the record", () => {
     expect(told).toMatchObject({ freshStarts: 0, tried: [{ kind: "call", toolId: "core.run_node", outcome: "failed", times: 1 }, { kind: "fix", toolId: "amend_draft", outcome: "undone", changes: [{ step: 2, change: "drop" }] }] });
     expect(JSON.stringify(told)).not.toContain(KEY);
   });
+
+  it("t1131 finding 16: a fresh round is told every failed way while they fit the model-view allowance, and the newest ones past it, saying so", () => {
+    const record = (count: number) => automationStudioLlmLoopAttemptRecord({ version: 1, approaches: 0, tried: Array.from({ length: count }, (_, at) => ({ kind: "call" as const, key: String(at).padStart(24, "0"), toolId: `tool.${at}`, outcome: "failed" as const, times: 1 })) });
+    const few = automationStudioAnswerFirstToldTried(record(200).data());
+    expect((few.tried as unknown[]).length).toBe(200);
+    expect(few.earlierLeftOut).toBeUndefined();
+    const many = automationStudioAnswerFirstToldTried(record(5_000).data());
+    const shown = many.tried as { toolId: string }[];
+    expect(shown.length).toBeGreaterThan(200);
+    expect(shown.length).toBeLessThan(5_000);
+    expect(shown.at(-1)?.toolId).toBe("tool.4999");
+    expect(String(many.earlierLeftOut)).toContain("did not fit the allowance");
+  });
 });

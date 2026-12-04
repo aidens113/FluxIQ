@@ -11,6 +11,7 @@ import type { AutomationStudioFlowBootstrapActionPermissions } from "../../../..
 import type { AutomationStudioHarnessOptionLoopBinding } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioAnswerFirstAttemptStore } from "../attempt-store/index.ts";
 import type { AutomationStudioAnswerFirstAttemptPrior } from "../carry-on/index.ts";
+import type { AutomationRuntimeClients } from "../client-wait/index.ts";
 import type { AutomationStudioAnswerFirstCompletionCheck } from "../completion/index.ts";
 import type { AutomationStudioAnswerFirstFlowRunOutcome } from "../flow-run/index.ts";
 import type { AutomationStudioAnswerFirstStuck } from "../loop-signal/index.ts";
@@ -20,6 +21,7 @@ import type { AutomationStudioAnswerFirstRowSink, AutomationStudioAnswerFirstSes
 import type { AutomationStudioAnswerFirstAttemptProvenance, AutomationStudioAnswerFirstTaskMemoryStore } from "../task-memory/index.ts";
 import type { AutomationStudioAnswerFirstWitnesses } from "../witnesses/index.ts";
 import type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
+import type { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import type { AutomationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import type { AutomationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import type { AutomationStudioRunControlGate } from "../../../../../runtime/automation-host/index.ts";
@@ -44,7 +46,7 @@ export type AutomationStudioAnswerFirstAttemptRun = {
    * a whole run, and the run's graph-entry input evidence where a session was opened (`./flow-stage.ts`): a sealed
    * reference or an unknown code, never a value.
    */
-  flowRun?: { outcome: AutomationStudioAnswerFirstFlowRunOutcome; wentOut: boolean; judged?: "yes" | "no" | "unsure"; inputUse?: AutomationStudioInputUseObservation | undefined } | undefined;
+  flowRun?: { outcome: AutomationStudioAnswerFirstFlowRunOutcome; wentOut: boolean; /** Its client went away before its end, so where it stopped says nothing of the Flow. */ clientLeft?: true | undefined; judged?: "yes" | "no" | "unsure"; inputUse?: AutomationStudioInputUseObservation | undefined } | undefined;
   /** A round has made a decision since the saved Flow's run (`./path.ts`). */
   decidedAfterRun: boolean;
   /** A person pressed Run again (`../run-again/`): its record started empty; its run still checks each stated control before it presses. */
@@ -90,6 +92,10 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   /** A call came back answered, so the page has got to where the Flow starts. */
   arrived: boolean;
   loopsCaught: AutomationStudioTaskAttemptLoopsCaught;
+  /** How its waits for a failing model are taken and what they share: one for all its model work, whichever stage, round or repair turn it is in (`../../../../../runtime/models/retry/pacing.ts`). */
+  pacing: AutomationStudioLlmModelPacing;
+  /** A repair turn ended on what would end every turn after it the same way, and it was said: no other turn asks (`./rounds.ts`). */
+  repairEnded?: boolean | undefined;
   /** Silences of the model service in a row (`../../../../../runtime/answer-first/keep-going/backoff.ts`). */
   backoffs: number;
   /** Time spent waiting on a person or a silent service, which a round's own clock leaves out. */
@@ -105,9 +111,13 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   /** A completion refused again ended this round (`./round.ts`): it reads as a round that kept repeating itself. */
   refusalEndedRound?: boolean | undefined;
   /** Set by a round whose person-only check ended it. */
-  personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | "asks_exhausted" | undefined;
+  personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | undefined;
   /** The refusal the rounds ended on where no model call was ever made: thrown on, to become a setup step (`../setup/`). */
   setupRefusal?: unknown;
+  /** The clients its runtime acts through (`../client-wait/`); absent, the runtime needs none. */
+  clients?: AutomationRuntimeClients | undefined;
+  /** It has work only a client can do: its saved Flow has steps that act, or its rounds began. The judge is then never asked with none connected. */
+  clientNeeded?: boolean | undefined;
   /** What the attempt waits for right now, for its stored row. */
   waitingFor?: "permission" | "person_only_check" | "stuck_in_a_loop" | undefined;
   /** What the offline engine said of the draft against the Flow's recordings (`../offline-engine/`); absent where it was skipped. */

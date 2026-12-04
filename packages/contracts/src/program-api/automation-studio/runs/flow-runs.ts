@@ -19,6 +19,7 @@ export const listFlowRunsInput = programApiInput(z.object({
   search: z.string().trim().min(1).optional().describe("Only runs whose details contain these words."),
   sort: z.enum(["updated", "started", "duration", "actions", "status"]).optional().describe("What to order the runs by."),
   direction: z.enum(["asc", "desc"]).optional().describe("Ascending or descending order."),
+  onePerFlow: z.boolean().optional().describe("True for one run of each Flow: the first the chosen order gives it, so its newest when ordered by updated, descending."),
   limit,
   offset
 }));

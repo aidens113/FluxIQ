@@ -27,7 +27,8 @@
 //    each re-ask the same as the last: the note said only "it did not fit", and nothing noticed the repeat.
 //
 // No count ends it: the purse, the run's budget and the judge's existing deadline do (user: "it NEEDS to keep retrying
-// until final result achieved or budget out"). No wait is added either: a re-ask that names what to change is the fix.
+// until final result achieved or budget out"). The first re-ask goes out at once, since naming what to change is the fix;
+// the ones after it in a row wait, and each wait is longer (`./pace.ts`, t1131).
 // A readable reply resets the run in a row and is read exactly as a first readable reply would be.
 
 import { automationStudioLlmLoopStepFolder, type AutomationStudioLlmLoopFinding } from "../../llm/repeat-guard/loop-detection/index.ts";

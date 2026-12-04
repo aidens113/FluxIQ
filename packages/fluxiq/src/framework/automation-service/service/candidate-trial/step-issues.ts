@@ -17,16 +17,15 @@
 // the list is dropped whole.
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { modelViewAllowance, modelViewLeftOutSaid, type ModelViewAllowance } from "../../../../runtime/model-presentation/index.ts";
 
 /** A producer's dotted code (`record_output.process_unknown_field`). */
 const CODE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u;
 /** A field id or name a node stores: identifier characters only, so never a sentence or a page value. */
 const NAME = /^[A-Za-z0-9_.:-]+$/u;
-const MAX_CODE = 120;
-const MAX_NAME = 120;
 
 /** The issues the failed step's node gave for itself, each a code with the field and valid names it named (header); empty when it gave none. */
-export function automationStudioTrialStepIssues(outputs: Readonly<Record<string, JsonValue>> | undefined): JsonObject[] {
+export function automationStudioTrialStepIssues(outputs: Readonly<Record<string, JsonValue>> | undefined, allowance: ModelViewAllowance = modelViewAllowance()): JsonObject[] {
   const error = outputs?.error;
   if (!isObject(error) || !Array.isArray(error.issues)) return [];
   const seen = new Set<string>();
@@ -39,7 +38,9 @@ export function automationStudioTrialStepIssues(outputs: Readonly<Record<string,
     seen.add(key);
     said.push(issue);
   }
-  return said;
+  // Every issue while they fit the feedback's one allowance; past it, the leading ones and a plain sentence of how many are left out.
+  const { shown, leftOut } = allowance.first(said);
+  return leftOut ? [...shown, { leftOut, said: modelViewLeftOutSaid(leftOut, "issues the step's node gave") }] : shown;
 }
 
 function issueOf(entry: JsonValue): JsonObject | undefined {
@@ -50,6 +51,6 @@ function issueOf(entry: JsonValue): JsonObject | undefined {
   return { code: entry.code, ...(field !== undefined ? { field } : {}), ...(valid.length ? { valid } : {}) };
 }
 
-const isCode = (value: string): boolean => value.length <= MAX_CODE && CODE.test(value);
-const isName = (value: string): boolean => value.length <= MAX_NAME && NAME.test(value);
+const isCode = (value: string): boolean => CODE.test(value);
+const isName = (value: string): boolean => NAME.test(value);
 const isObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);

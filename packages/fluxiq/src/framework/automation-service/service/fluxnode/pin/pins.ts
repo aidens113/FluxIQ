@@ -10,7 +10,8 @@
 // until the result or the budget, so a pin adds no ending.
 //
 // **A change held.** After the run, a saved Flow there that is not the pinned one is a proposal: kept on the
-// pin with the run that made it, and told on the run's result as `fluxnode.pinned_change_held`.
+// pin with the run that made it, and told on the run's result as `fluxnode.pinned_change_held`. Every proposal waits
+// until the developer pins again, however many there are (t1131 finding 16); the same steps are one proposal.
 //
 // **A pin that lands while a run is going** (begun unpinned): what that run saved over the learned Flow
 // is held the same way, and the learned Flow set back to the pinned one.
@@ -29,8 +30,6 @@ import type { FluxNodeOwnerFlows, FluxNodeRegisteredSpec } from "../owner-flows.
 import type { FluxNodeRegistered } from "../pipeline/index.ts";
 import { fluxNodePinRecordOf, fluxNodePinSaid, fluxNodePinVersionsOf, type FluxNodePinProposal, type FluxNodePinRecord } from "./record.ts";
 
-/** Proposals a pin keeps, newest last: each run that changes the Flow differently adds one, so the oldest go. */
-const KEPT_PROPOSALS = 20;
 const PROPOSALS_KEY = "fluxNodeProposals";
 
 /** A pinned FluxNode's run, set up: the Flow it works in, whether it replays the pin, and what ends it. */
@@ -157,7 +156,7 @@ export class FluxNodePins {
       const current = fluxNodePinRecordOf(said);
       if (!current || current.stepsDigest === saved.stepsDigest) return { value: undefined };
       const proposal: FluxNodeFlowProposal = { proposalId: `proposal.${saved.stepsDigest.slice(0, 16)}`, flowId: made.flowId, stepsDigest: saved.stepsDigest, runId: made.runId, path: made.path, proposedAt: this.now() };
-      const proposals = [...current.proposals.filter((each) => each.stepsDigest !== saved.stepsDigest), { ...proposal, saved: structuredClone(saved) }].slice(-KEPT_PROPOSALS);
+      const proposals = [...current.proposals.filter((each) => each.stepsDigest !== saved.stepsDigest), { ...proposal, saved: structuredClone(saved) }];
       return { said: fluxNodePinSaid(said, { ...current, proposals }, fluxNodePinVersionsOf(said)), value: proposal };
     });
   }

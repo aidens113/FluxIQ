@@ -13,7 +13,7 @@ import type { AutomationStudioRunResultSummary } from "../../result-verification
 import type { AutomationStudioReusableLlmContextPacket } from "../reusable-context/index.ts";
 import type { AutomationStudioLlmTaskDomainInstructions } from "../domain-instructions/index.ts";
 import type { AutomationStudioLlmProviderInvocationState } from "../provider-contract.ts";
-import type { AutomationStudioLlmProviderRetryAccount, AutomationStudioLlmProviderRetryLedger } from "../provider-retry/index.ts";
+import type { AutomationStudioLlmProviderRetryAccount } from "../provider-retry/index.ts";
 import type { AutomationStudioLlmProviderRefusal } from "../provider-refusal/index.ts";
 import type { AutomationStudioLlmRunBudgetAllowance, AutomationStudioLlmRunBudgetLedger } from "../run-budget.ts";
 import type { AutomationStudioLoopStage, AutomationStudioLoopStageInstructionRegistry } from "../stages/index.ts";
@@ -385,6 +385,8 @@ export type AutomationStudioLlmHarnessInput = AutomationStudioInstructionResolut
   idempotencyKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Told each sign that this call's reply is on its way (`../../models/contracts/provider.ts`), for a caller with a deadline of its own. */
+  progress?: (() => void) | undefined;
   runBudget?: AutomationStudioLlmRunBudgetLedger;
   /** What kind of call this is, for the run's receipt: an exploration
    * decision says `exploration`, everything else is an ordinary run call. It
@@ -396,14 +398,12 @@ export type AutomationStudioLlmHarnessInput = AutomationStudioInstructionResolut
    * policy, which is on for every call and needs no configuration
    * (`../provider-retry/limits.ts`).
    *
-   * Nothing here can widen a bound: fewer attempts, never more, and the ledger
-   * and the waiter exist so a caller can account for a run separately or drive
-   * the clock in a test. A caller that wants no retrying at all says
-   * `maxAttempts: 1` and gets exactly the behaviour this runtime had before.
+   * Core sets no count of attempts (`../provider-retry/limits.ts`): a caller
+   * may allow fewer (`maxAttempts: 1` turns retrying off), and the waiter
+   * exists so a test can drive the clock.
    */
   providerRetry?: {
     maxAttempts?: number;
-    ledger?: AutomationStudioLlmProviderRetryLedger;
     wait?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
   };
   now?: () => number;

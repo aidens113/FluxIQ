@@ -55,13 +55,13 @@ describe("state routing a follow-on of a lasting act not done again", () => {
   const options = { resolveActionEffect: (node: AutomationStudioFlowNode) => ({ effectClass: node.metadata?.declaredConsequences ? "commit" as const : "state" as const, permissionConsequences: [] }) };
 
   it("goes on past it, unobserved, under its own code", async () => {
-    const decision = await decideAutomationStudioStateRoute({ flow: flowOf(), node: view, attempt: notFound(), attempts: [carried(), joined(), notFound()], options, guard: automationStudioStateRouteGuard() });
+    const decision = await decideAutomationStudioStateRoute({ flow: flowOf(), node: view, attempt: notFound(), attempts: [carried(), joined(), notFound()], options, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
     expect(decision).toMatchObject({ kind: "declared", code: AUTOMATION_STUDIO_STATE_NOT_ARISEN_CODE, edge: { targetNodeId: "done" } });
   });
 
   it("keeps a follow-on that does a lasting act on its recovery", async () => {
     const send: AutomationStudioFlowNode = { ...view, metadata: { declaredConsequences: ["send"] } };
-    const decision = await decideAutomationStudioStateRoute({ flow: flowOf(send), node: send, attempt: notFound(), attempts: [carried(), notFound()], options, guard: automationStudioStateRouteGuard() });
+    const decision = await decideAutomationStudioStateRoute({ flow: flowOf(send), node: send, attempt: notFound(), attempts: [carried(), notFound()], options, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
     expect(decision.kind).toBe("none");
   });
 
@@ -69,7 +69,7 @@ describe("state routing a follow-on of a lasting act not done again", () => {
   describe("when every press is floored as a lasting act by its verb", () => {
     const click = { resolveActionEffect: () => ({ effectClass: "commit" as const, permissionConsequences: [] }) };
     const run = (node: AutomationStudioFlowNode, more: Record<string, unknown> = {}) =>
-      decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt: notFound(), attempts: [carried(), joined(), notFound()], options: { ...click, ...more }, guard: automationStudioStateRouteGuard() });
+      decideAutomationStudioStateRoute({ flow: flowOf(node), node, attempt: notFound(), attempts: [carried(), joined(), notFound()], options: { ...click, ...more }, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
 
     it("goes on past a plain navigation click that declared nothing and claimed no act", async () => {
       expect(await run(view)).toMatchObject({ kind: "declared", code: AUTOMATION_STUDIO_STATE_NOT_ARISEN_CODE, edge: { targetNodeId: "done" } });
@@ -83,7 +83,7 @@ describe("state routing a follow-on of a lasting act not done again", () => {
 
     it("keeps a click an earlier attempt of it landed", async () => {
       const landed = attempt("view", "domain.press", { effects: [{ type: "policy.output.dispatch" }] });
-      const decision = await decideAutomationStudioStateRoute({ flow: flowOf(), node: view, attempt: notFound(), attempts: [carried(), joined(), landed, notFound()], options: click, guard: automationStudioStateRouteGuard() });
+      const decision = await decideAutomationStudioStateRoute({ flow: flowOf(), node: view, attempt: notFound(), attempts: [carried(), joined(), landed, notFound()], options: click, guard: automationStudioStateRouteGuard({ mark: () => 0, routed: () => undefined }) });
       expect(decision.kind).toBe("none");
     });
   });

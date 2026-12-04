@@ -45,7 +45,7 @@ function controlledArea() {
 const inFlight: Matcher = (key) => key.startsWith("fluxiq.inFlight.");
 const received: Matcher = (key) => key.startsWith("fluxiq.commandSeen.");
 const sessionRecord: Matcher = (key) => key.startsWith("fluxiq.sessionHeld.");
-const pressQuestion = { sessionId: "wire.1", actionType: "demo.press", parameters: {} };
+const pressQuestion = { sessionId: "wire.1" };
 
 describe("ClientGatewayCommandReconciliation records a command before it is carried out", () => {
   it("keeps the received mark first, then the in-flight record", async () => {
@@ -76,7 +76,7 @@ describe("ClientGatewayCommandReconciliation records a command before it is carr
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const after = reconcileClient(storage.area);
-    expect(await after.reconciliation.reconcile("cmd-press", pressQuestion)).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    expect(await after.reconciliation.reconcile("cmd-press", pressQuestion)).toEqual({ commandId: "cmd-press", state: "unknown" });
   });
 
   it("when the in-flight record cannot be written and the session record cannot be removed, never answers not_seen after a restart", async () => {
@@ -89,7 +89,7 @@ describe("ClientGatewayCommandReconciliation records a command before it is carr
     c.reconciliation.release("cmd-press");
 
     const after = reconcileClient(storage.area);
-    expect(await after.reconciliation.reconcile("cmd-press", pressQuestion)).toEqual({ commandId: "cmd-press", state: "unknown", lasting: true });
+    expect(await after.reconciliation.reconcile("cmd-press", pressQuestion)).toEqual({ commandId: "cmd-press", state: "unknown" });
   });
 
   it("when the received mark cannot be written, forgets the session record only after its slow write lands, and does not wait for that write", async () => {

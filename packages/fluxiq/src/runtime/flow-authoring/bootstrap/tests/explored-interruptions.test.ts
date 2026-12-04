@@ -46,6 +46,22 @@ describe("the explored interruptions record", () => {
     expect(explored().list()).toEqual([{ callId: "collapse.1", node: definition.id, handles: ["t20"], parameters: COLLAPSE, signature: { layer: { tag: "aside" }, control: { tag: "button" } } }]);
   });
 
+  it("keeps a press whole however long its signature and parameters are, past the 8,192 characters it once kept", () => {
+    const record = new AutomationStudioExploredInterruptions();
+    const signature = { layer: { tag: "aside", words: "w".repeat(10_000) }, control: { tag: "button" } };
+    const parameters = { target: { selector: SELECTORS.t20!, path: "p".repeat(10_000) } };
+    record.explored({ callId: "long", toolId: "core.run_node", value: PRESS("t20") }, cleared({ evidence: { ok: true, layerCleared: { signature, control: "t20" } }, draft: { actionId: definition.id, ranWith: { node: definition.id, parameters } } }));
+    expect(record.list()).toEqual([{ callId: "long", node: definition.id, handles: ["t20"], parameters, signature }]);
+  });
+
+  it("keeps every press of the build, past the 64 it once kept", () => {
+    const record = new AutomationStudioExploredInterruptions();
+    for (let index = 0; index < 70; index += 1) record.explored({ callId: `collapse.${index}`, toolId: "core.run_node", value: PRESS("t20") }, cleared());
+    const kept = record.list();
+    expect(kept).toHaveLength(70);
+    expect(kept[0]).toMatchObject({ callId: "collapse.0" });
+  });
+
   it("keeps nothing for a press that declared a lasting act, a refused call, another tool, or an answer without a well-formed layerCleared", () => {
     const record = new AutomationStudioExploredInterruptions();
     record.explored({ toolId: "core.run_node", value: PRESS("t20", ["modify_existing"]) }, cleared());

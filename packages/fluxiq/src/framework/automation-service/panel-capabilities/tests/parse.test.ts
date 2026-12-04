@@ -47,6 +47,12 @@ describe("reading the panel's capability vocabulary", () => {
     expect(parseAutomationStudioPanelCapabilities(many)).toHaveLength(AUTOMATION_STUDIO_PANEL_CAPABILITY_MAX);
   });
 
+  it("t1131 finding 16: keeps every phrase and consequence a capability declares", () => {
+    const phrases = Array.from({ length: 300 }, (_unused, index) => `say it ${index}`);
+    const [capability] = parseAutomationStudioPanelCapabilities([{ id: "flow.build", phrases }]);
+    expect(capability?.phrases).toEqual(phrases);
+  });
+
   it("refuses an id that is not one, rather than carrying a name nothing can look up", () => {
     expect(parseAutomationStudioPanelCapabilities([{ id: "run start" }, { id: "" }, { id: 7 }])).toEqual([]);
   });

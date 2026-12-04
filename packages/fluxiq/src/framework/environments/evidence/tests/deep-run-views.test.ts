@@ -12,7 +12,7 @@ function stored(levels: number) {
   const view = deepEnvironmentView(levels, (level) => ({ ref: `r-${level}`, attributes: { text: `Level ${level}` }, actions: ["press"], ...(level % 10 === 0 ? { hidden: true } : {}) }));
   const ids = new EnvironmentRunIds(RULES, new Uint8Array(32).fill(3));
   const idMap = ids.assign(view);
-  const text = JSON.stringify(encodeEnvironmentRun({ ids, session: new EnvironmentViewSession({ attributes: RULES.attributes }), assigned: view, idMap, presented: view, presentedIds: idMap, showings: [], builds: new Set() }, RULES.attributes));
+  const text = JSON.stringify(encodeEnvironmentRun({ ids, session: new EnvironmentViewSession({ attributes: RULES.attributes }), assigned: view, idMap, presented: view, presentedIds: idMap, showings: [], builds: new Set() }, RULES.attributes, 0));
   return { view, idMap, text, copy: JSON.parse(text) as { assigned: { nodes: { id: string; children?: number }[] } } };
 }
 

@@ -15,4 +15,4 @@ export {
   type ConversationActivityStep
 } from "./contracts";
 export { CONVERSATION_ACTIVITY_HOST_WORDS } from "./host-words";
-export { CONVERSATION_ACTIVITY_HISTORY_LIMITS, holdConversationActivity, type ConversationActivityHistoryLimits } from "./history";
+export { holdConversationActivity } from "./history";

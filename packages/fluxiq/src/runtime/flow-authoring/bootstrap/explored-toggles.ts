@@ -43,10 +43,6 @@ import { automationStudioStepWithoutRunParameters } from "./run-parameters/index
 const RUN_NODE_TOOL_ID = "core.run_node";
 /** A node id, as the registry names one. */
 const NODE_ID = /^[A-Za-z0-9_.:-]{1,200}$/u;
-/** The most presses kept; the oldest goes first. */
-const MAX_RECORDS = 256;
-/** The longest trial node's parameters kept as its step's identity, as JSON; longer, the press ties no step. */
-const MAX_PARAMETERS_CHARS = 16_384;
 
 /** The trial's graph, as far as its nodes' written parameters go: every frame's nodes, by executed id. */
 type TrialGraph = { readonly nodes: readonly { readonly id: string; readonly parameterValues?: JsonObject | undefined }[] };
@@ -55,9 +51,9 @@ type TrialGraph = { readonly nodes: readonly { readonly id: string; readonly par
 export class AutomationStudioExploredToggles {
   private readonly records: AutomationStudioExploredToggle[];
 
-  /** A record starting from `restored`, oldest first: the toggles a build record kept (t792), each its own copy; the newest `MAX_RECORDS` are kept. */
+  /** A record starting from `restored`, oldest first: every toggle a build record kept (t792), each its own copy. The build owns the record, so every press is kept for as long as the build is. */
   constructor(restored: readonly AutomationStudioExploredToggle[] = []) {
-    this.records = structuredClone(restored.slice(-MAX_RECORDS)) as AutomationStudioExploredToggle[];
+    this.records = structuredClone([...restored]) as AutomationStudioExploredToggle[];
   }
 
   /** Records the call when it ran a node and its answer carries a well-formed `toggle`: on the press's own answer (`evidence.toggle`, as the web domain writes it) or among its outputs (header). */
@@ -81,7 +77,6 @@ export class AutomationStudioExploredToggles {
       ...(beforeSignature ? { beforeSignature } : {}),
       ...(idempotentWith ? { idempotentWith } : {})
     });
-    if (this.records.length > MAX_RECORDS) this.records.shift();
   }
 
   /** Records succeeded unskipped trial transitions with written node parameters; deduplication includes both observed states, so richer evidence survives legacy records. */
@@ -107,7 +102,6 @@ export class AutomationStudioExploredToggles {
         ...(beforeSignature ? { beforeSignature } : {}),
         ...(idempotentWith ? { idempotentWith } : {})
       });
-      if (this.records.length > MAX_RECORDS) this.records.shift();
     }
   }
 
@@ -117,11 +111,10 @@ export class AutomationStudioExploredToggles {
   }
 }
 
-/** A trial node's parameters as its step's identity (header): a copy, Core's run parameters taken off; none for a node the graph did not show, or too long to keep. */
+/** A trial node's parameters as its step's identity (header): a copy, Core's run parameters taken off; none for a node the graph did not show. Kept whole, whatever their size. */
 function stepParameters(node: TrialGraph["nodes"][number] | undefined): JsonObject | undefined {
   if (!node) return undefined;
-  const rest = automationStudioStepWithoutRunParameters(node.parameterValues);
-  return JSON.stringify(rest).length > MAX_PARAMETERS_CHARS ? undefined : structuredClone(rest);
+  return structuredClone(automationStudioStepWithoutRunParameters(node.parameterValues));
 }
 
 function objectOf(value: unknown): Record<string, JsonValue> | undefined {

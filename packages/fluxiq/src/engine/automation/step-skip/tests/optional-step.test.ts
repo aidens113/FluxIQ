@@ -74,11 +74,11 @@ describe("a guarded group: the optional step's success runs steps, then the join
     expect(automationStudioOptionalStepWayOn(flow, node(flow, "notice"))).toBeUndefined();
   });
 
-  it("stops on a success path longer than its bound", () => {
+  it("finds a success path of 40 steps: the walk ends by refusing a revisit, not at 32 steps (t1131)", () => {
     const chain = Array.from({ length: 40 }, (_, index) => step(`s${index}`));
     const edges = [edge("notice", "failed", "join"), edge("notice", "success", "s0"), ...chain.slice(1).map((next, index) => edge(`s${index}`, "success", next.id)), edge("s39", "success", "join", "branches")];
     const flow = flowOf([step("notice"), ...chain, merge("join")], edges);
-    expect(automationStudioOptionalStepWayOn(flow, node(flow, "notice"))).toBeUndefined();
+    expect(automationStudioOptionalStepWayOn(flow, node(flow, "notice"))?.id).toBe("notice.failed");
   });
 });
 

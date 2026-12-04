@@ -7,5 +7,7 @@ export { automationStudioAnswerFirstAttemptActs } from "./attempt-acts.ts";
 export { automationStudioAnswerFirstCarriedOpening, type AutomationStudioAnswerFirstCarriedOpening } from "./carried-opening.ts";
 export { automationStudioAnswerFirstCarryOn } from "./carry-on.ts";
 export { automationStudioAnswerFirstCarryOnScope, type AutomationStudioAnswerFirstCarryOnHold } from "./hold.ts";
+export { automationStudioAnswerFirstLeftAt } from "./left-at.ts";
+export { automationStudioAnswerFirstNotBegun } from "./not-begun.ts";
 export type { AutomationStudioAnswerFirstAttemptPrior } from "./prior.ts";
 export { AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS } from "./refused-words.ts";

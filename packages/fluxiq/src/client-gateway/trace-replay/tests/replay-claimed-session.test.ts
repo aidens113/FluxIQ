@@ -59,7 +59,7 @@ async function recordReconcile(traceId: string): Promise<Recorded> {
   const view = gateway.snapshot().sessions.find((session) => session.sessionId === sessionId);
   if (view === undefined) throw new Error("the paired session is not in the gateway's snapshot");
 
-  const press = scope.within(trace.recorder, () => gateway.executeAction(sessionId, { actionType: "example.press" }));
+  const press = scope.within(trace.recorder, () => gateway.executeAction(sessionId, { lasting: true, actionType: "example.press" }));
   await expect(press.result).resolves.toMatchObject({ status: "failed", metadata: { reconciled: "not_seen" } });
   await waitFor(() => trace.recorder.status().lastSequence >= 5);
   await trace.recorder.close({ terminationReason: "completed", terminationDetail: null });

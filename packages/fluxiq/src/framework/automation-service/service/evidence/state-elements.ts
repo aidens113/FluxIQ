@@ -64,12 +64,12 @@ export function stateValuesFromSnapshot(snapshot: StateSnapshot): Array<[string,
   );
 }
 
-export function prioritizedStateValuesForAction(snapshot: StateSnapshot, descriptors: Map<string, StateElementDescriptor>, limit: number, readKind?: AutomationStudioStateElementKindReader): Array<[string, StateValue]> {
+/** Every valuable state value of a snapshot, the most telling first. */
+export function prioritizedStateValuesForAction(snapshot: StateSnapshot, descriptors: Map<string, StateElementDescriptor>, readKind?: AutomationStudioStateElementKindReader): Array<[string, StateValue]> {
   return stateValuesFromSnapshot(snapshot)
     .filter(([statePath, stateValue]) => isValuableStateElement(statePath, stateValue, descriptors, readKind))
     .map(([statePath, stateValue]) => ({ statePath, stateValue, score: stateElementPriority(statePath, stateValue, descriptors, readKind) }))
     .sort((left, right) => right.score - left.score || left.statePath.localeCompare(right.statePath))
-    .slice(0, limit)
     .map((item) => [item.statePath, item.stateValue]);
 }
 

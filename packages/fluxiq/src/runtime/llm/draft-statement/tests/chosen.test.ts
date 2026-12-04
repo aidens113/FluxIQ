@@ -45,9 +45,9 @@ describe("a call's statement of the options that stood chosen as it found the pa
     expect(automationStudioLlmEvidenceToolResultInvalidCode(value, "mutate")).toBeUndefined();
   });
 
-  it("is absent when nothing is left, when it is no list, past sixteen entries, and on a statement that changed nothing", () => {
+  it("is absent when nothing is left, when it is no list, and on a statement that changed nothing", () => {
     const cases: Array<[unknown, "observe" | "mutate"]> = [
-      [[{ key: "t41", words: "Delivery" }], "mutate"], [[], "mutate"], [STOOD[0], "mutate"], [Array.from({ length: 17 }, () => STOOD[0]), "mutate"], [STOOD, "observe"]
+      [[{ key: "t41", words: "Delivery" }], "mutate"], [[], "mutate"], [STOOD[0], "mutate"], [STOOD, "observe"]
     ];
     for (const [chosen, effect] of cases) {
       const value = pressing(chosen, effect);
@@ -56,7 +56,8 @@ describe("a call's statement of the options that stood chosen as it found the pa
       expect(parsed?.draft, JSON.stringify(chosen)).not.toHaveProperty("chosen");
       expect(automationStudioLlmEvidenceToolResultInvalidCode(value, "mutate"), JSON.stringify(chosen)).toBeUndefined();
     }
-    expect(automationStudioLlmEvidenceParseToolExecutionResult(pressing(Array.from({ length: 16 }, () => STOOD[0])), "mutate")?.draft?.chosen).toHaveLength(16);
+    // A statement of more than the old sixteen is carried whole, not withheld.
+    expect(automationStudioLlmEvidenceParseToolExecutionResult(pressing(Array.from({ length: 40 }, () => STOOD[0])), "mutate")?.draft?.chosen).toHaveLength(40);
   });
 
   it("is copied onto the step the loop appends, through the call's record", async () => {

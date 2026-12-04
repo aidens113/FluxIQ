@@ -87,6 +87,22 @@ function codes(plan: AutomationStudioFlowBootstrapPlan, value = registry()): str
   return validateAutomationStudioFlowBootstrapPlan({ plan, registry: value, resolution }).issues.map((issue) => issue.code);
 }
 
+describe("t1131 H-1: the attempts a generated plan declares", () => {
+  const asked = Number.MAX_SAFE_INTEGER;
+  const refusals = (node: AutomationStudioFlowBootstrapNode, value = registry()) => validateAutomationStudioFlowBootstrapPlan({ plan: planWith(node), registry: value, resolution }).issues.filter((issue) => issue.code === "bootstrap.too_many_attempts");
+
+  it("are refused in plain words past what a step may have, on a Retry node and on a node's own retry", () => {
+    const retry = canonicalBuiltinAutomationNodeDefinitions.find((definition) => definition.id === "builtin.timing.retry")!;
+    expect(refusals({ key: "again", definitionId: retry.id, definitionVersion: retry.version, parameters: { attempts: asked } })).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("A step can be tried at most 101 times"), path: "plan.subflows.0.nodes.0.parameters.attempts" })
+    ]);
+    const base = extractDefinition();
+    const retried = registry(undefined, { ...base, parameters: [...base.parameters, { id: "retry", label: "Retry", valueType: "object" }] });
+    expect(refusals(extractNode({ items: { item: ".row" }, recordOutput: VALID_RECORD_OUTPUT, retry: { maxAttempts: asked, backoffMs: 100 } }), retried).map((issue) => issue.path)).toEqual(["plan.subflows.0.nodes.0.parameters.retry.maxAttempts"]);
+    expect(refusals(extractNode({ items: { item: ".row" }, recordOutput: VALID_RECORD_OUTPUT, retry: { maxAttempts: 40 } }), retried)).toEqual([]);
+  });
+});
+
 describe("a record output in a generated plan", () => {
   it("is refused with the record-set parser's codes, at the parameter", () => {
     const result = validateAutomationStudioFlowBootstrapPlan({
