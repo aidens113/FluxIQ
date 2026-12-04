@@ -99,3 +99,9 @@ export type AutomationStudioGatewayTraceTermination = {
   terminationDetail: string | null;
 };
 
+
+/** One secret input of a run, as a trace withholds it: the input's name, written in its place, and the value that is never kept. */
+export type AutomationStudioGatewayTraceSecretInput = {
+  readonly name: string;
+  readonly text: string;
+};

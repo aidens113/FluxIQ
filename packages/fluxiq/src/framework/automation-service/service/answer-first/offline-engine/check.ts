@@ -17,6 +17,8 @@
 
 import { ClientGatewayTraceMemoryStore } from "../../../../../client-gateway/index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../../../runtime/automation-runtimes/index.ts";
+import { automationStudioGatewayTraceSecretInputsBound } from "../../../../../runtime/recording/gateway-trace/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { AutomationStudioFlowRecordingTraces, type AutomationStudioAnswerFirstOfflineInput, type AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
 import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../attempt/index.ts";
@@ -80,8 +82,12 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     assembly: { buildPlan: made.buildPlan, locator: made.locator },
     steps: made.steps,
     recordings: counted,
-    // A copy of its own, closed, for every run: the engine never reads a trace still being written.
-    sourceOf: async (recording) => (await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: recording.recordingId, into: new ClientGatewayTraceMemoryStore() })) ?? { why: "This recording carries no trace the offline engine can read." },
+    // A copy of its own, closed, for every run: the engine never reads a trace still being written. A recording holds
+    // each secret input as a binding to it, so the copy is given this run's values: the Flow sends what this run would.
+    sourceOf: async (recording) => {
+      const copy = await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: recording.recordingId, into: new ClientGatewayTraceMemoryStore() });
+      return copy === undefined ? { why: "This recording carries no trace the offline engine can read." } : await automationStudioGatewayTraceSecretInputsBound(copy, automationStudioRunSecrets());
+    },
     domain,
     world: (source) => {
       const made = automationStudioAnswerFirstOfflineWorld({

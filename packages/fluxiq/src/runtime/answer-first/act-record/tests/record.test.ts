@@ -31,9 +31,11 @@ describe("admission", () => {
     expect(record.admit(call({ consequences: [] })).kind).toBe("already_done");
   });
 
-  it("refuses a may-have-landed repeat until an observation ran, and then lets it try, not blind", () => {
+  it("refuses a repeat the engine doubted until an observation ran, and then lets it try, not blind", () => {
     const record = new AutomationStudioAttemptActRecord();
-    const act = record.settled(call(), { effectApplied: false, uncertain: true, words: WORDS })!;
+    record.settled(call(), { effectApplied: true, words: WORDS, step: "node:n1" });
+    record.doubted("node:n1");
+    const act = record.acts()[0]!;
     expect(act.state).toBe("may_have_landed");
     expect(record.admit(call())).toEqual({ kind: "look_first", act });
     record.looked();
@@ -246,9 +248,9 @@ describe("persistence", () => {
     expect(fresh.admit(call()).kind).toBe("already_done");
     expect(fresh.admit(call({ parameters: { target: { handle: "t21" } } })).kind).toBe("already_done");
     expect(fresh.rowDone({ name: "Oak", rowHandle: "t99" })).toBe(true);
-    expect(fresh.admit(call({ actionId: "tap" })).kind).toBe("look_first");
+    expect(fresh.admit(call({ actionId: "tap" }))).toMatchObject({ kind: "look_first", unknown: true });
     fresh.looked();
-    expect(fresh.admit(call({ actionId: "tap" }))).toEqual({ kind: "run" });
+    expect(fresh.admit(call({ actionId: "tap" }))).toMatchObject({ kind: "look_first", unknown: true });
   });
 
   it("keeps a failed write until a later whole-record replacement commits", async () => {

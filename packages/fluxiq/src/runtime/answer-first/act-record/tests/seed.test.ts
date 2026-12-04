@@ -72,7 +72,8 @@ describe("the seed of a new attempt", () => {
 
   it("asks a look of its own, since the one before it looked at a page as it stood then", () => {
     const before = new AutomationStudioAttemptActRecord();
-    before.settled(call(), { effectApplied: false, uncertain: true, words: WORDS });
+    before.settled(call(), { effectApplied: true, words: WORDS, step: "node:n1" });
+    before.doubted("node:n1");
     expect(before.admit(call()).kind).toBe("look_first");
     before.looked();
     expect(before.admit(call()).kind).toBe("run");
