@@ -1,6 +1,7 @@
 // The screening sink (D15): the sink the client gateway and the control
 // ingress record through, screening each event's payload for secrets before
-// the trace takes its copy. The gateway cannot import the program's screen
+// the trace takes its copy: the secret inputs of the runs that recorded into
+// it (`./secret-inputs/known.ts`), and anything shaped like a credential. The gateway cannot import the program's screen
 // (the dependency points the other way), so the program hands the gateway this
 // sink instead of the recorder. Synchronous, like the recorder: the screen is a
 // regex walk. Artifacts are bytes and pass through unscreened; credentials the
@@ -19,21 +20,27 @@ import type {
   ClientGatewayTraceSinkStatus
 } from "../../../client-gateway/index.ts";
 import { screenAutomationStudioGatewayTracePayload } from "./payload-screen.ts";
+import { AutomationStudioGatewayTraceSecretInputs } from "./secret-inputs/index.ts";
 
 /** What is stored when the screen itself fails: the whole payload withheld, never the raw value. */
 const UNSCREENED = Object.freeze({ encoding: "json" as const, value: "[withheld: unscreened]" });
 
 export class AutomationStudioGatewayTraceScreeningSink implements ClientGatewayTraceSink {
   private readonly inner: ClientGatewayTraceSink;
+  private readonly secretInputs: AutomationStudioGatewayTraceSecretInputs;
 
-  constructor(inner: ClientGatewayTraceSink) {
+  /** `secretInputs`: the trace's own, begun in its run's context; absent, those of the context it is built in. */
+  constructor(inner: ClientGatewayTraceSink, secretInputs: AutomationStudioGatewayTraceSecretInputs = new AutomationStudioGatewayTraceSecretInputs()) {
     this.inner = inner;
+    this.secretInputs = secretInputs;
   }
 
   record(input: ClientGatewayTraceEventInput): ClientGatewayTraceRecordResult {
     let screened: ReturnType<typeof screenAutomationStudioGatewayTracePayload>;
     try {
-      screened = screenAutomationStudioGatewayTracePayload(input.payload);
+      // A run recording here tells the trace its secret inputs, so they are withheld wherever its later events arrive.
+      this.secretInputs.noteCurrent();
+      screened = screenAutomationStudioGatewayTracePayload(input.payload, this.secretInputs.list());
     } catch {
       // The sink never throws into the gateway, and an unscreened payload is never stored.
       screened = { payload: UNSCREENED, redactions: [{ path: "", reason: "secret" }] };

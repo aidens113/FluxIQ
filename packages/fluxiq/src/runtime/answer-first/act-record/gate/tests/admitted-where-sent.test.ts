@@ -123,7 +123,7 @@ describe("what is on the record", () => {
     expect(record.acts()).toMatchObject([{ state: "landed", classes: ["move_money"] }]);
   });
 
-  it("is the form the act was sent in, when its answer never comes: the next attempt looks first, and then may act", async () => {
+  it("is the form the act was sent in, when its answer never comes: the next attempt never makes it again, before a look or after", async () => {
     let reached = () => undefined as void;
     const sending = new Promise<void>((resolve) => { reached = resolve; });
     const first = attempt({
@@ -135,11 +135,11 @@ describe("what is on the record", () => {
     void first.execute(press("a"));
     await sending;
     const next = attempt({ seed: carriedOn(first.written) });
-    expect((await next.execute(press("b"))).resultCode).toBe("attempt.act_look_first");
+    expect((await next.execute(press("b"))).resultCode).toBe("attempt.act_effect_unknown");
     expect(next.sent).toEqual([]);
     await next.execute(look);
-    await next.execute(press("c"));
-    expect(next.sent).toEqual(["c"]);
+    expect((await next.execute(press("c"))).resultCode).toBe("attempt.act_effect_unknown");
+    expect(next.sent).toEqual([]);
   });
 
   it("is an act that may have happened when the call throws after it began, and nothing when it throws before it asked", async () => {
@@ -173,16 +173,16 @@ describe("what is on the record", () => {
     expect(record.data()).toEqual(stood);
   });
 
-  it("keeps the look made for an act in doubt when a call of it was never sent", async () => {
+  it("keeps an act whose answer never came held when a later call of it was never sent", async () => {
     const idle: Answer = { ...nothing, draft: { actionId: PRESS, effect: "mutate", proposes: false, ranWith: { parameters: FORM, consequences: ["modify_existing"] } } };
     const { execute, sent } = attempt({ asks: (id) => (id === "idle" ? [] : [asked]), outcome: (id) => (id === "a" ? new Error("the socket went away") : id === "idle" ? idle : answered()) });
     const same = { parameters: { target: { handle: "t1" } } };
     await expect(execute(press("a", same))).rejects.toThrow();
-    expect((await execute(press("b", same))).resultCode).toBe("attempt.act_look_first");
+    expect((await execute(press("b", same))).resultCode).toBe("attempt.act_effect_unknown");
     await execute(look);
     await execute(press("idle", same));
-    await execute(press("c", same));
-    expect(sent).toEqual(["a", "idle", "c"]);
+    expect((await execute(press("c", same))).resultCode).toBe("attempt.act_effect_unknown");
+    expect(sent).toEqual(["a", "idle"]);
   });
 
   it("settles with the classes it was gated on and those its answer states, never those guessed before it was handed over", async () => {
@@ -218,7 +218,7 @@ describe("the admission", () => {
     const { execute, sent } = attempt({ beforeSend: async () => { await Promise.resolve(); } });
     const codes = (await Promise.all([execute(press("a")), execute(press("b"))])).map(({ resultCode }) => resultCode);
     expect(sent).toEqual(["a"]);
-    expect(codes).toContain("attempt.act_look_first");
+    expect(codes).toContain("attempt.act_effect_unknown");
   });
 
   it("refuses a call whose record cannot be written: nothing is sent, and it may be tried again", async () => {

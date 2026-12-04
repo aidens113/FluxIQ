@@ -70,10 +70,22 @@ describe("a part in an attempt asks the act record", () => {
     expect(harness.domain.pressed).toEqual(["a"]);
   });
 
-  it("one that may have landed stops it too, and an observation since lets it go, as the record says", async () => {
+  it("one whose effect is not known stops it too, and an observation since does not let it go, as the record says", async () => {
     const partId = await harness.save([rowGraph("loop")]);
     const record = new AutomationStudioAttemptActRecord();
     record.settled({ ...PRESS, row: FIRST }, { effectApplied: false, uncertain: true, words: WORDS });
+    expect((await ranIn(partId, record))).toMatchObject({ status: "stopped", stoppedAt: { reason: expect.stringContaining("may already have happened") } });
+    expect(harness.domain.pressed).toEqual([]);
+    record.looked();
+    expect((await ranIn(partId, record))).toMatchObject({ status: "stopped", stoppedAt: { reason: expect.stringContaining("may already have happened") } });
+    expect(harness.domain.pressed).toEqual([]);
+  });
+
+  it("one the engine doubted after it answered stops it too, and an observation since lets it go, as the record says", async () => {
+    const partId = await harness.save([rowGraph("loop")]);
+    const record = new AutomationStudioAttemptActRecord();
+    record.settled({ ...PRESS, row: FIRST }, { effectApplied: true, words: WORDS, step: "node:n1" });
+    record.doubted("node:n1");
     expect((await ranIn(partId, record))).toMatchObject({ status: "stopped", stoppedAt: { reason: expect.stringContaining("may already have happened") } });
     expect(harness.domain.pressed).toEqual([]);
     record.looked();

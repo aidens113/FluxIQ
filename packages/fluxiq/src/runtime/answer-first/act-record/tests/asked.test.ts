@@ -56,17 +56,14 @@ describe("an act asked for several times", () => {
     expect(record.rowDone(row)).toBe(true);
   });
 
-  it("holds an uncertain landing to a look, and only a landing the answer says happened uses up the count", () => {
+  it("holds an act asked for twice whose second landing's effect is unknown, before a look and after", () => {
     const record = askedFor(2);
     record.settled(call(), landed);
     record.settled(call(), uncertain);
-    expect(record.admit(call()).kind).toBe("look_first");
+    expect(record.admit(call())).toMatchObject({ kind: "look_first", unknown: true });
     expect(record.acts()[0]?.state).toBe("may_have_landed");
     record.looked();
-    expect(record.admit(call()).kind).toBe("run");
-    record.settled(call(), landed);
-    expect(record.admit(call()).kind).toBe("already_done");
-    expect(record.acts()[0]?.state).toBe("landed");
+    expect(record.admit(call())).toMatchObject({ kind: "look_first", unknown: true });
   });
 
   it("a step is done only when the count is reached, so a forward run sends it until then", () => {

@@ -59,7 +59,7 @@ export default {
 
     // 1. A recording is started and stopped by the client.
     const { createEnvironmentClient } = await import("@fluxiq/client-gateway-websocket");
-    const library = createEnvironmentClient(environment, { connection: { url: "ws://127.0.0.1:9" }, capture: () => ({ settled: true, nodes: [] }), perform: () => ({}) });
+    const library = createEnvironmentClient(environment, { connection: { url: "ws://127.0.0.1:9" }, clientId: `${environment.id}-recording-probe`, capture: () => ({ settled: true, nodes: [] }), perform: () => ({}) });
     const members = Object.keys(library).sort();
     say(`the client library's client has: ${members.join(", ")}`);
     const starts = members.filter((member) => /record/iu.test(member));

@@ -143,7 +143,8 @@ describe("what an answer makes of a begun act", () => {
 
   it("is put back as it stood when the act was already held: a retry after a look that did nothing is held to another look", async () => {
     const record = new AutomationStudioAttemptActRecord();
-    record.settled(call(), { effectApplied: false, uncertain: true, words: WORDS });
+    record.settled(call(), { ...landed, step: "node:n1" });
+    record.doubted("node:n1");
     expect(record.admit(call()).kind).toBe("look_first");
     record.looked();
     expect(record.admit(call()).kind).toBe("run");

@@ -17,7 +17,9 @@
 //                     does not (`../record.ts`). That refusal invites its own resend
 //                     (`diagnostics.resend`), since the loop's repeat guard would otherwise
 //                     refuse the identical press on a page the look left as it was, and the
-//                     way this refusal offers would be one it could never take. A lasting
+//                     way this refusal offers would be one it could never take. A lasting act
+//                     whose effect is not known is refused every time instead (`unknown`), with
+//                     no resend: no look opens it (`../record.ts`). A lasting
 //                     call is then `begun`,
 //                     and this waits for that write: from here until its answer it is on
 //                     the persisted record as may have landed (`../record.ts`), so a
@@ -67,9 +69,11 @@ const ROW_UNCLEAR_CODE = "attempt.act_row_unclear";
 const ROW_UNCLEAR_SAID = "This may be a row that is already done: more than one row fits it and nothing yet tells them apart, so it was not done again, since doing it twice cannot be taken back. Pressing it again will not help. Read something that tells these rows apart and act on the one you mean, or say what you have and what you could not tell.";
 const LOOK_FIRST_SAID = "This act may already have happened, so it was not done again. Check the page where its effect would show, as a result after this one carries it: if it is there, count it as done; if it is not, it may be tried again.";
 const TWIN_SAID = "An act like this already happened in this task on a control that reads just like this one, and nothing shows the two are for different things, so it was not done again. If they are the same thing, count it as done and carry on. If this one is for something else, read what tells the two apart and act on the one that stands with it, or say what you have and what you could not tell.";
+const EFFECT_UNKNOWN_CODE = "attempt.act_effect_unknown";
+const EFFECT_UNKNOWN_SAID = "This act was sent before and whether it took effect is not known, so it may already have happened. It will not be done again in this task, since doing it twice cannot be taken back. Read where its effect would show: if it is there, count it as done and carry on. If it is not, say so in your answer, and that it was not done again.";
 const LANDED_LOOK_SAID = "An act of this kind already happened in this task on this very control, sent with other inputs, so this one was not sent yet. If it is the same act said another way, count it as done. If the task asks for this one as well, read what the first one left, with a call that only reads, and then make it again: it will be let through.";
 /** The refusals that say a call's act is held done or maybe done, which a forward run counts as a row left out (`./forward.ts`). */
-export const AUTOMATION_STUDIO_ATTEMPT_ACT_HELD_CODES: ReadonlySet<string> = new Set([ALREADY_DONE_CODE, ROW_UNCLEAR_CODE, LOOK_FIRST_CODE]);
+export const AUTOMATION_STUDIO_ATTEMPT_ACT_HELD_CODES: ReadonlySet<string> = new Set([ALREADY_DONE_CODE, ROW_UNCLEAR_CODE, LOOK_FIRST_CODE, EFFECT_UNKNOWN_CODE]);
 /** A look-first refusal's one resend, read by the repeat guard (`S/runtime/llm/repeat-guard/resend-admission.ts`). */
 const RESEND_ONCE: AutomationStudioLlmEvidenceResendInvitation = "accepted_once";
 const NOT_RECORDED_CODE = "attempt.act_not_recorded";
@@ -115,6 +119,7 @@ export function automationStudioAttemptActGate<Call extends AutomationStudioAtte
       const twin = admission.kind === "already_done" && record.targets.isTwin(act, admission.act.id);
       if (admission.kind === "already_done" && act.stage !== "exploration") return refusal(ALREADY_DONE_CODE, twin ? TWIN_SAID : ALREADY_DONE_SAID, admission.act);
       if (admission.kind === "already_done") return alreadyDone(act.actionId, admission, twin);
+      if (admission.kind === "look_first" && admission.unknown) return refusal(EFFECT_UNKNOWN_CODE, EFFECT_UNKNOWN_SAID, admission.act);
       if (admission.kind === "look_first") return refusal(LOOK_FIRST_CODE, admission.act.state === "landed" ? LANDED_LOOK_SAID : LOOK_FIRST_SAID, admission.act, { diagnostics: { resend: RESEND_ONCE } });
       return undefined;
     };

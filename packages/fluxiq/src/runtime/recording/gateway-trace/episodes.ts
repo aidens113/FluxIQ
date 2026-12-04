@@ -9,6 +9,8 @@ import { AutomationStudioGatewayTraceOperationsSink } from "./operations-sink.ts
 import { screenAutomationStudioGatewayTracePayload } from "./payload-screen.ts";
 import { AutomationStudioGatewayTraceRegistry } from "./registry.ts";
 import { AutomationStudioGatewayTraceScreeningSink } from "./screening-sink.ts";
+import { AutomationStudioGatewayTraceSecretInputs } from "./secret-inputs/index.ts";
+import type { AutomationStudioGatewayTraceSecretInput } from "./types.ts";
 import { automationStudioGatewayTraceTerminationOf } from "./termination.ts";
 import type {
   AutomationStudioGatewayTraceBufferLimits,
@@ -170,6 +172,8 @@ export class AutomationStudioGatewayTraceEpisodes {
   private open(episode: AutomationStudioGatewayTraceEpisode, traceId: string): AutomationStudioGatewayTraceOpenEpisode {
     const buffer = this.options.buffer ?? DEFAULT_BUFFER;
     const store = this.options.storeFor(episode.projectId);
+    // Opened in its run's context, so the trace knows the run's secret inputs from its first event on.
+    const secretInputs = new AutomationStudioGatewayTraceSecretInputs();
     const recorder = new ClientGatewayTraceRecorder(
       {
         traceId,
@@ -178,7 +182,7 @@ export class AutomationStudioGatewayTraceEpisodes {
         origin: episode.origin ?? { kind: "live" },
         contractVersions: this.options.contractVersions,
         capabilities: null,
-        context: { schema: episode.context.schema, value: screenedContext(episode.context.value) },
+        context: { schema: episode.context.schema, value: screenedContext(episode.context.value, secretInputs.list()) },
         streams: this.streams
       },
       { store, now: this.options.now, maxBufferedEvents: buffer.maxEvents, maxBufferedArtifactBytes: buffer.maxArtifactBytes }
@@ -192,7 +196,7 @@ export class AutomationStudioGatewayTraceEpisodes {
       traceId,
       activity: episode.activity,
       flowId: episode.flowId ?? null,
-      sink: new AutomationStudioGatewayTraceScreeningSink(taken),
+      sink: new AutomationStudioGatewayTraceScreeningSink(taken, secretInputs),
       store,
       operations: () => taken.operations()
     });
@@ -230,7 +234,7 @@ function innermost(frame: Frame | undefined): AutomationStudioGatewayTraceOpenEp
  * read from what Core stored -- a run's inputs, a build's instructions, the
  * chat turn that started it -- and is screened as an event payload is.
  */
-function screenedContext(value: unknown): unknown {
-  const screened = screenAutomationStudioGatewayTracePayload({ encoding: "json", value });
+function screenedContext(value: unknown, secretInputs: readonly AutomationStudioGatewayTraceSecretInput[]): unknown {
+  const screened = screenAutomationStudioGatewayTracePayload({ encoding: "json", value }, secretInputs);
   return screened.payload.encoding === "json" ? screened.payload.value : value;
 }

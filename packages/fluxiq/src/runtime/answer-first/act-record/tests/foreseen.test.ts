@@ -56,13 +56,13 @@ describe("an act on no row", () => {
     expect(record.admit(byHandle({ parameters: pressed().parameters })).kind).toBe("already_done");
   });
 
-  it("holds a repeat that may have landed to a look, by the frozen form too", () => {
+  it("holds a repeat whose effect is unknown, by the frozen form too, and a look does not open it", () => {
     const record = new AutomationStudioAttemptActRecord();
     record.settled(pressed(), { effectApplied: false, uncertain: true, words: WORDS });
     const again = byHandle({ parameters: pressed().parameters });
-    expect(record.admit(again).kind).toBe("look_first");
+    expect(record.admit(again)).toMatchObject({ kind: "look_first", unknown: true });
     record.looked();
-    expect(record.admit(again).kind).toBe("run");
+    expect(record.admit(again)).toMatchObject({ kind: "look_first", unknown: true });
   });
 
   it("a request's count still has room, by a new handle as by the old", () => {
