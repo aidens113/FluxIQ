@@ -148,7 +148,7 @@ describe("the runs waiting for their secret inputs", () => {
   it("say so when the server gives the same page cursor twice, and never read round again (t1131)", async () => {
     const client = fakeFluxNodeClient({ runs: [run("run-2", 20, { attemptId: "attempt-2" })] });
     const listRuns = client.listRuns.bind(client);
-    const repeating = { ...client, listRuns: async (query: Parameters<typeof client.listRuns>[0]) => (query.name === undefined ? listRuns(query) : { runs: [], nextCursor: "page-2" }) };
+    const repeating = { ...client, listRuns: async (query: Parameters<typeof client.listRuns>[0]) => (query?.name === undefined ? listRuns(query) : { runs: [], nextCursor: "page-2" }) };
     await expect(loadWaitingRuns(repeating)).rejects.toThrow("The server gave the runs page cursor page-2 twice.");
   });
 
