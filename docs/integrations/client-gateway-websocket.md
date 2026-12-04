@@ -1,8 +1,8 @@
 # Client Gateway WebSocket Integration
 
 The client gateway is the WebSocket transport between a FluxIQ server and the
-programs that host an environment: a browser extension, an Android driver, a
-desktop agent, a kiosk. It is the transport, not the way into FluxIQ. FluxNodes
+programs that host an environment: an Android driver, a desktop agent, a
+program that drives a website. It is the transport, not the way into FluxIQ. FluxNodes
 are the only way to use FluxIQ, and a client reaches them through `@fluxiq/sdk`.
 A program that hosts an environment uses `createEnvironmentClient` from
 `@fluxiq/client-gateway-websocket`, which speaks this protocol for it. No client
