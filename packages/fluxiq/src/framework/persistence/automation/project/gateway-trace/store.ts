@@ -36,7 +36,7 @@
 // artifact's digest is computed from the bytes the store reads back, so a
 // removed object is reported missing by the completeness evaluator, never
 // complete.
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { clientGatewayTraceArtifactDigest, cloneClientGatewayTraceJson } from "../../../../../client-gateway/trace/index.ts";
 import type {
   ClientGatewayTraceArtifactPresence,

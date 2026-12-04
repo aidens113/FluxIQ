@@ -2,7 +2,8 @@
 // its size: each piece of it on its own, at a thousand and at ten thousand levels, with the innermost node's words the
 // ones looked for.
 import { describe, expect, it } from "vitest";
-import { jsonText, type JsonObject, type JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { environmentHeldValues, environmentSecretValues, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules, environmentViewNodes } from "../../../runtime/environment-nodes/index.ts";
 import { deepEnvironmentView } from "../../../runtime/environment-nodes/tests/deep-view.ts";

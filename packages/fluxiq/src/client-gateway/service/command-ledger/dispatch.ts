@@ -1,5 +1,5 @@
 import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
-import { jsonCopy } from "@fluxiq/contracts/core";
+import { jsonCopy } from "@fluxiq/contracts/json";
 import type { ClientGatewayActionCommand, ClientGatewayActionResult, ClientGatewayReconcileAnswer } from "@fluxiq/contracts/client-gateway";
 import type { ClientGatewayConfig } from "../config.ts";
 import type { ClientGatewayTimer, ClientGatewayTimerSource, InternalSession, ClientGatewayServiceOptions } from "../types.ts";

@@ -3,7 +3,8 @@
 // run against the reference memory store and the persisted project store
 // alike: the persisted store must answer exactly as the reference does.
 import { afterEach, describe, expect, it } from "vitest";
-import { jsonText, type JsonObject } from "@fluxiq/contracts/core";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceStore } from "../../../../../../client-gateway/trace/index.ts";
 import { ClientGatewayTraceMemoryStore, clientGatewayTraceArtifactDigest } from "../../../../../../client-gateway/trace/index.ts";
 import { TRACE_ID, artifactInput, correlation, newRecorder, textEvent } from "../../../../../../client-gateway/trace/tests/trace-builders.ts";

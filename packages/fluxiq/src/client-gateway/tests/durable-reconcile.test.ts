@@ -6,7 +6,8 @@
 // with the ledger `unknown` and the required context told to stop.
 
 import { describe, expect, it, vi } from "vitest";
-import { jsonText, type JsonObject } from "@fluxiq/contracts/core";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import {
   CLIENT_GATEWAY_PROTOCOL_VERSION,
   ClientGatewayService,

@@ -1,5 +1,5 @@
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
-import { deepFold, jsonText } from "@fluxiq/contracts/core";
+import { deepFold, jsonText } from "@fluxiq/contracts/json";
 import type { JsonObject, JsonPrimitive, JsonValue } from "../../../../core/index.ts";
 import { screenedEnvironmentViewValue } from "../../../../runtime/environment-nodes/index.ts";
 import { environmentDataAttributeShown, environmentFoldedKey, environmentUnshownKey } from "../read/index.ts";

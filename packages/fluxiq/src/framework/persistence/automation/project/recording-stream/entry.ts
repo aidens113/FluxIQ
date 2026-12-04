@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { deepFold, jsonText } from "@fluxiq/contracts/core";
+import { deepFold, jsonText } from "@fluxiq/contracts/json";
 import type { AutomationStudioChunkEvent } from "../event-chunk-store.ts";
 
 /** The recording envelope and identity rules shared by chunk replay and its derived index. */

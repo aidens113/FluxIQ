@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { AutomationStudioProjectDatabaseLease, AutomationStudioProjectDatabasePool } from "./database.ts";
 import { AutomationStudioProjectContentStore } from "./content-store.ts";
 

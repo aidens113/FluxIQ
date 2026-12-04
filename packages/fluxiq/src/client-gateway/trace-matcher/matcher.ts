@@ -54,7 +54,7 @@
 // Commands are handled one at a time in the order the gateway sent them.
 
 import type { ClientGatewayClientHello, ClientGatewaySession, ClientGatewaySocket } from "@fluxiq/contracts/client-gateway";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { clientGatewayTraceGapAnswer } from "./gap-answer.ts";
 import { CLIENT_GATEWAY_TRACE_MATCHER_GAP_REASONS } from "./gap-reasons.ts";
 import { matchClientGatewayTraceOperation, readClientGatewayTraceOperation } from "./operation/index.ts";

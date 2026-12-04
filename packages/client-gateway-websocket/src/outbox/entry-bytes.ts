@@ -1,4 +1,4 @@
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { ClientGatewayOutboxEntry } from "./types.ts";
 
 const encoder = new TextEncoder();

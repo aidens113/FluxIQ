@@ -8,7 +8,7 @@
 // payload of an input the replay fed as a stand-in. On the replay's side a
 // session id is first translated into the recorded one it stands for.
 
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { ClientGatewayTraceEvent } from "../../trace/index.ts";
 import { clientGatewayTraceJsonDifferences } from "./json-differences.ts";
 

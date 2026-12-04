@@ -1,4 +1,4 @@
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNodeRules } from "../../../../../runtime/environment-nodes/index.ts";
 import { environmentMaskBesides, type EnvironmentSelfChangeMask } from "./mask.ts";

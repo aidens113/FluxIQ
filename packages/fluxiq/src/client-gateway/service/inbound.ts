@@ -1,5 +1,5 @@
 import type { ClientGatewayClientMessage, ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
-import { isStackExhausted, jsonCopy } from "@fluxiq/contracts/core";
+import { isStackExhausted, jsonCopy } from "@fluxiq/contracts/json";
 import type { ClientGatewayAuditLog } from "./audit-log.ts";
 import type { ClientGatewayCommands } from "./commands.ts";
 import type { ClientGatewayEventBus } from "./event-bus.ts";

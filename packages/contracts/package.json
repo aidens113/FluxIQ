@@ -33,6 +33,10 @@
       "types": "./dist/core.d.ts",
       "import": "./dist/core.js"
     },
+    "./json": {
+      "types": "./dist/json.d.ts",
+      "import": "./dist/json.js"
+    },
     "./client-gateway": {
       "types": "./dist/client-gateway.d.ts",
       "import": "./dist/client-gateway.js"

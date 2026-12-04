@@ -1,6 +1,7 @@
 // A client's screen and its answer are checked, screened, sent and kept however deep they nest.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jsonText, type JsonObject, type JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FakeSocket } from "../connection/tests/fake-socket.ts";
 import { environmentClientViewIssues } from "../environment-client/index.ts";

@@ -1,4 +1,4 @@
-import { deepFold } from "@fluxiq/contracts/core";
+import { deepFold } from "@fluxiq/contracts/json";
 import { isEnvironmentNodeReference, type EnvironmentNode } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { EnvironmentNodeRules } from "../../../../runtime/environment-nodes/index.ts";

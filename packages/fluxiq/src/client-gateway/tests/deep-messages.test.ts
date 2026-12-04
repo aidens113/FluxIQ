@@ -1,7 +1,8 @@
 // What a client sends is taken however deep it nests; and a message that cannot be followed is refused to the client
 // that sent it, in plain words, with the gateway going on: its command read as unanswered, never as having done nothing.
 import { describe, expect, it, vi } from "vitest";
-import { jsonText, type JsonObject } from "@fluxiq/contracts/core";
+import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { environmentWorkGrowth } from "../../runtime/environment-nodes/tests/growth.ts";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION, ClientGatewayService, type ClientGatewayEvent, type ClientGatewayServerMessage } from "../index.ts";
 import { cloneClientGatewayTraceJson } from "../trace/index.ts";

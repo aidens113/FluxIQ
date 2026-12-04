@@ -44,7 +44,7 @@ import type { ClientGatewayClientHello, ClientGatewaySession, ClientGatewaySocke
 import type { ClientGatewayTraceEvent, ClientGatewayTraceStore } from "../trace/index.ts";
 import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
-import { jsonText } from "@fluxiq/contracts/core";
+import { jsonText } from "@fluxiq/contracts/json";
 import { admitClientGatewayTraceForMatching, CLIENT_GATEWAY_TRACE_OPENING as OPENING, clientGatewayTraceGapAnswer, ClientGatewayTraceRecordedFeed, readClientGatewayTraceOperation, type ClientGatewayTraceDeliveredAfter as DeliveredAfter, type ClientGatewayTraceMatcherAdmission, type ClientGatewayTraceMatcherClock, type ClientGatewayTraceMatcherDelivery, type ClientGatewayTraceMatcherGapReason, type ClientGatewayTraceMatcherGateway, type ClientGatewayTraceMatcherSessionView, type ClientGatewayTraceRecordedOperation } from "../trace-matcher/index.ts";
 import { clientGatewayTraceStateEndCheck } from "./end-check.ts";
 import { clientGatewayTraceStateIsBookkeepingCall } from "./bookkeeping-calls.ts";
