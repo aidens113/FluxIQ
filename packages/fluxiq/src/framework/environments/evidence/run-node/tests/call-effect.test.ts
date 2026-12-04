@@ -4,32 +4,61 @@
 // get past is a person's.
 
 import { describe, expect, it } from "vitest";
+import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { JsonObject } from "../../../../../core/index.ts";
+import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY } from "../../../../../engine/automation/index.ts";
+import { environmentNodeIdentityRecord, environmentViewNodes } from "../../../../../runtime/environment-nodes/index.ts";
 import type { EnvironmentClientOutcome } from "../../../client/index.ts";
+import { receiptScreen } from "../../../tests/made-up-environment.ts";
 import { environmentRouteState } from "../../../host-runtime/index.ts";
 import { automationStudioLlmEvidenceRepeatGuard } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import { busyKiosk, busyScreen, done, idOn, reads, savedOn } from "./busy-kiosk.ts";
+import { lockerNode, lockers, lockerScreen } from "./parcel-lockers.ts";
 
 const SLOW = 30_000;
+const BACKOFF = AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.backoffMs;
+/** Once the last look at what an act did is over, and before it is made again. */
+const PAST_THE_LOOK_MS = Math.max(...BACKOFF) + BACKOFF[0]! / 2;
 const noAnswer: () => EnvironmentClientOutcome = () => ({ status: "unanswered", code: "client.no_answer" });
 const PAID = { change: { "r-pay": reads({ text: "Paid" }) } };
 
 describe("an act whose answer was lost", () => {
-  it("is done when its control shows it, and is not made again", async () => {
+  it("is done when it does not last and its screen changed, and is not made again", async () => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());
-    const pay = idOn(await kiosk.open(), '"Pay"');
+    const amount = idOn(await kiosk.open(), '"Amount"');
     kiosk.answers(() => {
-      setTimeout(() => kiosk.client.sendView(busyScreen(PAID)), 30);
+      setTimeout(() => kiosk.client.sendView(busyScreen({ change: { "r-amount": reads({ value: "20.00" }) } })), 30);
       return noAnswer();
     });
-    const answer = await kiosk.run("kiosk.pay", { target: pay, amount: 12.5 });
-    expect(answer).toMatchObject({ resultCode: "kiosk.pay.done", effectApplied: true, draft: { proposes: true } });
+    const answer = await kiosk.run("kiosk.type", { target: amount, text: "20.00" });
+    expect(answer).toMatchObject({ resultCode: "kiosk.type.done", effectApplied: true, draft: { proposes: true } });
     expect(String(answer.evidence.note)).toContain("did not come");
     expect(answer.failure).toBeUndefined();
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
 
-  it.each([["no screen since", undefined], ["a screen that shows nothing of it", busyScreen({ seconds: 59 })]])("is uncertain when it lasts and nothing settles it, and is never made again: %s", async (_name, after) => {
+  it("is done when it lasts and its control now stands chosen with nothing else changed", async () => {
+    const { client, look, idOf, run } = lockers();
+    client.sendView(lockerScreen({ chosen: false }));
+    const target = idOf(await look(), '"Express"');
+    client.execute = async (_session, command) => {
+      client.commands.push(command);
+      client.sendView(lockerScreen({ chosen: true }));
+      return noAnswer();
+    };
+    expect(await run("press", { target }, { consequences: ["send_or_publish"] })).toMatchObject({ resultCode: "lockers.press.done", effectApplied: true });
+    expect(client.commands).toHaveLength(1);
+  }, SLOW);
+
+  it.each<[string, EnvironmentView | undefined]>([
+    ["no screen since", undefined],
+    ["a screen that shows nothing of it", busyScreen({ seconds: 59 })],
+    ["its control reads otherwise", busyScreen({ change: { "r-pay": reads({ text: "Paid" }) } })],
+    ["its control is gone", busyScreen({ change: { "r-pay": () => undefined } })],
+    ["another screen", receiptScreen()],
+    ["a screen that says it was signed out", { ...busyScreen(), context: { session: "expired" } }]
+  ])("is uncertain when it lasts and nothing settles it, and is never made again: %s", async (_name, after) => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());
     const pay = idOn(await kiosk.open(), '"Pay"');
@@ -95,6 +124,21 @@ describe("an act that changed nothing", () => {
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
 
+  it.each(["live", "replay"] as const)("is not made again when what it did shows on its own control just before that, beside others that come and go by themselves: %s", async (path) => {
+    const kiosk = busyKiosk();
+    const spinning = (turn: number, held: EnvironmentNode["attributes"] = {}): EnvironmentView => busyScreen({ change: { "r-ticket-2": (node) => ({ ...node, ref: `r-turn-${turn}` }), "r-ticket-0": reads(held) } });
+    kiosk.client.sendView(spinning(0));
+    const target = idOn(await kiosk.open(), '"Harbour tour"');
+    for (const turn of [1, 2, 3]) kiosk.client.sendView(spinning(turn));
+    kiosk.answers(() => {
+      setTimeout(() => kiosk.client.sendView(spinning(3, { value: "held" })), PAST_THE_LOOK_MS);
+      return done(spinning(3));
+    });
+    const answer = path === "live" ? await kiosk.run("kiosk.tap", { target }) : await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Harbour tour") });
+    expect(answer).toMatchObject({ resultCode: path === "live" ? "kiosk.tap.done" : "core.replay.replayed", effectApplied: true });
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+
   it("is not made again when it lasts, and says the screen shows nothing of it", async () => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());
@@ -120,6 +164,45 @@ describe("an act that changed nothing", () => {
     kiosk.client.sendView(busyScreen());
     kiosk.answers(() => done(busyScreen()));
     expect(await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Amount") })).toMatchObject({ resultCode: "core.replay.failed", effectApplied: false, evidence: { code: "kiosk.tap.no_effect" } });
+  }, SLOW);
+});
+
+describe("an act on a control that changes by itself", () => {
+  const tour = (count: number): EnvironmentView => busyScreen({ change: { "r-ticket-0": reads({ text: `Harbour tour (${count})` }) } });
+  /** A kiosk opened, whose ticket line then ticks with nobody acting. */
+  const watched = async () => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(tour(11));
+    await kiosk.open();
+    for (const count of [12, 13, 14]) kiosk.client.sendView(tour(count));
+    return kiosk;
+  };
+
+  it.each([["its control changed", 15], ["nothing changed", 14]])("is made once and stands as done where the client says so: %s", async (_name, count) => {
+    const kiosk = await watched();
+    const target = idOn(await kiosk.open(), "Harbour tour");
+    const before = kiosk.client.commands.length;
+    kiosk.answers(() => done(tour(count)));
+    const answer = await kiosk.run("kiosk.tap", { target });
+    expect(answer).toMatchObject({ resultCode: "kiosk.tap.done", effectApplied: true, draft: { proposes: true } });
+    expect(String(answer.evidence.note ?? "").includes("cannot show whether it did anything")).toBe(count === 14);
+    expect(kiosk.client.commands).toHaveLength(before + 1);
+  }, SLOW);
+
+  it.each([["its control changed", 15], ["nothing changed", 14]])("is made once as a replayed step: %s", async (_name, count) => {
+    const kiosk = await watched();
+    const before = kiosk.client.commands.length;
+    const saved = environmentNodeIdentityRecord(kiosk.context.rules, environmentViewNodes(tour(14)).find(({ ref }) => ref === "r-ticket-0")!) as unknown as JsonObject;
+    kiosk.answers(() => done(tour(count)));
+    expect(await kiosk.replay("kiosk.tap", { target: saved })).toMatchObject({ resultCode: "core.replay.replayed", effectApplied: true });
+    expect(kiosk.client.commands).toHaveLength(before + 1);
+  }, SLOW);
+
+  it("says the line of it that changed", async () => {
+    const kiosk = await watched();
+    const target = idOn(await kiosk.open(), "Harbour tour");
+    kiosk.answers(() => done(tour(15)));
+    expect((await kiosk.run("kiosk.tap", { target })).draft?.changed).toEqual([{ words: "Harbour tour (15)", how: "rose" }]);
   }, SLOW);
 });
 
@@ -172,6 +255,21 @@ describe("a call only a person can get past", () => {
     kiosk.answers(check("unacted"));
     expect(await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Amount") })).toMatchObject({ personNeeded: true, resultCode: "core.replay.failed" });
     expect(kiosk.client.commands).toHaveLength(1);
+  });
+});
+
+describe("what a call did that its step does not keep", () => {
+  it("is counted beside the view, and said of no call whose step keeps it all", async () => {
+    for (const [notes, said] of [[20, "This call changed 20 lines of the screen; its step keeps 16 of them"], [3, undefined]] as const) {
+      const { client, look, idOf, run } = lockers();
+      client.sendView(lockerScreen());
+      const target = idOf(await look(), '"Release"');
+      const after = lockerScreen({ extra: Array.from({ length: notes }, (_each, at) => lockerNode(`r-note-${at}`, { kind: "note", label: `Parcel ${at} moved` })) });
+      client.answer = () => ({ status: "succeeded", payload: { view: after as unknown as JsonObject } });
+      const evidence = (await run("press", { target }, { consequences: [] })).evidence as JsonObject;
+      if (said === undefined) expect(evidence).not.toHaveProperty("leftOut");
+      else expect(evidence.leftOut).toContain(said);
+    }
   });
 });
 

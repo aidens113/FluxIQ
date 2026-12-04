@@ -32,6 +32,13 @@ describe("a sort key's reading", () => {
     expect(key?.said).toContain(`Read: "4" as 4; "3" as 3; "2" as 2; "1" as 1; and 2 more rows.`);
   });
 
+  it("quotes no part of a value that has parts", () => {
+    const rows = [{ item: { rowNode: { attributes: { text: "Deck", place: "hold-7" } } } }, { item: { rowNode: { attributes: { text: "Pier" } } } }, { item: "2 tickets" }];
+    const [key] = automationStudioResultSortReadings([{ field: "item", order: "desc", as: "number" }], rows, NOW);
+    expect(key?.said).toContain('Read: a value with parts as a number; a value with parts as no number; "2 tickets" as 2.');
+    expect(key?.said).not.toMatch(/7|rowNode|Deck|Pier/u);
+  });
+
   it("says nothing for a column no row holds, or one a row holds withheld", () => {
     expect(automationStudioResultSortReadings([{ field: "posted", order: "desc" }], [{ title: "A" }], NOW)).toEqual([]);
     expect(automationStudioResultSortReadings([{ field: "posted", order: "desc" }], [{ posted: "Today" }, { posted: "[withheld]" }], NOW)).toEqual([]);

@@ -22,6 +22,24 @@ const open = (request: AutomationStudioLlmTaskRequest): JsonObject => kioskActio
 const payWith = (callId: string, declared: readonly string[]): KioskDecision => (request) => kioskAction(callId, "pay", { target: shownId(request, "Pay"), amount: 18 }, declared);
 /** Calls that act on nothing, until the purse is gone. */
 const SPEND: readonly KioskDecision[] = Array.from({ length: 12 }, (_, index) => ({ kind: "tool_call", callId: `look-${index}`, toolId: "core.show_more", input: {} }));
+/** What the store of acts held at each of its writes, newest last. */
+function keptRecords(): AutomationStudioAttemptActRecordData[] {
+  const kept: AutomationStudioAttemptActRecordData[] = [];
+  const save = AutomationStudioAnswerFirstRunActStore.prototype.save;
+  vi.spyOn(AutomationStudioAnswerFirstRunActStore.prototype, "save").mockImplementation(async function (this: AutomationStudioAnswerFirstRunActStore, projectId, flowId, data) {
+    await save.call(this, projectId, flowId, data);
+    kept.push(structuredClone(data));
+  });
+  return kept;
+}
+/** Runs `then` each time the client is asked for this action, in place of its own receiving where it says so. */
+function whenAsked(lane: KioskLane, action: string, then: () => "answer" | "never_answer"): void {
+  const receive = lane.client.receive.bind(lane.client);
+  vi.spyOn(lane.client, "receive").mockImplementation(async (message) => {
+    if ((message.payload as { actionType?: string } | undefined)?.actionType === `kiosk.${action}` && then() === "never_answer") return;
+    await receive(message);
+  });
+}
 const paid = (lane: KioskLane): string[] => lane.client.performed().filter(({ action }) => action === "pay").map(({ refs }) => refs.target!);
 const pays = (record: AutomationStudioAttemptActRecordData | undefined): string[] => (record?.acts ?? []).filter(({ undeclared }) => !undeclared).map((act) => `${act.state} ${act.classes.join(",")}`);
 
@@ -56,23 +74,138 @@ async function payAgain(lane: KioskLane, resumeHandle: string, declared: readonl
 
 describe("a lasting act of an environment, in a real attempt", () => {
   it("that the model declared nothing for is on record before it is sent", async () => {
-    let record: AutomationStudioAttemptActRecordData | undefined;
+    const kept = keptRecords();
     const asked: string[][] = [];
-    const save = AutomationStudioAnswerFirstRunActStore.prototype.save;
-    vi.spyOn(AutomationStudioAnswerFirstRunActStore.prototype, "save").mockImplementation(async function (this: AutomationStudioAnswerFirstRunActStore, projectId, flowId, data) {
-      await save.call(this, projectId, flowId, data);
-      record = structuredClone(data);
-    });
     const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
-    const receive = lane.client.receive.bind(lane.client);
-    vi.spyOn(lane.client, "receive").mockImplementation(async (message) => {
-      if ((message.payload as { actionType?: string } | undefined)?.actionType === "kiosk.pay") asked.push(pays(record));
-      await receive(message);
+    whenAsked(lane, "pay", () => {
+      asked.push(pays(kept.at(-1)));
+      return "answer";
     });
     await payAndRunOut(lane, []);
     // What the store held as the client was asked to pay: written before anything was sent, by the environment's own word.
     expect(asked).toEqual([["may_have_landed move_money"]]);
-    expect(pays(record)).toEqual(["landed move_money"]);
+    expect(pays(kept.at(-1))).toEqual(["landed move_money"]);
+  });
+
+  it("whose client is away when it is called goes on the record once the client is back, and is known again", async () => {
+    const kept = keptRecords();
+    const asked: string[][] = [];
+    const whileAway: string[][] = [];
+    const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
+    whenAsked(lane, "pay", () => {
+      asked.push(pays(kept.at(-1)));
+      return "answer";
+    });
+    let told = "";
+    await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
+      NO_DATA, open, (request) => {
+        const pay = payWith("pay", []);
+        lane.away();
+        setTimeout(() => {
+          whileAway.push(pays(kept.at(-1)));
+          void lane.back();
+        }, 400);
+        return typeof pay === "function" ? pay(request) : pay;
+      }, (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }), open, payWith("pay-again", []), (request) => {
+        told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+        return SPEND[0] as JsonObject;
+      }, ...SPEND.slice(1)
+    ] });
+    expect(whileAway).toEqual([[]]);
+    expect(asked).toEqual([["may_have_landed move_money"]]);
+    expect(pays(kept.at(-1))).toEqual(["landed move_money"]);
+    expect(lane.client.screen()).toBe("checkout-moved");
+    expect(told).toContain("attempt.act_already_done");
+    expect(paid(lane)).toEqual(["r-pay"]);
+  });
+
+  it("whose target never comes leaves nothing on the record and is never sent", async () => {
+    const kept = keptRecords();
+    const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
+    let told = "";
+    await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
+      NO_DATA, open, (request) => {
+        const decision = kioskAction("pay", "pay", { target: shownId(request, "Pay"), amount: 18 }, []);
+        void lane.send("client.state_update", { state: { view: ticketScreens().receipt } as unknown as JsonObject, metadata: { domainId: "kiosk", inputId: "kiosk.view" } });
+        return decision;
+      }, (request) => {
+        told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+        return SPEND[0] as JsonObject;
+      }, ...SPEND.slice(1)
+    ] });
+    expect(told).toContain("environment.node.");
+    expect(paid(lane)).toEqual([]);
+    expect(kept.flatMap((record) => pays(record))).toEqual([]);
+  });
+
+  it("that its target alone says lasts is on record before it is sent, and is known again", async () => {
+    const kept = keptRecords();
+    const asked: string[][] = [];
+    const send = (ref: string, path: string) => kioskNode(ref, { role: "button", text: "Send", handle: "send", path }, ["tap"]);
+    const form = (node: ReturnType<typeof kioskNode>) => ({ settled: true, nodes: [kioskNode("r-heading", { role: "heading", text: "Message", path: "screen/heading" }), node] });
+    const sent = { settled: true, nodes: [kioskNode("r-heading", { role: "heading", text: "Message sent", path: "screen/heading" }), kioskNode("r-done", { role: "button", text: "Done", handle: "done", path: "screen/done" }, ["tap"])] };
+    const lane = await kioskLane(cleanups, { screens: { form: form(send("r-send", "screen/send")), sent, "form-moved": form(send("r-send-moved", "screen/footer/send")) }, on: [
+      { action: "tap", from: "form", target: "r-send", to: "sent" }, { action: "tap", from: "sent", target: "r-done", to: "form-moved" }, { action: "tap", from: "form-moved", target: "r-send-moved", to: "sent" }
+    ] });
+    const press: KioskDecision = (request) => kioskAction("press", "tap", { target: shownId(request, "Send") });
+    whenAsked(lane, "tap", () => {
+      asked.push(pays(kept.at(-1)));
+      return "answer";
+    });
+    const first = await lane.run({ spec: kioskSpec({ goal: "Send the message once, then press Done.", start: "form", scope: { acts: ["send"] } }), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
+      NO_DATA, press, (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }), ...SPEND
+    ] });
+    expect(asked[0]).toEqual(["may_have_landed send_or_publish"]);
+    expect(pays(kept.at(-1))).toEqual(["landed send_or_publish"]);
+    let told = "";
+    await lane.run({ resumeHandle: first.result.resumeHandle!, addBudgetUsd: 1 }, { script: [(request) => kioskAction("press-again", "tap", { target: shownId(request, "Send") }), (request) => {
+      told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+      return kioskComplete("The message was already sent.");
+    }] });
+    expect(told).toContain("attempt.act_already_done");
+    expect(lane.client.performed().filter(({ refs }) => refs.target?.startsWith("r-send"))).toHaveLength(1);
+  });
+
+  it("whose answer never comes is on record as what it was sent as, and is not sent by the attempt that carries on", async () => {
+    const kept = keptRecords();
+    const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
+    const asSent: (AutomationStudioAttemptActRecordData | undefined)[] = [];
+    whenAsked(lane, "pay", () => {
+      asSent.push(kept.at(-1));
+      return "never_answer";
+    });
+    const first = await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [NO_DATA, open, payWith("pay", []), ...SPEND] });
+    // What a host that went down then would find: written before the send, in the form the step is saved in.
+    const acts = (data: AutomationStudioAttemptActRecordData | undefined) => (data?.acts ?? []).filter(({ undeclared }) => !undeclared);
+    expect(asSent).toHaveLength(1);
+    expect(pays(asSent[0])).toEqual(["may_have_landed move_money"]);
+    expect(acts(asSent[0])[0]!.targets).toHaveLength(1);
+    expect(pays(kept.at(-1))).toEqual(["may_have_landed move_money"]);
+    expect(acts(kept.at(-1))[0]!.targets).toEqual(acts(asSent[0])[0]!.targets);
+    let told = "";
+    await lane.run({ resumeHandle: first.result.resumeHandle!, addBudgetUsd: 1 }, { script: [payWith("pay-again", []), (request) => {
+      told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+      return kioskComplete("The ticket may have been paid.");
+    }] });
+    expect(told).toContain("attempt.act_look_first");
+    expect(asSent).toHaveLength(1);
+  });
+
+  it("that landed is not made again by a pass of the Flow's own steps", async () => {
+    const lane = await kioskLane(cleanups, { screens: screens(), on: TICKET_TRANSITIONS });
+    let told = "";
+    await lane.run({ spec: kioskSpec(), options: { judge: "off", mode: "explore", budgetUsd: 0.01 } }, { script: [
+      NO_DATA, open, payWith("pay", []), (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }), open,
+      { kind: "tool_call", callId: "forward", toolId: "core.run_flow", input: { from: 3 } },
+      (request) => {
+        told = JSON.stringify(request.context.evidenceLoop?.evidence ?? null);
+        return SPEND[0] as JsonObject;
+      }, ...SPEND.slice(1)
+    ] });
+    expect(lane.client.screen()).toBe("checkout-moved");
+    // The pass checks that the step was done, and goes on.
+    expect(told).toContain(`"step":3,"actionId":"kiosk.pay","ran":"verified"`);
+    expect(paid(lane)).toEqual(["r-pay"]);
   });
 
   it.each([["declared", ["move_money"]], ["undeclared", []]])("is known again by the attempt that carries the task on, its node moved and under another id: %s", async (_name, declared) => {

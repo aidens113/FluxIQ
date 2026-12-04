@@ -44,6 +44,7 @@ import type { ClientGatewayClientHello, ClientGatewaySession, ClientGatewaySocke
 import type { ClientGatewayTraceEvent, ClientGatewayTraceStore } from "../trace/index.ts";
 import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import { CLIENT_GATEWAY_PROTOCOL_VERSION } from "@fluxiq/contracts/client-gateway";
+import { jsonText } from "@fluxiq/contracts/core";
 import { admitClientGatewayTraceForMatching, CLIENT_GATEWAY_TRACE_OPENING as OPENING, clientGatewayTraceGapAnswer, ClientGatewayTraceRecordedFeed, readClientGatewayTraceOperation, type ClientGatewayTraceDeliveredAfter as DeliveredAfter, type ClientGatewayTraceMatcherAdmission, type ClientGatewayTraceMatcherClock, type ClientGatewayTraceMatcherDelivery, type ClientGatewayTraceMatcherGapReason, type ClientGatewayTraceMatcherGateway, type ClientGatewayTraceMatcherSessionView, type ClientGatewayTraceRecordedOperation } from "../trace-matcher/index.ts";
 import { clientGatewayTraceStateEndCheck } from "./end-check.ts";
 import { clientGatewayTraceStateIsBookkeepingCall } from "./bookkeeping-calls.ts";
@@ -137,6 +138,8 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
   private readonly located: ReadonlyMap<number, Located>;
   /** Each recorded command's own answer, wherever it was recorded. */
   private readonly ownAnswers: ReadonlyMap<string, readonly ClientGatewayTraceMatcherDelivery[]>;
+  /** The deliveries that answer a recorded command: the rest arrived on their own. */
+  private readonly answers: ReadonlySet<ClientGatewayTraceMatcherDelivery>;
   private readonly answered: ClientGatewayTraceStateEngineAnswered[] = [];
   private readonly gaps: ClientGatewayTraceStateEngineGap[] = [];
   private readonly unanswered: string[] = [];
@@ -171,6 +174,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     for (const [index, operation] of admission.operations.entries()) located.set(operation.sequence, { operation, segment: admission.deliveries.segments[index] ?? [] });
     this.located = located;
     this.ownAnswers = ownAnswersOf(admission);
+    this.answers = new Set([...this.ownAnswers.values()].flat());
   }
 
   /** Reads and judges the trace as the matcher does; a refused trace still yields an engine, which answers every command with its gap. */
@@ -183,7 +187,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     const start = calls.find((call) => served.has(call.sequence))?.before ?? null;
     const held = calls.filter((call) => served.has(call.sequence) && !clientGatewayTraceStateIsBookkeepingCall(call.callId) && (input.upToFirstChild !== true || firstChild === null || call.sequence < firstChild));
     const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }) });
-    return new ClientGatewayTraceStateEngine(input, admission, recording, (delivered) => shown?.after(delivered, start) ?? null);
+    return new ClientGatewayTraceStateEngine(input, admission, recording, shown?.run(start) ?? (() => null));
   }
 
   /** The view the session would be attached with: the one the trace recorded, else `supplied`; `null` with neither. */
@@ -290,7 +294,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
       const goesOn = this.input.domain.labelCall(operation, sight) === "act" ? null : this.input.domain.unansweredCall(operation, sight);
       if (goesOn === null) return this.answerGap({ ...command, wentOn: false, reason: answer.code, cause: "state_rule", fields, recordedSequence });
       this.gaps.push({ ...command, wentOn: true, reason: answer.code, cause: "state_rule", fields, recordedSequence });
-      return this.feed.receive(JSON.stringify({ id: `trace-gap.${commandId}`, type: ACTION_RESULT, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 0, payload: { ...goesOn, commandId } }), `the unanswered call ${commandId}`);
+      return this.feed.receive(jsonText({ id: `trace-gap.${commandId}`, type: ACTION_RESULT, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 0, payload: { ...goesOn, commandId } }), `the unanswered call ${commandId}`);
     }
     const entry = this.recording.entries[answer.entry]!;
     const located = this.located.get(entry.call.sequence);
@@ -311,7 +315,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     this.fedSegments.add(located.operation.sequence);
     const others = located.segment.filter((delivery) => {
       if (own.includes(delivery)) return false;
-      if (answeredCommand(delivery) === undefined) return first;
+      if (!this.answers.has(delivery)) return first;
       if (first) this.withheld += 1;
       return false;
     });
@@ -334,8 +338,8 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
 function clockSpanOf(admission: ClientGatewayTraceMatcherAdmission): ClientGatewayTraceStateClockSpan | undefined {
   const fromMs = admission.manifest?.clockOrigin.epochMs;
   if (fromMs === undefined) return undefined;
-  const logged = [...admission.deliveries.segments.flat(), ...admission.deliveries.opening].map((delivery) => delivery.atMs);
-  return { fromMs, toMs: fromMs + Math.max(0, ...logged) };
+  const logged = [...admission.deliveries.segments, admission.deliveries.opening].flat().reduce((latest, delivery) => Math.max(latest, delivery.atMs), 0);
+  return { fromMs, toMs: fromMs + logged };
 }
 
 /** The name a caller gave a command: Core's own bookkeeping names what it sends. */
@@ -350,7 +354,7 @@ function computedAnswerText(computed: ClientGatewayTraceStateComputedRead, own: 
   if (result === undefined) return undefined;
   const read = readClientGatewayTraceInboundText(result.event);
   if ("gap" in read) return undefined;
-  return new Map([[result.event.sequence, JSON.stringify({ ...parseRecord(read.text), payload: { ...computed.answer, commandId: recordedCommandId } })]]);
+  return new Map([[result.event.sequence, jsonText({ ...parseRecord(read.text), payload: { ...computed.answer, commandId: recordedCommandId } })]]);
 }
 
 /** Each recorded command's own answers and its own deadline, from every segment and in recorded order. */

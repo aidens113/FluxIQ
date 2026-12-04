@@ -1,5 +1,6 @@
 import type { ClientGatewayService } from "../../../client-gateway/index.ts";
 import type { EnvironmentClientPort } from "./port.ts";
+import { environmentCommandSend } from "./send.ts";
 
 /**
  * The client port over one client gateway itself, rather than a FluxIQ
@@ -12,11 +13,8 @@ export function environmentGatewayPort(gateway: Pick<ClientGatewayService, "snap
   return {
     sessions: () => gateway.snapshot().sessions,
     onEvent: (handler) => gateway.onEvent(handler),
-    async execute(sessionId, command, options) {
-      if (!options) return { status: "answered", result: await gateway.executeAction(sessionId, command).result };
-      const durable = await gateway.executeAction(sessionId, command, options).result;
-      if (durable.status === "completed") return { status: "answered", result: durable.result };
-      return { status: "unanswered", code: durable.status === "refused_unsent" ? durable.refusal.code : durable.status };
-    }
+    execute: async (sessionId, command, options) => options
+      ? await environmentCommandSend.required(() => gateway.executeAction(sessionId, command, options).result)
+      : await environmentCommandSend.plain(() => gateway.executeAction(sessionId, command).result)
   };
 }

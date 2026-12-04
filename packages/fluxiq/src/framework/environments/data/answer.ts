@@ -31,11 +31,11 @@ export function environmentDataAnswer(input: { environment: Environment; data: E
   // The rows left out are named first, in at most half: the judge of the rows needs both.
   const leftOut = environmentLeftOutRows(environment, data, held, Math.floor(allowance / 2));
   const code = data.list === undefined ? undefined : environmentListCode(environment, data.list);
-  const schema = environmentRecordSchema(data);
+  const schema = environmentRecordSchema(data, { held });
   const conditions = environmentConditionAccount(environment, data, held);
   return {
     evidence: {
-      data: environmentDataPreview({ data, table: tables.rows, runId: ids.rows, allowance: allowance - leftOut.estimatedTokens, leftOut: { runId: ids.leftOut, total: tables.leftOut.total }, ...(conditions === undefined ? {} : { conditions }) }),
+      data: environmentDataPreview({ data, held, table: tables.rows, runId: ids.rows, allowance: allowance - leftOut.estimatedTokens, leftOut: { runId: ids.leftOut, total: tables.leftOut.total }, ...(conditions === undefined ? {} : { conditions }) }),
       ...(code === undefined ? {} : { listKey: code }),
       ...(data.list?.place === undefined ? {} : { place: data.list.place }),
       ...(leftOut.readRows === undefined ? {} : { readRows: leftOut.readRows })

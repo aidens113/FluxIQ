@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonPrimitive } from "../../../../core/index.ts";
 import { kioskEnvironment } from "../../tests/made-up-environment.ts";
 import { ENVIRONMENT_DATA_TOKEN_ALLOWANCE, environmentDataAnswer, environmentRowsRange, environmentRowTables, EnvironmentRunData, estimateEnvironmentDataTokens } from "../index.ts";
-import { SCOPE, ticketData, ticketResult, ticketRow } from "./ticket-data.ts";
+import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "./ticket-data.ts";
 
 const NONE = environmentHeldValues([]);
 const NEVER_SHOWN = [/staff/iu, /SECRET-/u, /gate-mark/u, /"code"/u, /not_shown/u, /screen\/list/u, /PIN-7F3Q/u, /r-0/u, /tickets-by-the-door/u];
@@ -48,7 +48,7 @@ describe("what the model is shown of ten thousand rows", () => {
 
   it("shows every column it may, asked for or not, the asked first, and says which column is the row's item", () => {
     const { preview } = answer(ticketResult(2));
-    expect(preview.columns).toEqual(["price", { name: "Ticket_name", label: "Ticket name" }, "seats", "item"]);
+    expect(preview.columns).toEqual(["price", { name: TICKET_NAME, label: "Ticket name" }, "seats", "item"]);
     expect(preview.asked).toEqual(["price"]);
     expect(preview.itemColumns).toEqual(["item"]);
     expect(preview.columnsCapturedButNotShown).toBe(1);

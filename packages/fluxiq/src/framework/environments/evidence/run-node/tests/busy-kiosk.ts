@@ -8,6 +8,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { environmentNodeIdentityRecord, environmentViewNodes } from "../../../../../runtime/environment-nodes/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
+import { createEnvironmentDispatcher } from "../../../dispatch/index.ts";
 import { environmentEvidenceRuntime, environmentSystemInstructions, type EnvironmentCallContext } from "../../index.ts";
 import { kioskContext } from "../../../tests/kiosk-context.ts";
 import { paymentScreen } from "../../../tests/made-up-environment.ts";
@@ -35,7 +36,8 @@ export function reads(attributes: EnvironmentNode["attributes"]): (node: Environ
 }
 
 export function busyKiosk(extra: Partial<EnvironmentCallContext> = {}) {
-  const { client, ...context } = { ...kioskContext(), ...extra };
+  const { client, ...base } = { ...kioskContext(), ...extra };
+  const context = { ...base, dispatch: extra.dispatch ?? createEnvironmentDispatcher(base) };
   const asked: string[][] = [];
   const permission: AutomationStudioActionPermissionCheck = async (declaration) => {
     asked.push([...declaration.consequences]);

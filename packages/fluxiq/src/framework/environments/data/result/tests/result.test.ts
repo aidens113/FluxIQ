@@ -14,7 +14,7 @@ import { extractionSummaryFromOutputs } from "../../../../automation-service/ser
 import { kioskEnvironment } from "../../../tests/made-up-environment.ts";
 import { attachEnvironmentDataCapture, environmentDataAnswer, environmentExtractionAccount, environmentRecordSchema, EnvironmentRunData, keepEnvironmentDataCapture, writeEnvironmentDataCapture } from "../../index.ts";
 import { memoryCaptures } from "../../tests/memory-captures.ts";
-import { SCOPE, ticketData, ticketResult, ticketRow } from "../../tests/ticket-data.ts";
+import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "../../tests/ticket-data.ts";
 
 const NONE = environmentHeldValues([]);
 const NAMES = { datasetId: "dataset.1", sourceKey: "call.1", schemaKey: "kiosk.read" };
@@ -107,7 +107,7 @@ describe("the rows a run keeps", () => {
     const kept = await sink.fromCall(CALL, automationStudioLlmEvidenceParseToolExecutionResult(answer, "mutate") as unknown as AutomationStudioLlmEvidenceToolExecutionResult);
     expect(kept).toMatchObject({ invalidCount: 0, truncated: false });
     expect(stored).toHaveLength(10_000);
-    expect(stored[1]).toEqual({ Ticket_name: "Harbour tour 1", price: 11, seats: "1 left" });
+    expect(stored[1]).toEqual({ [TICKET_NAME]: "Harbour tour 1", price: 11, seats: "1 left" });
   });
 
   it("have a schema made of their values: a declared type only where every value has it", () => {
@@ -116,7 +116,7 @@ describe("the rows a run keeps", () => {
     const data = ticketData(ticketResult(0, { columns, rows, asked: [] }));
     expect(environmentRecordSchema(data)?.fields.map((field) => [field.id, field.valueType])).toEqual([["a", "string"], ["b", "url"], ["c", "string"], ["d", "json"], ["e", "datetime"]]);
     expect(environmentRecordSchema(data, { items: true })?.fields.at(-1)).toMatchObject({ id: "f", valueType: "json" });
-    expect(environmentRecordSchema(ticketData(ticketResult(1)))).toMatchObject({ primaryKey: ["Ticket_name"], fields: [{ id: "Ticket_name", label: "Ticket name" }, { id: "price", valueType: "number", semanticType: "currency" }, { id: "seats" }] });
+    expect(environmentRecordSchema(ticketData(ticketResult(1)))).toMatchObject({ primaryKey: [TICKET_NAME], fields: [{ id: TICKET_NAME, label: "Ticket name" }, { id: "price", valueType: "number", semanticType: "currency" }, { id: "seats" }] });
   });
 
   it("have no schema when no column is shown, and a refused one when there are more than a record holds", () => {
@@ -134,9 +134,9 @@ describe("what the read says of itself", () => {
       columns: { price: "price" },
       found: [["44"]],
       sets: [
-        { kind: "alone", conditions: [0], rows: [{ Ticket_name: "Harbour tour 70", price: "44" }] },
-        { kind: "alone", conditions: [1], rows: [{ Ticket_name: "Harbour tour 72", seats: "" }] },
-        { kind: "together", conditions: [0, 1], rows: [{ Ticket_name: "Harbour tour 71" }] }
+        { kind: "alone", conditions: [0], rows: [{ [TICKET_NAME]: "Harbour tour 70", price: "44" }] },
+        { kind: "alone", conditions: [1], rows: [{ [TICKET_NAME]: "Harbour tour 72", seats: "" }] },
+        { kind: "together", conditions: [0, 1], rows: [{ [TICKET_NAME]: "Harbour tour 71" }] }
       ]
     });
     const read = automationStudioAnswerFirstResultReadOfCall(CALL, answer, [], undefined);
@@ -166,7 +166,7 @@ describe("what the read says of itself", () => {
       recordCount: 3,
       itemsSeen: 3_006,
       truncated: false,
-      fieldNames: ["Ticket_name", "price", "seats"],
+      fieldNames: [TICKET_NAME, "price", "seats"],
       missingFields: [],
       listContinues: { kind: "unknown", evidence: "unknown" },
       conditions: { applied: 3_006, kept: 3, rejected: [3_002, 2], alone: [3_001, 1], unfiltered: false }

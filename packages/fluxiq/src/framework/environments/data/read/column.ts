@@ -9,6 +9,6 @@ import type { EnvironmentDataColumn } from "@fluxiq/contracts/environment-nodes"
  *   step can be bound to; `shown` says whether the model sees the attributes
  *   the environment shows of it.
  * - `kept`: never shown. Its values are kept on the captured row, inside one
- *   value no model is shown (`EnvironmentReadData.keptId`).
+ *   value no model is shown (`ENVIRONMENT_KEPT_ID`).
  */
 export type EnvironmentReadColumn = { id: string; key: string; label: string; kind: "value" | "node" | "kept"; shown: boolean; declared: EnvironmentDataColumn };

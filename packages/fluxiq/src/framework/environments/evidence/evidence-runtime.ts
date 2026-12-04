@@ -4,7 +4,7 @@ import { environmentClientSession, environmentViewDigest } from "../views/index.
 import { environmentActTargets } from "./act-targets/index.ts";
 import type { EnvironmentCallContext } from "./call-context.ts";
 import { describeEnvironmentCall, environmentCoreLook, environmentJudgeEvidence, validateEnvironmentContinuation } from "./hooks/index.ts";
-import { environmentModelLens, environmentModelProjection, EnvironmentSeenValues } from "./model-text/index.ts";
+import { environmentModelLens, environmentModelProjection } from "./model-text/index.ts";
 import { resolveEnvironmentPlanParameters } from "./plan-parameters.ts";
 import { environmentRefusal } from "./refusal.ts";
 import { runEnvironmentNodeCall } from "./run-node/index.ts";
@@ -30,16 +30,18 @@ type FlowScope = { projectId: string; flowId: string };
  * look Core takes itself, for the before and after a judge is shown, which moves
  * nothing the model may name; the words a call names; what a judge is shown of an
  * answer; and whether the next call of a batch still stands. Which node an act was
- * on, so a lasting one is known again when its node moved, is `actTargets`.
+ * on, so a lasting one is known again when its node moved, is `actTargets`; a call
+ * of one of its actions asks Core to admit its act at the point it sends it
+ * (`admitsActsAtSend`), where its targets are found and it is permitted.
  *
- * What a model reads of any request is projected (`projectForModel`,
- * `./model-text/`): an identity record exactly as Core writes it keeps only the
- * attributes the environment shows; any other value shaped like a record or an
- * attribute map, however wrapped or written, is withheld whole; and text that
- * repeats a value the model is not shown, of a record in the request or of a
- * view a connected client sent, is withheld whole. So a value the environment
- * never shows (declared without `showToModel`, undeclared, a ref, or secret on
- * its node) never reaches a model by any path.
+ * A value the environment never shows (declared without `showToModel`,
+ * undeclared, a ref, or secret on its node) is in nothing written for a model:
+ * the view, an answer and a preview are made from shown attributes, a call is
+ * told by the words of those, and a client's own text is screened as it arrives
+ * (`../client-text/`). What a step keeps of its target is an identity record,
+ * which holds more than that, so every request is projected (`projectForModel`,
+ * `./model-text/`): a record Core wrote keeps only the attributes the
+ * environment shows. Nothing else in a request is read, searched or changed.
  *
  * What the model was shown in a run (`views`) goes when the run ends: every
  * call that can show or resolve an id asks Core to have it released at the end
@@ -56,7 +58,6 @@ type FlowScope = { projectId: string; flowId: string };
  */
 export function environmentEvidenceRuntime(context: EnvironmentCallContext, systemInstructions: NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["systemInstructions"]>): AutomationStudioLlmEvidenceRuntimeBinding {
   const { environment, names, store, views } = context;
-  const lens = environmentModelLens(environment);
   /** The Flows whose views a call has read back, until they are let go. */
   const readBack = new Set<string>();
   /** The words each of their ids had when a call named it, so a control a call took away is still said. */
@@ -95,7 +96,7 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
   return {
     domainId: names.domainId,
     deniedEvidenceKeys: ["ref"],
-    projectForModel: environmentModelProjection(lens, new EnvironmentSeenValues(lens, store)),
+    projectForModel: environmentModelProjection(environmentModelLens(environment)),
     observedStateKeys: ["view"],
     systemInstructions,
     projectJudgeEvidence: environmentJudgeEvidence(environment, names),
@@ -117,6 +118,7 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
       const session = environmentClientSession(environment, store);
       return session.ok ? environmentViewDigest(session.view) : undefined;
     },
+    admitsActsAtSend: ({ toolId, value }) => toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && typeof value.node === "string" && names.actionOf(value.node) !== undefined,
     actTargets: (scope) => environmentActTargets(context, (ask) => askedOnViews(scope, (shown) => (shown ? ask() : undefined)), scope),
     resolvePlanNodeParameters: (input) => onViews(input, () => resolveEnvironmentPlanParameters(context, input)),
     buildEnded: (build) => views.buildEnded(build)
@@ -139,7 +141,9 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
  * - outside every run, for the client session the call was made with, until
  *   that session leaves (`EnvironmentViewStore.onLeft`);
  * - outside every run with no one session to hold them for, until the call
- *   settles (the returned function, called when it does).
+ *   settles (the returned function, called when it does);
+ * - for a call still running when its run ended or its session left, until it
+ *   settles: what it shows after that is nobody's to name.
  *
  * Views a run holds are never let go by a session leaving or a call settling;
  * the run's end lets them go.
@@ -172,12 +176,14 @@ function viewHolds(context: EnvironmentCallContext, letGo: (key: string) => void
       release(key, scope);
     });
     if (held === "registered") holding.set(key, (holding.get(key) ?? 0) + 1);
-    if (held !== "outside") return () => {};
-    const session = environmentClientSession(environment, store);
-    outside.set(key, session.ok ? { scope, sessionId: session.sessionId } : { scope });
+    if (held === "outside") {
+      const session = environmentClientSession(environment, store);
+      outside.set(key, session.ok ? { scope, sessionId: session.sessionId } : { scope });
+    }
     return () => {
       const kept = outside.get(key);
-      if (kept !== undefined && kept.sessionId === undefined && !holding.has(key)) release(key, scope);
+      if (holding.has(key) || kept?.sessionId !== undefined) return;
+      release(key, scope);
     };
   };
 }

@@ -12,7 +12,7 @@ type Answer = Omit<ClientGatewayReportedActionResult, "commandId">;
  * An in-memory client for one environment, with no socket. It shows recorded
  * views (`screens`) and follows transition rules (`on`): an action on a node
  * moves it to another screen or answers data. It refuses what a real client
- * would: an undeclared action, parameters that do not fit, a node that is not
+ * would: a command that does not say whether its action can last, an undeclared action, parameters that do not fit, a node that is not
  * showing, and an action the node does not offer. It sends and receives the
  * client gateway's own messages, so it attaches to any gateway link.
  */
@@ -49,10 +49,12 @@ export function createTestEnvironmentClient(environment: Environment, options: T
     await requireLink().send("client.state_update", environmentViewUpdate(environment, viewNow()));
   }
 
-  function decide(actionType: string, parameters: JsonObject | undefined): { answer: Answer; performed?: TestEnvironmentPerformed } {
-    const failed = (error: string, message: string): { answer: Answer } => ({ answer: { status: "failed", error, message } });
+  function decide(actionType: string, parameters: JsonObject | undefined, lasting: unknown): { answer: Answer; performed?: TestEnvironmentPerformed } {
+    // Everything refused here is refused before anything is done, and says so.
+    const failed = (error: string, message: string, retryable = true): { answer: Answer } => ({ answer: { status: "failed", error, message, failure: { category: "action_failed", code: error, retryable, stage: "dispatch", effect: "unacted" } } });
+    if (typeof lasting !== "boolean") return failed("environment_client.lasting_missing", "the command did not say whether its action can make a lasting change.", false);
     const command = environmentParseCommand(environment, actionType, parameters);
-    if (!command.ok) return failed(command.error, command.message);
+    if (!command.ok) return failed(command.error, command.message, false);
     const view = viewNow();
     // Messages name a node by its parameter or its place in the view, never by its ref: a message can reach the model.
     for (const [param, ref] of Object.entries(command.refs)) {
@@ -94,8 +96,8 @@ export function createTestEnvironmentClient(environment: Environment, options: T
         return;
       }
       if (message.type !== "server.execute_action") return;
-      const command = message.payload as { commandId: string; actionType: string; parameters?: JsonObject };
-      const outcome = decide(command.actionType, command.parameters);
+      const command = message.payload as { commandId: string; actionType: string; parameters?: JsonObject; lasting?: unknown };
+      const outcome = decide(command.actionType, command.parameters, command.lasting);
       if (outcome.performed !== undefined) done.push(outcome.performed);
       await requireLink().send("client.action_result", { commandId: command.commandId, ...outcome.answer });
     }

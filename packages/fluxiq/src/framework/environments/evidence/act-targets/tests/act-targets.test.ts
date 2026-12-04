@@ -101,14 +101,14 @@ describe("a landed act whose node moved", () => {
 });
 
 describe("another node", () => {
-  it("is another act: another control, another exact name, another input", async () => {
+  it("is another act: another control, another exact name; and another input waits for a look", async () => {
     const { record } = kioskTask(paymentScreen());
     record.settled({ actionId: "kiosk.pay", parameters: payRecord(400, "a/pay"), consequences: MONEY, stage: "run" }, { effectApplied: true, words: { what: "", where: "" } });
     const free = (parameters: JsonObject, actionId = "kiosk.pay") => record.admit({ actionId, parameters, consequences: MONEY, stage: "run" }).kind;
     expect(free(payRecord(400, "a/pay"))).toBe("already_done");
-    expect(free(payRecord(400, "a/pay", { text: "Pay later" }))).toBe("run");
+    expect(free(payRecord(400, "a/pay", { text: "Pay later", handle: "pay-later" }))).toBe("run");
     expect(free(payRecord(400, "a/pay", { handle: "pay-other" }))).toBe("run");
-    expect(free({ ...payRecord(400, "a/pay"), amount: 20 })).toBe("run");
+    expect(free({ ...payRecord(400, "a/pay"), amount: 20 })).toBe("look_first");
     // However little it weighs, a value compared exactly that differs is another node.
     record.settled({ actionId: "kiosk.pay", parameters: payRecord(1, "c/pay", { handle: "pay-desk", pin: 1 }), consequences: MONEY, stage: "run" }, { effectApplied: true, words: { what: "", where: "" } });
     expect(free(payRecord(9, "d/pay", { handle: "pay-desk", pin: 1 }))).toBe("already_done");
@@ -131,7 +131,8 @@ describe("another node", () => {
     expect((await task.act("pay", { target: harbour, amount: 1 }, MONEY)).resultCode).toBe("kiosk.pay.done");
     expect((await task.act("pay", { target: harbour, amount: 1 }, MONEY)).resultCode).toBe(DONE);
     expect((await task.act("pay", { target: night, amount: 1 }, MONEY)).resultCode).toBe("kiosk.pay.done");
-    expect((await task.act("pay", { target: night, amount: 1 }, MONEY)).resultCode).toBe(DONE);
+    // Its control went with the list, so the press is refused before the record is asked.
+    expect((await task.act("pay", { target: night, amount: 1 }, MONEY)).resultCode).toBe("environment.node.gone");
     expect(task.sent()).toBe(2);
     expect(new Set(task.record.acts().map(({ id }) => id)).size).toBe(2);
     expect(automationStudioAttemptActSeed({ data: task.record.data() })!.acts).toHaveLength(2);

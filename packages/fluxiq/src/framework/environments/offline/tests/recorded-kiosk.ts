@@ -59,7 +59,7 @@ export async function runOnRecording(trace: OpenTrace, steps: readonly SavedKios
   const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5_000, channelScope: { current: () => current } });
   const source = { store: trace.store, traceId: trace.traceId };
   const engine = await ClientGatewayTraceStateEngine.load({ ...source, gateway, clock: { advance: async () => undefined }, contractVersions: { protocol: CLIENT_GATEWAY_PROTOCOL_VERSION }, domain: options.domain ?? environmentTraceStateDomain(environment, names) });
-  const acts = environmentOfflineEngineActs(environment, kioskRules, names)({ gateway, source });
+  const acts = environmentOfflineEngineActs(environment, kioskRules, names)({ gateway, source, projectId: "project.kiosk" });
   engine.attach("scope.kiosk");
   current = "scope.kiosk";
   await engine.deliverOpening();

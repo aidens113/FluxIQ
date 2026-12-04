@@ -368,7 +368,7 @@ const client = createTestEnvironmentClient(kiosk, {
 
 // Hand it the message the engine would send, and see what it did.
 await client.attach({ send: async () => {} });
-await client.receive({ type: "server.execute_action", payload: { commandId: "1", actionType: "kiosk.press", parameters: { target: "day" } } });
+await client.receive({ type: "server.execute_action", payload: { commandId: "1", actionType: "kiosk.press", lasting: false, parameters: { target: "day" } } });
 assert.equal(client.screen(), "checkout");
 console.log("The kiosk environment works.");
 ```

@@ -15,7 +15,7 @@ export type EnvironmentSentCall = {
   targets: readonly EnvironmentSightTarget[];
   /** Whether every target was found in the view. */
   placed: boolean;
-  /** Whether the environment says it does something lasting, of the targets found; one it cannot say it of does. */
+  /** Whether it does something lasting: it was sent as one that can, or the environment says so of the targets found; one it cannot say it of does. */
   lasts: boolean;
   /** Whether it may do something lasting: it does, or its targets are not known. */
   mayLast: boolean;
@@ -35,7 +35,7 @@ export function environmentSentCall(environment: EnvironmentWithTrace, names: En
   for (const target of targets) if (target.node !== undefined) nodes[target.path] = environmentNodeIdentityRecord(rules, target.node).attributes;
   const call: EnvironmentActionCall = { action: name, params, nodes };
   const placed = targets.every((target) => target.node !== undefined);
-  const lasts = doesLast(environment, call);
+  const lasts = operation.lasting === true || doesLast(environment, call);
   return {
     action, call, targets, placed, lasts,
     mayLast: !placed || lasts,

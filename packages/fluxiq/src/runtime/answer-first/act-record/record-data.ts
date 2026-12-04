@@ -12,7 +12,7 @@ const CONTRACT_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "clas
 const ROW_KEYS: ReadonlySet<string> = new Set(["row", "handles", "fields", "paths", "commonPaths", "reads"]);
 const FIELD_KEYS: ReadonlySet<string> = new Set(["words", "lettered", "common"]);
 const FORM_KEYS: ReadonlySet<string> = new Set(["key", "actionId", "inputs", "nodes"]);
-const EVIDENCE_KEYS: ReadonlySet<string> = new Set(["digest", "exact"]);
+const EVIDENCE_KEYS: ReadonlySet<string> = new Set(["digest", "exact", "uncounted"]);
 const PLACE_KEYS: ReadonlySet<string> = new Set(["rows", "path"]);
 const STAGES: ReadonlySet<unknown> = new Set(["exploration", "forward", "trial", "run"]);
 
@@ -60,7 +60,7 @@ function rowRead(value: unknown): value is AutomationStudioAttemptActNotedRow {
 
 function formRead(value: unknown): value is AutomationStudioAttemptActTargetForm {
   return isRecord(value) && onlyKeys(value, FORM_KEYS) && typeof value.key === "string" && typeof value.actionId === "string" && typeof value.inputs === "string"
-    && isRecord(value.nodes) && Object.values(value.nodes).every((node) => isRecord(node) && Object.values(node).every((evidence) => isRecord(evidence) && onlyKeys(evidence, EVIDENCE_KEYS) && typeof evidence.digest === "string" && (evidence.exact === undefined || evidence.exact === true)));
+    && isRecord(value.nodes) && Object.values(value.nodes).every((node) => isRecord(node) && Object.values(node).every((evidence) => isRecord(evidence) && onlyKeys(evidence, EVIDENCE_KEYS) && typeof evidence.digest === "string" && (evidence.exact === undefined || evidence.exact === true) && (evidence.uncounted === undefined || typeof evidence.uncounted === "string")));
 }
 
 function placeRead(value: unknown): boolean {

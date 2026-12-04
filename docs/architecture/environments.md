@@ -126,7 +126,7 @@ A secret value never leaves the client, and Core never keeps one:
 | `weight` | How much the attribute counts toward "the same node". Absent or 0 means it is not used for matching. |
 | `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. When omitted it is inferred from the value: a string is `text`, a number or flag is `exact`, a list is `set`, a box is `bounds`, any other map is `pairs`. |
 | `showToModel` | The model sees the attribute. Absent or false means never. |
-| `modelFormat` | How a shown attribute is written: `named` (`name="value"`, the default), `value` (the value alone), `quoted` (`"value"`), `flag` (the bare name when true, nothing when false) or `node` (below). |
+| `modelFormat` | How a shown attribute is written: `named` (`name="value"`, the default), `value` (the value alone, quoted unless it is one plain word), `quoted` (`"value"`), `flag` (the bare name when true, nothing when false) or `node` (below). |
 | `separators` | For a `path` comparison: the characters, besides whitespace, that split a path into segments. Absent means `/` and `.`. An environment whose paths use other punctuation lists it here, for example `"/.:"`. |
 
 **An attribute that refers to another node.** With `modelFormat: "node"` the value is the `ref` of
@@ -304,42 +304,25 @@ as they were then, under a line that says so, and an id among them that no longe
 refused as changed. What Core captured is never shortened: folding changes only what the model
 reads.
 
-A shown value never starts a new line: line breaks in it, including the Unicode line and paragraph
-separators, are written so that each node stays on its own line.
+A shown value never starts a new line, and text a client wrote never reads as the rest of one: line
+breaks, including the Unicode line and paragraph separators, are escaped, and a `value` string or a
+context entry is quoted unless it is one plain word.
 
 **Nothing else reaches a model.** The model passes only ids; it never sees a ref, a secret, or an
-attribute without `showToModel`. Where Core writes model text from something other than a rendered
-view (a saved Flow read back into a draft, a judge's trail of a run, a repair's feedback), the
-binding's `projectForModel` applies two lines of defence.
+attribute without `showToModel`. Everything written for a model is made from shown attributes: the
+view, an answer, a preview, a call's words. What a saved step keeps of its target is an identity
+record, which holds more, so the binding's `projectForModel` projects every request by the closed
+shapes Core writes: a record (`{attributes}`), a row's node (`{rowNode: {attributes}}`) and a value
+kept for the result only. A record keeps its shown attributes and no id. No text, key or number is
+searched, and what Core or the person wrote is sent as it is.
 
-- **By shape.** The only source of record text is a typed identity record: an object whose only key
-  is `attributes`, holding a plain map of attribute values (`environmentSavedNode`). It is written
-  with its shown attributes only, in declared order, and no id
-  (`environmentRecordForModel`). Any other record-like value is withheld whole, at any depth: an
-  object with an `attributes` key in any spelling or case, or with two or more declared attribute
-  keys at least one of which is not shown. Text that carries such a record, in any quoting, case
-  or encoding, is withheld whole too. A withheld record reads as the fixed sentence and
-  `(environment.record_withheld)`.
-- **By value.** The hidden values of every record met in the request, and of every view a
-  connected client sent (refs, those another node's attribute holds included, and attributes the
-  model is not shown), are held for the session.
-  Any text, key or number that repeats one as whole words is replaced whole by the sentence and
-  `(environment.value_withheld)`. A value with fewer than three letters or digits is not held, and
-  neither is one every word of which the model is shown elsewhere (in a shown attribute, the view's
-  context, an action name or the environment's own text). Flags and boxes are never held. The values held for a
-  session are dropped when it leaves.
-
-The fixed sentence (`ENVIRONMENT_TEXT_WITHHELD_SENTENCE` in `@fluxiq/contracts/environment-nodes`)
-names nothing of the value. A text holds a value only when the value's tokens appear in order as
-whole words; text is compared after Unicode normalization and lower-casing, so "on" is not found
-in "connection" and `4821` matches `4,821`. The screen replaces the whole text, never a part of it.
-
-When a client's answer to an action has a message, an error, `data` or a failure record, the same
-whole-text screen is applied to each string in it (`screenEnvironmentClientAnswer`), against every
-ref, every secret value and every value of an attribute the model was not shown that the call saw.
-The text is replaced by the sentence plus the result's code. A machine code that holds such a value
-becomes the result's own code, so the failure record still reads. Numbers inside `data` are not
-screened.
+A client's own free text (a message, an error, `data`, a failure record) is screened as it arrives
+(`screenEnvironmentClientAnswer`) against the views that call saw: the span that repeats, as whole
+words, a ref, a secret value the answer carries or a value the model is not shown is replaced by
+`[withheld]`, and the rest stands. Text is compared after Unicode normalization and lower-casing, so
+"on" is not found in "connection" and `4821` matches `4,821`. A value the model reads elsewhere is not
+held, and nothing is kept between calls or sessions. A machine code that holds such a value becomes
+the result's own code.
 
 The opening view reaches the model before its first decision, and each result brings the newest
 one, whole, which every decision carries. There is no tool whose only job is to look.
@@ -403,12 +386,24 @@ the Flow's own nodes use, work out the consequences of the call on the targets t
 the live path's function, and refuse it when an act class is unknown
 (`environment.invalid_lasting`) or when it would do more than the step was recorded or permitted
 for (`environment.permission_not_recorded`). What that is, for a saved Flow's step, is the
-consequences its node declares (`metadata.declaredConsequences`); a declaration that cannot be read
-permits nothing. A step that declares none (a recorded act) is judged by the target it was saved on,
+consequences its node declares (`metadata.declaredConsequences`). A declaration that cannot be read,
+or names a class Core does not know, refuses the step before anything is sent, as it does a live call
+(`environment.consequences_unreadable`). Parameters a live call could not be made with, or a
+declaration the action requires and the step does not make, refuse it the same way
+(`environment.invalid_params`, `environment.consequences_undeclared`). A step that declares none (a recorded act) is judged by the target it was saved on,
 and one whose target a row gives by the class its action always has. A target found again after a permission wait must be
 the identity that was approved, in the same client session (`environment.client_changed`,
 `environment.node.changed`). A parameter that still holds a binding the run has not supplied is
 refused as `environment.parameter_unbound` and never sent as it stands.
+
+**The act goes on the record at the point it is sent.** A call is on Core's record of what the task
+did only once its targets are found and it is permitted, right before its first send, in the form the
+step is saved in and with the classes it was gated on (`admitsActsAtSend`, `admitAct`). A repeat of an
+act already done is refused there and nothing is sent; a call whose targets never resolve begins
+nothing; an act that began and whose answer never came stays on the record. Core finds the targets
+again after that, and nothing waits between and the send. A step run again goes the same way. A
+command the gateway does not take (a session that is not ready) was not sent, so it did nothing and
+is made again.
 
 Core then sends the client the action with its own ref for each node parameter. A step the model
 took is written into the Flow as the environment node's identity, not its id or its ref, so a later
@@ -427,10 +422,25 @@ or nodes is read too.
   and shown counted, and reads more with `core.show_more`. It never sees a column the client marks
   `hidden`, a column the client did not declare, a column read from an attribute the environment does
   not show, or a ref.
+- A column goes by an id made of its key alone, never of its place or of the columns beside it: the key
+  itself where it is a plain name, else the key spelled plainly with a short digest of it. A step or a
+  dataset saved on a column therefore gets that column's values in every later read, and nothing where
+  the column did not come.
+- Nobody declared the keys of a bare list, so the environment's opt-in decides: a key named as an
+  attribute the environment shows is a shown column, a key whose values are all nodes is a node column,
+  and every other key is captured and shown to nobody.
+- What a client calls things (a column's key and label, a nested key, the names a call was read by) is
+  its text, and passes the screen a cell's text does wherever anyone reads it.
 - A node in a row becomes the row's own node, an identity record Core wrote, which a step of a repeat
   may be bound to.
 - The node has a `rows` output, which a repeat walks. Data a saved step cannot read whole fails it
   (`environment.data_malformed`, `environment.data_capture_unread`) rather than handing on a part.
+- Rows a client streams are read back whole from the project's own captures, checked against their
+  receipts, by one reader for a model's call, a step run again, a saved Flow's step and the offline
+  engine. So a Flow made from a streamed read runs again with no model call.
+- Rows a project's captures cannot take are shown to the model as read and are no result: the call
+  says they were not kept (`environment.data_capture_unwritten`), and an act it made still counts as
+  made.
 - A saved read keeps where its rows go in a parameter Core adds, `recordOutput`, which the client never
   receives and no data action may declare (`environment.invalid_params`). The node's answer is `data`,
   every row whole, and `records`, the declared columns that are saved.
@@ -471,6 +481,10 @@ model never sees them. What the model declares in the `consequences` of its own 
 what the environment says; neither is dropped for the other. A lasting call asks a plain
 permission question. When the answer is no, nothing is sent to the client.
 
+The question names everything the call is on, in the words the environment shows of it, and every
+value the call is made with. It never says a value the model may not read, and a target or value that
+exists only when the Flow runs is said as that. No target is ever left out of it.
+
 `null` or `undefined` from `lastingAct` (or from an action's `lasting`) means the act is not
 lasting. Unknown classes are refused, never ignored. A class from an action's `lasting` or from
 `lastingAct` must be one of `change`, `send`, `money` and `delete`; anything else that is not
@@ -506,6 +520,21 @@ so an act that landed is known again when its node moved:
   model declared.
 
 Not yet wired: Core's attempt and real runs do not yet pass `actTargets` to the record.
+
+**What a call did is read in one place** (`framework/environments/call-outcome/`), live, replayed,
+dispatched and offline, from the answer and the consequences the call was gated on:
+
+- Done, where the environment reads its client as saying so. Rows that cannot be read or kept after
+  that are a failed read: the act stands as made, and is not made again for its data.
+- Nothing, only where somebody who can know says so: Core's gateway, of a command it refused before
+  sending or one its client never received; or the client, in a failure record stating `unacted`, of a
+  command it refused before acting or an act it saw refused.
+- Unknown, for everything else: a lost answer, whatever its client says beside it, and a failure with
+  no record or one that does not state the effect. A lasting call then stays on the record as one that
+  may have been made, is settled by looking, and is never made again on a guess.
+
+A call that cannot last is made again wherever its answer was lost, and any call is made again where
+it was never sent.
 
 ## Scope
 
@@ -583,15 +612,23 @@ await client.start();
   `environment_client.view_refused`.
 - `perform(action, refs, params)` does one declared action. `refs` holds the client's own ref for
   each node parameter, and `params` every other parameter, already checked against the action.
-  It answers `{ status?, view?, data?, message?, error? }`. A throw is a failed result.
+  It answers `{ status?, view?, data?, message?, error?, acted? }`. A throw is a failed result that
+  does not say whether the act was made. A `failed` with `acted: false` says the host made sure
+  nothing was done (`environment_client.nothing_done`, retryable and `unacted`); without it, a failed
+  act may have been made, and a lasting one is not made again on a guess.
   Without a `view`, the client captures one after the act.
+- **What lasts is Core's to say.** Each command carries `lasting`: whether the consequences Core gated
+  the call on (the action's, `lastingAct`'s, or the caller's own declaration) are any. The client keeps
+  it with the command and answers by it. A command without it is refused, never carried out
+  (`environment_client.lasting_missing`). The client never works it out from the environment, which
+  cannot know what a caller declared.
 - If the act ran but the environment afterwards fails the check or cannot be captured, the result
   is `unknown`, never `failed`: Core cannot tell the act did not land.
 - A command id is carried out at most once, on one connection or after any reconnect. One that
   comes again is answered from what the client kept and `perform` is not called again; when the
   client no longer holds that answer, it answers `environment_client.answer_not_kept`: `failed`,
-  retryable and `unacted` when the act cannot commit, `unknown` with an ambiguous effect when it
-  can, or when the client did not record which. When Core asks what became of a command
+  retryable and `unacted` when the command was sent as one that cannot last, `unknown` with an
+  ambiguous effect when it can, or when the client did not record which. When Core asks what became of a command
   (`server.reconcile_command`), the client answers from what it kept, never by acting.
 - **Recorded before it acts.** Before carrying a command out, the client keeps the mark that it was
   received, then its in-flight record. An act that can make a lasting change is carried out only
@@ -601,8 +638,8 @@ await client.start();
   lost always reads as received, never as `not_seen`.
 - A command left without an answer, because the client stopped while carrying it out or its answer
   could not be sent, is reported as `environment_client.interrupted` the next time the client
-  connects, and never made again: `failed`, retryable and `unacted` for an act that cannot commit,
-  `unknown` for one that can. Give `storage`, a storage area that outlives the process, for this to
+  connects, and never made again: `failed`, retryable and `unacted` for a command sent as one that
+  cannot last, `unknown` for one that can. Give `storage`, a storage area that outlives the process, for this to
   hold across a restart; without it the client keeps this in memory.
 - **Retirement.** Core tells a client that a command is settled for good with
   `server.retire_commands` (`{ commandIds }`). It does so once it has closed the command (its
@@ -631,18 +668,18 @@ await client.start();
   the id is kept. This covers a client that was away when a command was retired, and a Core
   that restarted and lost track of its retirements.
 - **Questions that name the command.** `server.reconcile_command` may carry the `sessionId` the
-  command was sent on, its `actionType` and its `parameters`. Core asks only about a command it
+  command was sent on, its `actionType`, its `parameters` and its `lasting`. Core asks only about a command it
   still has open. A client answers `not_seen` only for a command sent on a session its own
   storage recorded: it records each session it holds in the same storage area as the ids it
   received, so no mark on a recorded session means the command never came. A store that is new
   or was emptied vouches for nothing, and a session on which a command could not be recorded is
   no longer vouched for. Session records stay bounded against a Core that never declares: one
   that no open session, kept mark, in-flight record or latest declaration needs is dropped at the
-  second new session after it was stored, which only turns a later `not_seen` into `unknown`. For any other command it answers `unknown`, adding `lasting` from the
-  environment's own commit rule when the act was named. `lasting: false` on `unknown` means the
-  act cannot make a lasting change, and Core settles it as `failed`, retryable and `unacted`
-  (`client_gateway.command_unknown_not_lasting`) so the ordinary retry follows. Any other
-  `unknown` stays uncertain and is held back.
+  second new session after it was stored, which only turns a later `not_seen` into `unknown`. For any other command it answers `unknown`, with the `lasting` it
+  recorded or the question named. Core goes by what it sent the command as, never by that answer: one
+  that cannot last settles as `failed`, retryable and `unacted`
+  (`client_gateway.command_unknown_not_lasting`) so the ordinary retry follows, and one that can
+  stays uncertain and is held back.
 - `record(emit)` is called once at start, to report a person's own acts.
 
 **Settling is the client's `settled` flag**, set in the view it sends. It is never a wait in Core.

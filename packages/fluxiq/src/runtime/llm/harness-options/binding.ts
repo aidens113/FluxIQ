@@ -21,6 +21,7 @@ import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bo
 import type { AutomationStudioFlowScriptGuidance } from "../../flow-authoring/bootstrap/script-guidance/index.ts";
 import type { AutomationStudioLlmModelProjection } from "../model-projection/index.ts";
 import type { AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
+import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import {
   AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
@@ -146,6 +147,13 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
   flowScriptGuidance?: AutomationStudioFlowScriptGuidance;
   /** What the domain says of the nodes a Flow's acts are on, so a lasting act is known again when its node moved (`../../answer-first/act-record/targets/`). */
   actTargets?(scope: { projectId: string; flowId: string }): AutomationStudioAttemptActTargets;
+  /**
+   * Whether a call asks Core to admit its act at the point it sends it
+   * (`executeTool`'s `admitAct`), once it knows what it acts on and is
+   * permitted, rather than being admitted before it is handed over. Only the
+   * domain knows which of its calls do. Absent, none does.
+   */
+  admitsActsAtSend?(call: { toolId: string; value: JsonObject }): boolean;
   /**
    * What a call names, in words a person reads: the control its handle names
    * on the page the domain last showed, and the words it types or looks for --
@@ -371,6 +379,13 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
      * `permitted: true`; see `AutomationStudioHarnessOptionExecution.permission`.
      */
     permission: AutomationStudioActionPermissionCheck;
+    /**
+     * Core's record of what the task did, asked once and right before the act
+     * is sent, by a call `admitsActsAtSend` answers yes to
+     * (`../act-admission/`). Such a call sends its act only when admitted, and
+     * otherwise answers with the answer it is given.
+     */
+    admitAct?: AutomationStudioLlmActAdmission;
   }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
   /**
    * What the state was at one moment, as an opaque digest Core only ever
@@ -732,6 +747,7 @@ function executionFor(binding: AutomationStudioLlmEvidenceRuntimeBinding, toolId
     // declares one, and otherwise the free look, which is where a domain says
     // "you are not there yet, and here is where you are meant to be".
     ...(startLocation === undefined ? {} : { startLocation }),
-    permission: input.permission
+    permission: input.permission,
+    ...(input.admitAct === undefined ? {} : { admitAct: input.admitAct })
   });
 }

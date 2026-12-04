@@ -1,7 +1,6 @@
 import { environmentDataResultSchema, environmentHeldValues, screenEnvironmentText, withoutEnvironmentSecretValues, type Environment, type EnvironmentDataResult } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { EnvironmentNodeRules } from "../../../../runtime/environment-nodes/index.ts";
-import { environmentColumnId } from "./column-id.ts";
 import { environmentReadColumns } from "./columns.ts";
 import { environmentCoreRow } from "./core-row.ts";
 import type { EnvironmentReadData } from "./data.ts";
@@ -19,8 +18,6 @@ import { environmentSecretAttributeValues } from "./secret-values.ts";
  */
 export type EnvironmentDataReading = { status: "rows"; data: EnvironmentReadData } | { status: "other" } | { status: "malformed"; issues: string[] } | { status: "capture_needed" };
 
-/** The name of the record that keeps a row's never-shown values, made different from every column. */
-const KEPT = "not_shown";
 /** The code said where a text of a row repeats a secret value of the answer. */
 const WITHHELD = "environment.value_withheld";
 
@@ -29,7 +26,8 @@ const WITHHELD = "environment.value_withheld";
  * or value is left out but what is secret: a column the call did not ask for,
  * one the model is not shown and one the client never declared are all kept. A
  * text that repeats a secret (an attribute any node of the answer marks secret,
- * or its own row's value of a secret column) is withheld whole.
+ * or its own row's value of a secret column) is withheld whole, and what a
+ * client calls things (a key, a label, a name in the call) is text too.
  * `captured` is the records of the capture the answer names, read back through
  * the project's authorized reader, where the rows were streamed.
  */
@@ -48,14 +46,14 @@ export function readEnvironmentData(environment: Environment, rules: Environment
 }
 
 function asHeld(environment: Environment, rules: EnvironmentNodeRules, result: Pick<EnvironmentDataResult, "columns"> & Partial<EnvironmentDataResult>, given: readonly JsonObject[], answered: JsonValue): EnvironmentReadData {
-  const columns = environmentReadColumns(environment, result.columns);
+  const everywhere = environmentHeldValues(environmentSecretAttributeValues(answered));
+  const text = (value: string): string => screenEnvironmentText(value, everywhere, WITHHELD);
+  const columns = environmentReadColumns(environment, result.columns, text);
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const secretKeys = new Set(result.columns.filter((column) => column.secret === true).map((column) => column.key));
-  const keptId = environmentColumnId(KEPT, new Set(columns.map((column) => column.id)), columns.length);
-  const everywhere = environmentHeldValues(environmentSecretAttributeValues(answered));
   const rowOf = (row: Readonly<Record<string, unknown>>): JsonObject => {
-    const own = environmentHeldValues([...secretKeys].flatMap((key) => (Object.hasOwn(row, key) ? [row[key]] : [])));
-    return environmentCoreRow(rules, byKey, secretKeys, keptId, withoutEnvironmentSecretValues(row), (text) => screenEnvironmentText(screenEnvironmentText(text, everywhere, WITHHELD), own, WITHHELD));
+    const own = environmentHeldValues(Object.entries(row).flatMap(([key, value]) => (secretKeys.has(key) ? [value] : [])));
+    return environmentCoreRow(rules, byKey, secretKeys, withoutEnvironmentSecretValues(row), (value) => screenEnvironmentText(text(value), own, WITHHELD));
   };
   const shownId = (key: string | undefined): string | undefined => {
     const column = key === undefined ? undefined : byKey.get(key);
@@ -64,15 +62,14 @@ function asHeld(environment: Environment, rules: EnvironmentNodeRules, result: P
   const data: EnvironmentReadData = {
     columns,
     rows: given.map(rowOf),
-    keptId,
     asked: (result.asked ?? []).flatMap((key) => shownId(key) ?? []),
     assumptions: (result.assumptions ?? []).flatMap((entry) => {
       const column = shownId(entry.column);
-      return column === undefined ? [] : [{ path: entry.path, written: entry.written, column, how: entry.how, score: entry.score }];
+      return column === undefined ? [] : [{ path: text(entry.path), written: text(entry.written), column, how: entry.how, score: entry.score }];
     })
   };
   if (result.coverage !== undefined) data.coverage = result.coverage;
-  if (result.list !== undefined) data.list = result.list;
+  if (result.list !== undefined) data.list = result.list.place === undefined || text(result.list.place) === result.list.place ? result.list : { key: result.list.key };
   if (result.conditions !== undefined) {
     data.conditions = {
       tested: result.conditions.tested.map((condition) => {

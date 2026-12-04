@@ -5,6 +5,31 @@ import { ClientGatewayCommandContext, ClientGatewayCommandLedgerController, Clie
 import { ClientGatewayCommandUnsentRefusal as Unsent } from "../../client-gateway/service/command-ledger/index.ts";
 
 describe("ClientGatewayRuntimeTransport", () => {
+  it("tells the gateway's audit of a subscriber that fails on an event, leaves nothing unhandled, and goes on", async () => {
+    const unhandled: unknown[] = [];
+    const hear = (error: unknown): void => { unhandled.push(error); };
+    process.on("unhandledRejection", hear);
+    const gateway = new ClientGatewayService({ commandTimeoutMs: 1000 });
+    const transport = new ClientGatewayRuntimeTransport({ gateway });
+    let failing = true;
+    const heard: string[] = [];
+    transport.onEvent(async (event) => {
+      if (failing) throw new RangeError("Maximum call stack size exceeded");
+      heard.push(event.type);
+    });
+    const paired = await pairGatewayClient(gateway, "extension.deep", "user.web");
+    await gateway.receive(paired.sessionId, clientMessage("client.state_update", { state: {} }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gateway.snapshot().auditLog.filter((entry) => entry.type === "runtime.event_not_forwarded").map((entry) => entry.metadata)).toContainEqual({ sessionId: paired.sessionId, eventType: "client.state_update", error: "RangeError" });
+    failing = false;
+    await gateway.receive(paired.sessionId, clientMessage("client.state_update", { state: {} }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heard).toHaveLength(1);
+    expect(unhandled).toEqual([]);
+    process.off("unhandledRejection", hear);
+    await gateway.close();
+  });
+
   it("lifts a measured payload fact from ordinary and completed durable results without changing the wire result", async () => {
     for (const durable of [false, true]) {
       let record: ClientGatewayCommandRecord | null = null;

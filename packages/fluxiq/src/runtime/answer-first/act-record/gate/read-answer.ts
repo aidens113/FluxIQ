@@ -46,6 +46,8 @@ export type AutomationStudioAttemptActAnswerRead = {
   /** An observation: it read, it answered, and it was not refused. */
   looked: boolean;
   ranWith?: { actionId?: string; parameters?: JsonObject };
+  /** The classes the step it ran as states (`draft.ranWith.consequences`), where it states any list of them. */
+  consequences?: string[];
   actedOn?: string;
   location?: string;
   /** For a press in no list, the words of the control's own card as the domain read them before it (`actedOnCard`): what its line names (`../item-names.ts`), never a row tie. */
@@ -74,6 +76,7 @@ export function automationStudioAttemptActAnswerRead(answer: JsonValue | Automat
   return {
     applied, uncertain, observe, looked,
     ...(parameters ? { ranWith: { ...(actionId ? { actionId } : {}), parameters } } : {}),
+    ...(Array.isArray(ranWith?.consequences) ? { consequences: ranWith.consequences.filter((word): word is string => typeof word === "string") } : {}),
     ...(typeof evidence?.actedOnItem === "string" ? { actedOn: evidence.actedOnItem } : typeof evidence?.actedOn === "string" ? { actedOn: evidence.actedOn } : {}),
     ...(typeof evidence?.location === "string" ? { location: evidence.location } : {}),
     ...(typeof evidence?.actedOnCard === "string" ? { card: evidence.actedOnCard } : {}),

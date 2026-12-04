@@ -38,6 +38,10 @@ export type KioskLane = {
   /** The client's gateway session, and its way in: what it sends reaches Core as this session's messages. */
   sessionId: string;
   send: ClientGatewayConnectionSender;
+  /** Ends the client's session, as a client that went away. */
+  away(): void;
+  /** The same client on a session of its own again, paired and showing what it shows. */
+  back(): Promise<void>;
   /** Every model request the instance made, of every kind, in order. */
   requests: AutomationStudioLlmTaskRequest[];
   run(body: unknown, given?: { script?: readonly KioskDecision[]; judge?: readonly unknown[]; answers?: (event: FluxNodeRunEvent) => FluxNodeEventAnswer | undefined }): Promise<KioskRun>;
@@ -142,16 +146,21 @@ export async function kioskLane(cleanups: (() => Promise<void>)[], world: { scre
 
   const client = createTestEnvironmentClient(kioskEnvironment, { screens: world.screens, on: world.on, clientId: "kiosk.test-client" });
   const gateway = fluxiq.programs.clientGateway;
-  const session = gateway.connect({ socket: { send: (raw) => { void client.receive(JSON.parse(raw) as { type: string; payload?: unknown }); } } });
   let message = 0;
+  let sessionId = "";
   const send: ClientGatewayConnectionSender = async (type, payload) => {
     message += 1;
-    await gateway.receive(session.sessionId, { id: `kiosk.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type, payload } as ClientGatewayClientMessage);
+    await gateway.receive(sessionId, { id: `kiosk.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type, payload } as ClientGatewayClientMessage);
   };
-  await client.attach({ send });
-  const pairing = gateway.snapshot().pairings.find((each) => each.requestedBySessionId === session.sessionId);
-  if (!pairing) throw new Error("the kiosk client asked for no pairing");
-  await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.owner" });
+  const back = async (): Promise<void> => {
+    sessionId = gateway.connect({ socket: { send: (raw) => { void client.receive(JSON.parse(raw) as { type: string; payload?: unknown }); } } }).sessionId;
+    await client.attach({ send });
+    const pairing = gateway.snapshot().pairings.find((each) => each.requestedBySessionId === sessionId);
+    if (!pairing) throw new Error("the kiosk client asked for no pairing");
+    await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "kiosk.owner" });
+  };
+  await back();
+  const away = (): void => { gateway.disconnect(sessionId); };
 
   const run: KioskLane["run"] = async (body, given = {}) => {
     const parsed = parseFluxNodeRunRequest(body);
@@ -177,7 +186,7 @@ export async function kioskLane(cleanups: (() => Promise<void>)[], world: { scre
       clearTimeout(guard);
     }
   };
-  return { fluxiq, fluxNodes, client, sessionId: session.sessionId, send, requests, run };
+  return { fluxiq, fluxNodes, client, sessionId, send, away, back, requests, run };
 }
 
 /** Every event of a run up to `ended`, answering each that waits as `answers` says. */

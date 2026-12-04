@@ -23,23 +23,22 @@ export class EnvironmentSourcePlaces {
 
   /** Remembers where an attempt stood before it acted. */
   keep(nodeId: string, attemptId: string, place: EnvironmentPlace, at: number): void {
-    this.#held(place.sessionId).set(keyOf(nodeId, attemptId), { place, at });
+    const run = automationStudioRunOverrides();
+    const held = this.#held(place.sessionId) ?? new Map<string, Kept>();
+    if (run === undefined) this.#clients.set(place.sessionId, held);
+    else this.#runs.set(run, held);
+    held.set(keyOf(nodeId, attemptId), { place, at });
   }
 
   /** Where that attempt stood, when it was kept no earlier than the attempt started: an older one is another run's. */
   of(nodeId: string, attemptId: string, startedAt: number, sessionId: string): EnvironmentPlace | undefined {
-    const kept = this.#held(sessionId).get(keyOf(nodeId, attemptId));
+    const kept = this.#held(sessionId)?.get(keyOf(nodeId, attemptId));
     return kept !== undefined && kept.at >= startedAt ? kept.place : undefined;
   }
 
-  #held(sessionId: string): Map<string, Kept> {
+  #held(sessionId: string): Map<string, Kept> | undefined {
     const run = automationStudioRunOverrides();
-    const known = run === undefined ? this.#clients.get(sessionId) : this.#runs.get(run);
-    if (known !== undefined) return known;
-    const held = new Map<string, Kept>();
-    if (run === undefined) this.#clients.set(sessionId, held);
-    else this.#runs.set(run, held);
-    return held;
+    return run === undefined ? this.#clients.get(sessionId) : this.#runs.get(run);
   }
 }
 

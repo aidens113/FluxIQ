@@ -305,6 +305,11 @@ WebSocket host would answer with a `server.error` coded
 `gateway.receive_failed`, which a client is entitled to read as a failed
 connection. Any other append failure still fails the receive.
 
+A message that nests deeper than the gateway can handle is refused to the client
+that sent it, as a `server.error` coded `gateway.message_too_deep`. The session
+and every other client go on, and a command whose answer was refused so is read
+as unanswered, never as one that did nothing.
+
 Both entries carry the recording ID, the event type and the input ID. When the
 recording is the one the client last closed, they also carry the project and
 how long after finalization the message arrived. Nothing is sent back to
@@ -1421,8 +1426,8 @@ How far a store vouches. The client records each session it holds
 (`sessionReady`, ended by `sessionEnded`) in the same storage area as the
 received marks, one key per session, and answers `not_seen` only for a command
 sent on a recorded session. A store that is new or was emptied vouches for
-nothing, and a command on any other session is answered `unknown`, with
-`lasting` when the act was named. A session on which a command could not be
+nothing, and a command on any other session is answered `unknown`, with the
+`lasting` the question named or the client recorded. A session on which a command could not be
 recorded before it was carried out is no longer vouched for, in memory at once
 and in storage by removing its record.
 
@@ -1443,8 +1448,8 @@ entries in, one key per entry under each one's prefix. In a browser it is
 session storage, which outlives the background worker and is forgotten when
 the browser closes. The area carries no claim about how long it lasts: the
 reconciliation vouches only as far back as the sessions it recorded in the area
-itself, so an emptied or new area answers `unknown` (with `lasting` when the act
-was named) for every earlier command. `clientGatewayMemoryArea` is the
+itself, so an emptied or new area answers `unknown` (with the `lasting` the
+question named) for every earlier command. `clientGatewayMemoryArea` is the
 stand-in for a client without one.
 
 **Session pick** (`src/session-pick/`). `clientGatewaySessionEligible` is the
@@ -1517,8 +1522,28 @@ A client that lost a command in flight -- its background worker stopped, or its
 channel to the page closed -- reports it with `status: "interrupted"`
 (`ClientGatewayReportedActionResult`). A client built before that status existed
 sends `unknown` (a committing act) or `failed` (any other) with
-`payload.status: "interrupted"`, which is still accepted. Core reads
-`interrupted` before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+`payload.status: "interrupted"`, which is still accepted. An answer the client
+did not keep (`answer_not_kept`) and an act it calls not lasting
+(`unknown_not_lasting`) are lost answers too, said in the same payload field
+(`CLIENT_GATEWAY_LOST_ANSWER_MARKERS`).
+
+**Core alone decides whether an act lasts.** `server.execute_action` carries
+`lasting`: whether what Core gated the act on makes a lasting change. A client
+keeps it with the command and answers by it, never by a rule of its own, and
+`server.reconcile_command` names it again. Core reads a lost answer by what it
+sent, before anything waits on it (`client-gateway/service/action-result-reading.ts`):
+
+- sent as `lasting: true`: the answer is `unknown`, its effect ambiguous
+  (`client_gateway.answer_lost`), whatever record the client put beside it. A
+  client that does not know whether the act happened cannot know that it did not.
+  Only a command it never received (`not_seen`), one refused before it was sent,
+  or an answer that is not a lost one and states `effect: "unacted"`, did nothing;
+- sent as `lasting: false`: the answer is `failed`, retryable and `unacted`,
+  however it was lost, on the durable path too. Making the act again cannot do
+  anything twice.
+
+A command that carries no `lasting` belongs to a domain that decides which of
+its acts commit. Of its `interrupted` answers,
 when the result's failure record parses and states `effect: "unacted"`, it is
 `failed`; otherwise -- `ambiguous`, no record, an unparseable record -- it is
 `unknown`, the act's outcome uncertain, because a missing acknowledgement is
@@ -1544,11 +1569,14 @@ malformed payload, another session's declaration, or an id of a command sent
 to another client changes nothing and is audited as
 `command.forgotten_refused`. All three are bookkeeping that nothing answers, so
 a traced episode never records any of them. `server.reconcile_command` may carry the session the command was
-sent on, its `actionType` and its `parameters`, and is asked only about a command
-still open. A client's `unknown` answer with `lasting: false` settles as `failed`,
+sent on, its `actionType`, its `parameters` and the `lasting` it was sent with, and
+is asked only about a command still open. Any answer but `landed` and `not_seen` for
+a command sent as `lasting: false` settles as `failed`,
 retryable, effect `unacted`, with code `client_gateway.command_unknown_not_lasting`
-(payload status `unknown_not_lasting`), so the ordinary retry follows; any other
-`unknown` stays `timed_out` and is held back.
+(payload status `unknown_not_lasting`), so the ordinary retry follows; one sent as
+`lasting: true` stays `timed_out` and is held back, whatever `lasting` its client
+answers with. For a command sent with neither, the client's `unknown` with
+`lasting: false` settles the first way and any other `unknown` the second.
 
 A result for a command the gateway sent but no longer awaits -- timed out,
 marked uncertain on the durable path, or closed with the gateway -- is late

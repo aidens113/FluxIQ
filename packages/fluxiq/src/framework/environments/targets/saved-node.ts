@@ -11,10 +11,9 @@ import type { EnvironmentNodeIdentityRecord } from "../../../runtime/environment
  * other key or a key spelled another way, and not a map holding a value of
  * another kind.
  *
- * This is the one place a record is recognised: replay finds its target by it,
- * a planned step keeps it by it, and what a model reads of a record is built
- * only from what it answers (`../evidence/model-text/`). A Flow saved before
- * this check holds the same shape, so it reads as it did.
+ * This is the one place a step's target is recognised: replay finds its target
+ * by it, and a planned step keeps it by it. A Flow saved before this check holds
+ * the same shape, so it reads as it did.
  */
 export function environmentSavedNode(value: unknown): EnvironmentNodeIdentityRecord | undefined {
   if (!isPlainObject(value)) return undefined;

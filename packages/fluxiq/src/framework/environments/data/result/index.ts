@@ -1,4 +1,5 @@
 export * from "./attach-capture.ts";
+export * from "./capture-name.ts";
 export * from "./condition-account.ts";
 export * from "./data-account.ts";
 export * from "./extraction-account.ts";

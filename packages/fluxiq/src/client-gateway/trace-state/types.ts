@@ -61,10 +61,10 @@ export type ClientGatewayTraceStateNormalisation = {
  *   reads of the state it stands in, or `null` when the page would be needed. It is also
  *   asked when `recordedAnswerFits` says a same-input answer does not stand as it is;
  * - `recordedAnswerFits`: whether a recorded answer to a call with the same canonical key
- *   stands for this command as it is, asked of reads and acts alike. A read it refuses is
- *   offered to `computeRead`; an act it refuses is gap `argument_mismatch`, so a recorded
- *   answer that did not act (a no-op the client reported) never answers a command that
- *   would act. A domain whose keys already say everything answers `true`;
+ *   stands for this command as it is, asked of reads, page moves and acts alike. A read it
+ *   refuses is offered to `computeRead`; a page move or an act it refuses is gap
+ *   `argument_mismatch`, so a recorded answer that did not act (a no-op the client
+ *   reported) never answers a command that would act. A domain whose keys already say everything answers `true`;
  * - `sightOf`: what a message the client sent says it shows, for a domain whose commands
  *   name things of that view. The recording then says of each call what the client showed
  *   when it was sent and what it showed by the next one, and those are the call's places;
@@ -72,7 +72,10 @@ export type ClientGatewayTraceStateNormalisation = {
  *   for a message that says nothing of it: the last sight stands;
  * - `sameCall`: whether a command, sent on what the run shows, is the call the recording
  *   holds, sent on what the client showed then. Asked in place of comparing keys, for a
- *   domain whose handles name the same thing differently from one view to the next.
+ *   domain whose handles name the same thing differently from one view to the next;
+ * - `callGroup`: what `sameCall` never joins, as text: two calls of different groups are
+ *   never the same one, so it is asked of no such two. Without it every call is asked of
+ *   every other.
  */
 export type ClientGatewayTraceStateDomain = {
   readonly normalisations: readonly ClientGatewayTraceStateNormalisation[];
@@ -89,6 +92,7 @@ export type ClientGatewayTraceStateDomain = {
   recordedAnswerFits(operation: ClientGatewayTraceOperation, answer: ClientGatewayTraceRecordedPayload | null, between?: ClientGatewayTraceStateBetween): boolean;
   sightOf?(said: ClientGatewayTraceStateSaid): ClientGatewayTraceStateSight | undefined;
   sameCall?(command: ClientGatewayTraceStateCommand, recorded: ClientGatewayTraceStateRecordedCall): boolean;
+  callGroup?(command: ClientGatewayTraceStateCommand): string;
 };
 
 /** What a client said that may carry what it shows: a state update (one Core held when the trace claimed the session reads the same), or an answer to a command. */
@@ -148,6 +152,8 @@ export type ClientGatewayTraceStateEntry = {
   readonly call: ClientGatewayTraceStateRecordedCall;
   readonly kind: ClientGatewayTraceStateCallKind;
   readonly key: string;
+  /** Calls of different groups are never the same call (`callGroup`); the key itself where keys are compared. */
+  readonly group: string;
   readonly siblingKey: string;
   readonly form: "absolute" | "relative" | null;
   readonly reading: ClientGatewayTraceStateAnswerReading;
@@ -155,8 +161,10 @@ export type ClientGatewayTraceStateEntry = {
   readonly node: string;
   /** Where the page was once the call had settled; `node` unless a successful move or act changed it. */
   readonly nodeAfter: string;
-  /** The recorded acts that had succeeded before this call, by entry index. */
-  readonly actsBefore: ReadonlySet<number>;
+  /** How many recorded acts had succeeded before this call: the first that many of the recording's `acts`. */
+  readonly actsBefore: number;
+  /** How many of those have this call's sibling key. */
+  readonly siblingsBefore: number;
   /** For an act: whether it closed a one-time layer (rule 6). */
   readonly oneTimeLayer: boolean;
 };
@@ -166,6 +174,8 @@ export type ClientGatewayTraceStateReceipt = "changed_nothing" | "undone" | "did
 
 export type ClientGatewayTraceStateRecording = {
   readonly entries: readonly ClientGatewayTraceStateEntry[];
+  /** The acts that succeeded and hold no receipt, by entry index, in order. */
+  readonly acts: readonly number[];
   /** Where the recording began. */
   readonly startNode: string;
   /** Where its last settled call left the page. */

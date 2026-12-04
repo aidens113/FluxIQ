@@ -45,7 +45,15 @@ type Sight = ClientGatewayTraceStateSight | null | undefined;
 export function environmentTraceStateDomain(environment: EnvironmentWithTrace, names: EnvironmentNames): ClientGatewayTraceStateDomain {
   const rules = environmentNodeRules(environment);
   const { trace } = environment;
-  const sentOn = (operation: ClientGatewayTraceOperation, sight: Sight): EnvironmentSentCall | undefined => environmentSentCall(environment, names, rules, operation, sight);
+  const sentCalls = new WeakMap<ClientGatewayTraceOperation, { sight: Sight; sent: EnvironmentSentCall | undefined }>();
+  /** Each command is read once against the view it was sent on. */
+  const sentOn = (operation: ClientGatewayTraceOperation, sight: Sight): EnvironmentSentCall | undefined => {
+    const held = sentCalls.get(operation);
+    if (held !== undefined && held.sight === sight) return held.sent;
+    const sent = environmentSentCall(environment, names, rules, operation, sight);
+    sentCalls.set(operation, { sight, sent });
+    return sent;
+  };
   const moveOf = (sent: EnvironmentSentCall): "absolute" | "relative" | undefined => (sent.mayLast ? undefined : trace?.viewMove?.(sent.call));
   const kindOf = (sent: EnvironmentSentCall | undefined): ClientGatewayTraceStateCallKind => {
     if (sent === undefined) return "act";
@@ -60,6 +68,21 @@ export function environmentTraceStateDomain(environment: EnvironmentWithTrace, n
   const answered = (call: ClientGatewayTraceStateRecordedCall): EnvironmentAnsweredCall | undefined => {
     const sent = sentOn(call.operation, call.before);
     return sent === undefined ? undefined : { sent, acts: kindOf(sent) !== "read", before: EnvironmentSight.of(call.before), after: EnvironmentSight.of(call.after) };
+  };
+  /** Whether a recorded call's own answer landed: read once. */
+  const landings = new WeakMap<ClientGatewayTraceStateRecordedCall, boolean>();
+  const landed = (call: ClientGatewayTraceStateRecordedCall, reading: EnvironmentAnsweredCall): boolean => {
+    const held = landings.get(call);
+    if (held !== undefined) return held;
+    const read = environmentAnswerReading(environment, call.answer, reading).outcome === "succeeded";
+    landings.set(call, read);
+    return read;
+  };
+  const comparedTexts = new WeakMap<EnvironmentSentCall, string>();
+  const comparedText = (sent: EnvironmentSentCall): string => {
+    const held = comparedTexts.get(sent) ?? environmentCanonicalText(sent.compared);
+    comparedTexts.set(sent, held);
+    return held;
   };
   const canonicalKey = (operation: ClientGatewayTraceOperation, sight?: Sight): string => {
     const sent = sentOn(operation, sight);
@@ -108,17 +131,23 @@ export function environmentTraceStateDomain(environment: EnvironmentWithTrace, n
     recordedAnswerFits: (operation, answer, between) => {
       const sent = sentOn(operation, between?.sight);
       const recorded = between === undefined ? undefined : answered(between.recorded);
-      if (answer === null || sent === undefined || recorded === undefined || !recorded.acts) return true;
-      const landed = environmentAnswerReading(environment, answer, recorded).outcome === "succeeded";
-      return environmentActAnswerFits(rules, landed, { sent, sight: EnvironmentSight.of(between?.sight) }, { sent: recorded.sent, sight: recorded.before });
+      if (answer === null || between === undefined || sent === undefined || recorded === undefined || !recorded.acts) return true;
+      const did = answer === between.recorded.answer ? landed(between.recorded, recorded) : environmentAnswerReading(environment, answer, recorded).outcome === "succeeded";
+      return environmentActAnswerFits(rules, did, { sent, sight: EnvironmentSight.of(between.sight) }, { sent: recorded.sent, sight: recorded.before });
     },
     sightOf: environmentSightReader(environment, names),
+    // What every same call shares: its action, its values and which of its parameters name targets.
+    callGroup: ({ operation, sight }) => {
+      const sent = sentOn(operation, sight);
+      if (sent === undefined) return JSON.stringify([operation.actionType, operation.key]);
+      return JSON.stringify([operation.actionType, comparedText(sent), sent.targets.map(({ path }) => path)]);
+    },
     sameCall: (command, recorded) => {
       if (command.operation.actionType !== recorded.operation.actionType) return false;
       const left = sentOn(command.operation, command.sight);
       const right = sentOn(recorded.operation, recorded.before);
       if (left === undefined || right === undefined) return command.operation.key === recorded.operation.key;
-      return environmentCanonicalText(left.compared) === environmentCanonicalText(right.compared) && sameTargets(left, command.sight, right, recorded.before);
+      return comparedText(left) === comparedText(right) && sameTargets(left, command.sight, right, recorded.before);
     }
   };
   return Object.freeze(domain);

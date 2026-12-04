@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { isEnvironmentNodeReference, type EnvironmentNode, type EnvironmentNodeAttributes, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonValue } from "../../../../core/index.ts";
-import { environmentNodeIdsByRef, environmentReferencedNodeIds, type EnvironmentNodeIdOfRef } from "../../../../runtime/environment-nodes/index.ts";
+import { environmentNodeIdsByRef, environmentReferencedNodeIds, environmentViewNodes, type EnvironmentNodeIdOfRef } from "../../../../runtime/environment-nodes/index.ts";
 import type { EnvironmentRunState, EnvironmentStoredNode, EnvironmentStoredView } from "./types.ts";
 
 /**
@@ -34,8 +34,8 @@ type Written = { ids: ReadonlyMap<EnvironmentNode, string>; idOfRef: Environment
 
 function storedView(view: EnvironmentView, ids: ReadonlyMap<EnvironmentNode, string>, attributes: EnvironmentNodeAttributes): JsonValue {
   const as: Written = { ids, idOfRef: environmentNodeIdsByRef(ids), attributes };
-  const { nodes, ...rest } = view;
-  const encoded: EnvironmentStoredView = { ...rest, nodes: nodes.map((node) => storedNode(node, as)) };
+  const { nodes: _nodes, ...rest } = view;
+  const encoded: EnvironmentStoredView = { ...rest, nodes: environmentViewNodes(view).map((node) => storedNode(node, as)) };
   return encoded as unknown as JsonValue;
 }
 
@@ -49,6 +49,6 @@ function storedNode(node: EnvironmentNode, as: Written): EnvironmentStoredNode {
     if (!kept.has(name)) open[name] = isEnvironmentNodeReference(as.attributes[name]) ? environmentReferencedNodeIds(value, as.idOfRef) : value;
   }
   const stored: EnvironmentStoredNode = { ...rest, id, attributes: open };
-  if (children !== undefined) stored.children = children.map((child) => storedNode(child, as));
+  if (children !== undefined) stored.children = children.length;
   return stored;
 }

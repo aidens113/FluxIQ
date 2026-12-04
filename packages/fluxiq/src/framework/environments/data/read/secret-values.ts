@@ -6,17 +6,20 @@
 export function environmentSecretAttributeValues(answered: unknown): unknown[] {
   const found: unknown[] = [];
   const visited = new WeakSet<object>();
-  const visit = (value: unknown): void => {
-    if (typeof value !== "object" || value === null || visited.has(value)) return;
+  // What is left to read, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left: unknown[] = [answered];
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value !== "object" || value === null || visited.has(value)) continue;
     visited.add(value);
     if (isRecord(value) && value.secret !== undefined && isRecord(value.attributes)) {
-      const secret = value.secret;
-      const marks = (name: string): boolean => (Array.isArray(secret) ? secret.includes(name) : typeof secret === "string" ? secret === name : true);
+      const secret = Array.isArray(value.secret) ? new Set<unknown>(value.secret) : value.secret;
+      const marks = (name: string): boolean => (secret instanceof Set ? secret.has(name) : typeof secret === "string" ? secret === name : true);
       for (const [name, attribute] of Object.entries(value.attributes)) if (marks(name)) found.push(attribute);
     }
-    for (const inner of Array.isArray(value) ? value : Object.values(value)) visit(inner);
-  };
-  visit(answered);
+    const inner: unknown[] = Array.isArray(value) ? value : Object.values(value);
+    for (let at = inner.length - 1; at >= 0; at -= 1) left.push(inner[at]);
+  }
   return found;
 }
 

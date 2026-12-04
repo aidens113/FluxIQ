@@ -4,7 +4,7 @@
 // value it was never shown.
 
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { type Environment, type EnvironmentActionCall, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioActionPermissionCheck } from "../../../../../runtime/action-permission-requests/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_NODE_WRITTEN_CODE, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
@@ -65,7 +65,7 @@ describe("core.run_node on an environment's node", () => {
     expect(String((refused.evidence as JsonObject).view)).toContain('value="99.00"');
     expect(context.client.commands).toEqual([]);
     await run("kiosk.tap", { target: amount });
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", lasting: false, parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);
   });
 
   it("acts after a permission wait on the target's ref as it stands then, when the target is unchanged", async () => {
@@ -79,7 +79,7 @@ describe("core.run_node on an environment's node", () => {
     };
     await run("kiosk.pay", { target: pay, amount: 12.5 }, meanwhile);
     // The command goes to the ref found in the view after the wait, not the one before it, and carries nothing else.
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", lasting: true, parameters: { target: "r-pay-2", amount: 12.5 }, target: { ref: "r-pay-2" } }]);
   });
 
   it("refuses rather than acts when the target went, or changed, during the permission wait", async () => {
@@ -118,11 +118,10 @@ describe("core.run_node on an environment's node", () => {
     const result = await run("kiosk.tap", { target: send });
     const evidence = result.evidence as JsonObject;
     const said = `${String(evidence.code)} ${String(evidence.message)}`;
-    for (const hidden of ["r-send", "r-pay", "4321", "amount", "screen/actions/send", "r-twice-7"]) expect(said).not.toContain(hidden);
-    // Replaced whole, never edited in part: nothing shows where a value stood.
-    expect(evidence.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`);
+    for (const hidden of ["r-send", "r-pay", "4321", "screen/actions/send", "r-twice-7"]) expect(said).not.toContain(hidden);
+    // Only what was matched is replaced: the rest of what the client said stands, a handle spelled as the model reads the control included.
+    expect(evidence.message).toBe("Could not finish on [withheld] or [withheld]: field PIN holds [withheld], Amount has handle amount, path [withheld], row [withheld] appears twice.");
     expect(evidence.code).toBe("kiosk.tap.failed");
-    expect(said).not.toContain("[withheld]");
   });
 
   it("leaves a client's text whole when it holds no held value, and screens its data strings and failure record", async () => {
@@ -134,8 +133,9 @@ describe("core.run_node on an environment's node", () => {
     const evidence = result.evidence as JsonObject;
     expect(evidence.message).toBe("Payment terminal is warming up; the heading stays");
     expect(evidence.code).toBe("terminal.busy");
-    expect(evidence.data).toEqual({ note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, title: "Harbour tour" });
-    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.tap.failed)`, retryable: false, effect: "ambiguous" });
+    expect((evidence.data as JsonObject).title).toBe("Harbour tour");
+    expect(JSON.stringify(evidence.data)).not.toContain("screen/heading");
+    expect(result.failure).toMatchObject({ code: "kiosk.tap.failed", actual: "[withheld] went away", retryable: false, effect: "ambiguous" });
   });
 
   it("works out the consequences again from the target found after a permission wait, and refuses more than was permitted", async () => {

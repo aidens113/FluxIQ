@@ -47,7 +47,7 @@ export type AutomationStudioAttemptActAdmission =
   | { kind: "run" }
   /** Identical and landed: refuse, no dispatch. `rowsUnclear`: several rows fit, and which this call is on cannot be told from the one done (`./record.ts`, "Rows nobody can tell apart"), so what would help is another thing to say. */
   | { kind: "already_done"; act: AutomationStudioAttemptAct; rowsUnclear?: true }
-  /** May have landed and no look since it was last refused: refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold"). */
+  /** May have landed and no look since it was last refused, or landed on the control a close call is on and not looked at since it was told (`./targets/other-inputs.ts`): refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold"). */
   | { kind: "look_first"; act: AutomationStudioAttemptAct };
 
 /** Whether a lasting call may now be sent (`../record.ts`, `begun`). `not_written`: it is not on the persisted record, so it must not be. */

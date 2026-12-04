@@ -1,5 +1,5 @@
 import type { EnvironmentNode, EnvironmentNodeAttributes, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
-import { renderEnvironmentView } from "../../../runtime/environment-nodes/index.ts";
+import { environmentViewNodes, renderEnvironmentView } from "../../../runtime/environment-nodes/index.ts";
 
 /** The node id or run id a rendered line opens with, after its indentation. */
 const LINE_ID = /^( *)\[[^\]\s]+\] ?/u;
@@ -16,13 +16,7 @@ const SEE_MORE = " To see more,";
  */
 export function environmentPassiveViewText(view: EnvironmentView, attributes: EnvironmentNodeAttributes): string {
   const ids = new Map<EnvironmentNode, string>();
-  const number = (nodes: readonly EnvironmentNode[]): void => {
-    for (const node of nodes) {
-      ids.set(node, String(ids.size));
-      number(node.children ?? []);
-    }
-  };
-  number(view.nodes);
+  for (const node of environmentViewNodes(view)) ids.set(node, String(ids.size));
   // A reference to another node is written as an id, and there is none to write.
   const rendering = renderEnvironmentView(view, ids, { attributes, idOfRef: () => undefined });
   const placed = new Set(ids.values());

@@ -3,7 +3,6 @@
 // captured whole for the result path and never shown.
 
 import { describe, expect, it } from "vitest";
-import type { AutomationStudioDatasetCaptureReader, AutomationStudioDatasetCaptureWriter } from "@fluxiq/contracts/records";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioDatasetCaptureData } from "../../../../../engine/automation/records/source/index.ts";
 import { memoryCaptures } from "../../../data/tests/memory-captures.ts";
@@ -15,10 +14,9 @@ const ROWS = 5_000;
 function reading(withCaptures: boolean) {
   const { writer, reader } = memoryCaptures();
   let open = 0;
-  const captures = { available: () => true, open: async () => {
+  const captures = { available: () => true, reader: () => reader, open: async () => {
     open += 1;
-    const both: AutomationStudioDatasetCaptureWriter & AutomationStudioDatasetCaptureReader = { ...writer, ...reader };
-    return { writer: both, close: async () => void (open -= 1) };
+    return { writer, close: async () => void (open -= 1) };
   } };
   const kiosk = busyKiosk(withCaptures ? { captures } : {});
   kiosk.client.sendView(busyScreen());
@@ -50,6 +48,15 @@ describe("a read's rows", () => {
     expect(JSON.stringify(more.evidence)).toContain(`Harbour tour ${ROWS - 1}`);
     expect(JSON.stringify(more.evidence)).not.toMatch(/SECRET-|staff-note|gate-mark/u);
     expect((await kiosk.more({ run: "rows-9", startIndex: 0, endIndexExclusive: 1 })).resultCode).toBe("core.show_more.unknown_rows");
+  });
+
+  it("are saved under no label that holds what the model is not shown", async () => {
+    const { kiosk } = reading(true);
+    const columns = ticketResult(1).columns!.map((column) => (column.key === "seats" ? { ...column, label: "by screen/actions/pay" } : column));
+    kiosk.answers(() => done(undefined, ticketResult(3, { columns }) as unknown as JsonObject));
+    const answer = await kiosk.run("kiosk.read", {});
+    expect((answer.draft!.ranWith!.parameters as JsonObject).recordOutput).toBeTruthy();
+    expect(JSON.stringify([answer.draft, answer.evidence, answer.recordSchema])).not.toContain("screen/actions/pay");
   });
 
   it("are shown and ranged the same with nowhere to capture them", async () => {

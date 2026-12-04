@@ -11,16 +11,27 @@ import { EnvironmentSight } from "./sight.ts";
  * (`../../views/view-store.ts`): its shape and then the definition checked, secret values left
  * out. A view the live store refused was never what the client was taken to show, so it says
  * nothing here either, and the last good one stands. Its place is the environment's own
- * (`trace.place`), else the whole view.
+ * (`trace.place`), else the whole view. Messages that show the same view hold one sight of it,
+ * for as long as any recording holds it, so what is read of a view is read once.
  */
 export function environmentSightReader(environment: EnvironmentWithTrace, names: EnvironmentNames): (said: ClientGatewayTraceStateSaid) => ClientGatewayTraceStateSight | undefined {
+  const held = new Map<string, WeakRef<ClientGatewayTraceStateSight>>();
+  let sweepAt = 64;
   return ({ from, payload }) => {
     const said = from === "answer" ? environment.result(environmentActionReply(payload as unknown as ClientGatewayActionResult)).view : updatedView(payload, names);
     if (!isEnvironmentView(said)) return undefined;
     const view = environmentViewWithoutSecrets(said);
     if (!checkEnvironmentView(environment, view).ok) return undefined;
     const state = new EnvironmentSight(view);
-    return { position: environment.trace?.place?.(view) ?? state.digest, state };
+    const same = held.get(state.digest)?.deref();
+    if (same !== undefined) return same;
+    if (held.size >= sweepAt) {
+      for (const [digest, sight] of held) if (sight.deref() === undefined) held.delete(digest);
+      sweepAt = Math.max(64, held.size * 2);
+    }
+    const sight = Object.freeze({ position: environment.trace?.place?.(view) ?? state.digest, state });
+    held.set(state.digest, new WeakRef(sight));
+    return sight;
   };
 }
 

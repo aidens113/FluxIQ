@@ -1,12 +1,5 @@
-export * from "./found-values.ts";
-export * from "./key-name.ts";
+// What a model reads of the node records Core wrote into a request.
 export * from "./lens.ts";
 export * from "./model-projection.ts";
 export * from "./projected-value.ts";
 export * from "./record-for-model.ts";
-export * from "./record-like.ts";
-export * from "./screened-value.ts";
-export * from "./seen-values.ts";
-export * from "./text-keys.ts";
-export * from "./value-words.ts";
-export * from "./withheld.ts";

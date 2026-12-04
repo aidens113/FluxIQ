@@ -147,17 +147,20 @@ export class ClientGatewayOutbox {
 
   /**
    * The first queued `client.action_result` for `commandId` under the lineage
-   * `session`, or `undefined`. A client's `interrupted` reads as `unknown`, the
-   * status Core gives a result whose effect is uncertain, and its `person_needed` as
-   * the failure Core takes to a person.
+   * `session`, or `undefined`, read as Core reads one that arrives. A client's
+   * `interrupted` reads as `unknown`, the status Core gives a result whose effect is
+   * uncertain, and its payload says the answer was lost, whatever record comes with
+   * it. Its `person_needed` reads as the failure Core takes to a person, which keeps
+   * what another record said of the act and nothing else of it.
    */
   actionResult(commandId: string, session: string): Promise<ClientGatewayActionResult | undefined> {
     return this.run(async () => {
       for (const { binding, message } of (await this.store.read()).entries) {
         if (binding.session !== session || message.type !== "client.action_result" || message.payload.commandId !== commandId) continue;
         const { status, ...rest } = message.payload;
-        if (status === "person_needed") return { ...rest, status: "failed", failure: rest.failure ?? { category: "user_intervention_required", code: "client.person_needed", retryable: false } };
-        return { ...rest, status: status === "interrupted" ? "unknown" : status };
+        if (status === "person_needed") return { ...rest, status: "failed", failure: personNeeded(rest.failure) };
+        if (status === "interrupted") return { ...rest, status: "unknown", payload: { ...rest.payload, status } };
+        return { ...rest, status };
       }
       return undefined;
     });
@@ -206,4 +209,10 @@ export class ClientGatewayOutbox {
     this.chain = result.then(() => undefined, () => undefined);
     return result;
   }
+}
+
+/** The failure Core takes to a person: the client's own record where it is one, else one that keeps what it said of the act. */
+function personNeeded(said: ClientGatewayActionResult["failure"]): NonNullable<ClientGatewayActionResult["failure"]> {
+  if (said?.category === "user_intervention_required") return said;
+  return { category: "user_intervention_required", code: "client.person_needed", retryable: false, ...(said?.effect === undefined ? {} : { effect: said.effect }) };
 }

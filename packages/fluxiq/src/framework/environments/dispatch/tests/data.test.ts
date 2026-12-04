@@ -5,7 +5,7 @@ import type { EnvironmentDataResult } from "@fluxiq/contracts/environment-nodes"
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { automationStudioRecordReadLeftOut, automationStudioRecordReadListKey, automationStudioRecordReadPlace } from "../../../../engine/automation/records/read/index.ts";
-import { ticketResult, ticketRow } from "../../data/tests/ticket-data.ts";
+import { TICKET_NAME, ticketResult, ticketRow } from "../../data/tests/ticket-data.ts";
 import { kioskContext } from "../../tests/kiosk-context.ts";
 import { paymentScreen } from "../../tests/made-up-environment.ts";
 import { environmentDeclaredConsequences, environmentStepMetadata } from "../index.ts";
@@ -25,7 +25,7 @@ describe("a dispatched read", () => {
     expect(rows).toEqual(outcome.read?.rows);
     // Where its record output saves them from, which Core's capture narrows: the same rows, and the whole ones stay for a repeat.
     expect(outcome.payload.records).toEqual(rows);
-    expect(rows[9_999]).toMatchObject({ Ticket_name: "Harbour tour 9999", item: { rowNode: { attributes: { text: "Harbour tour 9999" } } }, not_shown: { attributes: { staff: "staff-note-9999", gate: "gate-mark-9999" } } });
+    expect(rows[9_999]).toMatchObject({ [TICKET_NAME]: "Harbour tour 9999", item: { rowNode: { attributes: { text: "Harbour tour 9999" } } }, not_shown: { attributes: { staff: "staff-note-9999", gate: "gate-mark-9999" } } });
     expect(JSON.stringify(outcome)).not.toMatch(/SECRET-|PIN-7F3Q|"r-\d/u);
   });
 
@@ -34,7 +34,7 @@ describe("a dispatched read", () => {
     const { payload } = await read(ticketResult(3, { conditions }));
     expect(automationStudioRecordReadListKey(payload, ["data"])).toMatch(/^list:[0-9a-f]{16}$/u);
     expect(automationStudioRecordReadPlace(payload, ["data"])).toBe("part=2");
-    expect(automationStudioRecordReadLeftOut({ parameters: {} }, payload, ["data"])).toMatchObject({ extraction: { recordCount: 3, itemsSeen: 4, rejectedSamples: [[{ Ticket_name: "Harbour tour 70", price: "44" }]] } });
+    expect(automationStudioRecordReadLeftOut({ parameters: {} }, payload, ["data"])).toMatchObject({ extraction: { recordCount: 3, itemsSeen: 4, rejectedSamples: [[{ [TICKET_NAME]: "Harbour tour 70", price: "44" }]] } });
     expect(JSON.stringify(payload.extraction)).not.toMatch(/staff|gate-mark|SECRET-/u);
   });
 
@@ -44,7 +44,7 @@ describe("a dispatched read", () => {
     expect((payload.data as JsonObject[]).map((row) => row.seats)).toEqual([expect.stringContaining("(environment.value_withheld)"), expect.stringContaining("(environment.value_withheld)"), "by screen/list/2"]);
   });
 
-  it("fails on data shaped as rows and not readable as them, and on rows streamed as a capture, handing on none", async () => {
+  it("fails on data shaped as rows and not readable as them, and on rows streamed and not there to read back, handing on none", async () => {
     const malformed = await read({ ...ticketResult(2), coverage: {} });
     expect(malformed).toMatchObject({ status: "failed", payload: {}, error: "environment.data_malformed", failure: { code: "environment.data_malformed", retryable: false } });
     expect(JSON.stringify(malformed)).not.toMatch(/Harbour|staff/u);
@@ -56,16 +56,17 @@ describe("a dispatched read", () => {
     const node = { ref: "r-9", attributes: { role: "row", text: "Deck", path: "screen/deck" } };
     const { payload, read: rows } = await read({ total: 4, note: "it stands at screen/deck", best: node });
     expect(rows).toBeUndefined();
-    expect(payload).toEqual({ data: { total: 4, note: expect.stringContaining("(kiosk.read.succeeded)"), best: { rowNode: { attributes: { role: "row", text: "Deck", path: "screen/deck" } } } } });
+    expect(payload).toEqual({ data: { total: 4, note: "it stands at [withheld]", best: { rowNode: { attributes: { role: "row", text: "Deck", path: "screen/deck" } } } } });
   });
 });
 
 describe("a saved step's declared consequences", () => {
-  it("are the ones it names, none where they cannot be read, and not said where the step has none", () => {
+  it("are the ones it names, said to be unreadable where Core does not know every one of them, and not said where the step has none", () => {
     expect(environmentDeclaredConsequences(environmentStepMetadata(["send_or_publish"]))).toEqual(["send_or_publish"]);
     expect(environmentDeclaredConsequences(environmentStepMetadata([]))).toEqual([]);
-    expect(environmentDeclaredConsequences(environmentStepMetadata(["anything"]))).toEqual([]);
-    for (const environmentStep of [[], "send_or_publish", {}, { consequences: "send_or_publish" }]) expect(environmentDeclaredConsequences({ environmentStep })).toEqual([]);
+    expect(environmentDeclaredConsequences(environmentStepMetadata(["anything"]))).toBe("unreadable");
+    expect(environmentDeclaredConsequences(environmentStepMetadata(["send_or_publish", "anything"]))).toBe("unreadable");
+    for (const environmentStep of [[], "send_or_publish", {}, { consequences: "send_or_publish" }]) expect(environmentDeclaredConsequences({ environmentStep })).toBe("unreadable");
     expect(environmentStepMetadata(undefined)).toBeUndefined();
     expect(environmentDeclaredConsequences({})).toBeUndefined();
     expect(environmentDeclaredConsequences(undefined)).toBeUndefined();

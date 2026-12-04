@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../core/index.ts";
 import { kioskComplete, type KioskDecision } from "../../tests/kiosk-fluxnode-lane.ts";
+import { environmentColumnId } from "../data/index.ts";
 import { desk, HIDDEN, holdDesks, readOn, register, SECRET } from "./ticket-office.ts";
 import { OFFICE_OWNER, officeAction, officeLane, officeSpec, type OfficeLane, type OfficeRun, type OfficeWorld } from "./ticket-office-lane.ts";
 
@@ -18,8 +19,9 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 
 const ROWS = 3000;
 const READ = officeAction("read-1", "read");
+const TICKET_NAME = environmentColumnId("Ticket name");
 /** The task asks for the columns it names, in the order the register has. */
-const DECLARE: JsonObject = { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: { columns: ["Ticket_name", "price", "seats"] }, why: "The task asks for every ticket with its name, price and seats." } };
+const DECLARE: JsonObject = { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: { columns: [TICKET_NAME, "price", "seats"] }, why: "The task asks for every ticket with its name, price and seats." } };
 const LISTED = kioskComplete("Listed every ticket.");
 
 const callsOf = (run: OfficeRun): string => `E${run.decisions.length} J${run.judgeCalls.length} of ${run.asked.length}`;
@@ -80,7 +82,7 @@ describe("a read of thousands of rows", () => {
     expect(shown()).not.toContain(`Harbour tour ${ROWS - 1}`);
     expectNothingHeldBack(first);
     // The run's dataset holds every row.
-    expect(await datasetRows(lane, first)).toEqual(tickets(ROWS).map(({ "Ticket name": Ticket_name, ...row }) => ({ Ticket_name, ...row })));
+    expect(await datasetRows(lane, first)).toEqual(tickets(ROWS).map(({ "Ticket name": name, ...row }) => ({ [TICKET_NAME]: name, ...row })));
     // The offline engine ran the Flow on the exploration's recording, read and all, with no call.
     expect(first.result.offline).toMatchObject({ ran: true, verdict: "passed", passed: 1, failed: 0, notCovered: 0 });
     // The step is saved with where its rows go; the call a model is shown again is not.
@@ -103,6 +105,34 @@ describe("a read of thousands of rows", () => {
     expect(judged.result).toMatchObject({ status: "achieved", path: "replayed", verdict: { label: "confirmed", by: "judge" } });
     expect(callsOf(judged)).toBe("E0 J1 of 1");
     expectNothingHeldBack(judged);
+  });
+});
+
+describe("a read whose rows its client streams", () => {
+  const COUNT = 60;
+
+  it("returns every row typed, live and where a pass makes it again, passes offline on its recording, and its Flow returns the same rows with no call, on moved rows and after a restart", async () => {
+    const lane = await officeLane(cleanups, { ...office(COUNT), streams: true });
+    const [shown, declaring] = reading(DECLARE);
+    const [passed, again] = reading(LISTED);
+    const first = await lane.run({ spec: officeSpec() }, { script: [READ, declaring, { kind: "tool_call", callId: "forward", toolId: "core.run_flow", input: { from: 2 } }, again] });
+    expect(first.result).toMatchObject({ status: "achieved", path: "explored", offline: { ran: true, verdict: "passed", passed: 1, failed: 0, notCovered: 0 } });
+    expect(callsOf(first)).toBe("E4 J1 of 5");
+    expect(lane.streamed()).toBe(2);
+    expect(passed()).toContain(`"passed":true`);
+    expect(shown()).toContain(`"captured":${COUNT}`);
+    expect(ticketsOf(first)).toEqual(tickets(COUNT));
+    expectNothingHeldBack(first);
+
+    for (const world of [undefined, { ...office(COUNT, "desk-moved"), streams: true as const }]) {
+      if (world) await lane.restart(world);
+      const replayed = await lane.run({ name: "office.register", options: { judge: "off" } });
+      expect(replayed.result).toMatchObject({ status: "achieved", path: "replayed", cost: { calls: 0, tokens: 0, usd: 0 } });
+      expect(callsOf(replayed)).toBe("E0 J0 of 0");
+      expect(ticketsOf(replayed)).toEqual(tickets(COUNT));
+      expect(await datasetRows(lane, replayed)).toHaveLength(COUNT);
+      expectNothingHeldBack(replayed);
+    }
   });
 });
 
@@ -146,7 +176,7 @@ describe("a read whose answer is not the rows asked for", () => {
   /** What came back, what the model is told of it while it explores, and what a saved Flow's run says of it. */
   const answers: [name: string, data: unknown, explored: string, saved: string][] = [
     ["malformed", { ...register(2, "first"), coverage: {} }, "environment.data_malformed", "environment.data_malformed"],
-    ["streamed, with nowhere to read it", { ...streamed, recordsCapture: { version: 1, captureId: "c", datasetId: "d" } }, "environment.data_capture_unread", "environment.data_capture_unread"],
+    ["streamed, and not there to read back", { ...streamed, recordsCapture: { version: 1, captureId: "c", datasetId: "d" } }, "environment.data_capture_unread", "environment.data_capture_unread"],
     ["empty", register(0, "first"), "answer_first.processing_empty", "0 rows over 1 page"],
     ["one object", { total: 4, note: "four tickets" }, "the draft has no read step", "record_output.records_missing"]
   ];

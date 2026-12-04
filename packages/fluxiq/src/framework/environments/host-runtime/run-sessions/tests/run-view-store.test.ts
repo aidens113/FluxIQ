@@ -13,7 +13,7 @@ type Client = ReturnType<EnvironmentRunClients["sessions"]>[number];
 function storeOf(clients: readonly Client[], acting?: () => EnvironmentActingClient | undefined): EnvironmentRunViewStore {
   const port: EnvironmentClientPort = { sessions: () => clients.map(({ sessionId }) => ({ sessionId, status: "ready" as const })), onEvent: () => () => undefined, execute: async () => ({ status: "unanswered", code: "unused" }) };
   const store = new EnvironmentRunViewStore(kioskEnvironment, environmentNames(kioskEnvironment), port, { sessions: () => clients, ...(acting ? { acting } : {}) });
-  for (const { sessionId } of clients) store.accept(sessionId, paymentScreen());
+  for (const { sessionId } of clients) store.keep(sessionId, paymentScreen());
   return store;
 }
 

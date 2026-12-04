@@ -54,7 +54,9 @@ export function clientGatewayTraceStateRecording(input: {
   const kinds = calls.map((call) => domain.labelCall(call.operation, call.before));
   const keys = clientGatewayTraceStateCallKeys(calls, kinds, domain);
   const entries: ClientGatewayTraceStateEntry[] = [];
-  const acts = new Set<number>();
+  const acts: number[] = [];
+  const actsOfSibling = new Map<string, number>();
+  const settledAt = settledPositions(kinds, readings);
   const receipts = new Map<number, ClientGatewayTraceStateReceipt>();
   let position = calls[0]?.before?.position ?? startPosition(kinds, readings);
   let depth = 0;
@@ -73,26 +75,31 @@ export function clientGatewayTraceStateRecording(input: {
     }
     const node = nodeOf(position, depth);
     const form = kind === "page_move" ? domain.pageMoveForm(call.operation, call.before) : null;
-    const actsBefore = new Set(acts);
+    const siblingKey = domain.siblingKey(call.operation, call.before);
+    const actsBefore = acts.length;
+    const siblingsBefore = actsOfSibling.get(siblingKey) ?? 0;
     const started = kind !== "read" && reading.outcome === "succeeded";
     const oneTimeLayer = kind === "act" && reading.outcome === "succeeded" && domain.isOneTimeLayerAct(call.operation, readBefore, call);
     if (started) {
-      const settled = call.after?.position ?? settledPosition(index, kinds, readings) ?? position;
+      const settled = call.after?.position ?? settledAt[index] ?? position;
       depth = kind === "page_move" && form === "relative" && settled === position ? depth + 1 : kind === "act" && settled === position ? depth : 0;
       position = settled;
       const receipt = input.receipts?.get(index) ?? (oneTimeLayer && input.layerActsAreReceipted === true ? "one_time_layer" : undefined);
       if (kind === "act") {
-        if (receipt === undefined) acts.add(index);
-        else receipts.set(index, receipt);
+        if (receipt === undefined) {
+          acts.push(index);
+          actsOfSibling.set(siblingKey, siblingsBefore + 1);
+        } else receipts.set(index, receipt);
       }
     }
     entries.push(Object.freeze({
       index, call, kind,
-      key: keys[index]!,
-      siblingKey: domain.siblingKey(call.operation, call.before),
+      ...keys[index]!,
+      siblingKey,
       form, reading, node,
       nodeAfter: nodeOf(position, depth),
       actsBefore,
+      siblingsBefore,
       oneTimeLayer
     }));
     if (kind === "read" && call.answer !== null) readBefore = call.answer;
@@ -103,7 +110,7 @@ export function clientGatewayTraceStateRecording(input: {
   // A task that ends in an act ends after it, whatever it read on the way.
   const resultNode = lastAct !== null && (resultEntry === null || lastAct > resultEntry) ? entries[lastAct]!.nodeAfter : resultEntry === null ? endNode : entries[resultEntry]!.node;
   const resultRows = resultEntry === null ? [] : rowsOfKey(entries, entries[resultEntry]!.key);
-  return Object.freeze({ entries: Object.freeze(entries), startNode, endNode, resultEntry, resultRows, resultNode, receipts });
+  return Object.freeze({ entries: Object.freeze(entries), acts: Object.freeze(acts), startNode, endNode, resultEntry, resultRows, resultNode, receipts });
 }
 
 /** Where the recording began: what a read before its first move or act saw. A recording that begins by moving began nowhere it can say. */
@@ -118,17 +125,18 @@ function startPosition(kinds: readonly string[], readings: readonly ClientGatewa
   return null;
 }
 
-/** Where a successful move or act at `index` settled: the next read's position, up to the next move or act that succeeded; else its own answer's. */
-function settledPosition(index: number, kinds: readonly string[], readings: readonly ClientGatewayTraceStateAnswerReading[]): string | null {
-  for (let next = index + 1; next < readings.length; next += 1) {
-    const reading = readings[next]!;
-    if (kinds[next] === "read") {
-      if (reading.outcome !== "failed" && reading.position !== null) return reading.position;
-      continue;
-    }
-    if (reading.outcome === "succeeded") break;
+/** Where a successful move or act at each place settled: the next read's position, up to the next move or act that succeeded; else its own answer's. */
+function settledPositions(kinds: readonly string[], readings: readonly ClientGatewayTraceStateAnswerReading[]): readonly (string | null)[] {
+  const out = new Array<string | null>(readings.length).fill(null);
+  let nextRead: string | null = null;
+  for (let index = readings.length - 1; index >= 0; index -= 1) {
+    const reading = readings[index]!;
+    out[index] = nextRead ?? reading.position;
+    if (kinds[index] !== "read") {
+      if (reading.outcome === "succeeded") nextRead = null;
+    } else if (reading.outcome !== "failed" && reading.position !== null) nextRead = reading.position;
   }
-  return readings[index]!.position;
+  return out;
 }
 
 function lastRows(entries: readonly ClientGatewayTraceStateEntry[]): number | null {

@@ -42,6 +42,31 @@ describe("reading a client's action result", () => {
     expect(readClientGatewayActionResult(result({ status: "person_needed", failure: unacted })).result.failure).toEqual({ category: "user_intervention_required", code: "client.person_needed", retryable: false, effect: "unacted" });
   });
 
+  const lost: ClientGatewayReportedActionResult[] = [
+    result({ status: "interrupted", failure: unacted }),
+    result({ status: "failed", failure: unacted, payload: { status: "interrupted" } }),
+    result({ status: "failed", failure: unacted, payload: { status: "answer_not_kept" } }),
+    result({ status: "failed", failure: unacted, payload: { status: "unknown_not_lasting" } })
+  ];
+
+  it.each(lost)("holds a lost answer to a command sent as lasting uncertain, whatever its client says of the act", (answer) => {
+    const reading = readClientGatewayActionResult(answer, true);
+    expect(reading).toMatchObject({ reportedStatus: answer.status, effect: "ambiguous", result: { status: "unknown", failure: { category: "ambiguous_or_unknown", code: "client_gateway.answer_lost", retryable: false, effect: "ambiguous" } } });
+  });
+
+  it.each(lost)("reads a lost answer to a command that cannot last as a failure that may be made again", (answer) => {
+    expect(readClientGatewayActionResult(answer, false)).toMatchObject({ effect: "unacted", result: { status: "failed", failure: unacted } });
+    const { failure: _failure, ...silent } = answer;
+    expect(readClientGatewayActionResult(silent, false)).toMatchObject({ effect: "unacted", result: { status: "failed", failure: { code: "client_gateway.answer_lost", retryable: true, effect: "unacted" } } });
+    expect(readClientGatewayActionResult({ ...answer, failure: ambiguous }, false).result.failure).toMatchObject({ code: "client_gateway.answer_lost", effect: "unacted" });
+  });
+
+  it("reads what a client did answer the same, lasting or not", () => {
+    for (const answer of [result({ payload: { status: "interrupted" } }), result({ status: "failed", failure: unacted }), result({ status: "unknown" })]) {
+      for (const lasting of [true, false]) expect(readClientGatewayActionResult(answer, lasting).result).toBe(answer);
+    }
+  });
+
   it("leaves an ordinary result as it came", () => {
     const succeeded = result({ payload: { status: "done" } });
     const reading = readClientGatewayActionResult(succeeded);

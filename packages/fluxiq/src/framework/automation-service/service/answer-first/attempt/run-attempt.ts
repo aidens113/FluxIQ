@@ -396,6 +396,7 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
     readRowsKey: input.binding?.readRowsKey,
     judgeEvidence,
     describe: describe ? (call) => describe({ projectId, flowId, ...call }) : undefined,
+    ...(input.binding?.admitsActsAtSend ? { admitsAtSend: input.binding.admitsActsAtSend.bind(input.binding) } : {}),
     stepped: () => { run.liveSteps += 1; },
     answered: () => { run.arrived = true; },
     looked: (look) => { looked.push(look); },

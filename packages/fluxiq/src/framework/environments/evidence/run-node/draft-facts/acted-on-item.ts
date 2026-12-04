@@ -1,6 +1,7 @@
 import type { Environment, EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentShownWords } from "../../../targets/index.ts";
 import { environmentLine } from "./line.ts";
+import { environmentShownNodes } from "./shown-nodes.ts";
 
 /**
  * Which item of a list an act was on, in the words Core reads a row by
@@ -28,29 +29,40 @@ export function environmentActedOnItem(environment: Environment, view: Environme
 
 /** The nodes from the top of the view down to the one under `ref`, both included, with nothing hidden among them. */
 function pathTo(nodes: readonly EnvironmentNode[], ref: string): EnvironmentNode[] | undefined {
-  for (const node of nodes) {
-    if (node.hidden === true) continue;
-    if (node.ref === ref) return [node];
-    const below = pathTo(node.children ?? [], ref);
-    if (below !== undefined) return [node, ...below];
+  type Step = { node: EnvironmentNode; within: Step | undefined };
+  const left: Step[] = [...nodes].reverse().map((node) => ({ node, within: undefined }));
+  for (let step = left.pop(); step !== undefined; step = left.pop()) {
+    if (step.node.hidden === true) continue;
+    if (step.node.ref === ref) {
+      const path: EnvironmentNode[] = [];
+      for (let at: Step | undefined = step; at !== undefined; at = at.within) path.push(at.node);
+      return path.reverse();
+    }
+    const children = step.node.children ?? [];
+    for (let at = children.length - 1; at >= 0; at -= 1) left.push({ node: children[at]!, within: step });
   }
   return undefined;
 }
 
+/** Whether one of the nodes inside this one is alike, with nothing hidden on the way to it. */
 function holds(node: EnvironmentNode, like: (node: EnvironmentNode) => boolean): boolean {
-  return (node.children ?? []).some((child) => child.hidden !== true && (like(child) || holds(child, like)));
+  const left = [...(node.children ?? [])].reverse();
+  for (let at = left.pop(); at !== undefined; at = left.pop()) {
+    if (at.hidden === true) continue;
+    if (like(at)) return true;
+    const children = at.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) left.push(children[index]!);
+  }
+  return false;
 }
 
 /** What an item's nodes that offer no action say, the item's own first, each once. */
 function said(environment: Environment, item: EnvironmentNode): string[] {
   const words = new Set<string>();
-  const visit = (node: EnvironmentNode): void => {
-    if (node.hidden === true) return;
+  for (const node of environmentShownNodes({ settled: true, nodes: [item] })) {
     const label = (node.actions ?? []).length > 0 ? undefined : environmentLine.label(environment, node)?.replace(/\s+/gu, " ").trim();
     if (label) words.add(label);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(item);
+  }
   return [...words];
 }
 

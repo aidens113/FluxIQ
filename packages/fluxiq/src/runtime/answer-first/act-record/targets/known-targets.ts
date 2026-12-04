@@ -10,19 +10,23 @@
 // done twice cannot.
 //
 // **An id holds for one run.** So it is a handle: an identity while it lasts, and gone from what the next attempt
-// carries (`../seed.ts`). Two calls the weights cannot tell apart are two acts where the id an act was made by still
-// names another node of the view: the run itself then says they are two. That is in memory, as ids are.
+// carries (`../seed.ts`). An id says which control a call is on, never that the control is for something else: one view
+// may show one act's control twice. So two calls the weights cannot tell apart are two acts only where the id an act was
+// made by still names a node of the view and the view shows the two in items of a list that read otherwise. Each call
+// is judged once, before it is sent, since what it does may change the view. That is in memory, as ids are.
 //
 // **The row it stands in.** Where the view says which item of a list the target is in, that sentence ties the act to
 // a row as an answer's own sentence does. It is asked once per call, before the call is sent. And a read whose rows
 // hold their own nodes says which row an act's node is the node of, whichever of the two came first.
 
 import type { JsonObject } from "../../../../core/index.ts";
+import { automationStudioIsStepRunParameter } from "../../../flow-authoring/bootstrap/run-parameters/index.ts";
 import type { AutomationStudioAttemptActCall, AutomationStudioAttemptActEntry } from "../contracts.ts";
-import { automationStudioAttemptActDigest, automationStudioAttemptActId, automationStudioAttemptActHasTarget, automationStudioAttemptActOwnFields, automationStudioAttemptActRowIdentity, automationStudioAttemptActSaysHowItRuns, automationStudioAttemptActTargetKeys, type AutomationStudioAttemptActTargetKeys } from "../identity/index.ts";
+import { automationStudioAttemptActDigest, automationStudioAttemptActId, automationStudioAttemptActHasTarget, automationStudioAttemptActRowIdentity, automationStudioAttemptActTargetKeys, type AutomationStudioAttemptActTargetKeys } from "../identity/index.ts";
 import { AutomationStudioAttemptActRowTies } from "../row-ties.ts";
 import type { AutomationStudioAttemptActNodeDigests, AutomationStudioAttemptActTargetForm } from "./target-form.ts";
 import type { AutomationStudioAttemptActNodeEvidence, AutomationStudioAttemptActTargetRead } from "./target-read.ts";
+import { AutomationStudioAttemptActOtherInputs } from "./other-inputs.ts";
 import type { AutomationStudioAttemptActTargets } from "./targets.ts";
 
 /** Where an item stands in its list, which says nothing of which item it is. */
@@ -37,12 +41,20 @@ export class AutomationStudioAttemptActKnownTargets {
   private readonly entries: () => readonly AutomationStudioAttemptActEntry[];
   /** The calls each act of this run was made by, that named a node by an id (header). */
   private readonly madeBy = new WeakMap<AutomationStudioAttemptActEntry, AutomationStudioAttemptActCall[]>();
-  /** The acts each call was found to be no repeat of before it was sent, by the ids alone: what it does may take them out of the view. */
-  private readonly apart = new WeakMap<AutomationStudioAttemptActCall, Set<AutomationStudioAttemptActEntry>>();
+  /** Whether each act was found to be on another thing than a call, as it was before that call was sent (header). */
+  private readonly apart = new WeakMap<AutomationStudioAttemptActCall, Map<AutomationStudioAttemptActEntry, boolean>>();
   /** The rows of every read of this attempt that hold nodes. */
   private readonly reads: Array<Array<{ row: string; nodes: AutomationStudioAttemptActNodeDigests[] }>> = [];
   /** What each call's target stood in before it was sent (header). */
   private readonly items = new WeakMap<AutomationStudioAttemptActCall, { said: string | undefined }>();
+  /** The acts a call is close to: on the same control, with other inputs (`./other-inputs.ts`). */
+  readonly others = new AutomationStudioAttemptActOtherInputs({
+    entries: () => this.entries(),
+    read: (call) => this.targets?.read(call.actionId, call.parameters),
+    madeBy: (entry) => this.madeBy.get(entry) ?? [],
+    sameControl: (one, other) => this.sameControl(one, other),
+    standsApart: (call, entry) => this.standsApart(call, entry)
+  });
 
   constructor(targets: AutomationStudioAttemptActTargets | undefined, entries: () => readonly AutomationStudioAttemptActEntry[]) {
     this.targets = targets;
@@ -87,20 +99,22 @@ export class AutomationStudioAttemptActKnownTargets {
 
   /** `entry` was made by this call. */
   noteMade(entry: AutomationStudioAttemptActEntry, call: AutomationStudioAttemptActCall): void {
+    this.others.made(entry);
     if (Object.keys(this.idsOf(call)).length > 0) this.madeBy.set(entry, [...(this.madeBy.get(entry) ?? []), call]);
   }
 
-  /** Whether the node an act was on is known to be another than the one a call names (header), as it first was for that call. */
+  /** Whether the node an act was on is known to be another thing than the one a call names (header), as it first was for that call. */
   standsApart(call: AutomationStudioAttemptActCall, entry: AutomationStudioAttemptActEntry): boolean {
-    const known = this.apart.get(call);
-    if (known?.has(entry)) return true;
-    const made = this.madeBy.get(entry) ?? [];
-    const isApart = Object.entries(this.idsOf(call)).some(([path, id]) => {
-      const named = made.map((by) => this.idsOf(by)[path]);
-      return !named.includes(id) && made.some((by, at) => named[at] !== undefined && this.targets!.stands(named[at]!) && this.itemDecides(entry, by, call));
-    });
-    if (isApart) this.apart.set(call, (known ?? new Set()).add(entry));
-    return isApart;
+    const known = this.apart.get(call) ?? new Map<AutomationStudioAttemptActEntry, boolean>();
+    const judged = known.get(entry) ?? this.namedOtherwise(call, entry).some((by) => this.inAnotherItem(entry, by, call));
+    this.apart.set(call, known.set(entry, judged));
+    return judged;
+  }
+
+  /** Whether a call names another node than the act `id` was made on, one that still stands beside it: the two read alike. */
+  isTwin(call: AutomationStudioAttemptActCall, id: string): boolean {
+    const entry = this.entries().find((each) => each.id === id);
+    return entry !== undefined && this.namedOtherwise(call, entry).length > 0;
   }
 
   /** `id`, or one of its own where another act on a node like this one has it: two acts are never one by their ids (`../seed.ts`). */
@@ -142,15 +156,26 @@ export class AutomationStudioAttemptActKnownTargets {
     return this.targets?.read(call.actionId, call.parameters)?.ids ?? {};
   }
 
+  /** The calls an act was made by whose id still names a node of the view, where `call` names one by an id the act was never made by. */
+  private namedOtherwise(call: AutomationStudioAttemptActCall, entry: AutomationStudioAttemptActEntry): AutomationStudioAttemptActCall[] {
+    const made = this.madeBy.get(entry) ?? [];
+    return Object.entries(this.idsOf(call)).flatMap(([path, id]) => {
+      const named = made.map((by) => this.idsOf(by)[path]);
+      return named.includes(id) ? [] : made.filter((_by, at) => named[at] !== undefined && this.targets!.stands(named[at]!));
+    });
+  }
+
   /**
-   * Whether the item of a list the act's id now stands in is more like the one it was made in than the item `call` is
-   * in: twins of one list that changed places may have changed ids with them. An act made in no item is told by its id.
+   * Whether the act's id and `call` stand in two items of a list that read otherwise, and the act's is the one more like
+   * the item it was made in: twins of one list that changed places may have changed ids with them.
    */
-  private itemDecides(entry: AutomationStudioAttemptActEntry, by: AutomationStudioAttemptActCall, call: AutomationStudioAttemptActCall): boolean {
-    if (!entry.actedOnWords) return true;
-    const acted = new Set(entry.actedOnWords);
-    const like = (said: string | undefined) => said === undefined ? 0 : AutomationStudioAttemptActRowTies.wordsOf(said.replace(ITEM_PLACE, "")).filter((word) => acted.has(word)).length;
-    return like(this.targets!.item(by.actionId, by.parameters)) > like(this.itemOf(call));
+  private inAnotherItem(entry: AutomationStudioAttemptActEntry, by: AutomationStudioAttemptActCall, call: AutomationStudioAttemptActCall): boolean {
+    const [its, other] = [this.targets!.item(by.actionId, by.parameters), this.itemOf(call)].map((said) => said?.replace(ITEM_PLACE, ""));
+    if (its === undefined || other === undefined || its === other) return false;
+    const madeIn = this.items.get(by)?.said;
+    const acted = new Set(entry.actedOnWords ?? (madeIn === undefined ? [] : AutomationStudioAttemptActRowTies.wordsOf(madeIn.replace(ITEM_PLACE, ""))));
+    const like = (said: string) => AutomationStudioAttemptActRowTies.wordsOf(said).filter((word) => acted.has(word)).length;
+    return like(its) > like(other);
   }
 
   private same(one: AutomationStudioAttemptActTargetForm, other: AutomationStudioAttemptActTargetForm): boolean {
@@ -159,20 +184,48 @@ export class AutomationStudioAttemptActKnownTargets {
     return paths.every((path) => Object.hasOwn(other.nodes, path) && this.sameNode(one.actionId, one.nodes[path]!, other.nodes[path]!));
   }
 
+  /** Whether two calls of one action are on the same control, whatever else they send (`./other-inputs.ts`): every node both name matches. */
+  private sameControl(one: AutomationStudioAttemptActTargetForm, other: AutomationStudioAttemptActTargetForm): boolean {
+    const both = Object.keys(one.nodes).filter((path) => Object.hasOwn(other.nodes, path));
+    if (one.actionId !== other.actionId || both.length === 0) return false;
+    return both.every((path) => {
+      const [left, right] = [one.nodes[path]!, other.nodes[path]!];
+      return this.sameNode(one.actionId, left, right) || this.targets!.matches(one.actionId, compared(left, right, (evidence) => evidence.uncounted ?? evidence.digest));
+    });
+  }
+
   private sameNode(actionId: string, one: AutomationStudioAttemptActNodeDigests, other: AutomationStudioAttemptActNodeDigests): boolean {
-    const both = Object.keys(one).filter((name) => Object.hasOwn(other, name));
-    const differ = both.filter((name) => one[name]!.digest !== other[name]!.digest);
-    return this.targets!.same(actionId, { agree: both.filter((name) => !differ.includes(name)), differ, exactDiffers: differ.some((name) => one[name]!.exact === true || other[name]!.exact === true), held: [Object.keys(one), Object.keys(other)] });
+    return this.targets!.same(actionId, compared(one, other, ({ digest }) => digest));
   }
 }
 
+/** What two nodes hold in common and apart, each evidence read by `read`; one that reads as nothing on both sides tells nothing. */
+function compared(one: AutomationStudioAttemptActNodeDigests, other: AutomationStudioAttemptActNodeDigests, read: (evidence: AutomationStudioAttemptActNodeDigests[string]) => string): Parameters<AutomationStudioAttemptActTargets["same"]>[1] {
+  const both = Object.keys(one).filter((name) => Object.hasOwn(other, name));
+  const differ = both.filter((name) => read(one[name]!) !== read(other[name]!));
+  const agree = both.filter((name) => !differ.includes(name) && read(one[name]!) !== "");
+  return { agree, differ, exactDiffers: differ.some((name) => one[name]!.exact === true || other[name]!.exact === true), held: [Object.keys(one), Object.keys(other)] };
+}
+
 function digestsOf(evidence: AutomationStudioAttemptActNodeEvidence): AutomationStudioAttemptActNodeDigests {
-  return Object.fromEntries(Object.entries(evidence).map(([name, { text, exact }]) => [name, { digest: automationStudioAttemptActDigest(text), ...(exact ? { exact } : {}) }]));
+  return Object.fromEntries(Object.entries(evidence).map(([name, { text, exact, uncounted }]) => [name, {
+    digest: automationStudioAttemptActDigest(text),
+    ...(exact ? { exact } : {}),
+    ...(uncounted === undefined ? {} : { uncounted: uncounted && automationStudioAttemptActDigest(uncounted) })
+  }]));
+}
+
+/** What a call sends as its environment declares it: every name of it counts, whatever it is called, and a value is its words, since what is read back from text may come back as a number. */
+function inputsAsSent(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(inputsAsSent);
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, inputsAsSent(item)]));
+  return String(value).trim();
 }
 
 /** The keys of one read call: its saved nodes and inputs, or, where it names a node by an id, that. */
 function readKeys(actionId: string, read: AutomationStudioAttemptActTargetRead): Keys {
-  const inputs = automationStudioAttemptActOwnFields(Object.fromEntries(Object.entries(read.inputs).filter(([key]) => !automationStudioAttemptActSaysHowItRuns(key))));
+  const inputs = inputsAsSent(Object.fromEntries(Object.entries(read.inputs).filter(([key]) => !automationStudioIsStepRunParameter(key))));
   const nodes = Object.fromEntries(Object.entries(read.nodes).map(([path, evidence]) => [path, digestsOf(evidence)]));
   const [handle] = Object.values(read.ids);
   const named = Object.keys(nodes).length > 0;

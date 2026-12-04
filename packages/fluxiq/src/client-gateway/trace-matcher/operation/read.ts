@@ -12,7 +12,7 @@ export function readClientGatewayTraceOperation(payload: unknown): ClientGateway
   const record = isRecord(payload) ? payload : {};
   const actionType = typeof record.actionType === "string" ? record.actionType : "";
   const compared = { actionType, target: canonical(record.target), parameters: canonical(record.parameters) };
-  return { actionType, compared, key: JSON.stringify(compared) };
+  return { actionType, compared, key: JSON.stringify(compared), ...(typeof record.lasting === "boolean" ? { lasting: record.lasting } : {}) };
 }
 
 function canonical(value: unknown): unknown {

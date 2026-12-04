@@ -75,6 +75,14 @@ describe("AutomationStudioClientGatewayBridge and channel-scoped sessions", () =
     for (const write of writes) expect(write).not.toHaveBeenCalled();
   });
 
+  it("throws there and then what the gateway refuses to take, before anything is sent", () => {
+    const { gateway, bridge, sent } = setup();
+    vi.spyOn(gateway, "executeAction").mockImplementation(() => { throw new Error("not ready"); });
+    expect(() => bridge.executeAction("session.gone", { actionType: "synthetic.act" })).toThrow("not ready");
+    expect(() => bridge.executeAction("session.gone", { actionType: "synthetic.act" }, {} as Parameters<typeof bridge.executeAction>[2])).toThrow("not ready");
+    expect(sent).toEqual([]);
+  });
+
   it("answers outside the scope with the gateway's refusal, unsent, and appends nothing", async () => {
     const { bridge, writes, scoped, sent } = setup();
 

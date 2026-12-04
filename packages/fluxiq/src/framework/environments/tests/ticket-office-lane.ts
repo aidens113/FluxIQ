@@ -19,18 +19,22 @@ import { createFluxNodeService, type FluxNodeCaller, type FluxNodeService } from
 import { FluxIQ } from "../../index.ts";
 import type { KioskDecision } from "../../tests/kiosk-fluxnode-lane.ts";
 import { registerEnvironment } from "../register/index.ts";
+import { streamingLink } from "./streaming-link.ts";
 import { officeEnvironment } from "./ticket-office.ts";
 
 export const OFFICE_OWNER: FluxNodeCaller = { principal: "owner", policy: "FluxNodeRunner", via: "open_mode" };
 const USAGE = { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.001 };
 const RUN_GUARD_MS = 120_000;
 
-export type OfficeWorld = { screens: Record<string, EnvironmentView>; on: readonly TestEnvironmentTransition[]; start?: string };
+/** `streams`: its client streams the rows of a read rather than answer with them. */
+export type OfficeWorld = { screens: Record<string, EnvironmentView>; on: readonly TestEnvironmentTransition[]; start?: string; streams?: true };
 export type OfficeRun = { events: FluxNodeRunEvent[]; result: FluxNodeRunResult; asked: AutomationStudioLlmTaskRequest[]; decisions: AutomationStudioLlmTaskRequest[]; judgeCalls: AutomationStudioLlmTaskRequest[] };
 export type OfficeLane = {
   fluxiq(): FluxIQ;
   client(): TestEnvironmentClient;
   fluxNodes(): FluxNodeService;
+  /** How many answers its client streamed since it was opened. */
+  streamed(): number;
   /** Closes the instance and opens another on the same data, its client newly paired and showing `world`. */
   restart(world: OfficeWorld): Promise<void>;
   run(body: unknown, given?: { script?: readonly KioskDecision[]; judge?: readonly unknown[] }): Promise<OfficeRun>;
@@ -91,19 +95,26 @@ export async function officeLane(cleanups: (() => Promise<void>)[], world: Offic
     };
     fluxiq.programs.automationStudio.bindLlmExecutionProvider(() => ({ provider }));
     const fluxNodes = createFluxNodeService({ service: fluxiq.programs.automationStudio, domainId: fluxiq.activeDomainId });
-    const client = createTestEnvironmentClient(officeEnvironment, { ...shown, clientId: "office.test-client" });
+    const { streams, ...world } = shown;
+    const client = createTestEnvironmentClient(officeEnvironment, { ...world, clientId: "office.test-client" });
     const gateway = fluxiq.programs.clientGateway;
-    const session = gateway.connect({ socket: { send: (raw) => { void client.receive(JSON.parse(raw) as { type: string; payload?: unknown }); } } });
+    let link: ReturnType<typeof streamingLink> | undefined;
+    const session = gateway.connect({ socket: { send: (raw) => {
+      const sent = JSON.parse(raw) as { type: string; payload?: unknown };
+      link?.heard(sent);
+      void client.receive(sent);
+    } } });
     let message = 0;
     const send: ClientGatewayConnectionSender = async (type, payload) => {
       message += 1;
       await gateway.receive(session.sessionId, { id: `office.${message}`, protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: Date.now(), type, payload } as ClientGatewayClientMessage);
     };
-    await client.attach({ send });
+    if (streams) link = streamingLink(send);
+    await client.attach({ send: link?.send ?? send });
     const pairing = gateway.snapshot().pairings.find((each) => each.requestedBySessionId === session.sessionId);
     if (!pairing) throw new Error("the office client asked for no pairing");
     await gateway.approvePairing(pairing.pairingCode, { approvedByUserId: "office.owner" });
-    return { fluxiq, fluxNodes, client };
+    return { fluxiq, fluxNodes, client, streamed: () => link?.streamed() ?? 0 };
   }
 
   const run: OfficeLane["run"] = async (body, given = {}) => {
@@ -135,7 +146,7 @@ export async function officeLane(cleanups: (() => Promise<void>)[], world: Offic
     }
   };
   return {
-    fluxiq: () => at.fluxiq, client: () => at.client, fluxNodes: () => at.fluxNodes, run,
+    fluxiq: () => at.fluxiq, client: () => at.client, fluxNodes: () => at.fluxNodes, streamed: () => at.streamed(), run,
     restart: async (next) => {
       await at.fluxiq.close();
       at = await open(next);

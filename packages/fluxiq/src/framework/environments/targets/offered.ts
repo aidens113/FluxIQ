@@ -21,5 +21,13 @@ export const environmentOffered = Object.freeze({
 
 /** Whether `node` is in the tree with nothing hidden at or above it. */
 function standsShown(nodes: readonly EnvironmentNode[], node: EnvironmentNode): boolean {
-  return nodes.some((each) => each.hidden !== true && (each === node || standsShown(each.children ?? [], node)));
+  // What is left to look at, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left = [...nodes].reverse();
+  for (let each = left.pop(); each !== undefined; each = left.pop()) {
+    if (each.hidden === true) continue;
+    if (each === node) return true;
+    const children = each.children ?? [];
+    for (let at = children.length - 1; at >= 0; at -= 1) left.push(children[at]!);
+  }
+  return false;
 }

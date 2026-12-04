@@ -54,7 +54,7 @@ export async function dispatchPolicyOutput(
   };
   if (result.ok && (!confirmationResult || confirmationResult.ok)) return { status: "success", route: dispatchedRoute(result.payload), outputs, ...targetResolutionField(prepared.resolution), ...clearedWaitField(result.clearedWait), ...actionabilityField(result) };
   return { ...failedDispatchResult(outputs, {
-    message: confirmationFailureMessage(confirmationResult) ?? result.error,
+    message: confirmationFailureMessage(confirmationResult) ?? result.message ?? result.error,
     failure: dispatchFailure(result.ok, result.status, result.failure, confirmationResult),
     resolution: prepared.resolution
   }), ...clearedWaitField(result.clearedWait), ...actionabilityField(result) };

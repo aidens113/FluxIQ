@@ -73,13 +73,19 @@ describe.each(["io", "runtime"] as const)("a saved Flow's step, dispatched over 
     answering(permitted.context, ["Ferry", "Send receipt"]);
     expect((await permitted.tapEach({ target: { $state: { path: "item.node" } }, declared: ["send_or_publish"] })).status).toBe("succeeded");
     expect(permitted.tapped()).toEqual(["r-Ferry", "r-Send receipt"]);
-    for (const declared of [undefined, [], ["move_money"], ["unheard_of"], "send_or_publish"]) {
+    for (const declared of [undefined, [], ["move_money"], "send_or_publish"]) {
       const refused = kiosk(through);
       answering(refused.context, ["Ferry", "Send receipt"]);
       const trace = await refused.tapEach({ target: { $state: { path: "item.node" } }, ...(declared === undefined ? {} : { declared }) });
       expect(trace.attempts.filter((attempt) => attempt.nodeId === "act").at(-1)).toMatchObject({ failure: { code: "environment.permission_not_recorded", effect: "unacted" } });
       expect(refused.tapped()).toEqual(["r-Ferry"]);
     }
+    // A class Core does not know is refused before anything is sent, on any row.
+    const unknown = kiosk(through);
+    answering(unknown.context, ["Ferry", "Send receipt"]);
+    const trace = await unknown.tapEach({ target: { $state: { path: "item.node" } }, declared: ["unheard_of"] });
+    expect(trace.attempts.filter((attempt) => attempt.nodeId === "act").at(-1)).toMatchObject({ failure: { code: "environment.consequences_unreadable", effect: "unacted" } });
+    expect(unknown.tapped()).toEqual([]);
   });
 
   it("holds a step with a target of its own to what it declared, and judges one that declared nothing by the target it was saved on", async () => {

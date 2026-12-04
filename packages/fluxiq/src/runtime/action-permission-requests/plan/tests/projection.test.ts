@@ -57,6 +57,16 @@ describe("the canonical client floor through actual plan resolution", () => {
     expect(run.declarations[0]).toMatchObject({ action: { effect: "mutate" }, consequences: ["move_money"] });
   });
 
+  it("asks a person about everything the domain's declaration says the act is on and with", async () => {
+    const run = gate();
+    const whole: Resolver = async ({ permission }) => {
+      const answer = await permission({ consequences: [], control: { name: "Refund", kind: "button" }, verb: "press", targets: [{ role: "from", kind: "entry", name: "Entry 4" }, { role: "to", kind: "entry", name: "Entry 9" }], values: [{ name: "amount", value: "12" }] });
+      return answer.permitted ? { status: "unchanged" } : { status: "needs_permission", missing: [...answer.missing], requestId: answer.requestId };
+    };
+    await resolve(plan({}, []), new AutomationStudioNodeRegistry([definition(MONEY)]), run.checkFor({ kind: "flow_step", id: "ledger.refund", ref: "main.refund" }), whole);
+    expect(run.request?.sentence).toContain('press "Entry 4" (from) and "Entry 9" (to) with amount "12"');
+  });
+
   it("cannot publish when the resolver ignores a refused permission callback", async () => {
     const run = gate();
     const result = await resolve(plan({}, []), new AutomationStudioNodeRegistry([definition(MONEY)]), run.checkFor({ kind: "flow_step", id: "ledger.refund", ref: "main.refund" }), async ({ permission }) => {

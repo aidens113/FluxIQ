@@ -3,7 +3,7 @@
 // a control into.
 
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_EDIT_SCHEMA, applyAutomationStudioFlowDraftAmendments, type AutomationStudioFlowDraftStep } from "../../index.ts";
 
 const RECORD = { attributes: { role: "button", text: "Open" } };
@@ -54,6 +54,41 @@ describe("binding a control the step holds", () => {
     expect(bind(draft, { target: { $row: "node" } }).applied).toBe(1);
     expect(bind(draft, { target: { $input: "target", test: RECORD } }).refused).toEqual([{ step: 2, reason: "bind_malformed", parameter: "target" }]);
     expect(draft[1]?.ranWith?.parameters).toEqual({ target: ROW });
+  });
+
+  it("is never traded, once it is the row's node, for anything but another field of the row", () => {
+    const draft = draftOf({ target: "n1a2b", note: "ok" }, { target: RECORD, note: "ok" });
+    expect(bind(draft, { target: { $row: "node" }, note: { $row: "title" } }).applied).toBe(1);
+    for (const form of [{ $step: 1, output: "records" }, { $step: 1, output: "records", path: "node" }, { $input: "target", test: "n9z9z" }, { $input: "target", test: [RECORD] }]) {
+      expect(bind(draft, { target: form } as JsonObject).refused).toEqual([{ step: 2, reason: "bind_malformed", parameter: "target" }]);
+    }
+    expect(draft[1]?.ranWith?.parameters).toMatchObject({ target: ROW });
+    expect(bind(draft, { note: { $step: 1, output: "records" } }).applied).toBe(1);
+    expect(bind(draft, { note: { $row: "title" } }).applied).toBe(1);
+    expect(bind(draft, { note: { $input: "note", test: "fine" } }).applied).toBe(1);
+    expect(bind(draft, { target: { $row: "other" } }).applied).toBe(1);
+  });
+
+  it("is not traded for an earlier step's output where what the step first ran with is not known", () => {
+    const draft = draftOf({ target: ROW }, { target: ROW });
+    expect(bind(draft, { target: { $step: 1, output: "records" } }).refused).toEqual([{ step: 2, reason: "bind_malformed", parameter: "target" }]);
+  });
+
+  it("is told by what the step ran with, whatever the model wrote for it", () => {
+    const written: JsonValue[] = [{ handle: "n1a2b", note: "the first" }, { id: "n1a2b" }, 7, null, ["n1a2b"]];
+    for (const shown of written) {
+      const draft = draftOf({ target: shown }, { target: RECORD });
+      expect(bind(draft, { target: { $input: "target", test: RECORD } }).refused).toMatchObject([{ reason: "bind_new_key", parameter: "target", control: true }]);
+    }
+    const many = draftOf({ targets: "n1a2b" }, { targets: [RECORD] });
+    expect(bind(many, { targets: { $input: "targets", test: [RECORD] } }).refused).toMatchObject([{ reason: "bind_new_key", parameter: "targets", control: true }]);
+  });
+
+  it("is refused as a parameter the step does not show where the draft shows nothing of it", () => {
+    const draft = draftOf({ note: "ok" }, { note: "ok", found: RECORD, place: { within: { attributes: { text: "List" } } } });
+    expect(bind(draft, { found: { $input: "found", test: RECORD } }).refused).toEqual([{ step: 2, reason: "bind_new_key", parameter: "found", bindable: ["note"] }]);
+    expect(bind(draft, { place: { within: { $row: "node" } } }).refused).toEqual([{ step: 2, reason: "bind_new_key", parameter: "place", bindable: ["note"] }]);
+    expect(draft[1]?.ranWith?.parameters).toMatchObject({ found: RECORD });
   });
 
   it("still lifts a value the model was shown as it ran, an object among them", () => {

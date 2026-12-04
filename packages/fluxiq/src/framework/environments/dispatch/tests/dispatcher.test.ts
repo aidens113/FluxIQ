@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { defineEnvironment, environmentNodeId, ENVIRONMENT_TEXT_WITHHELD_SENTENCE, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
+import { describe, expect, it, vi } from "vitest";
+import { defineEnvironment, environmentNodeId, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
 import { z } from "@fluxiq/sdk";
+import { ClientGatewayRequiredCommandContext, type ClientGatewayCommandContext } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 import { environmentNodeIdentityRecord, environmentNodeRules, environmentViewNodes } from "../../../../runtime/environment-nodes/index.ts";
 import { environmentNames } from "../../names/index.ts";
@@ -8,7 +9,7 @@ import { fakeKioskClient } from "../../tests/fake-client.ts";
 import { kioskContext } from "../../tests/kiosk-context.ts";
 import { kioskNode, paymentScreen } from "../../tests/made-up-environment.ts";
 import { EnvironmentViewStore } from "../../views/index.ts";
-import { createEnvironmentDispatcher } from "../index.ts";
+import { createEnvironmentDispatcher, environmentDeclaredConsequences, environmentStepMetadata } from "../index.ts";
 
 /**
  * A thin definition: a target is found by its handle alone, and a tap is a send
@@ -49,7 +50,7 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: saved, amount: 12.5 } });
     expect(outcome.status).toBe("succeeded");
     // The command holds the client's ref and nothing else: the screen it was found in is in the recording another way.
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", parameters: { target: "r-pay-moved", amount: 12.5 }, target: { ref: "r-pay-moved" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.pay", lasting: true, parameters: { target: "r-pay-moved", amount: 12.5 }, target: { ref: "r-pay-moved" } }]);
   });
 
   it("refuses an ambiguous or missing target as unacted, so Core's recovery takes it", async () => {
@@ -128,6 +129,33 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     expect(context.client.commands.map((command) => command.target?.ref)).toEqual(["r-pay-2"]);
   });
 
+  it("refuses a step whose declared consequences cannot be read, or whose parameters no live call could be made with", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    const unreadable = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) }, consequences: environmentDeclaredConsequences(environmentStepMetadata(["send_or_publish", "a word Core does not know"])) });
+    expect(unreadable).toMatchObject({ status: "rejected", error: "environment.consequences_unreadable", failure: { effect: "unacted", retryable: false } });
+    const unfit = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: "much" }, consequences: ["move_money"] });
+    expect(unfit).toMatchObject({ status: "rejected", failure: { effect: "unacted", retryable: false } });
+    expect(context.client.commands).toEqual([]);
+  });
+
+  it("says a command its gateway did not take did nothing, may be made again, and holds no command open", async () => {
+    const context = kioskContext();
+    context.client.sendView(paymentScreen());
+    context.client.execute = async () => ({ status: "refused_unsent", code: "environment.command_not_sent", unclaimed: true });
+    const stop = vi.spyOn(ClientGatewayRequiredCommandContext, "stop").mockResolvedValue(undefined);
+    const commandContext = {} as ClientGatewayCommandContext;
+    const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 }, commandContext });
+    expect(outcome).toMatchObject({ status: "failed", did: "nothing", error: "environment.command_not_sent", failure: { effect: "unacted", retryable: true } });
+    expect(stop).toHaveBeenCalledWith(commandContext, "environment.command_not_sent");
+    // One Core's own ledger refused before sending is there as that already.
+    stop.mockClear();
+    context.client.execute = async () => ({ status: "refused_unsent", code: "timeout_before_send" });
+    await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 }, commandContext });
+    expect(stop).not.toHaveBeenCalled();
+    stop.mockRestore();
+  });
+
   it("never sends a value the run was to supply and did not, such as text recorded as withheld", async () => {
     const context = kioskContext();
     context.client.sendView(paymentScreen());
@@ -144,10 +172,10 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     const outcome = await context.dispatch({ outputId: "kiosk.pay", parameters: { target: savedPay(context), amount: 1 } });
     const said = JSON.stringify(outcome);
     for (const hidden of ["r-pay", "screen/actions/pay", "screen/heading"]) expect(said).not.toContain(hidden);
-    expect(outcome.message).toBe(`${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`);
+    expect(outcome.message).toBe("Timed out on [withheld]");
     expect(outcome.error).toBe("kiosk.pay.failed");
-    expect(outcome.failure).toMatchObject({ code: "kiosk.pay.failed", actual: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`, retryable: false });
-    expect(outcome.payload).toEqual({ data: { note: `${ENVIRONMENT_TEXT_WITHHELD_SENTENCE} (kiosk.pay.failed)`, title: "Harbour tour" } });
+    expect(outcome.failure).toMatchObject({ code: "kiosk.pay.failed", actual: "[withheld] was gone", retryable: false });
+    expect(outcome.payload).toEqual({ data: { note: "kept at [withheld]", title: "Harbour tour" } });
   });
 
   it("keeps the view a reply carries and hands back only the action's data", async () => {

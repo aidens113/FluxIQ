@@ -9,32 +9,31 @@ const LINE_BREAK_CLASS = new RegExp("[\\r\\n" + LS + PS + NEL + "]");
 const FORBIDDEN = new RegExp("[" + chars(0x00) + "-" + chars(0x1f) + chars(0x7f) + "-" + chars(0x9f) + LS + PS + "]");
 
 describe("formatEnvironmentAttributeValue", () => {
-  it("turns every kind of line break into one space in the value format", () => {
-    for (const lineBreak of BREAKS) expect(formatEnvironmentAttributeValue(`one${lineBreak}[n0000] two`, "value")).toBe("one [n0000] two");
+  it("writes one plain word bare in the value format, an address or a code included, and quotes anything else", () => {
+    for (const word of ["button", "h1", "Größe", "価格", "/fares/night-ferry?deck#top", "v1.2", "a_b%20c~d+e&f@g", "#main", "7", "field:email", "https://fares.test/x"]) expect(formatEnvironmentAttributeValue(word, "value")).toBe(word);
+    const others = ["", " ", "two words", "a · press", "·", "a:", ":a", "a::b", "name: value", "name=value", "a,b", "[n1]", '"quoted"', "'x'", "(withheld)", "-", `x${chars(0x3164)}press`, `x${chars(0x200b)}press`, "The environment is still changing; this view may be out of date."];
+    for (const other of others) expect(formatEnvironmentAttributeValue(other, "value")).toBe(JSON.stringify(other));
   });
 
-  it("keeps every kind of line break out of the quoted and named formats", () => {
+  it("keeps every kind of line break out of every format, the value whole", () => {
     for (const lineBreak of BREAKS) {
-      for (const format of ["quoted", "named"] as const) {
-        const written = formatEnvironmentAttributeValue(`one${lineBreak}two`, format);
+      for (const format of ["value", "quoted", "named"] as const) {
+        const written = formatEnvironmentAttributeValue(`one${lineBreak}[n0000] two`, format);
         expect(written, `${JSON.stringify(lineBreak)} in ${format}`).not.toMatch(LINE_BREAK_CLASS);
-        expect(JSON.parse(written)).toBe(`one${lineBreak}two`);
+        expect(JSON.parse(written)).toBe(`one${lineBreak}[n0000] two`);
       }
     }
   });
 
-  it("escapes every other control character in the value format, and keeps them out of the quoted and named formats", () => {
+  it("keeps every other control character out of every format", () => {
     const controls = [0x00, 0x01, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x1b, 0x1f, 0x7f, 0x80, 0x9f].map((code) => chars(code));
     for (const control of controls) {
       const label = `U+${control.charCodeAt(0).toString(16)}`;
-      expect(formatEnvironmentAttributeValue(`one${control}two`, "value"), `${label} in value`).not.toMatch(FORBIDDEN);
-      for (const format of ["quoted", "named"] as const) {
+      for (const format of ["value", "quoted", "named"] as const) {
         expect(formatEnvironmentAttributeValue(`one${control}two`, format), `${label} in ${format}`).not.toMatch(FORBIDDEN);
       }
     }
-    expect(formatEnvironmentAttributeValue("a\tb", "value")).toBe("a\\u0009b");
-    expect(formatEnvironmentAttributeValue(`a${chars(0x0b)}b${chars(0x0c)}c`, "value")).toBe("a\\u000bb\\u000cc");
-    expect(formatEnvironmentAttributeValue("a\nb", "value")).toBe("a b");
+    expect(JSON.parse(formatEnvironmentAttributeValue(`a${chars(0x09)}b${chars(0x0b)}c`, "value"))).toBe(`a${chars(0x09)}b${chars(0x0b)}c`);
   });
 
   it("keeps a list, map or box on one line too, and writes numbers and flags bare", () => {

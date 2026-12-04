@@ -10,15 +10,27 @@ import { environmentNodeShape } from "./shape.ts";
  * out with everything beneath it.
  */
 export function buildEnvironmentViewEntries(nodes: readonly EnvironmentNode[], attributes: EnvironmentNodeAttributes, idOfRef: EnvironmentNodeIdOfRef): EnvironmentViewEntry[] {
-  const out: EnvironmentViewEntry[] = [];
-  for (const node of nodes) {
+  const out: Held = { children: [], parts: new Set() };
+  // Each node still to read with what its entry goes into, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left: { node: EnvironmentNode; into: Held }[] = [];
+  const add = (children: readonly EnvironmentNode[], into: Held): void => {
+    for (let index = children.length - 1; index >= 0; index -= 1) left.push({ node: children[index]!, into });
+  };
+  add(nodes, out);
+  for (let at = left.pop(); at !== undefined; at = left.pop()) {
+    const { node, into } = at;
     if (node.hidden === true) continue;
-    const children = buildEnvironmentViewEntries(node.children ?? [], attributes, idOfRef);
     if (!environmentNodeHasContent(node, attributes, idOfRef)) {
-      out.push(...children);
+      add(node.children ?? [], into);
       continue;
     }
-    out.push({ node, children, shape: environmentNodeShape(node, attributes), parts: new Set(children.map((child) => child.shape)) });
+    const entry = { node, children: [], shape: environmentNodeShape(node, attributes), parts: new Set<string>() };
+    into.children.push(entry);
+    into.parts.add(entry.shape);
+    add(node.children ?? [], entry);
   }
-  return out;
+  return out.children;
 }
+
+/** What is being filled: an entry, or the view itself. */
+type Held = { children: EnvironmentViewEntry[]; parts: Set<string> };

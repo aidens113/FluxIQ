@@ -27,7 +27,7 @@ export function environmentLeftOutRows(environment: Environment, data: Environme
   if (!conditions || conditions.leftOut.length === 0) return { estimatedTokens: 0 };
   const name = (place: number): string => environmentConditionName(conditions, place);
   const text: Text = (value) => String(environmentCellForModel(environment, value, held) ?? "").trim();
-  const shown = data.columns.filter((column) => column.kind === "value").map((column) => column.id);
+  const shown = new Map(data.columns.filter((column) => column.kind === "value").map((column, place) => [column.id, place]));
   const groups = new Map<string, Group>();
   let estimatedTokens = 0;
   let full = false;
@@ -67,8 +67,9 @@ export function environmentLeftOutRows(environment: Environment, data: Environme
 }
 
 /** A row as its label and, where it is another column, the value the condition tested; nothing for a row showing no words. */
-function labelled(row: JsonObject, shown: readonly string[], tested: string | undefined, text: Text): JsonObject | undefined {
-  const cells = shown.flatMap((id): [string, string][] => {
+function labelled(row: JsonObject, shown: ReadonlyMap<string, number>, tested: string | undefined, text: Text): JsonObject | undefined {
+  // Read by what the row holds, not by every column there is: many rows hold few of many columns.
+  const cells = Object.keys(row).filter((id) => shown.has(id)).sort((one, other) => shown.get(one)! - shown.get(other)!).flatMap((id): [string, string][] => {
     const value = text(row[id]);
     return value ? [[id, value]] : [];
   });

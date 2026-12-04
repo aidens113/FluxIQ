@@ -11,7 +11,7 @@ import { RuntimeService } from "../../../../runtime/index.ts";
 import { createIoPolicyEffectDispatcher, createRuntimePolicyEffectDispatcher } from "../../../automation-service/index.ts";
 import { environmentRuntimeAdapter } from "../../adapter/index.ts";
 import { environmentRecordOutput } from "../../data/index.ts";
-import { ticketData, ticketResult, ticketRow } from "../../data/tests/ticket-data.ts";
+import { TICKET_NAME, ticketData, ticketResult, ticketRow } from "../../data/tests/ticket-data.ts";
 import { environmentDomainIo } from "../../domain/index.ts";
 import { kioskContext } from "../../tests/kiosk-context.ts";
 import { kioskEnvironment, paymentScreen } from "../../tests/made-up-environment.ts";
@@ -53,7 +53,7 @@ describe("a saved read's record output", () => {
     expect(batches).toHaveLength(1);
     expect(batches[0]).toMatchObject({ invalidCount: 0, truncated: false, writeMode: "append", place: "part=2", listKey: expect.stringMatching(/^list:/u) });
     expect(batches[0]!.rows).toHaveLength(400);
-    expect(batches[0]!.rows[399]).toEqual({ Ticket_name: "Harbour tour 399", price: 10, seats: "39 left" });
+    expect(batches[0]!.rows[399]).toEqual({ [TICKET_NAME]: "Harbour tour 399", price: 10, seats: "39 left" });
   });
 
   it("leaves the whole rows, with the node of each, at the port a repeat walks", async () => {
@@ -90,7 +90,7 @@ describe("the record output a read is saved with", () => {
     const of = (over: Parameters<typeof ticketResult>[1]) => environmentRecordOutput("kiosk.read", ticketData(ticketResult(3, over)))!;
     const first = of({});
     expect(parseAutomationStudioRecordOutput(first)).toMatchObject({ ok: true });
-    expect(first.schema.fields.map(({ id, valueType, semanticType }) => [id, valueType, semanticType])).toEqual([["Ticket_name", "string", undefined], ["price", "json", "currency"], ["seats", "string", undefined]]);
+    expect(first.schema.fields.map(({ id, valueType, semanticType }) => [id, valueType, semanticType])).toEqual([[TICKET_NAME, "string", undefined], ["price", "json", "currency"], ["seats", "string", undefined]]);
     expect(of({ list: { key: "tickets-by-the-door", place: "part=3" } }).datasetId).toBe(first.datasetId);
     expect(of({ list: { key: "another-list" } }).datasetId).not.toBe(first.datasetId);
     expect(of({ columns: [{ key: "price" }] }).datasetId).not.toBe(first.datasetId);

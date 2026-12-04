@@ -19,13 +19,18 @@ export function environmentRouteState(rules: Pick<EnvironmentNodeRules, "attribu
   if (context.length > 0) state.context = Object.fromEntries(context);
   const attributes = environmentRouteAttributes(rules);
   const names = new Set<string>();
-  const visit = (node: EnvironmentNode): void => {
-    if (node.hidden === true) return;
+  // What is left to read, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left: EnvironmentNode[] = [];
+  const add = (nodes: readonly EnvironmentNode[]): void => {
+    for (let index = nodes.length - 1; index >= 0; index -= 1) left.push(nodes[index]!);
+  };
+  add(view.nodes);
+  for (let node = left.pop(); node !== undefined; node = left.pop()) {
+    if (node.hidden === true) continue;
     const name = (node.actions ?? []).length > 0 ? nameOf(node, attributes) : "";
     if (name) names.add(name);
-    for (const child of node.children ?? []) visit(child);
-  };
-  for (const node of view.nodes) visit(node);
+    add(node.children ?? []);
+  }
   if (names.size > 0) state.controls = [...names].join(ENVIRONMENT_ROUTE_LIST_SEPARATOR);
   return { view: state };
 }

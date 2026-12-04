@@ -99,7 +99,7 @@ describe("the offline engine's acts on a recording that holds no view", () => {
     };
     const gateway = { snapshot: () => ({ sessions: [] }), onEvent: () => () => undefined, executeAction } as unknown as ClientGatewayService;
     const bind = environmentOfflineEngineActs(kioskEnvironment, environmentNodeRules(kioskEnvironment), names);
-    return { acts: bind({ gateway, source }), sent };
+    return { acts: bind({ gateway, source, projectId: "project.kiosk" }), sent };
   }
 
   it("answer a step as a client that sent no view does, and send nothing", async () => {

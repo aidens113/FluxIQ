@@ -7,7 +7,7 @@ import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation
 import type { EnvironmentNode } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { runAutomationStudioGraph } from "../../../../engine/automation/index.ts";
-import { environmentModelLens, environmentModelProjection, EnvironmentSeenValues } from "../../evidence/model-text/index.ts";
+import { environmentModelLens, environmentModelProjection } from "../../evidence/model-text/index.ts";
 import { environmentRowNode } from "../../targets/index.ts";
 import { ticketKiosk, ticketKioskContext, ticketNode, ticketScreen } from "../../targets/tests/ticket-kiosk.ts";
 
@@ -117,8 +117,7 @@ describe("a secret value", () => {
     expect(data).not.toContain("4321");
     expect(data).not.toContain("r-Ferry");
     expect(data).toContain("ticket-Ferry");
-    const lens = environmentModelLens(ticketKiosk);
-    const read = JSON.stringify(environmentModelProjection(lens, new EnvironmentSeenValues(lens, context.store))({ rows: outcome.payload.data ?? null }));
+    const read = JSON.stringify(environmentModelProjection(environmentModelLens(ticketKiosk))({ rows: outcome.payload.data ?? null }));
     for (const hidden of ["4321", "ticket-Ferry", "screen/tickets", "r-Ferry"]) expect(read).not.toContain(hidden);
     expect(read).toContain("Ferry");
   });

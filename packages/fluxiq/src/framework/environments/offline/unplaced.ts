@@ -16,5 +16,5 @@ export async function sayEnvironmentTargetsUnplaced(context: { environment: Envi
   const [sessionId] = context.store.sessions();
   if (action === undefined || sessionId === undefined) return;
   const fields = environmentNodeParamSites(action, request.parameters).map(({ path }) => `parameters.${path}`);
-  await context.port.execute(sessionId, { actionType: request.outputId, parameters: {}, metadata: { [CLIENT_GATEWAY_TRACE_STATE_UNPLACED]: { fields } } });
+  await context.port.execute(sessionId, { actionType: request.outputId, parameters: {}, lasting: false, metadata: { [CLIENT_GATEWAY_TRACE_STATE_UNPLACED]: { fields } } });
 }

@@ -86,7 +86,8 @@ export async function resolveEnvironmentPlanParameters(
     throw error;
   }
   if (consequences.length > 0) {
-    const verdict = await input.permission(environmentActionDeclaration(environment, call, consequences));
+    const session = environmentClientSession(environment, store);
+    const verdict = await input.permission(environmentActionDeclaration(environment, call, consequences, session.ok ? session.view : undefined));
     if (!verdict.permitted) return { status: "needs_permission", missing: verdict.missing, requestId: verdict.requestId };
   }
   return JSON.stringify(parameters) === JSON.stringify(input.parameters) ? { status: "unchanged" } : { status: "resolved", parameters };

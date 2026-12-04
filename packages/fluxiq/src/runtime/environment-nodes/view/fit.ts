@@ -1,6 +1,5 @@
 import { estimateAutomationStudioLlmTokensFromUtf8Bytes } from "../../models/limits/index.ts";
-import { ENVIRONMENT_VIEW_MIN_RUN_LENGTH } from "./min-run-length.ts";
-import { plannedBytes, plannedOwnBytes, plannedRecordBytes, plannedRunCount, plannedRunLineBytes, type PlannedNode, type PlannedRun } from "./plan/index.ts";
+import { measureEnvironmentPlan, plannedRunLineBytes, type MeasuredPlan, type MeasuredRun, type PlannedRun } from "./plan/index.ts";
 
 /**
  * How many records each collapsed run of a plan shows so the whole stands within
@@ -22,80 +21,130 @@ import { plannedBytes, plannedOwnBytes, plannedRecordBytes, plannedRunCount, pla
  * `headBytes` is what stands above the plan.
  */
 export function fitEnvironmentPlan(plan: readonly PlannedRun[], input: { allowance: number; headBytes: number }): Map<string, number> {
-  const bytesOf = (counts: ReadonlyMap<string, number>): number => input.headBytes + plannedBytes(plan, counts);
+  const measured = measureEnvironmentPlan(plan);
   // The last line has no line break after it.
-  const fits = (bytes: number): boolean => estimateAutomationStudioLlmTokensFromUtf8Bytes(bytes - 1) <= input.allowance;
-  const whole = new Map<string, number>();
-  if (fits(bytesOf(whole))) return whole;
-  const lengths = new Map<PlannedRun, number[]>();
-  measure(plan, lengths);
+  const fits = (planBytes: number): boolean => estimateAutomationStudioLlmTokensFromUtf8Bytes(input.headBytes + planBytes - 1) <= input.allowance;
+  if (fits(measured.recordBytes.reduce((total, bytes) => total + bytes, 0))) return new Map();
   let low = 0;
-  let high = [...lengths.values()].reduce((most, upTo) => Math.max(most, upTo.at(-1)!), 0);
+  let high = measured.runs.reduce((most, { lengths }) => Math.max(most, lengths?.at(-1) ?? 0), 0);
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (fits(bytesOf(cutTo(plan, middle, lengths)))) low = middle;
+    if (fits(cutTo(measured, middle).bytes)) low = middle;
     else high = middle - 1;
   }
-  const counts = cutTo(plan, low, lengths);
-  giveBack(plan, counts, { bytes: bytesOf(counts), fits, lengths });
-  return counts;
+  const cut = cutTo(measured, low);
+  giveBack(measured, cut, fits);
+  return cut.counts;
 }
 
-/** Each run that may be cut, with its length up to and with each record. */
-function measure(runs: readonly PlannedRun[], lengths: Map<PlannedRun, number[]>): void {
-  for (const run of runs) {
-    measure(runsWithin(run.records), lengths);
-    if (run.nodes.length < ENVIRONMENT_VIEW_MIN_RUN_LENGTH) continue;
-    let upTo = 0;
-    lengths.set(run, run.records.map((record) => (upTo += plannedOwnBytes(record))));
-  }
-}
+/** A plan cut: how many records each cut run shows (by id), the bytes each record takes with the runs within it cut, and the plan's bytes. */
+type Cut = { counts: Map<string, number>; recordBytes: number[]; bytes: number };
 
-/** How many records each run longer than `length` shows when cut to it, where that saves anything. */
-function cutTo(plan: readonly PlannedRun[], length: number, lengths: ReadonlyMap<PlannedRun, readonly number[]>): Map<string, number> {
+/** Every run longer than `length` cut to it, where that saves anything: the runs within a run before it. */
+function cutTo(plan: MeasuredPlan, length: number): Cut {
   const counts = new Map<string, number>();
-  const visit = (run: PlannedRun): void => {
-    runsWithin(run.records).forEach(visit);
-    const past = lengths.get(run)?.findIndex((upTo) => upTo > length) ?? -1;
-    const count = Math.max(1, past);
-    if (past >= 0 && savesByShowing(run, count, counts)) counts.set(run.id, count);
-  };
-  plan.forEach(visit);
-  return counts;
+  const recordBytes = [...plan.recordBytes];
+  let bytes = 0;
+  for (let index = plan.runs.length - 1; index >= 0; index -= 1) {
+    const measured = plan.runs[index]!;
+    const { run, lengths } = measured;
+    let whole = 0;
+    for (let place = 0; place < run.records.length; place += 1) whole += recordBytes[measured.firstRecord + place]!;
+    const past = lengths === undefined ? -1 : firstPast(lengths, length);
+    if (past >= 0) {
+      const count = Math.max(1, past);
+      let rest = 0;
+      for (let place = count; place < run.records.length; place += 1) rest += recordBytes[measured.firstRecord + place]!;
+      const line = saves(run, count, rest);
+      if (line !== undefined) {
+        counts.set(run.id, count);
+        whole += line - rest;
+      }
+    }
+    const record = plan.within[index];
+    if (record === undefined) bytes += whole;
+    else recordBytes[record]! += whole;
+  }
+  return { counts, recordBytes, bytes };
 }
 
-/** Shows one more record of each cut run in turn, shortest first, while the whole still fits. */
-function giveBack(plan: readonly PlannedRun[], counts: Map<string, number>, from: { bytes: number; fits: (bytes: number) => boolean; lengths: ReadonlyMap<PlannedRun, readonly number[]> }): void {
-  let { bytes } = from;
-  const lengthOf = (run: PlannedRun): number => from.lengths.get(run)!.at(-1)!;
-  const asFarAsItFits = new Set<string>();
+/**
+ * Shows one more record of each cut run in turn, shortest first, while the whole
+ * still fits. A run within a record not yet shown waits for it, so the bytes of
+ * such a record stay what they were when the plan was cut.
+ */
+function giveBack(plan: MeasuredPlan, cut: Cut, fits: (bytes: number) => boolean): void {
+  const { counts, recordBytes } = cut;
+  let { bytes } = cut;
+  /** What the records a run does not show would take. */
+  const rests = new Map<MeasuredRun, number>();
+  const revealed: MeasuredRun[] = [];
+  // The runs whose line comes into view with these, the cut ones gathered.
+  const reveal = (runs: readonly number[]): void => {
+    const left = [...runs];
+    for (let index = left.pop(); index !== undefined; index = left.pop()) {
+      const measured = plan.runs[index]!;
+      const { run, firstRecord } = measured;
+      const count = counts.get(run.id) ?? run.records.length;
+      if (count < run.records.length) {
+        let rest = 0;
+        for (let place = count; place < run.records.length; place += 1) rest += recordBytes[firstRecord + place]!;
+        rests.set(measured, rest);
+        revealed.push(measured);
+      }
+      for (let place = 0; place < count; place += 1) for (const inner of plan.runsWithin[firstRecord + place] ?? []) left.push(inner);
+    }
+  };
+  const first: number[] = [];
+  plan.within.forEach((record, index) => {
+    if (record === undefined) first.push(index);
+  });
+  reveal(first);
+  let waiting: MeasuredRun[] = [];
   for (let given = true; given; ) {
     given = false;
-    const cut = shownRuns(plan, counts).filter(({ id }) => counts.has(id) && !asFarAsItFits.has(id)).sort((one, other) => lengthOf(one) - lengthOf(other));
-    for (const run of cut) {
+    // Shortest first, those of one length in view order, which is the order their records are numbered in.
+    waiting = [...waiting, ...revealed.splice(0)].sort((one, other) => one.lengths!.at(-1)! - other.lengths!.at(-1)! || one.firstRecord - other.firstRecord);
+    const still: MeasuredRun[] = [];
+    for (const measured of waiting) {
+      const { run, firstRecord } = measured;
       const now = counts.get(run.id)!;
-      const next = savesByShowing(run, now + 1, counts) ? now + 1 : run.nodes.length;
-      const lineThen = next < run.nodes.length ? plannedRunLineBytes(run, next) : 0;
-      const more = bytes + plannedRecordBytes(run.records.slice(now, next), counts) + lineThen - plannedRunLineBytes(run, now);
-      if (!from.fits(more)) {
-        asFarAsItFits.add(run.id);
-        continue;
-      }
-      if (next < run.nodes.length) counts.set(run.id, next);
-      else counts.delete(run.id);
+      const rest = rests.get(measured)!;
+      const afterNext = rest - recordBytes[firstRecord + now]!;
+      const line = saves(run, now + 1, afterNext);
+      const more = bytes - plannedRunLineBytes(run, now) + (line === undefined ? rest : rest - afterNext + line);
+      if (!fits(more)) continue;
       bytes = more;
       given = true;
+      const next = line === undefined ? run.records.length : now + 1;
+      for (let place = now; place < next; place += 1) reveal(plan.runsWithin[firstRecord + place] ?? []);
+      if (line === undefined) {
+        counts.delete(run.id);
+        continue;
+      }
+      counts.set(run.id, next);
+      rests.set(measured, afterNext);
+      still.push(measured);
     }
+    waiting = still;
   }
 }
 
-/** Whether showing only `count` leaves records unshown that take more than the line standing for them. */
-function savesByShowing(run: PlannedRun, count: number, counts: ReadonlyMap<string, number>): boolean {
-  return count < run.nodes.length && plannedRunLineBytes(run, count) < plannedRecordBytes(run.records.slice(count), counts);
+/** The bytes of the line standing for the records left unshown when only `count` are, where those, `rest` bytes of them, take more. */
+function saves(run: PlannedRun, count: number, rest: number): number | undefined {
+  if (count >= run.nodes.length) return undefined;
+  const line = plannedRunLineBytes(run, count);
+  return line < rest ? line : undefined;
 }
 
-const runsWithin = (records: readonly PlannedNode[][]): PlannedRun[] => records.flatMap((record) => record.flatMap((node) => node.runs));
-
-/** Every run that has a line in the view, in order. */
-const shownRuns = (runs: readonly PlannedRun[], counts: ReadonlyMap<string, number>): PlannedRun[] =>
-  runs.flatMap((run) => [run, ...shownRuns(runsWithin(run.records.slice(0, plannedRunCount(run, counts))), counts)]);
+/** The first of these rising lengths past `length`, or -1. */
+function firstPast(lengths: readonly number[], length: number): number {
+  let low = 0;
+  let high = lengths.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (lengths[middle]! > length) high = middle;
+    else low = middle + 1;
+  }
+  return low < lengths.length ? low : -1;
+}

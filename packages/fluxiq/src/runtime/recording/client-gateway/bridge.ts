@@ -94,7 +94,7 @@ export class AutomationStudioClientGatewayBridge {
   private readonly activeRecordings = new Map<string, { projectId?: string | null; recordingId: string; domainId?: string | null }>();
   // An entry queued while its recording was open can reach the service after Stop
   // finalized it, whether a timer or a caller started the write.
-  private readonly writeOrder = new ClientRecordingWriteOrder<RecordingAppendQueueItem>((recording, items) => this.appendOrDiscard(recording, items.map((item) => item.sender), () => this.automationStudio.appendRecordingEvents({ ...recording, entries: items.map((item) => item.entry) })));
+  private readonly writeOrder = new ClientRecordingWriteOrder<RecordingAppendQueueItem>((recording, items) => this.appendOrDiscard(recording, items.map((item) => item.sender), () => this.automationStudio.appendRecordingEvents({ ...recording, entries: items.map((item) => item.entry) })), (owner, error) => this.gateway.recordTransportEvent("recording.entries_not_written", "What a client sent for its recording could not be written to it.", { owner, error: error instanceof Error ? error.name : typeof error }));
   private readonly closedRecordings = new Map<string, ClosedClientRecording>();
   private readonly pendingStarts = new Map<string, PendingClientStart>();
   private clientRecordingContextProvider: ClientRecordingContextProvider | undefined;
@@ -202,18 +202,19 @@ export class AutomationStudioClientGatewayBridge {
     return recording;
   }
 
-  async executeAction(sessionId: string, command: ClientGatewayActionCommand): Promise<ClientGatewayActionResult>;
-  async executeAction(sessionId: string, command: ClientGatewayActionCommand, options: ClientGatewayDurableActionOptions): Promise<ClientGatewayDurableDispatchResult<ClientGatewayActionResult>>;
-  async executeAction(sessionId: string, command: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): Promise<ClientGatewayActionResult | ClientGatewayDurableDispatchResult<ClientGatewayActionResult>> {
-    if (arguments.length >= 3) {
-      const response = this.gateway.executeAction(sessionId, command, options!);
-      const outcome = await response.result;
-      if (outcome.status !== "completed" || this.gateway.isScopedSession(sessionId)) return outcome;
-      try { await this.appendActionResult(sessionId, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
+  /** Sends one command and keeps the client's answer in the open recording. What the gateway refuses to take at all is thrown here and now, before anything was sent; what goes wrong from then on rejects. */
+  executeAction(sessionId: string, command: ClientGatewayActionCommand): Promise<ClientGatewayActionResult>;
+  executeAction(sessionId: string, command: ClientGatewayActionCommand, options: ClientGatewayDurableActionOptions): Promise<ClientGatewayDurableDispatchResult<ClientGatewayActionResult>>;
+  executeAction(sessionId: string, command: ClientGatewayActionCommand, options?: ClientGatewayDurableActionOptions): Promise<ClientGatewayActionResult | ClientGatewayDurableDispatchResult<ClientGatewayActionResult>> {
+    if (arguments.length < 3) return this.gateway.executeAction(sessionId, command).result.then((result) => this.kept(sessionId, command, result));
+    return this.gateway.executeAction(sessionId, command, options!).result.then(async (outcome) => {
+      if (outcome.status !== "completed") return outcome;
+      try { await this.kept(sessionId, command, outcome.result); } catch (error) { await ClientGatewayCommandOutcome.stop(options!.context, "bridge.capture_failed"); throw error; }
       return outcome;
-    }
-    const response = this.gateway.executeAction(sessionId, command);
-    const result = await response.result;
+    });
+  }
+
+  private async kept(sessionId: string, command: ClientGatewayActionCommand, result: ClientGatewayActionResult): Promise<ClientGatewayActionResult> {
     // A channel-scoped session's answer is replayed or scripted: it is never taken in as a live observation.
     if (!this.gateway.isScopedSession(sessionId)) await this.appendActionResult(sessionId, command, result);
     return result;

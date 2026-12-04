@@ -21,3 +21,12 @@ describe("the rows a read answer carries", () => {
     expect(automationStudioAttemptActAnswerRead(readWith(outputs)).reads).toEqual([[{ title: "Lamp" }]]);
   });
 });
+
+describe("the classes a step states it ran with", () => {
+  it("are read where it states a list, and are nothing where it states none", () => {
+    const ran = (ranWith: JsonObject) => automationStudioAttemptActAnswerRead({ ...readWith({}), draft: { actionId: "domain.output.press", effect: "mutate", proposes: true, ranWith } }).consequences;
+    expect(ran({ parameters: {}, consequences: ["move_money", 7] })).toEqual(["move_money"]);
+    expect(ran({ parameters: {}, consequences: [] })).toEqual([]);
+    expect(ran({ parameters: {} })).toBeUndefined();
+  });
+});

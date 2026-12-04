@@ -127,12 +127,47 @@ describe("the action permission gate", () => {
       { consequences: ["move_money"], control: { name: "" }, verb: "press" },
       { consequences: ["move_money"], control: { name: "Refund", kind: "<button>" }, verb: "press" },
       { consequences: ["move_money"], control: { name: "Refund" }, verb: "Press!" },
-      { consequences: ["move_money"], control: { name: "Refund" }, verb: "press", extra: true }
+      { consequences: ["move_money"], control: { name: "Refund" }, verb: "press", extra: true },
+      { consequences: ["move_money"], control: { name: "Refund" }, verb: "press", targets: [{ role: "to" }] },
+      { consequences: ["move_money"], control: { name: "Refund" }, verb: "press", targets: {} },
+      { consequences: ["move_money"], control: { name: "Refund" }, verb: "press", values: [{ name: "to", value: 4 }] }
     ];
 
     for (const declaration of malformed) {
       await expect(check(declaration as AutomationStudioActionDeclaration)).rejects.toThrow(AutomationStudioActionDeclarationError);
     }
+  });
+});
+
+describe("an act on more than its first control", () => {
+  const SEND = (to: string): AutomationStudioActionDeclaration => ({
+    consequences: ["send_or_publish"], control: { name: "Outbox", kind: "button" }, verb: "send",
+    targets: [{ role: "from", kind: "button", name: "Outbox" }, { role: "to", kind: "person", name: to }], values: [{ name: "text", value: "See you at nine" }, { name: "code", left: "private" }]
+  });
+
+  it("is asked about whole, and the request it carries is one the parser reads back", async () => {
+    const run = gate([]);
+    await run.checkFor(STEP)(SEND("Ada"));
+    expect(run.request?.sentence).toBe('FluxIQ needs to send "Outbox" (from) and "Ada" (to) with text "See you at nine" and code (not shown here).');
+    expect(parseAutomationStudioActionPermissionRequest(JSON.parse(JSON.stringify(run.request)))).toEqual(run.request);
+  });
+
+  it("is never asked about in part: a question too long for a person to be shown whole is refused", async () => {
+    const run = gate([]);
+    const many = Array.from({ length: 400 }, (_, at) => ({ role: `to.${at}`, kind: "person", name: `Person ${at} ${"of the crew ".repeat(4)}` }));
+    await expect(run.checkFor(STEP)({ consequences: ["send_or_publish"], control: { name: "Outbox", kind: "button" }, verb: "send", targets: many })).rejects.toThrow(AutomationStudioActionDeclarationError);
+    expect(run.request).toBeUndefined();
+  });
+
+  it("declined for one target is still asked about for another, and not again for the same", async () => {
+    let next = 0;
+    const run = new AutomationStudioActionPermissionGate({ stage: "authoring", endsOnRequest: false, newRequestId: () => `permission-request:${++next}` });
+    expect(await run.checkFor(STEP)(SEND("Ada"))).toMatchObject({ permitted: false, requestId: "permission-request:1" });
+    run.settle("declined");
+    expect(await run.checkFor(STEP)(SEND("Ada"))).toMatchObject({ permitted: false, requestId: "permission-request:1", declined: true });
+    const other = await run.checkFor(STEP)(SEND("Lin"));
+    expect(other).toMatchObject({ permitted: false, requestId: "permission-request:2" });
+    expect(run.request?.sentence).toContain('"Lin" (to)');
   });
 });
 

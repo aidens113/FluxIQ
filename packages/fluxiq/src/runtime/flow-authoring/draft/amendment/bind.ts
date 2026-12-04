@@ -68,8 +68,8 @@ export function automationStudioFlowDraftAmendmentBind(
   const bindings: { path: string[]; binding: JsonObject }[] = [];
   for (const leaf of leaves) {
     const parameter = leaf.path.join(".");
-    // A row's field may be the control a row gave, which an input holding one the model wrote out never replaces.
-    if (Object.hasOwn(leaf.form, "$input") && isObject(leaf.form.test) && automationStudioFlowDraftStoredBindingKind(leaf.replaced)?.kind === "row") return { ok: false, reason: "bind_malformed", parameter };
+    // A row's field may be the control a row gave: only another field of the row takes its place.
+    if (automationStudioFlowDraftStoredBindingKind(leaf.replaced)?.kind === "row" && !Object.hasOwn(leaf.form, "$row") && mayTradeControl(step, nested, leaf)) return { ok: false, reason: "bind_malformed", parameter };
     // A Flow input written without its test value is tested with the value it replaces.
     let form = leaf.form;
     if (Object.hasOwn(form, "$input") && !Object.hasOwn(form, "test")) {
@@ -98,6 +98,18 @@ export function automationStudioFlowDraftAmendmentBind(
   return { ok: true };
 }
 
+/**
+ * Whether a binding that is no row's field could put a control the model wrote
+ * out in the place of a row's node: the step first ran with an object there,
+ * or what it first ran with is not known and the binding could hold one.
+ */
+function mayTradeControl(step: AutomationStudioFlowDraftStep, nested: boolean, { path, form }: BindLeaf): boolean {
+  if (typeof form.test === "object" && form.test !== null) return true;
+  if (step.instance === undefined) return Object.hasOwn(form, "$step");
+  const first = valueAt(nested && isObject(step.instance[PARAMETERS_KEY]) ? step.instance[PARAMETERS_KEY] : step.instance, path);
+  return typeof first === "object" && first !== null;
+}
+
 /** The patch under the parameters: written with or without `parameters` around it. */
 function unwrappedPatch(patch: JsonObject, nested: boolean): JsonObject {
   const keys = Object.keys(patch);
@@ -118,16 +130,16 @@ function collectBindLeaves(patch: JsonObject, existing: JsonObject, shown: JsonO
     const parameter = at.join(".");
     const has = Object.hasOwn(existing, key);
     const newKey = (): BindRefusal => ({ ok: false, reason: "bind_new_key", parameter, ...(shown !== undefined && Object.hasOwn(shown, key) ? { control: true as const } : {}) });
-    const held = has && shown !== undefined ? automationStudioFlowDraftHeldControl(shown[key], existing[key]) : undefined;
+    const held = has ? automationStudioFlowDraftHeldControl(shown !== undefined && Object.hasOwn(shown, key) ? shown[key] : undefined, existing[key]) : undefined;
     const control = (): BindRefusal => ({ ok: false, reason: "bind_new_key", parameter, control: true });
     if (automationStudioFlowDraftIsBindingForm(value)) {
-      if (!has) return newKey();
+      if (!has || held === "unshown") return newKey();
       if (held === "within" || (held === "itself" && !Object.hasOwn(value, "$row"))) return control();
       leaves.push({ path: at, form: value, replaced: existing[key]! });
       continue;
     }
     if (!isObject(value) || Object.hasOwn(value, "$state") || !Object.keys(value).length) return { ok: false, reason: "bind_not_a_binding", parameter };
-    if (!has) return newKey();
+    if (!has || held === "unshown") return newKey();
     if (held === "itself") return control();
     const below = existing[key];
     if (!isObject(below) || Object.hasOwn(below, "$state")) return { ok: false, reason: "bind_not_a_binding", parameter };

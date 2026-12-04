@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
 
-type Limits = { maxDepth: number; maxBytes?: number; maxNodes?: number };
+type Limits = { maxDepth?: number; maxBytes?: number; maxNodes?: number };
 
-/** Exact plain JSON, streamed in canonical order without buffering the encoded document. */
+/** A container being written: its fields' values in the order they are written, and which is next. */
+type Open = { item: object; array: boolean; keys: readonly string[]; length: number; values: { [key: string]: PropertyDescriptor }; next: number };
+
+/**
+ * Exact plain JSON, streamed in canonical order without buffering the encoded document. Read over a list of the
+ * containers still open rather than by calls inside calls, so a limit on depth is only ever one the caller sets.
+ */
 export function clientGatewayCanonicalDigest(value: unknown, limits: Limits): string {
   const hash = createHash("sha256");
   const ancestors = new Set<object>();
@@ -27,8 +33,9 @@ export function clientGatewayCanonicalDigest(value: unknown, limits: Limits): st
     }
     return a.length - b.length;
   };
-  const visit = (item: unknown, depth: number): void => {
-    if (depth > limits.maxDepth || limits.maxNodes !== undefined && ++nodes > limits.maxNodes) {
+  const open: Open[] = [];
+  const visit = (item: unknown): void => {
+    if (limits.maxDepth !== undefined && open.length > limits.maxDepth || limits.maxNodes !== undefined && ++nodes > limits.maxNodes) {
       throw new Error("command_ledger.hash_structure_limit");
     }
     if (item === null || typeof item === "string" || typeof item === "boolean" || typeof item === "number" && Number.isFinite(item)) {
@@ -63,20 +70,26 @@ export function clientGatewayCanonicalDigest(value: unknown, limits: Limits): st
     ancestors.add(item);
     append(array ? "[" : "{");
     const keys = array ? fields : fields.sort(compareKeys);
-    for (let index = 0; index < (array ? length : keys.length); index++) {
-      const key = array ? String(index) : keys[index]!;
-      if (index) {
-        append(",");
-      }
-      if (!array) {
-        append(JSON.stringify(key));
-        append(":");
-      }
-      visit(descriptors[key]!.value, depth + 1);
-    }
-    append(array ? "]" : "}");
-    ancestors.delete(item);
+    open.push({ item, array, keys, length: array ? length : keys.length, values: descriptors as Open["values"], next: 0 });
   };
-  visit(value, 0);
+  visit(value);
+  for (let at = open.at(-1); at !== undefined; at = open.at(-1)) {
+    const index = at.next++;
+    if (index === at.length) {
+      append(at.array ? "]" : "}");
+      ancestors.delete(at.item);
+      open.pop();
+      continue;
+    }
+    const key = at.array ? String(index) : at.keys[index]!;
+    if (index) {
+      append(",");
+    }
+    if (!at.array) {
+      append(JSON.stringify(key));
+      append(":");
+    }
+    visit(at.values[key]!.value);
+  }
   return `sha256:${hash.digest("hex")}`;
 }

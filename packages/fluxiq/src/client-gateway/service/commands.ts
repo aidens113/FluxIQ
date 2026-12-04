@@ -16,7 +16,7 @@ import type { ClientGatewayTimerSource, PendingCommand } from "./types.ts";
 import { ClientGatewayCommandContext, ClientGatewayDurableDispatch, type ClientGatewayDurableActionOptions, type ClientGatewayDurableActionResponse } from "./command-ledger/index.ts";
 import type { ClientGatewayEventBus } from "./event-bus.ts";
 import type { ClientGatewayServiceOptions } from "./types.ts";
-import type { ClientGatewayActionResultReading } from "./action-result-reading.ts";
+import { CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS, readClientGatewayActionResult, type ClientGatewayActionResultReading } from "./action-result-reading.ts";
 import { ClientGatewayCommandHistory, type ClientGatewayCommandClosure, type ClientGatewayLateActionResult, type ClientGatewayLateActionResultListener } from "./command-history.ts";
 import { ClientGatewayCommandReconciler, ClientGatewayCommandRetirement, clientGatewayDeclareOutstandingCommands, clientGatewayReconciledResult, clientGatewaySessionAnswersReconcile, readClientGatewayCommandsForgotten, type ClientGatewayReconcileRoute } from "./command-reconcile/index.ts";
 import { clientGatewayHostLeaseRefusal, clientGatewayHostLeaseStamp, type ClientGatewayHostLeaseRefusalCode } from "./host-lease/index.ts";
@@ -36,7 +36,7 @@ export type ClientGatewayProgressDisposition = "progress_relayed" | "progress_dr
  * it names, and whether its client is told when it is settled for good. Kept
  * from dispatch to closure only, so it holds exactly the open commands.
  */
-type OpenCommand = { clientId: string; actionType: string; parameters?: JsonObject | undefined; answersReconcile: boolean };
+type OpenCommand = { clientId: string; actionType: string; parameters?: JsonObject | undefined; lasting?: boolean | undefined; answersReconcile: boolean };
 
 /** What became of a client's action result. `late`: it answered a command Core no longer awaited, and went to the run's evidence. */
 export type ClientGatewayResultDisposition = "settled" | "unknown_command" | "wrong_session" | "suppressed" | "late";
@@ -157,7 +157,7 @@ export class ClientGatewayCommands {
     const command = leased.command;
     const owner = this.readOwner();
     const datasetCapture = this.captures.issue(session, commandId, undefined, command.metadata?.datasetCaptureRequired === true);
-    this.openCommand({ commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: false, owner }, command.parameters, session);
+    this.openCommand({ commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: false, owner }, command, session);
     // Under a traced episode the command is marked for capture before it is recorded and sent (`./trace-tap/`).
     const message = this.trace.stampAction(this.transport.message("server.execute_action", { ...command, commandId, ...(datasetCapture ? { datasetCapture } : {}) }, session), owner);
     // The client is sent the command's own timeout, unchanged, and reports its
@@ -229,10 +229,18 @@ export class ClientGatewayCommands {
     const pending = this.pending.get(result.commandId);
     if (!pending) return await this.settleLate(senderSessionId, reading);
     if (pending.sessionId !== senderSessionId) return "wrong_session";
+    const lasting = this.lastingOf(result.commandId);
     pending.timeout.cancel();
     this.pending.delete(result.commandId);
     this.sent.delete(result.commandId);
-    result = await this.captures.settled(result.commandId, result);
+    try {
+      result = await this.captures.settled(result.commandId, result);
+    } catch (error) {
+      // The answer came and could not be taken, so the command is unanswered: its caller is told, never left waiting.
+      this.closeCommand(result.commandId, "uncertain");
+      pending.resolve(readClientGatewayActionResult({ commandId: result.commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }, lasting).result);
+      throw error;
+    }
     this.closeCommand(result.commandId, "settled");
     delivered?.(result);
     pending.resolve(result);
@@ -275,7 +283,7 @@ export class ClientGatewayCommands {
     const route = this.history.route(commandId);
     const open = this.open.get(commandId);
     if (!route || !open) return undefined;
-    return { ...route, actionType: open.actionType, parameters: open.parameters };
+    return { ...route, actionType: open.actionType, parameters: open.parameters, lasting: open.lasting };
   }
 
   /**
@@ -311,9 +319,9 @@ export class ClientGatewayCommands {
   }
 
   /** Remembers a command as it is sent: in the history, and as open until it is closed. */
-  private openCommand(input: Parameters<ClientGatewayCommandHistory["opened"]>[0], parameters: JsonObject | undefined, session: ClientGatewaySession): void {
+  private openCommand(input: Parameters<ClientGatewayCommandHistory["opened"]>[0], command: ClientGatewayActionCommand, session: ClientGatewaySession): void {
     this.history.opened(input);
-    this.open.set(input.commandId, { clientId: input.clientId, actionType: input.actionType, parameters, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
+    this.open.set(input.commandId, { clientId: input.clientId, actionType: input.actionType, parameters: command.parameters, lasting: command.lasting, answersReconcile: clientGatewaySessionAnswersReconcile(session) });
   }
 
   /**
@@ -347,12 +355,14 @@ export class ClientGatewayCommands {
   relayProgress(senderSessionId: string, payload: unknown): ClientGatewayProgressDisposition {
     const progress = readClientGatewayActionProgress(payload);
     if (progress === undefined) return "progress_dropped";
-    const live = this.durable.has(progress.commandId)
-      ? this.durable.awaitsAnswerFrom(progress.commandId, senderSessionId)
-      : this.pending.get(progress.commandId)?.sessionId === senderSessionId;
-    if (!live) return "progress_dropped";
+    if (!this.awaitsAnswerFrom(progress.commandId, senderSessionId)) return "progress_dropped";
     this.progress.publish(progress);
     return "progress_relayed";
+  }
+
+  /** Whether `commandId` was sent to `sessionId` and still waits for its answer. */
+  awaitsAnswerFrom(commandId: string, sessionId: string): boolean {
+    return this.durable.has(commandId) ? this.durable.awaitsAnswerFrom(commandId, sessionId) : this.pending.get(commandId)?.sessionId === sessionId;
   }
 
   /** Listens for results that arrive after Core stopped waiting for their command. */
@@ -360,6 +370,8 @@ export class ClientGatewayCommands {
     return this.history.onLate(listener);
   }
 
+  /** Whether an open command was sent as one that can last; undefined when it said neither, or is not open. */
+  lastingOf(commandId: unknown): boolean | undefined { return typeof commandId === "string" ? this.open.get(commandId)?.lasting : undefined; }
   isDurableCommand(commandId: string): boolean { return this.durable.has(commandId); }
   async close(): Promise<void> {
     this.closed = true;
@@ -384,18 +396,20 @@ export class ClientGatewayCommands {
    * client it went to is asked what became of it, by command id: its kept
    * result settles the command as if it had arrived, `not_seen` settles it as a
    * failure that did nothing, and `running` (after one more wait), `unknown` or
-   * no client to ask leave it `timed_out` (`./command-reconcile/`). The command
+   * no client to ask leave it `timed_out`, or, for an act sent as one that
+   * cannot last, a retryable failure (`./command-reconcile/`). The command
    * stays pending meanwhile, so its own answer, arriving late, still wins.
    */
   private async answerNeverCame(commandId: string, waitMs: number, timers: ClientGatewayTimerSource | undefined): Promise<void> {
     const pending = this.pending.get(commandId);
     if (!pending) return;
+    const lasting = this.lastingOf(commandId);
     const answer = await this.reconcileWith(commandId, timers);
     if (this.pending.get(commandId) !== pending) return;
     this.pending.delete(commandId);
     this.sent.delete(commandId);
     await this.captures.releaseGrants(commandId);
-    const result = clientGatewayReconciledResult(commandId, answer, waitMs);
+    const result = clientGatewayReconciledResult(commandId, answer, waitMs, lasting);
     this.closeCommand(commandId, result.status === "timed_out" ? "timed_out" : "settled");
     if (answer) this.audit.record("command.reconciled", "A command whose answer never came was settled from what its client said became of it.", { sessionId: pending.sessionId, commandId, state: answer.state, status: result.status });
     this.trace.synthesized(commandId, "server.execute_action", { outcome: "answer_never_came", reconcileState: answer?.state ?? null, waitMs, result });
@@ -421,7 +435,7 @@ export class ClientGatewayCommands {
     const response = this.durable.execute(sessionId, command, options);
     const owner = ClientGatewayCommandContext.owner(options.context);
     const session = this.sessions.require(sessionId);
-    this.openCommand({ commandId: response.commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: true, owner: { projectId: owner.projectId, runId: owner.runId } }, command.parameters, session);
+    this.openCommand({ commandId: response.commandId, sessionId, clientId: session.clientId, actionType: command.actionType, durable: true, owner: { projectId: owner.projectId, runId: owner.runId } }, command, session);
     void response.result.then(
       (outcome) => this.closeCommand(response.commandId, outcome.status === "outcome_unknown" ? "uncertain" : "settled"),
       () => {

@@ -5,8 +5,9 @@ import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { environmentNodeIdentityRecord } from "../../../../runtime/environment-nodes/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
+import { environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome, type EnvironmentCallDid, type EnvironmentCallReading } from "../../call-outcome/index.ts";
 import { environmentClientHeldValues, screenEnvironmentClientAnswer } from "../../client-text/index.ts";
-import { environmentOtherData } from "../../data/index.ts";
+import { environmentOtherData, readEnvironmentAnswerData, type EnvironmentAnswerReading } from "../../data/index.ts";
 import { environmentSameIdentity } from "../../dispatch/index.ts";
 import { environmentRouteState } from "../../host-runtime/index.ts";
 import { environmentActionDeclaration, environmentCallConsequences, environmentCallRefusal, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
@@ -17,12 +18,12 @@ import { environmentRefusal } from "../refusal.ts";
 import type { EnvironmentNodeCall } from "./call-input.ts";
 import type { EnvironmentNodeCallScope } from "./call-scope.ts";
 import { environmentChangedRefusal } from "./changed-refusal.ts";
-import { environmentActedOnItem } from "./draft-facts/index.ts";
-import { environmentCallRows, readEnvironmentCallData, type EnvironmentCallData } from "./data-evidence.ts";
-import { environmentActChangedNothing, environmentActLanded, environmentMaskBesides, EnvironmentSelfChanges, environmentStateDigest, environmentViewsUnchanged, environmentViewWithoutSelfChanges, type EnvironmentMadeAct } from "./effect/index.ts";
+import { environmentActedOnItem, environmentDraftFactsLeftOut } from "./draft-facts/index.ts";
+import { environmentCallRows } from "./data-evidence.ts";
+import { environmentActEffect, environmentActLanded, environmentMaskBesides, EnvironmentSelfChanges, environmentStateDigest, environmentViewsUnchanged, environmentViewWithoutSelfChanges, type EnvironmentMadeAct } from "./effect/index.ts";
 import { environmentNeedsPerson, environmentPersonCall } from "./person/index.ts";
 import { resolveEnvironmentCallTargets } from "./resolve-targets.ts";
-import { environmentLostAnswerFailure, environmentNotReadyFailure, environmentUncertainFailure, runEnvironmentCallWithRetries, type EnvironmentCallAttempt, type EnvironmentRetriedCall } from "./retries/index.ts";
+import { environmentNotReadyFailure, runEnvironmentCallWithRetries, type EnvironmentCallAttempt, type EnvironmentRetriedCall } from "./retries/index.ts";
 import { environmentNodeStatement } from "./statement.ts";
 
 /** A call that was never sent, with its answer as it is to be given. */
@@ -35,7 +36,9 @@ type Sent = {
   nodes: Record<string, EnvironmentNode>;
   answer?: ClientGatewayActionResult;
   result?: EnvironmentActionResult;
-  data?: EnvironmentCallData;
+  data?: EnvironmentAnswerReading;
+  /** What the call did, by its answer alone. */
+  did: EnvironmentCallDid;
   /** What the call came to in Core's words, where the client's own are not it. */
   code?: string;
   message?: string;
@@ -44,6 +47,10 @@ type Sent = {
   lost?: true;
   /** Nothing in the view changed: an act that does not last then did nothing, and a lasting one may have. */
   changedNothing?: true;
+  /** The views cannot show whether the act did anything: it stands as sent. */
+  effectUnknown?: true;
+  /** The act was done, and what it answered with could not be read or kept. */
+  unread?: { code: string; message: string };
 };
 
 type Came = Refused | Sent;
@@ -66,16 +73,28 @@ type Came = Refused | Sent;
  * than was permitted (its consequences are worked out again from the target
  * found). The client receives its own refs, never an id.
  *
- * What came of it is read from the client's answer and its views (`./effect/`):
- * a lost answer is settled by looking, and a lasting act nothing settles is
- * never made again; an act that changed nothing did nothing. What only a person
- * can get past is the person's (`./person/`).
+ * Where a record of what the task did stands behind the call (`admitAct`), that
+ * record is asked once: after permission, with every target found, before the
+ * first send, in the form the step is saved in. A call it refuses is answered as
+ * it says and nothing is sent; a call whose targets never resolve never asks.
+ * After it answers, the targets are found again and everything above is asked of
+ * them, and from there to the send nothing waits.
+ *
+ * What came of it is read from the client's answer, in one place
+ * (`readEnvironmentCallOutcome`), and from its views (`./effect/`): a lost answer
+ * is settled by looking, and a lasting act nothing settles is never made again
+ * and stays on the record; a lasting act that was done is done whatever its
+ * answer holds, also data nobody can read; an act that changed nothing did
+ * nothing, and one the views cannot judge stands as sent. A call refused before
+ * it was sent is made again. What only a person can get past is the person's
+ * (`./person/`).
  *
  * The answer carries the view as it now stands, rendered with the run's ids,
  * and the step as the Flow keeps it: the node `<environment>.<action>` with
  * each target as its identity record and the consequences it carries, so the
  * framework writes it into the draft as any library step. Rows it read are shown
- * as a preview and captured whole (`./data-evidence.ts`). What the client's
+ * as a preview and captured whole (`./data-evidence.ts`), and where they cannot
+ * be kept the call says so beside them. What the client's
  * answer says (its message, error, data and failure record) is screened
  * against every view this call saw (`screenEnvironmentClientAnswer`).
  */
@@ -92,6 +111,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   let origin: { sessionId: string; view: EnvironmentView } | undefined;
   let consequences: AutomationStudioActionConsequence[] = [];
   let approved: { sessionId: string; nodes: Record<string, EnvironmentNode> } | undefined;
+  let admitted = input.admitAct === undefined;
   let idle: Sent | undefined;
 
   try {
@@ -138,7 +158,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const needed = consequencesOf(context, actionCall, call);
     if (!needed.ok) return refused(needed.refusal);
     if (approved === undefined && needed.consequences.length > 0) {
-      const verdict = await input.permission(environmentActionDeclaration(environment, actionCall, needed.consequences));
+      const verdict = await input.permission(environmentActionDeclaration(environment, actionCall, needed.consequences, view));
       if (!verdict.permitted) return refused(environmentRefusal("permission_required", `${call.node} needs permission to ${needed.consequences.join(", ")}.`, { missing: [...verdict.missing], ...(verdict.declined ? { declined: true } : {}) }));
       // A person may have taken minutes to answer, and the client may have moved on: act only on the targets permitted.
       approved = { sessionId, nodes };
@@ -150,34 +170,44 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
       const rendering = context.views.present(scope, view);
       return refused(environmentRefusal("environment.consequences_changed", `${call.node} would now also ${more.join(", ")}, which was not permitted. Nothing was done; here is the ${environment.words.view} as it stands now.`, { view: rendering.text, settled: rendering.settled }));
     }
+    if (!admitted) {
+      const told = await input.admitAct!({ parameters: environmentSavedParameters(rules, action, params, nodes), consequences });
+      if (!told.admitted) return { came: { kind: "refused", answer: () => told.answer }, ok: false };
+      admitted = true;
+      // The record may have taken its time, and the client may have moved on: the targets are found again, as after a permission wait.
+      return attempt();
+    }
     if (!acting.has(sessionId)) acting.set(sessionId, changes.acting(sessionId));
     const { parameters: refs, ref } = environmentCommandParameters(params, nodes);
-    const sent: Sent = { kind: "sent", act: { sessionId, before: view, targets: actionCall.nodes, lasting: consequences.length > 0 }, nodes };
-    const outcome = await port.execute(sessionId, environmentActionCommand(call.node, refs, ref));
-    if (outcome.status === "unanswered") return await lostAnswer({ ...sent, code: outcome.code, message: `The ${environment.title} client gave no answer.` }, outcome.code);
+    const sent: Sent = { kind: "sent", act: { sessionId, before: view, targets: actionCall.nodes, lasting: consequences.length > 0 }, nodes, did: "unknown" };
+    const outcome = await port.execute(sessionId, environmentActionCommand(call.node, refs, ref, sent.act.lasting));
+    if (outcome.status !== "answered") {
+      const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome });
+      if (outcome.status === "unanswered") return await lostAnswer({ ...sent, did: reading.did, code: outcome.code, message: `The ${environment.title} client gave no answer.` }, reading);
+      return unmade({ ...sent, did: reading.did, code: outcome.code, message: `${call.node} was not sent to the ${environment.title} client. Nothing was done.` }, reading);
+    }
     const result = environment.result(environmentActionReply(outcome.result));
     if (result.view !== undefined) store.accept(sessionId, result.view);
     seen.push(store.latest(sessionId), outcome.result.payload, result.view);
-    return await answered({ ...sent, answer: outcome.result, result }, outcome.result, result, actionCall);
+    const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome, result });
+    return await answered({ ...sent, answer: outcome.result, result, did: reading.did }, reading, outcome.result, result, actionCall);
   }
 
   /** What the client's answer says of the call. */
-  async function answered(sent: Sent, answer: ClientGatewayActionResult, result: EnvironmentActionResult, actionCall: EnvironmentActionCall): Promise<EnvironmentCallAttempt<Came>> {
-    const failure = projectAutomationStudioFailureControlRecord(answer.failure);
-    if (environmentNeedsPerson(result, failure)) return { came: { ...sent, person: true }, ok: false };
-    if (result.status !== "succeeded") {
-      if (failure === undefined && (result.status === "unknown" || result.status === "timed_out")) return await lostAnswer(sent, `${call.node}.${result.status}`);
-      return { came: sent, ok: false, ...(failure === undefined ? {} : { failure }) };
-    }
+  async function answered(sent: Sent, read: EnvironmentCallReading, answer: ClientGatewayActionResult, result: EnvironmentActionResult, actionCall: EnvironmentActionCall): Promise<EnvironmentCallAttempt<Came>> {
+    if (environmentNeedsPerson(result, projectAutomationStudioFailureControlRecord(answer.failure))) return { came: { ...sent, person: true }, ok: false };
+    if (read.lost) return await lostAnswer(sent, read);
+    if (read.did !== "acted") return unmade(sent, read);
     if (action.returns === "data") {
-      const data = await readEnvironmentCallData(context, input, sent.act.sessionId, answer, result.data);
-      if (data.reading.status === "malformed") return unread(sent, "environment.data_malformed", `The data ${call.node} returned is not readable as rows: ${data.reading.issues.join("; ")}.`);
-      if (data.reading.status === "capture_needed") return unread(sent, "environment.data_capture_unread", `The rows ${call.node} returned were streamed as a capture this run cannot read.`);
+      const data = await readEnvironmentAnswerData(context, { node: call.node, payload: answer.payload, data: result.data }, { projectId: () => input.projectId, signal: input.signal });
+      if (data.status === "unread") return unread(sent, data.code, data.message);
       return { came: { ...sent, data }, ok: true };
     }
     // A move that names where it goes did what it says wherever it lands, also where it already stood.
     if (!sent.act.lasting && environment.trace?.viewMove?.(actionCall) === "absolute") return { came: sent, ok: true };
-    if (!await environmentActChangedNothing(context, sent.act, input.signal)) return { came: sent, ok: true };
+    const effect = await environmentActEffect(context, sent.act, input.signal);
+    if (effect === "changed") return { came: sent, ok: true };
+    if (effect === "unknown") return { came: { ...sent, effectUnknown: true }, ok: true };
     if (sent.act.lasting) return { came: { ...sent, changedNothing: true }, ok: true };
     const code = `${call.node}.no_effect`;
     idle = { ...sent, changedNothing: true, code, message: `The client says ${call.node} was done, and nothing in the ${environment.words.view} changed: treat it as having done nothing.` };
@@ -185,10 +215,10 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   }
 
   /** An answer that never came: an act that does not last is settled by looking now, and made again unless that shows it landed. */
-  async function lostAnswer(sent: Sent, code: string): Promise<EnvironmentCallAttempt<Came>> {
+  async function lostAnswer(sent: Sent, read: EnvironmentCallReading): Promise<EnvironmentCallAttempt<Came>> {
     const came: Sent = { ...sent, lost: true };
     if (action.returns !== "data" && !sent.act.lasting && await environmentActLanded(context, sent.act, input.signal) === "landed") return { came: worked(came), ok: true };
-    return { came, ok: false, failure: environmentLostAnswerFailure(code, sent.act.lasting) };
+    return unmade(came, read);
   }
 
   function changedSince(sent: Sent, sessionId: string, view: EnvironmentView): boolean {
@@ -196,56 +226,67 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     return !environmentViewsUnchanged(rules, changes.mask(sessionId), sent.act.before, view, refsOf(sent));
   }
 
-  async function answerOf(came: Sent, ran: EnvironmentRetriedCall<Came>): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
+  async function answerOf(sent: Sent, ran: EnvironmentRetriedCall<Came>): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
+    let came = sent;
     const { sessionId, before } = came.act;
     const now = store.latest(sessionId) ?? before;
     seen.push(now);
     const result = came.result;
-    const succeeded = ran.last.ok || ran.lastingAct === "landed";
-    const resultCode = succeeded ? `${call.node}.done` : came.code ?? `${call.node}.${result?.status ?? "unknown"}`;
+    const made = ran.last.ok || ran.lastingAct === "landed";
     const held = environmentClientHeldValues(environment, seen);
+    const reading = came.data;
+    const rows = made && reading?.status === "rows" ? await environmentCallRows(context, input, sessionId, call.node, reading.data, held, reading.capture) : undefined;
+    // Rows that cannot be kept are no answer to a read; a lasting act was still done, and its answer says so.
+    if (rows?.unkept !== undefined) came = came.act.lasting ? { ...came, unread: rows.unkept } : { ...came, ...rows.unkept };
+    const succeeded = made && (rows?.unkept === undefined || came.act.lasting);
+    const resultCode = succeeded ? `${call.node}.done` : came.code ?? `${call.node}.${result?.status ?? "unknown"}`;
     const said = screenEnvironmentClientAnswer({ message: result?.message, error: result?.error, failure: came.answer?.failure }, held, resultCode);
-    const reading = came.data?.reading;
-    const rows = succeeded && reading?.status === "rows" ? await environmentCallRows(context, input, sessionId, call.node, reading.data, held, came.data?.streamed) : undefined;
     const other = result?.data === undefined || (reading === undefined ? action.returns === "data" : reading.status !== "other") ? undefined : environmentOtherData(rules, result.data, held, resultCode);
     const rendering = context.views.present(scope, now);
     const mask = environmentMaskBesides(changes.mask(sessionId), before, refsOf(came));
+    const uncertain = uncertainOf(came, succeeded);
+    const views = { before: environmentViewWithoutSelfChanges(before, mask), after: environmentViewWithoutSelfChanges(now, mask) };
     const statement = environmentNodeStatement({
       call, action, shownParams: params, savedParams: environmentSavedParameters(rules, action, params, came.nodes), consequences,
       ...(rows === undefined ? {} : { data: rows.draft }),
-      views: { before: environmentViewWithoutSelfChanges(before, mask), after: environmentViewWithoutSelfChanges(now, mask) }, environment, nodes: came.nodes
+      views, environment, nodes: came.nodes
     });
+    const leftOut = environmentDraftFactsLeftOut({ environment, nodes: came.nodes, views, effect: statement.effect });
     const item = environmentActedOnItem(environment, before, Object.values(came.nodes)[0], call.actionName);
     const message = came.message ?? said.message;
-    const note = noteOf(came, ran);
-    const failure = succeeded ? undefined : failureOf(came, ran, said.failure);
+    const note = noteOf(came, ran, uncertain);
+    const failure = succeeded ? undefined : rows?.unkept !== undefined ? unreadFailure(rows.unkept.code) : uncertain ? environmentUncertainFailure(said.failure ?? ran.last.failure) : said.failure ?? ran.last.failure;
     const answer: AutomationStudioLlmEvidenceToolExecutionResult = {
       kind: "llm_evidence_tool_execution",
       evidence: {
         view: rendering.text,
         settled: rendering.settled,
         ...(item === undefined ? {} : { actedOnItem: item }),
+        ...(leftOut === undefined ? {} : { leftOut }),
         ...(rows?.evidence ?? (other === undefined ? {} : { data: other as JsonValue })),
+        ...(succeeded && came.unread !== undefined ? { unread: { ...came.unread } } : {}),
         ...(succeeded ? {} : { ok: false, code: came.code ?? said.error ?? result?.status ?? "unknown", ...(message === undefined ? {} : { message }), ...(ran.attempts > 1 ? { attempts: ran.attempts } : {}) }),
         ...(note === undefined ? {} : { note })
       },
       effectApplied: succeeded,
       resultCode,
-      ...(ran.lastingAct === "uncertain" ? { resultReason: "outcome_uncertain" } : {}),
+      ...(uncertain ? { resultReason: "outcome_uncertain" } : {}),
       stateDigests: { before: environmentStateDigest(context, origin?.sessionId ?? sessionId, origin?.view ?? before), after: environmentStateDigest(context, sessionId, now) },
       routeState: environmentRouteState(rules, now),
       ...(failure === undefined ? {} : { failure }),
       draft: { ...statement, proposes: succeeded },
-      ...(came.person ? environmentPersonCall(statement, said.failure, came.act.lasting) : {})
+      ...(came.person ? environmentPersonCall(statement, environmentPersonFailure(said.failure, came.did, came.act.lasting), came.act.lasting) : {})
     };
     return rows === undefined ? answer : rows.attach(answer);
   }
 
   /** What the model is told beside the view, where the client's answer alone would mislead it. */
-  function noteOf(came: Sent, ran: EnvironmentRetriedCall<Came>): string | undefined {
+  function noteOf(came: Sent, ran: EnvironmentRetriedCall<Came>, uncertain: boolean): string | undefined {
     const view = environment.words.view;
-    if (ran.lastingAct === "uncertain") return `${call.node} was sent, and whether it took effect is not known. It was not made again. Read the ${view} for what it left before making it again.`;
+    if (uncertain) return `${call.node} was sent, and whether it took effect is not known. It was not made again. Read the ${view} for what it left before making it again.`;
     if (ran.lastingAct === "landed" || (ran.last.ok && came.lost)) return `The client's answer to ${call.node} did not come, and the ${view} shows it was done.`;
+    if (ran.last.ok && came.unread !== undefined) return `${call.node} was done. ${came.unread.message} It was not made again, since making it twice could do it twice.`;
+    if (ran.last.ok && came.effectUnknown) return `The client says ${call.node} was done, and the ${view} cannot show whether it did anything. It was not made again. Check for what it left before making it again.`;
     if (ran.last.ok && came.changedNothing) return `The client says ${call.node} was done, and nothing in the ${view} changed. Check for what it left before making it again.`;
     return undefined;
   }
@@ -257,13 +298,25 @@ function refused(answer: AutomationStudioLlmEvidenceToolExecutionResult, ready?:
   return { came: { kind: "refused", answer: () => answer }, ok: false, ...(failure === undefined ? {} : { failure, ...(ready === undefined ? {} : { ready }) }) };
 }
 
+/** A call that was not done, or not known to be, with the record Core's retry rule reads. */
+function unmade(came: Sent, read: EnvironmentCallReading): EnvironmentCallAttempt<Came> {
+  return { came, ok: false, ...(read.failure === undefined ? {} : { failure: read.failure }) };
+}
+
+/** An answer whose data cannot be read: a read failed, and a lasting act was still done, so it is not made again for its data. */
 function unread(sent: Sent, code: string, message: string): EnvironmentCallAttempt<Came> {
-  return { came: { ...sent, code, message }, ok: false, failure: { category: "output_not_observed", code, retryable: false, stage: "confirmation" } };
+  if (sent.act.lasting) return { came: { ...sent, unread: { code, message } }, ok: true };
+  return { came: { ...sent, code, message }, ok: false, failure: unreadFailure(code) };
+}
+
+/** A call that was answered, and whose data is not in hand. */
+function unreadFailure(code: string): AutomationStudioFailureRecord {
+  return { category: "output_not_observed", code, retryable: false, stage: "confirmation" };
 }
 
 /** An act that turned out done, whatever was said of it before. */
 function worked(sent: Sent): Sent {
-  const { changedNothing: _unchanged, message: _message, code: _code, ...came } = sent;
+  const { changedNothing: _unchanged, effectUnknown: _unknown, message: _message, code: _code, ...came } = sent;
   return came;
 }
 
@@ -271,10 +324,9 @@ function refsOf(sent: Sent): Set<string> {
   return new Set(Object.values(sent.nodes).map(({ ref }) => ref));
 }
 
-/** The failure Core reads of a call that did not work: the client's own, screened, or the attempt's; an uncertain act's says so. */
-function failureOf(came: Sent, ran: EnvironmentRetriedCall<Came>, said: AutomationStudioFailureRecord | undefined): AutomationStudioFailureRecord | undefined {
-  const failure = said ?? ran.last.failure;
-  return ran.lastingAct === "uncertain" ? environmentUncertainFailure(failure) : failure;
+/** Whether a lasting act that did not answer as done may have been made all the same: nothing settled it, and its answer does not say it did nothing. What only a person can get past says so in its own failure. */
+function uncertainOf(came: Sent, succeeded: boolean): boolean {
+  return !succeeded && came.person === undefined && came.act.lasting && came.did !== "nothing";
 }
 
 /** The call as environment code sees it: each target's non-secret attributes. */

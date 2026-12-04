@@ -1,5 +1,4 @@
-import type { EnvironmentNode } from "@fluxiq/contracts/environment-nodes";
-import { environmentCanonicalText } from "./canonical.ts";
+import { environmentNodeRead } from "./node-read.ts";
 import type { EnvironmentSight, EnvironmentSightTarget } from "./sight.ts";
 
 /**
@@ -9,17 +8,14 @@ import type { EnvironmentSight, EnvironmentSightTarget } from "./sight.ts";
  * next live attempt, and changes nothing about the recorded answer.
  */
 export function environmentTookAwayItsTarget(before: EnvironmentSight, after: EnvironmentSight, targets: readonly EnvironmentSightTarget[]): boolean {
+  // A view that holds as many nodes as the one before it left none out.
+  if (after.nodes.length >= before.nodes.length) return false;
   const left = new Map<string, number>();
-  for (const node of before.nodes) left.set(read(node), (left.get(read(node)) ?? 0) + 1);
-  for (const node of after.nodes) {
-    const count = left.get(read(node)) ?? 0;
+  for (const read of before.reads) left.set(read, (left.get(read) ?? 0) + 1);
+  for (const read of after.reads) {
+    const count = left.get(read) ?? 0;
     if (count === 0) return false;
-    left.set(read(node), count - 1);
+    left.set(read, count - 1);
   }
-  return targets.length > 0 && targets.every(({ node }) => node !== undefined && (left.get(read(node)) ?? 0) > 0);
-}
-
-/** A node by its own attributes, apart from the client's ref and from what is beneath it. */
-function read(node: EnvironmentNode): string {
-  return environmentCanonicalText(node.attributes);
+  return targets.length > 0 && targets.every(({ node }) => node !== undefined && (left.get(environmentNodeRead(node)) ?? 0) > 0);
 }

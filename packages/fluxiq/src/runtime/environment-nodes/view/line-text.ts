@@ -1,4 +1,5 @@
 import type { EnvironmentNode, EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
+import { environmentViewLineStart } from "./start-of-line.ts";
 import type { EnvironmentNodeIdOfRef } from "./references/index.ts";
 import { writtenEnvironmentAttributes } from "./written-attributes.ts";
 
@@ -10,6 +11,6 @@ import { writtenEnvironmentAttributes } from "./written-attributes.ts";
  */
 export function environmentViewLineText(id: string, node: EnvironmentNode, attributes: EnvironmentNodeAttributes, idOfRef: EnvironmentNodeIdOfRef, depth: number): string {
   const actions = node.actions ?? [];
-  const head = [`[${id}]`, ...writtenEnvironmentAttributes(node, attributes, idOfRef)].join(" ");
-  return `${"  ".repeat(depth)}${actions.length > 0 ? `${head} · ${actions.join(", ")}` : head}`;
+  const head = [environmentViewLineStart(id, depth), ...writtenEnvironmentAttributes(node, attributes, idOfRef)].join(" ");
+  return actions.length > 0 ? `${head} · ${actions.join(", ")}` : head;
 }

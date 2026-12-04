@@ -1,3 +1,4 @@
+import { jsonText } from "@fluxiq/contracts/core";
 import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
 import type { AutomationStudioDatasetCaptureReceipt, AutomationStudioDatasetCaptureRef, AutomationStudioDatasetCaptureWriter } from "@fluxiq/contracts/records";
 import type { AutomationStudioDatasetCaptureDataValue } from "../../../../engine/automation/records/source/index.ts";
@@ -21,7 +22,7 @@ export async function writeEnvironmentDataCapture(writer: AutomationStudioDatase
     let sequence = 0;
     let byteCount = 0;
     for (const [recordIndex, row] of data.rows.entries()) {
-      const record = Buffer.from(JSON.stringify(row), "utf8");
+      const record = Buffer.from(jsonText(row), "utf8");
       for (let partIndex = 0, at = 0; at < record.length; partIndex += 1, at += PART_BYTES) {
         const bytes = record.subarray(at, at + PART_BYTES);
         const digest = createAutomationStudioDatasetCaptureDigest();

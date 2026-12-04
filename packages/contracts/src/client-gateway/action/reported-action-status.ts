@@ -11,9 +11,12 @@
  * before it existed (state-aware recovery plan, C8 and B3): a committing act is
  * `unknown`, its outcome uncertain (`effect: "ambiguous"`), and every other act
  * is `failed` having done nothing (`effect: "unacted"`). Which acts commit is
- * the domain's fact, so Core takes it from the result's `failure.effect`: only
- * a record stating `unacted` makes it a failure, and a result that states
- * nothing is held uncertain. A client built earlier sends `unknown` or `failed`
+ * what Core said on the command (`ClientGatewayActionCommand.lasting`): a
+ * lasting act's is `unknown` whatever the result states, and one that cannot
+ * last is a failure that did nothing. On a command that said neither, it is the
+ * domain's fact, taken from the result's `failure.effect`: only a record
+ * stating `unacted` makes it a failure, and a result that states nothing is
+ * held uncertain. A client built earlier sends `unknown` or `failed`
  * with `payload.status: "interrupted"`, which Core still accepts and records as
  * interrupted.
  */

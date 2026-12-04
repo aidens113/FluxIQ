@@ -88,7 +88,7 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
       const made = automationStudioAnswerFirstOfflineWorld({
         collaborators, projectId, flowId, sourceInstructionIds: input.instructionIds, startLocation: input.startLocation, registry: input.registry, resolution: input.resolution,
         deniedEvidenceKeys: binding?.deniedEvidenceKeys, observedStateKeys: binding?.observedStateKeys,
-        ...(acts ? { acts: (gateway) => acts({ gateway, source }) } : {})
+        ...(acts ? { acts: (gateway) => acts({ gateway, source, projectId }) } : {})
       });
       // The run asks of the base the draft was written on, which is the one this attempt ran on.
       return { ...made, ports: (seen) => ({ ...made.ports(seen), currentBaseDigest: async () => input.baseDependencyDigest }) };

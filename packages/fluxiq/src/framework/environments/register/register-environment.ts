@@ -5,9 +5,10 @@ import type { FluxIQ } from "../../index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../runtime/automation-runtimes/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import { environmentClientPort } from "../client/index.ts";
+import type { EnvironmentDataCaptures } from "../data/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import { environmentDomainIo, environmentDomainRegistration } from "../domain/index.ts";
-import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions, type EnvironmentDataCaptures } from "../evidence/index.ts";
+import { environmentEvidenceRuntime, EnvironmentRunViews, environmentSystemInstructions } from "../evidence/index.ts";
 import { createEnvironmentHostRuntime, EnvironmentRunViewStore } from "../host-runtime/index.ts";
 import type { JsonObject } from "../../../core/index.ts";
 import { ClientGatewayRuntimeTransport } from "../../../runtime/index.ts";
@@ -49,18 +50,19 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   refuseUnregistrable(fluxiq, environment, names.domainId, names.adapterId);
   const port = environmentClientPort(fluxiq);
   const store = new EnvironmentRunViewStore(environment, names, port, { sessions: () => fluxiq.programs.clientGateway.snapshot().sessions, acting: () => ClientGatewayRuntimeTransport.acting() });
-  const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port });
-  const nodes = environmentNodeRuntime(environment, rules, names);
   const captures: EnvironmentDataCaptures = {
     available: () => fluxiq.programs.automationStudio.runDatasets.datasetCaptureWriters.available,
+    reader: (projectId) => fluxiq.programs.automationStudio.runDatasets.datasetCaptureReader(projectId),
     open: (scope) => fluxiq.programs.automationStudio.runDatasets.datasetCaptureWriters.open(scope)
   };
+  const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port, captures });
+  const nodes = environmentNodeRuntime(environment, rules, names);
   const evidence = environmentEvidenceRuntime({ environment, rules, names, store, port, dispatch, captures, views: new EnvironmentRunViews(rules, () => automationStudioDomainBuildState(fluxiq, names.domainId)) }, environmentSystemInstructions(environment));
   const host = createEnvironmentHostRuntime({ environment, rules, names, store });
   const recording = environmentRecordingDomain(environment);
   const traceState = environmentTraceStateDomain(environment, names);
   nodes.bindTraceStateDomain(names.domainId, traceState);
-  AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names));
+  AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names, captures));
   fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, host, nodes, nodesIdentity: null, environment });
   fluxiq.registerDomain(environmentDomainRegistration(environment, names));
   fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch }));

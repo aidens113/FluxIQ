@@ -16,7 +16,7 @@ export type EnvironmentNodeAttributeDeclaration = {
   /** The model sees it; absent or false means never. */
   showToModel?: boolean;
   /**
-   * When shown: `name="value"` (default), the value alone, `"value"`, `flag` (the bare name when true, nothing when
+   * When shown: `name="value"` (default), the value alone (quoted unless it is one plain word), `"value"`, `flag` (the bare name when true, nothing when
    * false), or `node` (the value is another node's `ref`, or a list of them, read as that node's Core id).
    */
   modelFormat?: EnvironmentNodeModelFormat;

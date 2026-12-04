@@ -8,9 +8,6 @@ import { environmentShownNodes } from "./shown-nodes.ts";
 
 type Draft = NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]>;
 
-/** The most options a statement says stood chosen, which is the most Core reads. */
-const MOST_CHOSEN = 16;
-
 /**
  * Which nodes stand chosen, by the attributes the definition says so with
  * (`state: "chosen"`): what an act flipped on its own target, and what stood
@@ -26,13 +23,13 @@ export const environmentChosen = Object.freeze({
     const on = standsChosen(environment, now);
     return standsChosen(environment, was) === on ? undefined : { key: id, to: on ? "on" : "off" };
   },
-  /** The shown nodes that stood chosen in the view an act found. */
+  /** Every shown node that stood chosen in the view an act found; how many a statement keeps is `./most.ts`. */
   standing(environment: Environment, before: EnvironmentView): Draft["chosen"] {
     const standing = environmentShownNodes(before).flatMap((node) => {
       const words = standsChosen(environment, node) ? environmentLine.label(environment, node) : undefined;
       return words === undefined ? [] : [{ key: keyOf(environment, node), words }];
     });
-    return standing.length === 0 ? undefined : standing.slice(0, MOST_CHOSEN);
+    return standing.length === 0 ? undefined : standing;
   }
 });
 

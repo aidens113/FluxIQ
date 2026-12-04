@@ -12,14 +12,15 @@ export function environmentStepMetadata(declared: readonly string[] | undefined)
 /**
  * The consequences a saved step declares, from a dispatch's metadata
  * (`environmentStepMetadata`): what was asked of a person when the step was
- * saved, so the act may need nothing beyond them. What cannot be read, or names
- * a class Core does not know, permits nothing. Undefined where the step declares
- * none of its own (a recorded act), which the dispatcher then judges by the
- * targets it was saved on.
+ * saved, so the act may need nothing beyond them. `unreadable` where what it
+ * declares is no list, or names a class Core does not know: the step is then
+ * refused, as a live call that declares one is, and never taken for one that
+ * lasts less than it said. Undefined where the step declares none of its own (a
+ * recorded act), which the dispatcher then judges by the targets it was saved on.
  */
-export function environmentDeclaredConsequences(metadata: JsonObject | undefined): AutomationStudioActionConsequence[] | undefined {
+export function environmentDeclaredConsequences(metadata: JsonObject | undefined): AutomationStudioActionConsequence[] | "unreadable" | undefined {
   const step = metadata?.[STEP];
   if (step === undefined || step === null) return undefined;
   const declared = typeof step === "object" && !Array.isArray(step) ? step.consequences : undefined;
-  return Array.isArray(declared) ? declared.filter(isAutomationStudioActionConsequence) : [];
+  return Array.isArray(declared) && declared.every(isAutomationStudioActionConsequence) ? declared : "unreadable";
 }

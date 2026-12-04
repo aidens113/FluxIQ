@@ -49,39 +49,40 @@ function decodedView(stored: unknown): EnvironmentDecodedView | undefined {
   const ids = new Map<EnvironmentNode, string>();
   const seen = new Set<string>();
   const nodes: EnvironmentNode[] = [];
-  for (const node of storedNodes) {
-    const decoded = decodedNode(node, ids, seen);
-    if (decoded === undefined) return undefined;
-    nodes.push(decoded);
+  /** The nodes whose own are still to come, the innermost last. */
+  const open: { children: EnvironmentNode[]; coming: number }[] = [];
+  for (const stored of storedNodes) {
+    const decoded = decodedNode(stored);
+    if (decoded === undefined || seen.has(decoded.node.ref)) return undefined;
+    const { node, children } = decoded;
+    seen.add(node.ref);
+    ids.set(node, node.ref);
+    const within = open.at(-1);
+    (within?.children ?? nodes).push(node);
+    if (within !== undefined) within.coming -= 1;
+    if (children !== undefined) {
+      node.children = [];
+      open.push({ children: node.children, coming: children });
+    }
+    while (open.at(-1)?.coming === 0) open.pop();
   }
+  if (open.length > 0) return undefined;
   const view = { ...rest, nodes } as EnvironmentView;
   return environmentViewSchema.safeParse(view).success ? { view, ids } : undefined;
 }
 
 /**
  * A stored node, its id standing where its `ref` did: no client is ever sent a
- * ref of a view read back, and what refers to the node holds its id. Its shape
- * is checked with its view's.
+ * ref of a view read back, and what refers to the node holds its id. With how
+ * many nodes come beneath it, where it has a list of them. Its shape is checked
+ * with its view's.
  */
-function decodedNode(stored: unknown, ids: Map<EnvironmentNode, string>, seen: Set<string>): EnvironmentNode | undefined {
+function decodedNode(stored: unknown): { node: EnvironmentNode; children: number | undefined } | undefined {
   const value = record(stored);
-  if (value === undefined || typeof value.id !== "string" || !ID.test(value.id) || seen.has(value.id)) return undefined;
-  const { id: _id, children: storedChildren, ...rest } = value;
-  const id = value.id;
-  const node = { ...rest, ref: id } as EnvironmentNode;
-  seen.add(id);
-  ids.set(node, id);
-  if (storedChildren !== undefined) {
-    if (!Array.isArray(storedChildren)) return undefined;
-    const children: EnvironmentNode[] = [];
-    for (const child of storedChildren) {
-      const decoded = decodedNode(child, ids, seen);
-      if (decoded === undefined) return undefined;
-      children.push(decoded);
-    }
-    node.children = children;
-  }
-  return node;
+  if (value === undefined || typeof value.id !== "string" || !ID.test(value.id)) return undefined;
+  const { id, children, ...rest } = value;
+  if (children !== undefined && !(typeof children === "number" && Number.isSafeInteger(children) && children >= 0)) return undefined;
+  return { node: { ...rest, ref: id } as EnvironmentNode, children };
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

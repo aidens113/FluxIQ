@@ -75,6 +75,8 @@ function readingsOf(cells: readonly unknown[], values: ReadonlyArray<number | st
   const withTime = kind === "date" && sharesADay(shownValues);
   const shown = cells.slice(0, READINGS_SHOWN).map((cell, index) => {
     const value = shownValues[index];
+    // A value with parts (a row's own node, a record) holds more than its column shows, so neither it nor what was read of it is quoted.
+    if (typeof cell === "object" && cell !== null) return `a value with parts as ${value === undefined ? `no ${kind}` : KIND_WORDS[kind]}`;
     const text = typeof cell === "string" ? cell.replace(/\s+/gu, " ").trim() : JSON.stringify(cell ?? null);
     const as = value === undefined ? `no ${kind}` : kind === "date" && typeof value === "number" ? dateText(value, withTime) : String(value);
     return `${JSON.stringify(text)} as ${as}`;

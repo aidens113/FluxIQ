@@ -27,6 +27,7 @@ function setup() {
   const session = client.sessions()[0]!;
   const port = {
     ...client,
+    execute: (...sent: Parameters<typeof client.execute>) => client.execute(...sent),
     sessions: () => (connected ? [session] : []),
     onEvent: (handler: (event: ClientGatewayEvent) => void) => {
       listeners.add(handler);
@@ -52,7 +53,22 @@ function setup() {
     connected = false;
     for (const handler of listeners) handler({ type: "session.disconnected", session } as ClientGatewayEvent);
   };
-  return { release, leave, open: async () => String(((await call("initial.core.show_more")).evidence as JsonObject).view), more: async () => await call("model.show_more") };
+  /** A call that stays with its client until `answer`. */
+  const pending = async () => {
+    const id = /\[(n[a-z0-9]+)\]/u.exec(String(((await call("initial.core.show_more")).evidence as JsonObject).view).split("\n").find((line) => line.includes('"Amount"')) ?? "")![1]!;
+    let answer = (): void => undefined;
+    const sent = new Promise<void>((arrived) => {
+      client.execute = async () => {
+        arrived();
+        await new Promise<void>((done) => { answer = done; });
+        return { status: "answered", result: { commandId: "command.1", status: "succeeded", payload: { view: paymentScreen({ payRef: "r-pay-2" }) as unknown as JsonObject } } };
+      };
+    });
+    const ended = runtime.executeTool({ ...SCOPE, callId: "call.1", toolId: "core.run_node", value: { node: "kiosk.tap", parameters: { target: id }, consequences: [] }, permission: permitted });
+    await sent;
+    return { answer: () => answer(), ended };
+  };
+  return { release, leave, pending, views, open: async () => String(((await call("initial.core.show_more")).evidence as JsonObject).view), more: async () => await call("model.show_more") };
 }
 
 describe("an environment's views shown outside every run", () => {
@@ -73,6 +89,23 @@ describe("an environment's views shown outside every run", () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith(SCOPE);
   });
+
+  it("keeps nothing of a call that was still running when its session left or its run ended", async () => {
+    const apart = setup();
+    const call = await apart.pending();
+    apart.leave();
+    expect(apart.release).toHaveBeenCalledTimes(1);
+    call.answer();
+    await call.ended;
+    expect(apart.release).toHaveBeenCalledTimes(2);
+
+    const ran = setup();
+    const inRun = await automationStudioLlmWithinRun(async () => await ran.pending());
+    expect(ran.release).toHaveBeenCalledTimes(1);
+    inRun.answer();
+    await inRun.ended;
+    expect(ran.release).toHaveBeenCalledTimes(2);
+  }, 30_000);
 
   it("never lets a run's views go because a session left during it: the run's end does", async () => {
     const { release, leave, open } = setup();

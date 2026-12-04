@@ -98,6 +98,8 @@ export type ClientGatewayTraceOperation = {
   readonly compared: { readonly actionType: string; readonly target: unknown; readonly parameters: unknown };
   /** The canonical JSON of `compared`: equal keys are equal operations. */
   readonly key: string;
+  /** Whether the command was sent as one that can make a lasting change; absent when it did not say. No part of what makes two operations equal. */
+  readonly lasting?: boolean;
 };
 
 /** A recorded `server.execute_action`: the operation, where the trace delivered it, and the command id it went out with. */

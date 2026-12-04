@@ -4,12 +4,12 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { memoryCaptures } from "../../../data/tests/memory-captures.ts";
-import { ticketResult } from "../../../data/tests/ticket-data.ts";
+import { TICKET_NAME, ticketResult } from "../../../data/tests/ticket-data.ts";
 import { busyKiosk, busyScreen, done } from "./busy-kiosk.ts";
 
 function reading(withCaptures: boolean) {
   const { writer, reader } = memoryCaptures();
-  const captures = { available: () => true, open: async () => ({ writer: { ...writer, ...reader }, close: async () => undefined }) };
+  const captures = { available: () => true, reader: () => reader, open: async () => ({ writer, close: async () => undefined }) };
   const kiosk = busyKiosk(withCaptures ? { captures } : {});
   kiosk.client.sendView(busyScreen());
   kiosk.answers(() => done(undefined, ticketResult(50) as unknown as JsonObject));
@@ -22,7 +22,7 @@ describe("a read's rows as its node's outputs", () => {
       for (const port of ["rows", "records"]) {
         const rows = answer.outputs?.[port] as JsonObject[];
         expect(rows).toHaveLength(50);
-        expect(rows[49]).toMatchObject({ Ticket_name: "Harbour tour 49", item: { rowNode: { attributes: { text: "Harbour tour 49" } } } });
+        expect(rows[49]).toMatchObject({ [TICKET_NAME]: "Harbour tour 49", item: { rowNode: { attributes: { text: "Harbour tour 49" } } } });
       }
       expect(JSON.stringify(answer.outputs)).not.toContain("Harbour tour");
     }

@@ -59,6 +59,23 @@ describe("automationStudioLlmProviderWithModelProjection", () => {
     }
   });
 
+  it("sends what Core and the person wrote as it is, in the place it stood, whatever the projection answers for it", async () => {
+    const context = {
+      taskKind: "evidence_tool_decision", instructions: { instructions: [{ body: "Pay." }] }, policyGates: { allow: 1 }, runId: "hidden",
+      flowBootstrap: { outputSchema: { a: 1 }, startLocation: "hidden", nodeCatalog: [{ id: "kiosk.pay" }], catalogNames: ["kiosk.pay"], describedNodes: [{ id: "kiosk.pay" }] },
+      evidenceLoop: { iteration: 1, tools: [{ toolId: "core.show_more" }], evidence: ["hidden"], decisionSchema: { b: 1 }, completionSchema: { c: 1 } }
+    };
+    const blanked = (value: JsonObject): JsonObject => Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, typeof inner === "object" && inner !== null && !Array.isArray(inner) ? blanked(inner) : "blank"]));
+    const { provider, ran } = recordingProvider();
+    await automationStudioLlmProviderWithModelProjection(provider, blanked).runTask({ requestId: "r2", context } as unknown as AutomationStudioLlmTaskRequest);
+    expect(JSON.stringify(ran[0]!.context)).toBe(JSON.stringify({
+      ...context, taskKind: "blank", runId: "blank", flowBootstrap: { ...context.flowBootstrap, startLocation: "blank" }, evidenceLoop: { ...context.evidenceLoop, iteration: "blank", evidence: "blank" }
+    }));
+    // A slot a projection left out is sent all the same.
+    await automationStudioLlmProviderWithModelProjection(provider, () => ({})).runTask({ requestId: "r3", context } as unknown as AutomationStudioLlmTaskRequest);
+    expect(ran[1]!.context).toEqual({ instructions: context.instructions, policyGates: context.policyGates });
+  });
+
   it("is the provider itself when the domain declares no projection", () => {
     const { provider } = recordingProvider();
     expect(automationStudioLlmProviderWithModelProjection(provider, undefined)).toBe(provider);

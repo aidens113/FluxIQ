@@ -2,6 +2,7 @@
 // recording shows, an act moves the walk to the view it was recorded to lead to, a recorded answer
 // stands only for the act it was the answer to, and what is not there is a gap.
 import { describe, expect, it } from "vitest";
+import { z } from "@fluxiq/sdk";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../core/index.ts";
 import { ticketResult } from "../../data/tests/ticket-data.ts";
@@ -14,6 +15,9 @@ const PAY: RecordedKioskAct = { action: "pay", params: { target: "r-pay", amount
 const pay = (view: EnvironmentView, ref: string): SavedKioskStep => ({ action: "pay", params: { target: savedTarget(view, ref), amount: 12.5 } });
 const tap = (view: EnvironmentView, ref: string): SavedKioskStep => ({ action: "tap", params: { target: savedTarget(view, ref) } });
 const DONE: RecordedKioskAct = { action: "tap", params: { target: "r-done" }, answer: { status: "succeeded", view: paymentScreen() } };
+
+/** The kiosk with a read that takes values of its own. */
+const READS = { ...kioskEnvironment, actions: { ...kioskEnvironment.actions, read: { ...kioskEnvironment.actions.read!, params: z.object({ only: z.string().optional(), wait: z.number().optional() }) } } };
 
 /** A screen of one switch and a button, with nothing secret on it. */
 function lampScreen(over: { on?: boolean; note?: string; switchRef?: string; order?: "switch" | "go" } = {}): EnvironmentView {
@@ -96,18 +100,18 @@ describe("a saved target on recorded views", () => {
 });
 
 describe("the walk over recorded views", () => {
-  const LIST = [{ title: "Night ferry" }];
+  const LIST = [{ text: "Night ferry" }];
 
   it("goes to the view an act was recorded to lead to, when the client sends it after its answer", async () => {
     const trace = await recordedKiosk("late-view", paymentScreen(), [
       { action: "pay", params: { target: "r-pay", amount: 12.5 }, answer: { status: "succeeded" }, then: [receiptScreen()] },
       { action: "read", params: {}, answer: { status: "succeeded", data: LIST } },
       DONE,
-      { action: "read", params: {}, answer: { status: "succeeded", data: [{ title: "Harbour tour" }] } }
+      { action: "read", params: {}, answer: { status: "succeeded", data: [{ text: "Harbour tour" }] } }
     ]);
     const { results, report } = await runOnRecording(trace, [pay(paymentScreen(), "r-pay"), { action: "read", params: {} }, tap(receiptScreen(), "r-done"), { action: "read", params: {} }]);
     // The recording holds what the client sent; the step's payload is that read by the dispatcher, as live, with the read's account beside its rows.
-    expect(results.map((result) => [result.status, result.payload?.data])).toEqual([["succeeded", undefined], ["succeeded", LIST], ["succeeded", undefined], ["succeeded", [{ title: "Harbour tour" }]]]);
+    expect(results.map((result) => [result.status, result.payload?.data])).toEqual([["succeeded", undefined], ["succeeded", LIST], ["succeeded", undefined], ["succeeded", [{ text: "Harbour tour" }]]]);
     expect(report).toMatchObject({ gaps: [], verdict: { verdict: "pass" } });
   });
 
@@ -125,7 +129,7 @@ describe("the walk over recorded views", () => {
   it("computes a read from a typed one's rows, and says it was computed", async () => {
     const typed = ticketResult(3);
     const trace = await recordedKiosk("typed-computed", paymentScreen(), [{ action: "read", params: {}, answer: { status: "succeeded", data: typed as unknown as JsonObject } }]);
-    const environment: EnvironmentWithTrace = { ...kioskEnvironment, trace: { computeRead: (_call, [read]) => {
+    const environment: EnvironmentWithTrace = { ...READS, trace: { computeRead: (_call, [read]) => {
       const data = read?.data as { rows: JsonObject[] } | undefined;
       return data === undefined ? undefined : { from: 0, data: { ...data, rows: data.rows.slice(0, 1) } as unknown as JsonObject };
     } } };
@@ -252,21 +256,21 @@ describe("what an environment says of its own recordings", () => {
   });
 
   it("leaves out of a call what makes it no other call, and computes a read from recorded ones", async () => {
-    const trace = await recordedKiosk("read", paymentScreen(), [{ action: "read", params: { wait: 5 }, answer: { status: "succeeded", data: [{ title: "Night ferry" }, { title: "Harbour tour" }] } }]);
+    const trace = await recordedKiosk("read", paymentScreen(), [{ action: "read", params: { wait: 5 }, answer: { status: "succeeded", data: [{ text: "Night ferry" }, { text: "Harbour tour" }] } }]);
     const environment: EnvironmentWithTrace = {
-      ...kioskEnvironment,
+      ...READS,
       trace: {
         comparedParams: ({ params: { wait: _wait, ...rest } }) => rest,
         computeRead: (call, recorded) => {
           const [read] = recorded;
-          return Array.isArray(read?.data) ? { from: 0, data: read.data.filter((each) => JSON.stringify(each) === JSON.stringify({ title: call.params.only })) } : undefined;
+          return Array.isArray(read?.data) ? { from: 0, data: read.data.filter((each) => JSON.stringify(each) === JSON.stringify({ text: call.params.only })) } : undefined;
         }
       }
     };
     const read = await runOnRecording(trace, [{ action: "read", params: { wait: 900 } }], { environment });
     expect(read.report).toMatchObject({ gaps: [], verdict: { verdict: "pass" } });
     const computed = await runOnRecording(trace, [{ action: "read", params: { only: "Night ferry" } }], { environment });
-    expect(computed.results[0]?.payload).toMatchObject({ data: [{ title: "Night ferry" }], extraction: { recordCount: 1 } });
+    expect(computed.results[0]?.payload).toMatchObject({ data: [{ text: "Night ferry" }], extraction: { recordCount: 1 } });
     expect(computed.report.matchedOperations[0]).toMatchObject({ answeredFrom: "computed" });
   });
 
@@ -282,8 +286,8 @@ describe("what an environment says of its own recordings", () => {
     expect((await runOnRecording(trace, [tap(ticking[0], "r-lamp")], { environment })).report).toMatchObject({ gaps: [], verdict: { verdict: "pass" } });
     expect((await runOnRecording(trace, [tap(ticking[0], "r-go")])).report.end).toMatchObject({ used: [0], skipped: [1] });
 
-    const read = await recordedKiosk("waits", paymentScreen(), [{ action: "read", params: { wait: 50 }, answer: { status: "succeeded", data: [{ title: "Night ferry" }] } }]);
-    const waiting: EnvironmentWithTrace = { ...kioskEnvironment, trace: { comparedParams: () => ({}), waitMs: ({ params }) => (typeof params.wait === "number" ? params.wait : undefined) } };
+    const read = await recordedKiosk("waits", paymentScreen(), [{ action: "read", params: { wait: 50 }, answer: { status: "succeeded", data: [{ text: "Night ferry" }] } }]);
+    const waiting: EnvironmentWithTrace = { ...READS, trace: { comparedParams: () => ({}), waitMs: ({ params }) => (typeof params.wait === "number" ? params.wait : undefined) } };
     expect((await runOnRecording(read, [{ action: "read", params: { wait: 90 } }], { environment: waiting })).report.gaps).toEqual([]);
     expect((await runOnRecording(read, [{ action: "read", params: { wait: -1 } }], { environment: waiting })).report.gaps.map((gap) => gap.reason)).toEqual(["wait_shorter_than_recorded"]);
   });

@@ -10,8 +10,6 @@ import type { EnvironmentReadColumn } from "./column.ts";
 export type EnvironmentReadData = {
   columns: readonly EnvironmentReadColumn[];
   rows: readonly JsonObject[];
-  /** The key of the one record each row keeps its never-shown values in (`environmentCoreRow`). */
-  keptId: string;
   /** Absent: the client did not say, as with a bare list of rows. */
   coverage?: EnvironmentDataCoverage;
   list?: { key: string; place?: string };

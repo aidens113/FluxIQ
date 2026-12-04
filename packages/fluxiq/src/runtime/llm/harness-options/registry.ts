@@ -21,6 +21,7 @@ import type { AutomationStudioLlmActionContinuation } from "../action-continuati
 import { automationStudioActionPermissionDenied, type AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
 import type { AutomationStudioAdaptationPolicy, AutomationStudioFlowScope } from "../../../flows/authoring/model/index.ts";
 import type { AutomationStudioNodeAvailability } from "../../../framework/automation-service/nodes/index.ts";
+import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import { automationStudioLlmEvidenceIsOpeningCallId, automationStudioLlmEvidenceOpeningCallScope } from "../evidence-loop/call-id.ts";
 import { automationStudioLlmEvidenceRecallBinding, automationStudioLlmEvidenceRecallStore, type AutomationStudioLlmEvidenceRecallStore } from "../evidence-recall/index.ts";
@@ -102,6 +103,8 @@ export type AutomationStudioHarnessOptionLoopBinding = {
      * lasting consequence is permitted.
      */
     permission?: AutomationStudioActionPermissionCheck;
+    /** Asked by the call right before it sends its act, when its domain admits acts there (`./binding.ts`, `admitsActsAtSend`). Absent, the call was admitted before it got here, or nothing admits it. */
+    admitAct?: AutomationStudioLlmActAdmission;
   }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
   /**
    * The keys of a result that are a view of the target, declared by the
@@ -284,7 +287,7 @@ export class AutomationStudioHarnessOptionRegistry {
       recall,
       ...(this.actionContinuation ? { validateActionContinuation: this.actionContinuation } : {}),
       ...(observedStateKeys.length ? { observedStateKeys } : {}),
-      executeTool: ({ callId, toolId, value, signal, permission, referenceNow }) => runWithAutomationStudioEvidenceBuildScope(scopeOf({ callId, toolId, value }), () => this.execute({
+      executeTool: ({ callId, toolId, value, signal, permission, referenceNow, admitAct }) => runWithAutomationStudioEvidenceBuildScope(scopeOf({ callId, toolId, value }), () => this.execute({
         projectId: context.projectId,
         flowId: context.flowId,
         ...(context.runId !== undefined ? { runId: context.runId } : {}),
@@ -293,7 +296,8 @@ export class AutomationStudioHarnessOptionRegistry {
         value,
         ...(signal !== undefined ? { signal } : {}),
         ...(referenceNow !== undefined ? { referenceNow } : {}),
-        ...(permission !== undefined ? { permission } : {})
+        ...(permission !== undefined ? { permission } : {}),
+        ...(admitAct !== undefined ? { admitAct } : {})
       }, resolution))
     }, recall), this.pageChannel, context);
   }

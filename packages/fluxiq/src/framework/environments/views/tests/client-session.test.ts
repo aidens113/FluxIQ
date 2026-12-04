@@ -26,7 +26,7 @@ function kiosks() {
     choose: () => environmentClientSession(kioskEnvironment, store),
     connect: (sessionId: string, view: EnvironmentView = paymentScreen()) => {
       ready.add(sessionId);
-      store.accept(sessionId, view);
+      store.keep(sessionId, view);
     },
     leave: (sessionId: string) => {
       ready.delete(sessionId);

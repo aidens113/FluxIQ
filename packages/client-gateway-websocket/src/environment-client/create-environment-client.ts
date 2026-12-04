@@ -6,7 +6,7 @@ import { ClientGatewayOutbox, clientGatewayMemoryOutboxStore } from "../outbox/i
 import { clientGatewayMayActUnrecorded, clientGatewayReadDeclaration, type ClientGatewayReconcileQuestion } from "../reconcile/index.ts";
 import { clientGatewayMemoryArea } from "../storage-area/index.ts";
 import type { EnvironmentActionOutcome } from "./action-outcome.ts";
-import { EnvironmentCommandMemory, environmentRecordNotKeptResult } from "./command/index.ts";
+import { EnvironmentCommandMemory, environmentLastingMissingResult, environmentRecordNotKeptResult, environmentRefusedResult } from "./command/index.ts";
 import { environmentClientCredentialToken } from "./credential-token.ts";
 import { EnvironmentClientError } from "./error.ts";
 import { environmentParseCommand } from "./parse-command.ts";
@@ -20,7 +20,13 @@ function describeIssues(issues: readonly { code: string; message: string }[]): s
   return issues.map((issue) => `${issue.code} ${issue.message}`).join("; ");
 }
 
-type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error">;
+type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error" | "failure">;
+
+/** The failure record of an act its host says did nothing: it may be tried again. */
+const HOST_DID_NOTHING: NonNullable<ClientGatewayActionResult["failure"]> = Object.freeze({ category: "action_failed", code: "environment_client.nothing_done", retryable: true, stage: "execution", effect: "unacted" });
+
+/** A command as it arrived, with the session it came on. */
+type Command = { commandId: string; actionType: string; parameters: JsonObject | undefined; lasting: boolean | undefined; sessionId: string | undefined };
 
 /**
  * A client for one environment, on a reconnecting client-gateway connection.
@@ -44,7 +50,9 @@ type Report = Pick<ClientGatewayActionResult, "status" | "message" | "error">;
  * way, never by acting; a command left without an answer (the client stopped,
  * or the answer could not be sent) is never made again by this client, and is
  * reported as a retryable failure when its act cannot last, else as unknown;
- * and what is kept of a command is forgotten when Core retires it
+ * whether it can is what Core sent with the command (`lasting`) and this client
+ * recorded, and a command that does not say is refused, never carried out; and
+ * what is kept of a command is forgotten when Core retires it
  * (`server.retire_commands`) or, as a later session becomes ready, declares it
  * will never ask about it (`server.outstanding_commands`, applied only for the
  * session its message came on), and not before; each retirement and
@@ -140,7 +148,7 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     }
   });
 
-  const memory = new EnvironmentCommandMemory(environment, {
+  const memory = new EnvironmentCommandMemory({
     area: options.storage ?? clientGatewayMemoryArea(),
     keyPrefix: `fluxiq.environment.${options.clientId ?? environment.id}.`,
     queuedResult: async (commandId) => await connection.queuedActionResult(commandId),
@@ -184,19 +192,19 @@ export function createEnvironmentClient(environment: Environment, options: Envir
   /** What a new command comes to: refused, or carried out by `perform` and answered with the settled view or data. */
   async function resultOf(commandId: string, actionType: string, parameters: JsonObject | undefined): Promise<ClientGatewayActionResult> {
     const startedAt = Date.now();
-    const refuse = (error: string, message: string): ClientGatewayActionResult => ({ commandId, status: "failed", startedAt, completedAt: Date.now(), error, message });
     const command = environmentParseCommand(environment, actionType, parameters);
-    if (!command.ok) return refuse(command.error, command.message);
+    if (!command.ok) return environmentRefusedResult(commandId, startedAt, command.error, command.message);
     const { name, action, refs, params } = command;
     let outcome: EnvironmentActionOutcome;
     try {
       outcome = await options.perform(name, refs, params);
     } catch (error) {
-      return refuse("environment_client.perform_failed", error instanceof Error ? error.message : "The action failed.");
+      // It was being carried out: what it did before it failed is not known, so no record says it did nothing.
+      return { commandId, status: "failed", startedAt, completedAt: Date.now(), error: "environment_client.perform_failed", message: error instanceof Error ? error.message : "The action failed." };
     }
     const payload: JsonObject = {};
     if (outcome.data !== undefined) payload.data = withoutEnvironmentSecretValues(outcome.data);
-    let report: Report = { status: outcome.status ?? "succeeded", ...(outcome.message === undefined ? {} : { message: outcome.message }), ...(outcome.error === undefined ? {} : { error: outcome.error }) };
+    let report: Report = { status: outcome.status ?? "succeeded", ...(outcome.message === undefined ? {} : { message: outcome.message }), ...(outcome.error === undefined ? {} : { error: outcome.error }), ...(outcome.status === "failed" && outcome.acted === false ? { failure: HOST_DID_NOTHING } : {}) };
     if (action.returns !== "data" || outcome.view !== undefined) {
       try {
         const captured = outcome.view ?? (await options.capture());
@@ -213,11 +221,12 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     return { commandId, ...report, startedAt, completedAt: Date.now(), payload };
   }
 
-  async function run(commandId: string, actionType: string, parameters: JsonObject | undefined, sessionId: string | undefined): Promise<void> {
+  async function run(command: Command): Promise<void> {
+    const { commandId } = command;
     // A command id this client already had is answered from what it kept and never carried out again.
     if (await memory.answered(commandId)) return;
     try {
-      const result = (await beganRecorded(commandId, actionType, parameters, sessionId)) ? await carriedOut(commandId, actionType, parameters) : environmentRecordNotKeptResult(commandId, Date.now());
+      const result = await resultFor(command);
       // A send that fails leaves the record, so a repeat of this id, or the next session, reports it as unknown.
       await connection.send("client.action_result", result);
       try {
@@ -230,15 +239,22 @@ export function createEnvironmentClient(environment: Environment, options: Envir
     }
   }
 
+  /** What a command this client never had is answered with: refused unrecorded, or recorded and carried out. */
+  async function resultFor(command: Command): Promise<ClientGatewayActionResult> {
+    if (typeof command.lasting !== "boolean") return environmentLastingMissingResult(command.commandId, Date.now());
+    if (!(await beganRecorded({ ...command, lasting: command.lasting }))) return environmentRecordNotKeptResult(command.commandId, Date.now());
+    return await carriedOut(command.commandId, command.actionType, command.parameters);
+  }
+
   /**
    * Records the command before it is carried out. `false` when its record
    * could not be kept and its act can last: it is then not carried out, so a
    * lost answer can never later read as never received. An act that cannot
    * last still runs. The host hears every failure.
    */
-  async function beganRecorded(commandId: string, actionType: string, parameters: JsonObject | undefined, sessionId: string | undefined): Promise<boolean> {
+  async function beganRecorded(command: Command & { lasting: boolean }): Promise<boolean> {
     try {
-      await memory.begin({ commandId, actionType, parameters, sessionId });
+      await memory.begin(command);
       return true;
     } catch (error) {
       reportError(error, "The record of an action in flight could not be kept.");
@@ -266,11 +282,11 @@ export function createEnvironmentClient(environment: Environment, options: Envir
   }
 
   connection.on("execute_action", ({ message }) => {
-    const { commandId, actionType, parameters } = message.payload;
+    const { commandId, actionType, parameters, lasting } = message.payload;
     // A command came on the session it names, or else on the one this client holds.
     const sessionId = message.sessionId ?? heldSession;
     // The host hears a failed send through onError; the connection's handler has no use for the promise.
-    void run(commandId, actionType, parameters, sessionId).catch((error: unknown) => reportError(error, "The action's result could not be sent."));
+    void run({ commandId, actionType, parameters, lasting, sessionId }).catch((error: unknown) => reportError(error, "The action's result could not be sent."));
   });
 
   return {

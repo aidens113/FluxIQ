@@ -8,8 +8,6 @@ import { environmentShownNodes } from "./shown-nodes.ts";
 
 type Changed = NonNullable<NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]>["changed"]>;
 
-/** The most lines a statement says, which is the most Core reads. */
-const MOST_LINES = 16;
 /** What tells most first, for a statement that says only some. */
 const ORDER = ["rose", "reads", "appeared", "went"] as const;
 
@@ -20,7 +18,8 @@ const ORDER = ["rose", "reads", "appeared", "went"] as const;
  * action on it, that `appeared` or `went`. Whether a flag is set is no line, and
  * neither is a state that did not rise, nor the acted-on node's own state: what
  * an act puts into its target is the act. Nothing for an act that moved the
- * view. The views are given without what changes by itself.
+ * view. The views are given without what changes by itself. Every line, what
+ * tells most first; how many a statement keeps is `./most.ts`.
  */
 export function environmentChangedLines(environment: Environment, views: { before: EnvironmentView; after: EnvironmentView }, targets: readonly EnvironmentNode[]): Changed | undefined {
   if (environmentMovedView(environment, views.before, views.after)) return undefined;
@@ -53,8 +52,7 @@ export function environmentChangedLines(environment: Environment, views: { befor
     if (words !== undefined && !came.take(words)) lines.push({ words, how: "went" });
   }
   if (paired.size === 0 && lines.length > 0) return undefined;
-  const told = ORDER.flatMap((how) => lines.filter((line) => line.how === how)).slice(0, MOST_LINES);
-  return told.length === 0 ? undefined : told;
+  return lines.length === 0 ? undefined : ORDER.flatMap((how) => lines.filter((line) => line.how === how));
 }
 
 /** The lines of one node that read otherwise: its changed parts, each with the label it stands under. */

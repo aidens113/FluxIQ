@@ -1,3 +1,4 @@
+import { jsonText } from "@fluxiq/contracts/core";
 import type { ClientGatewayOutboxEntry } from "./types.ts";
 
 const encoder = new TextEncoder();
@@ -8,5 +9,5 @@ const encoder = new TextEncoder();
  * size already recorded on the entry is left out of the measure.
  */
 export function clientGatewayOutboxEntryBytes(entry: ClientGatewayOutboxEntry): number {
-  return encoder.encode(JSON.stringify({ binding: entry.binding, message: entry.message })).length;
+  return encoder.encode(jsonText({ binding: entry.binding, message: entry.message })).length;
 }

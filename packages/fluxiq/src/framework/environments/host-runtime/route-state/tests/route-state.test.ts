@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules } from "../../../../../runtime/environment-nodes/index.ts";
+import { deepEnvironmentView } from "../../../../../runtime/environment-nodes/tests/deep-view.ts";
 import { automationStudioReadRouteSignature } from "../../../../../runtime/automation-host/route-state/index.ts";
 import { kioskEnvironment, kioskNode, paymentScreen, receiptScreen } from "../../../tests/made-up-environment.ts";
 import { compareEnvironmentRouteSignatures, environmentRouteEffectHolds, environmentRouteEffectReached, environmentRouteEffectSeen, environmentRouteSignature, environmentRouteState, environmentRouteStatePaths, signEnvironmentRouteEffect } from "../index.ts";
@@ -29,6 +30,11 @@ describe("an environment's route state", () => {
     const written = JSON.stringify(state(view));
     for (const never of ["HIDDENHANDLE", "HIDDENPATH", "HIDDENPIN", "TYPEDVALUE", "SECRETTEXT", "BEHIND", "ref-1", "sk-ant"]) expect(written).not.toContain(never);
     expect(state(view)).toMatchObject({ view: { context: { place: "Platform 4" }, controls: "button Open | field" } });
+  });
+
+  it("names what a view nested ten thousand deep offers, in the order it shows it", () => {
+    const read = state(deepEnvironmentView(10_000, (level) => ({ ref: `r-${level}`, attributes: { role: "button", text: `Level ${level}` }, ...(level % 5_000 === 0 || level === 9_999 ? { actions: ["tap"] } : {}) })));
+    expect(read).toEqual({ view: { controls: "button Level 0 | button Level 5000 | button Level 9999" } });
   });
 
   it("leaves out what the view does not say", () => {

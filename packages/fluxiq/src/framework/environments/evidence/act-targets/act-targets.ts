@@ -1,3 +1,4 @@
+import { deepFold } from "@fluxiq/contracts/core";
 import { environmentNodeParamSites, environmentParamsWith, type EnvironmentAction, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioAttemptActNodeEvidence, AutomationStudioAttemptActTargets } from "../../../../runtime/answer-first/act-record/index.ts";
@@ -9,6 +10,7 @@ import { environmentClientSession } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
 import { readEnvironmentNodeCall } from "../run-node/index.ts";
 import { environmentActedOnItem } from "../run-node/draft-facts/index.ts";
+import { environmentActNodesMatch } from "./matches.ts";
 import { environmentActNodeEvidence } from "./node-evidence.ts";
 import { environmentActNodesAreOne } from "./told-apart.ts";
 
@@ -55,11 +57,17 @@ export function environmentActTargets(context: EnvironmentCallContext, views: <A
         if (words !== undefined) called.push(words);
       }
       const taken = Object.fromEntries([...Object.keys(ids), ...Object.keys(nodes)].map((path) => [path, undefined]));
-      return { ids, nodes, inputs: environmentParamsWith(parameters, taken), names: called };
+      // What its action does not declare is never sent: how a saved step runs, what a model adds beside the parameters.
+      const sent = Object.entries(environmentParamsWith(parameters, taken)).filter(([name]) => Object.hasOwn(named.action.params.shape, name));
+      return { ids, nodes, inputs: Object.fromEntries(sent), names: called };
     },
     same(actionId, evidence) {
       const named = actionOf(actionId);
       return named !== undefined && environmentActNodesAreOne(environmentTargetRules(rules, named.action), evidence);
+    },
+    matches(actionId, evidence) {
+      const named = actionOf(actionId);
+      return named !== undefined && environmentActNodesMatch(environmentTargetRules(rules, named.action), evidence);
     },
     rowNodes: (row) => Object.values(row).flatMap(nodesIn),
     row: (row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name, value === undefined ? value : withoutPlaces(value)])),
@@ -102,24 +110,39 @@ export function environmentActTargets(context: EnvironmentCallContext, views: <A
   /** The one node of the view that reads exactly as the record does, place and all. */
   function alike(view: EnvironmentView, record: EnvironmentNodeIdentityRecord | undefined): EnvironmentNode | undefined {
     if (!record) return undefined;
-    const found = environmentViewNodes(view).filter((node) => reads(environmentNodeIdentityRecord(rules, node)) === reads(record));
+    const read = reads(record);
+    const found = environmentViewNodes(view).filter((node) => reads(environmentNodeIdentityRecord(rules, node)) === read);
     return found.length === 1 ? found[0] : undefined;
   }
 
   /** Every row node a value holds. */
   function nodesIn(value: JsonValue | undefined): AutomationStudioAttemptActNodeEvidence[] {
-    if (typeof value !== "object" || value === null) return [];
-    const record = environmentRowNodeRecord(value);
-    return record ? [environmentActNodeEvidence(rules, record)] : Object.values(value).flatMap(nodesIn);
+    const found: AutomationStudioAttemptActNodeEvidence[] = [];
+    // What is left to read, the next one last: a list rather than calls inside calls, so depth never matters.
+    const left: (JsonValue | undefined)[] = [value];
+    while (left.length > 0) {
+      const at = left.pop();
+      if (typeof at !== "object" || at === null) continue;
+      const record = environmentRowNodeRecord(at);
+      if (record) found.push(environmentActNodeEvidence(rules, record));
+      else {
+        const inner = Object.values(at);
+        for (let index = inner.length - 1; index >= 0; index -= 1) left.push(inner[index]);
+      }
+    }
+    return found;
   }
 
   /** A value with every row node in it written as what says which node it is. */
-  function withoutPlaces(value: JsonValue): JsonValue {
-    if (Array.isArray(value)) return value.map(withoutPlaces);
-    if (typeof value !== "object" || value === null) return value;
-    const record = environmentRowNodeRecord(value);
-    if (record) return { rowNode: Object.values(environmentActNodeEvidence(rules, record)).map(({ text }) => text) };
-    return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, inner === undefined ? inner : withoutPlaces(inner)])) as JsonObject;
+  function withoutPlaces(whole: JsonValue): JsonValue {
+    return deepFold<JsonValue | undefined, JsonValue | undefined>(whole, (value) => {
+      if (Array.isArray(value)) return { inner: value, close: (items) => items as JsonValue[] };
+      if (typeof value !== "object" || value === null) return { result: value };
+      const record = environmentRowNodeRecord(value);
+      if (record) return { result: { rowNode: Object.values(environmentActNodeEvidence(rules, record)).map(({ text }) => text) } };
+      const names = Object.keys(value);
+      return { inner: Object.values(value), close: (items) => Object.fromEntries(names.map((name, at) => [name, items[at]])) as JsonObject };
+    })!;
   }
 }
 

@@ -105,7 +105,7 @@ const client = createTestEnvironmentClient(kiosk, {
 
 const sent: { type: string; payload: unknown }[] = [];
 await client.attach({ send: async (type, payload) => { sent.push({ type, payload }); } });
-await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
+await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", lasting: false, parameters: { target: "b1" } } });
 console.log(client.screen()); // "done"
 ```
 
@@ -123,7 +123,7 @@ console.log(client.screen()); // "done"
   reported to Core as a `client.outbox.entries_lost` marker.
 - **Command reconciliation.** `ClientGatewayCommandReconciliation` makes sure a command is carried out at most once,
   across reconnects and restarts. A command that was in flight when the client stopped never reads as "did not
-  happen", and a lasting act is never made twice. The host keeps its records in a `ClientGatewayStorageArea`
+  happen", and a lasting act is never made twice. Whether an act lasts is what Core sent with the command. The host keeps its records in a `ClientGatewayStorageArea`
   (`clientGatewayMemoryArea` for the life of a process, or an area of its own that lasts longer).
 - **Host-lease fencing.** `ClientGatewayHostLeaseLedger` refuses a command stamped with a stale or mismatched lease,
   as a failed, non-retryable result that did nothing.

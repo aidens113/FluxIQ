@@ -30,7 +30,7 @@ describe("a live call", () => {
     const { context, id, run, record } = await setup();
     const result = await run({ columns: [{ name: "a", node: id("Ferry") }, { name: "b", node: id("Night boat") }], next: { control: id("Ferry") } });
     expect(result.resultCode).toBe("kiosk.compare.done");
-    expect(context.client.commands).toEqual([{ actionType: "kiosk.compare", parameters: { columns: [{ name: "a", node: "r-Ferry" }, { name: "b", node: "r-Night boat" }], next: { control: "r-Ferry" } }, target: { ref: "r-Ferry" } }]);
+    expect(context.client.commands).toEqual([{ actionType: "kiosk.compare", lasting: false, parameters: { columns: [{ name: "a", node: "r-Ferry" }, { name: "b", node: "r-Night boat" }], next: { control: "r-Ferry" } }, target: { ref: "r-Ferry" } }]);
     expect((result.draft!.ranWith as JsonObject).parameters).toEqual({ columns: [{ name: "a", node: record("Ferry") }, { name: "b", node: record("Night boat") }], next: { control: record("Ferry") } });
     expect(JSON.stringify(result.draft!.ranWith)).not.toContain(id("Ferry"));
   });

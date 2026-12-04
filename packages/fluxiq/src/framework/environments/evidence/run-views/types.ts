@@ -21,12 +21,17 @@ export type EnvironmentRunState = {
 
 /**
  * One node of a stored view: its id, and the node as the client sent it
- * (its actions, whether it is hidden, its children, and whatever else the
- * contract gives a node) but for its `ref`, which is never stored, and the
- * attributes it marks secret, whose values Core never holds. An attribute that
- * refers to other nodes holds their ids in place of their refs.
+ * (its actions, whether it is hidden, and whatever else the contract gives a
+ * node) but for its `ref`, which is never stored, and the attributes it marks
+ * secret, whose values Core never holds. An attribute that refers to other nodes
+ * holds their ids in place of their refs. `children` is how many nodes are
+ * directly beneath it, where the client gave it a list of them.
  */
-export type EnvironmentStoredNode = Omit<EnvironmentNode, "ref" | "secret" | "children"> & { id: string; children?: EnvironmentStoredNode[] };
+export type EnvironmentStoredNode = Omit<EnvironmentNode, "ref" | "secret" | "children"> & { id: string; children?: number };
 
-/** A stored view: the view as the client sent it, each node stored. */
+/**
+ * A stored view: the view as the client sent it, each node stored. The nodes are
+ * one list, each before those beneath it, so a stored view is never deeper
+ * however deep the environment nests its nodes.
+ */
 export type EnvironmentStoredView = Omit<EnvironmentView, "nodes"> & { nodes: EnvironmentStoredNode[] };

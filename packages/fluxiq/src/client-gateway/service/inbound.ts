@@ -1,4 +1,5 @@
 import type { ClientGatewayClientMessage, ClientGatewayEvent } from "@fluxiq/contracts/client-gateway";
+import { isStackExhausted, jsonCopy } from "@fluxiq/contracts/core";
 import { withoutEnvironmentSecretValues } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayAuditLog } from "./audit-log.ts";
 import type { ClientGatewayCommands } from "./commands.ts";
@@ -8,7 +9,7 @@ import type { ClientGatewayLifecycle } from "./lifecycle.ts";
 import type { ClientGatewayPairingFlow } from "./pairing-flow.ts";
 import type { ClientGatewayProjectFocus } from "./project-focus/index.ts";
 import { clientGatewayProtocolVersionVerdict } from "./protocol-version.ts";
-import { readClientGatewayActionResult } from "./action-result-reading.ts";
+import { CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS, readClientGatewayActionResult } from "./action-result-reading.ts";
 import type { ClientGatewaySessionRegistry } from "./sessions.ts";
 import type { ClientGatewayTransport } from "./transport.ts";
 import { ClientGatewayTraceDeliveryCollector, withoutClientGatewayTraceMetadata, type ClientGatewayTraceInboundCapture, type ClientGatewayTraceTap } from "./trace-tap/index.ts";
@@ -74,10 +75,12 @@ export class ClientGatewayInbound {
     let parsed: ClientGatewayClientMessage;
     try {
       parsed = JSON.parse(rawMessage) as ClientGatewayClientMessage;
-    } catch {
+    } catch (unread) {
       const error = new Error("Invalid protocol message.");
       this.trace.parseFailed(sessionId, "[unparseable protocol message]", error);
-      throw error;
+      if (!isStackExhausted(unread)) throw error;
+      await this.refuseTooDeep(sessionId, undefined);
+      return;
     }
     const screened = withoutEnvironmentSecretValues(parsed);
     if (screened !== parsed) {
@@ -95,7 +98,12 @@ export class ClientGatewayInbound {
 
   private async deliver(sessionId: string, message: ClientGatewayClientMessage, capture: ClientGatewayTraceInboundCapture | undefined): Promise<void> {
     if (capture === undefined) {
-      await this.handle(sessionId, message);
+      try {
+        await this.handle(sessionId, message);
+      } catch (error) {
+        if (!isStackExhausted(error)) throw error;
+        await this.refuseTooDeep(sessionId, message);
+      }
       return;
     }
     // What Core delivers for a traced message is digested where it is delivered (P3).
@@ -104,11 +112,29 @@ export class ClientGatewayInbound {
     try {
       disposition = await this.handle(sessionId, message, delivery);
     } catch (error) {
+      if (isStackExhausted(error)) {
+        this.trace.disposition(capture, { disposition: "too_deep", error: null, delivered: delivery.read() });
+        await this.refuseTooDeep(sessionId, message);
+        return;
+      }
       // The socket host answers this failure with `gateway.receive_failed` carrying the same message.
       this.trace.disposition(capture, { disposition: "receive_failed", error: error instanceof Error ? error.message : String(error), delivered: delivery.read() });
       throw error;
     }
     this.trace.disposition(capture, { disposition, error: null, delivered: delivery.read() });
+  }
+
+  /**
+   * A message that nests deeper than what handles it can follow: refused to its client in plain words, and the gateway
+   * goes on. A command it was the answer of is unanswered, read by whether its act can last as any lost answer is: it
+   * is never read as having done nothing because its answer could not be.
+   */
+  private async refuseTooDeep(sessionId: string, message: ClientGatewayClientMessage | undefined): Promise<void> {
+    const commandId = message?.type === "client.action_result" ? message.payload?.commandId : undefined;
+    const unanswered = typeof commandId === "string" && this.commands.awaitsAnswerFrom(commandId, sessionId);
+    this.audit.record("message.too_deep", "A client's message nests deeper than can be handled; it was refused.", { sessionId, ...(unanswered ? { commandId } : {}) });
+    if (unanswered) await this.commands.settle(sessionId, readClientGatewayActionResult({ commandId, status: CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS }, this.commands.lastingOf(commandId)));
+    await this.transport.send(sessionId, this.transport.message("server.error", { code: "gateway.message_too_deep", message: "The message nests deeper than the gateway can handle, so it was refused." }, this.sessions.require(sessionId)));
   }
 
   /**
@@ -185,7 +211,7 @@ export class ClientGatewayInbound {
     if (message.type === "client.action_result") {
       // A client's `interrupted` is read into Core's own status here, before
       // anything waits on it, so no caller or listener meets it.
-      const reading = readClientGatewayActionResult(this.commands.isDurableCommand(message.payload?.commandId) ? structuredClone(message.payload) : message.payload);
+      const reading = readClientGatewayActionResult(this.commands.isDurableCommand(message.payload?.commandId) ? jsonCopy(message.payload) : message.payload, this.commands.lastingOf(message.payload?.commandId));
       const eventSession = this.sessions.toPublic(session);
       let verified: typeof reading.result | undefined;
       const disposition = await this.commands.settle(sessionId, reading, (result) => {

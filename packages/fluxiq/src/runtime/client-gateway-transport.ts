@@ -63,7 +63,10 @@ export class ClientGatewayRuntimeTransport implements FluxIQRuntimeTransport {
     this.transportId = options.transportId ?? "client-gateway";
     this.label = options.label ?? "Client Gateway";
     this.gateway.onEvent((event) => {
-      void this.forwardGatewayEvent(event);
+      void this.forwardGatewayEvent(event).catch((error: unknown) => {
+        // A subscriber's failure is said on the gateway's audit, its kind only: the gateway goes on, and no other event waits for it.
+        this.gateway.recordTransportEvent("runtime.event_not_forwarded", "A gateway event could not be handed on to the runtime.", { sessionId: event.session.sessionId, eventType: event.type, error: error instanceof Error ? error.name : typeof error });
+      });
     });
     this.gateway.actionProgress.subscribe((progress) => {
       this.progress.receive(progress);

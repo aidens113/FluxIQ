@@ -58,6 +58,23 @@ describe("withoutEnvironmentSecretValues", () => {
     expect(withoutEnvironmentSecretValues(null)).toBeNull();
   });
 
+  it("drops a secret value nested however deep", () => {
+    type Nested = { attributes: Record<string, string>; secret?: string[]; children?: Nested[] };
+    let payload: Nested = { attributes: { value: "8150", text: "Code" }, secret: ["value"] };
+    for (let level = 1; level < 10_000; level += 1) payload = { attributes: {}, children: [payload] };
+    let at: Nested = withoutEnvironmentSecretValues(payload);
+    while (at.children !== undefined) at = at.children[0]!;
+    expect(at).toEqual({ attributes: { text: "Code" }, secret: ["value"] });
+  });
+
+  it("leaves an object that holds itself as it was where it loops", () => {
+    const looping: { node: object; self?: object } = { node: { attributes: { value: "7713" }, secret: ["value"] } };
+    looping.self = looping;
+    const screened = withoutEnvironmentSecretValues(looping);
+    expect(screened.node).toEqual({ attributes: {}, secret: ["value"] });
+    expect(screened.self).toBe(looping);
+  });
+
   it("screens a node a payload holds in two places in both", () => {
     const node = { ref: "r", attributes: { value: "6062" }, secret: ["value"] };
     const screened = withoutEnvironmentSecretValues({ first: node, again: [node] });

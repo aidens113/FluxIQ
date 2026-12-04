@@ -25,6 +25,8 @@ export function automationStudioPlanPermissionProjection(input: {
       verb: read.verb,
       effect: read.effect
     };
+    if (read.targets.length > 0) checked.targets = read.targets;
+    if (read.values.length > 0) checked.values = read.values;
     if (actionEffect !== undefined) checked.actionEffect = actionEffect;
     decided = await input.permission(checked);
     if (decided.permitted && actionEffect !== undefined) projected = automationStudioActionPermissionProjection(readAutomationStudioActionDeclaration(checked)).consequences;

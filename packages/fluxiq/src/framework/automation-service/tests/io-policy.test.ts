@@ -53,6 +53,15 @@ describe("a run's humanness on the command the runtime policy dispatcher sends",
   });
 });
 
+describe("what a failed output said of itself", () => {
+  it("is what the run is told, before the code it failed with", async () => {
+    const said = await dispatchPolicyOutput(ioWith(() => ({ ok: false, outputId: "activate-element", message: "The press found its control covered.", error: "target_covered" })), "example", action);
+    expect(said).toMatchObject({ status: "failed", message: "The press found its control covered." });
+    const unsaid = await dispatchPolicyOutput(ioWith(() => ({ ok: false, outputId: "activate-element", error: "target_covered" })), "example", action);
+    expect(unsaid).toMatchObject({ status: "failed", message: "target_covered" });
+  });
+});
+
 describe("a domain's output target preparer", () => {
   it("leaves parameters unread and claims nothing when no domain registered one", async () => {
     const parameters = { target: { kind: "custom", opaque: "domain-owned" }, empty: [] };

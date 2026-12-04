@@ -1,6 +1,6 @@
 /**
- * How a shown attribute reads: `name="value"`, the value alone, `"value"`, or,
- * for a true-or-false attribute, its bare name when true and nothing when false
+ * How a shown attribute reads: `name="value"`, the value alone (quoted unless it
+ * is one plain word), `"value"`, or, for a true-or-false attribute, its bare name when true and nothing when false
  * (`flag`; a value that is not true or false is written as `named` writes it).
  *
  * `node` says the attribute's value is the `ref` of another node of the same

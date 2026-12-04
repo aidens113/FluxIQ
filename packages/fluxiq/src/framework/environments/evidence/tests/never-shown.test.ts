@@ -76,14 +76,15 @@ describe("a value the environment does not show", () => {
     for (const [name, answer] of Object.entries(answers)) expect(`${name}: ${JSON.stringify(answer)}`).not.toMatch(/mark-/u);
   });
 
-  it("is not put into a request either, when a later text repeats it, and a hidden value the view's context says is no reason to withhold the view", async () => {
-    const { context, runtime, call } = setup();
+  it("is replaced alone where a client's message repeats it, and a hidden value the view's context says is no reason to withhold anything", async () => {
+    const { context, runtime, call, tap } = setup();
     const view = screen();
     context.client.sendView({ ...view, nodes: view.nodes.slice(0, 4), context: { title: "Checkout", where: "mark-path/pay" } });
     const shown = String(((await call("core.show_more", {}, "initial.core.show_more")).evidence as JsonObject).view);
     expect(shown.split("\n").slice(0, 2)).toEqual(["title: Checkout", "where: mark-path/pay"]);
-    const sent = runtime.projectForModel!({ view: shown, note: "the handle is mark-handle-pay", cover: "it is mark-ref-notice" });
-    expect(sent.view).toBe(shown);
-    expect(JSON.stringify([sent.note, sent.cover])).not.toMatch(/mark-/u);
+    context.client.answer = () => ({ status: "failed", message: "the handle is mark-handle-pay, under mark-ref-notice, at mark-path/pay" });
+    const { message } = (await tap(idOf(shown, '"Pay"'))).evidence as JsonObject;
+    expect(message).toBe("the handle is [withheld], under [withheld], at mark-path/pay");
+    expect(runtime.projectForModel!({ view: shown, message: message! })).toEqual({ view: shown, message });
   });
 });

@@ -331,7 +331,7 @@ it("moves from the home screen to the menu", async () => {
   });
 
   await client.attach({ send: async () => {} });
-  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
+  await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", lasting: false, parameters: { target: "b1" } } });
 
   assert.equal(client.screen(), "menu");
   assert.deepEqual(client.performed().map((done) => done.action), ["press"]);

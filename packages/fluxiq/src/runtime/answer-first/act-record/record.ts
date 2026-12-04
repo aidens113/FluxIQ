@@ -10,7 +10,7 @@
 //   landed            refused as done, no dispatch.
 //   may_have_landed   refused until an observation ran after a refusal (`looked`, below):
 //                     the retry is then not blind. Its state stays until a call settles it.
-//   anything else     runs.
+//   anything else     runs; one on an act's own control with other inputs after a look (`./targets/other-inputs.ts`).
 //
 // The repeat is refused whatever the repeat itself declared: a model told an act is done
 // must not get it through by declaring nothing the second time.
@@ -216,10 +216,12 @@ export class AutomationStudioAttemptActRecord {
       this.leftOut.refused(this.heldRows(call, identity, landed));
       return { kind: "already_done", act: this.shown(landed), ...(this.rowsUnclear(call, identity, landed) ? { rowsUnclear: true as const } : {}) };
     }
-    const blind = matching.filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
+    const close = this.targets.others.of(call, { classes: declaredClasses(call), forms: [...(identity.forms ?? []), ...(this.foreseenOf(call)?.frozen?.forms ?? [])], rows: this.pressedRows(call, identity), path: this.place?.path }).filter((entry) => refusable(entry) && !matching.includes(entry));
+    const blind = [...matching, ...close].filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
     for (const entry of blind) this.refusedFor.add(entry);
     if (blind[0]) this.leftOut.refused(this.heldRows(call, identity, blind[0]));
-    return blind[0] ? { kind: "look_first", act: this.shown(blind[0]) } : { kind: "run" };
+    const held = blind[0] ?? this.targets.others.holds(close.filter((entry) => !hasRoom(entry, identity)));
+    return held ? { kind: "look_first", act: this.shown(held) } : { kind: "run" };
   }
 
   /** How many distinct rows this attempt left out because the record held them done by an earlier attempt: a row this attempt pressed itself, by any route, is not left out (header). */
@@ -335,6 +337,7 @@ export class AutomationStudioAttemptActRecord {
 
   /** An observation ran: an act a call was refused for may now be retried, not blind (header). One nothing refuses, since it declared nothing, is only shown as looked at. */
   looked(): void {
+    this.targets.others.looked();
     let changed = false;
     for (const entry of this.entries) {
       if (entry.state !== "may_have_landed" || entry.lookedSince) continue;

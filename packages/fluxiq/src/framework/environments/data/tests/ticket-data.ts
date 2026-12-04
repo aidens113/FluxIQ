@@ -5,10 +5,13 @@ import type { EnvironmentDataResult, EnvironmentDataRow } from "@fluxiq/contract
 import type { JsonValue } from "../../../../core/index.ts";
 import { environmentNodeRules } from "../../../../runtime/environment-nodes/index.ts";
 import { kioskEnvironment } from "../../tests/made-up-environment.ts";
-import { readEnvironmentData, type EnvironmentReadData } from "../index.ts";
+import { environmentColumnId, readEnvironmentData, type EnvironmentReadData } from "../index.ts";
 
 export const kioskRules = environmentNodeRules(kioskEnvironment);
 export const SCOPE = { projectId: "project.1", flowId: "flow.1" };
+
+/** What the column `Ticket name` goes by. */
+export const TICKET_NAME = environmentColumnId("Ticket name");
 
 /** One ticket's row. `staff` is declared hidden, `code` secret, `gate` is never declared, and `item` is the row's own node. */
 export function ticketRow(index: number, over: Record<string, JsonValue> = {}): EnvironmentDataRow {

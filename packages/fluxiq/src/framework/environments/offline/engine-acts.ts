@@ -3,6 +3,7 @@ import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/in
 import type { AutomationStudioOfflineEngineActs } from "../../../runtime/automation-runtimes/index.ts";
 import { environmentRuntimeAdapter } from "../adapter/index.ts";
 import { environmentGatewayPort } from "../client/index.ts";
+import type { EnvironmentDataCaptures } from "../data/index.ts";
 import { createEnvironmentDispatcher } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import { EnvironmentSeededViewStore } from "./seeded-view-store.ts";
@@ -19,6 +20,9 @@ import { sayEnvironmentTargetsUnplaced } from "./unplaced.ts";
  * answers each command from the recording; nothing reaches a live client, whose sessions are on
  * another gateway, and no model is asked.
  *
+ * Rows the client streamed when the recording was made are the project's own captures, so a read is
+ * read back from them, by their receipts, as the live run read it.
+ *
  * The view the recording began in is read from the recording once, when the run first acts. A
  * recording with none answers a step as a client that sent no view does.
  *
@@ -27,17 +31,17 @@ import { sayEnvironmentTargetsUnplaced } from "./unplaced.ts";
  * (`./unplaced.ts`), so a run that stops there is a gap of the recording and not a run the
  * recording was never asked about.
  */
-export function environmentOfflineEngineActs(environment: EnvironmentWithTrace, rules: EnvironmentNodeRules, names: EnvironmentNames): AutomationStudioOfflineEngineActs {
-  return ({ gateway, source }) => {
+export function environmentOfflineEngineActs(environment: EnvironmentWithTrace, rules: EnvironmentNodeRules, names: EnvironmentNames, captures?: EnvironmentDataCaptures): AutomationStudioOfflineEngineActs {
+  return ({ gateway, source, projectId }) => {
     const port = environmentGatewayPort(gateway);
     let loading: Promise<EnvironmentView | undefined> | undefined;
     let start: EnvironmentView | undefined;
     const store = new EnvironmentSeededViewStore(environment, names, port, () => start);
     const stop = store.listen();
-    const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port });
+    const dispatch = createEnvironmentDispatcher({ environment, rules, names, store, port, captures });
     const adapter = environmentRuntimeAdapter(environment, names, async (request) => {
       start = await (loading ??= environmentRecordingStartView(source, environment, names));
-      const outcome = await dispatch(request);
+      const outcome = await dispatch({ ...request, projectId });
       if (outcome.failure?.stage === "target_resolution" && outcome.failure.category !== "graph_validation_or_unknown_node") await sayEnvironmentTargetsUnplaced({ environment, names, store, port }, request);
       return outcome;
     });
