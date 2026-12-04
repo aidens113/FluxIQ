@@ -2,7 +2,8 @@
 
 The transport under [`@fluxiq/sdk`](https://github.com/aidens113/FluxIQ/blob/main/packages/sdk/README.md) and under
 every environment client. FluxNodes are the only way into FluxIQ; this package carries the socket for a client that
-holds a device (a phone, a desktop, a kiosk) and answers the engine when it asks for the screen or an act.
+holds what you automate (a phone, a desktop program, a website) and answers the engine when it asks what is there or
+asks for an act.
 
 Most programs never import it. You need it when you build a client for an environment:
 `createEnvironmentClient` reports what the device shows and does what the engine asks, and
@@ -24,35 +25,35 @@ package). The client holds the device:
 import { createEnvironmentClient } from "@fluxiq/client-gateway-websocket";
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 
-const kiosk = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk", // the name a FluxNode uses to say "run me here"
+const shop = defineEnvironment({
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop", // the name a FluxNode uses to say "run me here"
   attributes: {
     role: { weight: 10, showToModel: true },
     label: { weight: 60, showToModel: true }
   },
   identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: {
-    press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) }
+    click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },
-  guidance: { instructions: "You are working a ticket kiosk. Each line is one thing on the screen." }
+  guidance: { instructions: "You are working a small online shop. Each line is one thing on the page." }
 });
 
-const client = createEnvironmentClient(kiosk, {
+const client = createEnvironmentClient(shop, {
   connection: { url: "ws://127.0.0.1:4777/client" },
-  clientId: "kiosk-1", // this device's own id, the same every time, so it stays approved
-  // What the device shows now. `ref` is your own pointer to each node.
+  clientId: "shop-1", // this client's own id, the same every time, so it stays approved
+  // What the page shows now. `ref` is your own pointer to each node.
   capture: () => ({
     settled: true,
-    nodes: [{ ref: "b1", attributes: { role: "button", label: "Buy ticket" }, actions: ["press"] }]
+    nodes: [{ ref: "b1", attributes: { role: "button", label: "Buy" }, actions: ["click"] }]
   }),
   // The engine names an action; `refs.target` is the ref you gave in `capture`.
   perform: async (action, refs) => {
-    if (action === "press") console.log("pressed", refs.target);
+    if (action === "click") console.log("clicked", refs.target);
     return {};
   },
-  onPairing: (code) => console.log(`Approve this device in the panel. Code: ${code ?? "(none)"}`)
+  onPairing: (code) => console.log(`Approve this client in the panel. Code: ${code ?? "(none)"}`)
 });
 
 await client.start();
@@ -85,27 +86,27 @@ between them, then feed it the engine's messages.
 import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 
-const kiosk = defineEnvironment({
-  id: "kiosk",
-  title: "Ticket kiosk",
-  runtime: "kiosk",
+const shop = defineEnvironment({
+  id: "shop",
+  title: "Small shop",
+  runtime: "shop",
   attributes: { role: { weight: 10, showToModel: true }, label: { weight: 60, showToModel: true } },
   identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
-  actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
-  guidance: { instructions: "You are working a ticket kiosk. Each line is one thing on the screen." }
+  actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
+  guidance: { instructions: "You are working a small online shop. Each line is one thing on the page." }
 });
 
-const buy = { ref: "b1", attributes: { role: "button", label: "Buy ticket" }, actions: ["press"] };
+const buy = { ref: "b1", attributes: { role: "button", label: "Buy" }, actions: ["click"] };
 const thanks = { ref: "t1", attributes: { role: "text", label: "Thank you" }, actions: [] };
 
-const client = createTestEnvironmentClient(kiosk, {
+const client = createTestEnvironmentClient(shop, {
   screens: { home: { settled: true, nodes: [buy] }, done: { settled: true, nodes: [thanks] } },
-  on: [{ action: "press", target: "b1", from: "home", to: "done" }]
+  on: [{ action: "click", target: "b1", from: "home", to: "done" }]
 });
 
 const sent: { type: string; payload: unknown }[] = [];
 await client.attach({ send: async (type, payload) => { sent.push({ type, payload }); } });
-await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "kiosk.press", parameters: { target: "b1" } } });
+await client.receive({ type: "server.execute_action", payload: { commandId: "c1", actionType: "shop.click", parameters: { target: "b1" } } });
 console.log(client.screen()); // "done"
 ```
 
