@@ -14,6 +14,7 @@ import { LOANS_OUTPUT } from "../../../answer-first/tests/fake-library-engine.ts
 import type { PipelineState } from "../../../pipelines/index.ts";
 import { FIND_LOANS, findLoansSpec, fluxNodeLane, OWNER } from "../../tests/library-lane.ts";
 import { createPipelineDatasets } from "../datasets.ts";
+import { PipelineSecrets } from "../pipeline-secrets.ts";
 import { fluxNodePipelineStateWithoutSecrets } from "../secret-safe-state.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -74,6 +75,20 @@ describe("a pipeline maps a record field into a FluxNode's secret input", () => 
     expect(await filesHolding(lane.dataDir, SECRET)).toEqual([]);
     expect(run.result.datasets).toHaveLength(1);
   });
+
+  it("B-2: a run whose sink stored the record ahead of the mapped call keeps both datasets in its project once it ends, with the value withheld", async () => {
+    const lane = await fluxNodeLane(cleanups);
+    expect(await lane.fluxNodes.register(OWNER, { spec: spec() })).toMatchObject({ ok: true });
+    const early = parsed({ ...pipeline(), steps: [{ id: "early", kind: "sink", to: { kind: "dataset", name: "raw" } }, ...pipeline().steps] });
+    const run = await lane.run({ pipeline: early, inputs: { rows: [{ user: "ann", password: SECRET }] } }, { taskProcessing: { process: { columns: ["title", "due"] } }, script: [writtenFind(), toolCall("forward", "core.run_flow", { from: 2 }), complete("Found the loans.")] });
+    expect(run.result).toMatchObject({ status: "achieved" });
+    expect(run.result.datasets?.map((dataset) => dataset.name)).toEqual(["raw", "report"]);
+    expect(await filesHolding(lane.dataDir, SECRET)).toEqual([]);
+    // Both are where they stay now: one file each beside the run's record, the early one with the row it stored.
+    const kept = (await filesHolding(lane.dataDir, "fluxnode_pipeline_dataset")).filter((file) => file.includes(run.result.runId));
+    expect(kept).toHaveLength(2);
+    for (const file of kept) expect((JSON.parse(await readFile(path.join(lane.dataDir, file), "utf8")) as { data: { rows: JsonObject[] } }).data.rows).toMatchObject([{ user: "ann", password: "[withheld]" }]);
+  });
 });
 
 describe("what a pipeline remembers holds none of a mapped secret", () => {
@@ -129,11 +144,14 @@ describe("what a pipeline remembers holds none of a mapped secret", () => {
 
 describe("the datasets a run stored", () => {
   it("are withheld afterwards, those stored before the value was met too, and only that run's", async () => {
-    const datasets = createPipelineDatasets();
-    const ref = await datasets.writerFor("run1")("early", [{ user: "ann", password: SECRET }]);
-    const other = await datasets.writerFor("other")("untouched", [{ password: SECRET }]);
-    await datasets.withhold("run1", [SECRET]);
-    expect(await datasets.read(ref)).toEqual([{ user: "ann", password: "[withheld]" }]);
-    expect(await datasets.read(other)).toEqual([{ password: SECRET }]);
+    const datasets = createPipelineDatasets({ readable: () => true });
+    const secrets = new PipelineSecrets(() => undefined);
+    const ref = await datasets.writerFor("run1", () => secrets.texts)("early", [{ user: "ann", password: SECRET }]);
+    const other = await datasets.writerFor("other", () => [])("untouched", [{ password: SECRET }]);
+    secrets.meet([SECRET]);
+    await datasets.ended("run1");
+    await datasets.ended("other");
+    expect(await datasets.readerFor("run1")(ref)).toEqual([{ user: "ann", password: "[withheld]" }]);
+    expect(await datasets.readerFor("run1")(other)).toEqual([{ password: SECRET }]);
   });
 });

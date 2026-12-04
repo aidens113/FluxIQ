@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ClientGatewayClientMessage } from "@fluxiq/contracts/client-gateway";
 import { ClientGatewayOutbox, clientGatewayMemoryOutboxStore } from "../index.ts";
 import { actionResult, binding, recordingEvent, stateUpdate, stopRecording } from "./messages.ts";
+import { stored } from "./stored.ts";
 
 const own = binding("lineage.1", "project.1");
 const current = binding("lineage.1", "project.1", null);
@@ -21,7 +22,7 @@ describe("ClientGatewayOutbox", () => {
       const messages = [stateUpdate(), stateUpdate(), stateUpdate(), stateUpdate(), stateUpdate()];
       for (const message of messages) await outbox.enqueue(message, own);
       expect(await outbox.size()).toBe(3);
-      expect((await store.read()).entries.map((queued) => queued.message.id)).toEqual(messages.slice(-3).map((message) => message.id));
+      expect((await stored(store)).entries.map((queued) => queued.message.id)).toEqual(messages.slice(-3).map((message) => message.id));
     });
 
     it("t1131 finding 17: has no entry count unless one is asked for; the byte budget bounds the queue", async () => {
@@ -35,7 +36,7 @@ describe("ClientGatewayOutbox", () => {
       const outbox = new ClientGatewayOutbox(store, { byteBudget: 3, measure: () => 1 });
       for (let index = 0; index < 5; index += 1) await outbox.enqueue(stateUpdate(), own);
       expect(await outbox.size()).toBe(3);
-      expect((await store.read()).lost).toEqual({ count: 2, byReason: { byte_budget: 2 } });
+      expect((await stored(store)).lost).toEqual({ count: 2, byReason: { byte_budget: 2 } });
     });
 
     it("refuses a limit that is not a positive whole number", () => {
@@ -55,7 +56,7 @@ describe("ClientGatewayOutbox", () => {
       await outbox.setLineage("lineage.2");
       expect(await outbox.lineage()).toBe("lineage.2");
       expect(await outbox.size()).toBe(1);
-      expect((await store.read()).lineage).toBe("lineage.2");
+      expect((await stored(store)).lineage).toBe("lineage.2");
     });
   });
 
@@ -100,7 +101,7 @@ describe("ClientGatewayOutbox", () => {
       await outbox.enqueue(kept, own);
       let storedAtFirstSend: string[] | undefined;
       await outbox.flush(current, async () => {
-        storedAtFirstSend ??= (await store.read()).entries.map((queued) => queued.message.id);
+        storedAtFirstSend ??= (await stored(store)).entries.map((queued) => queued.message.id);
       });
       expect(storedAtFirstSend).toEqual([kept.id]);
     });
@@ -119,7 +120,7 @@ describe("ClientGatewayOutbox", () => {
       await expect(outbox.flush(current, async (message) => {
         if (message.id === b.id) throw failure;
       })).rejects.toBe(failure);
-      expect((await store.read()).entries.map((queued) => queued.message.id)).toEqual([b.id, c.id]);
+      expect((await stored(store)).entries.map((queued) => queued.message.id)).toEqual([b.id, c.id]);
     });
 
     it("keeps the lineage across a flush", async () => {
@@ -128,7 +129,7 @@ describe("ClientGatewayOutbox", () => {
       await outbox.setLineage("lineage.1");
       await outbox.enqueue(stateUpdate(), own);
       await outbox.flush(current, async () => undefined);
-      expect(await store.read()).toEqual({ lineage: "lineage.1", entries: [] });
+      expect(await stored(store)).toEqual({ lineage: "lineage.1", entries: [] });
     });
 
     it("never loses an entry enqueued while a flush is sending", async () => {
@@ -149,7 +150,7 @@ describe("ClientGatewayOutbox", () => {
       release();
       await flushed;
       expect(await enqueued).toBe(1);
-      expect((await store.read()).entries.map((queued) => queued.message.id)).toEqual([late.id]);
+      expect((await stored(store)).entries.map((queued) => queued.message.id)).toEqual([late.id]);
     });
 
     it("keeps working after a failed flush", async () => {
@@ -194,7 +195,7 @@ describe("ClientGatewayOutbox", () => {
       await outbox.enqueue(recordingEvent("rec.current", "event.drop"), binding("lineage.0", "project.1"));
       await outbox.enqueue(kept[1]!, own);
       expect(await outbox.removeRecordingEvent("event.drop")).toBe(2);
-      expect((await store.read()).entries.map((queued) => queued.message.id)).toEqual(kept.map((message) => message.id));
+      expect((await stored(store)).entries.map((queued) => queued.message.id)).toEqual(kept.map((message) => message.id));
       expect(await outbox.removeRecordingEvent("event.absent")).toBe(0);
     });
   });

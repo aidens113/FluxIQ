@@ -1,9 +1,10 @@
 // t1131 finding 6: aborting the program's signal ends the follow within a second even when the server is gone, the
 // program is told on every wait that the server is unreachable, and no abort listener is left behind per reconnect.
-import { type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
+import { fluxNodeNameToFlowPath, formatFluxNodeEventFrame, type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SdkError } from "../../errors/index.ts";
 import { listingsNode } from "../../tests/fake-engine/listings-node.ts";
+import { answeringEvents } from "../answering-events.ts";
 import { buildRunRequest } from "../build-run-request.ts";
 import { executeRun } from "../execute-run.ts";
 import { followRun } from "../follow-run.ts";
@@ -33,6 +34,114 @@ function deadServer(): { transport: Transport; opens: () => number; stops: () =>
 
 const node = listingsNode();
 const request = buildRunRequest(node, { query: "lens hood", country: "UK", count: 3 }, {});
+
+/**
+ * A server whose run asks for a person and then waits. A stop is acknowledged and the run ends `stopped`; an answer
+ * that reaches it is never acknowledged, the way a request hangs on a server that stopped reading.
+ */
+function waitingServer(): { transport: Transport; answers: () => { signal: AbortSignal | undefined }[]; stops: () => number } {
+  const answers: { signal: AbortSignal | undefined }[] = [];
+  let stops = 0;
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const send = (event: FluxNodeRunEvent): void => stream?.enqueue(new TextEncoder().encode(formatFluxNodeEventFrame(event)));
+  const ended: FluxNodeRunEvent = {
+    runId: "r1", seq: 2, at: 2_000, type: "ended",
+    result: { runId: "r1", name: node.name, flowId: "flow_1", flowPath: fluxNodeNameToFlowPath(node.name), status: "stopped", verdict: { label: "unverified" }, path: "explored", cost: { calls: 0, tokens: 0, usd: 0 }, timings: { startedAt: 1_000, endedAt: 2_000, durationMs: 1_000 } }
+  } as FluxNodeRunEvent;
+  const transport = {
+    json: async (call: { path: string; signal?: AbortSignal }) => {
+      if (call.path.endsWith("/stop")) {
+        stops += 1;
+        send(ended);
+        stream?.close();
+        return { runId: "r1", status: "stopping" };
+      }
+      if (call.path.endsWith("/answers")) {
+        answers.push({ signal: call.signal });
+        return await new Promise(() => undefined);
+      }
+      return { runId: "r1", eventsPath: "runs/r1/events", status: "running" };
+    },
+    open: async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+        send({ runId: "r1", seq: 1, at: 1_000, type: "person_needed", eventId: "person_1", need: "confirm", reason: "Allow the order." } as FluxNodeRunEvent);
+      }
+    }))
+  } as unknown as Transport;
+  return { transport, answers: () => answers, stops: () => stops };
+}
+
+async function typesOf(events: AsyncIterable<FluxNodeRunEvent>): Promise<string[] | unknown> {
+  const seen: string[] = [];
+  try {
+    for await (const event of events) seen.push(event.type);
+    return seen;
+  } catch (error) {
+    return error;
+  }
+}
+
+describe("executeRun abort while an answer is on its way (t1131 B-7)", () => {
+  it("B-7: abort ends an answer the program is still working out, and the run's end is read", async () => {
+    vi.useFakeTimers();
+    const server = waitingServer();
+    const controller = new AbortController();
+    let asked = 0;
+    const neverAnswers = (): Promise<never> => {
+      asked += 1;
+      return new Promise(() => undefined);
+    };
+    const outcome = typesOf(executeRun(server.transport, request, node, { signal: controller.signal, onPersonNeeded: neverAnswers }, undefined));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toBe(1);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await Promise.race([outcome, Promise.resolve("pending")])).toEqual(["person_needed", "ended"]);
+    expect(server.stops()).toBe(1);
+    expect(server.answers()).toEqual([]);
+  });
+
+  it("B-7: abort ends an answer the engine never acknowledged, gives up its request, and the run's end is read", async () => {
+    vi.useFakeTimers();
+    const server = waitingServer();
+    const controller = new AbortController();
+    const outcome = typesOf(executeRun(server.transport, request, node, { signal: controller.signal, onPersonNeeded: async () => "done" as const }, undefined));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.answers()).toHaveLength(1);
+    expect(server.answers()[0]!.signal?.aborted).toBe(false);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await Promise.race([outcome, Promise.resolve("pending")])).toEqual(["person_needed", "ended"]);
+    expect(server.answers()[0]!.signal?.aborted).toBe(true);
+    expect(server.stops()).toBe(1);
+  });
+
+  it("B-7: an event that arrives after the abort is not handed to the program", async () => {
+    vi.useFakeTimers();
+    const server = waitingServer();
+    const controller = new AbortController();
+    controller.abort();
+    let asked = 0;
+    const events: FluxNodeRunEvent[] = [{ runId: "r1", seq: 1, at: 1_000, type: "person_needed", eventId: "person_1", need: "confirm", reason: "Allow the order." } as FluxNodeRunEvent];
+    const source = (async function* () { yield* events; })();
+    const noAnswer = async (): Promise<undefined> => {
+      asked += 1;
+      return undefined;
+    };
+    const seen = await typesOf(answeringEvents(server.transport, "r1", source, { answer: noAnswer, signal: controller.signal }));
+    expect(seen).toEqual(["person_needed"]);
+    expect(asked).toBe(0);
+  });
+
+  it("B-7: a failed answer is still thrown while the program has not aborted", async () => {
+    const controller = new AbortController();
+    const failing = { json: async () => { throw new TypeError("fetch failed"); } } as unknown as Transport;
+    const source = (async function* () { yield { runId: "r1", seq: 1, at: 1_000, type: "person_needed", eventId: "person_1", need: "confirm", reason: "Allow the order." } as FluxNodeRunEvent; })();
+    const seen = await typesOf(answeringEvents(failing, "r1", source, { answer: async (event) => ({ type: "person_answer", eventId: (event as { eventId: string }).eventId, outcome: "done" }), signal: controller.signal }));
+    expect(seen).toBeInstanceOf(TypeError);
+  });
+});
 
 describe("executeRun abort (t1131 finding 6)", () => {
   it("t1131 finding 6: abort ends the follow within a second against an unreachable server, and the stop was sent", async () => {

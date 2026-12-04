@@ -15,6 +15,14 @@ describe("the entries a recording mapper is shown after an observation", () => {
     expect(calls[count - 1]!.following).toEqual([]);
     // The same object the mapper is later handed for that entry.
     expect(calls[0]!.following[0]).toBe(calls[1]!.observation);
+    // Each call's list is the rest of the one list: as long as what is left of it, and of the same objects, so a
+    // mapper that has read one call's list knows every later call's (t1131, B-1).
+    for (const [index, { following }] of calls.entries()) {
+      expect(following).toHaveLength(count - index - 1);
+      if (following.length === 0) continue;
+      const middle = following.length >> 1;
+      expect([following[0] === calls[index + 1]!.observation, following[middle] === calls[index + 1 + middle]!.observation, following.at(-1) === calls[count - 1]!.observation]).toEqual([true, true, true]);
+    }
   });
 
   it("t1131 finding 24: are read through a view over one list, which costs the same however long the recording is", () => {

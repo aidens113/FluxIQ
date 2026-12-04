@@ -780,7 +780,7 @@ draft routing, or registers a node that should end a loop.
   `processing_json`, `processed_at_ms`.
 - The node `builtin.control.repeat` (outputs `body`, `done`, `pass`;
   parameters `most`, only an author's count with no default or ceiling, and
-  `maxStepsPerIteration`).
+  `maxStepsPerIteration`, at most `AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS`).
 - The routing shape `{kind: "repeat", through, while, most?}`
   (`AutomationStudioFlowDraftRepeatWhileRouting`,
   `automationStudioFlowDraftRepeatIsWhile`), and `while?`/`most?` on

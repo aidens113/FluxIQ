@@ -60,7 +60,7 @@ export async function automationStudioStepAskOrPark(
         variables: Object.fromEntries(runState.variables),
         loops: Object.fromEntries(runState.loops),
         stepsTaken: step.stepIndex + 1,
-        maxSteps: ctx.maxSteps,
+        maxSteps: ctx.allowance.carried(ctx, step.stepIndex),
         ...(options.callFlowAttemptPath?.length ? { callFlowAttemptPath: [...options.callFlowAttemptPath] } : {})
       }
     });

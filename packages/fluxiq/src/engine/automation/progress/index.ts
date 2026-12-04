@@ -14,5 +14,6 @@ export { AUTOMATION_STUDIO_MAX_UNSEEN_PASSES } from "./max-unseen-passes.ts";
 export { automationStudioProgressDigest } from "./digest.ts";
 export { AutomationStudioFrameProgress, type AutomationStudioProgressView, type AutomationStudioStepProgress } from "./frame-progress.ts";
 export { AutomationStudioLoopProgress, type AutomationStudioPassStep } from "./loop-progress.ts";
+export { AutomationStudioOwnMaking, type AutomationStudioSettledRun } from "./own-making.ts";
 export { automationStudioRowOwnFields } from "./row-own-fields.ts";
 export { automationStudioStateDigest } from "./state-digest.ts";

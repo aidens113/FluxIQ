@@ -23,7 +23,7 @@ export async function fluxNodePipelineSourceOf(context: FluxNodePipelineContext,
   secrets.meet(fluxNodePipelineSourceSecrets(run.carried.inputs, bindings.pointers));
   return new FluxNodePipelineSource({
     projectId: registered.projectId, runId: run.runId, source: registered.pipeline.source, inputs: run.carried.inputs,
-    snapshots: service.runDatasets, fallbackReadDataset: context.datasets.read, secretTexts: secrets.texts,
+    snapshots: service.runDatasets, fallbackReadDataset: context.datasets.readerFor(run.runId), secretTexts: secrets.texts,
     reference: fluxNodePipelineSourceReference({
       memory: automationStudioAnswerFirstTaskMemoryOf(service, { paths: service.projectPaths, projects: service.projects }),
       projectId: registered.projectId, flowId: registered.flowId,

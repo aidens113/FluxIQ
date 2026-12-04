@@ -20,7 +20,7 @@ export function registerRunEndpoints(dependencies: AutomationStudioApiDependenci
   const { registry, service } = dependencies;
   registry.register({
     programId: "automation-studio",
-    endpoint: AUTOMATION_STUDIO_ENDPOINTS.listFlowRuns, assistant: { input: listFlowRunsInput, summary: "Lists the runs of a project or of one Flow, newest first.", phrases: ["show my runs", "what runs happened"], contextArgs: { projectId: "projectId", flowId: "flowId" } },
+    endpoint: AUTOMATION_STUDIO_ENDPOINTS.listFlowRuns, assistant: { input: listFlowRunsInput, summary: "Lists the runs of a project or of one Flow, newest first, or only each Flow's newest run.", phrases: ["show my runs", "what runs happened"], contextArgs: { projectId: "projectId", flowId: "flowId" } },
     permission: "programs.read",
     classification: "read",
     action: "studio:ListFlowRuns",
@@ -34,6 +34,7 @@ export function registerRunEndpoints(dependencies: AutomationStudioApiDependenci
       if (typeof payload.search === "string") input.search = payload.search;
       if (payload.sort === "updated" || payload.sort === "started" || payload.sort === "duration" || payload.sort === "actions" || payload.sort === "status") input.sort = payload.sort;
       if (payload.direction === "asc" || payload.direction === "desc") input.direction = payload.direction;
+      if (payload.onePerFlow === true) input.onePerFlow = true;
       const listed = await service.listFlowRunSummaries(input);
       // Every run answers whether it changed the Flow; a summary saved before
       // the field existed never recorded that it did.

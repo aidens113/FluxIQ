@@ -27,6 +27,7 @@ export * from "./for-each.ts";
 export * from "./handler-end.ts";
 export * from "./handler.ts";
 export * from "./loop.ts";
+export * from "./max-declared-steps-per-pass.ts";
 export * from "./merge.ts";
 export * from "./parallel.ts";
 export * from "./repeat.ts";

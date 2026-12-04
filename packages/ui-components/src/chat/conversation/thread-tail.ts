@@ -12,9 +12,10 @@
 //
 // A host may keep more turns than the card's default (`window`), and the
 // person may ask for every turn (`window: ALL_TURNS`): that read starts from
-// the thread's start and goes up to `ALL_PAGES` pages, so a long thread is
-// still read in bounded pages. The read also counts the turns it left off
-// the top, so "Show 12 earlier turns" can say how many.
+// the thread's start and goes to its end, page by page. Any read ends as
+// incomplete when a page leads back to a turn it already asked from. The read
+// also counts the turns it left off the top, so "Show 12 earlier turns" can
+// say how many.
 
 import type { ChatConversationPort, ChatResult } from "../ports/index.ts";
 import { parseThreadPage, type CoreTurn } from "./core-thread.ts";
@@ -65,6 +66,8 @@ export async function readThreadTail(readThread: ChatConversationPort["readThrea
   const pages = kept === ALL_TURNS ? Number.POSITIVE_INFINITY : MAX_PAGES;
   // From the start nothing comes before the first turn.
   let earlier = target.anchorTurnId === undefined ? 0 : target.earlier;
+  // Every turn this read has asked from. Core's cursor only moves forward, so a page that ends on one of them leads nowhere new.
+  const asked = new Set<string | undefined>([since]);
   for (let page = 0; page < pages; page += 1) {
     const result = await readThread({
       projectId: target.projectId,
@@ -95,8 +98,9 @@ export async function readThreadTail(readThread: ChatConversationPort["readThrea
     if (!thread.hasMore || last === undefined) {
       return { ok: true, value: { turns, anchorTurnId, complete: true, missing: false, earlier } };
     }
-    // A page that does not move on ends the read as incomplete, so a stuck cursor cannot loop for ever.
-    if (last.turnId === since) break;
+    // A page that ends where this read already asked from ends the read as incomplete, so a cursor that stays put or goes round cannot loop for ever.
+    if (asked.has(last.turnId)) break;
+    asked.add(last.turnId);
     since = last.turnId;
   }
   return { ok: true, value: { turns, anchorTurnId, complete: false, missing: false, earlier } };

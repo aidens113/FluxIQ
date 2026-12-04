@@ -1,21 +1,21 @@
 // What a process puts out of its memory and reads back itself, sealed (t1131 finding 10): each file is encrypted under a key
 // that exists in this process's memory alone, so nothing here can be read by anything else, or by a Core that starts later.
 //
-// - **Where.** A directory of the process's own in the machine's temporary directory, which no other account may open. It is
-//   removed as the process exits. One a process left behind is removed by the next that makes its own, and until then is
-//   sealed under a key that is gone.
+// - **Where.** A directory of the process's own in the machine's temporary directory (`./sealed-directory.ts`), which no
+//   other account may open. It is removed as the process exits. One a process left behind is removed by the next that
+//   can tell it is no longer running, and until then is sealed under a key that is gone.
 // - **Writes of one name go one at a time, in the order asked**, and a removal waits its turn among them.
 // - **A read is at once**, and a file that is not there, that the machine does not give, or that does not open under the key
 //   reads as nothing: the judge is told it is not held, never shown something else. Any other failure is thrown.
+// - **What was put away and can no longer be read is known as that** (`lost`): the names put away and not removed since are
+//   kept, so a file a cleaner of temporary files took, or one changed since, is told apart from a name never written.
 
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
+import { automationStudioAnswerFirstSealedDirectory } from "./sealed-directory.ts";
 
-const DIRECTORY = "fluxiq-evidence-";
-const OF_PROCESS = /^fluxiq-evidence-(\d+)-/u;
 const CIPHER = "aes-256-gcm";
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -24,6 +24,8 @@ export class AutomationStudioAnswerFirstSealedFiles {
   private static directory: string | undefined;
   private readonly key = randomBytes(32);
   private readonly turns = new Map<string, Promise<void>>();
+  /** The files put away and not removed since. */
+  private readonly put = new Set<string>();
 
   /** Writes `text` under `name`, in place of what is there. Rejects where it could not be written. */
   async write(name: string, text: string): Promise<void> {
@@ -31,7 +33,10 @@ export class AutomationStudioAnswerFirstSealedFiles {
     const nonce = randomBytes(NONCE_BYTES);
     const cipher = createCipheriv(CIPHER, this.key, nonce).setAAD(Buffer.from(name));
     const sealed = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
-    await this.inTurn(file, () => writeFile(file, Buffer.concat([nonce, cipher.getAuthTag(), sealed]), { mode: 0o600 }));
+    await this.inTurn(file, async () => {
+      await writeFile(file, Buffer.concat([nonce, cipher.getAuthTag(), sealed]), { mode: 0o600 });
+      this.put.add(file);
+    });
   }
 
   /** What `name` holds, or undefined. */
@@ -47,10 +52,18 @@ export class AutomationStudioAnswerFirstSealedFiles {
     }
   }
 
+  /** Whether `name` was put away, was not removed since, and can no longer be read: its file is gone, or does not open. */
+  lost(name: string): boolean {
+    return this.put.has(this.file(name)) && this.read(name) === undefined;
+  }
+
   /** Removes `name`, once what was asked of it before is done. */
   async remove(name: string): Promise<void> {
     const file = this.file(name);
-    await this.inTurn(file, () => rm(file, { force: true }));
+    await this.inTurn(file, async () => {
+      this.put.delete(file);
+      await rm(file, { force: true });
+    });
   }
 
   private async inTurn(file: string, work: () => Promise<void>): Promise<void> {
@@ -66,20 +79,11 @@ export class AutomationStudioAnswerFirstSealedFiles {
     return path.join(AutomationStudioAnswerFirstSealedFiles.own(), createHmac("sha256", this.key).update(name).digest("hex"));
   }
 
-  /** The process's own directory, made on first ask. */
+  /** The process's own directory, made on first ask, and made again, empty, where a cleaner of temporary files took it. */
   private static own(): string {
-    if (this.directory !== undefined) {
-      mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-      return this.directory;
-    }
-    for (const name of readdirSync(os.tmpdir())) {
-      const pid = OF_PROCESS.exec(name)?.[1];
-      if (pid !== undefined && !running(Number(pid))) rm(path.join(os.tmpdir(), name), { recursive: true, force: true }).catch(/* best-effort: what stays is sealed under a key that is gone */ () => undefined);
-    }
-    const made = mkdtempSync(path.join(os.tmpdir(), `${DIRECTORY}${process.pid}-`));
-    process.once("exit", () => rmSync(made, { recursive: true, force: true }));
-    this.directory = made;
-    return made;
+    this.directory ??= automationStudioAnswerFirstSealedDirectory().path;
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    return this.directory;
   }
 }
 
@@ -91,14 +95,4 @@ function notGiven(error: unknown): boolean {
 /** What the file holds was not sealed under this key, or was changed since. */
 function doesNotOpen(error: unknown): boolean {
   return error instanceof Error && error.message.includes("unable to authenticate data");
-}
-
-/** Whether a process of that id runs on this machine. */
-function running(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
 }

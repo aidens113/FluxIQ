@@ -36,7 +36,7 @@ import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import { FluxNodeIdempotencyKeys, fluxNodeActScope, fluxNodeChildActScope, fluxNodeExecutionOwner, fluxNodeRequestIdentity, fluxNodeRunSecrets, fluxNodeSecretBindings, fluxNodeScopedMemoryProblem, fluxNodeExecutionTask, fluxNodeExecutionTargets } from "./act-scope/index.ts";
-import { fluxNodeKeySlot, fluxNodeModelCaller, fluxNodeRunOwner, type FluxNodeRunOwner } from "./callers/index.ts";
+import { fluxNodeCallerOwnsRun, fluxNodeKeySlot, fluxNodeModelCaller, fluxNodeRunOwner, type FluxNodeRunOwner } from "./callers/index.ts";
 import { FluxNodeCarryOns } from "./carry-on/index.ts";
 import { fluxNodeCallerKey } from "./caller-key.ts";
 import { fluxNodeExportOfFlow, fluxNodeProjectRuntime, type FluxNodeOfFlowSource } from "./by-flow/index.ts";
@@ -169,8 +169,14 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     const projectId = runs.get(runId)?.run.target.projectId;
     return projectId === undefined ? undefined : source.service.projectPaths.projectFile(projectId, "fluxnode", "runs", `${runId}.${name}.json`);
   };
+  /** A run reads what another stored where its own caller may see that run, and the two are in one project. */
+  const datasetReadable = (readerRunId: string, runId: string): boolean => {
+    const reader = runs.get(readerRunId)?.run;
+    const stored = runs.get(runId)?.run;
+    return reader !== undefined && stored !== undefined && stored.target.projectId === reader.target.projectId && fluxNodeCallerOwnsRun(reader.owner, stored.owner);
+  };
   const pipelines: FluxNodePipelineContext = {
-    service: source.service, flows, datasets: createPipelineDatasets(source.service.projectPaths.root ? datasetFile : undefined), state: source.pipelineState ?? createMemoryPipelineState(), now,
+    service: source.service, flows, datasets: createPipelineDatasets({ readable: datasetReadable, ...(source.service.projectPaths.root ? { fileOf: datasetFile } : {}) }), state: source.pipelineState ?? createMemoryPipelineState(), now,
     fetch: source.pipelineFetch ?? postWithGlobalFetch, writeFile: source.pipelineWriteFile,
     runChild: async (registered, inputs, parent, invocation) => {
       if (!runs.accepting) return { refusal: "The FluxNode service is closing." };

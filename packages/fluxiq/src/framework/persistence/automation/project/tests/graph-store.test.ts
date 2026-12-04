@@ -91,6 +91,25 @@ describe("AutomationStudioProjectGraphRepository", () => {
     await pool.closeAll();
   });
 
+  it("t1131 N1: refuses a patch that gives a Repeat's pass more steps than one may be given, in plain words, and writes nothing", async () => {
+    const pool = new AutomationStudioProjectDatabasePool({ rootDir });
+    const graph = await AutomationStudioProjectGraphRepository.open({ pool, projectId: "project.steps" });
+    const flow = createBlankAutomationStudioFlowArtifact({ flowId: "flow.steps", projectId: "project.steps", name: "Steps", now: 1 });
+    flow.nodes = [{ id: "node.again", definitionId: "builtin.control.repeat", label: "Next page", position: { x: 0, y: 0 } }];
+    await graph.importMonolithicFlowGraph(flow, { changedAt: 1 });
+    const added: AutomationStudioGraphPatchOperation = { op: "add_node", node: { nodeId: "node.more", flowId: "flow.steps", definitionId: "builtin.control.repeat", definitionVersion: "1.0.0", label: "More", description: "", x: 300, y: 0, width: 240, height: 96, zIndex: 0, disabled: false, parameterValues: { maxStepsPerIteration: Number.MAX_SAFE_INTEGER }, metadata: {} } };
+    const refused: AutomationStudioGraphPatchOperation[] = [{ op: "set_node_parameters", nodeId: "node.again", values: { maxStepsPerIteration: Number.MAX_SAFE_INTEGER } }, { op: "set_node_parameters", nodeId: "node.again", values: { maxStepsPerIteration: 10_001 } }, added];
+    for (const [index, operation] of refused.entries()) {
+      await expect(graph.applyPatch({ pool, projectId: "project.steps", flowId: "flow.steps", baseRevision: 1, mutationId: `mutation.refused.${index}`, operations: [operation], changedAt: 2 })).rejects.toThrow("One pass of a repeat can be given at most 10,000 steps");
+    }
+    await expect(graph.getNode("node.again")).resolves.toMatchObject({ parameterValues: {} });
+    await expect(graph.getNode("node.more")).resolves.toBeNull();
+    const taken = await graph.applyPatch({ pool, projectId: "project.steps", flowId: "flow.steps", baseRevision: 1, mutationId: "mutation.taken", operations: [{ op: "set_node_parameters", nodeId: "node.again", values: { maxStepsPerIteration: 10_000 } }], changedAt: 3 });
+    expect(taken.response.status).toBe("applied");
+    await graph.close();
+    await pool.closeAll();
+  });
+
   it("returns overlap conflicts and can snapshot and restore through immutable objects", async () => {
     const pool = new AutomationStudioProjectDatabasePool({ rootDir });
     const graph = await AutomationStudioProjectGraphRepository.open({ pool, projectId: "project.snapshot" });

@@ -26,13 +26,15 @@
 //
 // The place is kept through `context.iteration`, as For Each keeps its own, so
 // a parked run carries it, and the executor gives a pass its steps after one
-// that progressed (`engine/automation/iteration-allowance.ts`). The kept state's `items` is always empty:
-// `index` is the number of passes begun. A loop left by its last step's
+// that progressed (`engine/automation/iteration-allowance.ts`): they are that
+// pass's own, and go back when it ends or the run leaves the loop. The kept
+// state's `items` is always empty: `index` is the number of passes begun. A loop left by its last step's
 // `ended` keeps that count, so a run that state routing sends back into the
 // same loop goes on counting rather than starting over.
 import type { RuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import type { AutomationNodeExecutionContext, AutomationNodeExecutionResult } from "../contracts.ts";
 import { defineBuiltinNode, numberValue } from "../shared/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS } from "./max-declared-steps-per-pass.ts";
 
 export const repeatNode = defineBuiltinNode({
   id: "builtin.control.repeat",
@@ -57,12 +59,12 @@ export const repeatNode = defineBuiltinNode({
     {
       id: "maxStepsPerIteration",
       label: "Steps per pass",
-      description: "How many steps a pass may take, when the pass before it got somewhere.",
+      description: `How many steps one pass may take with nothing new to show, when the pass before it got somewhere. A pass that gets somewhere needs no number. At most ${AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS.toLocaleString("en-US")}.`,
       valueType: "number",
       defaultValue: 50,
       // The executor reads the authored value to grant the steps, before any binding could be resolved.
       allowStateBinding: false,
-      constraints: { minimum: 1, integer: true }
+      constraints: { minimum: 1, maximum: AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS, integer: true }
     }
   ],
   icon: "repeat",

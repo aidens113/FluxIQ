@@ -1,6 +1,8 @@
 // What a checkpoint says, and what it reads to say it. The reference below is how an attempt itself collects its inputs and resolves
 // its parameters (`collectNodeInputs`, `collectWiredNodeInputs`, `automationStudioRefreshInputs`): a checkpoint must digest the same.
 import { describe, expect, it } from "vitest";
+import { createAutomationStudioDatasetCaptureDigest } from "@fluxiq/contracts/dataset-capture-digest";
+import { automationStudioRecordJsonFragments } from "@fluxiq/contracts/records";
 import type { JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/executable/graph/index.ts";
 import { getAutomationNodeDefinition } from "../../../../components/automation/index.ts";
@@ -80,7 +82,7 @@ function reference(flow: Flow, nodes: readonly AutomationStudioFlowNode[], value
       const collected = collectNodeInputs(flow, node, values);
       const iteration = definition?.id === "builtin.control.for-each" ? state.loops.get(node.id) : undefined;
       const inputs = automationStudioRuntimeRepeatExecutionKind(definition) === "transparent"
-        ? Object.fromEntries((definition?.inputs ?? []).map((port) => [port.id, port.id === "items" && iteration ? present(iteration.items) : constant(flow, node, port.id, values, options, state) ?? present(collected[port.id])]))
+        ? Object.fromEntries((definition?.inputs ?? []).map((port) => [port.id, port.id === "items" && iteration ? held(iteration.items) : constant(flow, node, port.id, values, options, state) ?? present(collected[port.id])]))
         : { ...(options.inputs ?? {}), ...collectWiredNodeInputs(flow, node, values) };
       const variable = namesVariable ? present(state.variables.get(String(resolved.values.name).trim())) : null;
       dependencies.push([node.id, node.definitionId, resolved.values, inputs, variable]);
@@ -94,6 +96,13 @@ function reference(flow: Flow, nodes: readonly AutomationStudioFlowNode[], value
 
 function present(value: JsonValue | undefined): unknown {
   return value === undefined ? { present: false } : { present: true, value };
+}
+
+/** The list a For Each holds: read whole, as the JSON it is. */
+function held(items: readonly JsonValue[]): unknown {
+  const digest = createAutomationStudioDatasetCaptureDigest();
+  for (const fragment of automationStudioRecordJsonFragments(items, true)) digest.update(new TextEncoder().encode(fragment));
+  return { present: true, heldList: digest.digestHex() };
 }
 
 function constant(flow: Flow, node: AutomationStudioFlowNode, port: string, values: Values, options: AutomationStudioGraphExecutionOptions, state: AutomationStudioRunState): unknown {

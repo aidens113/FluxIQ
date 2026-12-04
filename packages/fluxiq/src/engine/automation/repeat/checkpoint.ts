@@ -13,12 +13,20 @@ import { automationStudioRecordJsonFragments } from "@fluxiq/contracts/records";
 
 const immutableDigests = new WeakMap<object, string>();
 const immutableJson = new WeakSet<object>();
+const heldLists = new WeakMap<object, unknown>();
 
 /** Verify deep immutability once; a shallow frozen collection cannot hide mutable dependencies. */
 function immutableDigest(value: unknown): string | undefined {
   if (!value || typeof value !== "object" || !Object.isFrozen(value)) return undefined;
   const known = immutableDigests.get(value);
   if (known !== undefined) return known;
+  const result = plainJsonDigest(value, true);
+  if (result !== undefined) immutableDigests.set(value, result);
+  return result;
+}
+
+/** The digest of plain JSON, read whole and once, or nothing for anything else. `frozen` also asks that none of it can change. */
+function plainJsonDigest(value: object, frozen: boolean): string | undefined {
   const active = new WeakSet<object>();
   const checked: object[] = [];
   const pending: Array<{ value: unknown } | { leave: object }> = [{ value }];
@@ -30,7 +38,7 @@ function immutableDigest(value: unknown): string | undefined {
     }
     const item = task.value;
     if (item === null || typeof item === "string" || typeof item === "boolean" || typeof item === "number" && Number.isFinite(item)) continue;
-    if (!item || typeof item !== "object" || active.has(item) || !Object.isFrozen(item)) return undefined;
+    if (!item || typeof item !== "object" || active.has(item) || frozen && !Object.isFrozen(item)) return undefined;
     if (immutableJson.has(item)) continue;
     const array = Array.isArray(item);
     const prototype = Object.getPrototypeOf(item);
@@ -49,10 +57,28 @@ function immutableDigest(value: unknown): string | undefined {
   const digest = createAutomationStudioDatasetCaptureDigest();
   const encoder = new TextEncoder();
   for (const fragment of automationStudioRecordJsonFragments(value, true)) digest.update(encoder.encode(fragment));
-  const result = digest.digestHex();
-  for (const item of checked) immutableJson.add(item);
-  immutableDigests.set(value, result);
-  return result;
+  if (frozen) {
+    for (const item of checked) immutableJson.add(item);
+  }
+  return digest.digestHex();
+}
+
+/**
+ * The list a For Each holds. It is one list for as long as the loop goes over
+ * it, and all a pass takes from it is the item at the place the run kept, which
+ * the checkpoint tells apart by that place and by the item wired into the body.
+ * So it is read once, for the list the loop holds, and every later pass has the
+ * same answer for the same list: a pass costs what its own item costs, however
+ * long the list. A list that is not plain JSON is read as before.
+ */
+function heldList(items: readonly JsonValue[]): unknown {
+  const known = heldLists.get(items);
+  if (known !== undefined) return known;
+  const frozen = immutableDigest(items);
+  const whole = frozen === undefined ? plainJsonDigest(items, false) : undefined;
+  const read = frozen !== undefined ? { present: true, immutableJson: frozen } : whole !== undefined ? { present: true, heldList: whole } : { present: true, value: items };
+  heldLists.set(items, read);
+  return read;
 }
 
 /** Actual cycle dependencies, never the merged bag of earlier output/receipt/capture metadata. */
@@ -69,7 +95,7 @@ export function automationStudioRuntimeRepeatCheckpoint(flow: AutomationStudioFl
       if ((definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable") && typeof resolved.values.name !== "string") return { kind: "unavailable", reason: "unsupported" };
       const iteration = definition?.id === "builtin.control.for-each" ? state.loops.get(node.id) : undefined;
       const inputs = automationStudioRuntimeRepeatExecutionKind(definition) === "transparent"
-        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, port.id === "items" && iteration ? present(iteration.items) : constantInput(inputsOf, node, port.id) ?? present(inputsOf.port(node.id, port.id))]))
+        ? Object.fromEntries((definition?.inputs ?? []).map(port => [port.id, port.id === "items" && iteration ? heldList(iteration.items) : constantInput(inputsOf, node, port.id) ?? present(inputsOf.port(node.id, port.id))]))
         : { ...(options.inputs ?? {}), ...inputsOf.wired(node.id) };
       const variable = definition?.id === "builtin.data.get-variable" || definition?.id === "builtin.data.set-variable"
         ? typeof resolved.values.name === "string" ? present(state.variables.get(resolved.values.name.trim())) : { present: false }

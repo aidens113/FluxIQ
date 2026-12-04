@@ -119,8 +119,9 @@ console.log(client.screen()); // "done"
   (1,000 ms up to 30,000 ms by default), sends a heartbeat every 20,000 ms, and queues messages while the socket is
   down.
 - **Offline outbox.** `ClientGatewayOutbox` holds queued messages under the client's trust lineage, project and
-  recording, bounded by count and an optional byte budget. Nothing is dropped silently: every drop is counted and
-  reported to Core as a `client.outbox.entries_lost` marker.
+  recording. Each entry is stored on its own, so queueing a message costs the same however much is already queued.
+  The queue is bounded by a byte budget, and by a count only if you pass one. Nothing is dropped silently: every drop
+  is counted and reported to Core as a `client.outbox.entries_lost` marker.
 - **Command reconciliation.** `ClientGatewayCommandReconciliation` makes sure a command is carried out at most once,
   across reconnects and restarts. A command that was in flight when the client stopped never reads as "did not
   happen", and a lasting act is never made twice. The host keeps its records in a `ClientGatewayStorageArea`

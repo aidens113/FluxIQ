@@ -5,6 +5,14 @@
 // on here, and while the attempt waits to be carried on it is out of memory, sealed, with the journal it stood at, until
 // the attempt achieves its task or the task no longer names it (`../held-evidence/`, t1131 finding 10).
 //
+// **What stands beside a trail goes with it** (t1131 B-11): the journal it stood at and the page beside that journal's
+// before side, the original inputs beside its entries and findings (`./put-away-sources.ts`), all in the sealed file, and
+// its source owner, which is known by which object it is and so stays in memory by the attempt's id (`../held-evidence/`).
+// So an attempt carried on in this process goes on as the uninterrupted journal it is.
+//
+// **A trail that was put away and can no longer be read is said to be that** (`LOST`): its file was removed from the
+// machine's temporary directory, or no longer opens. It is never told as a restart, which it was not.
+//
 // An explicitly opted-in binding also keeps a versioned semantic journal beside
 // the attempt: screened findings, actual framework outcomes and semantic witnesses, never a raw capture or callback.
 // A restart reopens that journal. Legacy absence still honestly says the earlier calls are unavailable; explicitly
@@ -23,9 +31,10 @@ import type { AutomationStudioResultEvidenceSourceRef } from "../../../../../run
 import type { AutomationStudioJudgeWitnessAssociation } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
 import { AutomationStudioJudgeEvidenceRetry, AutomationStudioJudgeWitnessPages } from "../../../../../runtime/result-verification/judge-evidence/index.ts";
 import { AutomationStudioAnswerFirstHeldEvidence } from "../held-evidence/index.ts";
+import { automationStudioAnswerFirstPutAwaySources } from "./put-away-sources.ts";
 
-/** A trail as it is put away: with the journal it stood at, and the page kept beside that journal's before side. */
-type PutAway = { trail: AutomationStudioResultTrailStep[]; checkpoint?: AutomationStudioJudgeEvidenceCheckpoint | null; beforePage?: JsonObject };
+/** A trail as it is put away: with the journal it stood at, the page kept beside that journal's before side, and the original inputs kept beside the objects of the two. */
+type PutAway = { trail: AutomationStudioResultTrailStep[]; checkpoint?: AutomationStudioJudgeEvidenceCheckpoint | null; beforePage?: JsonObject; sources?: string };
 type Witnesses = { before?: JsonObject; after?: JsonObject; association?: AutomationStudioJudgeWitnessAssociation };
 
 /** Core's entry for the calls a carried-on attempt made before its resume, where this Core holds none of them. */
@@ -33,6 +42,13 @@ const NOT_HELD: AutomationStudioResultTrailStep = {
   did: "core.earlier_calls_not_held",
   outcome: "not_held",
   found: "This attempt carried on from an earlier part whose calls this Core no longer holds, as it restarted since. What those calls produced is in the rows, the acts and the reads' accounts; the entries after this one are the calls made since the attempt carried on."
+};
+
+/** Core's entry for the calls a carried-on attempt made before its resume, where they were put away in this process and their file can no longer be read. */
+const LOST: AutomationStudioResultTrailStep = {
+  did: "core.earlier_calls_not_held",
+  outcome: "not_held",
+  found: "This attempt carried on from an earlier part whose calls this Core put away while the attempt waited, in a file that is no longer there or can no longer be opened. What those calls produced is in the rows, the acts and the reads' accounts; the entries after this one are the calls made since the attempt carried on."
 };
 
 export type AutomationStudioAnswerFirstTrails = {
@@ -57,15 +73,19 @@ export function automationStudioAnswerFirstTrailsOf(owner: object): AutomationSt
   const trails = AutomationStudioAnswerFirstHeldEvidence.of(owner).shelf<AutomationStudioResultTrailStep[]>("trail", {
     written: (trail) => {
       const checkpoint = checkpoints.get(trail);
-      return JSON.stringify({ trail, checkpoint, beforePage: AutomationStudioJudgeWitnessPages.of(checkpoint?.witnesses?.before) });
+      const sources = automationStudioAnswerFirstPutAwaySources.of({ trail, checkpoint });
+      return JSON.stringify({ trail, checkpoint, beforePage: AutomationStudioJudgeWitnessPages.of(checkpoint?.witnesses?.before), ...(sources === undefined ? {} : { sources }) });
     },
-    read: (text) => {
-      const { trail, checkpoint, beforePage } = JSON.parse(text) as PutAway;
+    read: (text, owner) => {
+      const { trail, checkpoint, beforePage, sources } = JSON.parse(text) as PutAway;
       if (checkpoint !== undefined) checkpoints.set(trail, checkpoint);
       const before = checkpoint?.witnesses?.before;
       if (before !== undefined && beforePage !== undefined) AutomationStudioJudgeWitnessPages.hold({ page: beforePage }, before);
+      automationStudioAnswerFirstPutAwaySources.give({ trail, checkpoint }, sources);
+      if (owner !== null && typeof owner === "object" && automationStudioAnswerFirstJournalOwners.has(owner)) sourceOwners.set(trail, owner);
       return trail;
-    }
+    },
+    beside: (trail) => sourceOwners.get(trail)
   });
   const made: AutomationStudioAnswerFirstTrails = {
     of(attemptId, opening) {
@@ -73,7 +93,7 @@ export function automationStudioAnswerFirstTrailsOf(owner: object): AutomationSt
       const carried = opening.carriedOn && !opening.askedAgain;
       const stored = carried && Object.hasOwn(opening, "judgeEvidence");
       const invalid: AutomationStudioResultTrailStep = { did: "core.judge_checkpoint_unreadable", outcome: "not_held", judgeEvidence: { version: 1, missing: ["judge_evidence.checkpoint_invalid"], withheld: true } };
-      const trail = earlier ?? (stored ? opening.judgeEvidence === null || opening.judgeEvidence === undefined ? [invalid] : structuredClone(opening.judgeEvidence.trail) : carried ? [NOT_HELD] : []);
+      const trail = earlier ?? (stored ? opening.judgeEvidence === null || opening.judgeEvidence === undefined ? [invalid] : structuredClone(opening.judgeEvidence.trail) : carried ? [trails.lost(attemptId) ? LOST : NOT_HELD] : []);
       const issuePresent = carried && Object.hasOwn(opening, "judgeEvidenceIssue");
       if (!earlier && !carried) sourceOwners.set(trail, automationStudioAnswerFirstJournalOwners.create());
       if (issuePresent) {

@@ -3,8 +3,9 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioFlowNode } from "../../../../flows/executable/graph/index.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS } from "../../../../components/automation/control-flow/index.ts";
 import type { AutomationStudioNodeAttemptTrace } from "../../index.ts";
-import { AutomationStudioFrameProgress } from "../index.ts";
+import { AutomationStudioFrameProgress, type AutomationStudioStepProgress } from "../index.ts";
 
 const node = (id: string, definitionId = "builtin.policy.action", parameterValues?: JsonObject): AutomationStudioFlowNode => ({ id, definitionId, ...(parameterValues ? { parameterValues } : {}) });
 const edge = (sourceNodeId: string, sourcePortId: string, targetNodeId: string) => ({ id: `${sourceNodeId}.${sourcePortId}.${targetNodeId}`, sourceNodeId, sourcePortId, targetNodeId, targetPortId: "in" });
@@ -20,6 +21,8 @@ function attempt(of: AutomationStudioFlowNode, fields: Partial<AutomationStudioN
   made += 1;
   return { attemptId: `${of.id}.${made}`, nodeId: of.id, definitionId: of.definitionId, startedAt: made, finishedAt: made, status: "succeeded", route: "success", inputs: {}, outputs: {}, effects: [], ...fields };
 }
+/** The steps each pass under way holds, as an attempt's progress says them. */
+const given = (progress: AutomationStudioStepProgress): number[] => [...progress.passes.values()];
 const ref = (view: string) => ({ stateSnapshotId: view, stateRef: view, capturedAt: 1, summary: { view } });
 const seen = (before: string, after: string) => ({ stateRefs: { beforeAction: ref(before), afterAction: ref(after) } });
 
@@ -148,10 +151,92 @@ describe("the steps a run may take without progress", () => {
 
   it("are a Repeat's own for a pass only after one that progressed", () => {
     const { pass, ran } = framed();
-    expect(pass(1)).toMatchObject({ moved: true, stepsForPass: 50 });
+    const first = pass(1);
+    expect(first.moved).toBe(true);
+    expect(given(first)).toEqual([50]);
     ran(read, seen("a", "b"));
-    expect(pass(2)).toMatchObject({ moved: true, stepsForPass: 50 });
+    const second = pass(2);
+    expect(second.moved).toBe(true);
+    expect(given(second)).toEqual([50]);
     ran(read, seen("a", "b"));
-    expect(pass(3)).toMatchObject({ moved: false, stepsForPass: 0 });
+    // The pass before it came back to a state the loop was in: this one is given none, and the last one's are gone.
+    const third = pass(3);
+    expect(third.moved).toBe(false);
+    expect(given(third)).toEqual([]);
+  });
+});
+
+describe("t1131 N1: the steps a pass of a Repeat holds", () => {
+  const stepped = (maxStepsPerIteration: JsonValue) => node("again", "builtin.control.repeat", { maxStepsPerIteration });
+  const began = (progress: AutomationStudioFrameProgress, of: AutomationStudioFlowNode, route = "body") => progress.settled(of, attempt(of, { route }), undefined);
+
+  it("are its own: each pass that is given them is another, and the one before it has given its back", () => {
+    const { progress, ran } = framed();
+    const first = [...began(progress, repeat).passes.keys()];
+    ran(read, seen("a", "b"));
+    const second = [...began(progress, repeat).passes.keys()];
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second).not.toEqual(first);
+  });
+
+  it("go back when its loop's head is arrived at again, whatever comes of the arrival", () => {
+    for (const fields of [{ route: "done" }, { status: "failed" as const, route: "failed" }]) {
+      const { progress } = framed();
+      expect(given(began(progress, repeat))).toEqual([50]);
+      expect(given(progress.settled(repeat, attempt(repeat, fields), undefined))).toEqual([]);
+    }
+  });
+
+  it("go back when a step settles outside the loop, and stay while the run is in it", () => {
+    const { progress, ran } = framed();
+    began(progress, repeat);
+    // read and act are the loop's; each is the list loop around it, which no pass of the Repeat runs.
+    expect(given(ran(read))).toEqual([50]);
+    expect(given(ran(act, { status: "failed", route: "failed" }))).toEqual([50]);
+    expect(given(ran(each))).toEqual([]);
+    // Back in the loop without its head having been arrived at: no pass holds steps.
+    expect(given(ran(read))).toEqual([]);
+  });
+
+  it("are as many as its author wrote, and never more than a pass may be given", () => {
+    const of = (written: JsonValue) => {
+      const progress = new AutomationStudioFrameProgress();
+      const head = stepped(written);
+      progress.runs({ nodes: [head, read], edges: [edge("again", "body", "read"), edge("read", "success", "again")] });
+      return given(began(progress, head));
+    };
+    expect(of(400)).toEqual([400]);
+    expect(of(AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS)).toEqual([AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS]);
+    expect(of(AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS + 1)).toEqual([AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS]);
+    expect(of(Number.MAX_SAFE_INTEGER)).toEqual([AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS]);
+    expect(of(Number.MAX_VALUE)).toEqual([AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS]);
+    // What is no number of steps is no declaration: the node's own fifty.
+    expect(of("many")).toEqual([50]);
+    expect(of(0)).toEqual([50]);
+  });
+});
+
+describe("t1131 N2: a stored row is its own fields", () => {
+  it("is not a new row when read again with what a read mints afresh, for the frame and for a Repeat", () => {
+    const { progress, pass, ran } = framed();
+    ran(read);
+    pass(1);
+    ran(read, { outputs: { records: [{ id: 1, $handle: "h1", evidenceRef: "e1" }] } });
+    const stored = progress.mark();
+    ran(read, { outputs: { records: [{ id: 1, $handle: "h2", evidenceRef: "e2" }] } });
+    expect(progress.mark()).toBe(stored);
+    ran(read, { outputs: { records: [{ id: 2, $handle: "h2", evidenceRef: "e2" }] } });
+    expect(progress.mark()).toBeGreaterThan(stored);
+  });
+
+  it("is told apart whole when none of its fields is its own", () => {
+    const { progress, pass, ran } = framed();
+    ran(read);
+    pass(1);
+    ran(read, { outputs: { records: [{ handle: "@one" }] } });
+    const stored = progress.mark();
+    ran(read, { outputs: { records: [{ handle: "@two" }] } });
+    expect(progress.mark()).toBeGreaterThan(stored);
   });
 });

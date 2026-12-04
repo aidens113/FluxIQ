@@ -2117,7 +2117,7 @@ export class AutomationStudioService {
     return { changeProposals: scoped.slice(offset, offset + limit), total: scoped.length, limit, offset };
   }
 
-  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
+  async listFlowRunSummaries(input: { projectId: string; flowId?: string; status?: string; search?: string; sort?: "updated" | "started" | "duration" | "actions" | "status"; direction?: "asc" | "desc"; onePerFlow?: boolean; limit?: unknown; offset?: unknown }): Promise<AutomationStudioFlowRunSummaryPage> {
     return await this.summaries.listFlowRunSummaries(input);
   }
 

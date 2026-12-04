@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseRuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationNodeExecutionContext, AutomationNodeExecutionResult, AutomationNodeIterationState } from "../../contracts.ts";
+import { AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS } from "../max-declared-steps-per-pass.ts";
 import { repeatNode } from "../repeat.ts";
 
 /** A count kept between passes, as a graph run keeps it. */
@@ -41,7 +42,8 @@ describe("builtin.control.repeat", () => {
     expect(most).toMatchObject({ constraints: { minimum: 1, integer: true } });
     expect(most).not.toHaveProperty("defaultValue");
     expect(most?.constraints).not.toHaveProperty("maximum");
-    expect(repeatNode.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")).toMatchObject({ defaultValue: 50, allowStateBinding: false });
+    // Steps per pass is a number anybody may write, so it has a safety bound of its own (t1131 N1).
+    expect(repeatNode.parameters.find((parameter) => parameter.id === "maxStepsPerIteration")).toMatchObject({ defaultValue: 50, allowStateBinding: false, constraints: { minimum: 1, maximum: AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS, integer: true } });
   });
 
   it("routes passes 1 to most on body, numbered, then done with the count cleared and a message", async () => {

@@ -13,9 +13,13 @@ import { automationStudioAnswerFirstTaskMemoryOf, type AutomationStudioAnswerFir
 import { automationStudioAnswerFirstTrailsOf } from "../../trail/index.ts";
 import { automationStudioAnswerFirstBeforeReadingsOf, automationStudioAnswerFirstCarriedEvidenceOf } from "../../witnesses/index.ts";
 import { automationStudioTaskAttemptNoLoopsCaught } from "@fluxiq/contracts/automation";
+import { AutomationStudioJudgeEvidenceRetry } from "../../../../../../runtime/result-verification/judge-evidence/index.ts";
 import { AutomationStudioAnswerFirstHeldEvidence } from "../index.ts";
 
 const MANY = 300;
+/** This process's own directory of sealed files (`../sealed-directory.ts`). */
+const OWN = new RegExp(`^fluxiq-evidence-[0-9a-f]{16}-${process.pid}-`, "u");
+const ownDirectory = (): string => path.join(os.tmpdir(), readdirSync(os.tmpdir()).find((name) => OWN.test(name))!);
 const PAGE = "Round pine dining table";
 const NEW = { carriedOn: false, askedAgain: false };
 const CARRIED = { carriedOn: true, askedAgain: false };
@@ -47,6 +51,12 @@ const NOT_HELD = expect.objectContaining({ did: "core.earlier_calls_not_held" })
 const PORTS = { paths: new AutomationStudioProjectPaths(undefined), flows: { flowDirectory: () => "" }, projects: { ensureProjectStructure: async () => undefined } } as unknown as Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1] & Parameters<typeof automationStudioAnswerFirstTaskMemoryOf>[1];
 const provenance = (attemptId: string) => ({ attemptId, flowId: "flow.1", ordinal: 1, route: "build" as const, steps: [] });
 const actsOf = (attemptId: string): AutomationStudioAnswerFirstTaskActs => ({ attemptId, flowId: "flow.1", data: { kind: "attempt_act_record", schemaVersion: 1, acts: [], rows: [] } });
+/** An act that landed and stands. */
+const STOOD = { id: "act.1", what: "Subscribe", classes: ["send"], state: "landed" as const, keys: ["k1"], handleKeys: [], rows: [], actions: [] } as unknown as AutomationStudioAnswerFirstTaskActs["data"]["acts"][number];
+const achievedRecord = (attemptId: string): Parameters<ReturnType<typeof automationStudioAnswerFirstAttemptStoreOf>["save"]>[2] => ({
+  attempt: { taskId: "task.1", attemptId, ordinal: 1, projectId: "project.1", flowId: "flow.1", path: "explore", status: "achieved", spend: { calls: 1, inputTokens: 1, outputTokens: 1, usd: 0.01, ms: 1 }, budget: { usd: 5 }, liveSteps: 1, loopsCaught: automationStudioTaskAttemptNoLoopsCaught(), startedAtMs: 1, endedAtMs: 2 },
+  tried: { version: 1, tried: [], approaches: 0 }
+});
 
 describe("what attempts hold for a judge", () => {
   it("t1131 finding 10: every attempt at work has its own, however many there are", () => {
@@ -88,7 +98,7 @@ describe("what attempts hold for a judge", () => {
     const owner = {};
     opened(owner, "attempt.1");
     await over(owner, "attempt.1");
-    const directories = readdirSync(os.tmpdir()).filter((name) => name.startsWith(`fluxiq-evidence-${process.pid}-`));
+    const directories = readdirSync(os.tmpdir()).filter((name) => OWN.test(name));
     expect(directories).toHaveLength(1);
     const files = readdirSync(path.join(os.tmpdir(), directories[0]!));
     expect(files.length).toBeGreaterThanOrEqual(3);
@@ -104,7 +114,7 @@ describe("what attempts hold for a judge", () => {
     const owner = {};
     opened(owner, "attempt.first");
     await over(owner, "attempt.first");
-    const directory = path.join(os.tmpdir(), readdirSync(os.tmpdir()).find((name) => name.startsWith(`fluxiq-evidence-${process.pid}-`))!);
+    const directory = ownDirectory();
     for (const [at, spoil] of [
       (file: string) => rmSync(file),
       (file: string) => writeFileSync(file, "short"),
@@ -209,5 +219,111 @@ describe("what attempts hold for a judge", () => {
     await memory.update("project.1", "task.1", (current) => ({ ...current, actsByScope: { ...current.actsByScope, a: scoped("attempt.a", true) } }));
     await held.settled();
     expect(holds(owner, "attempt.a")).toEqual(NOTHING);
+  });
+
+  it("B-5: an attempt that achieved its task and carries no act to a later one ends all it held with its work, and leaves no file", async () => {
+    const owner = {};
+    const store = automationStudioAnswerFirstAttemptStoreOf(owner, PORTS);
+    const memory = automationStudioAnswerFirstTaskMemoryOf(owner, PORTS);
+    // One file is made first, so the directory is there to be counted in.
+    opened(owner, "attempt.before");
+    await over(owner, "attempt.before");
+    const files = readdirSync(ownDirectory()).length;
+    for (let at = 0; at < 20; at += 1) {
+      const attemptId = `attempt.done.${at}`;
+      opened(owner, attemptId);
+      await memory.update("project.1", `task.${at}`, (current) => ({ ...current, flowId: "flow.1", attempts: [provenance(attemptId)] }));
+      await store.save("project.1", "flow.1", achievedRecord(attemptId));
+      // As an achieved ending leaves the task's memory: the attempt's own record, in which no act stood.
+      await memory.update("project.1", `task.${at}`, (current) => ({ ...current, acts: actsOf(attemptId) }));
+      expect(holds(owner, attemptId)).toEqual(HELD(attemptId));
+      await over(owner, attemptId);
+      expect(holds(owner, attemptId)).toEqual(NOTHING);
+      expect(automationStudioAnswerFirstTrailsOf(owner).of(attemptId, CARRIED)).toEqual([NOT_HELD]);
+    }
+    expect(readdirSync(ownDirectory())).toHaveLength(files);
+    expect(AutomationStudioAnswerFirstHeldEvidence.of(owner).inMemory()).toEqual({ trail: 20, before: 0, act_evidence: 0 });
+  });
+
+  it("B-5: one that achieved its task and whose acts a later attempt carries keeps the reading from before them and what they landed with", async () => {
+    const owner = {};
+    const store = automationStudioAnswerFirstAttemptStoreOf(owner, PORTS);
+    const memory = automationStudioAnswerFirstTaskMemoryOf(owner, PORTS);
+    opened(owner, "attempt.1");
+    await memory.update("project.1", "task.1", (current) => ({ ...current, flowId: "flow.1", attempts: [provenance("attempt.1")] }));
+    await store.save("project.1", "flow.1", achievedRecord("attempt.1"));
+    await memory.update("project.1", "task.1", (current) => ({ ...current, acts: { ...actsOf("attempt.1"), data: { ...actsOf("attempt.1").data, acts: [{ ...STOOD, doneInAchieved: true }] } } }));
+    await over(owner, "attempt.1");
+    expect(holds(owner, "attempt.1")).toEqual(HELD("attempt.1"));
+    expect(automationStudioAnswerFirstTrailsOf(owner).of("attempt.1", CARRIED)).toEqual([NOT_HELD]);
+  });
+
+  it("B-5: an execution of a caller's scope that achieved its task ends all it held, and one that did not finish keeps it to be carried on", async () => {
+    const owner = {};
+    const store = automationStudioAnswerFirstAttemptStoreOf(owner, PORTS);
+    const memory = automationStudioAnswerFirstTaskMemoryOf(owner, PORTS);
+    const scoped = (attemptId: string, done: boolean): AutomationStudioAnswerFirstTaskActs => ({ ...actsOf(attemptId), data: { ...actsOf(attemptId).data, acts: [done ? { ...STOOD, doneInAchieved: true } : STOOD] } });
+    opened(owner, "attempt.done");
+    await memory.update("project.1", "task.1", (current) => ({ ...current, flowId: "flow.1", attempts: [provenance("attempt.done")] }));
+    await store.save("project.1", "flow.1", achievedRecord("attempt.done"));
+    await memory.update("project.1", "task.1", (current) => ({ ...current, acts: scoped("attempt.done", true), actsByScope: { a: scoped("attempt.done", true) } }));
+    await over(owner, "attempt.done");
+    expect(holds(owner, "attempt.done")).toEqual(NOTHING);
+    // One that ran out of budget is no achieved attempt: whatever its record says, it may be carried on.
+    opened(owner, "attempt.waits");
+    await memory.update("project.1", "task.2", (current) => ({ ...current, flowId: "flow.1", attempts: [provenance("attempt.waits")], acts: actsOf("attempt.waits") }));
+    await over(owner, "attempt.waits");
+    expect(holds(owner, "attempt.waits")).toEqual(HELD("attempt.waits"));
+    expect(automationStudioAnswerFirstTrailsOf(owner).of("attempt.waits", CARRIED)).toHaveLength(1);
+  });
+
+  it("B-11: a trail put away comes back with its source owner and the original inputs beside its entries, so it goes on as the journal it was", async () => {
+    const owner = {};
+    const journal = automationStudioAnswerFirstTrailsOf(owner);
+    const trail = opened(owner, "attempt.1");
+    const sourceOwner = journal.sourceOwner(trail);
+    expect(sourceOwner).toBeDefined();
+    // An entry whose finding could not be projected yet keeps the input it was made from beside it.
+    const input = { source: "call" as const, definitionId: "site.read", evidence: { rows: [{ title: "Clockmaking" }] }, asked: undefined };
+    const entry: AutomationStudioResultTrailStep = { callId: "c2", did: "site.read", judgeEvidence: { version: 1, missing: ["judge_evidence.projector_missing"], withheld: false } };
+    AutomationStudioJudgeEvidenceRetry.remember(entry, input);
+    trail.push(entry);
+    journal.checkpoint(trail, {}, { judgeEvidenceVersion: 1, deniedEvidenceKeys: [] });
+    await over(owner, "attempt.1");
+    expect(AutomationStudioAnswerFirstHeldEvidence.of(owner).inMemory()).toEqual({ trail: 0, before: 0, act_evidence: 0 });
+    expect(automationStudioAnswerFirstLiveAttemptsOf(owner).claim("attempt.1")).toBe(true);
+    const carried = journal.of("attempt.1", CARRIED);
+    expect(carried).not.toBe(trail);
+    expect(carried).toEqual(trail);
+    expect(journal.sourceOwner(carried)).toBe(sourceOwner);
+    // The store's proof of a recovered journal is taken again, as it is from a trail that never left memory.
+    journal.recovered(carried, { recoveredReceipt: "receipt.1", revision: 3 });
+    expect(carried.at(-1)).toMatchObject({ did: "core.judge_journal_recovered" });
+    // And the entry is projected again from the input it was made from, exactly as it was kept.
+    const given: unknown[] = [];
+    const projected = AutomationStudioJudgeEvidenceRetry.finding(carried[1]!, { version: 1, missing: ["judge_evidence.projector_missing"], withheld: false }, {
+      deniedEvidenceKeys: [],
+      projectJudgeEvidence: (from) => {
+        given.push(from);
+        return { role: "data", evidence: { titles: 1 } };
+      }
+    });
+    expect(given).toEqual([input]);
+    expect(Object.hasOwn(given[0] as object, "asked")).toBe(true);
+    expect(projected).toMatchObject({ role: "data", evidence: { titles: 1 }, missing: [], history: [{ codes: ["judge_evidence.projector_missing"], by: "original-source" }] });
+  });
+
+  it("B-11: a trail that was put away and whose file is gone is said to be that, never told as a restart", async () => {
+    const owner = {};
+    const before = new Set(readdirSync(ownDirectory()));
+    opened(owner, "attempt.1");
+    await over(owner, "attempt.1");
+    for (const name of readdirSync(ownDirectory()).filter((each) => !before.has(each))) rmSync(path.join(ownDirectory(), name));
+    const lost = automationStudioAnswerFirstTrailsOf(owner).of("attempt.1", CARRIED);
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toMatchObject({ did: "core.earlier_calls_not_held", outcome: "not_held", found: expect.stringContaining("in a file that is no longer there or can no longer be opened") });
+    expect(lost[0]!.found).not.toContain("restarted");
+    // One this Core never held is still told as that.
+    expect(automationStudioAnswerFirstTrailsOf(owner).of("attempt.never", CARRIED)[0]).toMatchObject({ found: expect.stringContaining("restarted") });
   });
 });

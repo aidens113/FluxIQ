@@ -1605,7 +1605,7 @@
     "packages/client-gateway-websocket/src/outbox/outbox.ts": {
       "DEFAULT_BYTE_BUDGET": {
         "class": "wire",
-        "reason": "How many bytes of unsent messages the outbox holds while disconnected; past it a new message is refused with an error the sender sees, not dropped silently."
+        "reason": "How many bytes of unsent messages the outbox holds while disconnected unless its host passes its own budget (16 MiB); past it the oldest queued entries are dropped, each counted in the loss record the next flush reports to the gateway, and a message alone over it is not stored and is counted the same way. Nothing is dropped uncounted and no send throws."
       }
     },
     "packages/client-gateway-websocket/src/transport.ts": {
@@ -2230,6 +2230,12 @@
         "reason": "a parameter's own minimum of 1 in a schema"
       }
     },
+    "packages/fluxiq/src/components/automation/control-flow/max-declared-steps-per-pass.ts": {
+      "AUTOMATION_STUDIO_MAX_DECLARED_STEPS_PER_PASS": {
+        "class": "safety",
+        "reason": "The most steps a Repeat's author may give one pass (t1131 N1), forty times what a run may take without progress. A bound on the written number, not on the work: a pass that gets somewhere has its steps from that, whatever its length. A Flow giving more is refused in plain words where it is saved, imported or compiled, and a stored number is held to it where it is read."
+      }
+    },
     "packages/fluxiq/src/components/automation/control-flow/repeat.ts": {
       "minimum": {
         "class": "numeric",
@@ -2419,7 +2425,7 @@
     "packages/fluxiq/src/engine/automation/node-execution/layers-report/limit.ts": {
       "maxBytes": {
         "class": "wire",
-        "reason": "The most a layers report may weigh in bytes (a wire bound); a larger one is refused with a code and is never silently cut (t1131 finding 11)."
+        "reason": "The most an attempt keeps, in bytes, of each part of what its dispatches report about layers (the layers closed, and the one standing over the target); a part past it is left out whole, stored as its code and its size and said in words, never cut (t1131 finding 11, B-4)."
       }
     },
     "packages/fluxiq/src/engine/automation/node-execution/opaque-ref.ts": {
@@ -2552,6 +2558,12 @@
       "attemptNumber": {
         "class": "numeric",
         "reason": "The next attempt's number recorded when a state route retries; a counter, not a limit."
+      }
+    },
+    "packages/fluxiq/src/engine/automation/step-loop/steps-between-turns.ts": {
+      "AUTOMATION_STUDIO_STEPS_BETWEEN_TURNS": {
+        "class": "timing",
+        "reason": "Steps a run takes between the turns it gives the process (t1131 N1), so a run of steps that never leave the thread holds no timer, deadline or other run up. It sets how long anything else waits, a few milliseconds; no step is refused, shortened or ended by it."
       }
     },
     "packages/fluxiq/src/engine/automation/step-skip/not-run-said.ts": {
@@ -3229,11 +3241,11 @@
         "class": "wire",
         "reason": "the contract's personText length (4000) for a pipeline failure's words, the same bound a result's own cause is held to; it was 400 and cut a cause shorter than the wire needs (t1131 finding 16)"
       },
-      "runFluxNodePipeline:slice:128": {
+      "couldNotGoOn:slice:128": {
         "class": "wire",
         "reason": "the contract's id length (128) for a step id"
       },
-      "runFluxNodePipeline:slice:200": {
+      "couldNotGoOn:slice:200": {
         "class": "wire",
         "reason": "the contract's shortText length (200) for a step label"
       }
@@ -4020,12 +4032,6 @@
       "requiredKind:length:100": {
         "class": "safety",
         "reason": "a kind label longer than 100 characters or outside the id alphabet is refused as input validation"
-      }
-    },
-    "packages/fluxiq/src/framework/persistence/automation/project/parts/search-text.ts": {
-      "partSearchMatch:slice:24": {
-        "class": "rule",
-        "reason": "how many distinct words of a person's request the shortlist's full-text query ORs together; it keeps the query small and the ranker ranks what is found, so a long request still finds parts"
       }
     },
     "packages/fluxiq/src/framework/persistence/automation/project/parts/store.ts": {

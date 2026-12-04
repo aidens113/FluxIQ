@@ -151,6 +151,16 @@ describe("AutomationStudioProjectPartStore", () => {
     await pool.closeAll();
   });
 
+  it("B-9: searches every word of a long request, so a part named only by its last word is found", async () => {
+    const { pool, store } = await open("project.long-request");
+    await store.writeVersion(write({ name: "Read the ledger", purpose: "Ledger rows", ports: ["Ledger rows"] }));
+    const filler = Array.from({ length: 3_000 }, (_, index) => `filler${index}`).join(" ");
+    expect((await store.query({ text: `${filler} ledger` })).items.map((item) => item.part.partId)).toEqual(["part.one"]);
+    expect((await store.query({ text: filler })).items).toEqual([]);
+    await store.close();
+    await pool.closeAll();
+  });
+
   it("keeps what a graph pins true of the graph as saved: a pin recorded, a node that no longer calls forgotten, a sibling's call left alone", async () => {
     const { pool, store } = await open("project.pins");
     await store.writeVersion(write());

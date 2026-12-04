@@ -39,7 +39,8 @@ export async function* executeRun(transport: Transport, request: FluxNodeRunRequ
   if (options.signal?.aborted === true) throw new SdkError("aborted", "The AbortSignal was already aborted, so the run was not started.");
   const body = startRunBody(request, settings);
   const state = await transport.json({ method: "POST", path: FLUXNODE_API_PATHS.runs, body, answer: fluxNodeStartRunResponseSchema });
-  // The follow has its own signal: the program's abort sends the stop, gives it the grace, then ends the follow.
+  // The follow has its own signal: the program's abort sends the stop, gives it the grace, then ends the follow. An
+  // answer is ended by the program's abort itself, so the grace is spent reading the run's end, not waiting on an answer.
   const following = new AbortController();
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const stopWhenAborted = (): void => {
@@ -54,7 +55,7 @@ export async function* executeRun(transport: Transport, request: FluxNodeRunRequ
   // Aborted while the run was starting: the stop goes at once.
   if (abortedNow(options.signal)) stopWhenAborted();
   try {
-    yield* answeringEvents(transport, state.runId, followRun(transport, state.eventsPath, { signal: following.signal, onUnreachable: options.onUnreachable }), { answer: (event) => answerFor(event, node, options), onEvent: options.onEvent });
+    yield* answeringEvents(transport, state.runId, followRun(transport, state.eventsPath, { signal: following.signal, onUnreachable: options.onUnreachable }), { answer: (event) => answerFor(event, node, options), onEvent: options.onEvent, signal: options.signal });
   } finally {
     options.signal?.removeEventListener("abort", stopWhenAborted);
     clearTimeout(graceTimer);

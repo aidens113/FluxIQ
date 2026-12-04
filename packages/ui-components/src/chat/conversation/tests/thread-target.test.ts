@@ -131,6 +131,21 @@ test("t1131 finding 16: reading every turn goes to the end of a thread longer th
   assert.equal(all.ok && all.value.complete, true);
 });
 
+test("B-13: a read of every turn ends when a page leads back to a turn it already asked from", async () => {
+  const core = threadsCore([thread("far", { projectId: "project-9" }, 200)]);
+  const read = core.transport().conversation.readThread;
+  const asked: Array<string | undefined> = [];
+  // A cursor that goes round: asked from turn 100 it answers from the start again, so pages alternate between two.
+  const round: typeof read = (query) => {
+    asked.push(query.sinceTurnId);
+    if (asked.length > 20) throw new Error("the read went round");
+    return read(query.sinceTurnId === "far-t100" ? { ...query, sinceTurnId: undefined } : query);
+  };
+  const all = await readThreadTail(round, { conversationId: "far", projectId: "project-9", anchorTurnId: undefined, window: ALL_TURNS });
+  assert.deepEqual(asked, [undefined, "far-t50", "far-t100"]);
+  assert.equal(all.ok && all.value.complete, false, "the read says it did not reach the end");
+});
+
 test("a read from an anchor with an unknown count stays unknown", async () => {
   const core = threadsCore([thread("far", { projectId: "project-9" }, 30)]);
   const read = core.transport().conversation.readThread;

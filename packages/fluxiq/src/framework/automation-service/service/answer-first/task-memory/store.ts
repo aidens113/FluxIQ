@@ -10,7 +10,7 @@
 // **Ended history is kept to its newest; what can be gone on with is kept however old** (t1131 finding 16): the attempts
 // the task can go on from (`./named-attempts.ts`), the Flows those, its saved Flow and its latest are on, and in the
 // project's index each task's last attempt, by which it is found to be carried on. `ended` hears of the attempts a write
-// or a removal leaves the task with no use for.
+// or a removal leaves the task with no use for, and `written` of the memory as each write leaves it.
 // **A closing service waits for every queued write** (`drained`), so none lands after the next Core has read the file.
 
 import { readdir, rename, rm } from "node:fs/promises";
@@ -51,7 +51,7 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
   /** Every write and removal under way, whole: the task's file and then the index (`drained`). */
   private readonly writing = new Set<Promise<unknown>>();
 
-  constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root" | "projectFile">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">, private readonly ended: (attemptIds: readonly string[], evenGoingOn: boolean) => void = () => undefined) {}
+  constructor(private readonly paths: Pick<AutomationStudioProjectPaths, "root" | "projectFile">, private readonly projects: Pick<AutomationStudioProjectStore, "ensureProjectStructure">, private readonly ended: (attemptIds: readonly string[], evenGoingOn: boolean) => void = () => undefined, private readonly written: (memory: AutomationStudioAnswerFirstTaskMemory) => void = () => undefined) {}
 
   /** What the task kept. Scoped reads distinguish missing from unreadable; legacy reads retain recovery. */
   async get(projectId: string, taskId: string, options?: { scoped: boolean }): Promise<AutomationStudioAnswerFirstTaskMemory | undefined> {
@@ -87,6 +87,7 @@ export class AutomationStudioAnswerFirstTaskMemoryStore {
     const taken = takenBack(before, kept);
     this.ended([...taken], true);
     this.ended(noLongerNamed(before, kept).filter((attemptId) => !taken.has(attemptId)), false);
+    this.written(kept);
     await this.queued(JSON.stringify([projectId]), async () => {
       await this.updateIndex(projectId, (index) => {
         index.attempts = index.attempts.filter((each) => !taken.has(each.attemptId));

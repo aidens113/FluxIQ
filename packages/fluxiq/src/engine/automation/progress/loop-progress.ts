@@ -1,6 +1,6 @@
 import type { JsonValue } from "../../../core/index.ts";
-import { automationStudioProgressDigest } from "./digest.ts";
 import { AUTOMATION_STUDIO_MAX_UNSEEN_PASSES } from "./max-unseen-passes.ts";
+import { automationStudioStoredRowDigest } from "./stored-row-digest.ts";
 
 /** What one step of a pass showed: the rows it stored, and the states seen before and after it. */
 export type AutomationStudioPassStep = {
@@ -20,7 +20,8 @@ export type AutomationStudioPassStep = {
  *
  * A step progresses when it stored a row the loop had not stored, or was in a
  * state the loop had not been in; the state the loop began in is where it
- * already was. A pass none of whose steps progressed made no progress, whether
+ * already was. A row is its own fields (`./stored-row-digest.ts`), so one read
+ * again with what a read mints afresh is a row the loop has stored. A pass none of whose steps progressed made no progress, whether
  * it left everything as it was, came back to a state of an earlier pass, or
  * showed nothing at all.
  */
@@ -45,7 +46,7 @@ export class AutomationStudioLoopProgress {
   step(step: AutomationStudioPassStep): boolean {
     let progressed = false;
     for (const row of step.rows ?? []) {
-      if (added(this.rows, automationStudioProgressDigest(row))) progressed = true;
+      if (added(this.rows, automationStudioStoredRowDigest(row))) progressed = true;
     }
     if (step.unchanged) this.seen = true;
     if (step.before !== undefined) {

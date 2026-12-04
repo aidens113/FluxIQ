@@ -483,8 +483,8 @@ describe("For Each in a graph run", () => {
     const trace = await runAutomationStudioGraph(flow);
 
     expect(trace.status).toBe("failed");
-    // 250 steps in a row past the cycle's first pass, the last progress.
-    expect(trace.message).toBe("Maximum step count exceeded: 253.");
+    // 250 steps in a row past the cycle's first pass, the last progress: the words say how many got nowhere and which step they came after (t1131 N4).
+    expect(trace.message).toBe("The run made no progress for 250 steps in a row, the ones after node spin (step 3 of the run), and stopped at node spin. A step makes progress when it succeeds for the first time, reaches a list item not reached before, stores a row not stored before, or ends in a state its repeat has not been in.");
     expect(trace.attempts).toHaveLength(253);
   }, 120_000);
 

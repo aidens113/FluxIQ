@@ -1381,17 +1381,29 @@ lineage and project are the current ones and whose recording is none, the
 current one, or one whose own `client.stop_recording` is queued under the same
 lineage and project. Every other entry is dropped, because sending it would
 file it under the wrong owner (`clientGatewayOutboxDeliverable`). A send that
-fails mid-flush keeps only the undelivered matching tail. The queue is bounded
-by a count (1,000 by default) and an optional byte budget
-(`clientGatewayOutboxKeep`, newest kept). Every drop, including the entries a
-refused store write costs, is counted by reason (`count_limit`, `byte_budget`,
-`write_failed`) in a loss record rather than lost silently. The next flush
-sends the gateway one `client.error` with code `client.outbox.entries_lost`
-(`clientGatewayOutboxLossMarker`) before the surviving entries, carrying only
-the counts. A refused write never makes `enqueue` throw: it halves what it
-keeps until a write fits, and holds the loss until one does. The host supplies
-the store (`ClientGatewayOutboxStore`) and so the queue's lifetime; a browser
-keeps it for the browser session only.
+fails mid-flush keeps only the undelivered matching tail.
+
+The store (`ClientGatewayOutboxStore`) holds each entry on its own under a
+rising number, beside a small head: the lineage, the loss record, and the
+count, bytes and number range of what is held. Queueing a message reads the
+head and writes the head and that one entry, whatever the queue already holds,
+so a message costs the same after a long time offline as after a short one.
+Only a flush, a removal by event id and a lookup by command id read every
+entry. A change that lets entries go writes the head first and removes them
+after, so an entry still stored under a number below the head's `first` was
+already delivered or counted lost; the next flush removes it unsent and counts
+what is stored again.
+
+The queue is bounded by a byte budget (16 MiB unless the host passes its own),
+and by a count only when the host asks for one; the oldest entries go first.
+Every drop, including the entries a refused store write costs, is counted by
+reason (`count_limit`, `byte_budget`, `write_failed`) in a loss record rather
+than lost silently. The next flush sends the gateway one `client.error` with
+code `client.outbox.entries_lost` (`clientGatewayOutboxLossMarker`) before the
+surviving entries, carrying only the counts. A refused write never makes
+`enqueue` throw: it lets the oldest half of what is queued go until a write
+fits, and holds the loss until one does. The host supplies the store and so the
+queue's lifetime; a browser keeps it for the browser session only.
 
 **In-flight command reconciliation** (`src/reconcile/`).
 `ClientGatewayCommandReconciliation` is the client's half of the interrupted

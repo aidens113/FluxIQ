@@ -134,6 +134,22 @@ describe("list-flow-runs durableBehaviorChanged", () => {
   });
 });
 
+describe("list-flow-runs onePerFlow", () => {
+  it("B-12: asks the service for one run of each Flow only when the request says true", async () => {
+    const listFlowRunSummaries = vi.fn(async () => ({ runs: [{ runId: "run.newest", flowId: "flow.one" }], total: 1, limit: 100, offset: 0 }));
+    const registry = new GlobalProgramApiRegistry();
+    registerAutomationStudioApi(registry, { listFlowRunSummaries } as unknown as AutomationStudioService);
+    const call = async (payload: Record<string, unknown>) => await registry.call({ programId: "automation-studio", endpoint: AUTOMATION_STUDIO_ENDPOINTS.listFlowRuns, scope: {}, actor: cacheActor("user.runs"), payload });
+
+    const response = await call({ projectId: "project.one", onePerFlow: true, sort: "updated", direction: "desc", limit: 100, offset: 0 });
+    expect(response).toMatchObject({ ok: true, payload: { runs: [{ runId: "run.newest" }], page: { total: 1 } } });
+    expect(listFlowRunSummaries).toHaveBeenLastCalledWith({ projectId: "project.one", onePerFlow: true, sort: "updated", direction: "desc", limit: 100, offset: 0 });
+
+    await call({ projectId: "project.one", onePerFlow: "yes" });
+    expect(listFlowRunSummaries).toHaveBeenLastCalledWith({ projectId: "project.one", limit: undefined, offset: undefined });
+  });
+});
+
 // t728: a Flow's spend, as its Lab-scoped Flow purse recorded it, read-only.
 describe("get-flow-spend", () => {
   function memoryStore(): AutomationStudioFlowBootstrapCreationSpendStore {

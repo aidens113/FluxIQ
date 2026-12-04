@@ -46,6 +46,14 @@ describe("t1131 finding 2: what a pass's progress is", () => {
     expect(still.slice(-3)).toEqual([1, 2, 3]);
   });
 
+  it("is not a row read again with what a read mints afresh, while a row whose own fields differ still is (t1131 N2)", () => {
+    const loop = new AutomationStudioLoopProgress();
+    expect(passes(loop, 4, (pass) => ({ rows: [{ title: "First", $handle: `h${pass}`, evidenceRef: `e${pass}` }] }))).toEqual([0, 1, 2, 3]);
+    expect(passes(loop, 2, (pass) => ({ rows: [{ title: `Other ${pass}`, $handle: "h" }] }))).toEqual([0, 0]);
+    // A row none of whose fields is its own is told apart whole.
+    expect(passes(new AutomationStudioLoopProgress(), 3, (pass) => ({ rows: [{ handle: `@${pass}` }] }))).toEqual([0, 0, 0]);
+  });
+
   it("starts its count again after a pass that progressed", () => {
     const loop = new AutomationStudioLoopProgress();
     expect(passes(loop, 3, () => ({ rows: ROWS }))).toEqual([0, 1, 2]);

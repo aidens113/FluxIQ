@@ -26,7 +26,10 @@ type RecordingMapperCall = { observation: AutomationStudioRecordingMapperObserva
  * of every entry after it in timeline order. Build it once for each
  * mapper, so one mapper's changes to what it was handed never reach another.
  * Within one mapper's calls, an observation in `following` is the same object
- * that mapper is later handed for that entry.
+ * that mapper is later handed for that entry, and each call's `following` is
+ * the rest of the one list. A mapper that needs what follows an entry can
+ * therefore read the list once, at its first call, and find each later call's
+ * place in what it read: one reading, however long the recording is.
  */
 export function recordingMapperCalls(timeline: RecordingSession["timeline"], recordingId: string, domainId: string): RecordingMapperCall[] {
   const observations = timeline.map((entry): AutomationStudioRecordingMapperObservation => ({
