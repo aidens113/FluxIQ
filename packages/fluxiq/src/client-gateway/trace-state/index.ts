@@ -8,9 +8,11 @@
 export type * from "./types.ts";
 export * from "./gap-codes.ts";
 export * from "./bookkeeping-calls.ts";
+export * from "./shown.ts";
 export * from "./recorded-calls.ts";
 export * from "./recording.ts";
 export * from "./walker.ts";
 export * from "./end-check.ts";
 export * from "./verdict.ts";
+export { CLIENT_GATEWAY_TRACE_STATE_UNPLACED } from "./unplaced.ts";
 export * from "./engine.ts";

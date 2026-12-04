@@ -15,7 +15,7 @@ describe("renderEnvironmentView", () => {
       ] }
     ];
     const out = renderEnvironmentView(view(nodes), testIds(nodes), options);
-    expect(out.text).toBe(['[n1] form', '  [n2] button "Send" · press', '  [n3] text field "Message" value="" · type, tap'].join("\n"));
+    expect(out.text).toBe(['[n1] form', '  [n2] button "Send" · press', '  [n3] "text field" "Message" value="" · type, tap'].join("\n"));
     for (const id of ["n1", "n2", "n3"]) expect(out.shown.has(id)).toBe(true);
     expect(out.shown.get("n2")).toEqual({ id: "n2", ref: "r2", attributes: { label: "Send", kind: "button" }, actions: ["press"] });
     expect(out.settled).toBe(true);
@@ -41,7 +41,7 @@ describe("renderEnvironmentView", () => {
       actions: ["type"]
     }];
     const out = renderEnvironmentView(view(nodes), testIds(nodes), options);
-    expect(out.text).toBe('[n1] text field "Code" · type');
+    expect(out.text).toBe('[n1] "text field" "Code" · type');
     for (const marker of ["ref-marker-1", "secret-marker-2", "hidden-marker-3", "undeclared-marker-4", "stray", "bounds"]) expect(out.text).not.toContain(marker);
     const shown = out.shown.get("n1")!;
     expect(shown.ref).toBe("ref-marker-1");
@@ -59,7 +59,7 @@ describe("renderEnvironmentView", () => {
     const text = "Say \"hi\"\nthen go";
     const nodes: EnvironmentNode[] = [{ ref: "r", attributes: { a: text, b: text, c: text, d: text } }];
     const out = renderEnvironmentView(view(nodes), testIds(nodes), { attributes });
-    expect(out.text).toBe(`[n1] a="Say \\"hi\\"\\nthen go" b="Say \\"hi\\"\\nthen go" Say "hi" then go "Say \\"hi\\"\\nthen go"`);
+    expect(out.text).toBe(`[n1] a="Say \\"hi\\"\\nthen go" b="Say \\"hi\\"\\nthen go" "Say \\"hi\\"\\nthen go" "Say \\"hi\\"\\nthen go"`);
   });
 
   it("writes numbers, booleans, lists, maps and boxes the same way in every format", () => {

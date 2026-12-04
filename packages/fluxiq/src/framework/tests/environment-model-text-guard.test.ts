@@ -162,20 +162,13 @@ describe("an environment's model never reads what it does not show", () => {
     for (const run of [explored, replayed, repaired]) expect(markersIn(JSON.stringify(run.events))).toEqual([]);
     for (const run of [explored, replayed, repaired]) expect(markersIn(JSON.stringify(run.result))).toEqual([]);
 
-    // The same holds for a request carrying the saved target in a shape no Core path writes today, sent through the
-    // provider the instance resolves for the kiosk's work: whatever wraps or re-writes a record, nothing it hides arrives.
+    // The same holds for a saved target in each shape Core writes it in, wherever it stands in a request, sent through the
+    // provider the instance resolves for the kiosk's work. What Core or the person wrote beside it arrives as written.
     const saved = savedTarget(exported.value as unknown as JsonValue);
-    const sent = await sendThroughKiosk(lane, repaired.decisions.at(-1)!, {
-      extraKey: { ...saved, version: 1 },
-      flatMap: { ...saved.attributes },
-      reEncoded: JSON.stringify({ inner: JSON.stringify(saved) }),
-      otherQuoting: `target=${JSON.stringify(saved).replace(/"/gu, "'")}`,
-      otherCasing: { Attributes: saved.attributes },
-      // No record shape at all: only a value a view the client sent holds and the model is never shown.
-      bare: { note: `about ${undeclared}` }
-    });
+    const said = { instruction: "Show the role, the handle and the view of step 3.", view: "{\"attributes\": 1}", 128: "label" };
+    const sent = await sendThroughKiosk(lane, repaired.decisions.at(-1)!, { target: saved, deep: [{ each: [{ target: saved }] }], row: { rowNode: saved }, said });
     expect(markersIn(JSON.stringify(sent))).toEqual([]);
-    expect(sent.context).toMatchObject({ shapes: { flatMap: expect.stringContaining("withheld"), bare: { note: expect.stringContaining("withheld") } } });
+    expect(sent.context).toMatchObject({ shapes: { said } });
   });
 
   it("stores no secret value in a recording made while the client reports controls that carry one", async () => {

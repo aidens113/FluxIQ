@@ -6,14 +6,25 @@ import { environmentTextHoldsValue } from "./holds-text.ts";
  * value. Each string, number and key is checked on its own.
  */
 export function environmentValueHoldsValue(value: unknown, held: EnvironmentHeldValues): boolean {
-  return holds(value, held, new WeakSet());
-}
-
-function holds(value: unknown, held: EnvironmentHeldValues, visited: WeakSet<object>): boolean {
-  if (typeof value === "string") return environmentTextHoldsValue(value, held);
-  if (typeof value === "number") return Number.isFinite(value) && environmentTextHoldsValue(String(value), held);
-  if (typeof value !== "object" || value === null || visited.has(value)) return false;
-  visited.add(value);
-  if (Array.isArray(value)) return value.some((item) => holds(item, held, visited));
-  return Object.entries(value).some(([key, item]) => environmentTextHoldsValue(key, held) || holds(item, held, visited));
+  const visited = new WeakSet<object>();
+  // What is left to read, in any order: one held value anywhere is enough.
+  const left: unknown[] = [value];
+  while (left.length > 0) {
+    const item = left.pop();
+    if (typeof item === "string") {
+      if (environmentTextHoldsValue(item, held)) return true;
+    } else if (typeof item === "number") {
+      if (Number.isFinite(item) && environmentTextHoldsValue(String(item), held)) return true;
+    } else if (typeof item === "object" && item !== null && !visited.has(item)) {
+      visited.add(item);
+      if (Array.isArray(item)) for (const inner of item) left.push(inner);
+      else {
+        for (const [key, inner] of Object.entries(item)) {
+          if (environmentTextHoldsValue(key, held)) return true;
+          left.push(inner);
+        }
+      }
+    }
+  }
+  return false;
 }

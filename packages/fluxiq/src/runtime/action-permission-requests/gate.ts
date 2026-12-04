@@ -66,7 +66,7 @@ import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../llm/inde
 import { automationStudioConsequencesInOrder, isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "./consequences.ts";
 import { automationStudioDestructiveConsequences } from "./destructive.ts";
 import { AUTOMATION_STUDIO_ACTION_DECLARATIONS_MAX, type AutomationStudioActionDeclarationRecord } from "./declared.ts";
-import { readAutomationStudioActionDeclaration, type AutomationStudioActionPermissionCheck, type AutomationStudioActionPermissionVerdict } from "./declaration.ts";
+import { AutomationStudioActionDeclarationError, readAutomationStudioActionDeclaration, type AutomationStudioActionPermissionCheck, type AutomationStudioActionPermissionVerdict } from "./declaration.ts";
 import type { AutomationStudioInstructedConsequence } from "./instructed.ts";
 import { automationStudioActionPermissionProjection } from "./projection.ts";
 import { automationStudioActionAssessmentEffect, beginAutomationStudioActionAssessment } from "./assessment-observation/index.ts";
@@ -74,6 +74,7 @@ import { AUTOMATION_STUDIO_ACTION_PERMISSION_TASK_START, automationStudioActionP
 import {
   AUTOMATION_STUDIO_ACTION_PERMISSION_CONTROL_NAME_MAX,
   AUTOMATION_STUDIO_ACTION_PERMISSION_REQUEST_SCHEMA_VERSION,
+  AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX,
   automationStudioActionPermissionSentence,
   isAutomationStudioActionPermissionCarriedName,
   type AutomationStudioActionPermissionAction,
@@ -137,9 +138,9 @@ export class AutomationStudioActionPermissionGate {
   /** The request the latest refusal carried: the one the run ends on, or is proposed with. */
   private latest: AutomationStudioActionPermissionRequest | undefined;
   /** The control each raised request was about, by request id, so a decline can be remembered against it. */
-  private readonly askedAbout = new Map<string, { controlName: string; controlKind: string | null }>();
+  private readonly askedAbout = new Map<string, { controlName: string; controlKind: string | null; targets: string }>();
   /** Questions a person answered no, each with the control it was asked about. */
-  private readonly declined: Array<{ request: AutomationStudioActionPermissionRequest; controlName: string; controlKind: string | null }> = [];
+  private readonly declined: Array<{ request: AutomationStudioActionPermissionRequest; controlName: string; controlKind: string | null; targets: string }> = [];
   /** The declined request, while a no is the last word on a lasting act (see `standingDecline`). */
   private lastDeclined: AutomationStudioActionPermissionRequest | undefined;
   /** Classes a person refused for the whole task (a task-start question, or a chat's held answer), each with the request they answered. */
@@ -397,6 +398,8 @@ export class AutomationStudioActionPermissionGate {
       const { effect, consequences, disregarded } = projection;
       const observedEffect = automationStudioActionAssessmentEffect(read, projection);
       const controlName = this.carriedName(read.controlName);
+      // Everything the act is on, so a no about one recipient is not one about another.
+      const targetsKey = JSON.stringify(read.targets);
       const record = (verdict: AutomationStudioActionPermissionVerdict): AutomationStudioActionPermissionVerdict => {
         assessment.settle({ effect: observedEffect, permitted: verdict.permitted });
         if (this.records.length < AUTOMATION_STUDIO_ACTION_DECLARATIONS_MAX) {
@@ -446,6 +449,7 @@ export class AutomationStudioActionPermissionGate {
       const gated = automationStudioDestructiveConsequences(consequences);
       const declined = this.declined.find((entry) => entry.controlName === read.controlName
         && entry.controlKind === read.controlKind
+        && entry.targets === targetsKey
         && entry.request.missing.every((consequence) => gated.includes(consequence)));
       if (declined) {
         // Only a step of the Flow makes the run stand on it again (see `request`).
@@ -484,6 +488,9 @@ export class AutomationStudioActionPermissionGate {
         return record({ permitted: false, missing, requestId: this.outstanding.requestId });
       }
       const stage = this.input.stage;
+      const sentence = automationStudioActionPermissionSentence({ stage, kind: action.kind, verb: read.verb, controlName, controlKind: read.controlKind, missing, targets: read.targets, values: read.values });
+      // A person is never asked about part of an act.
+      if (sentence.length > AUTOMATION_STUDIO_ACTION_PERMISSION_SENTENCE_MAX) throw new AutomationStudioActionDeclarationError("question_too_long");
       const raised: AutomationStudioActionPermissionRequest = {
         schemaVersion: AUTOMATION_STUDIO_ACTION_PERMISSION_REQUEST_SCHEMA_VERSION,
         requestId: this.input.newRequestId?.() ?? `permission-request:${randomUUID()}`,
@@ -497,12 +504,12 @@ export class AutomationStudioActionPermissionGate {
           granted: automationStudioConsequencesInOrder([...this.permitted]),
           instructed: instructed.map((entry) => ({ consequence: entry.consequence, instructionId: entry.instructionId, quote: entry.quote }))
         },
-        sentence: automationStudioActionPermissionSentence({ stage, kind: action.kind, verb: read.verb, controlName, controlKind: read.controlKind, missing })
+        sentence
       };
       this.outstanding = this.latest = raised;
       // The name as the domain gave it, not as the request carries it: two
       // controls whose names were both withheld are still two questions.
-      this.askedAbout.set(raised.requestId, { controlName: read.controlName, controlKind: read.controlKind });
+      this.askedAbout.set(raised.requestId, { controlName: read.controlName, controlKind: read.controlKind, targets: targetsKey });
       if (this.input.endsOnRequest !== false) this.stopped.abort();
       return record({ permitted: false, missing, requestId: raised.requestId });
     };

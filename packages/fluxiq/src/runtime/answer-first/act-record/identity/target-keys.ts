@@ -79,7 +79,7 @@ export function automationStudioAttemptActTargetKeys(actionId: string, parameter
   const named = record(flat[SLOT_ELEMENT]);
   const fingerprint = named ? stableFingerprint(named) : undefined;
   const rest: JsonObject = {};
-  for (const [key, value] of Object.entries(flat)) if (key !== SLOT_HANDLE && key !== SLOT_ELEMENT && !notIdentity(key) && value !== undefined) rest[key] = value;
+  for (const [key, value] of Object.entries(flat)) if (key !== SLOT_HANDLE && key !== SLOT_ELEMENT && !automationStudioAttemptActSaysHowItRuns(key) && value !== undefined) rest[key] = value;
   const inputs = Object.fromEntries(Object.entries(rest).filter(([, value]) => typeof value !== "string" || !automationStudioAttemptActIsAddress(value)));
   // A handle is read beside the fields and never among them, since what a read mints is taken out of those.
   const key = (form: unknown, named?: string) => automationStudioAttemptActDigest({ actionId, handle: named ?? null, form: automationStudioAttemptActOwnFields(form) });
@@ -104,7 +104,7 @@ export function automationStudioAttemptActTargetKeys(actionId: string, parameter
 }
 
 /** Whether a parameter says how a step runs rather than which act it is (header). */
-function notIdentity(key: string): boolean {
+export function automationStudioAttemptActSaysHowItRuns(key: string): boolean {
   return automationStudioIsStepRunParameter(key) || HOW_IT_RUNS.test(key);
 }
 

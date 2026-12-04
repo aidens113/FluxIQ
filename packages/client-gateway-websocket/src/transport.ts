@@ -6,7 +6,7 @@ import {
   type ClientGatewaySnapshot,
   type ClientGatewayStateUpdate
 } from "@fluxiq/contracts/client-gateway";
-import type { JsonObject } from "@fluxiq/contracts/core";
+import { jsonCopy, jsonText, type JsonObject } from "@fluxiq/contracts/core";
 import type { ClientGatewayCredentialWriteMetadata } from "./credential-write-metadata.ts";
 import { FluxIQClientGatewayCredentialPersistenceError } from "./credential-persistence-error.ts";
 import { parseServerMessage } from "./messages.ts";
@@ -140,7 +140,7 @@ export class FluxIQClientGatewayWebSocketClient {
     } as Extract<ClientGatewayClientMessage, { type: TType }>;
     const socket = this.socket;
     if (!socket || socket.readyState !== 1) throw new Error("FluxIQ client gateway WebSocket is not connected.");
-    socket.send(JSON.stringify(message));
+    socket.send(jsonText(message));
     return message;
   }
 
@@ -213,7 +213,7 @@ export class FluxIQClientGatewayWebSocketClient {
     if (this.socket !== socket) return;
     try {
       const { token, ...ready } = message.payload;
-      const metadata: ClientGatewayCredentialWriteMetadata = { ...structuredClone(ready), messageId: message.id };
+      const metadata: ClientGatewayCredentialWriteMetadata = { ...jsonCopy(ready), messageId: message.id };
       await this.options.tokenStorage?.write(token, metadata);
     } catch {
       this.failCredentialPersistence(socket, "write");

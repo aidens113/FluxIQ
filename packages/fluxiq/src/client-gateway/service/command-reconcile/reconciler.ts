@@ -28,12 +28,13 @@ import { clientGatewaySessionAnswersReconcile } from "./session-answers.ts";
 
 /**
  * Where a command was sent: its session, and the client behind it; and, when
- * Core still has them, the act and parameters it carried. The question names
+ * Core still has them, the act and parameters it carried and whether it was
+ * sent as one that can last. The question names
  * all of them (`ClientGatewayReconcileRequest`), so a client that kept nothing
  * of the command can still say whether it could have seen it and whether its
  * act can last.
  */
-export type ClientGatewayReconcileRoute = { sessionId: string; clientId: string; actionType?: string | undefined; parameters?: JsonObject | undefined };
+export type ClientGatewayReconcileRoute = { sessionId: string; clientId: string; actionType?: string | undefined; parameters?: JsonObject | undefined; lasting?: boolean | undefined };
 
 type Waiter = {
   clientId: string;
@@ -115,7 +116,8 @@ export class ClientGatewayCommandReconciler {
         commandId,
         sessionId: route.sessionId,
         ...(route.actionType !== undefined ? { actionType: route.actionType } : {}),
-        ...(route.parameters !== undefined ? { parameters: route.parameters } : {})
+        ...(route.parameters !== undefined ? { parameters: route.parameters } : {}),
+        ...(route.lasting !== undefined ? { lasting: route.lasting } : {})
       };
       // A session that has just become ready hears its declaration first (`../sessions.ts`, ready gate); it names this open command.
       this.deps.sessions.passReadyGate(session);

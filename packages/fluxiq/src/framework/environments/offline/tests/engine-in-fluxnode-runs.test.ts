@@ -144,7 +144,11 @@ describe("the offline engine for an environment, inside FluxNode runs", () => {
     // The first turn fixed the current recording, and the older one still refused the notice step it never saw.
     expect(told).toHaveLength(2);
     expect(told[1]).toMatchObject({ verdict: "failed", passed: 1, failed: 1 });
-    expect(told[1]!.recordings.find((each) => each.recording === older)).toMatchObject({ status: "failed" });
+    const refused = told[1]!.recordings.find((each) => each.recording === older)!;
+    expect(refused).toMatchObject({ status: "failed" });
+    // The step that looks for Continue found it in no screen of the older recording: a gap, on that step and no other.
+    expect(refused.steps.filter((step) => step.status === "failed")).toEqual([expect.objectContaining({ why: expect.stringMatching(/holds no answer for what it sent \(missing_transition at parameters\.target\), and the run stopped there/u) })]);
+    expect(refused.steps.slice(0, 2).map((step) => step.status)).toEqual(["passed", "failed"]);
     expect(second.result).toMatchObject({ status: "achieved", offline: { ran: true, verdict: "passed", passed: 1, failed: 0 } });
     // The older recording is gone, and why, and by which, is kept beside the Flow.
     const newer = told[1]!.recordings.find((each) => each.current)!.recording;

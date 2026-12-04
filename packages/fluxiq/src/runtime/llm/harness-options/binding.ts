@@ -12,6 +12,7 @@
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import type { AutomationStudioLlmActionContinuation } from "../action-continuation/index.ts";
+import type { AutomationStudioAttemptActTargets } from "../../answer-first/act-record/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
 import type { AutomationStudioDomainBuildEndedPort } from "../../flow-authoring/domain-build-state/index.ts";
 import type { AutomationStudioExplorationRefusalClassifier, AutomationStudioExplorationStateDigestPhase } from "../../adaptation/recovery/index.ts";
@@ -20,7 +21,7 @@ import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bo
 import type { AutomationStudioFlowScriptGuidance } from "../../flow-authoring/bootstrap/script-guidance/index.ts";
 import type { AutomationStudioLlmModelProjection } from "../model-projection/index.ts";
 import type { AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
-import type { AutomationStudioResolvedControlIntent } from "../resolved-control-intent/index.ts";
+import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import {
   AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
@@ -144,6 +145,15 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
   flowScriptExamples?: AutomationStudioFlowScriptExamples;
   /** Optional operation advice in fixed positions; validated, copied and frozen at bind. */
   flowScriptGuidance?: AutomationStudioFlowScriptGuidance;
+  /** What the domain says of the nodes a Flow's acts are on, so a lasting act is known again when its node moved (`../../answer-first/act-record/targets/`). */
+  actTargets?(scope: { projectId: string; flowId: string }): AutomationStudioAttemptActTargets;
+  /**
+   * Whether a call asks Core to admit its act at the point it sends it
+   * (`executeTool`'s `admitAct`), once it knows what it acts on and is
+   * permitted, rather than being admitted before it is handed over. Only the
+   * domain knows which of its calls do. Absent, none does.
+   */
+  admitsActsAtSend?(call: { toolId: string; value: JsonObject }): boolean;
   /**
    * What a call names, in words a person reads: the control its handle names
    * on the page the domain last showed, and the words it types or looks for --
@@ -369,6 +379,13 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
      * `permitted: true`; see `AutomationStudioHarnessOptionExecution.permission`.
      */
     permission: AutomationStudioActionPermissionCheck;
+    /**
+     * Core's record of what the task did, asked once and right before the act
+     * is sent, by a call `admitsActsAtSend` answers yes to
+     * (`../act-admission/`). Such a call sends its act only when admitted, and
+     * otherwise answers with the answer it is given.
+     */
+    admitAct?: AutomationStudioLlmActAdmission;
   }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
   /**
    * What the state was at one moment, as an opaque digest Core only ever
@@ -558,12 +575,9 @@ export type AutomationStudioPlanNodeResolution =
    * own route-effect form (`signRouteEffect`) and within its bound. Core writes it onto the plan node as
    * `routeSignatures.effect` where the build signed none, so a run that cannot find the control passes the step over
    * when the page already shows it (`./plan-parameter-resolution.ts`, t447). It only ever skips a step.
-   * `controlIntent` is contextual host evidence for this node only, outside its parameters. Only omission is absent;
-   * supplied metadata is validated as closed own data, and a malformed one refuses the node, but Core keeps nothing
-   * of it (`./plan/parameter-resolution.ts`, t1125). It grants no permission, effect class, repeat safety or
-   * automatic-clearing authority. A press that took an offer says so on the press itself (`tookOffer`).
+   * Any other key beside an answer is refused. A press that took an offer says so on the press itself (`tookOffer`).
    */
-  | { status: "resolved"; parameters: JsonObject; handleViews?: readonly AutomationStudioPlanHandleView[]; effect?: JsonObject; controlIntent?: AutomationStudioResolvedControlIntent }
+  | { status: "resolved"; parameters: JsonObject; handleViews?: readonly AutomationStudioPlanHandleView[]; effect?: JsonObject}
   | { status: "refused"; issueCodes: readonly string[]; issues?: readonly { code: string; field?: string; valid?: readonly string[] }[] }
   | { status: "needs_permission"; missing: readonly string[]; requestId: string | null };
 
@@ -733,6 +747,7 @@ function executionFor(binding: AutomationStudioLlmEvidenceRuntimeBinding, toolId
     // declares one, and otherwise the free look, which is where a domain says
     // "you are not there yet, and here is where you are meant to be".
     ...(startLocation === undefined ? {} : { startLocation }),
-    permission: input.permission
+    permission: input.permission,
+    ...(input.admitAct === undefined ? {} : { admitAct: input.admitAct })
   });
 }

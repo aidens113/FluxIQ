@@ -14,8 +14,9 @@ export type EnvironmentRecordedArrival = { sessionId: string; clientId: string; 
  * nothing kept here holds one. A view is then checked against the definition
  * (`checkEnvironmentView`); one that fails is not kept, and the session's
  * last good view stands. A session that disconnects is forgotten, and whatever
- * was kept for it elsewhere is told to go (`onLeft`). Nothing here waits:
- * settling is what the client reports on its view.
+ * was kept for it elsewhere is told to go (`onLeft`); an answer of its that
+ * comes after is kept nowhere. Nothing here waits: settling is what the client
+ * reports on its view.
  */
 export class EnvironmentViewStore {
   private readonly views = new Map<string, EnvironmentView>();
@@ -47,14 +48,23 @@ export class EnvironmentViewStore {
     return this.port.sessions().filter((session) => session.status === "ready" && this.views.has(session.sessionId)).map((session) => session.sessionId);
   }
 
-  /** Keeps a view an action's reply carried, checked as an arriving one is: its shape, then the definition. */
-  accept(sessionId: string, value: unknown, arrival?: Omit<EnvironmentViewArrival, "sessionId" | "view">): boolean {
+  /**
+   * Keeps a view an action's reply carried, checked as an arriving one is. Only
+   * for a session whose view is held, as every session a command was sent to has:
+   * one with none has left since.
+   */
+  accept(sessionId: string, value: unknown): boolean {
+    return this.views.has(sessionId) && this.keep(sessionId, value);
+  }
+
+  /** Keeps a view of a session that is connected, its first among them, once it passed the check: its shape, then the definition. */
+  keep(sessionId: string, value: unknown, arrival?: Omit<EnvironmentViewArrival, "sessionId" | "view">): boolean {
     const shaped = environmentViewSchema.safeParse(value);
     if (!shaped.success) {
       this.rejections.set(sessionId, shaped.error.issues.map((issue) => ({ path: issue.path.join("."), code: "environment.view_malformed", message: issue.message })));
       return false;
     }
-    const view = environmentViewWithoutSecrets(value as EnvironmentView);
+    const view = environmentViewWithoutSecrets(shaped.data as EnvironmentView);
     const checked = checkEnvironmentView(this.environment, view);
     if (!checked.ok) {
       this.rejections.set(sessionId, checked.issues);
@@ -100,7 +110,7 @@ export class EnvironmentViewStore {
     if (event.type === "client.state_update") {
       const update = event.message.payload;
       if (update.metadata?.domainId !== this.names.domainId || update.metadata?.inputId !== this.names.viewInput) return;
-      this.accept(meta.sessionId, update.state?.view, { clientId: meta.clientId, messageId: event.message.id, timestampMs: event.message.timestamp ?? Date.now() });
+      this.keep(meta.sessionId, update.state?.view, { clientId: meta.clientId, messageId: event.message.id, timestampMs: event.message.timestamp ?? Date.now() });
       return;
     }
     if (event.type === "client.recording_event") {

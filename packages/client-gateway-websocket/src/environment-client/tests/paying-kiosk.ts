@@ -1,5 +1,5 @@
-// A ticket kiosk that also takes payment: one act that can make a lasting
-// change (`pay`, moving money), for the tests of what a client answers about
+// A ticket kiosk that also takes payment: one act whose definition says
+// it makes a lasting change (`pay`, moving money), for the tests of what a client answers about
 // such an act when it no longer holds what became of it.
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 

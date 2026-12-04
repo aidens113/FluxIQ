@@ -43,13 +43,13 @@ async function reconnect(lane: Lane, sessionId: string): Promise<FakeSocket> {
 describe("createEnvironmentClient session lifecycle", () => {
   it("after a browser restart empties its storage, answers unknown and lasting, never not_seen, for a lasting act sent on the earlier session", async () => {
     const first = await ready({ storage: browserSessionStorage() }, { environment: payingKioskEnvironment });
-    command(first.socket(), "command.pay.1", "kiosk.pay", { target: "r-start" });
+    command(first.socket(), "command.pay.1", "kiosk.pay", { target: "r-start" }, true);
     await settle();
     await first.client.stop();
     FakeSocket.reset();
 
     const second = await ready({ storage: browserSessionStorage() }, { environment: payingKioskEnvironment, sessionId: "wire.2" });
-    second.socket().serverSays("server.reconcile_command", { commandId: "command.pay.1", sessionId: "wire.1", actionType: "kiosk.pay", parameters: { target: "r-start" } });
+    second.socket().serverSays("server.reconcile_command", { commandId: "command.pay.1", sessionId: "wire.1", actionType: "kiosk.pay", parameters: { target: "r-start" }, lasting: true });
     await settle();
     expect(sentOf(second.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.pay.1", state: "unknown", lasting: true });
   });
@@ -87,7 +87,7 @@ describe("createEnvironmentClient session lifecycle", () => {
     second.socket().serverSays("server.outstanding_commands", { sessionId: "wire.2", commands: [] });
     await settle();
     expect(await keys(storage)).toEqual([`${PREFIX}sessionHeld.wire.2`]);
-    second.socket().serverSays("server.reconcile_command", { commandId: "command.t2", sessionId: "wire.1", actionType: "kiosk.tap", parameters: { target: "r-start" } });
+    second.socket().serverSays("server.reconcile_command", { commandId: "command.t2", sessionId: "wire.1", actionType: "kiosk.tap", parameters: { target: "r-start" }, lasting: false });
     await settle();
     expect(sentOf(second.socket(), "client.reconcile_result")[0]!.payload).toEqual({ commandId: "command.t2", state: "unknown", lasting: false });
   });

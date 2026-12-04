@@ -22,7 +22,7 @@ import { automationStudioActivityAskPort, observeAutomationStudioEvidenceLoop } 
 import { automationStudioPersonNeededToolCalls } from "../../../../../runtime/automation-parking/index.ts";
 import { automationStudioFlowBootstrapInstructionColumns, automationStudioInstructedActs } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioFlowDraftStepCopy, automationStudioFlowDraftStepId } from "../../../../../runtime/flow-authoring/draft/index.ts";
-import { automationStudioFlowBootstrapDraftActs, automationStudioFlowDraftReplayClearedCode, automationStudioLlmProviderWithDomainInstructions, automationStudioNodeReplayStatus, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput, type AutomationStudioLlmEvidenceLoopResult } from "../../../../../runtime/llm/index.ts";
+import { automationStudioFlowBootstrapDraftActs, automationStudioFlowDraftReplayClearedCode, automationStudioLlmProjectedEach, automationStudioLlmProviderWithDomainInstructions, automationStudioNodeReplayStatus, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput, type AutomationStudioLlmEvidenceLoopResult } from "../../../../../runtime/llm/index.ts";
 import { runWithAutomationStudioLlmModelRole } from "../../../../../runtime/llm/role-routing/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY } from "../../../../../runtime/llm/decision-handlers/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA, AUTOMATION_STUDIO_ANSWER_FIRST_NOT_JUDGED_CODE, AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS, AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE, automationStudioAnswerFirstResultHolds } from "../completion/index.ts";
@@ -76,7 +76,7 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
   let lasting: Promise<ReadonlySet<string>> | undefined;
   // What the earlier rounds did and found, built once as this one starts (`../earlier-rounds/`, t1014): a fresh round reframes the conversation, never empties it.
   // A carried-on attempt's first round is a fresh round too: its trail holds what the earlier segments did, across the restart.
-  const earlier = round.ordinal > 1 || run.prior !== undefined ?automationStudioAnswerFirstEarlierRounds({ trail: run.trail, observedStateKeys: options.observedStateKeys, readRowsKey: binding.readRowsKey, deniedEvidenceKeys: binding.deniedEvidenceKeys }) : undefined;
+  const earlier = round.ordinal > 1 || run.prior !== undefined ?automationStudioAnswerFirstEarlierRounds({ trail: automationStudioLlmProjectedEach(binding.projectForModel, run.trail), observedStateKeys: options.observedStateKeys, readRowsKey: binding.readRowsKey, deniedEvidenceKeys: binding.deniedEvidenceKeys }) : undefined;
   const loop: AutomationStudioLlmEvidenceLoopInput = {
     ...input.limits.loop,
     // The purse's cost is what is told, and the only cost ending; a person's or a silence's wait is not the round's time.

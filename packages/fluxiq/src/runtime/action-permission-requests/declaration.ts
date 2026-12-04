@@ -47,6 +47,7 @@
 // it reads is taken out of the gate's reach.
 
 import { isAutomationStudioActionConsequence, type AutomationStudioActionConsequence } from "./consequences.ts";
+import { automationStudioActionQuestionRead, type AutomationStudioActionQuestionTarget, type AutomationStudioActionQuestionValue } from "../action-permissions/index.ts";
 import { readAutomationStudioResolvedActionEffect, type AutomationStudioResolvedActionEffect } from "../../framework/automation-service/nodes/action-effect/index.ts";
 
 /**
@@ -102,6 +103,15 @@ export type AutomationStudioActionDeclaration = {
    */
   control: { name: string; kind?: string; item?: string; dialog?: string; subject?: string; page?: string; scope?: string; resource?: string; place?: string; state?: string };
   verb: string;
+  /**
+   * Everything the act is on, in the act's own order, and every value it is made
+   * with, for the question a person is asked: a person is asked about the whole
+   * act. Their words are the domain's own to answer for (`question/`): only what
+   * it shows its model, and no secret. `control` stays the one the act is known
+   * by. Absent: the question names `control` alone.
+   */
+  targets?: readonly AutomationStudioActionQuestionTarget[];
+  values?: readonly AutomationStudioActionQuestionValue[];
   effect?: AutomationStudioActionEffect;
   /** Resolved trusted client floor, separate from model-authored consequences. */
   actionEffect?: AutomationStudioResolvedActionEffect;
@@ -165,6 +175,9 @@ export type AutomationStudioReadActionDeclaration = {
   controlPlace: string | null;
   controlState: string | null;
   verb: string;
+  /** What the act is on and with, as the question says it; empty where the domain said none. */
+  targets: AutomationStudioActionQuestionTarget[];
+  values: AutomationStudioActionQuestionValue[];
   /** Stated or, where the domain said nothing, `mutate`. */
   effect: AutomationStudioActionEffect;
   /** Present only when the client supplied a resolved floor. */
@@ -183,7 +196,7 @@ const PLACE_TOKEN = /^[A-Za-z0-9:_-]{1,128}$/;
  * only the gate knows what has already been shown.
  */
 export function readAutomationStudioActionDeclaration(value: unknown): AutomationStudioReadActionDeclaration {
-  if (!isRecord(value) || !hasOnlyFields(value, ["consequences", "control", "verb", "effect", "actionEffect"])) throw new AutomationStudioActionDeclarationError("declaration_shape");
+  if (!isRecord(value) || !hasOnlyFields(value, ["consequences", "control", "verb", "targets", "values", "effect", "actionEffect"])) throw new AutomationStudioActionDeclarationError("declaration_shape");
   const consequences = value.consequences;
   if (!Array.isArray(consequences) || consequences.length > 10) throw new AutomationStudioActionDeclarationError("consequences_missing");
   if (!consequences.every(isAutomationStudioActionConsequence)) throw new AutomationStudioActionDeclarationError("consequence_unrecognised");
@@ -200,6 +213,9 @@ export function readAutomationStudioActionDeclaration(value: unknown): Automatio
   // `mutate`: a domain that meant to say something about its action and
   // misspelled it must not be answered as though it had said nothing.
   if (value.effect !== undefined && value.effect !== "observe" && value.effect !== "mutate") throw new AutomationStudioActionDeclarationError("effect_invalid");
+  const targets = automationStudioActionQuestionRead.targets(value.targets);
+  const values = automationStudioActionQuestionRead.values(value.values);
+  if (targets === undefined || values === undefined) throw new AutomationStudioActionDeclarationError("question_invalid");
   let actionEffect: AutomationStudioResolvedActionEffect | undefined;
   if (value.actionEffect !== undefined) {
     try {
@@ -221,6 +237,8 @@ export function readAutomationStudioActionDeclaration(value: unknown): Automatio
     controlPlace: typeof control.place === "string" ? control.place : null,
     controlState: typeof control.state === "string" ? control.state : null,
     verb: value.verb,
+    targets,
+    values,
     effect: value.effect ?? "mutate"
   };
   if (actionEffect) declaration.actionEffect = actionEffect;

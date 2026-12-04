@@ -48,6 +48,9 @@ describe("Automation Studio harness option binding", () => {
     const referenceNow = Date.UTC(2026, 9, 31, 23, 59);
     await binding.executeTool({ callId: "dryrun.1.1", toolId: "erp.inspect", value: { period: "current" }, referenceNow });
     expect(executeTool).toHaveBeenCalledWith({ projectId: "project.one", flowId: "flow.one", callId: "dryrun.1.1", toolId: "erp.inspect", value: { period: "current" }, referenceNow, permission: expect.any(Function) });
+    const admitAct = async () => ({ admitted: true as const });
+    await binding.executeTool({ callId: "call.2", toolId: "erp.inspect", value: {}, admitAct });
+    expect(executeTool).toHaveBeenLastCalledWith({ projectId: "project.one", flowId: "flow.one", callId: "call.2", toolId: "erp.inspect", value: {}, permission: expect.any(Function), admitAct });
     expect(JSON.stringify(binding.tools)).not.toContain("referenceNow");
   });
 

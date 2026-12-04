@@ -9,6 +9,7 @@
 
 import type { AutomationStudioAttemptAct, AutomationStudioAttemptActClass, AutomationStudioAttemptActState } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../core/index.ts";
+import type { AutomationStudioAttemptActTargetForm } from "./targets/index.ts";
 
 export type AutomationStudioAttemptActStage = "exploration" | "forward" | "trial" | "run";
 
@@ -46,7 +47,7 @@ export type AutomationStudioAttemptActAdmission =
   | { kind: "run" }
   /** Identical and landed: refuse, no dispatch. `rowsUnclear`: several rows fit, and which this call is on cannot be told from the one done (`./record.ts`, "Rows nobody can tell apart"), so what would help is another thing to say. */
   | { kind: "already_done"; act: AutomationStudioAttemptAct; rowsUnclear?: true }
-  /** May have landed and no look since it was last refused: refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold"). */
+  /** May have landed and no look since it was last refused, or landed on the control a close call is on and not looked at since it was told (`./targets/other-inputs.ts`): refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold"). */
   | { kind: "look_first"; act: AutomationStudioAttemptAct };
 
 /** Whether a lasting call may now be sent (`../record.ts`, `begun`). `not_written`: it is not on the persisted record, so it must not be. */
@@ -93,6 +94,8 @@ export type AutomationStudioAttemptActEntry = AutomationStudioAttemptAct & {
   keys: string[];
   /** Digests of the handle form alone, kept apart because a handle names one control whichever row a call carries. */
   handleKeys: string[];
+  /** The saved nodes of an environment it was on, under each form it was seen in (`./targets/`). */
+  targets?: AutomationStudioAttemptActTargetForm[];
   /** Every row it may be on. More than one only where a sentence could not tell them apart. */
   rows: string[];
   /** The rows of the newest read when it was made, where it is on a row of a list and nothing says which: the next read says, by what it changed (`../record.ts`). */

@@ -1,6 +1,7 @@
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { EnvironmentClientPort } from "../client/index.ts";
+import type { EnvironmentDataCaptures } from "../data/index.ts";
 import type { EnvironmentDispatch } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import type { EnvironmentViewStore } from "../views/index.ts";
@@ -15,4 +16,6 @@ export type EnvironmentCallContext = {
   port: EnvironmentClientPort;
   dispatch: EnvironmentDispatch;
   views: EnvironmentRunViews;
+  /** Where the rows its reads come back with are captured; without one, a read's rows stay in the run. */
+  captures?: EnvironmentDataCaptures;
 };

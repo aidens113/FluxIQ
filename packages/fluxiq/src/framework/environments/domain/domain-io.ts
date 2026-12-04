@@ -2,7 +2,8 @@ import { environmentViewWithoutSecrets, withoutEnvironmentSecretValues, type Env
 import type { JsonObject } from "../../../core/index.ts";
 import type { DomainIoRegistration, InputAdapter, IoEnvelope, OutputAdapter, OutputDispatchRequest, OutputDispatchResult } from "../../../io/index.ts";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
-import type { EnvironmentDispatchOutcome, EnvironmentDispatchRequest } from "../dispatch/index.ts";
+import { environmentOutcomeResult } from "../adapter/index.ts";
+import { environmentDeclaredConsequences, type EnvironmentDispatchOutcome, type EnvironmentDispatchRequest } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import { environmentRecordedAct } from "../recording/index.ts";
 import type { EnvironmentViewStore } from "../views/index.ts";
@@ -40,7 +41,7 @@ export function environmentDomainIo(input: { environment: Environment; rules: En
   }));
   const outputs: OutputAdapter<JsonObject, JsonObject>[] = Object.entries(environment.actions).map(([name, action]) => {
     const outputId = names.action(name);
-    const run = async (request: OutputDispatchRequest<JsonObject>): Promise<OutputDispatchResult<JsonObject>> => outputResult(outputId, await dispatch({ outputId, parameters: request.payload ?? {}, commandContext: request.commandContext, signal: request.signal }));
+    const run = async (request: OutputDispatchRequest<JsonObject>): Promise<OutputDispatchResult<JsonObject>> => outputResult(outputId, await dispatch({ outputId, parameters: request.payload ?? {}, commandContext: request.commandContext, signal: request.signal, consequences: environmentDeclaredConsequences(request.metadata) }));
     return { definition: environmentOutputDefinition(names, name, action), mode: "request", dispatch: run, dispatchWithCommandContext: run };
   });
   return { domainId: names.domainId, inputs: [viewInput, ...recordedInputs], outputs };
@@ -50,10 +51,7 @@ function outputResult(outputId: string, outcome: EnvironmentDispatchOutcome): Ou
   return {
     ok: outcome.status === "succeeded",
     outputId,
-    status: outcome.status,
-    payload: outcome.payload,
-    ...(outcome.error === undefined ? {} : { error: outcome.error }),
-    ...(outcome.failure === undefined ? {} : { failure: outcome.failure }),
+    ...environmentOutcomeResult(outcome),
     ...(outcome.commandId === undefined ? {} : { metadata: { commandId: outcome.commandId } })
   };
 }

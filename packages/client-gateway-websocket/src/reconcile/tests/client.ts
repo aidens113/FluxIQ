@@ -22,6 +22,8 @@ export type ReconcileClientOptions = {
   legacyDurable?: boolean;
   /** The acknowledgement fails with this message, as a send that the socket refused. */
   acknowledgeFails?: string;
+  /** Which acts commit; by default the fake domain's own rule, which reads nothing Core sent. */
+  commits?: ClientGatewayCommandReconciliationDeps["commits"];
 };
 
 export function reconcileClient(area: ClientGatewayStorageArea, options: ReconcileClientOptions = {}) {
@@ -44,7 +46,7 @@ export function reconcileClient(area: ClientGatewayStorageArea, options: Reconci
       acknowledged.push(ack);
       order.push("ack");
     },
-    commits: (actionType: string, parameters: JsonObject | undefined) => actionType === "demo.press" || parameters?.submit === true,
+    commits: options.commits ?? ((actionType: string, parameters: JsonObject | undefined) => actionType === "demo.press" || parameters?.submit === true),
     interruptedResult: (record: ClientGatewayInFlightRecord, completedAt: number): ClientGatewayActionResult => ({
       commandId: record.commandId,
       status: record.committing ? "unknown" : "failed",

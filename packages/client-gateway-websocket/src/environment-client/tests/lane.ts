@@ -46,8 +46,9 @@ export function sentOf(socket: FakeSocket, type: string): Array<{ payload: Recor
   return socket.sent.filter((message) => message.type === type) as unknown as Array<{ payload: Record<string, unknown> }>;
 }
 
-export function command(socket: FakeSocket, commandId: string, actionType: string, parameters?: JsonObject): void {
-  socket.serverSays("server.execute_action", { commandId, actionType, ...(parameters === undefined ? {} : { parameters }) });
+/** A command as Core sends it: whether its act can last is Core's to say, not here by default. */
+export function command(socket: FakeSocket, commandId: string, actionType: string, parameters?: JsonObject, lasting = false): void {
+  socket.serverSays("server.execute_action", { commandId, actionType, lasting, ...(parameters === undefined ? {} : { parameters }) });
 }
 
 /**

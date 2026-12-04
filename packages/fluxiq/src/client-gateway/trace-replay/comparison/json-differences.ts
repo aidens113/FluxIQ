@@ -4,31 +4,33 @@
 // order)`. A path is dotted, with array items as `[n]`; the root is its own
 // prefix.
 
-export function clientGatewayTraceJsonDifferences(left: unknown, right: unknown, path: string, ordered: boolean): string[] {
-  if (Array.isArray(left) && Array.isArray(right)) return arrayDifferences(left, right, path, ordered);
-  if (isRecord(left) && isRecord(right)) return recordDifferences(left, right, path, ordered);
-  return Object.is(left, right) ? [] : [path];
-}
+import { deepFold } from "@fluxiq/contracts/core";
 
-function arrayDifferences(left: readonly unknown[], right: readonly unknown[], path: string, ordered: boolean): string[] {
-  if (left.length !== right.length) return [path];
+export function clientGatewayTraceJsonDifferences(whole: unknown, other: unknown, from: string, ordered: boolean): string[] {
   const differences: string[] = [];
-  for (let index = 0; index < left.length; index += 1) differences.push(...clientGatewayTraceJsonDifferences(left[index], right[index], `${path}[${index}]`, ordered));
+  deepFold<Pair, void>({ left: whole, right: other, path: from, missing: false }, ({ left, right, path, missing }) => {
+    const before = differences.length;
+    if (Array.isArray(left) && Array.isArray(right) && left.length === right.length) {
+      return { inner: left.map((item: unknown, index): Pair => ({ left: item, right: right[index] as unknown, path: `${path}[${index}]`, missing: false })), close: () => undefined };
+    }
+    if (missing || !isRecord(left) || !isRecord(right)) {
+      if (missing || !Object.is(left, right) || Array.isArray(left)) differences.push(path);
+      return { result: undefined };
+    }
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return {
+      inner: [...new Set([...leftKeys, ...rightKeys])].map((key): Pair => ({ left: left[key], right: right[key], path: path === "" ? key : `${path}.${key}`, missing: !Object.hasOwn(left, key) || !Object.hasOwn(right, key) })),
+      close: () => {
+        if (ordered && differences.length === before && leftKeys.join("\u0000") !== rightKeys.join("\u0000")) differences.push(`${path} (key order)`);
+      }
+    };
+  });
   return differences;
 }
 
-function recordDifferences(left: Record<string, unknown>, right: Record<string, unknown>, path: string, ordered: boolean): string[] {
-  const differences: string[] = [];
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  for (const key of new Set([...leftKeys, ...rightKeys])) {
-    const child = path === "" ? key : `${path}.${key}`;
-    if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key)) differences.push(child);
-    else differences.push(...clientGatewayTraceJsonDifferences(left[key], right[key], child, ordered));
-  }
-  if (ordered && differences.length === 0 && leftKeys.join("\u0000") !== rightKeys.join("\u0000")) differences.push(`${path} (key order)`);
-  return differences;
-}
+/** Two values being compared, where they are, and whether only one side has one. */
+type Pair = { left: unknown; right: unknown; path: string; missing: boolean };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

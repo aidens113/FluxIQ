@@ -587,6 +587,7 @@ describe("run musp4h2f: a refused amendment says what is still to do, and a move
     const [next] = nexts(feedback);
     expect(next).toContain("a press has no value to vary");
     expect(next).toContain("found by its words");
+    expect(next).toContain("never bound, except to {\"$row\": <field>} where that field of the row is a node");
     expect(next).toContain("Bind only a value a step typed, or a read's condition");
     expect(next).toContain("Leave step 9 as it is");
     expect(next).toContain("Still not done on the checklist: a2, a2.quantity, a3, a3.size. Go on with those.");
@@ -594,6 +595,7 @@ describe("run musp4h2f: a refused amendment says what is still to do, and a move
     const reason = (feedback.reasons as Record<string, string>).bind_new_key!;
     expect(reason).not.toContain("as the draft shows it");
     expect(reason).toContain("a press has no value to vary");
+    expect(reason).toContain("its one binding is {\"$row\": <field>}, where that field of the row is a node");
     expect(feedback.instruction).toContain("next, beside a refusal");
   });
 

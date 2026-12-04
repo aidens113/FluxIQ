@@ -154,7 +154,7 @@ describe("createEnvironmentClient command reconciliation", () => {
 
   it("never answers not_seen for a command sent on a session its storage never recorded", async () => {
     const lane = await ready();
-    lane.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0", actionType: "kiosk.tap", parameters: { target: "r-start" } });
+    lane.socket().serverSays("server.reconcile_command", { commandId: "command.before", sessionId: "wire.0", actionType: "kiosk.tap", parameters: { target: "r-start" }, lasting: false });
     lane.socket().serverSays("server.reconcile_command", { commandId: "command.bare" });
     await settle();
     expect(sentOf(lane.socket(), "client.reconcile_result").map((message) => message.payload)).toEqual([

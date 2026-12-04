@@ -14,7 +14,10 @@ import type { EnvironmentViewCheck } from "./result.ts";
 export function checkEnvironmentView(environment: Environment, view: EnvironmentView): EnvironmentViewCheck {
   const issues: EnvironmentViewIssue[] = [];
   const firstAt = new Map<string, string>();
-  const visit = (node: EnvironmentNode, path: string): void => {
+  // Each node with the place it sits at, in view order; a list of what is left to visit, so depth never matters.
+  const left: { node: EnvironmentNode; path: string }[] = view.nodes.map((node, index) => ({ node, path: `nodes[${index}]` })).reverse();
+  for (let at = left.pop(); at !== undefined; at = left.pop()) {
+    const { node, path } = at;
     const first = firstAt.get(node.ref);
     if (first === undefined) firstAt.set(node.ref, path);
     else issues.push({ path, code: "environment.duplicate_ref", message: `this node has the same ref as the node at ${first}.` });
@@ -32,8 +35,8 @@ export function checkEnvironmentView(environment: Environment, view: Environment
         issues.push({ path: `${path}.secret`, code: "environment.secret_value_sent", message: `"${name}" is marked secret, so its value must be left out of the view; only its name is sent.` });
       }
     }
-    node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`));
-  };
-  view.nodes.forEach((node, index) => visit(node, `nodes[${index}]`));
+    const children = node.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) left.push({ node: children[index]!, path: `${path}.children[${index}]` });
+  }
   return issues.length === 0 ? { ok: true } : { ok: false, issues };
 }

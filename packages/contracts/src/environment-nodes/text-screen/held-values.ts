@@ -20,15 +20,18 @@ export function environmentHeldValues(values: readonly unknown[]): EnvironmentHe
     }
   };
   const visited = new WeakSet<object>();
-  const visit = (value: unknown): void => {
+  // What is left to walk, the next one last: a list rather than calls inside calls, so depth never matters.
+  const left: unknown[] = [...values].reverse();
+  while (left.length > 0) {
+    const value = left.pop();
     if (typeof value === "string") hold(environmentTextTokens(value));
     else if (typeof value === "number") {
       if (Number.isFinite(value)) hold([[numberKey(value)]]);
     } else if (typeof value === "object" && value !== null && !visited.has(value)) {
       visited.add(value);
-      for (const item of Array.isArray(value) ? value : Object.values(value)) visit(item);
+      const items: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+      for (let index = items.length - 1; index >= 0; index -= 1) left.push(items[index]);
     }
-  };
-  for (const value of values) visit(value);
+  }
   return { byFirstKey };
 }

@@ -1,5 +1,5 @@
 import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
-import type { JsonValue } from "@fluxiq/contracts/core";
+import { deepFold, type JsonValue } from "@fluxiq/contracts/core";
 import { environmentTextHoldsValue, environmentValueHoldsValue, screenEnvironmentText, type EnvironmentHeldValues } from "@fluxiq/contracts/environment-nodes";
 
 /** The code the fixed withheld sentence carries when a client screens its own result. */
@@ -24,13 +24,13 @@ export function screenEnvironmentClientResult(result: ClientGatewayActionResult,
 }
 
 function screenValue(value: JsonValue, held: EnvironmentHeldValues): JsonValue {
-  if (typeof value === "string") return screenEnvironmentText(value, held, CODE);
-  if (typeof value === "number") return Number.isFinite(value) && environmentTextHoldsValue(String(value), held) ? screenEnvironmentText(String(value), held, CODE) : value;
-  if (Array.isArray(value)) return value.map((item) => screenValue(item, held));
-  if (value === null || typeof value !== "object") return value;
-  let withheldKeys = 0;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-    const name = environmentTextHoldsValue(key, held) ? `withheld_${(withheldKeys += 1)}` : key;
-    return [name, screenValue(item as JsonValue, held)];
-  }));
+  return deepFold<JsonValue, JsonValue>(value, (at) => {
+    if (typeof at === "string") return { result: screenEnvironmentText(at, held, CODE) };
+    if (typeof at === "number") return { result: Number.isFinite(at) && environmentTextHoldsValue(String(at), held) ? screenEnvironmentText(String(at), held, CODE) : at };
+    if (Array.isArray(at)) return { inner: at, close: (items) => items };
+    if (at === null || typeof at !== "object") return { result: at };
+    let withheldKeys = 0;
+    const names = Object.keys(at).map((key) => (environmentTextHoldsValue(key, held) ? `withheld_${(withheldKeys += 1)}` : key));
+    return { inner: Object.values(at) as JsonValue[], close: (items) => Object.fromEntries(names.map((name, index) => [name, items[index]!])) };
+  });
 }

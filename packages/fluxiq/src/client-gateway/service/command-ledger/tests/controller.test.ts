@@ -140,12 +140,14 @@ describe("durable gateway command controller infrastructure", () => {
     cycle.self = cycle;
     let deep: unknown = null;
     for (let i = 0; i < 65; i++) deep = { child: deep };
+    expect(() => Controller.digest(deep)).toThrow();
     let getterCalls = 0;
     const getter = Object.defineProperty({}, "payload", { enumerable: true, get: () => {
       getterCalls++;
       return "must not execute";
     } });
-    for (const value of [undefined, { missing: undefined }, Number.NaN, Infinity, new Date(), new Map(), sparse, extra, symbolic, cycle, deep, getter, Object.defineProperty({}, "hidden", { value: 1 })]) expect(() => clientGatewayCommandResultDigest(value)).toThrow();
+    expect(clientGatewayCommandResultDigest(deep)).toMatch(/[a-f0-9]{64}$/u);
+    for (const value of [undefined, { missing: undefined }, Number.NaN, Infinity, new Date(), new Map(), sparse, extra, symbolic, cycle, getter, Object.defineProperty({}, "hidden", { value: 1 })]) expect(() => clientGatewayCommandResultDigest(value)).toThrow();
     expect(getterCalls).toBe(0);
     const reordered = new Proxy([1, 2], { ownKeys: () => ["1", "0", "length"] });
     expect(clientGatewayCommandResultDigest(reordered)).toBe(clientGatewayCommandResultDigest([1, 2]));

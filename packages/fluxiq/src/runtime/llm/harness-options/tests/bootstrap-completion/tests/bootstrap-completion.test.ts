@@ -5,7 +5,10 @@ import { webDomainNodeDefinitionsFixture } from "../../../../../flow-authoring/b
 import { automationStudioInstructedActsChecklist } from "../../../../../flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../../../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceParseCompletionCheck } from "../../../../evidence-loop-decision.ts";
+import type { AutomationStudioLlmEvidenceRuntimeBinding } from "../../../binding.ts";
 import { checkAutomationStudioFlowBootstrapCompletion } from "../../../bootstrap-completion.ts";
+
+type Resolver = NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["resolvePlanNodeParameters"]>;
 import { automationStudioPlanNodeHandleSites } from "../../../plan/index.ts";
 
 // What a model is told when the plan it completed is refused, and what is no
@@ -22,22 +25,19 @@ const registry = new AutomationStudioNodeRegistry([...canonicalBuiltinAutomation
 const extractList = { item: "li.product", fields: { name: ".name" } };
 const NEWLINE = String.fromCharCode(10);
 
-// The host's control-intent companion is held to its contract and kept nowhere: nothing read the sidecar a completion
-// used to return once the candidate controller was gone (t1125 item 6), and a model's own `controlIntents` is no input.
-it("returns the same completion whether or not the host's resolution named a control intent, and no intent beside it", async () => {
+// The control-intent companion is gone: a model's own `controlIntents` is no input, and a host answer that still sends a
+// `controlIntent` is refused as an unexpected key.
+it("refuses a host resolution that sends a control intent, and returns no intent beside a plain one", async () => {
   const result = { summary: "Read rows", plan: planWith({ extractList }), controlIntents: { 'primary.scrape': { intent: "accept", responseOnly: true } } };
   const check = (withIntent: boolean) => checkAutomationStudioFlowBootstrapCompletion({ result, projectId: "project.1", flowId: "flow.1", registry, resolution,
-    binding: { resolvePlanNodeParameters: ({ parameters }) => ({ status: "resolved", parameters, ...(withIntent ? { controlIntent: { intent: "accept" as const } } : {}) }) } });
+    binding: { resolvePlanNodeParameters: (({ parameters }) => ({ status: "resolved" as const, parameters, ...(withIntent ? { controlIntent: { intent: "accept" as const } } : {}) })) satisfies Resolver } });
   const plain = await check(false);
-  const annotated = await check(true);
   expect(plain.ok, JSON.stringify(plain)).toBe(true);
-  expect(annotated.ok, JSON.stringify(annotated)).toBe(true);
-  if (!plain.ok || !annotated.ok) return;
-  expect(annotated).not.toHaveProperty("controlIntents");
-  expect(Object.keys(annotated)).toEqual(Object.keys(plain));
-  expect(JSON.stringify(annotated.buildPlan)).toBe(JSON.stringify(plain.buildPlan));
-  expect(JSON.stringify(annotated.buildPlan)).not.toContain("controlIntent");
-  expect(Object.hasOwn(annotated.check, "controlIntents")).toBe(false);
+  if (!plain.ok) return;
+  expect(plain).not.toHaveProperty("controlIntents");
+  expect(JSON.stringify(plain.buildPlan)).not.toContain("controlIntent");
+  expect(Object.hasOwn(plain.check, "controlIntents")).toBe(false);
+  expect((await check(true)).ok).toBe(false);
 });
 
 function planWith(parameters: JsonObject): JsonObject {
