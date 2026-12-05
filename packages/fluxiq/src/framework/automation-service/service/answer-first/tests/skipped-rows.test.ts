@@ -24,7 +24,7 @@ const [ATLAS, BIRDS, CLOCKS, DUNES] = TITLES as [string, string, string, string]
 const PERMITTED = { instruction: LOAN_TASK, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing" as const] };
 const press = (title: string, over: { add?: true } = { add: true }) => runNode(`renew.${title.replace(/\W+/gu, "-")}`, RENEW_LOAN, { title }, ["modify_existing"], over);
 /** A purse with room for the read and two presses, and little past them. */
-const TIGHT = { ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true };
+const TIGHT = { ...PERMITTED, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true };
 /** The model takes every step of its Flow out, by the numbers the draft shows it. */
 const dropAll = (request: AutomationStudioLlmTaskRequest) => {
   const draft = request.context.evidenceLoop?.evidence.find((entry) => entry.toolId === "core.flow_draft")?.value as { steps?: Array<{ step: number; inResult?: boolean }> } | undefined;
@@ -60,7 +60,7 @@ describe("rows skipped as already done", () => {
     const lane = await laterAttempts(cleanups, { titles: TITLES });
     // Left out of the Flow, so nothing is run before the rounds, and only its record carries. Since t1037 every call that
     // worked joins the draft, so the model drops what it ran (`dropAll`), where it used to leave out `add`.
-    await lane.attempt({ ...TIGHT, maxTotalEstimatedCostUsd: 0.17, script: [readLoans("read", {}), press(ATLAS, {}), press(BIRDS, {}), dropAll] });
+    await lane.attempt({ ...TIGHT, budgetUsd: 0.17, script: [readLoans("read", {}), press(ATLAS, {}), press(BIRDS, {}), dropAll] });
     const second = await lane.attempt({ ...PERMITTED, script: [readLoans("list"), press(CLOCKS, {}), press(DUNES, {}), complete("All renewed and listed.")] });
     expect(second.answer.attempt.status).toBe("achieved");
     expect(second.answer.result).not.toHaveProperty("skippedAsDone");

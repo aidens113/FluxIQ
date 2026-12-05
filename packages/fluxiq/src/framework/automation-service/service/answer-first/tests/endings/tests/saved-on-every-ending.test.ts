@@ -19,7 +19,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 /** A purse with room for three decisions and little past them: a call is held at four cents, and one is kept back for the judge (as `carry-on.test.ts`). */
-const TIGHT = { instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.13, keepLooking: true };
+const TIGHT = { instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, costUsd: 0.04, budgetUsd: 0.13, keepLooking: true };
 /** The first attempt's honest work up to its repeat, with no forward run and no completion: what a budget that goes mid-round leaves. */
 const written = () => [readLoans(), runNode("first", RENEW_LOAN, { title: ATLAS }, ["modify_existing"], { add: true }), repeatOverRows()];
 type Read = Parameters<typeof outcomeRead>[0];
@@ -68,7 +68,7 @@ describe("every ending keeps the best attempt where it is read", () => {
 
   it("budget_out with the purse gone at the judge: the same", async () => {
     const attempt = await scriptedAttempt({
-      instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, resolver: { maxTotalEstimatedCostUsd: 0.1 }, keepLooking: true,
+      instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, budgetUsd: 0.1, keepLooking: true,
       // The completion's own reply bills far past its estimate, so what was kept back no longer pays for the check (as `judge.test.ts`).
       wrapProvider: (provider) => ({
         ...provider,
@@ -129,7 +129,7 @@ describe("every ending keeps the best attempt where it is read", () => {
 
   it("budget_out with a draft that could not be assembled: the steps stay as notes, and saved says so (the paid run's shape)", async () => {
     const attempt = await scriptedAttempt({
-      instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 }, resolver: { maxTotalEstimatedCostUsd: 0.3 },
+      instruction: LOAN_TASK, taskProcessing: { process: {} }, ...PERMITTED, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 }, budgetUsd: 0.3,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }), keepLooking: true,
       script: [unassembled()]
     }, cleanups);

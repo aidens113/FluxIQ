@@ -4,6 +4,7 @@
 // the full guidance, with no byte budget (`../../flow-draft/entry.ts`). The row
 // still says what the decision saw, so a reader of a run can confirm it.
 
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import { describe, expect, it, vi } from "vitest";
 // This directory's barrel first, and deliberately: `runtime/loop-limits/`
 // imports back into it, so reached before it this file evaluates
@@ -83,7 +84,7 @@ describe("what the record says about the draft the model was shown", () => {
 
   it("the live build profile carries no evidence or draft byte limit", () => {
     const decide = async () => complete;
-    const live = automationStudioFlowBootstrapEvidenceLoopLimits({});
+    const live = automationStudioFlowBootstrapEvidenceLoopLimits({}, FLUXNODE_DEFAULT_BUDGET_USD);
     expect(Object.keys(live.loop).sort()).toEqual(["budget", "minToolCalls"]);
     const limits = resolveLimits({ tools, decide, executeTool: pressing, ...live.loop });
     expect(limits).toBeDefined();

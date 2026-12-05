@@ -44,8 +44,15 @@ export type ModelProvider<Request extends ModelRequest = ModelRequest> = {
    * run's ledger, under the call's own cost ceiling, so a small request is not
    * held at the price of a full context window. Optional: a provider that does
    * not say is reserved at the call's ceiling.
+   *
+   * Given `cacheHitInputTokens`, it is instead what a call costs that its
+   * provider's cache serves that much of: those tokens at the cache-read rate,
+   * the rest at the plain input rate, the reply at the output rate. The count
+   * of decisions left prices the coming decisions so (`../../llm/loop-budget.ts`,
+   * t1146), while the purse still holds each call at its worst case. A provider
+   * that prices no cache reads answers this as it answers the worst case.
    */
-  estimateCostUsd?(tokens: { inputTokens: number; outputTokens: number }): number;
+  estimateCostUsd?(tokens: { inputTokens: number; outputTokens: number; cacheHitInputTokens?: number }): number;
   /**
    * The provider that serves `request`, where this one hands requests to others
    * by what they ask: a run's model per role (`../../llm/role-routing/`). A

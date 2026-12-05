@@ -170,7 +170,7 @@ describe("lasting acts across attempts", () => {
   const twoOfFour = (site: { busy: Set<string> }) => {
     site.busy.add(CLOCKS);
     site.busy.add(DUNES);
-    return { ...honestFirstAttempt(), costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: honestFirstAttempt().script.slice(0, -1) };
+    return { ...honestFirstAttempt(), costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: honestFirstAttempt().script.slice(0, -1) };
   };
 
   it("a budget-out that did two of four: the same words do the other two and never the first two, and a Run again after an achieved one does all four again", async () => {
@@ -220,7 +220,7 @@ describe("a count carried across attempts", () => {
   it("three of one control, cut off by the purse after two: the same words press the third and no more", async () => {
     const TASK = "Renew the card three times on my library account.";
     const { lane, target } = await siteLane(cleanups);
-    const first = await lane.attempt({ instruction: TASK, taskProcessing: ACTION_ONLY, ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: [pressCardByHand("c1"), pressCardByHand("c2")] });
+    const first = await lane.attempt({ instruction: TASK, taskProcessing: ACTION_ONLY, ...PERMITTED, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: [pressCardByHand("c1"), pressCardByHand("c2")] });
     expect(first.answer.attempt.status).toBe("budget_out");
     expect(target.library.renewals.card).toBe(2);
     const second = await lane.attempt({ instruction: TASK, ...PERMITTED });

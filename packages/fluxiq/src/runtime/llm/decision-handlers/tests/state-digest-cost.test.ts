@@ -8,6 +8,7 @@
 // executeTool call that looks. So the two counts below are what the person saw.
 
 // The llm barrel first: `runtime/loop-limits/` imports back into it.
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID,
   automationStudioLlmRunNodeTool,
@@ -84,7 +85,7 @@ async function replay(script: Script, mode: Mode, options: { outcomes?: Record<n
     shown.set(iteration, structuredClone([...request.evidence]));
     return script[iteration] ?? { kind: "complete", result: { done: true } };
   };
-  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({});
+  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({}, FLUXNODE_DEFAULT_BUDGET_USD);
   try {
     const result = await runAutomationStudioLlmEvidenceLoop({
       tools: [tool],

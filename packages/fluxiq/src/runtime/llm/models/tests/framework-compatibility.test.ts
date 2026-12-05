@@ -9,5 +9,6 @@ it("keeps canonical model classes, registries and retry execution identical at l
   expect(errors.normalizedAutomationStudioLlmProviderFailure).toBe(normalizedAutomationStudioLlmProviderFailure);
   expect(models.AUTOMATION_STUDIO_DEEPSEEK_MODELS).toBe(AUTOMATION_STUDIO_DEEPSEEK_MODELS);
   expect(retry.automationStudioLlmProviderCall).toBe(automationStudioLlmProviderCall);
-  expect(Object.keys(models)).toContain("AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD");
+  expect(Object.keys(models)).toContain("AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD");
+  expect(Object.keys(models)).not.toContain("AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD");
 });

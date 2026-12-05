@@ -212,7 +212,7 @@ describe("a later attempt at the same task", () => {
   it("ends budget_out where the purse will not pay for the judge, and keeps what the run read", async () => {
     const lane = await laterAttempts(cleanups);
     await lane.attempt(firstAttempt);
-    const second = await lane.attempt({ maxTotalEstimatedCostUsd: 0.01, costUsd: 0.04 });
+    const second = await lane.attempt({ budgetUsd: 0.01, costUsd: 0.04 });
     expect(second.judgeCalls).toHaveLength(0);
     expect(second.decisions).toHaveLength(0);
     // No round decided anything after the run, so nothing was worked out: it says so.
@@ -281,7 +281,7 @@ describe("what carries between attempts", () => {
 
   it("the attempt before it ran out: what landed is carried and never pressed again, and the round is told", async () => {
     const lane = await laterAttempts(cleanups);
-    const first = await lane.attempt({ instruction: CARD_TASK, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing"], maxTotalEstimatedCostUsd: 0.1, costUsd: 0.04, keepLooking: true, script: [readLoans(), pressCard()] });
+    const first = await lane.attempt({ instruction: CARD_TASK, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing"], budgetUsd: 0.1, costUsd: 0.04, keepLooking: true, script: [readLoans(), pressCard()] });
     expect(first.answer.attempt.status).toBe("budget_out");
     expect(lane.target.library.renewals.card).toBe(1);
     const second = await lane.attempt({ instruction: CARD_TASK, permittedConsequences: ["modify_existing"] });
@@ -292,7 +292,7 @@ describe("what carries between attempts", () => {
 
   it("another task ran on the Flow since: its record is not carried, and this task's own acts still are, so nothing is pressed twice", async () => {
     const lane = await laterAttempts(cleanups);
-    await lane.attempt({ instruction: CARD_TASK, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing"], maxTotalEstimatedCostUsd: 0.1, costUsd: 0.04, keepLooking: true, script: [readLoans(), pressCard()] });
+    await lane.attempt({ instruction: CARD_TASK, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing"], budgetUsd: 0.1, costUsd: 0.04, keepLooking: true, script: [readLoans(), pressCard()] });
     expect(lane.target.library.renewals.card).toBe(1);
     await lane.attempt({ instruction: "Renew the card again on my library account.", taskProcessing: null, permittedConsequences: ["modify_existing"], script: [runNode("other", RENEW_LOAN, { title: "Atlas of Rivers" }, ["modify_existing"], { add: true }), complete("Renewed.")] });
     expect((await lane.actsOn())?.acts.map((act) => act.rowIdentity ?? act.id)).not.toContain("card");

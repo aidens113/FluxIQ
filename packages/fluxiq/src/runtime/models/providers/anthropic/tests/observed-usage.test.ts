@@ -19,10 +19,11 @@ async function observedUsage(usage: Record<string, unknown>): Promise<{ observed
 }
 
 describe("a call's observed usage", () => {
-  it("carries what the reply wrote to the cache, and the summary stays as every other reader holds it", async () => {
+  // The summary carries the write too (t1146): the count of decisions left prices coming decisions from what is cached.
+  it("carries what the reply wrote to the cache, in the step log and in the summary every reader holds", async () => {
     const { observed, returned } = await observedUsage({ input_tokens: 100, output_tokens: 30, cache_read_input_tokens: 50, cache_creation_input_tokens: 20 });
     expect(observed).toMatchObject({ inputTokens: 170, cacheHitInputTokens: 50, cacheMissInputTokens: 120, cacheWriteInputTokens: 20 });
-    expect(returned).not.toHaveProperty("cacheWriteInputTokens");
+    expect(returned).toMatchObject({ inputTokens: 170, cacheHitInputTokens: 50, cacheMissInputTokens: 120, cacheWriteInputTokens: 20 });
   });
 
   it("says none were written when the reply wrote none", async () => {

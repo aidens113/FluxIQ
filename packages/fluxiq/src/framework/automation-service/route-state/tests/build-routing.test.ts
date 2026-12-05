@@ -13,6 +13,7 @@
 // loop, the same script and the same fake page as the new one.
 
 // The llm barrel first: `runtime/loop-limits/` imports back into it.
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import {
   automationStudioLlmRunNodeTool,
   runAutomationStudioLlmEvidenceLoop,
@@ -161,7 +162,7 @@ async function build(script: Script, routing: Routing, options: {
     return code ? { ok: false, issueCodes: [code], feedback: { code, instruction: "Fix it." } } : { ok: true };
   };
   const tool = automationStudioLlmRunNodeTool({ nodeIds: [NAVIGATE, CLICK, SNAPSHOT], ...(options.freeFirstLook === false ? {} : { initial: { node: SNAPSHOT, parameters: {}, consequences: [] } }) })!;
-  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({});
+  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({}, FLUXNODE_DEFAULT_BUDGET_USD);
   let result: Build["result"];
   try {
     result = await runAutomationStudioLlmEvidenceLoop({

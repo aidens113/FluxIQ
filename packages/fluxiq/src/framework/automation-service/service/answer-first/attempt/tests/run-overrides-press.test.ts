@@ -59,7 +59,7 @@ describe("a press on a FluxNode's attempt runs under the attempt's overrides", (
 
   it("Carry on sets the frame the attempt kept", async () => {
     const { lane: made, options } = await lane({ taskKey: KEY, judge: "off", runOverrides: FRAME });
-    const first = await runWithAutomationStudioRunOverrides(FRAME, async () => await made.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: [readLoans()] }));
+    const first = await runWithAutomationStudioRunOverrides(FRAME, async () => await made.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: [readLoans()] }));
     expect(first.answer.attempt.status).toBe("budget_out");
 
     options.now = undefined;

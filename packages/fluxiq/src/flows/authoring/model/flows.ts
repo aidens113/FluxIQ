@@ -6,7 +6,7 @@ import type { AutomationStudioFlowExpansionReferences } from "./flow-adaptation.
 import type { AutomationStudioFlowRegion, AutomationStudioFlowRegionHandoff } from "./regions.ts";
 import { AUTOMATION_STUDIO_FLOW_SIZE_SETTING } from "./flow-size/index.ts";
 import { AUTOMATION_STUDIO_TOKENS_PER_RUN_DEFAULT_CLEARED_KEY } from "./tokens-per-run/index.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD } from "./run-cost-ceiling/index.ts";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 
 export type { AutomationStudioFlowScope } from "../../executable/index.ts";
 import type { AutomationStudioFlowScope } from "../../executable/index.ts";
@@ -250,8 +250,10 @@ export function defaultAutomationStudioFlowSettingsMetadata(): JsonObject {
     allowExternalSideEffects: true,
     requireApprovalForDestructiveChanges: false,
     requireApprovalForExternalSideEffects: false,
-    // A user-facing default, independent of an isolated test runtime's ceiling.
-    maxEstimatedCostUsdPerRun: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD
+    // What the panel shows as the Flow's cost limit until a person sets one: the one default
+    // budget. A run is held to a Flow's limit only once a person chose it
+    // (`runtime/answer-first/attempt-purse/explicit-limit.ts`).
+    maxEstimatedCostUsdPerRun: FLUXNODE_DEFAULT_BUDGET_USD
   };
   return {
     adaptationModeVersion: AUTOMATION_STUDIO_INTERVENTION_MODE_VERSION,
