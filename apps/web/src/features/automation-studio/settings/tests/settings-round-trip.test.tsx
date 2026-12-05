@@ -86,12 +86,6 @@ const SETTINGS_ROUND_TRIP_VALUES: FlowSettingsDraft = {
   llmProvider: "deepseek",
   llmModel: "deepseek-v4-pro",
   llmSecretKeyId: "key.deepseek",
-  llmMaxInputTokens: "1234",
-  llmMaxOutputTokens: "555",
-  llmMaxTotalTokens: "4000",
-  llmTimeoutSeconds: "11",
-  llmMaxCostUsd: "0.11",
-  llmRetryCount: "0",
   adaptationPolicyId: "policy.custom",
   resultCheckEnabled: false,
   resultCheckShape: "linear_decay",
@@ -274,7 +268,7 @@ describe("Flow settings form", () => {
     flowId: "flow.one",
     name: "Flow",
     updatedAt: 8,
-    settings: { llm: { provider: "deepseek", model, secretKeyId: "key.deepseek", execution: { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 } } },
+    settings: { llm: { provider: "deepseek", model, secretKeyId: "key.deepseek" } },
     inputs: [],
     outputs: []
   });

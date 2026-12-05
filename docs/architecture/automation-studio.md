@@ -581,15 +581,17 @@ actions. The consequence permission gate still asks before a consequential act
 `permission_required`; see
 [What a recovery may do that outlasts it](#what-a-recovery-may-do-that-outlasts-it).
 
-Flow Settings exposes only DeepSeek and the configured model set, selects only
-enabled Secret Keys metadata in global or current Flow scope, and persists
-per-request input/output/total token limits, a call limit, timeout,
-estimated-cost cap, and a zero-retry Flow-setting policy. That persisted
-setting is not the provider retry allowance: every call passes through Core's
-provider-retry seam described above. The settings API rejects totals above
-50,000, input-plus-output reservations above the total, call limits outside one
-through 64, retries other than zero, timeouts above 25 seconds, and cost caps
-above USD 0.25. Runtime Debug exposes separate **LLM diagnosis** and **Diagnose
+Flow Settings exposes Core's supported providers and configured model set
+(DeepSeek and Anthropic/Claude), selects only enabled Secret Keys metadata in
+global or current Flow scope, and persists `llmProvider`, `llmModel`, and
+`llmSecretKeyId`. It stores no per-request `llmExecutionSettings` (input/output/total
+token limits, call count, timeout, per-call estimated-cost cap, or provider
+retries): no run read them (a run's money is its purse, t1146, and call limits
+come from Core's model setup), so t1149 removed them from the form, save
+payload, settings projection, fingerprint, and new Flows, and
+`update-flow-settings` refuses `llmExecutionSettings` as no longer a Flow
+setting. Every live call still passes through Core's provider-retry seam
+described above. Runtime Debug exposes separate **LLM diagnosis** and **Diagnose
 and propose adaptation** modes, which start a run with the matching
 `runIntent`; it does not offer `explore_and_adapt`, which is reachable through
 the API. Server failures are presented as fixed, sanitized messages.

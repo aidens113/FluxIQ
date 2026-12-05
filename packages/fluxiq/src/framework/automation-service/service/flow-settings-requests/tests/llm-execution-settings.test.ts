@@ -1,37 +1,14 @@
-// Covers ../llm-execution-settings.ts.
+// Covers ../llm-execution-settings.ts and ../update.ts.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD } from "../../../../../flows/authoring/model/index.ts";
-import { assertFlowLlmExecutionSettings } from "../index.ts";
+import { assertFlowLlmExecutionSettings, updateFlowSettingsForRequest } from "../index.ts";
 
-describe("Flow LLM execution settings API validation", () => {
-  const valid = {
-    llmProvider: "deepseek",
-    llmModel: "deepseek-flash",
-    llmExecutionSettings: {
-      tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 },
-      maxCalls: 1,
-      timeoutMs: 20000,
-      maxEstimatedCostUsd: 0.25,
-      retryCount: 0
-    }
-  };
+describe("Flow LLM settings API validation", () => {
+  const valid = { llmProvider: "deepseek", llmModel: "deepseek-flash" };
 
-  it("accepts any whole call count, past the old ceiling of 250: nothing reads it (t1131)", () => {
+  it("accepts a supported provider and model", () => {
     expect(() => assertFlowLlmExecutionSettings(valid)).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 8 } })).not.toThrow();
-    // An iterating recovery needs more than the eight calls the old ceiling allowed.
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 9 } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 251 } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 100_000 } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, timeoutMs: 25_000 } })).not.toThrow();
-  });
-
-  it("t1131 finding 17: a call count is optional, and absent means no count", () => {
-    const { maxCalls: _count, ...without } = valid.llmExecutionSettings;
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: without })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...without, maxCalls: Number.MAX_SAFE_INTEGER + 1 } })).toThrow(/limit/);
   });
 
   it("accepts Claude settings and rejects explicit cross-provider model binding", () => {
@@ -40,26 +17,45 @@ describe("Flow LLM execution settings API validation", () => {
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmProvider: "anthropic" })).toThrow(/does not belong/);
   });
 
-  it("rejects unsupported providers, oversized totals, calls, retries, timeout, and cost", () => {
+  it("rejects unsupported providers", () => {
     expect(() => assertFlowLlmExecutionSettings({ ...valid, llmProvider: "openai" })).toThrow(/DeepSeek/);
-    // The bound is the model's context window, 1,000,000 tokens: 64,001 is a legal setting now.
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, tokenLimits: { maxInputTokens: 992_000, maxOutputTokens: 8_000, maxTotalTokens: 1_000_000 } } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, tokenLimits: { ...valid.llmExecutionSettings.tokenLimits, maxTotalTokens: 1_000_001 } } })).toThrow(/limit/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 0 } })).toThrow(/limit/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxCalls: 2.5 } })).toThrow(/limit/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, retryCount: 1 } })).toThrow(/retries/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, timeoutMs: 25001 } })).toThrow(/limit/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxEstimatedCostUsd: 0 } })).toThrow(/cost/);
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD + 0.01 } })).toThrow(/cost/);
   });
 
-  // Live run run-musq0b1m-0472cfa0 (2026-10-03): the Lab ran a build under a
-  // $0.30 ceiling, pinned that limit on the Flow, and this check refused it
-  // against a literal $0.25 left from before the ceiling became configurable,
-  // after the whole build had been paid for. A Flow may pin any limit the run
-  // cost ceiling itself may take.
-  it("accepts any cost limit the configurable run cost ceiling may take", () => {
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxEstimatedCostUsd: 0.3 } })).not.toThrow();
-    expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: { ...valid.llmExecutionSettings, maxEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD } })).not.toThrow();
+  // t1149: no run read the per-request cost, token, timeout, retry or call limits a Flow
+  // stored; a run's money is its purse. The request refuses them as unknown.
+  it("refuses the per-request execution settings, whatever they hold", () => {
+    for (const execution of [
+      { maxEstimatedCostUsd: 0.25 },
+      { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 } },
+      { timeoutMs: 20000 },
+      { retryCount: 0 },
+      { maxCalls: 1 },
+      { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 },
+      {},
+      null
+    ]) expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: execution })).toThrow(/no longer a Flow setting/);
+  });
+
+  it("refuses llmExecutionSettings on update-flow-settings without saving, and drops any legacy copy on ordinary saves", async () => {
+    const legacyExecution = { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 };
+    let stored: any = { flowId: "flow.1", metadata: { llmProvider: "deepseek", llmModel: "deepseek-flash", llmExecutionSettings: legacyExecution } };
+    const saveFlow = vi.fn(async (input: { flow: unknown }) => { stored = input.flow; });
+    const service = {
+      getFlow: async () => stored,
+      saveFlow,
+      getFlowMetadataDetail: async () => ({ flowId: "flow.1", settings: { llm: { provider: "deepseek", model: "deepseek-v4-pro" } } })
+    } as unknown as Parameters<typeof updateFlowSettingsForRequest>[0];
+
+    await expect(updateFlowSettingsForRequest(service, "project.1", "flow.1", {
+      flow: { metadata: { ...valid, llmExecutionSettings: { maxEstimatedCostUsd: 0.25 } } }
+    })).rejects.toThrow(/no longer a Flow setting/);
+    expect(saveFlow).not.toHaveBeenCalled();
+
+    await updateFlowSettingsForRequest(service, "project.1", "flow.1", {
+      flow: { metadata: { llmProvider: "deepseek", llmModel: "deepseek-v4-pro" } }
+    });
+    expect(saveFlow).toHaveBeenCalledTimes(1);
+    expect(stored.metadata).not.toHaveProperty("llmExecutionSettings");
+    expect(stored.metadata).toMatchObject({ llmProvider: "deepseek", llmModel: "deepseek-v4-pro" });
   });
 });
