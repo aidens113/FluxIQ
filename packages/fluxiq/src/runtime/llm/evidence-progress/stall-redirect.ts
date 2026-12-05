@@ -38,20 +38,6 @@
 // CALL LIMIT THAT RANDOMLY JUST RESETS EVERYTHING"). Only the result, the purse
 // or a person's Stop ends a task.
 //
-// **The stall is usually a symptom, and the redirection names the cause.** On
-// `run-mulum3x7-18ceeb75` the spinning at iterations 13-19 and 21-33 followed
-// one fact: at iteration 20 Core refused completion with
-// `bootstrap.cannot_answer_instruction`, `recordProducerPresent: false` -- the
-// instruction asked for a table and no step of the draft produced one. Every
-// repeat after that was the model circling a gap it had been told about once,
-// ten decisions earlier, and then never again, because the refusal left the
-// evidence window and the loop's own count of refusals-in-a-row reset on the
-// next tool call. So the loop keeps the latest completion check's answerability
-// and its refusal codes until the model tries to finish again, and every
-// redirection leads with what is still missing for the plan to answer the
-// instruction. What the model already has is secondary; what it lacks is the
-// point.
-//
 // (A planning loop's way forward, t569, and a candidate loop's receipt were
 // said here too; both loops went with the old build modes, t1114 B16.)
 //
@@ -61,7 +47,6 @@
 // is Core's, and quotes only the control words the draft entry already shows.
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import type { AutomationStudioLlmEvidenceLoopAnswerability } from "../evidence-loop/index.ts";
 
 /** The evidence entry the loop's no-progress redirection arrives under. */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID = "core.no_progress";
@@ -83,8 +68,6 @@ export type AutomationStudioLlmEvidenceStallRedirectInput = {
   lastIssueCodes: readonly string[];
   /** Whether finishing is on the table at all this iteration. */
   canComplete: boolean;
-  /** What the latest completion check found the plan could and could not answer, when one ran. */
-  answerability?: AutomationStudioLlmEvidenceLoopAnswerability | undefined;
   /**
    * The acts on the acts checklist that no step in the Flow does yet, by id
    * (`../loop-configuration.ts`, `draft.actsMissing`). What the build still owes,
@@ -102,29 +85,11 @@ export type AutomationStudioLlmEvidenceStallRedirectInput = {
 };
 
 /**
- * What the plan still lacks to answer the instruction, by Core's own reading of
- * the latest completion check -- or nothing when the check found no gap or has
- * not run. Only one gap exists in that reading today: the instruction asks for
- * a set of records and no step produces or saves one
- * (`../../flow-bootstrap/answerability/check.ts`).
- */
-export function automationStudioLlmEvidenceStillMissing(answerability: AutomationStudioLlmEvidenceLoopAnswerability | undefined): "record_producer" | undefined {
-  if (!answerability?.recordsRequested) return undefined;
-  return answerability.recordProducerPresent || answerability.recordStorePresent ? undefined : "record_producer";
-}
-
-const RECORDS_MISSING = "Your last attempt to finish was refused because the instruction asks for a set of records and no step in your draft produces or saves one"
-  + " (stillMissing: record_producer). That is what is missing, and nothing you have already run supplies it: repeating it cannot."
-  + " Your next step is to run the node that reads those records -- the list the instruction is about, on the page where it is -- and keep that step in the draft."
-  + " Complete only once the draft has it.";
-
-/**
  * The redirection itself: what the model already has, what it is missing, and
  * that the way out is to finish the draft rather than to ask again.
  */
 export function automationStudioLlmEvidenceStallRedirect(input: AutomationStudioLlmEvidenceStallRedirectInput): JsonObject {
   const issueCodes = [...new Set(input.lastIssueCodes.filter((code) => ISSUE_CODE.test(code)))];
-  const stillMissing = automationStudioLlmEvidenceStillMissing(input.answerability);
   return {
     ok: false,
     code: "llm_evidence_loop.no_progress",
@@ -133,9 +98,8 @@ export function automationStudioLlmEvidenceStallRedirect(input: AutomationStudio
     draftStepsSoFar: input.proposableSteps,
     completionAttempts: input.completionAttempts,
     ...(issueCodes.length ? { lastCompletionIssueCodes: issueCodes } : {}),
-    ...(stillMissing ? { stillMissing } : {}),
     ...(actsMissing(input).length ? { actsMissing: actsMissing(input) } : {}),
-    instruction: instruction(input, issueCodes.length > 0, stillMissing)
+    instruction: instruction(input, issueCodes.length > 0)
   };
 }
 
@@ -180,10 +144,8 @@ function nextOwed(owed: readonly string[]): string {
   return owed.find((id) => id.startsWith(`${act}.`)) ?? first;
 }
 
-function instruction(input: AutomationStudioLlmEvidenceStallRedirectInput, refused: boolean, stillMissing: "record_producer" | undefined): string {
-  // What is missing leads, because it is the only sentence here that says what
-  // to do next rather than what not to do again.
-  const said = stillMissing ? [RECORDS_MISSING] : [];
+function instruction(input: AutomationStudioLlmEvidenceStallRedirectInput, refused: boolean): string {
+  const said: string[] = [];
   const owed = actsMissing(input);
   if (owed.length) {
     const id = nextOwed(owed);
@@ -201,11 +163,11 @@ function instruction(input: AutomationStudioLlmEvidenceStallRedirectInput, refus
     const next = named?.said !== undefined
       ? ` Step ${named.step} names ${id}, and the checklist says it is not done (${named.todo}): ${named.said}`
       : named?.todo === "step_only_opens_its_choices"
-      ? ` Step ${named.step} only opened the page where ${id}'s choices are made and does not do ${id}: on that page, after its choices, run the step that does ${id} with act ${id}.`
+      ? ` Step ${named.step} only opened the view where ${id}'s choices are made and does not do ${id}: on that view, after its choices, run the step that does ${id} with act ${id}.`
       : named
         ? ` Step ${named.step} already names ${id}, and the checklist says it is not done because ${named.todo}: correct step ${named.step} for that reason. Do not run another step for ${id}, and never act yourself on an item your listing left out.`
         : ` Your next step is the one that does ${id}: run it with act ${id}.`;
-    said.push(`The acts checklist still has ${owed.join(", ")} not done by any step in your Flow (actsMissing). Going back to a page you have already been on, or pressing what you already pressed, does not do them.`
+    said.push(`The acts checklist still has ${owed.join(", ")} not done by any step in your Flow (actsMissing). Going back to a view you have already been on, or pressing what you already pressed, does not do them.`
       + `${next} Complete only once no act is missing.`);
   }
   said.push(
@@ -217,15 +179,13 @@ function instruction(input: AutomationStudioLlmEvidenceStallRedirectInput, refus
       ? `Your draft already holds ${input.proposableSteps} step(s) that would be proposed if you finished now. Read the draft entry and build on it.`
       : `Your draft holds no step that could be proposed yet, so finishing now would produce nothing. The next thing to do is run a step that produces what the instruction asks for.`
   );
-  // With a gap named above, "complete now" would contradict it, so neither of
-  // these is said.
-  if (!stillMissing && refused) {
+  if (refused) {
     said.push(`You have tried to finish ${input.completionAttempts} time(s) and lastCompletionIssueCodes says what refused the last one.`
       + ` That refusal is the only thing between your draft and a finished Flow: correct exactly it.`);
-  } else if (!stillMissing && !owed.length && input.completionAttempts === 0 && input.proposableSteps > 0 && input.canComplete) {
+  } else if (!owed.length && input.completionAttempts === 0 && input.proposableSteps > 0 && input.canComplete) {
     said.push(`You have not tried to finish yet. If the draft answers the instruction, complete now.`);
   }
   // No countdown follows (t1049): no count of steps without progress ends anything, so none is said.
-  said.push(stillMissing || owed.length ? "Do the missing step." : "Do something you have not done, or complete.");
+  said.push(owed.length ? "Do the missing step." : "Do something you have not done, or complete.");
   return said.join(" ");
 }

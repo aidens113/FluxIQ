@@ -31,8 +31,8 @@ describe("a covered press refused as a repeat", () => {
       expect(said).toMatch(/nothing was pressed/u);
       expect(said).toMatch(/refused the same way until that layer is gone/u);
       expect(said).toMatch(/under sameAsCall, names the layer and, where it can, the controls that close it/u);
-      expect(said).toMatch(/Press one of those first, or another control inside that layer -- never a control the page marks as covered by it/u);
-      expect(said).toMatch(/Then this press may be made again: a call made after the page has changed is not a repeat/u);
+      expect(said).toMatch(/Press one of those first, or another control inside that layer -- never a control the view marks as covered by it/u);
+      expect(said).toMatch(/Then this press may be made again: a call made after the view has changed is not a repeat/u);
       expect(said).toContain("Repeats refused in a row are caught as a repeat, and you decide how to go on.");
       expect(said).not.toMatch(/use a different control or a different input/u);
     }
@@ -45,7 +45,7 @@ describe("a covered press refused as a repeat", () => {
     expect(said).not.toMatch(/Flow so far|amend the draft/u);
   });
 
-  it("runs again once a press that closes the layer changed the page", () => {
+  it("runs again once a press that closes the layer changed the view", () => {
     const press = { node: "web.click", parameters: { target: "t4" } };
     const refused: AutomationStudioLlmEvidenceCallOutcome = {
       callId: "p1", toolId: "core.run_node", input: press, stateBefore: "layered", stateAfter: "layered", effect: "mutate", proposes: true,

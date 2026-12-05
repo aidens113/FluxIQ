@@ -4,3 +4,4 @@ export * from "./declaration.ts";
 export * from "./task.ts";
 export * from "./bound.ts";
 export * from "./inputs.ts";
+export * from "./completion.ts";

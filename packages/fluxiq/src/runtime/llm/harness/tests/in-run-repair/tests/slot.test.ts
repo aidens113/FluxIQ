@@ -23,12 +23,14 @@ describe("a runtime patch that is not an in-run repair", () => {
   // The digest was re-taken once, when t492 moved the run id and the node id
   // behind the instruction and the policy (`../context-packet.ts`) for the
   // provider cache: the same keys and values, so the same length, in a new order.
+  // And once when t1146 took the $0.25 constant out of a request that names no
+  // cost limit: it carries the server's bound, 10, so two bytes fewer.
   it("is byte-identical to the request built before the slot existed", async () => {
     const result = await runAutomationStudioLlmHarness(notInRun());
     const bytes = JSON.stringify(result.request);
-    expect(bytes.length).toBe(2941);
+    expect(bytes.length).toBe(2939);
     expect(Object.keys(result.request.context)).toEqual(["schemaVersion", "taskKind", "stage", "promptVersion", "projectId", "flowId", "instructions", "policyGates", "runId", "nodeId", "failureEvidence", "metadata"]);
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe("5317e954e83c40532a00022347e49aee0489f24261f20af0528515b4f8b6aed0");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("bea29427714cd216eb8297881011c9608572500a30711c3494930b15d2d313c4");
     expect(result.request.context.instructions.instructionIds).not.toContain(IN_RUN_ID);
     expect(result.request.context).not.toHaveProperty("inRunRepair");
   });
@@ -52,7 +54,7 @@ describe("an in-run repair request", () => {
       return result.request.context.instructions.instructions.find((instruction) => instruction.instructionId === IN_RUN_ID)?.body;
     };
     const body = AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION.body;
-    expect(await bodyUnder({ prompts: { "core.in_run_repair": { mode: "append", text: "Prefer the site's own retry control." } } })).toBe(`${body}\n\nPrefer the site's own retry control.`);
+    expect(await bodyUnder({ prompts: { "core.in_run_repair": { mode: "append", text: "Prefer the environment's own retry control." } } })).toBe(`${body}\n\nPrefer the environment's own retry control.`);
     expect(await bodyUnder({ prompts: { "core.in_run_repair": { mode: "replace", text: "Do anything." } } })).toBe(body);
   });
 
@@ -60,7 +62,7 @@ describe("an in-run repair request", () => {
     const body = AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION.body;
     expect(body).toContain("The run is held at the step that failed");
     expect(body).toContain("Change only the named unit.");
-    expect(body).toContain("prefer `add_handler`: give it a `when` made of conditions the page shows now");
+    expect(body).toContain("prefer `add_handler`: give it a `when` made of conditions the view shows now");
     expect(body).toContain("a completion check that is true once the interruption is gone");
     expect(body).toContain("Otherwise use `replace_unit` for the named unit, or one of the other patch kinds offered.");
     expect(body).toContain("That attempt is the fix's trial");
@@ -157,7 +159,7 @@ describe("the in-run repair instruction", () => {
   const SITE_WORDS = /store|shop|marketplace|retail|bigbox|crossborder|classified|auction|photo|social|network|feed|company|website|professional|product|seller|listing|follow|like\b|post\b|profile|resume|vacanc|apply/iu;
   const LAB_TASK_WORDS = /friend|earbud|kettle|basket|cart\b|towel|napkin|dish soap|pickup|watchlist|bid\b|auction|coupon|connection|invitation|saved item|classified|giveaway|glaze|moon jar|quote|gas engineer|job|rust role|group post|feed|digest|open day|rating|shirt|colour|size\b|quantity|rate limit|brightaisle|farbazaar|valueridge|kerbfind|guildline|hammerline|circleway|voltbay|tidewell/iu;
 
-  it("names none of the ten realistic scenarios, their sites or their tasks", () => {
+  it("names none of the ten realistic scenarios, their environments or their tasks", () => {
     const text = `${AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION.title}\n${AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION.body}`;
     for (const scenario of SCENARIOS) {
       expect(text.toLowerCase()).not.toContain(scenario);

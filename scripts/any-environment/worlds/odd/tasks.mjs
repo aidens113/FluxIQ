@@ -78,10 +78,9 @@ export default [
     inputs: [{ amount: 5 }, { amount: 11 }, { amount: 2 }, { amount: 40 }],
     simulate(request) {
       noWithheld(request);
-      const asked = askedOf(request, hiddenKey);
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task changes one drawer and asks for no data.")),
-        step("fill", (callId) => runNode(callId, "odd.restock", { target: idOf(request, '"North drawer"'), amount: Number(asked.amount) }, ["modify_existing"]))
+        step("fill", (callId) => runNode(callId, "odd.restock", { target: idOf(request, '"North drawer"'), amount: { $input: "amount" } }, ["modify_existing"]))
       ], "The north drawer holds the items put in.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -98,10 +97,9 @@ export default [
     node: setDial,
     inputs: [{ value: 17 }, { value: 63 }, { value: 4 }, { value: 99 }],
     simulate(request) {
-      const asked = askedOf(request, setDial);
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task turns a dial and asks for no data.")),
-        step("turn", (callId) => runNode(callId, "odd.set_number", { target: idOf(request, '"Number dial"'), value: Number(asked.value) }, ["modify_existing"]))
+        step("turn", (callId) => runNode(callId, "odd.set_number", { target: idOf(request, '"Number dial"'), value: { $input: "value" } }, ["modify_existing"]))
       ], "The dial is at the number asked for.");
     },
     oracle({ before, after, acts, inputs }) {

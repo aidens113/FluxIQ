@@ -112,8 +112,31 @@ DeepSeek reads the same request and caches its longest shared prefix itself.
   is not on offer, and is refused if asked. The schema is words the model reads, not
   something the provider holds it to.
 
+- The tools offered are the same list, in the same order, from a loop's first decision
+  to its last. Anthropic renders the tools first in its cached prefix, so one tool added
+  or taken away discards everything a decision wrote to the cache. A tool that carries
+  the loop's opening look (an environment's `core.show_more`) is offered from the first
+  decision: the opening is Core's own call with an input only Core sends, its answer
+  answers that input again, and every call the model makes asks something new
+  (`runtime/llm/repeat-policy.ts`). Before t1147 it was held back until an act had run,
+  and live runs of 2026-12-04 wrote about 17,000 tokens to the cache twice per explored
+  task. `core.run_flow` is offered from the first decision and refused by name until a
+  step can run. The proof drives an environment's FluxNode run and holds every part up
+  to each marker of one decision to the next decision's bytes
+  (`runtime/llm/anthropic/tests/environment-run-cache-prefix.test.ts`).
+
 What still changes the head, each once: completion first being offered, on a loop with
-no opening call; `core.run_flow` first offered once the draft has a step to run; and a new stage's `promptVersion`.
+no opening call; and a new stage's `promptVersion`. A tool whose domain declares
+`repeatPolicy: "after_mutation"` (Core's built-in state snapshot) is still left out of
+the offer until an act has run, which changes the head each time it does; that rule
+belongs in the loop's admission, not its offer.
+
+**Caching is Core's own.** The stable prefix is decided in Core's provider-neutral
+request building (`runtime/llm/provider-task/request-messages.ts`), so a provider that
+caches a prefix by itself (DeepSeek) reads it as one that is told where (Anthropic, whose
+markers Core's Anthropic provider places). Every path that asks a model through Core gets
+it: a FluxNode run through the SDK with its default options, any client, a repair, a
+judge continuing its decider. No client, option or setting is needed, and none turns it on.
 
 **What the model reads of its draft.** The whole list of steps on every decision, in
 `core.flow_draft` after the marker, as ever. Its long constant guidance goes in the

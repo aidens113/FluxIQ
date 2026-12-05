@@ -79,7 +79,7 @@ import { automationStudioAnswerFirstAttemptStoreOf } from "../attempt-store/inde
 import { automationStudioAnswerFirstCarriedOpening, automationStudioAnswerFirstCarryOnScope, automationStudioAnswerFirstNotBegun, type AutomationStudioAnswerFirstCarriedOpening, type AutomationStudioAnswerFirstCarryOnHold } from "../carry-on/index.ts";
 import { AutomationStudioAnswerFirstClientLeft, automationStudioAnswerFirstClientMissing, automationStudioAnswerFirstClientsOf, automationStudioAnswerFirstLeftAnswers, automationStudioAnswerFirstWaitsAtStart } from "../client-wait/index.ts";
 import { automationStudioAnswerFirstCallerApplied, automationStudioAnswerFirstScopeGate } from "../caller/index.ts";
-import { automationStudioAnswerFirstPermissionAtStart } from "../chat-permission/index.ts";
+import { automationStudioAnswerFirstDeclinedWords, automationStudioAnswerFirstPermissionAtStart } from "../chat-permission/index.ts";
 import { automationStudioAnswerFirstCompletionCheck, automationStudioAnswerFirstReplayOf, automationStudioAnswerFirstShownSummary } from "../completion/index.ts";
 import { automationStudioAnswerFirstFlowRunEngineOf } from "../flow-run/index.ts";
 import { automationStudioFlowHumanness } from "../../flow-settings/index.ts";
@@ -260,6 +260,7 @@ async function stagedThenRounds(run: AutomationStudioAnswerFirstAttemptRun, bega
     started = true;
     const asked = await automationStudioAnswerFirstPermissionAtStart({ owner: input.owner, stores: input.stores, projectId: input.projectId, flowId: input.flowId, instructionText: input.instructionText, taskActs: [...(input.taskActs ?? []), ...classes], permissions: run.permissions, carriedOn: run.prior !== undefined && !automationStudioAnswerFirstNotBegun(run.prior) });
     run.permissions.closeAsking();
+    run.declined = asked.declined;
     unanswered = asked.outcome === "unanswered" && input.cancellation.signal()?.aborted !== true;
     if (unanswered) throw new Error(PERMISSION_UNANSWERED);
   };
@@ -290,6 +291,7 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
   return await automationStudioAnswerFirstOfflineAfterDraft({
     offline: input.offline, explored, ending,
     stopped: () => stoppedByStop(run),
+    declined: () => automationStudioAnswerFirstDeclinedWords(run.declined ?? []),
     purseOut: () => purse.refusal !== undefined || run.completion.state.purseRefused === true || purse.leftUsd() <= 0,
     check: (started) => {
       automationStudioAnswerFirstStandInOf(run);
@@ -404,7 +406,6 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   const completion = automationStudioAnswerFirstCompletionCheck({
     instructions: input.instructionText,
     rows: async () => result.rows(),
-    readsRan: () => sink.readsAnswered() > 0,
     emptyResult: () => result.emptyRefusal(),
     processingReadiness: async () => {
       const readiness = result.readiness();
@@ -566,7 +567,7 @@ async function carriedOn(run: AutomationStudioAnswerFirstAttemptRun, carried: Au
       const restored = automationStudioAnswerFirstRestoreResult({ evidence, steps: run.steps, batches: entries ?? [], source: (datasetId) => run.sink.summary(datasetId) });
       if (restored.entries.length) run.result.restored(restored.entries, evidence?.sourceReplacements);
       if (!restored.ok) run.result.sourceUnavailable(restored.reason, restored.evidence ?? evidence);
-    } catch { run.result.sourceUnavailable("The original contributing page provenance could not be read. Repair its stored reference or collect the full source evidence again; a preview cannot stand in for it."); }
+    } catch { run.result.sourceUnavailable("The original contributing read provenance could not be read. Repair its stored reference or collect the full source evidence again; a preview cannot stand in for it."); }
   } else if (shown?.previewRows.length) run.result.carried(run.steps, shown.previewRows, shown.datasetId);
   if (!copied.ok) automationStudioAnswerFirstSay("Part of the record was not written", "I am carrying on, but some of the rows found so far could not be brought along. I will read them again if I need them.");
   automationStudioAnswerFirstSay("Carrying on", "Carrying on from where it got to.");

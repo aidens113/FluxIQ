@@ -197,10 +197,7 @@ export function packAutomationStudioLlmContext(input: AutomationStudioLlmHarness
       // through the context and not through the instruction, because no
       // instruction a person writes names it: they say what they want done, and
       // only the caller knows where the Flow is meant to do it.
-      ...(input.flowBootstrap.startLocation === undefined ? {} : { startLocation: input.flowBootstrap.startLocation }),
-      // Every offered node, whole: the catalog is not fitted to any budget
-      // (`../../flow-bootstrap/plan/catalog.ts`).
-      instructionText: instructions.instructions.map((instruction) => `${instruction.title}\n${instruction.body}`).join("\n")
+      ...(input.flowBootstrap.startLocation === undefined ? {} : { startLocation: input.flowBootstrap.startLocation })
     })
     : undefined;
   const routing = catalogContext && input.flowBootstrap?.routing ? packRoutingContext(input.flowBootstrap.routing, deniedEvidenceKeys) : undefined;

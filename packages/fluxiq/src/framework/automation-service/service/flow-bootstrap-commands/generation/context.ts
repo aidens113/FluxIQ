@@ -32,8 +32,7 @@ export function automationStudioFlowBootstrapGenerationContext(input: {
   const size = automationStudioFlowBootstrapSizeLimitsOf(input.parent);
   const bootstrapInstructionText = resolvedInstructions.instructions.map((instruction) => `${instruction.title}\n${instruction.body}`).join("\n");
   emitAutomationStudioBuildRequest(resolvedInstructions.instructions);
-  const bootstrapContext = buildAutomationStudioFlowBootstrapContext({ registry: input.registry, resolution: input.resolution, size, instructionText: bootstrapInstructionText });
+  const bootstrapContext = buildAutomationStudioFlowBootstrapContext({ registry: input.registry, resolution: input.resolution, size });
   if (!bootstrapContext.nodeCatalog.length) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.node_catalog_unavailable");
-  if (bootstrapContext.catalogSelection.missingRequiredTerms.length) throw flowBootstrapPhaseFailure("pre_provider_validation", undefined, "flow_bootstrap.required_capabilities_unavailable");
   return { resolvedInstructions, size, bootstrapInstructionText, bootstrapContext, originalSource };
 }

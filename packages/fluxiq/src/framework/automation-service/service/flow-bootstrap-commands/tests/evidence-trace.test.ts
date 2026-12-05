@@ -61,10 +61,9 @@ describe("the trace stored on a build", () => {
       nodeId: "web.output.dom-extract_list",
       amended: 9,
       amendmentsRefused: [{ step: 4, reason: "no_such_step" }],
-      progress: { draftRevisionBefore: 2, draftRevisionAfter: 3, pageState: "unchanged", draftState: "changed", answerabilityState: "unobserved" },
+      progress: { draftRevisionBefore: 2, draftRevisionAfter: 3, pageState: "unchanged", draftState: "changed" },
       draftChange: { targetedStepIds: ["d2"], appliedCount: 1, refusedCount: 0, keptStepCount: 3, rerunStepId: "d2" },
       draft: { bytes: 649, budget: 4_096, steps: 3, instructionBytes: 120, unlisted: 1, withoutInput: 1 },
-      answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false, issueCode: "bootstrap.cannot_answer_instruction" },
       restoredStep: { step: 1, withdrawnAs: "exploratory" },
       usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 }
     };
@@ -74,7 +73,7 @@ describe("the trace stored on a build", () => {
       expect(cleaned[member], `sanitizeEvidenceLoopTrace dropped \`${member}\``).toBeDefined();
     }
     const [published] = evidenceTraceAuditDetail([{ ...full, at: 1_700_000_000_000 }]).steps as Array<Record<string, unknown>>;
-    for (const member of ["toolId", "iteration", "effectApplied", "actionability", "resultCode", "resultReason", "nodeId", "evidenceBytes", "amended", "amendmentsRefused", "progress", "draftChange", "draft", "answerability", "restoredStep", "at", "usage"]) {
+    for (const member of ["toolId", "iteration", "effectApplied", "actionability", "resultCode", "resultReason", "nodeId", "evidenceBytes", "amended", "amendmentsRefused", "progress", "draftChange", "draft", "restoredStep", "at", "usage"]) {
       expect(published?.[member], `the published step dropped \`${member}\``).toBeDefined();
     }
     expect(published?.resultReason).toBe("node_not_runnable_here");
@@ -151,10 +150,9 @@ describe("the trace stored on a build", () => {
     const [row] = sanitizeEvidenceLoopTrace([{
       iteration: 2,
       decision: "complete",
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "private prose", draftState: "unchanged", answerabilityState: "unobserved" } as never,
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "private prose", draftState: "unchanged" } as never,
       draftChange: { targetedStepIds: ["an id with spaces"], appliedCount: 0, refusedCount: 1, keptStepCount: 1 } as never,
-      draft: { bytes: 20, budget: 100, steps: 2, instructionBytes: 10, withoutInput: 3 } as never,
-      answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false, issueCode: "private prose" } as never
+      draft: { bytes: 20, budget: 100, steps: 2, instructionBytes: 10, withoutInput: 3 } as never
     }]);
 
     expect(row).toEqual({ iteration: 2, decision: "complete" });

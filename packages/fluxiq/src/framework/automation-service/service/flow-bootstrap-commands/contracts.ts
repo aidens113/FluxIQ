@@ -218,9 +218,10 @@ export type AutomationStudioAnswerFirstCallerOptions = {
   scope?: AutomationStudioAnswerFirstCallerScope;
   /**
    * This attempt's Flow input values, by name (a FluxNode's inputs; fluxnode-plan N2). A saved Flow's
-   * run gets them as its run inputs, so a step bound to an input runs with this attempt's value; and the
-   * draft this attempt saves has every fixed step value equal to one of them bound to that input
-   * (`../answer-first/flow-run/input-bound-steps.ts`), with the value as its default. No model reads them.
+   * run gets them as its run inputs, so a step bound to an input runs with this attempt's value. The
+   * model is shown them by name (`../answer-first/attempt/inputs-entry.ts`) and binds a step to one by
+   * writing `{"$input": <name>}` where it uses it, with this attempt's value as the default; a fixed
+   * value equal to one is never bound for being equal (t1144).
    */
   inputs?: Readonly<Record<string, JsonValue>>;
   /**

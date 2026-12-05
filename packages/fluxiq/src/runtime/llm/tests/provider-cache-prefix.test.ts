@@ -460,7 +460,7 @@ function loopRequest(iteration: number, gathered: Array<{ callId: string; toolId
         outputSchema: AUTOMATION_STUDIO_FLOW_BOOTSTRAP_OUTPUT_SCHEMA,
         nodeCatalog,
         catalogTruncated: true,
-        catalogSelection: { usedBytes: Buffer.byteLength(JSON.stringify(nodeCatalog), "utf8"), requiredTerms: [], missingRequiredTerms: [] },
+        catalogSelection: { usedBytes: Buffer.byteLength(JSON.stringify(nodeCatalog), "utf8") },
         ...(describedNodes.length ? { describedNodes } : {})
       },
       evidenceLoop

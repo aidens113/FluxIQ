@@ -4,7 +4,7 @@ type Container = JsonValue[] | { [key: string]: JsonValue };
 
 /**
  * `value` with no default on any state binding to a secret input (`{"$state":{"path":<secret>}}`). The
- * attempt saves such a binding with none (`../../answer-first/flow-run/input-bound-steps.ts`); an export
+ * attempt saves such a binding with none (`../../answer-first/flow-run/without-secret-defaults.ts`); an export
  * checks again, so even a Flow saved before secrets were declared, or by another path, never hands one
  * out. A copy only where something was dropped. Every level is checked, however deep, on a stack of its own
  * (t1131 finding 16): this is a guard on what leaves, so it never stops short of the document's end.

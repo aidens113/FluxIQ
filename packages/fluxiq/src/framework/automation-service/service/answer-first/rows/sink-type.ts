@@ -47,7 +47,7 @@ export type AutomationStudioAnswerFirstRowSink = {
   /**
    * How many reads have answered so far: each call whose answer held a list of rows, none
    * included, that was not lost to a failing store, and each batch a run captured. What says a
-   * read ran even where it found nothing (`../completion/check.ts`, `rows_not_read`).
+   * read ran even where it found nothing.
    */
   readsAnswered(): number;
   /**

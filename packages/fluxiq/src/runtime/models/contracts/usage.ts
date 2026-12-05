@@ -16,5 +16,15 @@ export type AutomationStudioLlmUsageSummary = {
    */
   cacheHitInputTokens?: number;
   cacheMissInputTokens?: number;
+  /**
+   * How much of `cacheMissInputTokens` the provider wrote to its cache for
+   * the calls after this one, where it said (Anthropic does; a provider that
+   * caches without a write step says nothing). With `cacheHitInputTokens` it
+   * is what the cache holds for the next call: the count of decisions left
+   * prices coming decisions from it (`../../llm/loop-budget.ts`, t1146), so a
+   * call that wrote its prefix is not taken as the price of every call after.
+   * Absent means none was reported.
+   */
+  cacheWriteInputTokens?: number;
   estimatedCostUsd?: number;
 };

@@ -30,10 +30,10 @@ import { automationStudioAnswerFirstEarlierReference } from "./reference.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_EARLIER_ROUNDS_TOOL_ID } from "./tool-id.ts";
 
 const WORDS = "What this attempt did in its earlier rounds, as state: each read (reads: its call, how many rows, which columns) and every other call as one line (calls: what ran and how it ended, with each call's number, id and what it was on, oldest first; the last in a group is the latest of its kind). "
-  + "No call's result is repeated here and no page is carried: this round starts afresh from the page as it stands, and its own look shows it. "
+  + "No call's result is repeated here and no view is carried: this round starts afresh from the view as it stands, and its own look shows it. "
   + "What stands is held elsewhere: the acts that landed, the rows kept, what was tried and the last check's reasons are in the round's note (core.attempt_note), the Flow so far is core.flow_draft, and the result and its processing are core.result. "
-  + "Name a call's id to core.recall_result to read again what it held, and do not make a call again that a line here shows already ran, unless the page has changed. "
-  + "A handle from an earlier round names a control only while its page stands, so check it on the page now before you act on it.";
+  + "Name a call's id to core.recall_result to read again what it held, and do not make a call again that a line here shows already ran, unless the view has changed. "
+  + "A handle from an earlier round names a control only while its view stands, so check it on the view now before you act on it.";
 
 const WITHHELD_WORDS = "Values under keys the domain does not show to a model are left out.";
 

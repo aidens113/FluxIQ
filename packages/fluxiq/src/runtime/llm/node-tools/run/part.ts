@@ -63,9 +63,9 @@ export type AutomationStudioLlmRunPartPort<Act> = {
 };
 
 const DESCRIPTION = [
-  "Run a saved part of this project's library now, on the page as it stands, with the values it takes, and get back what it handed over.",
+  "Run a saved part of this project's library now, on the view as it stands, with the values it takes, and get back what it handed over.",
   "No model is attached and it costs no decision. Use it when a part's card says it does what you need next, instead of exploring those steps again; you are not shown its steps.",
-  "It runs only on the part's own site, only where its start check holds, and only if each lasting thing it does is something you were allowed. Otherwise it answers why, nothing has happened, and you can look for yourself instead.",
+  "It runs only on the part's own environment, only where its start check holds, and only if each lasting thing it does is something you were allowed. Otherwise it answers why, nothing has happened, and you can look for yourself instead.",
   "Its answer is `outputs` by the part's output id, and `stoppedAt` where it did not finish: a step in plain words and why. A part that did something lasting does not do it a second time in this build with the same values."
 ].join(" ");
 

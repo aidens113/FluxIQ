@@ -25,6 +25,7 @@ import { attemptWithHostExpectationEvaluation } from "../transitions/index.ts";
 
 import { AUTOMATION_STUDIO_LAYERS_REPORT, automationStudioLayersReportRead, type AutomationStudioLayersReportKept } from "./layers-report/index.ts";
 import { automationStudioResultPathOutputs } from "./result-path-outputs.ts";
+import { automationStudioBoundValuesDiffer } from "./bound-values-differ.ts";
 import { automationStudioAttemptWithRecordedEffect } from "./recorded-effect.ts";
 import { automationStudioAttemptAlreadyInState } from "./already-in-state.ts";
 import { automationStudioNodeAttemptFailure } from "./failure.ts";
@@ -94,6 +95,8 @@ export class AutomationStudioNodeAttemptExecution {
     }
     const resolvedParameters = automationStudioRefreshInputs(flow, node, values, options, runState.variables);
     const { inputs, authored: authoredParameters } = resolvedParameters;
+    // What the build recorded of the step was recorded with the values its bindings were learned with (`./recorded-effect.ts`).
+    const boundValuesDiffer = automationStudioBoundValuesDiffer(authoredParameters, resolvedParameters.values);
     // Recorded before any branch below can return: what resolution supplied is
     // withheld from the trace whether or not this node goes on to execute, and
     // whether or not the rest of its bindings resolved.
@@ -190,7 +193,7 @@ export class AutomationStudioNodeAttemptExecution {
           return automationStudioCallSubflow({ node: this.withParameters(executionNode, prepared.parameters), options: this.callFlowChildOptions(options, attemptId) });
         });
       options.nodeExecutionPolicy?.after({ node: executionNode, result: called.result, records: runState.records });
-      return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, called.result), ...(called.childTrace ? { childTrace: called.childTrace } : {}), ...(called.subflowTarget ? { subflowTarget: called.subflowTarget } : {}) }, options, beforeAction, hostCapabilities, runState);
+      return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, called.result), ...(called.childTrace ? { childTrace: called.childTrace } : {}), ...(called.subflowTarget ? { subflowTarget: called.subflowTarget } : {}) }, options, beforeAction, hostCapabilities, runState, boundValuesDiffer);
     }
     if (!definition?.execute) {
       const nativeExecutor = !options.commandRun ? options.nativeNodeExecutor : undefined;
@@ -222,7 +225,7 @@ export class AutomationStudioNodeAttemptExecution {
         // An importer's definition is the native runtime's, so it says which routes the node declares.
         const target: RecordCaptureTarget = { runState, nodeId: node.id, node: executionNode, attemptId, cleared: [], ...(consumer ? { consumer } : {}) };
         const result = await this.dispatchAutomationStudioEffects(native.result, options, withholding, target, definition?.outputs ?? native.declaredOutputs);
-        return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, result), ...this.clearedLayersSaid(node.id, target), ...this.obstructionMet(target), ...(native.logs?.length ? { logs: native.logs } : {}) }, options, beforeAction, hostCapabilities, runState);
+        return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, result), ...this.clearedLayersSaid(node.id, target), ...this.obstructionMet(target), ...(native.logs?.length ? { logs: native.logs } : {}) }, options, beforeAction, hostCapabilities, runState, boundValuesDiffer);
       }
       if (options.commandRun && (!options.compositeExecutor || !options.commandRun.acceptsComposite(options.compositeExecutor))) {
         await options.commandRun.stop("executor.unsupported_native_or_composite");
@@ -239,7 +242,7 @@ export class AutomationStudioNodeAttemptExecution {
         }) : undefined);
       if (composite) {
         options.nodeExecutionPolicy?.after({ node: executionNode, result: composite.result, records: runState.records });
-        return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, composite.result), ...(composite.childTrace ? { childTrace: composite.childTrace } : {}), ...(composite.compositeTarget ? { compositeTarget: composite.compositeTarget } : {}) }, options, beforeAction, hostCapabilities, runState);
+        return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, composite.result), ...(composite.childTrace ? { childTrace: composite.childTrace } : {}), ...(composite.compositeTarget ? { compositeTarget: composite.compositeTarget } : {}) }, options, beforeAction, hostCapabilities, runState, boundValuesDiffer);
       }
       return await enrichAttemptWithHostState(executionNode, {
         attemptId,
@@ -286,7 +289,7 @@ export class AutomationStudioNodeAttemptExecution {
       options.nodeExecutionPolicy?.after({ node: executionNode, result, records: runState.records });
       const target: RecordCaptureTarget = { runState, nodeId: node.id, node: executionNode, attemptId, cleared: [], ...(consumer ? { consumer } : {}) };
       result = await this.dispatchAutomationStudioEffects(result, options, withholding, target, definition.outputs);
-      return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, result), ...this.clearedLayersSaid(node.id, target), ...this.obstructionMet(target) }, options, beforeAction, hostCapabilities, runState);
+      return await this.finishAttempt(flow, executionNode, { ...nodeAttemptFromResult(executionNode, startedAt, options.now?.() ?? Date.now(), attemptNumber, inputs, result), ...this.clearedLayersSaid(node.id, target), ...this.obstructionMet(target) }, options, beforeAction, hostCapabilities, runState, boundValuesDiffer);
     } catch (error) {
       await options.commandRun?.stop("executor.attempt_failed");
       // The one place a node's throw becomes an attempt, and therefore the one
@@ -312,11 +315,12 @@ export class AutomationStudioNodeAttemptExecution {
     options: AutomationStudioGraphExecutionOptions,
     beforeAction: AutomationStudioHostStateSnapshotRef | undefined,
     hostCapabilities: string[],
-    runState: AutomationStudioRunState
+    runState: AutomationStudioRunState,
+    boundValuesDiffer: boolean
   ): Promise<AutomationStudioNodeAttemptTrace> {
     const enriched = await automationStudioLlmStepLogSpans.time("host.after", () => enrichAttemptWithHostState(node, automationStudioAttemptAlreadyInState(attempt), options, beforeAction, hostCapabilities, runState));
     const judged = await automationStudioLlmStepLogSpans.time("expectation", () => attemptWithHostExpectationEvaluation(node, enriched, options));
-    return await automationStudioLlmStepLogSpans.time("recorded-effect", () => automationStudioAttemptWithRecordedEffect(flow, node, judged, options, runState.actionEffects.get(node.id)));
+    return await automationStudioLlmStepLogSpans.time("recorded-effect", () => automationStudioAttemptWithRecordedEffect(flow, node, judged, options, runState.actionEffects.get(node.id), boundValuesDiffer));
   }
 
   /** The attempt a dispatch belongs to, and the run state its captured rows are recorded in. */

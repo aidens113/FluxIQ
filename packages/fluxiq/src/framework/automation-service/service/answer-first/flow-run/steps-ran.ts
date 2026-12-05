@@ -56,16 +56,16 @@ const SAID = Object.freeze({
   unmatchedRoute: "The step chose a way on that leads to no other step.",
   alreadyDone: "This was already done earlier in the task, so it was not done again.",
   personCleared: "It met a check only a person can complete; the person completed it, and the run went on from this step.",
-  absentNotDone: "Its control was not on the page, so the step was skipped and what it does was not done.",
-  absent: "Its control was not on the page, so the step was skipped.",
-  interruptionAbsent: "What stood in front of the page when this was saved was not there this time, so there was nothing to answer.",
-  notArisen: "The step before it was not done again, so the page this step answers never came, and the run went on past it.",
+  absentNotDone: "Its control was not on the view, so the step was skipped and what it does was not done.",
+  absent: "Its control was not on the view, so the step was skipped.",
+  interruptionAbsent: "What stood in front of the view when this was saved was not there this time, so there was nothing to answer.",
+  notArisen: "The step before it was not done again, so the view this step answers never came, and the run went on past it.",
   inState: "Its control already showed the asked state, so it was not pressed.",
-  elsewhere: "The page was already at another step, so the run went on from there.",
+  elsewhere: "The view was already at another step, so the run went on from there.",
   notFinished: "The run did not reach the end of the Flow.",
   notStarted: "The saved Flow could not be started, so nothing was done.",
   emptyRepeat: "The list this step repeats over had nothing left, so the repeat ran no pass and there was nothing to do.",
-  lateEffect: "What this step brings was not on the page when the check looked, and was there when the run stopped, so the run went on from the next step."
+  lateEffect: "What this step brings was not on the view when the check looked, and was there when the run stopped, so the run went on from the next step."
 });
 
 /** Why nothing ran, by the runner's code (`runAutomationStudioDetachedCandidate`). Every other code reads as `notStarted`. */
@@ -73,8 +73,8 @@ const REFUSED: Readonly<Record<string, string>> = Object.freeze({
   "candidate.execution_stale": "The Flow changed while this run was going, so it did not go on.",
   "candidate.execution_plan_invalid": "The saved steps do not make a Flow that can run as they stand, so nothing was done.",
   "candidate.execution_plan_rewritten": "The saved steps do not make a Flow that can run as they stand, so nothing was done.",
-  "candidate.routing_state_unavailable": "The page could not be read to choose where the Flow starts, so nothing was done.",
-  "candidate.execution_no_route": "No part of the Flow fits the page as it stands, so nothing was done.",
+  "candidate.routing_state_unavailable": "The view could not be read to choose where the Flow starts, so nothing was done.",
+  "candidate.execution_no_route": "No part of the Flow fits the view as it stands, so nothing was done.",
   "candidate.execution_error": "The run stopped on a fault inside Core."
 });
 

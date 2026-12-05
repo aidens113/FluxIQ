@@ -82,7 +82,8 @@ export function createAutomationStudioDeepSeekProvider(options: AutomationStudio
     // All input a cache miss -- what is cached is not known before the call --
     // at the model's rates in force now, peak or off-peak (t254): what the
     // harness holds for a call of this size against the ledger and the purse.
-    estimateCostUsd: ({ inputTokens, outputTokens }) => estimateAutomationStudioDeepSeekCostUsd(inputTokens, outputTokens, 0, model, now()),
+    // Given what its cache serves, those tokens at the cache-hit rate (`estimateCostUsd`'s contract).
+    estimateCostUsd: ({ inputTokens, outputTokens, cacheHitInputTokens }) => estimateAutomationStudioDeepSeekCostUsd(inputTokens, outputTokens, Math.min(cacheHitInputTokens ?? 0, inputTokens), model, now()),
     runTask: async (request, execution) => {
       try {
         return await runDeepSeekTask({ request, ...(execution?.signal ? { signal: execution.signal } : {}), progress: execution?.progress, secretReference, resolveSecret: options.resolveSecret, fetchImpl, model, maxResponseBytes, now, decisionTools });

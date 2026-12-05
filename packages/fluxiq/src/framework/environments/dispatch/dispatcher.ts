@@ -94,7 +94,12 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
     const declared = request.consequences;
     if (declared === "unreadable") return refuse("environment.consequences_unreadable", unacted("graph_validation_or_unknown_node", false), `What ${request.outputId} was saved as lastingly doing cannot be read as Core's consequence classes. Nothing was done.`);
     const session = environmentClientSession(environment, store);
-    if (!session.ok) return refuse(session.code, session.code === "environment.no_client" ? { ...unacted("unexpected_state", true), transient: true } : unacted("blocked_by_capability_or_policy", false), session.message);
+    if (!session.ok) {
+      // `blocked_by_capability_or_policy` is non-retryable in `parseRuntimeFailureRecord` (`certainNoEffect` + `retryable` would otherwise be rejected whole).
+      // A missing client is a transient state whose dispatch can safely retry or park without poisoning the act as `may_have_landed`.
+      const failure: Omit<AutomationStudioFailureRecord, "code"> = session.code === "environment.no_client" ? { ...unacted("unexpected_state", true), transient: true } : unacted("blocked_by_capability_or_policy", false);
+      return refuse(session.code, failure, session.message);
+    }
     const { sessionId, view } = session;
     if (!view.settled) return refuse("environment.view_not_settled", { ...unacted("unexpected_state", true), transient: true }, `The ${environment.words.view} has not settled yet.`);
     const resolved = resolveEnvironmentSavedTargets(rules, actionName, action, view, request.parameters);

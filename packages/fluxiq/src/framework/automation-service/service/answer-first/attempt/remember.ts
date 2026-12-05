@@ -29,7 +29,7 @@ import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 
 const JUDGED_NOT_RESULT = "The saved Flow ran to its end, and the check said that was not the result.";
 const BUDGET_GONE = "The budget ran out before the result was confirmed.";
-const NEEDS_A_PERSON = "It needed a person to clear a check on the page.";
+const NEEDS_A_PERSON = "It needed a person to clear a check.";
 const NEEDS_PERMISSION = "It asked for permission as it started and nobody answered, so it did nothing yet.";
 
 type Ended = { label: AutomationStudioTaskResultLabel; candidateId: string | undefined; stated: readonly AutomationStudioAnswerFirstStatedToggle[]; spend: { calls: number; usd: number }; atMs: number };

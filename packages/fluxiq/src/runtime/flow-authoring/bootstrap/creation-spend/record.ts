@@ -1,8 +1,8 @@
 // What a Flow's creation has spent so far, kept between its builds.
 //
-// **One purse per Flow creation (t234).** The person's limit is a Flow's:
-// $0.10 (FLUXIQ_LLM_RUN_COST_CEILING_USD, or the Flow's lower setting) for
-// creating it. A creation runs from its first build until a Flow is proposed
+// **One purse per Flow creation (t234).** Its ceiling is the run's budget
+// ($0.25 per task unless the run sets its own), lowered only by a Flow limit a
+// person chose or the Lab's scoped test ceiling (t1146). A creation runs from its first build until a Flow is proposed
 // or a build ends "not doable", and every build in between -- a continuation
 // after a budget ending, its repairs, its tests and its judges -- draws from
 // that one ceiling (`../../llm/build-purse/purse.ts`). A build's purse lives

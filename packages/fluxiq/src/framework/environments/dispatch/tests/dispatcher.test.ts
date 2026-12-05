@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import { defineEnvironment, environmentNodeId, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
 import { parseRuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import { z } from "@fluxiq/sdk";
@@ -79,8 +80,9 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
     const context = kioskContext();
     const away = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } });
     // A client that is not there may come back: the record is one Core's retries read, and they ask again.
-    expect(away).toMatchObject({ status: "failed", error: "environment.no_client" });
+    expect(away).toMatchObject({ status: "failed", error: "environment.no_client", failure: { category: "unexpected_state", retryable: true, effect: "unacted", certainNoEffect: true, transient: true } });
     expect(parseRuntimeFailureRecord(away.failure)).toEqual({ category: "unexpected_state", code: "environment.no_client", retryable: true, transient: true, stage: "dispatch", effect: "unacted", certainNoEffect: true });
+    expect(parseAutomationStudioFailureRecord(away.failure)).toEqual(away.failure);
     context.client.sendView(paymentScreen());
     expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: "n1234" } })).toMatchObject({ status: "rejected", error: "environment.target_unsaved" });
     expect(await context.dispatch({ outputId: "kiosk.fly", parameters: {} })).toMatchObject({ status: "rejected", error: "environment.unknown_action" });

@@ -27,7 +27,6 @@ export const AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PHASE_FAILURE_CODES = {
     "flow_bootstrap.instruction_resolution_failed",
     "flow_bootstrap.bootstrap_context_failed",
     "flow_bootstrap.node_catalog_unavailable",
-    "flow_bootstrap.required_capabilities_unavailable",
     "flow_bootstrap.evidence_runtime_unavailable",
     "flow_bootstrap.harness_preflight_failed",
     "flow_bootstrap.pre_provider_input_budget_exceeded",

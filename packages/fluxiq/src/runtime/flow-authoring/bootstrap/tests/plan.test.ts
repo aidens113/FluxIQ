@@ -138,8 +138,7 @@ describe("Automation Studio Flow bootstrap contract", () => {
     ];
     const scopedRegistry = new AutomationStudioNodeRegistry(definitions);
     const context = buildAutomationStudioFlowBootstrapContext({
-      registry: scopedRegistry, resolution,
-      instructionText: "Type a value, select an option, click submit"
+      registry: scopedRegistry, resolution
     });
     expect(context.nodeCatalog).toHaveLength(5);
     expect(context.nodeCatalog.filter((entry) => entry.outputAction).every((entry) => entry.outputAction?.required === true)).toBe(true);
@@ -194,12 +193,7 @@ describe("Automation Studio Flow bootstrap contract", () => {
     }));
     const context = buildAutomationStudioFlowBootstrapContext({
       registry: new AutomationStudioNodeRegistry([...noise, ...actions]),
-      resolution,
-      instructionText: "Enter a value, choose an option, submit the button, and verify the result text."
-    });
-    expect(context.catalogSelection).toMatchObject({
-      requiredTerms: ["enter", "choose", "submit", "verify"],
-      missingRequiredTerms: []
+      resolution
     });
     expect(context.nodeCatalog.map((entry) => entry.id)).toEqual(expect.arrayContaining([
       "domain.demo.click",
@@ -217,11 +211,10 @@ describe("Automation Studio Flow bootstrap contract", () => {
       source: { kind: "importer", domainId: "demo", implementationKey: `demo.node_${index}` },
       outputAction: index === 299 ? { fixedOutputId: "demo.click" } : undefined
     }));
-    const context = buildAutomationStudioFlowBootstrapContext({ registry: new AutomationStudioNodeRegistry(definitions), resolution, instructionText: "Submit the form" });
+    const context = buildAutomationStudioFlowBootstrapContext({ registry: new AutomationStudioNodeRegistry(definitions), resolution });
     expect(context.catalogTruncated).toBe(false);
     expect(context.nodeCatalog.map((entry) => entry.id)).toEqual(definitions.map((item) => item.id));
     expect(context.catalogSelection.usedBytes).toBe(Buffer.byteLength(JSON.stringify(context.nodeCatalog), "utf8"));
-    expect(context.catalogSelection.missingRequiredTerms).toEqual([]);
   });
 
   it("rejects recording fields and durable-looking symbolic keys at the parser boundary", () => {

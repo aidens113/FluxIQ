@@ -841,10 +841,6 @@
       }
     },
     "apps/web/src/features/automation-studio/settings/flow-settings-model.ts": {
-      "FLOW_LLM_MAX_TIMEOUT_SECONDS": {
-        "class": "safety",
-        "reason": "The longest a single model call may be allowed to take (25 seconds) when the person sets the Flow's model timeout; a larger entry is refused with a message."
-      },
       "maxConcurrency": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
@@ -853,23 +849,11 @@
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
-      "maxEstimatedCostUsd": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
       "maxEstimatedCostUsdPerRun": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
-      "maxInputTokens": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
       "maxInterventionsPerRun": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
-      "maxOutputTokens": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
@@ -882,10 +866,6 @@
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
       "maxRetriesPerAction": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
-      "maxTotalTokens": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
@@ -2428,6 +2408,12 @@
         "reason": "a graph registration for a single run (1 means one run at a time, a literal), not a cap"
       }
     },
+    "packages/fluxiq/src/engine/automation/node-execution/bound-values-differ.ts": {
+      "MOST_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a node's parameters are walked to check differing bindings, as deep as the executor resolves one (parameter-bindings.ts)."
+      }
+    },
     "packages/fluxiq/src/engine/automation/node-execution/layers-report/limit.ts": {
       "maxBytes": {
         "class": "wire",
@@ -2677,15 +2663,7 @@
       }
     },
     "packages/fluxiq/src/flows/authoring/model/run-cost-ceiling/run-cost-ceiling-env.ts": {
-      "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD": {
-        "class": "rule",
-        "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
-      },
       "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD": {
-        "class": "rule",
-        "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
-      },
-      "AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD": {
         "class": "rule",
         "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
       }
@@ -2842,12 +2820,6 @@
         "reason": "retention of the permission needs one chat has already had answered: the newest 20 stay, and an older one is classified again if asked again; a need a person has not answered is never dropped, and grants and refusals are kept apart and not cut"
       }
     },
-    "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/input-bound-steps.ts": {
-      "MOST_DEPTH": {
-        "class": "rule",
-        "reason": "how deep a step's parameters are searched for a value to bind to an input; it is the executor's own depth for resolving a binding (parameter-bindings.ts, 16), past which the engine would not resolve one either, so the two agree"
-      }
-    },
     "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/input-valued-steps.ts": {
       "MOST_DEPTH": {
         "class": "rule",
@@ -2858,6 +2830,12 @@
       "MOST_DEPTH": {
         "class": "ui",
         "reason": "how many child Flows deep a stopped run's failed step is named in the step-log note; the whole trace is in the run's record"
+      }
+    },
+    "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/without-secret-defaults.ts": {
+      "MOST_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a step's parameters are walked to strip secret defaults, as deep as the executor resolves a binding (parameter-bindings.ts)."
       }
     },
     "packages/fluxiq/src/framework/automation-service/service/answer-first/offline-engine/engine.ts": {
@@ -4892,12 +4870,6 @@
         "reason": "A heuristic that looks at the last three words before a clause when reading the asked count; a window of text, nothing is kept or dropped."
       }
     },
-    "packages/fluxiq/src/runtime/answer-first/attempt-purse/default-budget.ts": {
-      "AUTOMATION_STUDIO_ANSWER_FIRST_DEFAULT_BUDGET_USD": {
-        "class": "rule",
-        "reason": "user: \"Claude live tests default to $5 per build (user, 2026-10-30)\"; the purse is an allowed ender of a task"
-      }
-    },
     "packages/fluxiq/src/runtime/attempt-withholding.ts": {
       "MAXIMUM_WITHHOLDING_DEPTH": {
         "class": "safety",
@@ -5682,16 +5654,22 @@
         "reason": "schema: step numbers and counts start at 1"
       }
     },
-    "packages/fluxiq/src/runtime/flow-authoring/draft/binding-forms.ts": {
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/forms.ts": {
       "MAXIMUM_DEPTH": {
         "class": "safety",
         "reason": "A recursion guard on how deep a value is searched for bindings, as deep as the executor resolves one."
       }
     },
-    "packages/fluxiq/src/runtime/flow-authoring/draft/binding-render.ts": {
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/render.ts": {
       "MAXIMUM_DEPTH": {
         "class": "safety",
         "reason": "A recursion guard on how deep a value is rendered for a binding, as deep as one is ever stored."
+      }
+    },
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/run-now.ts": {
+      "MAXIMUM_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a call's parameters are searched for run-now bindings, as deep as the executor resolves one."
       }
     },
     "packages/fluxiq/src/runtime/flow-authoring/draft/control-words.ts": {
@@ -5735,9 +5713,19 @@
       }
     },
     "packages/fluxiq/src/runtime/llm/evidence-loop-decision.ts": {
+      "maxLength": {
+        "class": "safety",
+        "reason": "The longest explanation the model may write for a completion's result-processing declaration, matching core.set_result_processing's schema; a longer one is refused visibly and no captured data is cut."
+      },
       "minItems": {
         "class": "numeric",
         "reason": "The amend-draft decision requires at least one amendment; a value's own range."
+      }
+    },
+    "packages/fluxiq/src/runtime/llm/evidence-loop/bound-record.ts": {
+      "MAXIMUM_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a call's parameters are searched to restore bindings on the step record, as deep as the executor resolves one."
       }
     },
     "packages/fluxiq/src/runtime/llm/evidence-progress/progress-trace.ts": {
@@ -6282,10 +6270,6 @@
       "AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD": {
         "class": "safety",
         "reason": "absolute $10 ceiling on a configured per-run estimated cost; an abuse guard on a setting"
-      },
-      "AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD": {
-        "class": "threshold",
-        "reason": "fallback per-call cost reservation, used only when a Flow stores its own per-call cost and the resolver names none (the lower of the two, resolution-within-flow-settings.ts); it \"refuses nothing\": the run's purse (llm_budget.run_cost_limit) is what ends spending"
       }
     },
     "packages/fluxiq/src/runtime/models/providers/anthropic/cache-content.ts": {

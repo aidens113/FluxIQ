@@ -1,17 +1,18 @@
 import type { JsonObject } from "../../../../core/index.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD } from "../../../../flows/authoring/model/index.ts";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import { AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY } from "../../../../runtime/answer-first/attempt-purse/index.ts";
 import { jsonObjectFromUnknown } from "../json-values.ts";
 import { finiteNumber } from "../scalar-readings/index.ts";
 
 /**
  * Records, in a Flow's `adaptationPolicySettings`, whether a person chose its cost limit, so an
- * attempt can tell a chosen $0.25 from the $0.25 a new Flow stores as a default.
+ * attempt can tell a chosen limit from the default budget a new Flow stores for the panel to show
+ * (`FLUXNODE_DEFAULT_BUDGET_USD`).
  *
  * The settings form resends every field on each save, so a save that only changes another
  * setting carries the limit's stored value unchanged and must not mark it. The limit is marked
  * chosen when the patch changes its value, or when the patch names the marker itself
- * (`maxEstimatedCostUsdPerRunChosen: true`, which is how a person keeps exactly the $0.25 that is
+ * (`maxEstimatedCostUsdPerRunChosen: true`, which is how a person keeps exactly the value that is
  * already stored and shown; `false` clears it). Otherwise the stored marker is carried, because a
  * patch that rewrites `adaptationPolicySettings` whole would drop it.
  *
@@ -24,7 +25,7 @@ export function withAutomationStudioCostLimitChoice(merged: JsonObject, current:
   const currentSettings = jsonObjectFromUnknown(current?.adaptationPolicySettings);
   const named = patchSettings?.[AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY];
   const sent = finiteNumber(patchSettings?.maxEstimatedCostUsdPerRun);
-  const stored = finiteNumber(currentSettings?.maxEstimatedCostUsdPerRun) ?? AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD;
+  const stored = finiteNumber(currentSettings?.maxEstimatedCostUsdPerRun) ?? FLUXNODE_DEFAULT_BUDGET_USD;
   const chosen = typeof named === "boolean" ? named : sent !== undefined && sent !== stored ? true : currentSettings?.[AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY] === true;
   const { [AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY]: _marker, ...rest } = mergedSettings;
   return { ...merged, adaptationPolicySettings: chosen ? { ...rest, [AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY]: true } : rest };

@@ -51,7 +51,7 @@
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { automationStudioFlowDraftReplacingStep, automationStudioFlowDraftStepLandedOut } from "./amendment/index.ts";
-import { automationStudioFlowDraftRenderBindings } from "./binding-render.ts";
+import { automationStudioFlowDraftRenderBindings } from "./bindings/index.ts";
 import { automationStudioFlowDraftBindablePaths } from "./bindable/index.ts";
 import { automationStudioFlowDraftInputs } from "./flow-inputs.ts";
 import type { AutomationStudioFlowDraftStep } from "./step.ts";

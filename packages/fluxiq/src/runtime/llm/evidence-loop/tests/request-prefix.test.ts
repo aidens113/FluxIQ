@@ -30,8 +30,11 @@ type SentPayload = { outputSchema?: unknown; context: { evidenceLoop: { evidence
 /** The tool id a routing situation is shown under in the window (`../../../route-state/build-routing.ts`). */
 const ROUTE_STATE = "core.route_state";
 
-/** A tool's result (a domain tool's, or a node the run pressed), or a route state: entries written once, where they happened, and never changed. The other `core.` entries (the check, the budget, the current view) are restated each call. */
-const isToolResult = (entry: SentEntry): boolean => !entry.toolId.startsWith("core.") || entry.toolId === ROUTE_STATE || entry.toolId === "core.run_node";
+/** The run's inputs by name, written once at the head of the window for the whole attempt (`../../../../framework/automation-service/service/answer-first/attempt/inputs-entry.ts`, t1144). */
+const INPUTS = "core.inputs";
+
+/** A tool's result (a domain tool's, or a node the run pressed), a route state, or the run's inputs: entries written once, where they happened, and never changed. The other `core.` entries (the check, the budget, the current view) are restated each call. */
+const isToolResult = (entry: SentEntry): boolean => !entry.toolId.startsWith("core.") || entry.toolId === ROUTE_STATE || entry.toolId === "core.run_node" || entry.toolId === INPUTS;
 
 /** Whether `later` opens a new round (a repair, `core.resumed`): a fresh window, never a continuation of `earlier`'s. */
 function freshRound(earlier: Sent, later: Sent): boolean {
@@ -121,6 +124,8 @@ describe("the cached prefix of a FluxNode run's decisions, through the real prov
     });
 
     expect(sent.length).toBeGreaterThanOrEqual(5);
+    // The run's inputs by name open the window, so the model can bind a step to one (t1144).
+    expect(sent[0]!.payload.context.evidenceLoop.evidence[0]).toMatchObject({ toolId: INPUTS, value: { inputs: { title: "Atlas" } } });
     // The fixture exercises the property, or it would hold for no reason: the window gains tool results call after call.
     const results = (request: Sent) => request.payload.context.evidenceLoop.evidence.filter(isToolResult).length;
     expect(results(sent.at(-1)!), "the window gains tool results during the run").toBeGreaterThan(results(sent[0]!));

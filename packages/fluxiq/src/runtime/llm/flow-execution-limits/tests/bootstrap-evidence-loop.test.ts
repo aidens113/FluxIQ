@@ -1,48 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS, AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST, AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, automationStudioLlmResolutionWithinFlowSettings, type AutomationStudioLlmProviderResolution } from "../../index.ts";
+import { AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS, AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST, AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS } from "../../index.ts";
 import { automationStudioFlowBootstrapEvidenceLoopLimits } from "../bootstrap-evidence-loop.ts";
-
-const CEILING = AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD;
 
 // No clock ends a build (t1131): the nine-minute deadline (540 000 ms) is gone,
 // and only the result, the purse, a person's Stop or loop detection end one.
 describe("the Flow Bootstrap deadline", () => {
   it("is not there: the loop's budget carries no duration, whatever the resolution says", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget).not.toHaveProperty("maxDurationMs");
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalTokensPerRun: 600_000, maxTotalEstimatedCostUsd: 2 }, 1).loop.budget).not.toHaveProperty("maxDurationMs");
+    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}, 0.25).loop.budget).not.toHaveProperty("maxDurationMs");
+    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalTokensPerRun: 600_000 }, 1).loop.budget).not.toHaveProperty("maxDurationMs");
   });
 });
 
 // The build used to stop at the grant's call count, 26 by default, while still
 // progressing (`run-mubs2sme-75efe4a4`). It is now handed the run's own bounds.
 describe("the Flow Bootstrap budget", () => {
-  it("is the resolution's token budget, its per-call worst case and its cost ceiling", () => {
+  it("is the resolution's token budget, its per-call worst case and the run's purse", () => {
     const limits = automationStudioFlowBootstrapEvidenceLoopLimits({
-      maxTotalTokensPerRun: 600_000, maxTotalEstimatedCostUsd: CEILING * 0.8,
+      maxTotalTokensPerRun: 600_000,
       tokenLimits: { maxInputTokens: 48_000, maxOutputTokens: 8_000, maxTotalTokens: 56_000 }
-    });
+    }, 0.2);
 
-    expect(limits.loop.budget).toEqual({ maxTotalTokens: 600_000, maxTokensPerDecision: 56_000, maxCostUsd: CEILING * 0.8 });
+    expect(limits.loop.budget).toEqual({ maxTotalTokens: 600_000, maxTokensPerDecision: 56_000, maxCostUsd: 0.2 });
   });
 
-  it("uses the ordinary default only when no total is specified", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget).toEqual({ maxCostUsd: CEILING });
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: 0.5 }).loop.budget).toMatchObject({ maxCostUsd: 0.5 });
-  });
-
-  // Spend safety is a plain configured limit read from Flow settings
-  // (`adaptationPolicySettings.maxEstimatedCostUsdPerRun`), not a grant, and it
-  // can only lower the ceiling.
-  it("takes the smaller of the resolution total and explicit Flow limit", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: 2 }, 0.5).loop.budget).toMatchObject({ maxCostUsd: 0.5 });
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: CEILING * 0.8 }, CEILING * 0.6).loop.budget).toMatchObject({ maxCostUsd: CEILING * 0.6 });
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: CEILING * 0.48 }, CEILING * 0.6).loop.budget).toMatchObject({ maxCostUsd: CEILING * 0.48 });
-  });
-
-  it("keeps an explicit resolver limit when the Flow sets no usable limit", () => {
-    for (const unset of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: 2 }, unset).loop.budget).toMatchObject({ maxCostUsd: 2 });
+  // t1146: the model setup named the run cost ceiling ($0.25) as the run's total, and this took the lower of
+  // that and the purse, so a $5 run was told about $0.25. The purse is the one figure now, whatever the setup is.
+  it("is the run's purse as given, never lowered or raised by the model setup", () => {
+    const provider = { metadata: { provider: "mock", model: "mock" }, runTask: async () => ({}) };
+    const hostDefaults = { provider, ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, tokenLimits: { ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS.tokenLimits } };
+    for (const purseUsd of [0, 0.1, 0.25, 1, 5, 40]) {
+      expect(automationStudioFlowBootstrapEvidenceLoopLimits(hostDefaults, purseUsd).loop.budget.maxCostUsd).toBe(purseUsd);
     }
+    expect(hostDefaults).not.toHaveProperty("maxTotalEstimatedCostUsd");
+    expect(hostDefaults).not.toHaveProperty("maxEstimatedCostUsd");
   });
 });
 
@@ -54,23 +44,14 @@ describe("a declared call count", () => {
   it("bounds nothing: the loop is handed no turns, no calls and no declared count, whatever the resolution says", () => {
     for (const maxCallsPerRun of [1, 12, 26, 48, 500]) {
       // A resolution no longer has a call count to declare (t1056); one an old host still sends is read by nothing.
-      const resolution = { maxCallsPerRun, maxTotalEstimatedCostUsd: 2 } as Pick<AutomationStudioLlmProviderResolution, "maxTotalEstimatedCostUsd">;
-      const limits = automationStudioFlowBootstrapEvidenceLoopLimits(resolution);
+      const resolution = { maxCallsPerRun } as Record<string, unknown>;
+      const limits = automationStudioFlowBootstrapEvidenceLoopLimits(resolution, 2);
       expect(limits).toEqual({ loop: { minToolCalls: 1, budget: { maxCostUsd: 2 } } });
+      expect(limits.loop).not.toHaveProperty("maxIterations");
+      expect(limits.loop).not.toHaveProperty("maxToolCalls");
+      expect(limits).not.toHaveProperty("declaredCalls");
+      expect(limits).not.toHaveProperty("maxConsecutiveUnusableDecisions");
     }
-  });
-
-  it("bounds nothing when a Flow configures one either", () => {
-    const provider = { metadata: { provider: "mock", model: "mock" }, runTask: async () => ({}) };
-    const resolution = automationStudioLlmResolutionWithinFlowSettings({ provider, ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, tokenLimits: { ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS.tokenLimits } }, {
-      llmExecutionSettings: { tokenLimits: { maxInputTokens: 48_000, maxOutputTokens: 8_000, maxTotalTokens: 56_000 }, maxCalls: 48, timeoutMs: 25_000, maxEstimatedCostUsd: 0.25, retryCount: 0 }
-    });
-
-    const limits = automationStudioFlowBootstrapEvidenceLoopLimits(resolution);
-    expect(limits.loop).not.toHaveProperty("maxIterations");
-    expect(limits.loop).not.toHaveProperty("maxToolCalls");
-    expect(limits).not.toHaveProperty("declaredCalls");
-    expect(limits).not.toHaveProperty("maxConsecutiveUnusableDecisions");
   });
 });
 
@@ -86,39 +67,10 @@ describe("automationStudioFlowBootstrapEvidenceLoopLimits", () => {
     expect(AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST).toBe(1_000_000);
   });
 
-  it("hands the loop no evidence byte limit", () => {
-    const limits = automationStudioFlowBootstrapEvidenceLoopLimits({});
+  it("hands the loop no evidence byte limit and no per-call share of the purse", () => {
+    const limits = automationStudioFlowBootstrapEvidenceLoopLimits({}, 0.25);
     expect(limits.loop).not.toHaveProperty("maxEvidenceBytes");
     expect(limits.loop).not.toHaveProperty("maxEvidenceContextBytes");
     expect(limits).not.toHaveProperty("maxEstimatedCostUsdPerCall");
-  });
-});
-
-// The user's rule: a run costs at most the ceiling ($0.10 since 2026-10-01;
-// was $0.25). The build's total used to be the
-// Flow's configured figure -- $1 as the web app saves it -- or else the
-// resolver's $2, and the Flow's figure won even when it was the higher.
-describe("the build's cost ceiling", () => {
-  const provider = { metadata: { provider: "mock", model: "mock" }, runTask: async () => ({}) };
-  const hostDefaults = { provider, ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, tokenLimits: { ...AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS.tokenLimits } };
-
-  it("defaults the total to the ceiling under the host's resolver, and when nothing names a total", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits(hostDefaults).loop.budget.maxCostUsd).toBe(CEILING);
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({}).loop.budget.maxCostUsd).toBe(CEILING);
-  });
-
-  it("honors an explicit resolver ceiling while allowing explicit user limits above the default", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits(hostDefaults, 1).loop.budget.maxCostUsd).toBe(CEILING);
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits({ maxTotalEstimatedCostUsd: 2 }, 5).loop.budget.maxCostUsd).toBe(2);
-  });
-
-  it("lets the Flow's setting lower it: a Flow set below the ceiling gets its own figure", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits(hostDefaults, CEILING * 0.4).loop.budget.maxCostUsd).toBe(CEILING * 0.4);
-  });
-
-  // Nothing enforced a per-call figure in a build: the build has no ledger, and
-  // the loop's total is what stops it. The derived share only duplicated it.
-  it("hands the build no per-call share of the total", () => {
-    expect(automationStudioFlowBootstrapEvidenceLoopLimits(hostDefaults, 1)).not.toHaveProperty("maxEstimatedCostUsdPerCall");
   });
 });

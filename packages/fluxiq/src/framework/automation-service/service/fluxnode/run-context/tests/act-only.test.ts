@@ -69,11 +69,10 @@ describe("a FluxNode that returns nothing", () => {
 describe("a FluxNode that may want data is still made to declare", () => {
   const listed = "Buy one Night ferry ticket, press Done, and tell me every ticket the kiosk sells.";
   it.each<[string, Partial<FluxNodeSpecInput>]>([
-    // The words of both these goals name no term Core reads as asking for records, so words alone prove nothing.
+    // Core reads no word of the goal: only the declared outputs and the scope decide.
     ["no outputs declared, though its scope grants the act and its words name no rows", { goal: listed }],
     ["outputs any value fits", { goal: listed, outputs: {} }],
     ["outputs an object of whatever it finds fits", { goal: listed, outputs: { type: "object" } }],
-    ["nothing back, but its goal asks for rows", { goal: "Buy one Night ferry ticket, press Done, and extract the tickets.", outputs: NOTHING_BACK }],
     ["nothing back and no lasting act granted, so only a question is left", { goal: "Say which tickets the kiosk sells.", outputs: NOTHING_BACK, scope: { acts: [] } }]
   ])("%s", async (_what, over) => {
     const kiosk = await lane();

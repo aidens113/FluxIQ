@@ -28,7 +28,7 @@ const ANSWERED_REQUEST = {
   // The first time one look is asked again, Core runs it once more rather than
   // taking a digest of its own to check it (`../decision-handlers/answer-check.ts`);
   // when the page is exactly as before, this is what the model is told.
-  "llm_evidence_loop.looked_again_unchanged": "Core looked again just now and the page is exactly as before. The entry named by answeredByCallId, just before this one, is that fresh look, and it replaces the earlier one. Asking for it again is answered from memory until an action runs: use it, run an action, or complete."
+  "llm_evidence_loop.looked_again_unchanged": "Core looked again just now and the view is exactly as before. The entry named by answeredByCallId, just before this one, is that fresh look, and it replaces the earlier one. Asking for it again is answered from memory until an action runs: use it, run an action, or complete."
 } as const;
 
 export type AutomationStudioLlmEvidenceAnsweredRequestCode = keyof typeof ANSWERED_REQUEST;
@@ -96,7 +96,7 @@ function instruction(input: { code: AutomationStudioLlmEvidenceAnsweredRequestCo
   const since = noActionSince
     ? `It was answered at iteration ${input.answeredAt} and no action has run since.`
     : "No action has changed anything since it was answered.";
-  const checked = input.pageUnchanged ? " Core checked the page just now: it is unchanged." : "";
+  const checked = input.pageUnchanged ? " Core checked the view just now: it is unchanged." : "";
   return `${since}${checked} ${ANSWERED_REQUEST[input.code]}${askedAgain(input.timesAsked, "it will get this same answer")}`;
 }
 

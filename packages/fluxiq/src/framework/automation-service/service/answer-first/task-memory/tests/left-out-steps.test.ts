@@ -39,10 +39,10 @@ describe("a dropped step the saved Flow still does, whatever run parameter the s
 
 describe("a left-out step is never named by its position or an id", () => {
   it("says what a step with no words did, and not Step N", () => {
-    expect(automationStudioAnswerFirstLeftOutSteps([dropped(13)])).toEqual(["one step that did something on the site"]);
+    expect(automationStudioAnswerFirstLeftOutSteps([dropped(13)])).toEqual(["one step that did something in the environment"]);
   });
 
   it("does not quote an id or a handle as a name", () => {
-    expect(automationStudioAnswerFirstLeftOutSteps([dropped(2, { control: "t622" }), dropped(3, { words: { target: "d7" } })])).toEqual(["one step that did something on the site", "one step that did something on the site"]);
+    expect(automationStudioAnswerFirstLeftOutSteps([dropped(2, { control: "t622" }), dropped(3, { words: { target: "d7" } })])).toEqual(["one step that did something in the environment", "one step that did something in the environment"]);
   });
 });

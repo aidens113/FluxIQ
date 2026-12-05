@@ -18,7 +18,7 @@ describe("a budget gone ends it, with the best result", () => {
       instruction: "Renew the card and list every loan on my library account.",
       permittedConsequences: ["modify_existing"],
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 },
-      resolver: { maxTotalEstimatedCostUsd: 0.5 },
+      budgetUsd: 0.5,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }),
       keepLooking: true,
       script: [runNode("read", READ_LOANS, {}, [], { add: true }), runNode("card", RENEW_CARD, {}, ["modify_existing"], { add: true })]
@@ -65,7 +65,7 @@ describe("a budget gone ends it, with the best result", () => {
       taskProcessing: { process: {} },
       judge: [judgedNo("Not confirmed.")],
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 },
-      resolver: { maxTotalEstimatedCostUsd: 0.3 },
+      budgetUsd: 0.3,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }),
       keepLooking: true,
       script: [runNode("read", READ_LOANS, {}, [], { add: true }), complete("Listed.")]

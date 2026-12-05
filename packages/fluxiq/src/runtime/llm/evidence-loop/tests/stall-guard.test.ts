@@ -27,8 +27,7 @@ import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS 
 const AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_DEFAULT_MAX_STEPS_WITHOUT_PROGRESS = 8;
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID,
-  automationStudioLlmEvidenceStallRedirect,
-  automationStudioLlmEvidenceStillMissing
+  automationStudioLlmEvidenceStallRedirect
 } from "../index.ts";
 import { runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput } from "../../evidence-loop.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmProvider } from "../../harness/index.ts";
@@ -278,73 +277,3 @@ describe("what the loop says instead of stopping", () => {
   });
 });
 
-// **The stall is a symptom; what it circles is the cause.** On
-// `run-mulum3x7-18ceeb75` the model tried to finish at iteration 20 and Core
-// refused with `bootstrap.cannot_answer_instruction`: the instruction asked for
-// a table and no step of the draft produced one. The spinning either side of it
-// was the model circling that gap.
-describe("a stalled loop is pointed at what the plan still lacks", () => {
-  const cannotAnswer = {
-    ok: false,
-    issueCodes: ["bootstrap.cannot_answer_instruction"],
-    feedback: { code: "bootstrap.cannot_answer_instruction" },
-    answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false, issueCode: "bootstrap.cannot_answer_instruction" as const }
-  };
-
-  it("keeps naming a refused completion's gap after tool calls, which is when the model needs it", async () => {
-    // Press (progress), try to finish (refused: no records), then inspect the
-    // same thing over and over -- the live run's shape after iteration 20 --
-    // and, twelve inspections on, finish.
-    const decide = vi.fn(async ({ iteration }: { iteration: number }) => iteration === 1
-      ? { kind: "tool_call", callId: "call.1", toolId: "run_node", input: { node: "web.dom.press" } }
-      : iteration === 2
-        ? { kind: "complete", result: { summary: "Put the kettles in the cart." } }
-        : iteration < 15
-          ? { kind: "tool_call", callId: `call.${iteration}`, toolId: "run_node", input: { node: "web.dom.inspect", attempt: iteration } }
-          : { kind: "complete", result: { summary: "Gave up." } });
-    const executeTool = vi.fn(async (call: { value: JsonObject }) => call.value.node === "web.dom.press"
-      ? { kind: "llm_evidence_tool_execution" as const, evidence: { ok: true, pressed: true }, effectApplied: true, draft: { actionId: "web.dom.press", effect: "mutate" as const, proposes: true } }
-      : { kind: "llm_evidence_tool_execution" as const, evidence: { ok: true, inspected: "the cart" }, effectApplied: false, draft: { actionId: "web.dom.inspect", effect: "observe" as const, proposes: false } });
-    let checks = 0;
-
-    await runAutomationStudioLlmEvidenceLoop({
-      tools: library, decide, executeTool, 
-      checkCompletion: async () => (checks += 1) === 1 ? cannotAnswer : { ok: true },
-      unusableDecisions: { stalled: () => new Error("stalled") }
-    });
-
-    const notes = redirections(decide);
-    expect(notes.length).toBeGreaterThan(AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_DEFAULT_MAX_STEPS_WITHOUT_PROGRESS - AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS);
-    // Every one of them, not only the first: the refusal is carried until the
-    // model tries to finish again.
-    for (const note of notes) {
-      expect(note).toMatchObject({ stillMissing: "record_producer", lastCompletionIssueCodes: ["bootstrap.cannot_answer_instruction"], completionAttempts: 1 });
-      // It leads with the gap and never tells the model to finish over it.
-      expect(String(note.instruction).startsWith("Your last attempt to finish was refused because the instruction asks for a set of records")).toBe(true);
-      expect(String(note.instruction)).not.toContain("complete now");
-    }
-  });
-
-  it("reads a gap only where the completion check found one", () => {
-    expect(automationStudioLlmEvidenceStillMissing(undefined)).toBeUndefined();
-    expect(automationStudioLlmEvidenceStillMissing(cannotAnswer.answerability)).toBe("record_producer");
-    // Records asked for and a step that returns them: nothing missing.
-    expect(automationStudioLlmEvidenceStillMissing({ recordsRequested: true, recordProducerPresent: true, recordStorePresent: false })).toBeUndefined();
-    // A step that only saves them answers too.
-    expect(automationStudioLlmEvidenceStillMissing({ recordsRequested: true, recordProducerPresent: false, recordStorePresent: true })).toBeUndefined();
-    // No records asked for, so none can be missing.
-    expect(automationStudioLlmEvidenceStillMissing({ recordsRequested: false, recordProducerPresent: false, recordStorePresent: false })).toBeUndefined();
-  });
-
-  it("stays small, codes and counts only, with the gap named", () => {
-    const note = automationStudioLlmEvidenceStallRedirect({
-      stepsWithoutProgress: 7, repeatingToolIds: ["core.run_node", "web.detect_repeating_structure"],
-      proposableSteps: 6, completionAttempts: 3, lastIssueCodes: ["bootstrap.cannot_answer_instruction"], canComplete: true,
-      answerability: cannotAnswer.answerability
-    });
-
-    expect(note.stillMissing).toBe("record_producer");
-    expect(String(note.instruction).endsWith("Do the missing step.")).toBe(true);
-    expect(Buffer.byteLength(JSON.stringify(note), "utf8")).toBeLessThan(1_536);
-  });
-});

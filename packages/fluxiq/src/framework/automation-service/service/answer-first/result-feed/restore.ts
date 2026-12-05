@@ -17,9 +17,9 @@ export function automationStudioAnswerFirstRestoreResult(input: {
   source(datasetId: string): { schema?: AutomationStudioRecordSchema; rows: readonly JsonObject[] } | undefined;
 }): { ok: true; entries: Parameters<AutomationStudioAnswerFirstResultFeed["restored"]>[0] } | { ok: false; reason: string; entries: Parameters<AutomationStudioAnswerFirstResultFeed["restored"]>[0]; evidence?: AutomationStudioResultEvidenceBundle } {
   const evidence = readAutomationStudioAnswerFirstResultEvidence(input.evidence);
-  if (!evidence?.pages.length) return { ok: false, entries: [], reason: "Exact contributing page provenance is missing or invalid. Re-read the named source fields; a prior answer preview is not raw evidence." };
+  if (!evidence?.pages.length) return { ok: false, entries: [], reason: "Exact contributing read provenance is missing or invalid. Re-read the named source fields; a prior answer preview is not raw evidence." };
   const entries: Parameters<AutomationStudioAnswerFirstResultFeed["restored"]>[0][number][] = [];
-  const issues = evidence.missingEvidence?.length ? ["Some contributing batch references have no recorded page provenance."] : [];
+  const issues = evidence.missingEvidence?.length ? ["Some contributing batch references have no recorded read provenance."] : [];
   const refs = new Map((evidence.missingEvidence ?? []).map((ref) => [stableJson(ref), ref]));
   const datasetOf = new Map<number, string>();
   const knownCounts = new Map<number, number>();

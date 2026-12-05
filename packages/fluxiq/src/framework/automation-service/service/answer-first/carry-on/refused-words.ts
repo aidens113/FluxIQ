@@ -8,6 +8,6 @@ export const AUTOMATION_STUDIO_ANSWER_FIRST_CARRY_ON_REFUSED_WORDS: Readonly<Rec
   achieved: "That attempt already reached its result, so there is nothing to carry on. Ask again if you want it done again.",
   no_budget_added: "That attempt ran out of budget, so carrying it on needs some budget added.",
   later_attempt: "A later attempt at this task has already started, so this one cannot be carried on.",
-  acts_unreadable: "I could not read what that attempt already did on the site, so I will not carry it on and risk doing something twice.",
+  acts_unreadable: "I could not read what that attempt already did in the environment, so I will not carry it on and risk doing something twice.",
   unreadable: "I could not read that attempt just now, so nothing was started."
 };

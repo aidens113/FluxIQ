@@ -5,7 +5,7 @@ import { fluxNodeOptionsSchema, FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_MIN_RETRIE
 describe("resolveFluxNodeOptions", () => {
   it("fills Core's defaults when nothing is set", () => {
     expect(resolveFluxNodeOptions(undefined, undefined)).toEqual({ retries: FLUXNODE_MIN_RETRIES, judge: "auto", budgetUsd: FLUXNODE_DEFAULT_BUDGET_USD, mode: "auto", recordings: true, offlineEngine: true });
-    expect(FLUXNODE_DEFAULT_BUDGET_USD).toBe(5);
+    expect(FLUXNODE_DEFAULT_BUDGET_USD).toBe(0.25);
   });
 
   it("lets an override win over the declaration", () => {

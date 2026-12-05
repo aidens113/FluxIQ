@@ -62,7 +62,7 @@ async function stepLog(): Promise<string> {
 describe("a FluxNode's secret input is never in the caller options' inputs, nor in anything the attempt keeps", () => {
   it.each([
     ["written by its binding", () => [writtenFind(), toolCall("forward", "core.run_flow", { from: 2 }), complete("Found the loans.")]],
-    ["typed out by the model", () => [findLoans(FIRST), complete("Found the loans.")]]
+    ["bound in a call that runs now", () => [findLoans({ $input: "title" }), complete("Found the loans.")]]
   ])("through exploration and a replay, %s", async (_how, script) => {
     const steps = await stepLog();
     const lane = await fluxNodeLane(cleanups);

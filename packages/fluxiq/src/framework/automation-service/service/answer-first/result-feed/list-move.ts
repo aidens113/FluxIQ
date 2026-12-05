@@ -26,7 +26,7 @@ const MAX_LIST_KEY_LENGTH = 200;
 /** A domain's words for an end are a short clause; anything longer is not taken. */
 const MAX_SAID_LENGTH = 300;
 const MAX_PLACE_LENGTH = 200;
-const ENDED_WORDS = "the step that moves the list on found no way on on the list's own page";
+const ENDED_WORDS = "the step that moves the list on found no way on on the list's own view";
 
 /** The `listMove` an answer's evidence carries, or `undefined` where it carries none that is well formed. */
 export function automationStudioAnswerFirstListMoveOf(evidence: JsonValue | undefined): AutomationStudioAnswerFirstListMove | undefined {

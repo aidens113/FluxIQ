@@ -28,13 +28,10 @@
 // at is skipped -- a plan that never parsed has no nodes to resolve.
 //
 // **Capability checks go beyond structure.** Parsing, parameter resolution and
-// registered nodes alone cannot answer the two questions below.
+// registered nodes alone cannot answer whether the Flow could run.
 //
-// *Could this Flow answer?* Four live builds against one instruction proposed
-// four different Flows as finished, one of which navigated twice, typed three
-// times and read nothing. `flow-bootstrap/answerability/` answers that from the
-// plan and the instruction text alone.
-//
+// There is no check of whether the Flow could answer the instruction (t1144): it read English
+// words of the person's sentence, and whether a task asks for rows is the model's declaration.
 // *Could this Flow run?* `run-muht9lpw-a39aa056` built one node -- a list
 // extraction with no navigation before it -- and replay failed on the blank tab
 // a run starts on, `Cannot access contents of url "about:blank"`. An extraction
@@ -136,7 +133,6 @@ import {
   automationStudioFlowBootstrapIssueFeedback,
   automationStudioFlowBootstrapIssuePlace,
   type AutomationStudioFlowBootstrapIssueLocator,
-  checkAutomationStudioFlowBootstrapAnswersInstruction,
   checkAutomationStudioFlowBootstrapReachesStartLocation,
   checkAutomationStudioInstructedActPermissions,
   checkAutomationStudioInstructedActsOptionalOnly,
@@ -149,7 +145,7 @@ import {
   type AutomationStudioFlowBootstrapSizeLimits,
   type AutomationStudioFlowBuildPlan
 } from "../../flow-authoring/bootstrap/index.ts";
-import type { AutomationStudioLlmEvidenceCompletionCheck, AutomationStudioLlmEvidenceLoopAnswerability } from "../evidence-loop.ts";
+import type { AutomationStudioLlmEvidenceCompletionCheck } from "../evidence-loop.ts";
 import type { AutomationStudioLlmEvidenceRestoredStep } from "../evidence-loop/index.ts";
 import type { AutomationStudioLlmEvidenceRuntimeBinding, AutomationStudioPlanHandleReach } from "./binding.ts";
 import { AUTOMATION_STUDIO_PLAN_NODE_HANDLE_KEY, AUTOMATION_STUDIO_PLAN_NODE_HANDLE_LOCATION_KEY } from "./plan/index.ts";
@@ -177,9 +173,7 @@ export type AutomationStudioFlowBootstrapCompletionVerdict =
     ok: true;
     summary: string;
     buildPlan: AutomationStudioFlowBuildPlan;
-    check: Extract<AutomationStudioLlmEvidenceCompletionCheck, { ok: true }> & {
-      answerability: AutomationStudioLlmEvidenceLoopAnswerability;
-    };
+    check: Extract<AutomationStudioLlmEvidenceCompletionCheck, { ok: true }>;
     /**
      * What the accepted plan was written with a warning about, such as an
      * instruction's named column no field reads (`record_output.named_column_unmatched`).
@@ -212,9 +206,7 @@ export type AutomationStudioFlowBootstrapCompletionVerdict =
     codes: AutomationStudioFlowBootstrapCompletionFailureCode[];
     issues: AutomationStudioFlowBootstrapIssue[];
     /** What the evidence loop is told: the codes, and the model's feedback. */
-    check: Extract<AutomationStudioLlmEvidenceCompletionCheck, { ok: false }> & {
-      answerability?: AutomationStudioLlmEvidenceLoopAnswerability;
-    };
+check: Extract<AutomationStudioLlmEvidenceCompletionCheck, { ok: false }>;
     /** Where each issue's path was written (header); every feedback issue already carries its place. */
     locator?: AutomationStudioFlowBootstrapIssueLocator;
   };
@@ -475,17 +467,9 @@ async function checkPlan(
   // running: a Flow that acts on the target it was told to start at and never
   // goes there fails before its first step, whatever it would have produced.
   // What they find is information for the judge (t195-w28a), never a refusal,
-  // so the answerability facts carry no refusal's issue code either.
-  let answerability: AutomationStudioLlmEvidenceLoopAnswerability | undefined;
+  // Core reads no word of the request to decide what it asks for (t1144), so no fact of records requested is made here.
   const notes: AutomationStudioBuildTestNote[] = [];
   if (capabilityPlan) {
-    const answers = checkAutomationStudioFlowBootstrapAnswersInstruction({ plan: capabilityPlan, registry: input.registry, resolution: input.resolution, instructionText: input.instructionText });
-    const { recordsRequested, recordProducerPresent, recordStorePresent } = answers.answerability;
-    answerability = { recordsRequested, recordProducerPresent, recordStorePresent };
-    if (!answers.ok) {
-      const columns = strings(answers.cannotAnswer.columns);
-      notes.push({ code: "bootstrap.cannot_answer_instruction", said: answers.issue.message, ...(columns.length ? { columns } : {}) });
-    }
     const reaches = checkAutomationStudioFlowBootstrapReachesStartLocation({ plan: capabilityPlan, registry: input.registry, resolution: input.resolution, startLocation: input.startLocation });
     if (!reaches.ok) {
       const starts = reaches.cannotReach.starts;
@@ -519,7 +503,7 @@ async function checkPlan(
   }
   const restoredField = read.origin === "model" && read.restoredStep ? { restoredStep: read.restoredStep } : {};
   if (failures.length || !buildPlan || !accepted.ok) {
-    const verdict = refused(failures, accepted.script, answerability, accepted.locator, read.origin === "composed" ? COMPOSED_INSTRUCTION : FEEDBACK_INSTRUCTION);
+    const verdict = refused(failures, accepted.script, accepted.locator, read.origin === "composed" ? COMPOSED_INSTRUCTION : FEEDBACK_INSTRUCTION);
     return verdict.ok ? verdict : { ...verdict, check: { ...verdict.check, ...restoredField } };
   }
   const warnings = accepted.issues.filter((item) => item.severity === "warning");
@@ -527,7 +511,7 @@ async function checkPlan(
     ok: true,
     summary: accepted.summary,
     buildPlan,
-    check: { ok: true, answerability: answerability ?? { recordsRequested: false, recordProducerPresent: false, recordStorePresent: false }, ...restoredField },
+    check: { ok: true, ...restoredField },
     ...(warnings.length ? { warnings } : {}),
     ...(notes.length ? { notes } : {}),
     ...(handleViews ? { handleViews } : {}),
@@ -553,11 +537,6 @@ function composedElements(plan: AutomationStudioFlowBootstrapPlan): AutomationSt
 /** The objects of a list an account carries, as written. */
 function objects(value: unknown): JsonObject[] {
   return Array.isArray(value) ? value.filter((item): item is JsonObject => typeof item === "object" && item !== null && !Array.isArray(item)) : [];
-}
-
-/** The strings of a list an account carries, as written. */
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
 }
 
 /** Registry validation, which may throw. */
@@ -693,7 +672,6 @@ type CompletionFailure = {
 function refused(
   failures: readonly CompletionFailure[],
   previousScript?: string,
-  answerability?: AutomationStudioLlmEvidenceLoopAnswerability,
   locator?: AutomationStudioFlowBootstrapIssueLocator,
   /** What a failure with no account of its own is answered with: the parameter guidance for a model's Flow, Core's own words for a composed one. */
   fallback = FEEDBACK_INSTRUCTION
@@ -730,9 +708,7 @@ function refused(
       instruction: instructions.join(" ")
     }
   };
-  const check: Extract<AutomationStudioFlowBootstrapCompletionVerdict, { ok: false }>["check"] = answerability === undefined
-    ? baseCheck
-    : { ...baseCheck, answerability };
+const check = baseCheck;
   return { ok: false, code: codes[0]!, codes, issues: all.flatMap((failure) => failure.issues), check, ...(locator ? { locator } : {}) };
 }
 

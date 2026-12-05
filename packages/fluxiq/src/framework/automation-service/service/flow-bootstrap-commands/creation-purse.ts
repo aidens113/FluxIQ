@@ -39,7 +39,7 @@
 // keeps `../../service.ts` from growing.
 
 import { resolveAutomationStudioLlmTestRunCostCeilingUsd } from "../../../../flows/authoring/model/index.ts";
-import { automationStudioLlmRunCostCeilingUsd, type AutomationStudioLlmTaskResult } from "../../../../runtime/llm/index.ts";
+import type { AutomationStudioLlmTaskResult } from "../../../../runtime/llm/index.ts";
 import { AutomationStudioLlmBuildPurse, AutomationStudioLlmBuildPurseRefused, automationStudioLlmBuildPurseScope, type AutomationStudioLlmBuildPurseRefusal } from "../../../../runtime/llm/build-purse/index.ts";
 import { automationStudioLlmStepLogScope } from "../../../../runtime/llm/step-log/index.ts";
 import type { AutomationStudioParkingPort } from "../../../../runtime/automation-parking/index.ts";
@@ -89,7 +89,9 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
   ceilingUsd: number;
 }): Promise<AutomationStudioFlowBootstrapCreationPurse> {
   const { store, projectId, flowId, repair } = input;
-  const flowPurse = input.flowPurse ?? resolveAutomationStudioLlmTestRunCostCeilingUsd() !== undefined;
+  // The Lab's test ceiling, where this is a test runtime: the Flow's whole purse, which the build's own may be under.
+  const labCeilingUsd = resolveAutomationStudioLlmTestRunCostCeilingUsd();
+  const flowPurse = input.flowPurse ?? labCeilingUsd !== undefined;
   const creation = repair ? undefined : await store.get(projectId, flowId);
   const interpretationUsd = repair && input.carryInterpretation !== true ? 0 : input.interpretationCostUsd ?? 0;
   // In a Lab-scoped run the chat's reading is the Flow's spend: added to its record, which is then what the build carries.
@@ -119,7 +121,8 @@ export async function automationStudioFlowBootstrapCreationPurse(input: {
         }
       }));
       // The Flow's purse holds the Lab ceiling; the build's own may be lower. A repair's build is already under its run's.
-      return flowPurse ? await store.withFlowPurse(projectId, flowId, automationStudioLlmRunCostCeilingUsd(), built) : await built();
+      // A caller that names `flowPurse` outside a test runtime has no Lab ceiling: the Flow's purse is the build's own.
+      return flowPurse ? await store.withFlowPurse(projectId, flowId, labCeilingUsd ?? input.ceilingUsd, built) : await built();
     },
     reading: (run) => async (request) => { const answer = await automationStudioLlmStepLogScope.within({ phase: "read" }, () => run(request)); readingRefused ??= purseRefusalOf(answer); return answer; },
     askPort: (port) => ({ open: (ask) => { if (readingRefused) throw new AutomationStudioLlmBuildPurseRefused(readingRefused); return port.open(ask); }, ...(port.awaitAnswer ? { awaitAnswer: port.awaitAnswer.bind(port) } : {}) }),

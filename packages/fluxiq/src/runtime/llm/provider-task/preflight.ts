@@ -71,11 +71,7 @@ function validFlowBootstrapContext(context: AutomationStudioLlmTaskRequest["cont
   // whole (`../../flow-bootstrap/plan/catalog.ts`), and the request's only
   // bound is the model's window. What is checked is that it says its own size.
   return Number.isInteger(selection.usedBytes)
-    && selection.usedBytes === catalogBytes
-    && Array.isArray(selection.requiredTerms)
-    && selection.requiredTerms.every((term) => typeof term === "string" && term.length > 0 && term.length <= 64)
-    && Array.isArray(selection.missingRequiredTerms)
-    && selection.missingRequiredTerms.length === 0;
+    && selection.usedBytes === catalogBytes;
 }
 
 // There is no bound on a decision's iteration (t1056). It was the loop's own
@@ -125,8 +121,9 @@ function validEvidenceLoopContext(context: AutomationStudioLlmTaskRequest["conte
   const hostTools = automationStudioLlmActionBatchAdmissionContext.tools(loop.tools);
   // And, since 2026-09-30, with and without the fields a call authors the draft
   // with (`add`, `act`), which a loop offers only where the model authors it.
-  return [false, true].some((allowAmend) => [false, true].some((authoring) =>
-    written === JSON.stringify(buildAutomationStudioLlmEvidenceLoopDecisionSchema(loop.tools, loop.completionSchema, loop.canComplete, allowAmend, authoring, hostTools))));
+  // And with the completion's `processing` member required, optional or absent, which the loop's host decides from the declaration it holds.
+  return [false, true].some((allowAmend) => [false, true].some((authoring) => ([undefined, "required", "optional"] as const).some((processing) =>
+    written === JSON.stringify(buildAutomationStudioLlmEvidenceLoopDecisionSchema(loop.tools, loop.completionSchema, loop.canComplete, allowAmend, authoring, hostTools, processing)))));
 }
 
 function containsForbiddenBootstrapKey(root: unknown): boolean {

@@ -14,7 +14,6 @@ import type {
   AutomationStudioLlmEvidenceAuthoredProgress,
   AutomationStudioLlmEvidenceHeldAmendments,
   AutomationStudioLlmEvidenceLoopAccounting,
-  AutomationStudioLlmEvidenceLoopAnswerability,
   AutomationStudioLlmEvidenceLoopDecision,
   AutomationStudioLlmEvidenceLoopDraftChange,
   AutomationStudioLlmEvidenceLoopProgress,
@@ -32,7 +31,6 @@ import type { AutomationStudioFlowDraftDryRunRefusal } from "../node-tools/index
 export type AutomationStudioLlmEvidenceRowTransition = {
   draftChanged?: boolean;
   pageState?: AutomationStudioLlmEvidenceLoopProgress["pageState"];
-  answerability?: AutomationStudioLlmEvidenceLoopAnswerability;
   draftChange?: AutomationStudioLlmEvidenceLoopDraftChange;
 };
 
@@ -125,7 +123,8 @@ export type AutomationStudioLlmEvidenceDecisionHandlerContext = {
   /** Counts evidence the loop itself adds in the accounting, and returns its bytes. A count, never a limit. */
   accountEvidence(value: JsonValue): number;
   /** One more unusable decision: the error that ends the loop once a guard is reached, or nothing. */
-  unusable(step: AutomationStudioLlmEvidenceLoopTrace, issueCodes: readonly string[], transition?: AutomationStudioLlmEvidenceRowTransition): { error: unknown } | undefined;
+  /** `refused` says what was refused: a completion counts as refused again over the same draft (t1014), anything else as the same refusal in a row (t1056). */
+  unusable(step: AutomationStudioLlmEvidenceLoopTrace, issueCodes: readonly string[], refused: "completion" | "decision"): { error: unknown } | undefined;
   /** The draft's dry-run gate (`../node-tools/dry-run-gate.ts`). */
   dryRun(): Promise<AutomationStudioFlowDraftDryRunRefusal | undefined>;
   /** Whether the draft the model authors has advanced; absent under the transcript rule (`../evidence-progress/authored-progress.ts`). */

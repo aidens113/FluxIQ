@@ -196,14 +196,30 @@ function readRecordPath(value: unknown, path: string): StatePathReading {
   return { found: false };
 }
 
+/**
+ * Walks the rest of a path: a record by its field's name, a list by a row's
+ * number from 0 (`0`, never `00` or `-1`), as a data output's `resultPath` is
+ * walked (`../../engine/automation/node-execution/result-path-outputs.ts`). So
+ * a step reads one field of the first row an earlier step answered
+ * (`$node.s2.rows.0.code`), and a run whose lookup answers another row reads
+ * that one; a row the list does not have is not found, never another row.
+ */
 function readSegments(root: unknown, segments: readonly string[]): StatePathReading {
   let current = root;
   for (const segment of segments) {
-    if (!current || typeof current !== "object" || Array.isArray(current) || !Object.prototype.hasOwnProperty.call(current, segment)) return { found: false };
+    if (Array.isArray(current)) {
+      if (!ROW_NUMBER.test(segment) || Number(segment) >= current.length) return { found: false };
+      current = current[Number(segment)];
+      continue;
+    }
+    if (!current || typeof current !== "object" || !Object.prototype.hasOwnProperty.call(current, segment)) return { found: false };
     current = (current as Record<string, unknown>)[segment];
   }
   return jsonValueResult(current, root as object, "", segments);
 }
+
+/** A row of a list, by its number from 0, as a path segment writes it. */
+const ROW_NUMBER = /^(?:0|[1-9][0-9]{0,8})$/u;
 
 function readStateSnapshotPath(value: unknown, path: string): StatePathReading {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { found: false };

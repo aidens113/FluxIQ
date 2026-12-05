@@ -47,6 +47,7 @@
 // The llm barrel first: `runtime/loop-limits/` imports back into it, and reached
 // the other way round the suite does not collect (see
 // `../../tests/evidence-loop/tests/evidence-loop-draft-shown.test.ts`).
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import {
   automationStudioLlmRunNodeTool,
   runAutomationStudioLlmEvidenceLoop,
@@ -716,7 +717,7 @@ export async function replayRecordedRun(name: RecordedRunName, options: Recorded
   };
 
   // The service's limits for a 48-call grant (`../../../service.ts:1571,1585-1631`).
-  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({});
+  const limits = automationStudioFlowBootstrapEvidenceLoopLimits({}, FLUXNODE_DEFAULT_BUDGET_USD);
   const fixedClock = 1_790_000_000_000;
   const result = await runAutomationStudioLlmEvidenceLoop({
     tools,

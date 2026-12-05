@@ -4,7 +4,7 @@ import {
   automationStudioFlowDraftIsBindingForm,
   automationStudioFlowDraftStoredBindingKind,
   automationStudioFlowDraftTranslateBindings
-} from "../binding-forms.ts";
+} from "../bindings/index.ts";
 import { automationStudioFlowDraftBindablePaths } from "../bindable/index.ts";
 import { automationStudioFlowDraftRepeatIsWhile, automationStudioFlowDraftStepId } from "../routing.ts";
 import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../step.ts";

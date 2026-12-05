@@ -24,7 +24,7 @@ function made(judgement: AutomationStudioFlowLessJudgement, confirm?: Parameters
     instructions: "List the perennials no taller than a metre, with their heights",
     rows: async () => ({ datasetId: "dataset.1", totalRows: rows.length, truncated: false, columns, rows }),
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     judge: async () => {

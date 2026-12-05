@@ -377,7 +377,7 @@ describe("a refusal about a listing says what comes next", () => {
 
   // Run `run-muxky54f-fadb9d03` (0034, 0036): both answers named "Close chat", a
   // layer over the request list (`interruption`), as the loop's act.
-  it("never names a press that only cleared a layer in front of the page as the loop's act", () => {
+  it("never names a press that only cleared a layer in front of the view as the loop's act", () => {
     const cleared = { ...act(14, "taken"), interruption: true as const };
     for (const refusal of [{ step: 13, reason: "over_not_before" as const, over: 13 }, { step: 13, reason: "changes_nothing" as const }]) {
       const only = nextOf(told([refusal], [...run37, cleared]));
@@ -713,7 +713,7 @@ describe("a refused bind says what the step offers instead, run B7", () => {
 // refused naming the step it would strand, and a step newly left after one that
 // does not bring it to its page is said beside the applied decision
 // (`../../flow-draft/amendment/strand-check.ts`), each under words of its own.
-describe("a step of the Flow left without its way to its page", () => {
+describe("a step of the Flow left without its way to its view", () => {
   const steps = Array.from({ length: 7 }, (_, index) => ({ position: index + 1 }));
   const feedbackOf = (refusals: readonly AutomationStudioFlowDraftAmendmentRefusal[], applied = 1) =>
     automationStudioLlmEvidenceDraftAmendmentFeedback({ refusals, applied, steps, stepsWithoutProgress: 0, actsNotDone: ["a1"] });
@@ -723,12 +723,12 @@ describe("a step of the Flow left without its way to its page", () => {
     const feedback = feedbackOf([{ step: 4, reason: "strands_a_step", strands: 6 }]);
     const [entry] = refusedOf(feedback);
     expect(entry?.reason).toBe("strands_a_step");
-    expect(entry?.next).toContain("Step 4 stays in the Flow: it is the only step of the Flow that brings the page to where step 6 acted");
+    expect(entry?.next).toContain("Step 4 stays in the Flow: it is the only step of the Flow that brings the view to where step 6 acted");
     expect(Object.keys(feedback.reasons as object)).toEqual(["strands_a_step"]);
     expect(String(feedback.instruction)).toContain("The listed amendments changed nothing");
   });
 
-  it("tells a step newly left after one that does not bring it to its page as unreached, beside refused, never as a refusal", () => {
+  it("tells a step newly left after one that does not bring it to its view as unreached, beside refused, never as a refusal", () => {
     const feedback = automationStudioLlmEvidenceDraftAmendmentFeedback({
       refusals: [], unreached: [{ step: 5, after: 1, reachedBy: [4] }],
       applied: 1, steps, stepsWithoutProgress: 0
@@ -736,8 +736,8 @@ describe("a step of the Flow left without its way to its page", () => {
     expect(feedback).toMatchObject({ ok: true, code: "llm_evidence_loop.draft_step_unreached", refused: [], applied: 1 });
     const [entry] = feedback.unreached as { step: number; after: number; reachedBy: number[]; note: string }[];
     expect(entry).toMatchObject({ step: 5, after: 1, reachedBy: [4] });
-    expect(entry?.note).toContain("the step before it now, step 1, does not leave the page where step 5 acted");
-    expect(entry?.note).toContain("Step 4 moved the page to where step 5 acted while exploring");
+    expect(entry?.note).toContain("the step before it now, step 1, does not leave the view where step 5 acted");
+    expect(entry?.note).toContain("Step 4 moved the view to where step 5 acted while exploring");
     expect(feedback.reasons).toEqual({});
     expect(String(feedback.instruction)).not.toContain("The listed amendments changed nothing");
     expect(String(feedback.instruction)).toContain("unreached is not a refusal");
@@ -751,6 +751,6 @@ describe("a step of the Flow left without its way to its page", () => {
     expect(feedback.code).toBe("llm_evidence_loop.draft_amendments_refused");
     expect(refusedOf(feedback).map((entry) => entry.reason)).toEqual(["no_such_step"]);
     const [entry] = feedback.unreached as { note: string }[];
-    expect(entry?.note).toContain("No step in the draft moved the page to where step 3 acted: the Flow runs its steps in the order they ran, so run the step that gets there, then step 3's call again there, and drop step 3.");
+    expect(entry?.note).toContain("No step in the draft moved the view to where step 3 acted: the Flow runs its steps in the order they ran, so run the step that gets there, then step 3's call again there, and drop step 3.");
   });
 });

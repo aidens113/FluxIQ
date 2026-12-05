@@ -258,8 +258,6 @@ export type AutomationStudioFlowBootstrapContext = {
   catalogSelection: {
     /** The catalog's size in UTF-8 bytes, as measured, never a budget. */
     usedBytes: number;
-    requiredTerms: string[];
-    missingRequiredTerms: string[];
     /**
      * The parameters this catalog does not describe in full, `<node
      * id>.<parameter id>` each (`./catalog.ts`).

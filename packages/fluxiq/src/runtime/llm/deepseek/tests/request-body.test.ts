@@ -113,7 +113,7 @@ describe("what a build is told about where its Flow starts", () => {
     // A route the person named is followed, whatever the shortcut (user's rule, t195 w49),
     // with a step in the Flow on each place, said with place once the draft shows the route
     // (t273 S2, D phase 2), and the shortcut stands only once Core has read that none was named.
-    expect(note).toContain("Unless the person's instruction names a route to follow (pages, menus or links to go through: then follow it in that order and keep a step in the Flow on each place on it, and once the draft shows route, say with place which steps are on each), the Flow's first step may instead go straight");
+    expect(note).toContain("Unless the person's instruction names a route to follow (views, menus or controls to go through: then follow it in that order and keep a step in the Flow on each place on it, and once the draft shows route, say with place which steps are on each), the Flow's first step may instead go straight");
     expect(note).toContain("drop the steps that only travelled there; the completion accepts that only once Core has read that the person named no route. ");
     expect(note).not.toContain("says how to get there");
   });
@@ -129,7 +129,7 @@ describe("what a build whose entry Core prepared is told about where its Flow st
     expect(note).toContain("Only if that entry failed, or your evidence opens with neither it nor an entry Core prepared, must your first call be the node that goes there");
     expect(note).toContain("When your evidence opens instead with a look whose entry says prepared: true");
     expect(note).toContain("do not go to startLocation");
-    expect(note).toContain("if an action there is refused not_at_start_location, first go to the address of the page you are shown, then act.");
+    expect(note).toContain("if an action there is refused not_at_start_location, first go to the address of the view you are shown, then act.");
     expect(note).not.toContain("does not open with it");
   });
 });

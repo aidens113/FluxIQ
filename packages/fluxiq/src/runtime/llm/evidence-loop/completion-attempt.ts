@@ -27,18 +27,16 @@
 import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioFlowDraftStep } from "../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceParseCompletionCheck } from "../evidence-loop-decision.ts";
-import type { AutomationStudioLlmEvidenceLoopAnswerability } from "./answerability.ts";
 import type { AutomationStudioLlmEvidenceCompletionCheck, AutomationStudioLlmEvidenceRestoredStep } from "./completion-check.ts";
 
 export type AutomationStudioLlmEvidenceCompletionAttempt =
-  | { kind: "accepted"; answerability?: AutomationStudioLlmEvidenceLoopAnswerability; restoredStep?: AutomationStudioLlmEvidenceRestoredStep }
+  | { kind: "accepted"; restoredStep?: AutomationStudioLlmEvidenceRestoredStep }
   | {
     kind: "refused";
     /** The check's issues first, then the dry run's. */
     issueCodes: readonly string[];
     /** The check's feedback, when the check refused. The dry run shows its own. */
     feedback?: JsonObject;
-    answerability?: AutomationStudioLlmEvidenceLoopAnswerability;
     restoredStep?: AutomationStudioLlmEvidenceRestoredStep;
   }
   | { kind: "ended"; code: "llm_evidence_loop.cancelled" | "llm_evidence_loop.invalid_decision" }
@@ -51,6 +49,8 @@ export async function automationStudioLlmEvidenceCompletionAttempt(input: {
   checkCompletion?: ((result: JsonObject, context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined }) => AutomationStudioLlmEvidenceCompletionCheck | Promise<AutomationStudioLlmEvidenceCompletionCheck>) | undefined;
   /** The decisions the loop may still make after this one, handed to the check (t743). */
   turnsLeft?: number | undefined;
+  /** The result processing the completion declared, handed to the check to apply before it judges. */
+  processing?: JsonObject | undefined;
   /** The loop's dry-run gate: nothing when the draft replayed clean or is not gated. */
   dryRun(): Promise<"cancelled" | { issueCodes: readonly string[]; readonly steps?: readonly number[] } | undefined>;
   signal?: AbortSignal | undefined;
@@ -58,7 +58,7 @@ export async function automationStudioLlmEvidenceCompletionAttempt(input: {
   let check: AutomationStudioLlmEvidenceCompletionCheck | undefined = { ok: true };
   if (input.checkCompletion) {
     try {
-      check = automationStudioLlmEvidenceParseCompletionCheck(await input.checkCompletion(structuredClone(input.result), { steps: input.steps.map((step) => ({ ...step })), ...(input.turnsLeft !== undefined ? { turnsLeft: input.turnsLeft } : {}) }));
+      check = automationStudioLlmEvidenceParseCompletionCheck(await input.checkCompletion(structuredClone(input.result), { steps: input.steps.map((step) => ({ ...step })), ...(input.turnsLeft !== undefined ? { turnsLeft: input.turnsLeft } : {}), ...(input.processing !== undefined ? { processing: structuredClone(input.processing) } : {}) }));
     } catch (error) {
       if (input.signal?.aborted) return { kind: "ended", code: "llm_evidence_loop.cancelled" };
       return { kind: "threw", error };
@@ -68,17 +68,17 @@ export async function automationStudioLlmEvidenceCompletionAttempt(input: {
   // A check that raised a permission request ends the build from here; nothing
   // is replayed under a signal that has already been given.
   if (input.signal?.aborted) return { kind: "ended", code: "llm_evidence_loop.cancelled" };
-  const answerability = { ...(check.answerability ? { answerability: check.answerability } : {}), ...(check.restoredStep ? { restoredStep: check.restoredStep } : {}) };
+  const facts = { ...(check.restoredStep ? { restoredStep: check.restoredStep } : {}) };
   // The Flow is tested only once the check has accepted it: a completion the
   // check refuses is still live work, and a test then would replay the draft
   // from its first step in the middle of it (see the header).
-  if (!check.ok) return { kind: "refused", issueCodes: [...new Set(check.issueCodes)], feedback: check.feedback, ...answerability };
+  if (!check.ok) return { kind: "refused", issueCodes: [...new Set(check.issueCodes)], feedback: check.feedback, ...facts };
   const replay = await input.dryRun();
   if (replay === "cancelled") return { kind: "ended", code: "llm_evidence_loop.cancelled" };
-  if (!replay) return { kind: "accepted", ...answerability };
+  if (!replay) return { kind: "accepted", ...facts };
   const issueCodes = [...new Set(replay.issueCodes)];
   testRefused(input.checkCompletion, { issueCodes, ...(replay.steps?.length ? { steps: [...replay.steps] } : {}) });
-  return { kind: "refused", issueCodes, ...answerability };
+  return { kind: "refused", issueCodes, ...facts };
 }
 
 /**

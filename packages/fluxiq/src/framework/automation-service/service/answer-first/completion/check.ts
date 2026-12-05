@@ -47,15 +47,6 @@
 // count started over each time. Evidence that comes back after something else in between is still
 // evidence already refused, and the words given are that refusal's.
 //
-// **Rows come only from a read (lane B, run-mw45itmx-c4d6f5cb).** The request ended "give me ...
-// as a table with columns ...", the model did every act, never ran a read, typed the table into
-// `answer`, and a judge said yes over 0 rows: the person was given no table. So a request that
-// asks for rows back -- read by the one reader Core has for that, the answerability check's
-// (`automationStudioFlowBootstrapInstructionAsk`) -- is refused while no read has run in the
-// attempt, before any judge. A read that ran and found nothing has run: an empty result is the
-// judge's to weigh, and refusing it would keep an honest attempt going until its budget ran out.
-// The refusal is an ordinary one, so the attempt goes on to read (`../attempt/round.ts`).
-//
 // **A look after the acts is evidence (lane B, run-mw4dsh8i-3fb9dc39).** A check said unsure and
 // named what it could not see; the model opened that page, searched it and found it, and every
 // completion after was refused as the same evidence, because the summary held no look. So what the
@@ -116,7 +107,6 @@
 import type { AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime/answer-first/attempt-purse/index.ts";
-import { automationStudioFlowBootstrapInstructionAsk } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioLlmStepLogNote, type AutomationStudioLlmEvidenceCompletionCheck } from "../../../../../runtime/llm/index.ts";
 import { AutomationStudioLlmProviderError } from "../../../../../runtime/models/failures/index.ts";
 import { AutomationStudioLlmModelPacing, automationStudioLlmModelWait, automationStudioLlmModelWaitMs } from "../../../../../runtime/models/retry/index.ts";
@@ -142,8 +132,6 @@ import type { AutomationStudioAnswerFirstResultReadiness } from "../result-feed/
 /** A check that gave no answer: nothing was refused, so its words when it comes again differ (`AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS`). */
 export const AUTOMATION_STUDIO_ANSWER_FIRST_NOT_JUDGED_CODE = "answer_first.not_judged";
 const NOTHING = "answer_first.nothing_to_judge";
-/** A request that asks for rows back, completed while no read has run in the attempt (header). */
-const ROWS_NOT_READ = "answer_first.rows_not_read";
 /** A result with no rows while reads outside the draft kept some: only the draft's reads are the result (`../result/empty-refusal.ts`). */
 const EMPTY_RESULT = "answer_first.result_empty";
 /** A completion over what the check last refused: the code the ladder climbs on. */
@@ -209,8 +197,6 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   instructions: string;
   rows(): Promise<AutomationStudioAnswerFirstRowsSummary>;
   acts(): readonly AutomationStudioAttemptAct[];
-  /** Whether any read has answered in this attempt, rows or none (`../rows/sink-type.ts`, `readsAnswered`). */
-  readsRan(): boolean;
   /** Why a result with no rows is refused where a look holds rows the draft could take (`../result-feed/feed.ts`); `undefined` where it is not. Absent, never. */
   emptyResult?: (() => string | undefined) | undefined;
   /** Declared data tasks must have a current processed answer before any success path. Action-only tasks explicitly report N/A. */
@@ -240,7 +226,6 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   replay?: (() => AutomationStudioAnswerFirstReplayRecord | undefined) | undefined;
 }): AutomationStudioAnswerFirstCompletionCheck {
   const state: AutomationStudioAnswerFirstCompletionState = { achieved: false, timesChecked: input.seed?.timesChecked ?? 0, refusedAgain: 0, purseRefused: false };
-  const asks = automationStudioFlowBootstrapInstructionAsk(input.instructions);
   // Checks in a row that came back with no answer (header).
   let notJudgedInARow = 0;
   // Every refusal of this attempt, by its evidence's digest (header).
@@ -268,12 +253,14 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       state.held = { rows, acts: acts.length };
       const readiness = await input.processingReadiness?.();
       // A ready declared empty dataset has real source/schema evidence and explicitly permits zero rows. Its normal caller/judge check still decides task success.
+      // Whether the task asks for rows is its declaration (`core.set_result_processing`), never the words of the request (t1144).
+      const asksRows = readiness?.state === "ready" || readiness?.state === "missing-evidence";
       const readyData = readiness?.state === "ready" && rows.datasetId !== undefined;
       state.statesAlone = statesHeld > 0 && acts.length === 0 && rows.totalRows === 0 && answerText === undefined && !readyData ? true : undefined;
       // Rows a look kept are not the result: the model is told which, and the one call that makes one a draft step (lane t905, D1).
       // A result whose own pages kept no row is refused for that first: no data declaration can be applied without a page,
       // so its processing refusal ("no retained schema") would name a consequence and hide the take (t993).
-      const empty = !readyData && rows.totalRows === 0 && (asks.records || (nothingDone && answerText === undefined)) ? input.emptyResult?.() : undefined;
+      const empty = !readyData && rows.totalRows === 0 && (asksRows || (nothingDone && answerText === undefined)) ? input.emptyResult?.() : undefined;
       if (readiness?.state === "missing-evidence") {
         state.achieved = false;
         state.takenUnverified = undefined;
@@ -283,7 +270,6 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       }
       if (empty !== undefined) return refused(EMPTY_RESULT, empty);
       if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return refused(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
-      if (asks.records && rows.totalRows === 0 && !input.readsRan()) return refused(ROWS_NOT_READ,WORDS.rowsNotRead(asks.quote));
       const summary = await summaryOf(input, rows, acts, answerText);
       const digest = automationStudioAnswerFirstDecidingDigest({ summary, shown: input.shown, draft: input.draft?.() });
       // Which columns the request names that the rows the check reads lack, and how the asked table becomes the result (header, t1032).

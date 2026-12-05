@@ -84,7 +84,7 @@ describe("an Anthropic call that fails before its reply began", () => {
     const silent = await anthropic(unanswered, { timeoutMs: 20 });
     const reset = await anthropic(async () => { throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }); });
     expect([silent.code, reset.code]).toEqual(["llm.provider_timeout", "llm.provider_network_error"]);
-    for (const error of [silent, reset]) expect(error.paid).toEqual({ inputTokens: BODY_TOKENS, outputTokens: 0, totalTokens: BODY_TOKENS, cacheHitInputTokens: 0, cacheMissInputTokens: BODY_TOKENS, estimatedCostUsd: estimateAutomationStudioAnthropicCostUsd(BODY_TOKENS, 0, 0, model) });
+    for (const error of [silent, reset]) expect(error.paid).toEqual({ inputTokens: BODY_TOKENS, outputTokens: 0, totalTokens: BODY_TOKENS, cacheHitInputTokens: 0, cacheMissInputTokens: BODY_TOKENS, cacheWriteInputTokens: 0, estimatedCostUsd: estimateAutomationStudioAnthropicCostUsd(BODY_TOKENS, 0, 0, model) });
   });
 
   it("t966: is charged nothing where the provider refused it, the stream's own first word included", async () => {

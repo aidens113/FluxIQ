@@ -100,7 +100,7 @@ describe("the FluxNode service is the one door", () => {
 
     const carried = await lane.run({ resumeHandle: `resume.${runId}`, addBudgetUsd: 2 }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
     expect(carried.result).toMatchObject({ status: "achieved" });
-    expect(carried.events.find((event) => event.type === "cost")).toMatchObject({ budgetUsd: 7 });
+    expect(carried.events.find((event) => event.type === "cost")).toMatchObject({ budgetUsd: 2.25 });
   });
 
   it("a run that asks its one question at start asks the person through its events, keeps its site limit, and an allow lets the act land", async () => {

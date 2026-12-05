@@ -16,6 +16,20 @@
 // purse is in use, every breach on it while this loop runs is counted in this
 // loop's `budgetBreaches`: the delta of the purse's own count since the loop
 // began, read after each decision.
+//
+// **What a coming decision costs is priced from what is cached (t1146).** A
+// decision re-sends what the one before it sent and a little more, and the
+// provider's cache serves what that one read from it or wrote to it. So the
+// purse's figures carry `decisionUsd`: the last decision's input with that much
+// read from the cache, at the provider's own rates, and the loop's average
+// reply -- and never more than the last decision was billed, since a bill below
+// the provider's own price (a discount, a double that holds at one price and
+// bills another) is the better evidence of what the next will cost. The count of decisions left (`../loop-budget.ts`) counts coming
+// decisions at it; the purse still holds each one at its worst case. Counted at
+// the average of the decisions so far, the two that wrote the cache at $0.05
+// each made a run with $0.1992 left (owing-list, 2026-12-04) say three
+// decisions when calls reading the cache cost $0.013-0.027, and its wrap-up
+// began at its second decision.
 
 import {
   AutomationStudioLlmBuildPurse,
@@ -32,7 +46,7 @@ export type AutomationStudioLlmEvidenceLoopPurse = {
   /** The worst case of the last call priced: the least the next, larger one can cost at worst. */
   readonly lastProjectedCostUsd: number | undefined;
   /** The purse's figures now, for the loop's count of decisions left; undefined without a purse. `callsLeft` only where a purse in its line caps calls. */
-  figures(): { ceilingUsd: number; spentUsd: number; pendingUsd: number; keptBackUsd: number; callsLeft?: number } | undefined;
+  figures(): { ceilingUsd: number; spentUsd: number; pendingUsd: number; keptBackUsd: number; callsLeft?: number; decisionUsd?: number } | undefined;
   /** Ask for a decision under the purse; throws `AutomationStudioLlmBuildPurseRefused` when it was not sent. */
   run<T>(call: () => Promise<T>): Promise<T>;
   /** The refusal a throw carries, when the throw is the purse's refusal. */
@@ -45,6 +59,28 @@ export function automationStudioLlmEvidenceLoopPurse(budget: AutomationStudioLlm
     ceilingUsd: budget.maxCostUsd,
     spentUsd: () => accounting.estimatedCostUsd
   }));
+  // The loop's accounting as the last decision was sent, so what it reported is the change since (header, t1146).
+  let sentAt: CacheFigures | undefined;
+  let last: CacheFigures | undefined;
+  let replies = { decisions: 0, outputTokens: 0 };
+  const read = (): void => {
+    if (!sentAt) return;
+    const now = cacheFigures(accounting);
+    const reported = { inputTokens: now.inputTokens - sentAt.inputTokens, cacheHitInputTokens: now.cacheHitInputTokens - sentAt.cacheHitInputTokens, cacheWriteInputTokens: now.cacheWriteInputTokens - sentAt.cacheWriteInputTokens, outputTokens: now.outputTokens - sentAt.outputTokens, costUsd: now.costUsd - sentAt.costUsd };
+    sentAt = undefined;
+    if (reported.inputTokens <= 0) return; // It reported nothing: the decision before it still says what is cached.
+    last = reported;
+    replies = { decisions: replies.decisions + 1, outputTokens: replies.outputTokens + reported.outputTokens };
+  };
+  // What a decision costs now: the last one's input, as much of it read from the cache as that one read and wrote, and the average reply.
+  const decisionUsd = (): number | undefined => {
+    read();
+    if (!purse || !last) return undefined;
+    const cached = Math.min(last.inputTokens, last.cacheHitInputTokens + last.cacheWriteInputTokens);
+    const priced = purse.priceUsd(last.inputTokens, Math.round(replies.outputTokens / replies.decisions), cached);
+    if (priced === undefined || !Number.isFinite(priced) || priced <= 0) return undefined;
+    return last.costUsd > 0 ? Math.min(priced, last.costUsd) : priced;
+  };
   const breachesAtStart = purse?.breaches ?? 0;
   const overshootAtStart = purse?.overshootUsd ?? 0;
   // Breaches on the purse since the loop began, and what they cost beyond their holds (t254); absent while there are none.
@@ -63,9 +99,12 @@ export function automationStudioLlmEvidenceLoopPurse(budget: AutomationStudioLlm
     figures: () => {
       if (!purse) return undefined;
       const callsLeft = purse.callsLeft();
-      return { ceilingUsd: purse.ceilingUsd, spentUsd: purse.spentUsd(), pendingUsd: purse.pendingUsd(), keptBackUsd: purse.keptBackUsd(), ...(callsLeft !== undefined ? { callsLeft } : {}) };
+      const decision = decisionUsd();
+      return { ceilingUsd: purse.ceilingUsd, spentUsd: purse.spentUsd(), pendingUsd: purse.pendingUsd(), keptBackUsd: purse.keptBackUsd(), ...(callsLeft !== undefined ? { callsLeft } : {}), ...(decision !== undefined ? { decisionUsd: decision } : {}) };
     },
     run: async (call) => {
+      read();
+      sentAt = cacheFigures(accounting);
       try {
         return await automationStudioLlmBuildPurseRun(purse, call);
       } finally {
@@ -74,4 +113,10 @@ export function automationStudioLlmEvidenceLoopPurse(budget: AutomationStudioLlm
     },
     refused: (thrown) => thrown instanceof AutomationStudioLlmBuildPurseRefused ? thrown.refusal : undefined
   };
+}
+
+type CacheFigures = { inputTokens: number; cacheHitInputTokens: number; cacheWriteInputTokens: number; outputTokens: number; costUsd: number };
+
+function cacheFigures(accounting: AutomationStudioLlmEvidenceLoopAccounting): CacheFigures {
+  return { inputTokens: accounting.inputTokens, cacheHitInputTokens: accounting.cacheHitInputTokens ?? 0, cacheWriteInputTokens: accounting.cacheWriteInputTokens ?? 0, outputTokens: accounting.outputTokens, costUsd: accounting.estimatedCostUsd };
 }

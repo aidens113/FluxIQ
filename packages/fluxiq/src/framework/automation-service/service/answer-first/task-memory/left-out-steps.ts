@@ -14,7 +14,7 @@ import { automationStudioAttemptActIsAddress } from "../../../../../runtime/answ
 import { automationStudioAnswerFirstStepStillDone } from "./step-still-done.ts";
 
 /** What a step nothing names is called; the card says the same words (`ui-components`, `left-out-words.ts`). */
-const UNNAMED_STEP = "one step that did something on the site";
+const UNNAMED_STEP = "one step that did something in the environment";
 
 /** A name a person reads: not an address, and not one unbroken run holding a digit (an id, a handle). */
 function readable(name: string): boolean {

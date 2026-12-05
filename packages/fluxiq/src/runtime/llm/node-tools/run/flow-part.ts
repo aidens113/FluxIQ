@@ -61,6 +61,7 @@ import {
 } from "../../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceViewGroups } from "../../decision-context/view-groups.ts";
 import { automationStudioLlmEvidenceParseToolExecutionResult } from "../../evidence-loop-decision.ts";
+import { runAsAutomationStudioShownCoreLook } from "../../harness-options/shown-core-look.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../evidence-loop.ts";
 import { automationStudioNodeReplayStepCall } from "../replay/replay.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_ROWS_CODE, automationStudioFlowDraftReplaySteps } from "../replay/draft.ts";
@@ -184,7 +185,8 @@ export async function runAutomationStudioFlowDraftPart(input: AutomationStudioFl
 async function pageAsItStands(input: AutomationStudioFlowDraftPartRunInput, look: NonNullable<AutomationStudioFlowDraftPartRunInput["look"]>): Promise<{ read: boolean; view?: JsonObject; after?: string }> {
   const members = automationStudioLlmEvidenceViewGroups(look.observedStateKeys).find((group) => group.holder === undefined)?.members ?? [];
   try {
-    const ran = await input.executeTool({ callId: `${input.callId}.look`, toolId: look.toolId, value: structuredClone(look.input), ...(input.signal ? { signal: input.signal } : {}) });
+    // Core's own look, whose answer the model is shown: marked so, as Core marks its own moves (t1147).
+    const ran = await runAsAutomationStudioShownCoreLook(() => input.executeTool({ callId: `${input.callId}.look`, toolId: look.toolId, value: structuredClone(look.input), ...(input.signal ? { signal: input.signal } : {}) }));
     const answer = automationStudioLlmEvidenceParseToolExecutionResult(ran, "observe");
     const evidence = answer?.evidence;
     if (typeof evidence !== "object" || evidence === null || Array.isArray(evidence) || evidence.ok === false) return { read: false };
@@ -226,14 +228,14 @@ function forwardInstructionOf(from: number, to: number, stoppedAt: number | unde
   const notFound = rowsNotDone.filter((row) => !rowsStepFailed.includes(row));
   const notDone = [
     notFound.length > 0 ? ` These rows were not done, because each one's own control could not be found, and nothing was done to them: ${quoted(notFound)}.` : "",
-    rowsStepFailed.length > 0 ? ` These rows were not finished, because a step failed on each one, so look at what the page shows for them: ${quoted(rowsStepFailed)}.` : "",
+    rowsStepFailed.length > 0 ? ` These rows were not finished, because a step failed on each one, so look at what the view shows for them: ${quoted(rowsStepFailed)}.` : "",
     rowsNotDone.length > 0 ? " See to them another way, or say in your answer that they were not done." : ""
   ].join("");
-  if (noRows) return `${part} ran forward from where the page stood and stopped at step ${stoppedAt}: the list it repeats over answered no rows, so nothing of the repeat was sent, and nothing after it. The page is where the last step left it.${counted}${notDone}`;
-  if (stoppedAt !== undefined) return `${part} ran forward from where the page stood and stopped at step ${stoppedAt}: the page is where that step left it, and nothing after it was sent.${counted}${notDone}`;
+  if (noRows) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the list it repeats over answered no rows, so nothing of the repeat was sent, and nothing after it. The view is where the last step left it.${counted}${notDone}`;
+  if (stoppedAt !== undefined) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the view is where that step left it, and nothing after it was sent.${counted}${notDone}`;
   return notDone
-    ? `${part} ran forward from where the page stood, on what was not done yet, and went on past the rows it could not do.${counted}${notDone}`
-    : `${part} ran forward from where the page stood, on what was not done yet, and passed.${counted}`;
+    ? `${part} ran forward from where the view stood, on what was not done yet, and went on past the rows it could not do.${counted}${notDone}`
+    : `${part} ran forward from where the view stood, on what was not done yet, and passed.${counted}`;
 }
 
 /**

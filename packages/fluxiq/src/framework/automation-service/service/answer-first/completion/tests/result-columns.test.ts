@@ -25,7 +25,7 @@ function made(columns: { id: string; label: string }[], rows: JsonObject[], judg
     instructions,
     rows: async () => ({ datasetId: "dataset.1", totalRows: rows.length, truncated: false, columns, rows }),
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     judge: async () => {
@@ -53,8 +53,8 @@ describe("a refused completion over rows that lack columns the request names", (
     expect(said).toContain("The result is the draft's last read step not marked intermediate, as resultHolds.result names it.");
     expect(said).toContain("running that read puts it in the draft");
     expect(said).toContain('amend_draft with change "result" on that read\'s step makes it the result\'s step');
-    expect(said).toContain("a read names its list by one of that list's own lines, on the page that shows it, and finds the list itself");
-    expect(said).toContain("go to the page that shows it and read it there, named by one of its own lines");
+    expect(said).toContain("a read names its list by one of that list's own lines, on the view that shows it, and finds the list itself");
+    expect(said).toContain("go to the view that shows it and read it there, named by one of its own lines");
     expect(said).toContain("Only new evidence changes");
   });
 
@@ -118,7 +118,7 @@ describe("the 0094 shape through the real judge (t1032)", () => {
     instructions: ASKED,
     rows: async () => ({ datasetId: "dataset.1", totalRows: rows.length, truncated: false, columns, rows }),
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     // The result's own evidence, as the feed declares it: the table the request names (`../../result-feed/feed.ts`).

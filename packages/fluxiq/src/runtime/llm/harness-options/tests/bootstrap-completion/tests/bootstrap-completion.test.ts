@@ -71,10 +71,7 @@ describe("the feedback on a completed plan that was refused", () => {
 
     expect(verdict.ok).toBe(true);
     if (!verdict.ok) return;
-    expect(verdict.check).toEqual({
-      ok: true,
-      answerability: { recordsRequested: false, recordProducerPresent: true, recordStorePresent: true }
-    });
+    expect(verdict.check).toEqual({ ok: true });
     expect(verdict.buildPlan.plan.subflows[0]?.nodes[0]?.parameters?.recordOutput).toMatchObject({
       datasetId: "product-catalogue-primary-scrape",
       writeMode: "append",
@@ -219,27 +216,8 @@ describe("a completed plan that could not answer the instruction", () => {
     }]
   };
 
-  it("is accepted with no record producer for a requested table, what the check found carried as a note", async () => {
-    const verdict = await checkAutomationStudioFlowBootstrapCompletion({
-      result: { summary: "Read the price", plan: readsOneValue },
-      projectId: "project.1", flowId: "flow.1", registry, resolution,
-      instructionText: "Scrape every product the search returns as a table with columns name and price."
-    });
-
-    expect(verdict.ok).toBe(true);
-    if (!verdict.ok) return;
-    expect(verdict.buildPlan.plan.subflows[0]?.nodes.map((node) => node.definitionId)).toEqual(["web.output.dom-extract"]);
-    // The facts still travel on the record, with no refusal's issue code.
-    expect(verdict.check.answerability).toEqual({ recordsRequested: true, recordProducerPresent: false, recordStorePresent: false });
-    expect(verdict.notes).toEqual([{
-      code: "bootstrap.cannot_answer_instruction",
-      said: "The instruction asks for a set of records and no step of this Flow produces or saves one, so no run of it could answer.",
-      columns: ["name", "price"]
-    }]);
-  });
-
-  it("carries no note when the instruction asks for no records, and never reaches the check without one", async () => {
-    for (const instructionText of ["Read the price of the item on this page and tell me what it is.", undefined]) {
+  it("reads no word of the instruction for rows: a request in the words of a table is accepted with no note and no record fact (t1144)", async () => {
+    for (const instructionText of ["Scrape every product the search returns as a table with columns name and price.", "Read the price of the item on this page and tell me what it is.", undefined]) {
       const verdict = await checkAutomationStudioFlowBootstrapCompletion({
         result: { summary: "Read the price", plan: readsOneValue },
         projectId: "project.1", flowId: "flow.1", registry, resolution,
@@ -247,7 +225,9 @@ describe("a completed plan that could not answer the instruction", () => {
       });
 
       expect(verdict.ok).toBe(true);
-      if (verdict.ok) expect(verdict.notes).toBeUndefined();
+      if (!verdict.ok) return;
+      expect(verdict.notes).toBeUndefined();
+      expect(verdict.check).toEqual({ ok: true });
     }
   });
 });
@@ -271,12 +251,6 @@ describe("a completed plan that could not reach where the Flow starts", () => {
 
     expect(verdict.ok).toBe(true);
     if (!verdict.ok) return;
-    expect(verdict.check.answerability).toEqual({
-      recordsRequested: false,
-      recordProducerPresent: true,
-      // Assembly gives the read a record output of its own (read-list S1).
-      recordStorePresent: true
-    });
     expect(verdict.notes).toEqual([{
       code: "bootstrap.cannot_reach_start_location",
       said: "This Flow acts on the target it was told to start at and no step of it goes there, so no run of it could take its first step.",
@@ -750,7 +724,7 @@ describe("a completed list read with no declared columns", () => {
     expect(missed.ok).toBe(true);
     if (!missed.ok) return;
     expect(missed.warnings).toEqual([expect.objectContaining({ severity: "warning", code: "record_output.named_column_unmatched", message: expect.stringContaining("\"rating\"") })]);
-    expect(Object.keys(missed.check).sort()).toEqual(["answerability", "ok"]);
+    expect(Object.keys(missed.check).sort()).toEqual(["ok"]);
     expect(automationStudioLlmEvidenceParseCompletionCheck(missed.check)).toMatchObject({ ok: true });
 
     for (const instructionText of ["Scrape every Plus product the search returns as a table with columns name and price.", "Scrape every Plus product the search returns."]) {

@@ -1,9 +1,9 @@
-// A stop is told as the page is when the run hands over (t1088, live kestrel run-mwz2jc4w attempt 2).
+// A stop is told what the environment shows when the run hands over (t1088, live kestrel run-mwz2jc4w attempt 2).
 //
 // A step's recorded effect is looked for while the step runs, over a short window. A page that stands
 // between the act and its result for longer than that (a bot check that lets the visitor on after a few
 // seconds) fails the step as `effect_not_seen`, and the results arrived about 2.5 s after the stop. The
-// handoff then said "The page is where it left it", which was false by then, and the model explored again.
+// handoff then said the environment was as the step left it, which was false by then, and the model explored again.
 //
 // So before a stop of that kind is handed over, the page is read **once** and the stopped step's effect is
 // asked again through the host's own `routeEffectHolds`, the question a run already puts to the page for a

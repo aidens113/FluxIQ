@@ -335,7 +335,7 @@ function inputSizeFromProviderError(error: unknown): AutomationStudioLlmProvider
   };
 }
 
-const PAID_TOKEN_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const;
+const PAID_TOKEN_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens"] as const;
 
 /**
  * What a call reported costing, bounded to the usage summary's numeric fields:

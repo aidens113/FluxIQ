@@ -78,7 +78,7 @@ describe("evidence-loop draft progress", () => {
     expect(result.ok).toBe(true);
     expect(result.trace[0]?.progress).toEqual({
       draftRevisionBefore: 0, draftRevisionAfter: 1, pageState: "unobserved",
-      draftState: "changed", answerabilityState: "unobserved"
+      draftState: "changed"
     });
     expect(result.trace[1]?.progress).toMatchObject({ draftRevisionBefore: 1, draftRevisionAfter: 1, draftState: "unchanged" });
     expect(result.trace[1]?.draft).toMatchObject({ steps: 1 });
@@ -125,41 +125,7 @@ describe("evidence-loop page-state progress", () => {
     expect(result.ok).toBe(true);
     expect(result.trace[0]).toMatchObject({
       iteration: 0,
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: expected, draftState: "unchanged", answerabilityState: "unobserved" }
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: expected, draftState: "unchanged" }
     });
-  });
-});
-
-describe("evidence-loop answerability progress", () => {
-  it("distinguishes the first, repeated, and changed capability snapshots", async () => {
-    const cannotAnswer = {
-      recordsRequested: true, recordProducerPresent: false, recordStorePresent: false,
-      issueCode: "bootstrap.cannot_answer_instruction" as const
-    };
-    const canAnswer = { recordsRequested: true, recordProducerPresent: true, recordStorePresent: false };
-    const decide = vi.fn()
-      .mockResolvedValueOnce({ kind: "complete", result: { attempt: 1 } })
-      .mockResolvedValueOnce({ kind: "complete", result: { attempt: 2 } })
-      .mockResolvedValueOnce({ kind: "complete", result: { attempt: 3 } });
-    let checked = 0;
-
-    const result = await runAutomationStudioLlmEvidenceLoop({
-      tools: [press], decide,
-      executeTool: async () => ({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: false }),
-      checkCompletion: () => {
-        checked += 1;
-        return checked < 3
-          ? { ok: false, issueCodes: ["bootstrap.cannot_answer_instruction"], feedback: { issue: "cannot_answer" }, answerability: cannotAnswer }
-          : { ok: true, answerability: canAnswer };
-      },
-      unusableDecisions: { stalled }
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.trace.map((row) => row.progress?.answerabilityState)).toEqual([
-      "first_observed", "unchanged", "changed"
-    ]);
-    expect(result.trace.map((row) => row.answerability)).toEqual([cannotAnswer, cannotAnswer, canAnswer]);
-    expect(result.trace.every((row) => row.progress?.pageState === "unobserved")).toBe(true);
   });
 });

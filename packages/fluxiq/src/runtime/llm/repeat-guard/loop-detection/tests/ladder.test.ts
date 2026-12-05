@@ -14,7 +14,7 @@ import { automationStudioLlmLoopAttemptRecord, automationStudioLlmLoopDetector, 
 
 const tools = [
   { toolId: "read", description: "Read the list in view.", inputSchema: { type: "object" }, effect: "observe" as const },
-  { toolId: "look", description: "Look at the page.", inputSchema: { type: "object" }, effect: "observe" as const },
+  { toolId: "look", description: "Look at the view.", inputSchema: { type: "object" }, effect: "observe" as const },
   { toolId: "press", description: "Press a control.", inputSchema: { type: "object" }, effect: "mutate" as const, perCallEffect: true }
 ];
 type Shown = ReadonlyArray<{ toolId: string; value: JsonObject }>;
@@ -58,14 +58,14 @@ describe("a near repeat: the same call with only its words changed", () => {
     const steer = noteAt(decide, 2, "core.loop_check");
     expect(steer).toMatchObject({ code: "llm_evidence_loop.loop_steered", pattern: "near_repeat", repeats: 2, toolIds: ["press"], unchanged: ["page", "rows", "acts", "draft"] });
     expect(String(steer?.instruction)).toContain("2 times");
-    expect(String(steer?.instruction)).toContain("no new page");
+    expect(String(steer?.instruction)).toContain("no new view");
     const refused = noteAt(decide, 3, "core.repeat_check");
     expect(refused).toMatchObject({ code: "llm_evidence_loop.repeat_refused", toolId: "press", sameAsCall: "press.2", then: { outcome: "near_repeat" }, refusedInARow: 1 });
     expect(String(refused?.instruction)).toContain("was not run");
     expect(String(refused?.instruction)).not.toContain("exact call");
   });
 
-  it("does not take text a node types for free text: another note typed into the page is another call", async () => {
+  it("does not take text a node types for free text: another note typed into the view is another call", async () => {
     const decide = scripted((index) => index <= 4 ? call(index, "press", { node: "type", parameters: { note: `entry ${index}` } }) : { kind: "complete", result: { done: true } });
     const executeTool = vi.fn(async ({ value }: { value: JsonObject }) => answer("s1", "s1", { evidence: { ok: true, typed: value.parameters as JsonValue }, effectApplied: true, resultCode: "web.action.succeeded", ...click }));
 
@@ -76,7 +76,7 @@ describe("a near repeat: the same call with only its words changed", () => {
   });
 });
 
-describe("a cycle: the same calls in the same order, across pages", () => {
+describe("a cycle: the same calls in the same order, across views", () => {
   /** A menu opens one page and closes back to another; each press moves the page, so neither is a call that changed nothing. */
   const menu = () => {
     let open = false;
@@ -146,8 +146,8 @@ describe("no progress: a window of calls that each ran and brought nothing new",
   });
 });
 
-describe("working through rows or pages is never a loop", () => {
-  it("the same next-page call again and again, each on a new page with new rows, is never steered", async () => {
+describe("working through rows or views is never a loop", () => {
+  it("the same next-view call again and again, each on a new view with new rows, is never steered", async () => {
     let page = 1;
     const decide = scripted((index) => index > 40 ? { kind: "complete", result: { done: true } } : index % 2 === 1 ? call(index, "read", { list: "results" }) : call(index, "press", { target: "Next" }));
     const executeTool = vi.fn(async ({ toolId }: { toolId: string }) => {
@@ -185,7 +185,7 @@ describe("working through rows or pages is never a loop", () => {
   });
 });
 
-describe("the same lasting act again: the page changes each time, and that is no progress", () => {
+describe("the same lasting act again: the view changes each time, and that is no progress", () => {
   /** A cart whose count goes up with each press, so every press lands on a page never seen. */
   const cart = () => {
     let count = 0;
@@ -199,7 +199,7 @@ describe("the same lasting act again: the page changes each time, and that is no
   /** The new path's caller: it hears a signal and ends the round. */
   const newPath = { loopSignal: (): "end" => "end" };
 
-  it("on the new path, is told on the first repeat and refused from then on, though every press moved the page", async () => {
+  it("on the new path, is told on the first repeat and refused from then on, though every press moved the view", async () => {
     const decide = scripted((index) => addOne(index, { reason: `one more ${index}` }));
     const executeTool = cart();
 
@@ -227,7 +227,7 @@ describe("the same lasting act again: the page changes each time, and that is no
     expect(automationStudioLlmLoopsCaught(result.trace).same_act).toMatchObject({ steered: 4, refused: 0 });
   });
 
-  it("in the old modes, an act that returns to the page it left is still never refused", async () => {
+  it("in the old modes, an act that returns to the view it left is still never refused", async () => {
     let inCart = false;
     const decide = scripted((index) => index > 8 ? { kind: "complete", result: { done: true } } : index % 2 === 1 ? addOne(index, { reason: `again ${index}` }) : call(index, "press", { target: "Back", reason: `back ${index}` }));
     const executeTool = vi.fn(async ({ value }: { value: JsonObject }) => {
@@ -314,7 +314,7 @@ describe("the same lasting act again: the page changes each time, and that is no
     expect(noteAt(decide, 4, "core.repeat_check")).toMatchObject({ then: { outcome: "same_act" } });
   });
 
-  it("the same control on another page is another target: another product's Add is not this one's again", async () => {
+  it("the same control on another view is another target: another product's Add is not this one's again", async () => {
     let page = 0;
     const decide = scripted((index) => index > 4 ? { kind: "complete", result: { done: true } } : addOne(index));
     const executeTool = vi.fn(async () => {
@@ -327,7 +327,7 @@ describe("the same lasting act again: the page changes each time, and that is no
     expect(decide.mock.calls.flatMap((_, index) => shownAt(decide, index)).some((entry) => entry.toolId === "core.loop_check")).toBe(false);
   });
 
-  it("is not told of a press that states nothing lasting, such as a next-page button", async () => {
+  it("is not told of a press that states nothing lasting, such as a next-view button", async () => {
     const decide = scripted((index) => index > 5 ? { kind: "complete", result: { done: true } } : call(index, "press", { target: "Next", consequences: [] }));
     const executeTool = cart();
 
@@ -540,7 +540,7 @@ describe("what the ladder never touches", () => {
     expect(noteAt(decide, 3, "core.repeat_check")).toMatchObject({ then: { outcome: "near_repeat" } });
   });
 
-  it("a lasting act that landed and moved the page is not run again from where it was by being reworded", async () => {
+  it("a lasting act that landed and moved the view is not run again from where it was by being reworded", async () => {
     let page = "cart-empty";
     const decide = scripted((index) => call(index, "press", { target: "Add", reason: `one more ${index}` }));
     const executeTool = vi.fn(async () => {

@@ -24,11 +24,11 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE = "llm_evidence_
  */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW = 3;
 
-const INSTRUCTION = "You already made this exact call -- the same tool with the same input -- on this exact page, and it did not work then, changed nothing, or ended on the same page as the same call before it (then.outcome). "
-  + "Making it again from this page does the same, so it was not run and cost nothing but this decision. "
+const INSTRUCTION = "You already made this exact call -- the same tool with the same input -- on this exact view, and it did not work then, changed nothing, or ended on the same view as the same call before it (then.outcome). "
+  + "Making it again from this view does the same, so it was not run and cost nothing but this decision. "
   + "Do something different instead: amend the draft (rerun a step with a corrected argument, or drop it), "
-  + "read the page below for what you need, use a different control or a different input, or ask the person. "
-  + "A call that runs after the page has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
+  + "read the view below for what you need, use a different control or a different input, or ask the person. "
+  + "A call that runs after the view has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 
 /**
  * Said instead for a call made again from the page where the identical call
@@ -41,17 +41,17 @@ const INSTRUCTION = "You already made this exact call -- the same tool with the 
  */
 function sameResultInstruction(recall: "offered" | "unknown" | "absent", timingLeftOut: boolean): string {
   const recallWords = recall === "offered"
-    ? `What that page showed is not lost: ${RECALL_CALL} shows the page that call ended on, without going there or acting again. `
+    ? `What that view showed is not lost: ${RECALL_CALL} shows the view that call ended on, without going there or acting again. `
     : recall === "unknown"
-      ? `What that page showed need not be lost: where ${AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID} is among your tools, ${RECALL_CALL} shows the page that call ended on, without going there or acting again. `
+      ? `What that view showed need not be lost: where ${AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID} is among your tools, ${RECALL_CALL} shows the view that call ended on, without going there or acting again. `
       : "";
-  return "You already made this exact call -- the same tool with the same input -- from this exact page, and it ended on the same page as the same call before it (then.outcome). "
-    + "Making it again from this page ends there again, so it was not run and cost nothing but this decision. "
+  return "You already made this exact call -- the same tool with the same input -- from this exact view, and it ended on the same view as the same call before it (then.outcome). "
+    + "Making it again from this view ends there again, so it was not run and cost nothing but this decision. "
     + recallWords
     + (timingLeftOut ? "Changing only how long a call waits does not make it a different call. " : "")
     + "Do something different instead: amend the draft (rerun a step with a corrected argument, or drop it), "
-    + "read the page below for what you need, use a different control or a different input, or ask the person. "
-    + "A call that runs after the page has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
+    + "read the view below for what you need, use a different control or a different input, or ask the person. "
+    + "A call that runs after the view has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 }
 
 /** How the recall is asked for: the earlier call's id is sameAsCall beside this instruction. */
@@ -60,7 +60,7 @@ const RECALL_CALL = `${AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID} with {"cal
 /** Said instead for a call the permission gate refused (`./permission-refused.ts`, t471): no other input or page gets past it. */
 const PERMISSION_INSTRUCTION = "You already made this exact call, and it was refused because it needs a person's permission that it does not have (then.resultCode, then.resultReason): "
   + "it would do something gated -- delete, move money, send or publish -- that nobody granted, or that the person declined. "
-  + "Sending it again cannot get past that, on this page or any other, so it was not run. Do not make this call again. "
+  + "Sending it again cannot get past that, on this view or any other, so it was not run. Do not make this call again. "
   + "Go on without it: take a way that needs no such permission, or amend the draft so no step needs it. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 
 /**
@@ -68,15 +68,15 @@ const PERMISSION_INSTRUCTION = "You already made this exact call, and it was ref
  * control (`./covered-refused.ts`, `run-mvcwem7d-34689f55`): no other input
  * gets past it, but closing the layer does, and the press may then be made again.
  */
-const COVERED_INSTRUCTION = "You already made this exact press, and it was refused because something over the page covers its control (then.resultCode, then.resultReason), so nothing was pressed. "
+const COVERED_INSTRUCTION = "You already made this exact press, and it was refused because something over the view covers its control (then.resultCode, then.resultReason), so nothing was pressed. "
   + "It is refused the same way until that layer is gone. The earlier answer, under sameAsCall, names the layer and, where it can, the controls that close it. "
-  + "Press one of those first, or another control inside that layer -- never a control the page marks as covered by it. "
-  + "Then this press may be made again: a call made after the page has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
+  + "Press one of those first, or another control inside that layer -- never a control the view marks as covered by it. "
+  + "Then this press may be made again: a call made after the view has changed is not a repeat. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 
 /** Said instead for a request that already answered the same on this page (`same_answer`). */
-const LOOK_INSTRUCTION = "You already made this exact request -- the same tool with the same input -- on this exact page, and it answered the same twice: its answer is above, under sameAsCall. "
-  + "The page has not changed, so asking again answers the same again; it was not run. "
-  + "Change your approach: act on what the answers show (press, type into or choose a control the page shows), go to another page, use the page's own search or menus, or ask for something different. "
+const LOOK_INSTRUCTION = "You already made this exact request -- the same tool with the same input -- on this exact view, and it answered the same twice: its answer is above, under sameAsCall. "
+  + "The view has not changed, so asking again answers the same again; it was not run. "
+  + "Change your approach: act on what the answers show (press, type into or choose a control the view shows), go to another view, use the view's own search or menus, or ask for something different. "
   + "Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 
 /**
@@ -84,9 +84,9 @@ const LOOK_INSTRUCTION = "You already made this exact request -- the same tool w
  * shown on this page (`handleUnshown`, `./outcomes.ts`): the call itself may be
  * right, and the same call runs again once a call has shown or minted the handle.
  */
-const HANDLE_UNSHOWN_INSTRUCTION = "You already made this exact call -- the same tool with the same input -- on this exact page, and it failed because a handle it names was never shown here (then.resultReason): no call had shown or minted that handle yet, and none has since, so it was not run. "
-  + "The call itself may be right. First make the call that shows the handle: read the page below, which lists each control under its handle, "
-  + "A read of a list needs no handle minted first: it names its list by a line the page shows, and finds the list itself. "
+const HANDLE_UNSHOWN_INSTRUCTION = "You already made this exact call -- the same tool with the same input -- on this exact view, and it failed because a handle it names was never shown here (then.resultReason): no call had shown or minted that handle yet, and none has since, so it was not run. "
+  + "The call itself may be right. First make the call that shows the handle: read the view below, which lists each control under its handle, "
+  + "A read of a list needs no handle minted first: it names its list by a line the view shows, and finds the list itself. "
   + "Once a call has shown it, this same call may be made again with the handle exactly as shown. Repeats refused in a row are caught as a repeat, and you decide how to go on.";
 
 /**
@@ -94,8 +94,8 @@ const HANDLE_UNSHOWN_INSTRUCTION = "You already made this exact call -- the same
  * page after it changed nothing (`same_draft`): `run-musr9pv3-f4bf6256` sent
  * one passing `core.run_flow` about twenty times over an unchanged draft.
  */
-const DRAFT_INSTRUCTION = "This exact call -- the same tool with the same input -- already ran on this unchanged draft and this unchanged page, and changed nothing: its result is shown above, under sameAsCall. "
-  + "Running it again on the same draft and page gives the same result, so it was not run. "
+const DRAFT_INSTRUCTION = "This exact call -- the same tool with the same input -- already ran on this unchanged draft and this unchanged view, and changed nothing: its result is shown above, under sameAsCall. "
+  + "Running it again on the same draft and view gives the same result, so it was not run. "
   + "If that result, or a refused completion, says something is wrong, change the draft first (amend_draft: rerun with a corrected argument, bind, repeat, drop the steps it names, or keep one left out that it needs), then run it again; "
   + "if nothing is wrong, do the next thing the instruction needs. Completing again over an unchanged draft that was refused is refused the same way. "
   + "Repeats refused in a row, and completions refused again over the same draft, are caught as a repeat, and you decide how to go on.";
@@ -113,8 +113,8 @@ const AMENDMENT_INSTRUCTION = "You already sent this exact amend_draft -- the sa
 
 /** Said instead when that decision's rerun ran and did not work (`same_amendment`, `rerunFailed`). */
 const FAILED_AMENDMENT_INSTRUCTION = "You already sent this exact amend_draft -- the same amendments, word for word -- on this same draft, and its rerun did not work (its result is above, under sameAsCall; then.resultCode says how), so the draft's Flow stayed exactly as it was. "
-  + "A rerun resets the page and replays the Flow before it, so sending it again on the same draft fails the same way, and none of it was run: no reset, no replay, no press. "
-  + "Do something different: rerun the step with a corrected argument, correct the step before it that left the page wrong, drop it, or do the next act or choice still not done on the checklist. "
+  + "A rerun resets the view and replays the Flow before it, so sending it again on the same draft fails the same way, and none of it was run: no reset, no replay, no press. "
+  + "Do something different: rerun the step with a corrected argument, correct the step before it that left the view wrong, drop it, or do the next act or choice still not done on the checklist. "
   + "Decisions in a row that change nothing are caught as a repeat, and you decide how to go on.";
 
 /**

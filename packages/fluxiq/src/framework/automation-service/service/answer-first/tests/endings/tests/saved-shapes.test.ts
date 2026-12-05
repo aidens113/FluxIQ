@@ -54,7 +54,7 @@ describe("the saved-run shapes", () => {
       taskProcessing: { process: {} },
       judge: [judgedNo("Not it.")],
       usage: USAGE,
-      resolver: { maxTotalEstimatedCostUsd: 0.4 },
+      budgetUsd: 0.4,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       before: (service) => {
         noWaiting()(service);
@@ -79,7 +79,7 @@ describe("the saved-run shapes", () => {
       instruction: "Renew the loan the page recommends.",
       permittedConsequences: ["modify_existing"],
       usage: USAGE,
-      resolver: { maxTotalEstimatedCostUsd: 0.4 },
+      budgetUsd: 0.4,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       before: noWaiting(),
       keepLooking: true,

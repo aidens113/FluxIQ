@@ -2,7 +2,8 @@
 // written down in the run's folder and told to the harness as it happens.
 //
 // `calls.jsonl` in the run's folder holds one line per call: its number, kind, the tool and node it
-// decided on, its cost, the cost so far, and how long it took. A simulated call also gets a folder
+// decided on, its cost, the cost so far, how long it took, and what it read from the provider's prompt
+// cache and wrote to it, where the provider says (`./cache-account.mjs`). A simulated call also gets a folder
 // of its own, `model/NNNN-<kind>/`, with the whole request and the whole reply, since the engine's
 // step log writes a model's request and reply only for a real provider.
 //
@@ -13,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { recordedCache } from "./cache-account.mjs";
 import { tell } from "./control.mjs";
 import { viewOf } from "./request.mjs";
 
@@ -74,6 +76,9 @@ export function counted(provider, { folder, keepWhole }) {
         costSoFarUsd: Number(run.costUsd.toFixed(6)),
         sameSoFar: run.seen.get(made)
       });
+      // The engine's step for this call is written before its reply is handed back, so its cache write can be read now.
+      const cache = recordedCache(directory, request?.requestId, reply?.usage);
+      if (cache) entry.cache = cache;
       if (whole) writeFileSync(path.join(whole, "response.json"), `${JSON.stringify(reply, null, 2)}\n`);
       note(directory, entry);
       return reply;

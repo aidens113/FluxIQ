@@ -21,7 +21,7 @@ const NEW_EVIDENCE = "Only new evidence changes the check's answer: an act that 
 // the check's prose alone, and went back to a look it had already made. A no that lists its defects
 // (`./check.ts`, `defects`, `checkedRows`) is told what each kind is fixed by, so the next step works
 // on what the check named and not on what was already tried.
-const FOUND = "defects lists what the check found wrong, in its own words: each names a row (or every row), the column, and the request's own words it fails; checkedRows, where given, is Core's own check of the rows it named against what you hold. Compare each with resultHolds, then work on what is still wrong there, not on anything you have already tried: a kept row the request does not ask for, a row kept twice, or rows in the wrong order leave or move when the result's processing declares the condition, deduplication or order the request gives, or when a read, or the site's own filter, leaves them out; a row or a column the request asks for that the result lacks comes from a read of the page that shows it; a value held wrong is read again where the site shows it; an act that is missing or wrong is done on the site.";
+const FOUND = "defects lists what the check found wrong, in its own words: each names a row (or every row), the column, and the request's own words it fails; checkedRows, where given, is Core's own check of the rows it named against what you hold. Compare each with resultHolds, then work on what is still wrong there, not on anything you have already tried: a kept row the request does not ask for, a row kept twice, or rows in the wrong order leave or move when the result's processing declares the condition, deduplication or order the request gives, or when a read, or the environment's own filter, leaves them out; a row or a column the request asks for that the result lacks comes from a read of the view that shows it; a value held wrong is read again where the environment shows it; an act that is missing or wrong is done in the environment.";
 
 const NOT_NEW ="The check reads what you hold, never the draft, your summary or your notes, so only new evidence changes its answer.";
 
@@ -42,9 +42,6 @@ export const AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS = Object.freeze({
   notAskedTable: (asked: readonly string[], lacking: readonly string[], columns: string | undefined): string =>
     `This completion was refused before any check was paid for: the request names the columns of the table it asks for (${asked.join(", ")}), and the rows the result holds have no ${lacking.join(" or ")} column, so no check can take them as that table, whatever else they show. Everything else the request asks for is checked once the result is that table. ${columns ? `${columns} ` : ""}${NEW_EVIDENCE}`,
 
-  /** A request that asks for rows back, completed before any read ran (`./check.ts`, `rows_not_read`). `asked` is the person's own sentence, where Core found one. */
-  rowsNotRead: (asked: string | undefined): string =>
-    `The request asks for rows back${asked ? ` ("${asked}")` : ""}, and no read has run in this attempt, so this completion was not checked. Rows come only from a read of the page: words in answer are not rows, however they are laid out. Go to the page that shows the rows asked for, run the read there, and complete once it has returned them. If that read finds none, complete then: an empty read is a result the check can judge.`,
 
   /** A completion over what the check last refused: what that was about, what would change it, and what repeating it leads to. */
   sameEvidence: (verdict: "no" | "unsure", reason: string, found = false, columns?: string): string =>

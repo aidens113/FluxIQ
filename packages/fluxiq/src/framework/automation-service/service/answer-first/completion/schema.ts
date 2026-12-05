@@ -12,9 +12,9 @@ export const AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA: JsonObject = Obje
       type: "object",
       description: "Short plain notes for the next attempt at this same task. Hold no secrets: no passwords, keys or codes.",
       properties: {
-        worked: { type: "string", description: "What worked on this site." },
+        worked: { type: "string", description: "What worked in this environment." },
         failed: { type: "string", description: "What did not work." },
-        quirks: { type: "string", description: "Anything odd about the site worth knowing next time." }
+        quirks: { type: "string", description: "Anything odd about the environment worth knowing next time." }
       },
       additionalProperties: false
     }

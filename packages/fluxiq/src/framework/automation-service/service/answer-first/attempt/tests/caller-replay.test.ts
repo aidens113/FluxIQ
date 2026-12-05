@@ -5,7 +5,7 @@
 // with this run's inputs, and a person's press in the panel goes on under the options the attempt kept.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkAutomationStudioTaskAttemptResult } from "@fluxiq/contracts/automation";
-import type { JsonObject } from "../../../../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../../../../core/index.ts";
 import type { AutomationStudioAnswerFirstCallerOptions } from "../../../flow-bootstrap-commands/index.ts";
 import { automationStudioAnswerFirstCarryOn } from "../../index.ts";
 import { LOANS_OUTPUT } from "../../tests/fake-library-engine.ts";
@@ -106,9 +106,10 @@ describe("the scope over a saved Flow and its start", () => {
 
 describe("the rounds that repair a Flow run its saved steps with this run's inputs", () => {
   it("a bound step run again by a round takes the new value, not the one the Flow was learned with", async () => {
-    const read = (callId: string, shape: string): JsonObject => runNode(callId, READ_LOANS, { shape, recordOutput: LOANS_OUTPUT }, [], { add: true });
+    // The model binds the value the run's input gives by its name (t1144): Core never binds a value because it is equal to an input.
+    const read = (callId: string, shape: JsonValue): JsonObject => runNode(callId, READ_LOANS, { shape, recordOutput: LOANS_OUTPUT }, [], { add: true });
     const { lane, options } = await drivenLane({ taskKey: KEY, check: threeLoans, inputs: { shape: "plain" } });
-    await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, script: [read("read", "plain"), complete("Listed.")] });
+    await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, script: [read("read", { $input: "shape" }), complete("Listed.")] });
     const saved = (await lane.kept())?.best?.steps.find((step) => step.ranWith?.node === READ_LOANS);
     expect((saved?.ranWith?.parameters as JsonObject | undefined)?.shape).toEqual({ $state: { path: "shape", fallback: "plain" } });
 
@@ -121,6 +122,16 @@ describe("the rounds that repair a Flow run its saved steps with this run's inpu
     expect(rerun.length).toBeGreaterThan(0);
     expect(rerun.map((call) => (call.value.parameters as JsonObject).shape)).toEqual(rerun.map(() => "fancy"));
     expect(second.answer.attempt).toMatchObject({ status: "achieved", path: "run_flow_then_repair" });
+  });
+
+  it("a value the model wrote as it is stays the step's own, even when an input holds the same value (WD-3)", async () => {
+    // The model read "plain" off what was in front of it; the person's input is "plain" too. Only the model's binding says a value came
+    // from an input, so the saved step keeps "plain", and a run with another input does not move it.
+    const { lane } = await drivenLane({ taskKey: KEY, check: threeLoans, inputs: { shape: "plain" } });
+    await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, script: [runNode("read", READ_LOANS, { shape: "plain", recordOutput: LOANS_OUTPUT }, [], { add: true }), complete("Listed.")] });
+    const saved = (await lane.kept())?.best?.steps.find((step) => step.ranWith?.node === READ_LOANS);
+    expect((saved?.ranWith?.parameters as JsonObject | undefined)?.shape).toBe("plain");
+    expect((saved?.input.parameters as JsonObject | undefined)?.shape).toBe("plain");
   });
 });
 
@@ -145,7 +156,7 @@ describe("a person's press in the panel goes on under the options the attempt ke
 
   it("Carry on goes on under the attempt's own options: its judge stays off, so no judge is asked", async () => {
     const { lane, options } = await drivenLane({ taskKey: KEY, judge: "off" });
-    const first = await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: [readLoans()] });
+    const first = await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: [readLoans()] });
     expect(first.answer.attempt.status).toBe("budget_out");
 
     options.now = undefined;

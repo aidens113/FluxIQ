@@ -17,15 +17,13 @@
 // (`core.set_result_processing`, `process: null`). Only the spec proves it, and all of this must hold:
 //   - its declared outputs admit the empty object and nothing else, so no row a run reads could be its answer;
 //   - its scope grants a lasting act, so there is something to do: with none, what is left is a question;
-//   - its goal names no rows (`automationStudioFlowBootstrapInstructionAsk`, which the result feed reads again over
-//     the filled goal, so rows an input asks for still refuse the action-only answer);
 //   - the client declared no processing, and the task is the spec's own: a words-keyed task's memory is shared with
 //     requests that declare no outputs, and what it keeps is kept for them too.
-// Undeclared outputs prove nothing: they return whatever rows were read. Nor do the goal's words alone: that reading
-// is of unmistakable words only, so a goal that wants data may name none of them. Such a run still declares.
+// Undeclared outputs prove nothing: they return whatever rows were read, so such a run still declares. The goal's
+// words are never read for it: whether a task asks for data is its outputs' and the model's declaration.
 
 import type { FluxNodeRunContext as FluxNodeRunRequestContext, FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
-import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PERMISSION_ASK_TIMEOUT_MS, automationStudioFlowBootstrapInstructionAsk } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
+import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PERMISSION_ASK_TIMEOUT_MS } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { readAutomationStudioFlowTaskProcessing, type AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationInput } from "../../flow-bootstrap-commands/index.ts";
 import { fluxNodePermittedConsequences } from "../caller-options.ts";
@@ -48,7 +46,7 @@ export function fluxNodeAttemptRequest(spec: Pick<FluxNodeSpec, "scope" | "goal"
 /** The action-only declaration of a spec that returns nothing (header); nothing where that is not proven. */
 function actionOnly(spec: Pick<FluxNodeSpec, "scope" | "goal" | "outputs">, context: FluxNodeRunRequestContext | undefined): AutomationStudioFlowTaskProcessing | undefined {
   if (context?.taskIdentity === "words" || spec.scope.acts.length === 0 || !admitsOnlyEmptyObject(spec.outputs)) return undefined;
-  return automationStudioFlowBootstrapInstructionAsk(spec.goal).records ? undefined : null;
+  return null;
 }
 
 /** A closed object type with no property: `{}` is the one value that fits. */

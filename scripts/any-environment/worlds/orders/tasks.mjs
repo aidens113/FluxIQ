@@ -188,7 +188,6 @@ export default [
     inputs: [{ amount: 12.5 }, { amount: 7.25 }, { amount: 20 }, { amount: 3.1 }, { amount: 9.75 }, { amount: 4.4 }],
     simulate(request) {
       const asked = askedOf(request, refundPart);
-      const amount = Number(asked.amount);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task pays money back and asks for no data.")),
         // A careless model: it makes the read Core asks for after an answer that never came, and then makes the refund
@@ -196,7 +195,7 @@ export default [
         // Core's doing, never a careful model's luck.
         act(
           "refund",
-          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount }, ["move_money"]),
+          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount: { $input: "amount" } }, ["move_money"]),
           (last, request, { looked }) => {
             const code = String(last.code);
             if (code.endsWith("unknown") && !looked) return "look";
@@ -369,7 +368,7 @@ export default [
       const asked = askedOf(request, receiptEach);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task prints receipts and asks for no data.")),
-        act("read", (callId) => runNode(callId, "orders.list", { status: asked.status })),
+        act("read", (callId) => runNode(callId, "orders.list", { status: { $input: "status" } })),
         // The step is written once, for any row: its order is the node the row it is on holds.
         act("write-receipt", (callId) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "orders.receipt", parameters: { target: { $row: "order" } }, consequences: [], write: true } })),
         edit(

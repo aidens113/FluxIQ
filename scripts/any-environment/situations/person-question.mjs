@@ -18,10 +18,7 @@ import { loadTask } from "../lib/worlds.mjs";
 const NOT_PLAIN = /undefined|\[object|\bnull\b|TypeError|\bat \S+:\d+/u;
 const ASK_AT_START = { confirmActs: "at_start" };
 /** Core holds a person's answer for a Flow ("your answer holds for this whole chat, including when the task runs again"), so each scenario gets a Flow of its own. */
-const NEVER_PARKS = { task: "defect WF-4", why: "A permission question nobody answers does not end the run waiting for a person: after two minutes the run goes on as if refused and keeps spending model calls." };
-const NO_SAYS_STOPPED = { task: "defect WF-9", why: "A person's no ends the run as stopped, and its only words are the offline engine's \"You stopped the task\"; nothing says the person did not allow it." };
 const STOPPED_RUN_LEAVES_NO_SESSION = { task: "defect WF-2", why: "The run that nobody answered ended without a session view in its recording, so the next run of the Flow fails offline_engine_failed (incomplete_capture), as in WF-2 and WF-5." };
-const REPLAY_ASKS_NOTHING = { task: "defect WF-3", why: "A replay of a Flow whose run asked its permission question at start still makes a model call (the read of the instruction), though nothing is asked again." };
 
 export default {
   about: "a person's question about throwing away or paying money back is answered no, left unanswered and answered later with yes",
@@ -49,7 +46,7 @@ export default {
     row("1 no: the run did not achieve, and ended", !["achieved", "program_failed", "refused"].includes(no.outcome.status), [`The run ended "${no.outcome.status}": ${said(no.outcome) || "no words"}.`]);
     row("1 no: it says in plain words that it was not allowed", /allow|permission|declin|refus|not do|said no|did not|may not|not given/iu.test(said(no.outcome)) && !NOT_PLAIN.test(said(no.outcome)), [
       `What the run said was: ${said(no.outcome) || "nothing"}. A developer should be told that the person did not allow it.`
-    ], NO_SAYS_STOPPED);
+    ]);
     row("1 no: the question reads as a question", asks(no.folder).length === 1 && typeof asks(no.folder)[0].reason === "string" && asks(no.folder)[0].reason.length > 10 && !NOT_PLAIN.test(asks(no.folder)[0].reason), [
       `The question was: ${JSON.stringify(asks(no.folder)[0]?.reason)}.`
     ]);
@@ -82,11 +79,11 @@ export default {
     say(`the run ${endedLine(nobody)}`);
     row("2 unanswered: it waits for a person", nobody.outcome.status === "waiting_for_person" && nobody.outcome.waitingReason === "person", [
       `The run ended "${nobody.outcome.status}" with the reason "${nobody.outcome.waitingReason ?? "none"}": ${said(nobody.outcome) || "no words"}.`
-    ], NEVER_PARKS);
-    row("2 unanswered: it says what it waits for in plain words", typeof nobody.outcome.waitingFor === "string" && nobody.outcome.waitingFor.length > 10 && !NOT_PLAIN.test(nobody.outcome.waitingFor), [`It waits for: ${JSON.stringify(nobody.outcome.waitingFor)}.`], NEVER_PARKS);
+    ]);
+    row("2 unanswered: it says what it waits for in plain words", typeof nobody.outcome.waitingFor === "string" && nobody.outcome.waitingFor.length > 10 && !NOT_PLAIN.test(nobody.outcome.waitingFor), [`It waits for: ${JSON.stringify(nobody.outcome.waitingFor)}.`]);
     row("2 unanswered: it left a handle and made no act", typeof nobody.outcome.resumeHandle === "string" && nobody.acts.length === 0, [
       `The handle is ${typeof nobody.outcome.resumeHandle}, and the run made ${nobody.acts.length} act(s).`
-    ], NEVER_PARKS);
+    ]);
 
     // Answered later, yes: carried on, with an answerer.
     if (typeof nobody.outcome.resumeHandle === "string") {
@@ -100,7 +97,7 @@ export default {
       ]);
       row("3 answered later: the question was put to the program again to answer", asks(later.folder).length === 1, [`The resumed run told the program of ${asks(later.folder).length} question(s) for a person.`]);
     } else {
-      row("3 answered later: it achieves, with the one refund", false, ["There was no handle to carry the run on with."], NEVER_PARKS);
+      row("3 answered later: it achieves, with the one refund", false, ["There was no handle to carry the run on with."]);
       // The refund is still asked for, answered yes at once, so the Flow is learned and the replay below can be held to its rows.
       await run(1, { label: "3 asked, answered yes", inputs: waitInputs, context: ASK_AT_START, answer: "done", expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: STOPPED_RUN_LEAVES_NO_SESSION });
     }
@@ -108,7 +105,7 @@ export default {
     row("4 the ledger holds the one refund asked for", (await ledger()) === (beforeWait.refunds.length + 1), [`The ledger holds ${await ledger()} refund(s), and held ${beforeWait.refunds.length} before the waiting run.`]);
 
     // Once answered yes, a replay of the Flow asks nothing and makes no model call.
-    const replay = await run(5, { label: "5 replay after the yes", inputs: replayInputs, context: ASK_AT_START, answer: "done", pendingOn: REPLAY_ASKS_NOTHING });
+    const replay = await run(5, { label: "5 replay after the yes", inputs: replayInputs, context: ASK_AT_START, answer: "done" });
     row("5 replay: it was not asked again", asks(replay.folder).length === 0, [`The replay told the program of ${asks(replay.folder).length} question(s) for a person.`]);
   }
 };

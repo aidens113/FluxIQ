@@ -120,7 +120,9 @@ describe("asking once when the task starts", () => {
     expect(await run.permissions.planStep({ definitionId: "example.press", ref: "main.delete" })(DELETE)).toEqual({ permitted: true });
     expect(run.verdicts).toEqual([{ permitted: true }, { permitted: true }]);
     expect(run.opened).toHaveLength(1);
-    // No read is made for the start: the classes are what the chat's reading declared. The press's own read is the gate's, as before.
+    // No read is made for the start, nor for a press whose class the answer granted (t1144, WF-3). The read is the Flow store's, made once on request.
+    expect(run.reads()).toBe(0);
+    await run.permissions.instructedForStore();
     expect(run.reads()).toBe(1);
   });
 
@@ -187,7 +189,7 @@ describe("asking once when the task starts", () => {
     expect(await carried.permissions.askAtStart({ held: { granted: [], declined: [], requestId: null }, ask: false })).toEqual({ classes: undefined });
     await carried.press("call.delete", DELETE);
     expect(carried.opened).toHaveLength(0);
-    expect(carried.reads()).toBe(1); // only the gate's own read at the press, as before
+    expect(carried.reads()).toBe(0); // nothing is raised, so nothing is read
     expect(carried.verdicts).toEqual([{ permitted: false, missing: ["delete"], requestId: null }]);
     expect(carried.permissions.request()).toBeUndefined();
     expect(carried.permissions.endedOnRequest()).toBeUndefined();

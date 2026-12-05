@@ -1677,16 +1677,11 @@ catalog was ranked against the instruction and filled to a byte budget (64
 entries for an evidence-guided build), and an entry's text was cut or
 condensed. The only bound on the request is now the model's context window: a
 request over it is refused before it is sent, with its size, and is never
-trimmed (`runtime/llm/harness/run.ts`). The instruction is still read for one
-thing: a capability it asks for (to enter, choose, press, verify and so on) that
-no offered node provides is recorded in `catalogSelection.missingRequiredTerms`
-(`runtime/flow-authoring/bootstrap/plan/required-terms.ts`), and generation fails before
-provider or secret resolution. Provided capabilities come from a node's id,
-label, declared tags and registered fixed/allowed output ids. Descriptions,
-parameter names, data ports, categories and trait names do not declare an
-operation. Catalog help remains visible to the model in full. From 0.15,
-catalogs that previously relied only on prose must name their operations in
-one of those existing identity fields.
+trimmed (`runtime/llm/harness/run.ts`). The catalog reads no word of the
+instruction (t1144): what an environment can do is what its nodes declare, and
+whether a task can be done with them is the model's to find, never a match of
+the goal's words against node names. Catalog help remains visible to the model
+in full.
 The provider independently estimates model-visible system and user message
 content as `ceil(UTF-8 bytes / 3)` plus a fixed chat-framing reserve, and rejects
 a request above either the configured input ceiling or combined input/output
@@ -3322,11 +3317,17 @@ One purse per Flow creation is the only cost authority for a build
 (`runtime/llm/build-purse/purse.ts`, `run.ts`). A Flow creation runs from its
 first build until a Flow is proposed or a build ends not doable. Every build of
 it -- continuations after a budget ending included, with each one's rounds,
-test, judge and repairs -- draws from one purse. Ordinary user builds use
-the Flow's `maxEstimatedCostUsdPerRun` ($0.25 by default), narrowed by any
-explicit resolver/request limit and the existing server maximum. An isolated
-test runtime opts in with `FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`; only then
-does `FLUXIQ_LLM_RUN_COST_CEILING_USD` impose its ceiling ($0.10 when unset).
+test, judge and repairs -- draws from one purse. Its ceiling is the run's
+budget: the FluxNode's or run's own `budgetUsd`, else the settings registry's
+one default, $0.25 per task (`FLUXNODE_DEFAULT_BUDGET_USD`; user, 2026-12-04:
+"THE NEW LIMIT IS $0.25 per task"). Only two things lower it: a Flow's
+`maxEstimatedCostUsdPerRun` when a person chose it (the settings route marks it
+`maxEstimatedCostUsdPerRunChosen`), and, in an isolated test runtime that opts
+in with `FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`, `FLUXIQ_LLM_RUN_COST_CEILING_USD`
+($0.10 when unset). The model setup (`session-key-provider.ts`,
+`keyed-provider-resolution.ts`) names no money: until t1146 it handed back a
+$0.25 run total that the attempt took the lower of, so a run with $5 was cut at
+$0.25.
 The public service delegates fresh creation to
 `framework/automation-service/service/flows/creation.ts`, which supplies that
 isolated host's ceiling as its initial stored policy in both canonical and
@@ -3335,9 +3336,9 @@ the host authorized before its first build. This default applies only at fresh
 creation: existing policies and explicit lower limits keep narrowing the run,
 including a limit equal to the ordinary product default. Pure model and browser
 UI defaults remain independent; an ordinary process ignores the test variable.
-Stored per-call cost limits use the same server maximum as the settings API;
-every accepted value narrows the resolver's request allowance without raising
-it or changing the whole-build allowance.
+Stored per-call cost limits are still validated against the same server
+maximum as the settings API, but no run reads them: each call is held at its own
+priced worst case against what the purse has left.
 The whole build
 body runs inside `automationStudioLlmBuildPurseScope`, so reading the
 instruction, every decision, the test and the judge are all held against it.

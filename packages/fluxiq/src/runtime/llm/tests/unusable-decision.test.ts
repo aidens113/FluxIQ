@@ -270,7 +270,7 @@ describe("the evidence loop after an unusable decision", () => {
     expect(result.trace.map((step) => step.decision)).toEqual(["unusable", "tool_call", "unusable", "unusable", "complete"]);
     expect(result.trace[0]).toEqual({
       iteration: 1, decision: "unusable", resultCode: "llm_output.kind_mismatch",
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
       at: expect.any(Number)
     });
     expect(decide.mock.calls.map(([call]) => call.iteration)).toEqual([1, 2, 3, 4, 5]);
@@ -412,12 +412,12 @@ describe("the evidence loop after a completed result its caller refuses", () => 
       expect.objectContaining({ iteration: 0, decision: "tool_call" }),
       {
         iteration: 1, decision: "unusable", resultCode: "bootstrap.invalid_parameter_value", usage,
-        progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+        progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
         at: expect.any(Number)
       },
       {
         iteration: 2, decision: "complete", usage,
-        progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+        progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
         at: expect.any(Number)
       }
     ]);
@@ -704,7 +704,7 @@ describe("what the model is told after an unusable reply", () => {
     // The trace step is unchanged: it names the first issue and no tool.
     expect(result.trace[0]).toEqual({
       iteration: 1, decision: "unusable", resultCode: "llm_output.kind_mismatch",
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
       at: expect.any(Number)
     });
   });

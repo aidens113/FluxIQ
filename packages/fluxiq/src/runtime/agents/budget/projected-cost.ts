@@ -14,12 +14,15 @@ import type { ModelProvider } from "../../models/contracts/index.ts";
 /**
  * The worst case for a request of `inputTokens` measured input and
  * `outputTokens` reply reserve, or `undefined` where the provider does not
- * price, or prices nonsense.
+ * price, or prices nonsense. Given `cacheHitInputTokens`, the price of such a
+ * call that the provider's cache serves that much of instead
+ * (`ModelProvider.estimateCostUsd`): what the count of decisions left prices a
+ * coming decision at (`../../llm/loop-budget.ts`, t1146), never a hold.
  */
-export function automationStudioLlmProjectedCallCostUsd(provider: Pick<ModelProvider, "estimateCostUsd">, inputTokens: number, outputTokens: number): number | undefined {
+export function automationStudioLlmProjectedCallCostUsd(provider: Pick<ModelProvider, "estimateCostUsd">, inputTokens: number, outputTokens: number, cacheHitInputTokens?: number): number | undefined {
   let priced: number | undefined;
   try {
-    priced = provider.estimateCostUsd?.({ inputTokens, outputTokens });
+    priced = provider.estimateCostUsd?.({ inputTokens, outputTokens, ...(cacheHitInputTokens === undefined ? {} : { cacheHitInputTokens }) });
   } catch {
     priced = undefined;
   }

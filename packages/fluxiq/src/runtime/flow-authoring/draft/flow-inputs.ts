@@ -11,7 +11,7 @@
 // refuses it (`flow_draft.input_conflict`, `../flow-bootstrap/authoring/assemble-draft.ts`).
 
 import type { JsonValue } from "../../../core/index.ts";
-import { automationStudioFlowDraftStoredBindings } from "./binding-forms.ts";
+import { automationStudioFlowDraftStoredBindings } from "./bindings/index.ts";
 import type { AutomationStudioFlowDraftStep } from "./step.ts";
 import { automationStudioFlowDraftStepIsProposed } from "./step.ts";
 

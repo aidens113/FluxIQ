@@ -27,7 +27,7 @@ describe("core.set_result_processing", () => {
     expect(tool.effect).toBe("observe");
     expect(tool.description.length).toBeLessThanOrEqual(2_000);
     // The automatic data stage (t984) words it as applying with no model call, page change or step.
-    expect(tool.description).toMatch(/without a processing model call, page change or step/u);
+    expect(tool.description).toMatch(/without a processing model call, view change or step/u);
     expect(tool.description).toMatch(/Rows a later step acts on are still narrowed by that read's where\./u);
   });
 

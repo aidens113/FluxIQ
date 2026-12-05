@@ -2,7 +2,6 @@ import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioFlowDraftAmendmentRefusal } from "../../../../runtime/flow-authoring/draft/index.ts";
 import {
   automationStudioFlowBootstrapEvidenceSteps,
-  evidenceStepAnswerability,
   evidenceStepDraft,
   evidenceStepDraftChange,
   evidenceStepProgress,
@@ -139,8 +138,6 @@ export function sanitizeEvidenceLoopTrace(
     if (draftChange) clean.draftChange = draftChange;
     const draft = evidenceStepDraft(item.draft);
     if (draft) clean.draft = draft;
-    const answerability = evidenceStepAnswerability(item.answerability);
-    if (answerability) clean.answerability = answerability;
     // Which withdrawn step the completion check put back, left behind rather
     // than thrown on when malformed, like every reader's detail above.
     const restoredStep = evidenceStepRestoredStep(item.restoredStep);
