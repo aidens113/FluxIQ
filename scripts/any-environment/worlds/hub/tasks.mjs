@@ -155,6 +155,8 @@ export default [
     node: warmTank,
     notLive: "Core refuses a call on a node whose shown value has moved on since the model read it, and does not show the model a newer view after that (finding D4 of the h1 report). A live model takes longer to decide than the tank takes to warm a degree, so the wait would be refused until the purse is spent.",
     simulate(request) {
+      const extraLook = draftOf(request).find((entry) => entry.callId === "on.look1" && entry.inResult);
+      if (extraLook) return amend({ step: extraLook.step, change: "drop" });
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task switches a boost and waits; it asks for no data.")),
         // Where an engine stopped under the run may have left the boost switched on, its effect shows on the hub.

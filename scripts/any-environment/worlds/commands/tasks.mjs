@@ -51,7 +51,7 @@ export function rowsAnswered(request, stepId) {
   if (!Array.isArray(rows)) throw new Stuck(`The request does not show the rows the "${stepId}" command answered. It shows: ${JSON.stringify(answer?.value)}`);
   // The request shows a read as its columns and, for each row, a list of cells in that order.
   const columns = data.columns;
-  return rows.map((row) => (Array.isArray(row) && Array.isArray(columns) ? Object.fromEntries(columns.map((column, index) => [typeof column === "string" ? column : column.key, row[index]])) : row));
+  return rows.map((row) => (Array.isArray(row) && Array.isArray(columns) ? Object.fromEntries(columns.map((column, index) => [typeof column === "string" ? column : column.name ?? column.key, row[index]])) : row));
 }
 
 /** The number of the draft's step that the call `callId` made, as the request's draft shows it. */
