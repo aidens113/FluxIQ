@@ -1,5 +1,5 @@
 // A saved Flow's steps with this attempt's input values as their bindings' defaults, for the rounds
-// that repair it (fluxnode-plan N2). A step bound to an input (`./input-bound-steps.ts`) holds the
+// that repair it (fluxnode-plan N2). A step bound to an input (`{"$input": <name>}`) holds the
 // value it was learned with as its default, `{"$state":{"path":<name>,"fallback":<value>}}`. The
 // engine's run resolves the binding against the run's inputs (`./flow-run.ts`), but a round that runs
 // saved steps again (`core.run_flow`, its forward run) resolves them against no inputs, so each would

@@ -69,7 +69,7 @@ describe("the stall note about an act still owed", () => {
   // product link (step 10) and its choices made on the page it opened. The
   // checklist now says `step_only_opens_its_choices`; "correct step 10 … do not
   // run another step for a2" would forbid the very press that does a2.
-  it("sends the model to the press after the choices when the step named only opened their page", () => {
+  it("sends the model to the press after the choices when the step named only opened their view", () => {
     const said = String(automationStudioLlmEvidenceStallRedirect({
       stepsWithoutProgress: 3, repeatingToolIds: [], proposableSteps: 8, completionAttempts: 0, lastIssueCodes: [], canComplete: true,
       actsMissing: ["a2", "a3", "a3.size"],
@@ -80,7 +80,7 @@ describe("the stall note about an act still owed", () => {
         ] }
       ]
     }).instruction);
-    expect(said).toContain("Step 10 only opened the page where a2's choices are made and does not do a2");
+    expect(said).toContain("Step 10 only opened the view where a2's choices are made and does not do a2");
     expect(said).toContain("run the step that does a2 with act a2");
     expect(said).not.toContain("Do not run another step for a2");
   });

@@ -18,8 +18,8 @@ const CLASS_WORDS: ReadonlyArray<[AutomationStudioAttemptActClass, string]> = [
   ["modify_existing", "Changed something that was already there"],
   ["create_new", "Made something new"]
 ];
-const NO_CLASS_WORDS = "Pressed a control that changed the page";
-const WHERE_WORDS = "On the site";
+const NO_CLASS_WORDS = "Pressed a control that changed the view";
+const WHERE_WORDS = "In the environment";
 
 /**
  * The words of an act: each as given, or the generic line where the parser refuses it or nothing was given (header).

@@ -53,7 +53,7 @@ describe("a caught repeat asks the model to decide", () => {
     expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
     const steer = noteAt(decide, 2, "core.loop_check");
     expect(steer).toMatchObject({ pattern: "near_repeat", repeats: 2, toolIds: ["press"] });
-    expect(String(steer?.instruction)).toContain("same call to press on the same page 2 times");
+    expect(String(steer?.instruction)).toContain("same call to press on the same view 2 times");
     expect(String(steer?.instruction)).toContain("your next decision is a call to core.loop_decision");
     expect(steer?.decide).toMatchObject({ tool: "core.loop_decision", cameBack: [
       { callId: "press.1", toolId: "press", came: "web.action.rejected.target_covered" },

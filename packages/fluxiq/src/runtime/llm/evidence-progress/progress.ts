@@ -4,5 +4,4 @@ export type AutomationStudioLlmEvidenceLoopProgress = {
   draftRevisionAfter: number;
   pageState: "changed" | "unchanged" | "unobserved";
   draftState: "changed" | "unchanged";
-  answerabilityState: "first_observed" | "changed" | "unchanged" | "unobserved";
 };

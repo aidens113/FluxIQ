@@ -68,7 +68,6 @@ import { automationStudioAnswerFirstRenamedRow } from "./asked-view.ts";
 import { automationStudioAnswerFirstResultSchema } from "./schema.ts";
 import type { AutomationStudioAnswerFirstResultReadiness } from "./readiness.ts";
 import { automationStudioAnswerFirstResultSourceState } from "./source-state.ts";
-import { automationStudioFlowBootstrapInstructionAsk } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioAnswerFirstResultReplacements } from "./replacements.ts";
 import { readAutomationStudioAnswerFirstResultEvidence } from "./read-evidence.ts";
 import { automationStudioAnswerFirstListMoveOf, automationStudioAnswerFirstListMovePaging } from "./list-move.ts";
@@ -151,7 +150,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     left.changed(before, ledgerPort.ledger());
     return line;
   } };
-  const stage = automationStudioAnswerFirstDataStage(input.processing, input.processingReferenceTimeMs, input.requiresDataOutput === true || automationStudioFlowBootstrapInstructionAsk(input.instructionText).records, input.inputs);
+  const stage = automationStudioAnswerFirstDataStage(input.processing, input.processingReferenceTimeMs, input.requiresDataOutput === true, input.inputs);
   const reference = input.processingReferenceTimeMs ?? Date.now();
   let legacyRefusal: string | undefined;
   const replacements = automationStudioAnswerFirstResultReplacements();
@@ -348,7 +347,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       const group = port.outputGroup();
       const pages = group.flatMap((step) => step.pages);
       const invoked = new Set(receipt.callIds);
-      if (!Number.isSafeInteger(receipt.readSince) || receipt.readSince < 0 || !pages.length || pages.some((page) => page.seq < receipt.readSince || !invoked.has(page.source) || page.carried || page.invalidCount !== 0 || !schemas.has(page.source))) return refuse("A replacement needs actual fresh read occurrences from this one forward invocation, each with its full retained schema and known zero rejected originals. Older pages, even with reused call ids, cannot supply it.");
+      if (!Number.isSafeInteger(receipt.readSince) || receipt.readSince < 0 || !pages.length || pages.some((page) => page.seq < receipt.readSince || !invoked.has(page.source) || page.carried || page.invalidCount !== 0 || !schemas.has(page.source))) return refuse("A replacement needs actual fresh read occurrences from this one forward invocation, each with its full retained schema and known zero rejected originals. Older reads, even with reused call ids, cannot supply it.");
       if (!retainedSchema().ok) return refuse("The fresh collection's complete retained schemas are unavailable or disagree.");
       const members = receipt.steps.filter((step) => step.disposition === "kept" && group.some((held) => automationStudioAnswerFirstResultStepHolder(port.ledger(), idOf(step))?.id === held.id));
       if (group.some((held) => !members.some((step) => automationStudioAnswerFirstResultStepHolder(port.ledger(), idOf(step))?.id === held.id))) return refuse("A contributing read is not identified in this actual kept forward draft.");
@@ -362,7 +361,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       }
       if (!positions.length || positions.some((position) => position < receipt.from || position > receipt.to)) return refuse("The successful forward range must include the contributing reads and their declared paging boundaries.");
       const current = baseEvidence(false);
-      if (current.coverage.length !== group.length || current.coverage.some((coverage) => coverage.first !== "read" || coverage.last?.paging?.verdict !== "ended")) return refuse("A finished walk is not a complete collection. Re-read from the actual first site page and observe pagination ending for each contributing group. An opaque/unplaced start remains unknown; a data limit with global ordering does not prove collection completeness.");
+      if (current.coverage.length !== group.length || current.coverage.some((coverage) => coverage.first !== "read" || coverage.last?.paging?.verdict !== "ended")) return refuse("A finished walk is not a complete collection. Re-read from the actual first place the list starts and observe the list ending for each contributing group. An opaque/unplaced start remains unknown; a data limit with global ordering does not prove collection completeness.");
       if (pending && !sourceState.supersede(current)) return refuse("The complete fresh collection does not match the known original source/list identity. Do not substitute an unrelated collection.");
       const minted = replacements.collection(current, schemas);
       if (!pending && !minted) return undefined;

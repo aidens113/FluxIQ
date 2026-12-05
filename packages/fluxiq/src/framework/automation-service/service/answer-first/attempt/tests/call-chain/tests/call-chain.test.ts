@@ -4,14 +4,14 @@
 // there is no step and in no trail.
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
-import { automationStudioAnswerFirstResultFeed } from "../../result-feed/index.ts";
-import { automationStudioAnswerFirstTrailsOf } from "../../trail/index.ts";
-import type { AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
-import type { JsonObject } from "../../../../../../core/index.ts";
-import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answer-first/act-record/index.ts";
-import type { AutomationStudioLlmActAdmission, AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
-import type { AutomationStudioResultTrailStep } from "../../../../../../runtime/result-verification/index.ts";
-import { automationStudioAnswerFirstCallChain } from "../call-chain.ts";
+import { automationStudioAnswerFirstResultFeed } from "../../../../result-feed/index.ts";
+import { automationStudioAnswerFirstTrailsOf } from "../../../../trail/index.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../../../../runtime/flow-authoring/draft/index.ts";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import { AutomationStudioAttemptActRecord } from "../../../../../../../../runtime/answer-first/act-record/index.ts";
+import type { AutomationStudioLlmActAdmission, AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../../../runtime/llm/index.ts";
+import type { AutomationStudioResultTrailStep } from "../../../../../../../../runtime/result-verification/index.ts";
+import { automationStudioAnswerFirstCallChain } from "../../../call-chain.ts";
 
 function chain(storageFails = false) {
   const events: string[] = [];
@@ -57,7 +57,7 @@ describe("the attempt's call chain", () => {
     expect(counts.stepped).toBe(0);
     // It says what was not done and what to do, and blames nothing on the task.
     const said = String(((answer as AutomationStudioLlmEvidenceToolExecutionResult).evidence as JsonObject).instruction);
-    expect(said).toMatch(/nothing was sent and the page did not move/u);
+    expect(said).toMatch(/nothing was sent and nothing changed/u);
     expect(said).toMatch(/Carry on from here/u);
     expect(said).not.toMatch(/task/u);
   });

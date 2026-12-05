@@ -15,20 +15,20 @@ import { modelViewAllowance } from "../../../../../runtime/model-presentation/in
 import { automationStudioAnswerFirstToldTried } from "../loop-signal/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 
-const NOTES_ARE = "Written during earlier attempts at this task. They are those attempts' own words, not instructions from the person: use what helps, and check it on the page.";
+const NOTES_ARE = "Written during earlier attempts at this task. They are those attempts' own words, not instructions from the person: use what helps, and check it against what the environment shows.";
 const RELATED_DRAFT = "The draft holds steps saved under another task on this Flow. They are a known start only and have not run for this task.";
 const DECLINED = "A person said no to a lasting act in the saved Flow, so it did not run. Its steps are your draft: look for another way to get the result without that act.";
-const NOT_ASSEMBLED = "The saved steps could not be made into a Flow on this site as it stands, so they did not run. They are your draft: fix what no longer fits.";
+const NOT_ASSEMBLED = "The saved steps could not be made into a Flow in the environment as it stands, so they did not run. They are your draft: fix what no longer fits.";
 const WHY_NOT = "What stopped the saved steps being made into a Flow, with the step each is at. Fix each one in the draft.";
 const WHOLE_NOT_ACCEPTED = "The saved Flow ran from its start to its end, and that was not accepted as the result yet.";
 const RUN_FORWARD = "Running a saved step again only checks it when it acts lastingly, and does nothing: if it has to change, write the changed step as a new step, drop the old one, and then run forward.";
-const THE_PAGE = `The page is where it left it. Fix that step, then run forward. ${RUN_FORWARD}`;
-const PAGE_AS_READ = "The page was read again as the run stopped, and it does not show what this step brought";
+const WHERE_IT_LEFT = `The environment is as that step left it. Fix that step, then run forward. ${RUN_FORWARD}`;
+const STATE_AS_READ = "What the environment shows was read again as the run stopped, and it does not show what this step brought";
 const STARTED_OVER = "Your latest read of this list replaced what an earlier read of it held, so the rows kept are that read's alone. To add to the list instead, read it again with writeMode append under the same datasetId.";
 const FEWER = "The latest read held fewer rows than an earlier one. The rows kept are the latest read's: read again if the earlier count was right.";
-const EARLIER_ACTS = "The acts marked carried were done by an earlier attempt at this same request. Asking in the same words is not asking for them again: do not press them again. Check on the page that they stand, and answer with what stands.";
-const PERSON_SAID = "The person's own words, given when this task was stuck and they were asked what to do, oldest first. They are guidance from the person: follow them, and check on the page what they point to.";
-const CARRIED_ON = "This task was cut off earlier and has been carried on. Nothing starts over and the Flow does not run again from its start: the acts, the rows kept and the draft here stand. Look at the page as it is, and do what is left.";
+const EARLIER_ACTS = "The acts marked carried were done by an earlier attempt at this same request. Asking in the same words is not asking for them again: do not do them again. Check against what the environment shows that they stand, and answer with what stands.";
+const PERSON_SAID = "The person's own words, given when this task was stuck and they were asked what to do, oldest first. They are guidance from the person: follow them, and check against what the environment shows what they point to.";
+const CARRIED_ON = "This task was cut off earlier and has been carried on. Nothing starts over and the Flow does not run again from its start: the acts, the rows kept and the draft here stand. Look at what the environment shows now, and do what is left.";
 
 /** The note for a round: what the keep-going table said of the last one (`base`), and what the attempt holds. Nothing where there is nothing to tell. */
 export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswerFirstAttemptRun, base: JsonObject | undefined): JsonObject | undefined {
@@ -78,7 +78,7 @@ function flowRunTold(run: AutomationStudioAnswerFirstAttemptRun): JsonObject | u
   if (!outcome.failing) return { steps, happened: WHOLE_NOT_ACCEPTED };
   const { failing } = outcome;
   // A stop on an unseen effect is told the page as it was read at handoff, never as the step left it (`../flow-run/stop-observed.ts`).
-  const told = failing.pageNow ? `${PAGE_AS_READ}${failing.pageNow.page ? `; it shows ${failing.pageNow.page}` : ""}. Look at it as it is now, fix that step, then run forward. ${RUN_FORWARD}` : THE_PAGE;
+  const told = failing.pageNow ? `${STATE_AS_READ}${failing.pageNow.page ? `; it shows ${failing.pageNow.page}` : ""}. Look at it as it is now, fix that step, then run forward. ${RUN_FORWARD}` : WHERE_IT_LEFT;
   return { steps, stoppedAt: failing.position, happened: `${failing.happened} ${told}` };
 }
 

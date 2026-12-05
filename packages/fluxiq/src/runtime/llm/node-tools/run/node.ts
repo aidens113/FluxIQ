@@ -77,10 +77,10 @@ const DESCRIPTION = [
   // site locked it out (`run-munp80f5-c31ea417`); a page that needs a person
   // is now handed to one (`../../../automation-parking/person-needed-tool-calls.ts`), so the
   // model is told never to act on a check at all.
-  "A failed node says what went wrong and how things now stand. A page that needs a person goes to the person: never press, type into or reload a check.",
+  "A failed node says what went wrong and how things now stand. A view that needs a person goes to the person: never press, type into or reload a check.",
   // A step may also be written, not run (t252): said on `write` itself, since
   // this description has 12 characters left under its 1,500.
-  "Run a node that only reads -- a wait, an assertion -- to check, and one that acts to make the page do what the instruction needs. A step keeps the parameters it ran with.",
+  "Run a node that only reads -- a wait, an assertion -- to check, and one that acts to make the view do what the instruction needs. A step keeps the parameters it ran with.",
   // "only reads" earns its place: a build that had to collect a page of
   // products into a table read "leaves nothing behind" as a question about the
   // dataset it would produce, answered `create_new` for the node that reads the
@@ -104,14 +104,19 @@ const WRITE_DESCRIPTION = "true: write this step into the Flow without running i
   + "Declare consequences as for a run.";
 
 /**
- * The parameters, and the binding forms a written step may hold in place of a
- * value (`../../flow-draft/binding-forms.ts`). A call that runs now carries
- * concrete values only, and the decision parse refuses one that does not.
+ * The parameters, and the binding forms a step may hold in place of a value
+ * (`../../flow-draft/binding-forms.ts`). A call that runs now may hold an input
+ * or an earlier step's output too: it runs with the values they resolve to in
+ * this run, and its step keeps the bindings
+ * (`../../flow-authoring/draft/run-now-bindings.ts`, t1144). A row exists only
+ * in a repeat's pass, so only a written step holds one.
  */
 const PARAMETERS_DESCRIPTION = "That node's own parameters, exactly as its definition under describedNodes declares them. "
-  + "Where a value changes between runs or rows, a written step (write true) holds a binding in its place: {\"$input\": \"<name>\", \"test\": <the value to test with>} for a value the person gave, which becomes an input of the Flow, or {\"$row\": \"<field>\"} for a field of the row a repeat is on, "
-  + "or {\"$step\": <n>, \"output\": \"<output id>\"} for an output of the earlier step n (add \"path\": \"<field>\" for one field of a record output). "
-  + "A call that runs now takes concrete values only.";
+  + "Where a value comes from somewhere, hold a binding in its place, so the Flow takes it from there on every run: {\"$input\": \"<name>\"} for an input of the run, by the name core.inputs gives it, which becomes an input of the Flow "
+  + "(a written step with no such input says {\"$input\": \"<name>\", \"test\": <the value to test with>}), "
+  + "or {\"$step\": <n>, \"output\": \"<output id>\"} for an output of the earlier step n (add \"path\": \"<part>\" for part of it: a field by name, a row of a list by its number from 0, as \"0.code\"), "
+  + "or, in a written step (write true) only, {\"$row\": \"<field>\"} for a field of the row a repeat is on. "
+  + "A call that runs now is sent the values its bindings resolve to in this run, and its step keeps the bindings. Any other value is the step's own: write it as it is.";
 
 /**
  * The run-node tool for one resolved library, or nothing when the library is

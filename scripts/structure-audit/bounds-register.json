@@ -2408,6 +2408,12 @@
         "reason": "a graph registration for a single run (1 means one run at a time, a literal), not a cap"
       }
     },
+    "packages/fluxiq/src/engine/automation/node-execution/bound-values-differ.ts": {
+      "MOST_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a node's parameters are walked to check differing bindings, as deep as the executor resolves one (parameter-bindings.ts)."
+      }
+    },
     "packages/fluxiq/src/engine/automation/node-execution/layers-report/limit.ts": {
       "maxBytes": {
         "class": "wire",
@@ -2814,12 +2820,6 @@
         "reason": "retention of the permission needs one chat has already had answered: the newest 20 stay, and an older one is classified again if asked again; a need a person has not answered is never dropped, and grants and refusals are kept apart and not cut"
       }
     },
-    "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/input-bound-steps.ts": {
-      "MOST_DEPTH": {
-        "class": "rule",
-        "reason": "how deep a step's parameters are searched for a value to bind to an input; it is the executor's own depth for resolving a binding (parameter-bindings.ts, 16), past which the engine would not resolve one either, so the two agree"
-      }
-    },
     "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/input-valued-steps.ts": {
       "MOST_DEPTH": {
         "class": "rule",
@@ -2830,6 +2830,12 @@
       "MOST_DEPTH": {
         "class": "ui",
         "reason": "how many child Flows deep a stopped run's failed step is named in the step-log note; the whole trace is in the run's record"
+      }
+    },
+    "packages/fluxiq/src/framework/automation-service/service/answer-first/flow-run/without-secret-defaults.ts": {
+      "MOST_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a step's parameters are walked to strip secret defaults, as deep as the executor resolves a binding (parameter-bindings.ts)."
       }
     },
     "packages/fluxiq/src/framework/automation-service/service/answer-first/offline-engine/engine.ts": {
@@ -5648,16 +5654,22 @@
         "reason": "schema: step numbers and counts start at 1"
       }
     },
-    "packages/fluxiq/src/runtime/flow-authoring/draft/binding-forms.ts": {
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/forms.ts": {
       "MAXIMUM_DEPTH": {
         "class": "safety",
         "reason": "A recursion guard on how deep a value is searched for bindings, as deep as the executor resolves one."
       }
     },
-    "packages/fluxiq/src/runtime/flow-authoring/draft/binding-render.ts": {
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/render.ts": {
       "MAXIMUM_DEPTH": {
         "class": "safety",
         "reason": "A recursion guard on how deep a value is rendered for a binding, as deep as one is ever stored."
+      }
+    },
+    "packages/fluxiq/src/runtime/flow-authoring/draft/bindings/run-now.ts": {
+      "MAXIMUM_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a call's parameters are searched for run-now bindings, as deep as the executor resolves one."
       }
     },
     "packages/fluxiq/src/runtime/flow-authoring/draft/control-words.ts": {
@@ -5701,9 +5713,19 @@
       }
     },
     "packages/fluxiq/src/runtime/llm/evidence-loop-decision.ts": {
+      "maxLength": {
+        "class": "safety",
+        "reason": "The longest explanation the model may write for a completion's result-processing declaration, matching core.set_result_processing's schema; a longer one is refused visibly and no captured data is cut."
+      },
       "minItems": {
         "class": "numeric",
         "reason": "The amend-draft decision requires at least one amendment; a value's own range."
+      }
+    },
+    "packages/fluxiq/src/runtime/llm/evidence-loop/bound-record.ts": {
+      "MAXIMUM_DEPTH": {
+        "class": "safety",
+        "reason": "A recursion guard on how deep a call's parameters are searched to restore bindings on the step record, as deep as the executor resolves one."
       }
     },
     "packages/fluxiq/src/runtime/llm/evidence-progress/progress-trace.ts": {

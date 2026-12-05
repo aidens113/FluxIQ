@@ -132,7 +132,7 @@ describe("the schemas a provider is sent follow the Flow's size", () => {
   });
 
   it("sends a bootstrap context the output schema for its Flow's size", () => {
-    const context = (size?: AutomationStudioFlowBootstrapSizeLimits) => buildAutomationStudioFlowBootstrapContext({ registry, resolution: web, instructionText: "Fill in the checkout form.", ...(size ? { size } : {}) });
+    const context = (size?: AutomationStudioFlowBootstrapSizeLimits) => buildAutomationStudioFlowBootstrapContext({ registry, resolution: web, ...(size ? { size } : {}) });
     expect(context().outputSchema).toEqual(AUTOMATION_STUDIO_FLOW_BOOTSTRAP_OUTPUT_SCHEMA);
     expect(context(automationStudioFlowBootstrapSizeLimits()).outputSchema).toEqual(AUTOMATION_STUDIO_FLOW_BOOTSTRAP_OUTPUT_SCHEMA);
     expect(subflowOf(context(automationStudioFlowBootstrapSizeLimits(150)).outputSchema).nodes).toMatchObject({ maxItems: 150 });
@@ -141,7 +141,7 @@ describe("the schemas a provider is sent follow the Flow's size", () => {
   // A provider adapter holds the request, not the Flow, so the context says
   // what size it was built for whenever that is not the default.
   it("carries a size other than the default, so the request alone sizes the schema and the parse", () => {
-    const context = (size?: AutomationStudioFlowBootstrapSizeLimits) => buildAutomationStudioFlowBootstrapContext({ registry, resolution: web, instructionText: "Fill in the checkout form.", ...(size ? { size } : {}) });
+    const context = (size?: AutomationStudioFlowBootstrapSizeLimits) => buildAutomationStudioFlowBootstrapContext({ registry, resolution: web, ...(size ? { size } : {}) });
     expect(context()).not.toHaveProperty("maxNodesPerSubflow");
     expect(context(automationStudioFlowBootstrapSizeLimits())).not.toHaveProperty("maxNodesPerSubflow");
     const sized = context(automationStudioFlowBootstrapSizeLimits(150));

@@ -8,7 +8,7 @@ for (const success of ["caller", "off", "replay", "judge"] as const) it(`checks 
   let checked = 0;
   const check = automationStudioAnswerFirstCompletionCheck({
     instructions: "List the records.", rows: async () => ({ datasetId: "result", totalRows: 1, truncated: false, columns: [{ id: "title", label: "Title" }], rows: [{ title: "A" }] }),
-    acts: () => [], readsRan: () => true, processingReadiness: () => readiness, endView: async () => undefined, witnesses: () => ({}),
+    acts: () => [], processingReadiness: () => readiness, endView: async () => undefined, witnesses: () => ({}),
     purse: { keepBackForJudging: () => undefined }, say: () => undefined,
     ...(success === "caller" ? { confirm: { judge: "auto" as const, check: async () => {
       checked += 1;
@@ -35,7 +35,7 @@ for (const success of ["caller", "off", "replay", "judge"] as const) it(`checks 
 
 it("explicit action-only N/A remains eligible for its normal success check", async () => {
   const check = automationStudioAnswerFirstCompletionCheck({
-    instructions: "Renew the loan.", rows: async () => ({ totalRows: 0, truncated: false, columns: [], rows: [] }), acts: () => [], readsRan: () => false,
+    instructions: "Renew the loan.", rows: async () => ({ totalRows: 0, truncated: false, columns: [], rows: [] }), acts: () => [],
     processingReadiness: () => ({ state: "not-applicable" }), endView: async () => undefined, witnesses: () => ({}), purse: { keepBackForJudging: () => undefined }, say: () => undefined,
     confirm: { judge: "off" }, judge: async () => { throw new Error("Checking is off"); }
   });

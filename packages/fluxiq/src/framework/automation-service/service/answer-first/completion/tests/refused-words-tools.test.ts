@@ -10,7 +10,6 @@ const OFFERED: readonly string[] = [AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID,
 const SAID: Readonly<Record<keyof typeof WORDS, readonly string[]>> = {
   judged: [WORDS.judged("No."), WORDS.judged("No.", true, "a, b")],
   notAskedTable: [WORDS.notAskedTable(["a"], ["b"], "a, b")],
-  rowsNotRead: [WORDS.rowsNotRead(undefined), WORDS.rowsNotRead("List it.")],
   sameEvidence: [WORDS.sameEvidence("no", "No."), WORDS.sameEvidence("unsure", "Cannot say.", true, "a, b")],
   sentAgain: [WORDS.sentAgain],
   sentAgainUnjudged: [WORDS.sentAgainUnjudged],

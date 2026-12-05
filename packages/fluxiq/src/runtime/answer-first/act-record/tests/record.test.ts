@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
 import { AutomationStudioAttemptActRecord, parseAutomationStudioAttemptActRecordData, type AutomationStudioAttemptActCall, type AutomationStudioAttemptActRecordData } from "../index.ts";
 
-const WORDS = { what: "Made a thing", where: "On a shop's page" };
+const WORDS = { what: "Made a thing", where: "On a shop's view" };
 const FROZEN = { selector: "#save", element: { tag: "button", text: "Save it" } };
 
 const call = (over: Partial<AutomationStudioAttemptActCall> = {}): AutomationStudioAttemptActCall => ({
@@ -147,7 +147,7 @@ describe("rows", () => {
     expect(record.rowDone({ name: "Elm Desk", sku: "3" })).toBe(false);
   });
 
-  it("gives an act on a row's own page to that row, opened by its link", () => {
+  it("gives an act on a row's own view to that row, opened by its link", () => {
     const record = new AutomationStudioAttemptActRecord();
     record.noteReadRows([row("oak"), row("elm")]);
     record.notePlace({ url: "https://shop.test/p/elm", location: "https://shop.test/p/elm" });
@@ -156,7 +156,7 @@ describe("rows", () => {
     expect(record.rowDone(row("oak"))).toBe(false);
   });
 
-  it("stops holding a page's row once the page moves on", () => {
+  it("stops holding a view's row once the view moves on", () => {
     const record = new AutomationStudioAttemptActRecord();
     record.noteReadRows([row("oak"), row("elm")]);
     record.notePlace({ location: "https://shop.test/p/elm" });
@@ -192,8 +192,8 @@ describe("what it says", () => {
     record.settled(call({ actionId: "two", consequences: ["move_money", "delete"] }), { effectApplied: true, words: { what: "Bearer abc123", where: "   " } });
     const [first, second] = record.acts();
     // The words were refused, so the control's own word (from its fingerprint) stands before the class's line.
-    expect(first).toMatchObject({ what: "Save it", where: "On the site" });
-    expect(second).toMatchObject({ what: "Save it", where: "On the site", classes: ["move_money", "delete"] });
+    expect(first).toMatchObject({ what: "Save it", where: "In the environment" });
+    expect(second).toMatchObject({ what: "Save it", where: "In the environment", classes: ["move_money", "delete"] });
     for (const act of record.acts()) expect(parseAutomationStudioAttemptAct(act)).toEqual({ ok: true, act });
   });
 
@@ -204,7 +204,7 @@ describe("what it says", () => {
 
   it("tells a model only screened words, and no key, row or digest", () => {
     const record = new AutomationStudioAttemptActRecord();
-    record.settled(call({ parameters: FROZEN, row: { name: "Oak" } }), { effectApplied: true, words: { what: "<b>x</b>", where: "On a page" } });
+    record.settled(call({ parameters: FROZEN, row: { name: "Oak" } }), { effectApplied: true, words: { what: "<b>x</b>", where: "On a view" } });
     const told = JSON.stringify(record.forModel());
     expect(told).not.toContain("<b>");
     expect(told).not.toContain("Oak");
@@ -213,7 +213,7 @@ describe("what it says", () => {
     expect(record.forModel().acts).toEqual([expect.objectContaining({ what: "Made something new", onARow: true })]);
   });
 
-  it("carries no row value or page text in what it persists", () => {
+  it("carries no row value or view text in what it persists", () => {
     const record = new AutomationStudioAttemptActRecord();
     record.noteReadRows([{ name: "Oak Desk", link: "https://shop.test/p/oak", $handle: "t1" }]);
     record.settled(call({ parameters: { target: { handle: "t9" } } }), { effectApplied: true, words: WORDS, actedOn: "This acted on item 1/1 (Oak Desk) only.", ranWith: { parameters: FROZEN } });

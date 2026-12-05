@@ -27,7 +27,7 @@ import type { AutomationStudioDraftAmendmentFeedbackStep } from "./step.ts";
 export function rowAct(listing: number, steps: readonly AutomationStudioDraftAmendmentFeedbackStep[]): string {
   const pages = pageLoop(listing, steps);
   if (pages) {
-    return `Step ${listing} already reads the list page by page: steps ${pages.first} through ${pages.last} run again while step ${pages.last} succeeds, so step ${pages.last} moves the list on after each read and the loop ends when there is no next page. That is the page loop Core runs; leave it as it is, and never repeat step ${pages.last} over step ${listing}, which would press it once for each row.`;
+    return `Step ${listing} already reads the list part by part: steps ${pages.first} through ${pages.last} run again while step ${pages.last} succeeds, so step ${pages.last} moves the list on after each read and the loop ends when there is no next part. That is the part loop Core runs; leave it as it is, and never repeat step ${pages.last} over step ${listing}, which would press it once for each row.`;
   }
   const press = steps.find((step) => step.position > listing && step.effect === "mutate" && step.effectApplied !== false && step.interruption !== true);
   const repeat = (act: string): string => `{"step": ${act}, "change": "repeat", "over": ${listing}}`;
@@ -35,7 +35,7 @@ export function rowAct(listing: number, steps: readonly AutomationStudioDraftAme
     return `No step after step ${listing} does anything to a row yet, so there is nothing to repeat. A loop over rows needs the act done once first: do it to one row step ${listing} kept -- press that row's own control, never one on a row it left out -- with its act, then send ${repeat("<that press>")}.`;
   }
   const add = press.disposition === "kept" ? "" : `put step ${press.position} back with its act, {"step": ${press.position}, "change": "keep", "act": <the act>}, then `;
-  return `Step ${press.position} is the first step after step ${listing} that changes something. If it is the act done to one row step ${listing} kept, the repeat goes on it: ${add}send ${repeat(String(press.position))}. If it moves the list on to its next page instead, it is no row's act: the page loop goes on the read: send {"step": ${listing}, "change": "repeat", "while": ${press.position}}.`;
+  return `Step ${press.position} is the first step after step ${listing} that changes something. If it is the act done to one row step ${listing} kept, the repeat goes on it: ${add}send ${repeat(String(press.position))}. If it moves the list on to its next part instead, it is no row's act: the part loop goes on the read: send {"step": ${listing}, "change": "repeat", "while": ${press.position}}.`;
 }
 
 /**

@@ -1,15 +1,20 @@
 // A stored binding is shown back to the model in the form it wrote it, so the
 // draft reads in one vocabulary and `$state` never reaches a request.
 import { describe, expect, it } from "vitest";
-import { automationStudioFlowDraftTranslateBindings } from "../binding-forms.ts";
-import { automationStudioFlowDraftRenderBindings } from "../binding-render.ts";
-import type { AutomationStudioFlowDraftStep } from "../step.ts";
+import { automationStudioFlowDraftTranslateBindings } from "../forms.ts";
+import { automationStudioFlowDraftRenderBindings } from "../render.ts";
+import type { AutomationStudioFlowDraftStep } from "../../step.ts";
 
 describe("rendering stored bindings as the model's forms", () => {
   it("shows row and input bindings as written, at any depth, and leaves every other value alone", () => {
     const written = { query: { $input: "query", test: "blue towels" }, rows: [{ value: { $row: "name" } }], limit: 5, keep: null };
     const stored = automationStudioFlowDraftTranslateBindings(written).parameters;
     expect(automationStudioFlowDraftRenderBindings(stored)).toEqual(written);
+  });
+
+  // t1144: a secret's binding holds no default, and is shown as the name the model writes.
+  it("shows a secret input's binding, which holds no default, as its name alone", () => {
+    expect(automationStudioFlowDraftRenderBindings({ pin: { $state: { path: "pin" } } })).toEqual({ pin: { $input: "pin" } });
   });
 
   it("leaves a state binding of another kind as it is", () => {

@@ -30,7 +30,7 @@ function made(over: { rows?: () => JsonObject[]; acts?: () => AutomationStudioAt
     instructions: "List the books on loan",
     rows: async () => ({ datasetId: "dataset.1", totalRows: rows().length, truncated: false, columns, rows: rows() }),
     acts: over.acts ?? (() => []),
-    readsRan: () => true,
+   
     endView: async () => ({ view: { page: over.page?.() ?? "page", judgeState: { title: "Library" } } }) as AutomationStudioResultEndView,
     witnesses: () => ({}),
     ...(over.projected === false ? {} : { shown }),
@@ -99,7 +99,7 @@ describe("a completion over nothing new since a judged no", () => {
       instructions: "List the books on loan",
       rows: async () => ({ datasetId: "dataset.1", totalRows: 1, truncated: false, columns, rows: [{ title: "Atlas" }] }),
       acts: () => [],
-      readsRan: () => true,
+     
       endView: async () => ({ view: { page: "same", judgeState: { title } } }) as AutomationStudioResultEndView,
       witnesses: () => ({}),
       shown,

@@ -18,7 +18,7 @@ export const NUMBERING_INSTRUCTION = " Every step number in one decision names t
 
 /** What an amendment that put the draft back exactly as it stood is recorded and shown under. */
 // Said when the decision newly left a step after one that does not bring it to its page (`unreached`).
-export const UNREACHED_INSTRUCTION = " unreached is not a refusal: those amendments were applied, and each entry names a step of the Flow that now runs after a step that does not leave the page it acted on, so when the Flow runs it runs on another page; its note says how to give it its way back.";
+export const UNREACHED_INSTRUCTION = " unreached is not a refusal: those amendments were applied, and each entry names a step of the Flow that now runs after a step that does not leave the view it acted on, so when the Flow runs it runs on another view; its note says how to give it its way back.";
 
 /** What an answer whose amendments all landed, one of them leaving a step without its way to its page, is shown under. */
 export const STEP_UNREACHED_CODE = "llm_evidence_loop.draft_step_unreached";

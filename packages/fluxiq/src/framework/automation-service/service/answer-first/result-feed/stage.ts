@@ -69,11 +69,11 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
         readiness = { state: declaration === undefined ? "legacy" : "not-applicable" };
         return { readiness };
       }
-      if (declaration.task.process === undefined) return missing("answer_first.processing_declaration_missing", "The task's semantic processing declaration is missing. Use core.set_result_processing once with why: for data, capture the actual retained source schema and give the requested conditions/order/columns (process: {} when no extra criteria); only an action-only task with no explicit data requirement may first declare process: null. Omission is not legacy/N/A.");
+      if (declaration.task.process === undefined) return missing("answer_first.processing_declaration_missing", "The task's semantic processing declaration is missing. Complete again with processing {process, why}: for data, capture the actual retained source schema and give the requested conditions/order/columns (process: {} when no extra criteria); only an action-only task with no explicit data requirement may first declare process: null. Omission is not legacy/N/A.");
       const currentInputs = automationStudioAnswerFirstProcessingInputs(declaration.task.process, inputs);
       if (!currentInputs.ok) return missing("answer_first.processing_inputs_unavailable", currentInputs.issues.join(" "));
       if (!Number.isSafeInteger(referenceTimeMs) || (referenceTimeMs as number) < 0) return missing("answer_first.processing_reference_missing", "The original processing reference time is unavailable. Recover the validated original attempt reference or collect fresh evidence in a new logical attempt; the current clock cannot reinterpret old relative dates.");
-      if (!input.schema) return missing("answer_first.processing_schema_missing", input.schemaIssues?.join(" ") ?? "No full retained schema is available for the result's contributing pages. Capture the required source fields.");
+      if (!input.schema) return missing("answer_first.processing_schema_missing", input.schemaIssues?.join(" ") ?? "No full retained schema is available for the result's contributing reads. Capture the required source fields.");
       // The fields' other names: a renamed read's old keys and the request's columns placed by evidence (t1074).
       const naming: AutomationStudioAnswerFirstNaming = { rows: input.rows.map((row) => row.values), asked: input.askedColumns, renamed: input.renamed };
       named = automationStudioAnswerFirstColumnNames({ schema: input.schema, ...naming });

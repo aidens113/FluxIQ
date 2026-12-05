@@ -10,7 +10,7 @@
 
 import type { JsonObject } from "../../../../../core/index.ts";
 
-const STOPPED = "The last round kept repeating itself, so it was stopped and this round starts fresh from the page as it stands. Everything under tried was already done and did not get there: the same calls on the same page are refused again. Take a different way to the result: another control, another page, another reading of what the page shows, or another kind of step. Keep going until you have the result.";
+const STOPPED = "The last round kept repeating itself, so it was stopped and this round starts fresh from the view as it stands. Everything under tried was already done and did not get there: the same calls on the same view are refused again. Take a different way to the result: another control, another view, another reading of what the view shows, or another kind of step. Keep going until you have the result.";
 const ASKED = "The person's question is open. Do not wait for them: carry on now. If they answer, their words are under personSaid in a later round.";
 
 /** The note for the round after a stopped loop; `asked` says a question to the person is open. */

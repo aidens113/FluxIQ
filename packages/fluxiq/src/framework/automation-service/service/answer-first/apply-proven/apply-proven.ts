@@ -18,7 +18,7 @@
 // (`../../flow-bootstrap-commands/permission-hold.ts`) and this carries none: the attempt's own
 // permission before its run covered what the Flow declares (`../flow-run/permission.ts`), and a
 // decline means no run and so nothing here. What the gate already holds is stored as a build stores
-// it, read with no model: its cross-check is left out, since that may pay for a read.
+// it, with its cross-check left out: the instruction's own read is made here once, only where an act declared something lasting (`instructedForStore`), since the check of an action no longer pays for it (t1144).
 //
 // **The result is already safe.** This runs after it is stored and is best-effort. A failure costs
 // this apply, says part of the record was not written, and is tried again on the next proven run. A
@@ -108,7 +108,7 @@ async function applied(run: AutomationStudioAnswerFirstProvenAttempt, base: Auto
 /** The Flow's change as a proposal on the base the steps were known against, carrying no request of any person. */
 async function proposal(run: AutomationStudioAnswerFirstProvenAttempt, base: AutomationStudioAnswerFirstFlowBase, digest: string, record: AutomationStudioFlowCandidateDraftRecord): Promise<string> {
   const { projectId, flowId, owner, instructionIds } = run.input;
-  const instructed = run.permissions.instructed();
+  const instructed = await run.permissions.instructedForStore();
   const declarations = run.permissions.declarations();
   const replacing = base.applied ? await existingIds(owner, projectId, flowId) : undefined;
   const { adaptationId } = await owner.createFlowBootstrapAdaptation({

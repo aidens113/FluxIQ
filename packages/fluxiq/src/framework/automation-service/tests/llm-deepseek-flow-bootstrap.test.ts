@@ -113,10 +113,10 @@ describe("Automation Studio DeepSeek flow_bootstrap transport", () => {
     expect(secretCalls).toBe(0);
   });
 
-  it("rejects a catalog with missing required instruction vocabulary before resolving the secret", async () => {
+  it("rejects a catalog that misstates its own size before resolving the secret", async () => {
     let secretCalls = 0;
     const request = bootstrapRequest();
-    request.context.flowBootstrap!.catalogSelection.missingRequiredTerms = ["select"];
+    request.context.flowBootstrap!.catalogSelection.usedBytes += 1;
     const provider = createAutomationStudioDeepSeekProvider({
       secretReference: { kind: "secret_reference", id: "secret:deepseek" },
       resolveSecret: async () => { secretCalls += 1; return "test-secret"; },
@@ -183,10 +183,10 @@ describe("Automation Studio DeepSeek flow_bootstrap transport", () => {
     expect(Object.values(failure as Record<string, unknown>)).not.toContain(padding);
   });
 
-  it("rejects a catalog with missing required instruction vocabulary before resolving the secret", async () => {
+  it("rejects a catalog that misstates its own size before resolving the secret", async () => {
     let secretCalls = 0;
     const request = bootstrapRequest();
-    request.context.flowBootstrap!.catalogSelection.missingRequiredTerms = ["select"];
+    request.context.flowBootstrap!.catalogSelection.usedBytes += 1;
     const provider = createAutomationStudioDeepSeekProvider({
       secretReference: { kind: "secret_reference", id: "secret:deepseek" },
       resolveSecret: async () => { secretCalls += 1; return "test-secret"; },
@@ -271,7 +271,7 @@ function bootstrapRequest(): AutomationStudioLlmTaskRequest {
           parameters: [{ id: "value", type: "json" }]
         }],
         catalogTruncated: false,
-        catalogSelection: { usedBytes: 256, requiredTerms: [], missingRequiredTerms: [] }
+        catalogSelection: { usedBytes: 256 }
       },
       metadata: { source: "generateFlowBootstrapAdaptation" }
     }

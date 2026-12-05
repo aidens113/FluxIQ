@@ -28,8 +28,8 @@ describe("the Flow-less branch of a verification's instruction", () => {
     const test = automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest: true });
     expect(run.endsWith(calibration)).toBe(true);
     expect(test.endsWith(calibration)).toBe(true);
-    expect(digest(run.slice(0, -calibration.length))).toBe("3b1f0faccbed038f4142da2400aa7688e3f806abdffbcf1308117744b6224cfe");
-    expect(digest(test.slice(0, -calibration.length))).toBe("79d66e75bd2422f2c66fd87570c916fed4f06908368e97be4961526e38c9bd15");
+    expect(digest(run.slice(0, -calibration.length))).toBe("61b227ee5c5e8c866aadb2f47cb2a0043032c34c7ebb55df03d61814badbd58f");
+    expect(digest(test.slice(0, -calibration.length))).toBe("719a3743eb6d9943ecc679940220878d4aced865941a44fb85ac9713694e933a");
     expect(digest(automationStudioDiagnosisPromptInstruction("runtime_diagnosis"))).toBe("e7b43626fd5b1a784513f5dfd9bf3e4884160a553736ca8f1b9536b5dc63e39b");
     expect(automationStudioDiagnosisPromptInstruction("runtime_diagnosis", { flowLess: true })).toBe(automationStudioDiagnosisPromptInstruction("runtime_diagnosis"));
   });
@@ -39,20 +39,20 @@ describe("the Flow-less branch of a verification's instruction", () => {
 describe("what the Flow-less judge is told of a yes on rows (t875)", () => {
   const said = automationStudioDiagnosisPromptInstruction("loop_verification", { flowLess: true });
 
-  it("asks a yes over rows to cite them and say how many records the site shows that answer the request, and how an empty answer is said", () => {
+  it("asks a yes over rows to cite them and say how many records the environment shows that answer the request, and how an empty answer is said", () => {
     expect(said).toContain("A yes over rows stands on the rows themselves: cite in diagnosis.checked each stored row that answers the request");
     expect(said).toContain("diagnosis.answerRecords whether the request asks for records as its answer (asked)");
-    expect(said).toContain("how many records the site shows that answer it (siteShows)");
+    expect(said).toContain("how many records the environment shows that answer it (siteShows)");
     expect(said).toContain("a yes with asked true and siteShows 0 over no rows");
   });
 
-  it("never reads a number beside a page number as a count of pages by itself", () => {
-    expect(said).toContain("A number shown beside a page number may count results rather than pages");
+  it("never reads a number beside a view number as a count of views by itself", () => {
+    expect(said).toContain("A number shown beside a part number may count results rather than parts");
     expect(said).toContain("never from such a number alone");
   });
 
   // The words the realistic scenarios use (`../../result-verification/flow-less/tests/judge.test.ts`), held to the new sentences.
-  it("names no realistic scenario's site or task", () => {
+  it("names no realistic scenario's environment or task", () => {
     const added = said.slice(said.indexOf("A yes over rows stands"));
     expect(added.length).toBeGreaterThan(100);
     const WORDS = /\bstores?\b|shop|marketplace|retail|classified|auction|photo|social|network|feed|company|website|professional|product|seller|listing|follow|profile|resume|vacanc|apply|friend|basket|cart\b|towel|watchlist|bid\b|coupon|connection|invitation|saved item|giveaway|quote|job|role|digest|rating|colour|size\b|quantity/iu;
@@ -68,7 +68,7 @@ const SENTENCES = [
   "resultSummary.trail, where present, is Core's own record of all that was done on the target to get this result",
   "never require a row to carry a field the request did not ask for as a column",
   "An order is met where the rows keep the order of a list the trail shows the target had sorted that way",
-  "until the target answered that there is no further page",
+  "until the target answered that there is no further part",
   "Answer no only on a concrete contradiction"
 ];
 
@@ -88,7 +88,7 @@ describe("the judges' calibration", () => {
     expect(automationStudioDiagnosisPromptInstruction("runtime_diagnosis")).not.toContain(SENTENCES[0]);
   });
 
-  it("names no realistic scenario, site, task or this run's answer", () => {
+  it("names no realistic scenario, environment, task or this run's answer", () => {
     const SCENARIOS = ["everything-store", "crossborder-marketplace", "bigbox-retail", "job-board", "local-classifieds", "auction-marketplace", "photo-social", "social-network-feed", "company-website", "professional-network"];
     const SITE_WORDS = /store|shop|marketplace|retail|bigbox|crossborder|classified|auction|photo|social|network|feed|company|website|professional|product|seller|listing|follow|like\b|post\b|profile|resume|vacanc|apply/iu;
     const RUN_WORDS = /rolefinch|easily|remote|\buk\b|salary|posting|newest|engineer|careers|\bjobs?\b/iu;

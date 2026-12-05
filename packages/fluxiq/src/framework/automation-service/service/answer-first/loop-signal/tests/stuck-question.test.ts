@@ -25,8 +25,8 @@ function evidence() {
 describe("the question a stuck attempt asks", () => {
   it("says what is stuck, what was tried, what it has, and what the person can do", () => {
     const words = automationStudioAnswerFirstStuckQuestion({ stuck: { finding: { pattern: "near_repeat", repeats: 3, unchanged: ["page", "rows"] } }, ...evidence(), held: { rows: 7, acts: 0, answered: false } });
-    expect(words).toContain("I kept making the same move on the same page, 3 times, and it came to nothing: the page did not change and nothing new was read.");
-    expect(words).toContain("What I tried: I noticed I was repeating myself and changed course 3 times, 22 repeated steps were stopped before they ran and I started afresh from the page as it stood 2 times.");
+    expect(words).toContain("I kept making the same move on the same view, 3 times, and it came to nothing: the view did not change and nothing new was read.");
+    expect(words).toContain("What I tried: I noticed I was repeating myself and changed course 3 times, 22 repeated steps were stopped before they ran and I started afresh from the view as it stood 2 times.");
     expect(words).toContain("In all, 2 different things did not get there, over 3 tries.");
     expect(words).toContain("What I have so far: 7 rows.");
     expect(words).toMatch(/tell me in your own words where what you asked for is shown, what to try differently/u);
@@ -43,7 +43,7 @@ describe("the question a stuck attempt asks", () => {
     const words = automationStudioAnswerFirstStuckQuestion({ stuck: { finding: { pattern: "near_repeat", repeats: 4, unchanged: ["rows", "acts"] }, completionRefused: { reason } }, ...evidence(), held: { rows: 3, acts: 1, answered: true } });
     expect(words).toContain("the result I have keeps being refused");
     expect(words).toContain(`What was said about it: ${reason}`);
-    expect(words).toContain("What I have so far: 3 rows, 1 act on the site and an answer in words.");
+    expect(words).toContain("What I have so far: 3 rows, 1 act in the environment and an answer in words.");
   });
 
   it("names no code, tool, digest or machinery, for every pattern, and leaves out what never happened", () => {
@@ -65,7 +65,7 @@ describe("the question a stuck attempt asks", () => {
   it("leads with the model's own question where it decided to ask the person (t962)", () => {
     const words = automationStudioAnswerFirstStuckQuestion({ stuck: { finding: { pattern: "near_repeat", repeats: 3, unchanged: ["page"], question: "Which colour should the order be in?" } }, ...evidence(), held: { rows: 0, acts: 0, answered: false } });
     expect(words.startsWith("I keep getting stuck and would like your help with one question: Which colour should the order be in?")).toBe(true);
-    expect(words).toContain("I kept making the same move on the same page, 3 times");
+    expect(words).toContain("I kept making the same move on the same view, 3 times");
     expect(words).toContain("I carry on meanwhile");
   });
 });

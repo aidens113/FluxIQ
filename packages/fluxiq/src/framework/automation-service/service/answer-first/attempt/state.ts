@@ -118,6 +118,8 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   clients?: AutomationRuntimeClients | undefined;
   /** It has work only a client can do: its saved Flow has steps that act, or its rounds began. The judge is then never asked with none connected. */
   clientNeeded?: boolean | undefined;
+  /** The classes of act the person refused that the task needs, as its start learned them (`../chat-permission/`); said where the run ends without its result. */
+  declined?: readonly string[] | undefined;
   /** What the attempt waits for right now, for its stored row. */
   waitingFor?: "permission" | "person_only_check" | "stuck_in_a_loop" | undefined;
   /** What the offline engine said of the draft against the Flow's recordings (`../offline-engine/`); absent where it was skipped. */

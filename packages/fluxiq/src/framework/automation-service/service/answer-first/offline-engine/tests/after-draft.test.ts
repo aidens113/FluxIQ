@@ -52,6 +52,18 @@ async function staged(over: Partial<AutomationStudioAnswerFirstOfflineStageInput
 }
 
 describe("the offline engine after the draft", () => {
+  it("t1144 WF-9: a stop that follows a person's refusal says the person did not allow it, not only that the task was stopped", async () => {
+    const { result, notes, checks } = await staged({ stopped: () => true, ending: "stopped_by_person", declined: () => "You did not allow FluxIQ to delete or remove something, so it did not do that." });
+    expect(result.simulation).toEqual({ verdict: "not_run", flags: 0 });
+    expect(checks).toEqual([]);
+    expect(notes).toEqual(["You did not allow FluxIQ to delete or remove something, so it did not do that. The task stopped there, so the Flow was not checked against its recordings."]);
+  });
+
+  it("t1144 WF-9: a stop with no refusal before it says what it always said", async () => {
+    const { notes } = await staged({ stopped: () => true, ending: "stopped_by_person", declined: () => undefined });
+    expect(notes).toEqual(["You stopped the task, so the Flow was not checked against its recordings."]);
+  });
+
   it("skips a saved Flow that ran to its end with nothing to repair, and says nothing", async () => {
     const { result, rows, checks } = await staged({ explored: false });
     expect(result).toEqual({});

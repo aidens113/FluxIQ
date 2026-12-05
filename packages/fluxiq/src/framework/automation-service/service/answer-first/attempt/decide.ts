@@ -4,6 +4,9 @@
 // **The role's guidance on the provider** (`../../../../../runtime/answer-first/guidance/`), through
 // the seam the project supervisor's takes.
 //
+// **The run's inputs by name, first** (`./inputs-entry.ts`, t1144): constant for the attempt, so it
+// changes no prefix; the model binds a step to an input by its name, never Core by an equal value.
+//
 // **A fresh round's note in front of the evidence.** It is constant for the round, so every
 // request stays a byte prefix of the next, and being a `core.` entry it is read as Core's. From
 // the second round on, what the earlier rounds did and found follows it, constant for the round
@@ -33,6 +36,8 @@ import { AutomationStudioLlmProviderError, type AutomationStudioLlmProviderError
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA } from "../completion/index.ts";
 import { automationStudioAnswerFirstResultIntermediate, type AutomationStudioAnswerFirstResultIntent } from "../result-feed/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
+import { automationStudioAnswerFirstInputsEntry } from "./inputs-entry.ts";
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
 import { automationStudioAnswerFirstModelServiceWait } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
@@ -51,13 +56,15 @@ type Decide = AutomationStudioLlmEvidenceLoopInput["decide"];
 export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFirstAttemptRun, round: { ordinal: number; note: JsonObject | undefined; earlier?: { callId: string; toolId: string; value: JsonObject } | undefined; /** Ends the round where no client is connected (`../client-wait/round-watch.ts`): no model is asked then. */ clientHere(): void; provider: AutomationStudioLlmProvider; startLocation: string | undefined }): Decide {
   const { input } = run;
   const denied = input.binding?.deniedEvidenceKeys ?? [];
+  // Read once, as the round starts: the run's inputs and the names of its secrets do not change within it.
+  const inputs = automationStudioAnswerFirstInputsEntry(input.caller?.inputs, Object.keys(automationStudioRunSecrets() ?? {}));
   return input.routing.observing(async ({ iteration, tools, evidence, decisionSchema, canComplete, signal }) => {
     input.cancellation.checkpoint();
     input.creation.endIfReadingRefused();
     run.decidedAt = iteration;
     run.result.draft(run.steps);
     const slot = { callId: RESULT_TOOL_ID, toolId: RESULT_TOOL_ID, value: { result: run.result.slot(), processingMode: run.result.processingDeclaration() === undefined ? "legacy" : "automatic" } };
-    const window = [...(round.note ? [{ callId: `${NOTE_TOOL_ID}.${round.ordinal}`, toolId: NOTE_TOOL_ID, value: round.note }] : []), ...(round.earlier ? [round.earlier] : []), ...evidence, slot];
+    const window = [...(inputs ? [inputs] : []), ...(round.note ? [{ callId: `${NOTE_TOOL_ID}.${round.ordinal}`, toolId: NOTE_TOOL_ID, value: round.note }] : []), ...(round.earlier ? [round.earlier] : []), ...evidence, slot];
     const shown = input.routing.shown(window, denied);
     for (;;) {
       round.clientHere();

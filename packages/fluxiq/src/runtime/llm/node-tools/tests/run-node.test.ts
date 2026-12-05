@@ -84,7 +84,7 @@ describe("the run-node tool's declaration", () => {
     // check, as "knock again" -- until the site locked it out.
     const description = tool()!.description;
     expect(description).not.toContain("A failure ends nothing");
-    expect(description).toContain("A page that needs a person goes to the person: never press, type into or reload a check.");
+    expect(description).toContain("A view that needs a person goes to the person: never press, type into or reload a check.");
   });
 
   // t252 (D1, D8): a step may be written rather than run, and a written step
@@ -102,13 +102,17 @@ describe("the run-node tool's declaration", () => {
     expect(automationStudioLlmEvidenceValidTools([built])).toBe(true);
   });
 
-  it("names the binding forms in the parameters description, for a written step only", () => {
+  // t1144: a call that runs now names where a value comes from too; only a row needs a written step.
+  it("names the binding forms in the parameters description, an input and an earlier output for any call, a row for a written step", () => {
     const parameters = (tool()!.inputSchema.properties as { parameters: { description: string } }).parameters.description;
+    expect(parameters).toContain("{\"$input\": \"<name>\"} for an input of the run, by the name core.inputs gives it");
     expect(parameters).toContain("{\"$input\": \"<name>\", \"test\": <the value to test with>}");
-    expect(parameters).toContain("{\"$row\": \"<field>\"}");
     expect(parameters).toContain("{\"$step\": <n>, \"output\": \"<output id>\"} for an output of the earlier step n");
-    expect(parameters).toContain("write true");
-    expect(parameters).toContain("concrete values only");
+    expect(parameters).toContain("a row of a list by its number from 0, as \"0.code\"");
+    expect(parameters).toContain("in a written step (write true) only, {\"$row\": \"<field>\"}");
+    expect(parameters).toContain("A call that runs now is sent the values its bindings resolve to in this run, and its step keeps the bindings.");
+    expect(parameters).not.toContain("concrete values only");
+    expect(parameters).not.toMatch(/page|site|web|click|browser|url|selector/iu);
   });
 
   it("is nothing at all when the library is empty", () => {
@@ -127,7 +131,7 @@ describe("the run-node tool's opening arrival", () => {
     expect(automationStudioLlmEvidenceValidTools([tool!])).toBe(true);
   });
 
-  it("leaves Core's own opening node out of the enum the model copies from, and still runs it as the opening (page-diff D4)", () => {
+  it("leaves Core's own opening node out of the enum the model copies from, and still runs it as the opening (view-diff D4)", () => {
     const tool = automationStudioLlmRunNodeTool({ nodeIds: ["web.output.dom-capture", "web.output.navigate", "web.output.click"], initial: look });
     const node = (tool!.inputSchema.properties as Record<string, { enum: string[] }>).node;
     expect(node?.enum).toEqual(["web.output.click", "web.output.navigate"]);

@@ -8,7 +8,7 @@ describe("the note for a refused repeat", () => {
     expect(note).toMatchObject({ code: "llm_evidence_loop.repeat_refused", sameAsCall: "read-page3", then: { outcome: "failed", resultReason: "handle_not_in_packet", handleUnshown: true } });
     expect(String(note.instruction)).toMatch(/never shown/u);
     expect(String(note.instruction)).toMatch(/needs no handle minted first/u);
-    expect(String(note.instruction)).toMatch(/read the page below/u);
+    expect(String(note.instruction)).toMatch(/read the view below/u);
   });
 
   it("keeps the plain repeat note for any other failure", () => {
@@ -72,7 +72,7 @@ describe("the note for a refused repeat", () => {
     const earlier = { callId: "later_week_4", outcome: "same_result" as const, resultCode: "web.action.completed" };
     const offered = automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier, recallOffered: true });
     expect(offered).toMatchObject({ sameAsCall: "later_week_4", then: { outcome: "same_result" } });
-    expect(String(offered.instruction)).toContain('core.recall_result with {"callId": <sameAsCall>} shows the page that call ended on');
+    expect(String(offered.instruction)).toContain('core.recall_result with {"callId": <sameAsCall>} shows the view that call ended on');
     expect(String(offered.instruction)).not.toMatch(/how long a call waits/u);
     const waited = automationStudioLlmEvidenceRepeatRefusalNote({ toolId: "core.run_node", inARow: 1, earlier: { ...earlier, timingLeftOut: true }, recallOffered: true });
     expect(String(waited.instruction)).toMatch(/Changing only how long a call waits does not make it a different call/u);

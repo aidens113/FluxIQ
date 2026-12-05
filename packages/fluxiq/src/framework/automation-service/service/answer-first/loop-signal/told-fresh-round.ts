@@ -13,8 +13,8 @@ import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID } from "../.
 import { modelViewLast, modelViewLeftOutSaid } from "../../../../../runtime/model-presentation/index.ts";
 import { automationStudioLlmLoopRepeatedWords, type AutomationStudioLlmLoopAttemptRecordData, type AutomationStudioLlmLoopStoppedOn } from "../../../../../runtime/llm/repeat-guard/index.ts";
 
-const RULE = "These were already tried in this task and did not get there. Try another way: another control, another page or another reading of what the page shows.";
-const DIFFERENT = "That way does not work here, so the last round was stopped there. Take a different approach: another control, another page, another reading of what the page shows, or another kind of step.";
+const RULE = "These were already tried in this task and did not get there. Try another way: another control, another view or another reading of what the view shows.";
+const DIFFERENT = "That way does not work here, so the last round was stopped there. Take a different approach: another control, another view, another reading of what the view shows, or another kind of step.";
 
 export function automationStudioAnswerFirstToldTried(data: AutomationStudioLlmLoopAttemptRecordData): JsonObject {
   const told = data.tried

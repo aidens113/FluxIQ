@@ -207,12 +207,12 @@ function checked(step: AutomationStudioFlowDraftStep, callId: string, toolId: st
   }
   const why = `Step ${position} replaces an original configuration that already did it once while this Flow was being built: a lasting effect was performed. This rerun was checked and not done again; that history prevents a second execution, but does not prove the replacement configuration or its current act claims were performed.`;
   const found = code === AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_PRESENT_CODE
-    ? "The check reported the effect present on the recorded page; this is not proof that the replacement configuration was performed"
+    ? "The check reported the effect present on the recorded view; this is not proof that the replacement configuration was performed"
     : "The check found the step could run now with the new argument";
   const detail = took
     ? `${why} ${found}, so step ${position} now holds the new argument as a checked candidate, not performed evidence. Its act claims describe intention; the earlier execution remains tied to the original argument. When the Flow runs, the step does its act each time it runs: a repeated step does it on each row its listing keeps.`
     : !answered
-    ? `${why} The check did not find the step able to run with the new argument on the page it started on (${code ?? "no answer"}), so nothing changed: step ${position} keeps the argument it ran with, as after a rerun that did not work.`
+    ? `${why} The check did not find the step able to run with the new argument on the view it started on (${code ?? "no answer"}), so nothing changed: step ${position} keeps the argument it ran with, as after a rerun that did not work.`
     : otherNode !== undefined
     ? `${why} The new argument names ${otherNode}, a different action from the step's ${step.actionId}, and the check ran nothing (${code ?? "no answer"}), so it cannot make step ${position} that action: nothing changed, and step ${position} keeps ${step.actionId} and the argument it ran with. A different action is a different step: run it as a new call; it joins the Flow when it works.`
     : otherControl

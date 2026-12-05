@@ -18,8 +18,8 @@ const LISTED = "ValueRidge Essentials Paper Towels, 1 Roll | $1.28 | 4.6 stars |
 /** Attempt 1 as its chain recorded it: the store set, a search, the list the towels were chosen from, then "+ Add". */
 function firstAttempt() {
   const record = new AutomationStudioAttemptActRecord();
-  record.settled({ actionId: RUN_MWYNBRY2_ACTION, parameters: STORE, consequences: ["modify_existing"], stage: "exploration", callId: "c3" }, { effectApplied: true, words: { what: "Set as my store", where: "On the site" } });
-  record.settled({ actionId: RUN_MWYNBRY2_ACTION, parameters: { target: { handle: "t1125" } }, consequences: ["modify_existing"], stage: "exploration", callId: "c9" }, { effectApplied: true, words: { what: "+ Add", where: "On the site" }, ranWith: { parameters: RUN_MWYNBRY2_RAN_WITH } });
+  record.settled({ actionId: RUN_MWYNBRY2_ACTION, parameters: STORE, consequences: ["modify_existing"], stage: "exploration", callId: "c3" }, { effectApplied: true, words: { what: "Set as my store", where: "In the environment" } });
+  record.settled({ actionId: RUN_MWYNBRY2_ACTION, parameters: { target: { handle: "t1125" } }, consequences: ["modify_existing"], stage: "exploration", callId: "c9" }, { effectApplied: true, words: { what: "+ Add", where: "In the environment" }, ranWith: { parameters: RUN_MWYNBRY2_RAN_WITH } });
   const add = record.calls.actOf("c9")!;
   const trail: AutomationStudioResultTrailStep[] = [
     { callId: "c3", did: RUN_MWYNBRY2_ACTION, on: "Set as my store", outcome: "succeeded", found: { changed: ["\"Your store: Millbrook Crossing\" appeared"] } },
@@ -100,6 +100,6 @@ describe("the trail entries an attempt's acts landed with", () => {
     ]);
     const user = automationStudioLlmTaskMessages(seen[0]!).find((message) => message.role === "user")?.content ?? "";
     expect(user).toContain("4.6 stars");
-    expect(user).toContain("did on the site to make the acts this attempt carries as already done earlier");
+    expect(user).toContain("did in the environment to make the acts this attempt carries as already done earlier");
   });
 });

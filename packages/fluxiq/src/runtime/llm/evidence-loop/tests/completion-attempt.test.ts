@@ -13,13 +13,12 @@ const steps: AutomationStudioFlowDraftStep[] = [
   { position: 1, iteration: 1, callId: "call.1", actionId: "press", input: { target: "a" }, effect: "mutate", effectApplied: true, disposition: "kept" }
 ];
 const refusal = (...issueCodes: string[]) => ({ ok: false as const, issueCodes, feedback: { code: "completion_refused", issues: issueCodes } });
-const answerability = { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false, issueCode: "bootstrap.cannot_answer_instruction" as const };
 
 describe("one attempt to finish", () => {
-  it("is accepted when the check passes and the draft replays clean, carrying what the check observed", async () => {
+  it("is accepted when the check passes and the draft replays clean", async () => {
     const dryRun = vi.fn(async () => undefined);
-    await expect(automationStudioLlmEvidenceCompletionAttempt({ result: { plan: true }, steps, checkCompletion: () => ({ ok: true, answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false } }), dryRun }))
-      .resolves.toEqual({ kind: "accepted", answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false } });
+    await expect(automationStudioLlmEvidenceCompletionAttempt({ result: { plan: true }, steps, checkCompletion: () => ({ ok: true }), dryRun }))
+      .resolves.toEqual({ kind: "accepted" });
     expect(dryRun).toHaveBeenCalledTimes(1);
   });
 
@@ -29,14 +28,13 @@ describe("one attempt to finish", () => {
 
   it("does not replay the draft when the check refused, and answers from the check alone", async () => {
     const dryRun = vi.fn(async () => ({ issueCodes: ["dry_run.step_failed"] }));
-    const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: {}, steps, checkCompletion: () => ({ ...refusal("check.one", "check.two"), answerability }), dryRun });
+    const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: {}, steps, checkCompletion: () => (refusal("check.one", "check.two")), dryRun });
 
     expect(dryRun).not.toHaveBeenCalled();
     expect(attempt).toEqual({
       kind: "refused",
       issueCodes: ["check.one", "check.two"],
-      feedback: { code: "completion_refused", issues: ["check.one", "check.two"] },
-      answerability
+      feedback: { code: "completion_refused", issues: ["check.one", "check.two"] }
     });
   });
 

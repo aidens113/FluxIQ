@@ -9,7 +9,7 @@ import type { JsonValue } from "../../../../core/index.ts";
 import { AutomationStudioAnswerFirstEndingError } from "../ending-error.ts";
 import { automationStudioAnswerFirstResult } from "../result.ts";
 
-const LANDED: AutomationStudioAttemptAct = { id: "act.1", what: "Booked the hall", where: "the bookings page", classes: ["create_new"], state: "landed" };
+const LANDED: AutomationStudioAttemptAct = { id: "act.1", what: "Booked the hall", where: "the bookings view", classes: ["create_new"], state: "landed" };
 const NOT_DONE: AutomationStudioAttemptAct = { ...LANDED, id: "act.2", state: "not_done" };
 const rows = (extra: Partial<AutomationStudioTaskResultRows> = {}): AutomationStudioTaskResultRows => ({
   runId: "run.1", datasetId: "bookings", totalRows: 2, truncated: false, columns: [{ id: "date", label: "Date" }], previewRows: [{ date: "6 May" }, { date: "13 May" }], ...extra
@@ -166,14 +166,14 @@ describe("the words on a result", () => {
   });
 
   it("leave off what the contract refuses as a person's words", () => {
-    const result = automationStudioAnswerFirstResult({ ...confirmed, checkedWhat: "See https://example.test/page", missingWhat: "<b>rows</b>", from: [{ site: "https://example.test", pages: "2 pages" }, { site: "example.test", pages: "2 pages" }] });
+    const result = automationStudioAnswerFirstResult({ ...confirmed, checkedWhat: "See https://example.test/view", missingWhat: "<b>rows</b>", from: [{ site: "https://example.test", pages: "2 views" }, { site: "example.test", pages: "2 views" }] });
     expect(result.checkedWhat).toBeUndefined();
     expect(result.missingWhat).toBe("It ended without a confirmed result.");
-    expect(result.from).toEqual([{ site: "example.test", pages: "2 pages" }]);
+    expect(result.from).toEqual([{ site: "example.test", pages: "2 views" }]);
   });
 
   it("keep what the contract takes", () => {
-    expect(automationStudioAnswerFirstResult({ ...confirmed, checkedWhat: "Checked once.", from: [{ site: "example.test", pages: "2 pages" }] })).toMatchObject({ checkedWhat: "Checked once.", from: [{ site: "example.test", pages: "2 pages" }] });
+    expect(automationStudioAnswerFirstResult({ ...confirmed, checkedWhat: "Checked once.", from: [{ site: "example.test", pages: "2 views" }] })).toMatchObject({ checkedWhat: "Checked once.", from: [{ site: "example.test", pages: "2 views" }] });
   });
 });
 
@@ -189,7 +189,7 @@ describe("the check's words on a result that was not confirmed", () => {
 describe("the acts on a result", () => {
   it("keep an act whose words the contract refuses, in plainer words", () => {
     const result = automationStudioAnswerFirstResult({ ...confirmed, acts: [{ ...LANDED, what: "Pressed <button>Book</button>" }] });
-    expect(result.acts).toEqual([{ ...LANDED, what: "A change on the site, in words that could not be kept" }]);
+    expect(result.acts).toEqual([{ ...LANDED, what: "A change in the environment, in words that could not be kept" }]);
     expect(result.kind).toBe("done_on_site");
   });
 

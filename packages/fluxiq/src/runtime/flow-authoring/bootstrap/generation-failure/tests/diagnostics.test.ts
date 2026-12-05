@@ -135,10 +135,9 @@ describe("Flow Bootstrap generation failure diagnostics", () => {
           evidenceBytes: 640,
           amended: 1,
           amendmentsRefused: [{ step: 2, reason: "already_so" }],
-          progress: { draftRevisionBefore: 1, draftRevisionAfter: 2, pageState: "unchanged", draftState: "changed", answerabilityState: "first_observed" },
+          progress: { draftRevisionBefore: 1, draftRevisionAfter: 2, pageState: "unchanged", draftState: "changed" },
           draftChange: { targetedStepIds: ["d1"], appliedCount: 1, refusedCount: 1, keptStepCount: 2 },
           draft: { bytes: 640, budget: 4_096, steps: 2, instructionBytes: 128, unlisted: 1 },
-          answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: false, issueCode: "bootstrap.cannot_answer_instruction" },
           at: 1_758_672_000_000,
           usage: { inputTokens: 900, outputTokens: 60, totalTokens: 960, cacheHitInputTokens: 700, cacheMissInputTokens: 200, estimatedCostUsd: 0.0004 }
         }]
@@ -170,7 +169,6 @@ describe("Flow Bootstrap generation failure diagnostics", () => {
         { draftChange: { ...widenedStep.draftChange, targetedStepIds: ["private id"] } },
         // More listed and unlisted steps than the largest Flow the size setting allows could represent.
         { draft: { ...widenedStep.draft, unlisted: 1.5 } },
-        { answerability: { ...widenedStep.answerability, issueCode: "private prose" } },
         { usage: { inputTokens: -1 } },
         { usage: { estimatedCostUsd: 11 } },
         { usage: { promptText: "what the model was shown" } }

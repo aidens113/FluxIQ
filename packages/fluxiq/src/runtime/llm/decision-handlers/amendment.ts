@@ -38,7 +38,7 @@ import { automationStudioRerunArgumentNote, type AutomationStudioRerunArgumentMe
  * by keep, and a step joins by running it, with act naming the act.
  */
 const KEEP_ADDS_NOTHING_INSTRUCTION = "keep adds nothing here: every amendment in this decision was keep on a step already in the Flow or drop of a step already out, so the Flow is exactly as it was. "
-  + "keep puts back only a step the framework left out (its out line says why). A step joins the Flow by running it: an act or choice still not done on the checklist is done by running, on the page that shows its control, the call that does it, with act naming it. "
+  + "keep puts back only a step the framework left out (its out line says why). A step joins the Flow by running it: an act or choice still not done on the checklist is done by running, on the view that shows its control, the call that does it, with act naming it. "
   + "Do not send keep for steps already in the Flow; this decision counts toward stopping this exploration.";
 
 /**

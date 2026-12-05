@@ -209,11 +209,11 @@ const ISSUE_INSTRUCTIONS: Readonly<Record<string, string>> = {
   "llm_evidence_loop.unknown_tool_refused": "Name a tool only by a toolId from the decision schema list.",
   // `./evidence-loop-decision.ts` (t194-w78): an amend_draft left with nothing because a rerun had no input.
   "llm_evidence_loop.rerun_needs_input": "A rerun needs input, and a rerun without it is dropped, so this amend_draft changed nothing: give the rerun an input -- the parameters to change, or {} to run the step again as it stands.",
-  // `./evidence-loop-decision.ts` (t252, D1): a node call that runs now with a binding in its parameters.
-  "run_node.binding_needs_write": "A binding runs only in the Flow; write the step (write true), or run it with the value and bind it after (amend_draft bind).",
-  // `./evidence-loop-decision.ts` (t252, D3): a written node call with a binding that cannot be read.
-  "run_node.binding_refused": "A binding in the written step could not be read; each run_node.binding_refused.<reason>:<path> code names where and why. "
-    + "Write {\"$input\": \"<name>\", \"test\": <the value to test with>} with a name of letters and digits that starts lower case, or {\"$row\": \"<field>\"}, and nothing else in that object; {\"$step\": <n>, \"output\": \"<output id>\"} for the output of the earlier step n, as that step's node declares it, with \"path\": \"<field>\" for one field of a record output; n must be a step before this one that worked and is in the draft."
+  // `./evidence-loop-decision.ts` (t252, D3; t1144): a node call with a binding that cannot be read, or, for one that runs now, resolved.
+  "run_node.binding_refused": "A binding in the step could not be read; each run_node.binding_refused.<reason>:<path> code names where and why. "
+    + "Write {\"$input\": \"<name>\"} with the name core.inputs gives the input (input_unknown: this run has no input of that name; a written step may give \"test\": <the value to test with>), "
+    + "{\"$step\": <n>, \"output\": \"<output id>\"} for the output of the earlier step n, as that step's node declares it, with \"path\": \"<part>\" for part of it, a field by name or a row of a list by its number from 0; n must be a step before this one that worked and is in the draft (unresolved: that step's answer in this run holds no such part), "
+    + "or {\"$row\": \"<field>\"} in a written step only (row_needs_write: a row exists only in a repeat's pass), and nothing else in that object."
 };
 
 /** What each field correction tells the model, keyed by its path: two share a code. */

@@ -26,7 +26,7 @@ function made(record: AutomationStudioAnswerFirstReplayRecord | undefined, over:
     instructions: "Keep my loans on the hold shelf",
     rows: over.rows ?? (async () => ({ totalRows: 0, truncated: false, columns: [], rows: [] })),
     acts: over.acts ?? (() => []),
-    readsRan: () => false,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     judge: async () => {

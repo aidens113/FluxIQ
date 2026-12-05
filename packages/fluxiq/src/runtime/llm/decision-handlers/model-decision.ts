@@ -83,7 +83,7 @@ const CARRIED: Readonly<Record<AutomationStudioLlmLoopDecision["decision"], stri
 const BEST_REFUSED = "Your best result was not accepted: core.completion_check says why, what would change its answer and, where it lists defects, what each one is fixed by. The repeat you were caught in stays refused. Your next step works on what the check named, a different way from the one you were repeating.";
 
 /** What `continue` is told about an exact repeat: the guard still refuses it until something changes. */
-const CONTINUE_EXACT = "The same call on the same unchanged page is still refused, because it already failed or changed nothing here. Make it again once something on the page has changed, or decide again.";
+const CONTINUE_EXACT = "The same call on the same unchanged view is still refused, because it already failed or changed nothing here. Make it again once something on the view has changed, or decide again.";
 
 /** Carries out a `core.loop_decision` call. Answers how the loop ends, or nothing where it goes on. */
 export async function automationStudioLlmEvidenceHandleLoopDecision(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, call: ToolCall, steps: AutomationStudioLlmEvidenceModelDecisionSteps): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> {

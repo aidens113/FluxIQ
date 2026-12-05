@@ -20,7 +20,7 @@ function made(looks: () => readonly Look[]) {
     instructions: "Move the saved items by one maker into a new folder",
     rows: async () => ({ totalRows: 0, truncated: false, columns: [], rows: [] }),
     acts: () => [ACT],
-    readsRan: () => false,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     looked: looks,

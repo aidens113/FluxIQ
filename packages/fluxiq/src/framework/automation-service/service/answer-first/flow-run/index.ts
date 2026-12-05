@@ -10,7 +10,8 @@ export { automationStudioAnswerFirstFlowRunEngineOf } from "./engine-of.ts";
 export { automationStudioAnswerFirstFlowRun, automationStudioAnswerFirstFlowRunSession, automationStudioAnswerFirstFlowRunSessionId } from "./flow-run.ts";
 export { automationStudioAnswerFirstSourceAuthority, type AutomationStudioAnswerFirstSourceAuthority, type AutomationStudioAnswerFirstSourceOwner } from "./source-authority.ts";
 export { automationStudioAnswerFirstExecutionIdentity, type AutomationStudioAnswerFirstExecutableSource } from "./execution-identity.ts";
-export { automationStudioAnswerFirstInputBoundSteps } from "./input-bound-steps.ts";
+// A saved Flow keeps no default for a secret input; no fixed value is bound by equality (t1144).
+export { automationStudioAnswerFirstWithoutSecretDefaults } from "./without-secret-defaults.ts";
 export { automationStudioAnswerFirstInputValuedSteps } from "./input-valued-steps.ts";
 export { automationStudioAnswerFirstFlowRunPersonCheckPort } from "./person-check-port.ts";
 export type { AutomationStudioAnswerFirstFlowRunOutcome, AutomationStudioAnswerFirstFlowRunStep } from "./outcome.ts";

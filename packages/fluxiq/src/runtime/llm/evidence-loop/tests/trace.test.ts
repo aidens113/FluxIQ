@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { automationStudioLlmEvidenceLoopTraceRecorder, type AutomationStudioLlmEvidenceLoopTrace } from "../index.ts";
 import { runAutomationStudioLlmEvidenceLoop } from "../../index.ts";
 
-const answerable = { recordsRequested: true, recordProducerPresent: true, recordStorePresent: false };
 const shown = { bytes: 120, budget: 120, steps: 2, instructionBytes: 40 };
 const draftChange = { targetedStepIds: ["d1"], appliedCount: 1, refusedCount: 0, keptStepCount: 2 };
 
@@ -39,7 +38,7 @@ describe("the evidence loop's row recorder", () => {
     const [row] = trace;
     expect(row).toEqual({
       iteration: 1, decision: "tool_call", callId: "c1", toolId: "look",
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
       at: row!.at
     });
     expect(row!.at).toBeGreaterThanOrEqual(before);
@@ -53,25 +52,13 @@ describe("the evidence loop's row recorder", () => {
     rows.record({ iteration: 2, decision: "tool_call" }, { pageState: "unchanged" });
     rows.record({ iteration: 3, decision: "amend_draft" }, { draftChanged: true, draftChange });
     expect(trace.map((row) => row.progress)).toEqual([
-      { draftRevisionBefore: 0, draftRevisionAfter: 1, pageState: "changed", draftState: "changed", answerabilityState: "unobserved" },
-      { draftRevisionBefore: 1, draftRevisionAfter: 1, pageState: "unchanged", draftState: "unchanged", answerabilityState: "unobserved" },
-      { draftRevisionBefore: 1, draftRevisionAfter: 2, pageState: "unobserved", draftState: "changed", answerabilityState: "unobserved" }
+      { draftRevisionBefore: 0, draftRevisionAfter: 1, pageState: "changed", draftState: "changed" },
+      { draftRevisionBefore: 1, draftRevisionAfter: 1, pageState: "unchanged", draftState: "unchanged" },
+      { draftRevisionBefore: 1, draftRevisionAfter: 2, pageState: "unobserved", draftState: "changed" }
     ]);
     expect(trace[2]!.draftChange).toEqual(draftChange);
     expect(trace[0]).not.toHaveProperty("draftChange");
     expect(rows.draftRevision).toBe(2);
-  });
-
-  it("compares each observed answerability with the last one observed, across rows that observed none", () => {
-    const trace: AutomationStudioLlmEvidenceLoopTrace[] = [];
-    const rows = automationStudioLlmEvidenceLoopTraceRecorder(trace);
-    rows.record({ iteration: 1, decision: "complete" }, { answerability: answerable });
-    rows.record({ iteration: 2, decision: "tool_call" });
-    rows.record({ iteration: 3, decision: "complete" }, { answerability: { ...answerable } });
-    rows.record({ iteration: 4, decision: "complete" }, { answerability: { ...answerable, issueCode: "bootstrap.cannot_answer_instruction" } });
-    expect(trace.map((row) => row.progress!.answerabilityState)).toEqual(["first_observed", "unobserved", "unchanged", "changed"]);
-    expect(trace.map((row) => row.answerability)).toEqual([answerable, undefined, answerable, { ...answerable, issueCode: "bootstrap.cannot_answer_instruction" }]);
-    expect(rows.answerability).toEqual({ ...answerable, issueCode: "bootstrap.cannot_answer_instruction" });
   });
 
   it("stamps the draft the current decision was shown on every row until it is cleared, even handed on detached", () => {

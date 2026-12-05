@@ -228,6 +228,7 @@ export type AutomationStudioFlowBootstrapActionPermissions = {
    * quotes and no answers, so it names only the acts lasting by their kind.
    */
   instructedLastingActs(acts: readonly { id: string; quote: string; kind?: AutomationStudioInstructedActKind | undefined; source?: { clause: string; object: string } | undefined }[]): Promise<ReadonlySet<string>>;
+/**   * What the instruction asks for, read now when an action declared something lasting, and kept for the Flow   * the attempt writes (t1144, WF-3). The check of an action no longer reads it: a held answer or a grant   * decides without it, so a replay whose answer is held makes no model call. A caller that stores the   * Flow's authority asks for it here, once. Nothing lasting declared, nothing is read.   */  instructedForStore(): Promise<readonly AutomationStudioInstructedConsequence[] | undefined>;
   /**
    * Optional and additive: tells the gate words a person may be shown as a control's name, for an attempt
    * that asks before it has shown the gate anything (a saved Flow's run). Each must already have passed the
@@ -523,6 +524,7 @@ export function automationStudioFlowBootstrapActionPermissions(input: {
       for (const text of words) gate.observe(text);
     },
     instructed: () => gate.instructed,
+    instructedForStore: async () => gate.declarations.some((declared) => declared.consequences.length) ? await read() : gate.instructed,
     instructedLastingActs: async (acts) => {
       const own = acts.filter((act) => !act.id.includes("."));
       if (!own.length) return new Set<string>();

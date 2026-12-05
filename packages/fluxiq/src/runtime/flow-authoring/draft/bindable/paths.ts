@@ -17,7 +17,7 @@
 // is one path; nothing inside a binding, an array or a null is listed.
 
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
-import { automationStudioFlowDraftHoldsBinding, automationStudioFlowDraftStoredBindingKind } from "../binding-forms.ts";
+import { automationStudioFlowDraftHoldsBinding, automationStudioFlowDraftStoredBindingKind } from "../bindings/index.ts";
 
 /** The key a node call's argument holds its parameters under (`../amendment/bind.ts`). */
 const PARAMETERS_KEY = "parameters";
