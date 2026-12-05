@@ -25,7 +25,6 @@ export function automationStudioFlowSettingsFingerprint(flow: AutomationStudioFl
     llmProvider: metadata.llmProvider ?? "host",
     llmModel: metadata.llmModel ?? null,
     llmSecretKeyId: metadata.llmSecretKeyId ?? null,
-    llmExecutionSettings: metadata.llmExecutionSettings ?? {},
     ...(maxNodesPerSubflow !== AUTOMATION_STUDIO_FLOW_SIZE_SETTING.defaultValue ? { maxNodesPerSubflow } : {})
   })).digest("hex");
   return Math.max(1, Number.parseInt(digest.slice(0, 8), 16));

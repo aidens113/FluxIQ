@@ -1,7 +1,5 @@
 import {
   AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
-  AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD,
-  AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS,
   AUTOMATION_STUDIO_DEEPSEEK_MODELS,
   AUTOMATION_STUDIO_ANTHROPIC_MODELS,
   automationStudioLlmModelProvider,
@@ -11,19 +9,6 @@ import {
 import { FLOW_RESULT_CHECK_DEFAULT_VALUES, flowResultCheckDraftFromSettings, flowResultCheckSchedule, type FlowResultCheckDraft } from "./flow-result-check-model";
 import { FLOW_SIZE_SETTING } from "./max-nodes-setting";
 import { humannessDraftValue, humannessFromStored, humannessSavePayload } from "./humanness";
-
-/** The model's context window, read from Core's model registry: the only per-request token limit. */
-export const FLOW_LLM_HARD_MAX_TOKENS = AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS;
-export const FLOW_LLM_MAX_TIMEOUT_SECONDS = 25;
-export const FLOW_LLM_DIAGNOSIS_MAX_COST_USD = AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD;
-export const FLOW_LLM_EXECUTION_DEFAULTS = {
-  maxInputTokens: "8000",
-  maxOutputTokens: "2000",
-  maxTotalTokens: "10000",
-  timeoutSeconds: "20",
-  maxCostUsd: "0.25",
-  retryCount: "0"
-} as const;
 
 /** The models the form offers, taken from Core's registry rather than listed
  * again here: the panel offering a model Core will refuse, or refusing one Core
@@ -91,12 +76,6 @@ export type FlowSettingsDraft = {
   llmProvider: string;
   llmModel: string;
   llmSecretKeyId: string;
-  llmMaxInputTokens: string;
-  llmMaxOutputTokens: string;
-  llmMaxTotalTokens: string;
-  llmTimeoutSeconds: string;
-  llmMaxCostUsd: string;
-  llmRetryCount: string;
   adaptationPolicyId: string;
   // Training checks: whether a successful run's result is judged against the
   // request, and how often. Their own module, because they are one question and
@@ -133,7 +112,6 @@ type FlowEffectiveSetting = { key: keyof FlowSettingsDraft; group: string; label
 export const FLOW_SETTINGS_DEFAULT_VALUES: Partial<FlowSettingsDraft> = {
   timeoutSeconds: "30", maxConcurrency: "1", adaptationMode: "fully_adaptive", trainingMode: "continuous_adaptive", llmProvider: "deepseek", llmModel: AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
   adaptationPreset: "adaptive", adaptationProposalMode: "auto", maxInterventionsPerRun: "2", maxTokensPerRun: "",
-  llmMaxInputTokens: "8000", llmMaxOutputTokens: "2000", llmMaxTotalTokens: "10000", llmTimeoutSeconds: "20", llmMaxCostUsd: "0.25", llmRetryCount: "0",
   maxCostUsdPerTrainingWindow: "5", maxRetriesPerAction: "1", maxRecoveryAttemptsPerSubflow: "2", maxReroutesPerRun: "2",
   maxNodesPerSubflow: String(FLOW_SIZE_SETTING.defaultValue),
   humanness: "",
@@ -204,23 +182,11 @@ export function flowGeneralRuntimeErrors(draft: Pick<FlowSettingsDraft, "name" |
   if (draft.trainingMode === "train_until_stable" && (!Number.isFinite(Number(draft.minimumStabilityScore)) || Number(draft.minimumStabilityScore) <= 0 || Number(draft.minimumStabilityScore) > 1)) errors.push("Stability target must be greater than 0 and no more than 1.");
   return errors;
 }
-export function flowLlmSettingsErrors(draft: Pick<FlowSettingsDraft, "allowLlmIntervention" | "llmProvider" | "llmModel" | "llmSecretKeyId" | "llmMaxInputTokens" | "llmMaxOutputTokens" | "llmMaxTotalTokens" | "llmTimeoutSeconds" | "llmMaxCostUsd" | "llmRetryCount">, compatibleKeys: any[], keysReady: boolean): string[] {
+export function flowLlmSettingsErrors(draft: Pick<FlowSettingsDraft, "allowLlmIntervention" | "llmProvider" | "llmModel" | "llmSecretKeyId">, compatibleKeys: any[], keysReady: boolean): string[] {
   if (!draft.allowLlmIntervention) return [];
   const errors: string[] = [];
   try { assertAutomationStudioLlmModelBinding(draft.llmProvider, draft.llmModel); }
   catch (error) { errors.push(error instanceof Error ? error.message : "Choose a supported provider and matching model."); }
-  const tokenFields = [
-    ["Input-token limit", draft.llmMaxInputTokens],
-    ["Output-token limit", draft.llmMaxOutputTokens],
-    ["Total-token limit", draft.llmMaxTotalTokens]
-  ] as const;
-  for (const [label, value] of tokenFields) {
-    if (!Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > FLOW_LLM_HARD_MAX_TOKENS) errors.push(label + " must be a whole number from 1 to " + FLOW_LLM_HARD_MAX_TOKENS.toLocaleString("en-US") + ".");
-  }
-  if (Number(draft.llmMaxInputTokens) + Number(draft.llmMaxOutputTokens) > Number(draft.llmMaxTotalTokens)) errors.push("Input and output token limits together cannot exceed the total-token limit.");
-  if (!Number.isInteger(Number(draft.llmTimeoutSeconds)) || Number(draft.llmTimeoutSeconds) < 1 || Number(draft.llmTimeoutSeconds) > FLOW_LLM_MAX_TIMEOUT_SECONDS) errors.push("LLM timeout must be a whole number from 1 to 25 seconds.");
-  if (!Number.isFinite(Number(draft.llmMaxCostUsd)) || Number(draft.llmMaxCostUsd) <= 0 || Number(draft.llmMaxCostUsd) > FLOW_LLM_DIAGNOSIS_MAX_COST_USD) errors.push(`Diagnosis cost limit must be greater than 0 and no more than ${FLOW_LLM_DIAGNOSIS_MAX_COST_USD} USD.`);
-  if (draft.llmRetryCount !== "0") errors.push("Flow LLM execution does not permit provider retries.");
   if (keysReady && !draft.llmSecretKeyId) errors.push(`Choose an enabled encrypted key for ${flowLlmProvider(draft.llmProvider).label}.`);
   if (draft.llmSecretKeyId && keysReady && !compatibleKeys.some((key) => key.id === draft.llmSecretKeyId)) errors.push("The selected encrypted key is unavailable, disabled, or belongs to another provider.");
   return errors;
@@ -248,7 +214,6 @@ export function flowSettingsFlowFromDetail(baseFlow: any, detail: any): any {
   const training = settings.training && typeof settings.training === "object" ? settings.training : {};
   const adaptation = settings.adaptation && typeof settings.adaptation === "object" ? settings.adaptation : {};
   const llm = settings.llm && typeof settings.llm === "object" ? settings.llm : {};
-  const llmExecution = llm.execution && typeof llm.execution === "object" ? llm.execution : {};
   const metadata = baseFlow?.metadata && typeof baseFlow.metadata === "object" ? baseFlow.metadata : {};
   const port = (value: any) => ({
     id: String(value?.portId ?? value?.id ?? ""),
@@ -302,7 +267,6 @@ export function flowSettingsFlowFromDetail(baseFlow: any, detail: any): any {
       ...(llmProvider ? { llmProvider } : {}),
       ...(llmModel ? { llmModel } : {}),
       ...(llmSecretKeyId ? { llmSecretKeyId } : {}),
-      ...(Object.keys(llmExecution).length ? { llmExecutionSettings: llmExecution } : {}),
       ...(adaptationPolicyId ? { adaptationPolicyId } : {}),
       ...(flowSizeSettings ? { [FLOW_SIZE_SETTING.metadataKey]: flowSizeSettings } : {})
     }
@@ -319,8 +283,6 @@ export function flowSettingsDraftFromFlow(flow: any): FlowSettingsDraft {
   const trainingSettings = metadata.trainingModeSettings && typeof metadata.trainingModeSettings === "object" ? metadata.trainingModeSettings : {};
   const adaptationSettings = metadata.adaptationPolicySettings && typeof metadata.adaptationPolicySettings === "object" ? metadata.adaptationPolicySettings : {};
   const budgets = trainingSettings.budgets && typeof trainingSettings.budgets === "object" ? trainingSettings.budgets : {};
-  const llmExecution = metadata.llmExecutionSettings && typeof metadata.llmExecutionSettings === "object" ? metadata.llmExecutionSettings : {};
-  const llmTokenLimits = llmExecution.tokenLimits && typeof llmExecution.tokenLimits === "object" ? llmExecution.tokenLimits : {};
   const trainingMode = flowSettingsTrainingMode(trainingSettings.mode ?? metadata.trainingMode);
   const proposalApprovalMode = flowSettingsProposalMode(trainingSettings.proposalApprovalMode ?? metadata.proposalApprovalMode ?? metadata.proposalMode);
   const adaptationProposalMode = flowSettingsProposalMode(adaptationSettings.proposalMode ?? proposalApprovalMode);
@@ -386,12 +348,6 @@ export function flowSettingsDraftFromFlow(flow: any): FlowSettingsDraft {
     // to either reaches this form without being restated here.
     llmModel: automationStudioLlmModelProvider(metadata.llmModel) === flowLlmProvider(String(metadata.llmProvider ?? automationStudioLlmModelProvider(metadata.llmModel) ?? "")).id ? String(metadata.llmModel) : automationStudioLlmProviderDefaultModel(flowLlmProvider(String(metadata.llmProvider ?? "")).id),
     llmSecretKeyId: String(metadata.llmSecretKeyId ?? ""),
-    llmMaxInputTokens: numberInputValue(llmTokenLimits.maxInputTokens ?? 8000),
-    llmMaxOutputTokens: numberInputValue(llmTokenLimits.maxOutputTokens ?? 2000),
-    llmMaxTotalTokens: numberInputValue(llmTokenLimits.maxTotalTokens ?? 10000),
-    llmTimeoutSeconds: numberInputValue(Number(llmExecution.timeoutMs ?? 20000) / 1000),
-    llmMaxCostUsd: numberInputValue(llmExecution.maxEstimatedCostUsd ?? 0.25),
-    llmRetryCount: numberInputValue(llmExecution.retryCount ?? 0),
     adaptationPolicyId: String(metadata.adaptationPolicyId ?? "")
   };
 }
@@ -403,7 +359,7 @@ export function buildFlowSettingsSavePayload(flow: any, draft: FlowSettingsDraft
     requireFirstManualReviewBeforeAutoPromotion: _oldFirstReview, manualReviewForStructuralChanges: _oldStructuralReview,
     trainingModeSettings: _oldTrainingSettings, adaptationPolicySettings: _oldAdaptationSettings,
     budgetExhaustedBehavior: _oldBudgetBehavior, llmProvider: _oldLlmProvider, llmModel: _oldLlmModel,
-    llmSecretKeyId: _oldLlmSecretKeyId, llmExecutionSettings: storedLlmExecutionSettings, adaptationPolicyId: _oldAdaptationPolicyId, ...retainedMetadata
+    llmSecretKeyId: _oldLlmSecretKeyId, llmExecutionSettings: _oldLlmExecutionSettings, adaptationPolicyId: _oldAdaptationPolicyId, ...retainedMetadata
   } = rawMetadata;
   // The training settings this save replaces, kept so the standing result-check
   // authorization stored beside the schedule survives it. The settings view
@@ -413,10 +369,6 @@ export function buildFlowSettingsSavePayload(flow: any, draft: FlowSettingsDraft
   const llmModel = draft.llmModel.trim();
   const llmSecretKeyId = draft.llmSecretKeyId.trim();
   const adaptationPolicyId = draft.adaptationPolicyId.trim();
-  const llmExecutionSettings = {
-    tokenLimits: { maxInputTokens: Number(draft.llmMaxInputTokens), maxOutputTokens: Number(draft.llmMaxOutputTokens), maxTotalTokens: Number(draft.llmMaxTotalTokens) },
-    maxCalls: storedLlmCallCount(storedLlmExecutionSettings), timeoutMs: Math.round(Number(draft.llmTimeoutSeconds) * 1000), maxEstimatedCostUsd: Number(draft.llmMaxCostUsd), retryCount: Number(draft.llmRetryCount)
-  };
   const recoveryBudget = {
     ...(Number(draft.maxRetriesPerAction) !== 1 ? { maxRetriesPerAction: Math.round(Number(draft.maxRetriesPerAction)) } : {}),
     ...(Number(draft.maxRecoveryAttemptsPerSubflow) !== 2 ? { maxRecoveryAttemptsPerSubflow: Math.round(Number(draft.maxRecoveryAttemptsPerSubflow)) } : {}),
@@ -510,7 +462,6 @@ export function buildFlowSettingsSavePayload(flow: any, draft: FlowSettingsDraft
       ...(llmProvider && llmProvider !== "host" ? { llmProvider } : {}),
       ...(llmModel && llmModel !== "host-default" ? { llmModel } : {}),
       llmSecretKeyId,
-      llmExecutionSettings,
       adaptationPolicyId: adaptationPolicyId || "policy.default",
       // A number, or null to clear the Flow's own value; stated on every save for the same reason.
       humanness: humannessSavePayload(draft.humanness),
@@ -558,7 +509,6 @@ export function flowSettingsMetadata(flow: any) {
     proposalApprovalMode: trainingModeSettings.proposalApprovalMode,
     llmProvider: automationStudioLlmModelProvider(existingMetadata.llmModel) ?? "deepseek",
     llmModel: automationStudioLlmProviderDefaultModel(automationStudioLlmModelProvider(existingMetadata.llmModel) ?? "deepseek"),
-    llmExecutionSettings: { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: FLOW_LLM_UNSET_CALL_COUNT, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 },
     adaptationPolicyId: "policy.default",
     budgetExhaustedBehavior: "ask",
     frozenScopeCount: 0,
@@ -630,16 +580,6 @@ function flowSettingsAdaptationMode(metadata: any, trainingMode: FlowSettingsDra
   if (trainingMode === "normal" || preset === "locked" || approval === "disabled" || approval === "deterministic") return "no_llm_intervention";
   if (approval === "manual" || approval === "mixed" || approval === "manual_approval" || preset === "observe" || preset === "repair") return "manual_approval";
   return "fully_adaptive";
-}
-
-// Flow Settings offers no call limit and no run reads the saved `maxCalls`, but
-// Core's update-flow-settings requires one and replaces the stored execution
-// settings wholesale. A save keeps the stored count; a Flow with none gets the
-// count this form always wrote.
-const FLOW_LLM_UNSET_CALL_COUNT = 1;
-function storedLlmCallCount(execution: unknown): number {
-  const value = execution && typeof execution === "object" ? (execution as { maxCalls?: unknown }).maxCalls : undefined;
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? value : FLOW_LLM_UNSET_CALL_COUNT;
 }
 
 function booleanSetting(value: unknown, fallback: boolean): boolean {

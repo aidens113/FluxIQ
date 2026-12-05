@@ -1127,7 +1127,8 @@ test pins a limit below.
 **Changed.**
 - The per-request ceiling
   (`AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST`, and the web
-  app's `FLOW_LLM_HARD_MAX_TOKENS`) is the model's window, 1,000,000 tokens; it
+  app's `FLOW_LLM_HARD_MAX_TOKENS`, which t1149 later removed along with Flow
+  `llmExecutionSettings`) is the model's window, 1,000,000 tokens; it
   was 64,000. The session-key profile is 992,000 input, 8,000 output,
   1,000,000 total.
 - A call whose caller names no token limits gets the same window: 992,000

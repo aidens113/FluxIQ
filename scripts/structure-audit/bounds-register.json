@@ -841,10 +841,6 @@
       }
     },
     "apps/web/src/features/automation-studio/settings/flow-settings-model.ts": {
-      "FLOW_LLM_MAX_TIMEOUT_SECONDS": {
-        "class": "safety",
-        "reason": "The longest a single model call may be allowed to take (25 seconds) when the person sets the Flow's model timeout; a larger entry is refused with a message."
-      },
       "maxConcurrency": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
@@ -853,23 +849,11 @@
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
-      "maxEstimatedCostUsd": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
       "maxEstimatedCostUsdPerRun": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
-      "maxInputTokens": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
       "maxInterventionsPerRun": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
-      "maxOutputTokens": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
@@ -882,10 +866,6 @@
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
       "maxRetriesPerAction": {
-        "class": "threshold",
-        "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
-      },
-      "maxTotalTokens": {
         "class": "threshold",
         "reason": "The starting value this settings form shows for a Flow setting the person has not changed; the person may change it, and the run applies whatever is saved."
       },
@@ -2684,10 +2664,6 @@
     },
     "packages/fluxiq/src/flows/authoring/model/run-cost-ceiling/run-cost-ceiling-env.ts": {
       "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD": {
-        "class": "rule",
-        "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
-      },
-      "AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD": {
         "class": "rule",
         "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
       }

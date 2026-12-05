@@ -847,8 +847,8 @@ A build's purse is dollars, never a count of calls (user, 2026-11-24: no count
 of calls ends a round). The public `resolveAutomationStudioLlmBuildCallLimit`
 reader still parses `FLUXIQ_LLM_BUILD_CALL_LIMIT` under
 `FLUXIQ_LLM_BUILD_CALL_LIMIT_SCOPE=test`, but neither the service's creation
-purse nor the session-key resolver reads it any more, a Flow's stored
-`llmExecutionSettings.maxCalls` narrows nothing, and a project build carves each
+purse nor the session-key resolver reads it any more, a Flow stores
+no call count (t1149 removed `llmExecutionSettings`), and a project build carves each
 brief's allowance in dollars only. A build whose model never finishes ends when
 its purse cannot pay for the next question.
 
