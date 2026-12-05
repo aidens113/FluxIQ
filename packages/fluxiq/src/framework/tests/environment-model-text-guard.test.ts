@@ -175,15 +175,15 @@ describe("an environment's model never reads what it does not show", () => {
     const lane = await kioskLane(cleanups, { screens: world.screens, on: world.on });
     await lane.run({ spec: kioskSpec() }, { script: BUY });
     const program = lane.fluxiq.programs.automationStudio;
-    const project = await program.createProject({ name: "Kiosk recording", domainId: "kiosk" });
+    const projectId = await lane.fluxiq.programs.fluxNodes.recordingHome!();
     const recordingId = "recording.kiosk.sentinel";
     const pay = world.screens.checkout!.nodes.find((node) => node.attributes.role === "group")!.children![0]!;
-    await lane.send("client.start_recording", { recordingId, projectId: project.id, domainId: "kiosk", description: "A person pays for a ticket." });
+    await lane.send("client.start_recording", { recordingId, projectId, domainId: "kiosk", description: "A person pays for a ticket." });
     await lane.send("client.state_update", environmentViewUpdate(kioskEnvironment, world.screens.checkout!) as unknown as JsonObject);
     await lane.send("client.recording_event", { recordingId, domainId: "kiosk", eventType: "pressed", payload: { node: pay as unknown as JsonObject } });
-    await lane.send("client.stop_recording", { recordingId, projectId: project.id });
+    await lane.send("client.stop_recording", { recordingId, projectId });
 
-    const recording = await program.getRecordingSession(recordingId, project.id);
+    const recording = await program.getRecordingSession(recordingId, projectId);
     expect(recording.timeline.length).toBeGreaterThan(0);
     expect(markersIn(JSON.stringify(recording), [secret])).toEqual([]);
     // Nothing the instance wrote anywhere holds the secret.

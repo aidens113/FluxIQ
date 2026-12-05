@@ -126,14 +126,14 @@ describe("a recorded act from the environment's client", () => {
   it("maps a recorded act the test client sends over the gateway to the action node it names, its control saved as identity", async () => {
     const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
     const program = lane.fluxiq.programs.automationStudio;
-    const project = await program.createProject({ name: "Kiosk recording", domainId: "kiosk" });
+    const projectId = await lane.fluxiq.programs.fluxNodes.recordingHome!();
     const recordingId = "recording.kiosk.ferry";
     const ferry = lane.client.view().nodes.find((node) => node.attributes.role === "list")!.children!.find((node) => node.attributes.text === "Night ferry")!;
-    await lane.send("client.start_recording", { recordingId, projectId: project.id, domainId: "kiosk", description: "A person opens the Night ferry ticket." });
+    await lane.send("client.start_recording", { recordingId, domainId: "kiosk", description: "A person opens the Night ferry ticket." });
     await lane.send("client.recording_event", { recordingId, domainId: "kiosk", eventType: "pressed", payload: { node: ferry as unknown as JsonObject } });
-    await lane.send("client.stop_recording", { recordingId, projectId: project.id });
+    await lane.send("client.stop_recording", { recordingId });
 
-    const made = await program.createRecordingFlowProposals({ projectId: project.id, recordingId });
+    const made = await program.createRecordingFlowProposals({ projectId, recordingId });
     expect(made.proposals).toHaveLength(1);
     expect(made.proposals[0]!.candidates.map((candidate) => ({ outputId: candidate.outputId, parameters: candidate.parameters }))).toEqual([
       { outputId: "kiosk.tap", parameters: { target: { attributes: { role: "row", text: "Night ferry", handle: "ticket-ferry", path: "screen/tickets/1", area: { x: 10, y: 140, width: 300, height: 30 } } } } }

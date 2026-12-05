@@ -22,6 +22,10 @@ import { ClientRecordingWriteOrder } from "./client-recording-write-order.ts";
 import { type DiscardedClientMessage, discardedClientMessageSummary } from "./discarded-message.ts";
 import { emptyClientStateSnapshot } from "./empty-client-state.ts";
 import { ClientRecordingOwners } from "./recording-owners.ts";
+import { parseRequestedProjectId } from "./requested-project-id.ts";
+import { type ClientRecordingContextProvider, resolveClientRecordingContext } from "./resolve-recording-context.ts";
+
+export type { ClientRecordingContext, ClientRecordingContextProvider } from "./resolve-recording-context.ts";
 
 export type AutomationStudioClientGatewayBridgeOptions = {
   gateway: ClientGatewayService;
@@ -30,15 +34,6 @@ export type AutomationStudioClientGatewayBridgeOptions = {
   clientRecordingContextProvider?: ClientRecordingContextProvider;
   stopDrainMs?: number;
 };
-
-export type ClientRecordingContext =
-  | { ok: true; projectId: string; taskId?: string }
-  | { ok: false; message: string; code?: string; metadata?: JsonObject };
-
-export type ClientRecordingContextProvider = (input: {
-  session: ClientGatewaySession;
-  request: ClientGatewayStartRecordingRequest;
-}) => ClientRecordingContext | Promise<ClientRecordingContext>;
 
 export type StartClientRecordingInput = {
   description?: string;
@@ -252,13 +247,14 @@ export class AutomationStudioClientGatewayBridge {
         recordingId: event.message.payload.recordingId,
         executable: entry?.type === "action"
       };
-      if (!active) {
+      const entryProject = parseRequestedProjectId(event.message.payload.projectId);
+      if (!active || event.message.payload.recordingId !== active.recordingId || !entryProject.ok || (entryProject.projectId !== undefined && entryProject.projectId !== active.projectId)) {
         this.noteDiscardedClientMessage(event.session, message);
         return;
       }
       this.writeOrder.enqueue(this.owners.keyOf(event.session), {
-        ...(event.message.payload.projectId !== undefined ? { projectId: event.message.payload.projectId } : active?.projectId !== undefined ? { projectId: active.projectId } : {}),
-        recordingId: event.message.payload.recordingId,
+        ...(active.projectId !== undefined ? { projectId: active.projectId } : {}),
+        recordingId: active.recordingId,
         entry: event.message.payload.entry as unknown as Parameters<AutomationStudioService["appendRecordingEvent"]>[0]["entry"],
         sender: { session: event.session, message }
       });
@@ -311,7 +307,8 @@ export class AutomationStudioClientGatewayBridge {
       await received;
       return await this.openClientRecording(session, input, pending);
     } finally {
-      if (this.activeRecordings.get(ownerKey)?.recordingId !== input.recordingId) this.rememberClosedRecording(ownerKey, { recordingId: input.recordingId, ...(input.projectId !== undefined ? { projectId: input.projectId } : {}) }, false);
+      const closedProject = parseRequestedProjectId(input.projectId);
+      if (this.activeRecordings.get(ownerKey)?.recordingId !== input.recordingId) this.rememberClosedRecording(ownerKey, { recordingId: input.recordingId, ...(closedProject.ok && closedProject.projectId !== undefined ? { projectId: closedProject.projectId } : {}) }, false);
       if (this.pendingStarts.get(ownerKey) === pending) this.pendingStarts.delete(ownerKey);
       settle();
     }
@@ -333,7 +330,16 @@ export class AutomationStudioClientGatewayBridge {
     const ownerKey = this.owners.keyOf(session);
     const open = this.activeRecordings.get(ownerKey);
     // A start this client already made, asked again (its answer was lost to a dropped connection): answered the same way, nothing made twice.
+    const requestedProject = parseRequestedProjectId(input.projectId);
     if (open?.recordingId === input.recordingId) {
+      if (!requestedProject.ok || (requestedProject.projectId !== undefined && requestedProject.projectId !== open.projectId)) {
+        await this.gateway.sendError(session.sessionId, {
+          code: "recording.project_context_mismatch",
+          message: "Recording cannot start because the requested project does not match the open recording.",
+          metadata: { recordingId: input.recordingId, ...(requestedProject.ok && requestedProject.projectId !== undefined ? { requestedProjectId: requestedProject.projectId } : {}) }
+        });
+        return null;
+      }
       await this.gateway.startRecording(session.sessionId, { recordingId: open.recordingId, ...(open.projectId !== undefined ? { projectId: open.projectId } : {}), ...(open.domainId ? { domainId: open.domainId } : {}) });
       return null;
     }
@@ -342,7 +348,7 @@ export class AutomationStudioClientGatewayBridge {
       await this.gateway.sendError(session.sessionId, { code: "recording.description_required", message: "Describe what this recording demonstrates before starting it.", metadata: { recordingId: input.recordingId } });
       return null;
     }
-    const context = await this.resolveClientRecordingContext(session, input);
+    const context = await resolveClientRecordingContext({ provider: this.clientRecordingContextProvider, session, request: input });
     if (!context.ok) {
       await this.gateway.sendError(session.sessionId, {
         message: context.message,
@@ -352,7 +358,7 @@ export class AutomationStudioClientGatewayBridge {
       return null;
     }
     const domainId = input.domainId ?? stringMetadataValue(input.metadata, "domainId") ?? stringMetadataValue(session.metadata, "domainId") ?? null;
-    const projectId = input.projectId ?? context.projectId;
+    const projectId = context.projectId;
     const taskId = input.taskId ?? context.taskId;
     const recording = await this.automationStudio.createRecording({
       projectId,
@@ -398,12 +404,6 @@ export class AutomationStudioClientGatewayBridge {
     return recording;
   }
 
-  private async resolveClientRecordingContext(session: ClientGatewaySession, request: ClientGatewayStartRecordingRequest): Promise<ClientRecordingContext> {
-    if (this.clientRecordingContextProvider) return await this.clientRecordingContextProvider({ session, request });
-    if (request.projectId) return { ok: true, projectId: request.projectId };
-    return { ok: false, message: "Recording cannot start because Automation Studio does not have an open project.", code: "recording.project_required" };
-  }
-
   /**
    * A client's own Stop: only for a recording this client made, its open one or one it made before (a Stop asked again
    * after its answer was lost). Once the recording is finished the client is told (`server.stop_recording` naming it),
@@ -412,11 +412,17 @@ export class AutomationStudioClientGatewayBridge {
    */
   private async stopRecordingFromClient(session: ClientGatewaySession, input: ClientGatewayStopRecordingRequest) {
     const ownerKey = this.owners.keyOf(session);
+    const requestedProject = parseRequestedProjectId(input.projectId);
+    if (!requestedProject.ok) {
+      await this.gateway.sendError(session.sessionId, { code: requestedProject.code, message: requestedProject.message, metadata: { recordingId: input.recordingId } });
+      return null;
+    }
     const open = this.activeRecordings.get(ownerKey);
     const active = open?.recordingId === input.recordingId ? open : undefined;
+    const projectMismatch = active !== undefined && requestedProject.projectId !== undefined && requestedProject.projectId !== active.projectId;
     const closed = this.closedRecordings.get(ownerKey);
-    const projectId = input.projectId ?? active?.projectId ?? (closed?.recordingId === input.recordingId ? closed.projectId : undefined);
-    if (!active && !(await this.owners.made(ownerKey, input.recordingId, projectId))) {
+    const projectId = active ? active.projectId : (requestedProject.projectId ?? (closed?.recordingId === input.recordingId ? closed.projectId : undefined));
+    if (projectMismatch || (!active && !(await this.owners.made(ownerKey, input.recordingId, projectId)))) {
       await this.gateway.sendError(session.sessionId, { code: "recording.not_open_here", message: `This client has no recording ${input.recordingId} to stop.`, metadata: { recordingId: input.recordingId } });
       return null;
     }
