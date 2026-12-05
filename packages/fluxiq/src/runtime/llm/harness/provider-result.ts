@@ -433,8 +433,8 @@ function parseAutomationStudioLlmUsage(value: unknown, diagnostics: AutomationSt
     diagnostics.push({ severity: "error", code: "llm_usage.invalid", message: "Provider usage must be an object.", path: "providerResult.usage" });
     return undefined;
   }
-  rejectUnexpectedFields(value, ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "estimatedCostUsd"], "providerResult.usage", diagnostics);
-  for (const key of ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const) {
+  rejectUnexpectedFields(value, ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens", "estimatedCostUsd"], "providerResult.usage", diagnostics);
+  for (const key of ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens"] as const) {
     if (value[key] !== undefined && (!Number.isInteger(value[key]) || (value[key] as number) < 0)) diagnostics.push({ severity: "error", code: "llm_usage.invalid_token_count", message: `${key} must be a non-negative integer.`, path: `providerResult.usage.${key}` });
   }
   if (value.estimatedCostUsd !== undefined && (!isFiniteNumber(value.estimatedCostUsd) || value.estimatedCostUsd < 0)) diagnostics.push({ severity: "error", code: "llm_usage.invalid_cost", message: "estimatedCostUsd must be a non-negative finite number.", path: "providerResult.usage.estimatedCostUsd" });
@@ -447,6 +447,11 @@ function parseAutomationStudioLlmUsage(value: unknown, diagnostics: AutomationSt
   if (Number.isInteger(value.inputTokens) && Number.isInteger(value.cacheHitInputTokens) && Number.isInteger(value.cacheMissInputTokens)
     && (value.cacheHitInputTokens as number) + (value.cacheMissInputTokens as number) !== (value.inputTokens as number)) {
     diagnostics.push({ severity: "error", code: "llm_usage.inconsistent_cache_split", message: "Provider cacheHitInputTokens plus cacheMissInputTokens must equal inputTokens.", path: "providerResult.usage.cacheHitInputTokens" });
+  }
+  // What was written to the cache is part of what was not read from it.
+  if (Number.isInteger(value.cacheWriteInputTokens) && Number.isInteger(value.inputTokens)
+    && (value.cacheWriteInputTokens as number) > (value.inputTokens as number) - (Number.isInteger(value.cacheHitInputTokens) ? value.cacheHitInputTokens as number : 0)) {
+    diagnostics.push({ severity: "error", code: "llm_usage.inconsistent_cache_split", message: "Provider cacheWriteInputTokens must be part of the input not read from the cache.", path: "providerResult.usage.cacheWriteInputTokens" });
   }
   return diagnostics.some((diagnostic) => diagnostic.code.startsWith("llm_usage.")) ? undefined : value as AutomationStudioLlmUsageSummary;
 }

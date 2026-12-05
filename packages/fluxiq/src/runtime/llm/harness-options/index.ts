@@ -32,6 +32,8 @@ export {
 } from "./evidence-build-scope.ts";
 // A move Core makes itself, framed `move: "core"` so a domain holds it to none of the model's rules (t743).
 export { automationStudioCoreMoveRunning, runAsAutomationStudioCoreMove } from "./core-move.ts";
+// A look Core takes itself and shows the model, framed `look: "shown"` (t1147).
+export { automationStudioShownCoreLookRunning, runAsAutomationStudioShownCoreLook } from "./shown-core-look.ts";
 export { automationStudioEvidenceBuildBound, automationStudioEvidenceBuildId, runWithAutomationStudioEvidenceBuild } from "./evidence-build.ts";
 export {
   automationStudioHarnessInputWithDeniedEvidenceKeys,

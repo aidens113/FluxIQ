@@ -183,8 +183,8 @@ describe("Automation Studio LLM evidence loop", () => {
     expect(executeTool).toHaveBeenCalledWith({ callId: "initial.inspect", toolId: "inspect", value: {} });
     expect(decide).toHaveBeenCalledTimes(1);
     expect(decide.mock.calls[0]?.[0]).toMatchObject({ iteration: 1, canComplete: true, evidence: [{ callId: "initial.inspect", toolId: "inspect", value: { facts: ["ready"] } }] });
-    expect(decide.mock.calls[0]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["act", "core.run_flow"]); // `core.run_flow` is offered from the first decision (page-diff D11), refused by name until a step can run again.
-    expect(JSON.stringify(decide.mock.calls[0]?.[0].decisionSchema)).not.toContain('"inspect"');
+    expect(decide.mock.calls[0]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "act", "core.run_flow"]); // `core.run_flow` is offered from the first decision (page-diff D11), refused by name until a step can run again.
+    expect(JSON.stringify(decide.mock.calls[0]?.[0].decisionSchema)).toContain('"inspect"');
     expect(result.trace).toMatchObject([{ iteration: 0, decision: "tool_call", toolId: "inspect" }, { iteration: 1, decision: "complete" }]);
   });
 

@@ -74,18 +74,14 @@ describe("Claude keys, Flow resolution and panel requests", () => {
     expect(paid).toHaveBeenCalledWith(0.000555);
   });
 
-  it("honors the isolated Lab's five-dollar build ceiling without reserving native maximum output", async () => {
-    const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: heldSessionPorts(secretKeys()), env: { FLUXIQ_LLM_RUN_COST_CEILING_SCOPE: "test", FLUXIQ_LLM_RUN_COST_CEILING_USD: "5" } });
+  // A run's money is its purse, never its model setup's (t1146): the setup sizes the call and reserves no native maximum output.
+  it("sizes a Claude call without reserving native maximum output, and names no money", async () => {
+    const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: heldSessionPorts(secretKeys()) });
     const result = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, providerId: "anthropic", modelId: "claude-sonnet-5-5", metadata: { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 9 } } })!;
-    expect(result).toMatchObject({ maxEstimatedCostUsd: 5, maxTotalEstimatedCostUsd: 5, tokenLimits: { maxOutputTokens: 8000 } });
+    expect(result).toMatchObject({ tokenLimits: { maxOutputTokens: 8000 } });
+    expect(result).not.toHaveProperty("maxEstimatedCostUsd");
+    expect(result).not.toHaveProperty("maxTotalEstimatedCostUsd");
     expect(result.provider.estimateCostUsd!({ inputTokens: 1000, outputTokens: 8000 })).toBeLessThan(0.1);
-  });
-
-  it("leaves the ordinary default at 25 cents and still narrows to explicit Flow policy", async () => {
-    const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: heldSessionPorts(secretKeys()), env: { FLUXIQ_LLM_RUN_COST_CEILING_SCOPE: "", FLUXIQ_LLM_RUN_COST_CEILING_USD: "5" } });
-    const input = { projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, providerId: "anthropic", modelId: "claude-sonnet-5-5" };
-    expect(resolve(input)).toMatchObject({ maxEstimatedCostUsd: 0.25, maxTotalEstimatedCostUsd: 0.25 });
-    expect(resolve({ ...input, metadata: { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 0.05 } } })).toMatchObject({ maxEstimatedCostUsd: 0.05, maxTotalEstimatedCostUsd: 0.05 });
   });
 
   it("a missing Claude key never substitutes an enabled DeepSeek key", async () => {

@@ -28,7 +28,7 @@ const ALL = "Renew every loan on my library account and list them.";
 const PERMITTED = { instruction: ALL, taskProcessing: { process: {} }, permittedConsequences: ["modify_existing" as const] };
 const press = (title: string) => runNode(`renew.${title.replace(/\W+/gu, "-")}`, RENEW_LOAN, { title }, ["modify_existing"], { add: true });
 /** A purse with room for the read and two presses, and little past them: a call is held at four cents and billed at a tenth of one, and one is kept back for the judge. */
-const TIGHT = { ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true };
+const TIGHT = { ...PERMITTED, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true };
 const ONCE_EACH = Object.fromEntries(TITLES.map((title) => [title, 1]));
 
 type Lane = Awaited<ReturnType<typeof laterAttempts>>;
@@ -148,7 +148,7 @@ describe("add budget and carry on", () => {
     await lane.changeKept((current) => ({ ...current, flowId: "flow.loans", best: { attemptId: "attempt.old", flowId: "flow.loans", steps, stepsDigest: automationStudioAnswerFirstStepsDigest(steps), label: "unverified", provenWhole: false, savedAtMs: 1, spend: { calls: 1, usd: 0.01 } } }), ALL);
     let tries = 0;
     lane.target.over = ({ nodeId }) => nodeId === RENEW_LOAN && (tries += 1) > 2 ? { status: "failed", route: "failed", message: "Nothing here.", failure: { category: "target_not_found", code: "library.no_button", retryable: false } } : undefined;
-    const second = await lane.attempt({ ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.1, keepLooking: true });
+    const second = await lane.attempt({ ...PERMITTED, costUsd: 0.04, budgetUsd: 0.1, keepLooking: true });
     const before = second.answer.attempt;
     expect(before).toMatchObject({ status: "budget_out", path: "run_flow_then_explore" });
     expect(second.decisions.length).toBeGreaterThan(0);
@@ -176,7 +176,7 @@ describe("add budget and carry on", () => {
   it("a run the judge could not be paid for reads as a run, and the rounds finish it without running it again", async () => {
     const lane = await laterAttempts(cleanups);
     await lane.attempt({ taskProcessing: { process: {} }, script: [readLoans(), complete("Listed.")] });
-    const second = await lane.attempt({ taskProcessing: { process: {} }, maxTotalEstimatedCostUsd: 0.01, costUsd: 0.04 });
+    const second = await lane.attempt({ taskProcessing: { process: {} }, budgetUsd: 0.01, costUsd: 0.04 });
     const before = second.answer.attempt;
     expect(before).toMatchObject({ status: "budget_out", path: "run_flow" });
     expect(lane.target.reads).toBe(1);
@@ -191,15 +191,17 @@ describe("add budget and carry on", () => {
     expect(third.answer.result?.rows?.totalRows).toBe(3);
   });
 
-  it("the host's total still holds the purse, and the row says what the attempt really has", async () => {
+  // The model setup names no money (t1146): a carry-on's purse is what the attempt had left and what the person added,
+  // and the row says that. A host's total once held it lower, and the row then said less than the person had given.
+  it("a carry-on's purse is what was left and what the person added, and the row says what the attempt really has", async () => {
     const lane = await laterAttempts(cleanups, { titles: TITLES });
     const first = await lane.attempt({ ...TIGHT, script: [readLoans(), press(ATLAS), press(BIRDS)] });
     const before = first.answer.attempt;
-    const second = await pressedAndFinished(lane, before.attemptId, 5, { ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.08, keepLooking: true, script: [press(CLOCKS)] });
+    const second = await pressedAndFinished(lane, before.attemptId, 0.08, { ...PERMITTED, costUsd: 0.04, keepLooking: true, script: [press(CLOCKS)] });
     const after = second.answer.attempt;
     expect(after.status).toBe("budget_out");
-    expect(after.spend.usd - before.spend.usd).toBeLessThanOrEqual(0.08 + 1e-9);
-    expect(after.budget.usd).toBeCloseTo(before.spend.usd + 0.08, 8);
+    expect(after.spend.usd - before.spend.usd).toBeLessThanOrEqual(before.budget.usd - before.spend.usd + 0.08 + 1e-9);
+    expect(after.budget.usd).toBeCloseTo(before.budget.usd + 0.08, 8);
   });
 
   it("a carry-on that runs out again is a budget-out again, and can be carried on again", async () => {

@@ -13,7 +13,7 @@
 //
 // Core is checked out more than once on this machine, and git will not let two
 // worktrees stand on one branch. The gates (the integration merge, the contract
-// tests, `pnpm check`) therefore run where the task branch already is: in its
+// tests, the check) therefore run where the task branch already is: in its
 // own worktree when it has one, like the extension's finish does, so the main
 // checkout is not touched until every gate has passed and only the final
 // `merge --no-ff` lands on the integration branch. That task worktree is then
@@ -26,9 +26,11 @@
 //
 // Validation is two steps. The contract tests (`contract/list.mjs`) run first
 // and always, because they are fast and pin model-facing text that a change in
-// one place breaks far away; `pnpm check` follows unless --skip-checks.
+// one place breaks far away; the check (`check/command.mjs`) follows unless
+// --skip-checks: the structure audit and a typecheck of the changed files, or
+// Core's whole `pnpm check` with --full-check (the twice-a-day sweep's).
 
-import { runCheck } from "./check-command.mjs";
+import { checkText, runCheck } from "./check/index.mjs";
 import { contractGate, runContractTests } from "./contract/index.mjs";
 import { deleteMergedBranch } from "./delete-merged-branch.mjs";
 import { dirtyLines } from "./dirty-lines.mjs";
@@ -36,7 +38,7 @@ import { runGit } from "./git-command.mjs";
 import { branchCheckedOutElsewhere, locateTask } from "./locate.mjs";
 import { noteTaskProgress } from "./progress-note.mjs";
 
-export async function finishTask({ repositoryRoot, id, integrationBranch = "dev", skipChecks = false, dryRun = false, title, note = noteTaskProgress, check = runCheck, contractTests = runContractTests }) {
+export async function finishTask({ repositoryRoot, id, integrationBranch = "dev", skipChecks = false, fullCheck = false, dryRun = false, title, note = noteTaskProgress, check = runCheck, contractTests = runContractTests }) {
   const task = await locateTask(repositoryRoot, id);
   const workRoot = task.checkedOutIn ?? repositoryRoot;
 
@@ -54,7 +56,7 @@ export async function finishTask({ repositoryRoot, id, integrationBranch = "dev"
   const subject = `Merge task ${id}: ${title ?? task.slug ?? task.branch}`;
 
   if (dryRun) {
-    const planned = { ran: false, command: skipChecks ? null : "pnpm check", reason: skipChecks ? "--skip-checks" : "--dry-run" };
+    const planned = { ran: false, command: skipChecks ? null : checkText(fullCheck), reason: skipChecks ? "--skip-checks" : "--dry-run" };
     const contracts = await contractGate({ repositoryRoot, branch: task.branch, dryRun: true });
     return { id, branch: task.branch, into: integrationBranch, head, merge: subject, contracts, validation: planned, applied: false };
   }
@@ -75,7 +77,7 @@ export async function finishTask({ repositoryRoot, id, integrationBranch = "dev"
 
     validation = skipChecks
       ? { ran: false, command: null, reason: "--skip-checks" }
-      : await validate({ repositoryRoot: workRoot, branch: task.branch, note, check });
+      : await validate({ repositoryRoot: workRoot, branch: task.branch, note, check, full: fullCheck });
   } catch (error) {
     if (inMain) await returnToIntegration({ repositoryRoot, branch: task.branch, integrationBranch, head, note });
     throw error;
@@ -110,12 +112,13 @@ async function returnToIntegration({ repositoryRoot, branch, integrationBranch, 
   await runGit(repositoryRoot, ["checkout", target]);
 }
 
-async function validate({ repositoryRoot, branch, note, check }) {
-  note({ step: "check", command: "pnpm check", root: repositoryRoot });
+async function validate({ repositoryRoot, branch, note, check, full }) {
+  const command = checkText(full);
+  note({ step: "check", command, root: repositoryRoot });
   try {
-    await check(repositoryRoot);
+    await check(repositoryRoot, { full });
   } catch (cause) {
-    throw new Error(`"pnpm check" failed in ${repositoryRoot}, so task ${branch} was not merged. ${branch} keeps the integration merge and the main checkout is back on its own branch, so fix it, commit, and run finish again -- or pass --skip-checks if the failure is known and unrelated.`, { cause });
+    throw new Error(`"${command}" failed in ${repositoryRoot}, so task ${branch} was not merged. ${branch} keeps the integration merge and the main checkout is back on its own branch, so fix it, commit, and run finish again -- or pass --skip-checks if the failure is known and unrelated.`, { cause });
   }
-  return { ran: true, command: "pnpm check", passed: true };
+  return { ran: true, command, passed: true };
 }

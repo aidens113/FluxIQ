@@ -68,19 +68,20 @@ describe("before dispatch", () => {
     expect(dispatched).toHaveLength(1);
   });
 
-  it("refuses a may-have-landed repeat until a look, then dispatches it", async () => {
+  it("refuses a repeat of a lasting act whose effect is unknown at every press, a look between them included, and sends nothing", async () => {
     const uncertain = pressed({ effectApplied: false, resultReason: "outcome_uncertain" }, { ok: false });
     const { execute, dispatched, record } = gated([uncertain, looked(), pressed()]);
     await execute(pressCall());
     expect(record.acts()).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
     const refused = await execute(pressCall("c2")) as Answer;
-    expect(refused).toMatchObject({ effectApplied: false, resultCode: "attempt.act_look_first", evidence: { ok: false, code: "attempt.act_look_first" } });
+    expect(refused).toMatchObject({ effectApplied: false, resultCode: "attempt.act_effect_unknown", evidence: { ok: false, code: "attempt.act_effect_unknown" } });
+    // No resend is offered: a look opens nothing.
+    expect(refused.evidence).not.toHaveProperty("diagnostics");
     expect(dispatched).toHaveLength(1);
     await execute(lookCall());
-    const retried = await execute(pressCall("c3")) as Answer;
-    expect(retried.effectApplied).toBe(true);
-    expect(dispatched).toHaveLength(3);
-    expect(record.acts()).toEqual([expect.objectContaining({ state: "landed" })]);
+    expect(await execute(pressCall("c3"))).toMatchObject({ resultCode: "attempt.act_effect_unknown" });
+    expect(dispatched).toHaveLength(2);
+    expect(record.acts()).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
   });
 });
 
@@ -120,7 +121,7 @@ describe("how an answer is read", () => {
     const { execute, record } = gated([new Error("the answer was lost")]);
     await expect(execute(pressCall())).rejects.toThrow("the answer was lost");
     expect(record.acts()).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
-    await expect(execute(pressCall("c2"))).resolves.toMatchObject({ resultCode: "attempt.act_look_first" });
+    await expect(execute(pressCall("c2"))).resolves.toMatchObject({ resultCode: "attempt.act_effect_unknown" });
   });
 
   it("reads the declaration inside parameters, as the domain forgives it", async () => {
@@ -201,13 +202,24 @@ describe("replay calls", () => {
   });
 
   it("reads a verify as an observation and never an act", async () => {
+    const { execute, record, dispatched } = gated([pressed({ effectApplied: false, resultCode: "core.replay.present", draft: {} }, { ok: true })]);
+    const again = { actionId: PRESS, parameters: { target: { handle: "t7" } }, consequences: ["create_new"], stage: "forward" as const };
+    record.settled(again, { effectApplied: true, words: { what: "Saved it", where: "On a shop's page" }, step: "node:n1" });
+    record.doubted("node:n1");
+    expect(record.admit(again).kind).toBe("look_first");
+    await execute({ callId: "v", toolId: "core.run_node", value: automationStudioNodeReplayVerifyCall(step)! });
+    expect(dispatched).toHaveLength(1);
+    expect(record.acts()).toHaveLength(1);
+    expect(record.admit(again)).toEqual({ kind: "run" });
+  });
+
+  it("holds an act whose effect is unknown after a verify too", async () => {
     const { execute, record, dispatched } = gated([pressed({ effectApplied: false, resultReason: "outcome_uncertain" }, { ok: false }), pressed({ effectApplied: false, resultCode: "core.replay.present", draft: {} }, { ok: true })]);
     await execute(pressCall());
-    expect(record.admit({ actionId: PRESS, parameters: { target: { handle: "t7" } }, consequences: ["create_new"], stage: "forward" }).kind).toBe("look_first");
     await execute({ callId: "v", toolId: "core.run_node", value: automationStudioNodeReplayVerifyCall(step)! });
     expect(dispatched).toHaveLength(2);
-    expect(record.acts()).toHaveLength(1);
-    expect(record.admit({ actionId: PRESS, parameters: { target: { handle: "t7" } }, consequences: ["create_new"], stage: "forward" })).toEqual({ kind: "run" });
+    expect((await execute(pressCall("c2"))).resultCode).toBe("attempt.act_effect_unknown");
+    expect(dispatched).toHaveLength(2);
   });
 
   it("lets a reset and a written step through without reading them", async () => {

@@ -50,7 +50,7 @@ describe("a press whose process dies", () => {
     expect(onRecord?.acts).toEqual([expect.objectContaining({ state: "may_have_landed", classes: ["modify_existing"] })]);
   });
 
-  it("whose dispatch never returns leaves it as may have landed, and a new record refuses it until a look", async () => {
+  it("whose dispatch never returns leaves it as may have landed, and a new record refuses it, before a look and after", async () => {
     let reached = () => undefined as void;
     const sending = new Promise<void>((resolve) => { reached = resolve; });
     const { written, execute, sent } = chain(() => {
@@ -63,11 +63,11 @@ describe("a press whose process dies", () => {
     expect(written.at(-1)!.acts).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
 
     const fresh = restarted(written);
-    expect(fresh.admit(SAME_PRESS).kind).toBe("look_first");
+    expect(fresh.admit(SAME_PRESS)).toMatchObject({ kind: "look_first", unknown: true });
     expect(fresh.acts().map((act) => act.state)).toEqual(["may_have_landed"]);
     expect(fresh.acts().some((act) => act.state === "landed")).toBe(false);
     fresh.looked();
-    expect(fresh.admit(SAME_PRESS).kind).toBe("run");
+    expect(fresh.admit(SAME_PRESS)).toMatchObject({ kind: "look_first", unknown: true });
     expect(fresh.acts().map((act) => act.state)).toEqual(["may_have_landed"]);
   });
 

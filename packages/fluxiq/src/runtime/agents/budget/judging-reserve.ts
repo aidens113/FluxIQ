@@ -51,9 +51,13 @@ export class AutomationStudioLlmBuildPurseJudgingReserve {
     if (call.judge && projected !== undefined) this.largestJudgeHoldUsd = Math.max(this.largestJudgeHoldUsd ?? 0, projected);
   }
 
-  /** The provider's price, at the rate in force now, for a request of `inputTokens` and a reply of `outputTokens`, all uncached; `undefined` before any call brought a price, or where it prices nonsense. */
-  priceUsd(inputTokens: number, outputTokens: number): number | undefined {
-    return pricedUsd(this.price, inputTokens, outputTokens);
+  /**
+   * The provider's price, at the rate in force now, for a request of `inputTokens` and a reply of `outputTokens`, all
+   * uncached, or with `cacheHitInputTokens` of it read from the provider's cache when given; `undefined` before any call
+   * brought a price, or where it prices nonsense.
+   */
+  priceUsd(inputTokens: number, outputTokens: number, cacheHitInputTokens?: number): number | undefined {
+    return pricedUsd(this.price, inputTokens, outputTokens, cacheHitInputTokens);
   }
 
   /** What judging is held at; `undefined` where nothing is kept back or nothing can be priced. Before a judge has been priced, at a judge's model's price. */
@@ -65,10 +69,10 @@ export class AutomationStudioLlmBuildPurseJudgingReserve {
 }
 
 /** `price` for a request of `inputTokens` and a reply of `outputTokens`, or `undefined` where there is none or it prices nonsense. */
-function pricedUsd(price: AutomationStudioLlmBuildPursePrice | undefined, inputTokens: number, outputTokens: number): number | undefined {
+function pricedUsd(price: AutomationStudioLlmBuildPursePrice | undefined, inputTokens: number, outputTokens: number, cacheHitInputTokens?: number): number | undefined {
   let priced: number | undefined;
   try {
-    priced = price?.(inputTokens, outputTokens);
+    priced = cacheHitInputTokens === undefined ? price?.(inputTokens, outputTokens) : price?.(inputTokens, outputTokens, cacheHitInputTokens);
   } catch {
     priced = undefined;
   }

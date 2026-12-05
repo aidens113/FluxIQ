@@ -5,7 +5,7 @@
 // anything behind if it goes wrong.
 //
 //   pnpm task start <slug> [--id t<NNN>] [--from BRANCH]
-//   pnpm task finish <id> [title words...] [--skip-checks]
+//   pnpm task finish <id> [title words...] [--skip-checks] [--full-check]
 //   pnpm task abandon <id> [--force]
 //   pnpm task list
 //

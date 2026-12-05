@@ -11,7 +11,7 @@ export type ModelRunBudgetLimits = {
   maxCallsPerRun?: number;
   maxTotalTokensPerRun: number;
   maxOutputTokensPerRun: number;
-  /** The run's cost total, held against every reservation. Absent means the run cost ceiling, `AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD` ($0.10 by default). */
+  /** The run's cost total, held against every reservation. Absent means the program's own (`ModelRunLedgerPolicy.defaultCostCeilingUsd`); Studio's ledger always names its run's purse (`../../llm/run-budget.ts`). */
   maxEstimatedCostUsdPerRun?: number;
 };
 

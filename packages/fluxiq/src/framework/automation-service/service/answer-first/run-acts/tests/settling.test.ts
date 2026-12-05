@@ -429,7 +429,7 @@ describe("a Core node, whose output is its whole act", () => {
 describe("a process that dies mid-press", () => {
   const request = { node: pressNode(), inputs: {} };
 
-  it("whose node never returns leaves it as may have landed, and a new record refuses it until a look", async () => {
+  it("whose node never returns leaves it as may have landed, and a new record refuses it, before a look and after", async () => {
     let reached = () => undefined as void;
     const sending = new Promise<void>((resolve) => { reached = resolve; });
     const { record, written } = writing();
@@ -444,10 +444,10 @@ describe("a process that dies mid-press", () => {
     await sending;
     expect(written.at(-1)!.acts).toEqual([expect.objectContaining({ state: "may_have_landed", stage: "run" })]);
     const fresh = restarted(written);
-    expect(fresh.admit(SAME_PRESS).kind).toBe("look_first");
+    expect(fresh.admit(SAME_PRESS)).toMatchObject({ kind: "look_first", unknown: true });
     expect(fresh.acts().map((act) => act.state)).toEqual(["may_have_landed"]);
     fresh.looked();
-    expect(fresh.admit(SAME_PRESS).kind).toBe("run");
+    expect(fresh.admit(SAME_PRESS)).toMatchObject({ kind: "look_first", unknown: true });
     expect(fresh.acts().map((act) => act.state)).toEqual(["may_have_landed"]);
   });
 
@@ -536,9 +536,9 @@ describe("a step that declared nothing", () => {
     const { record } = writing();
     await runAutomationStudioGraph(oneStep(quiet), settling(options, record));
     expect(record.acts()).toEqual([expect.objectContaining({ state: "may_have_landed", classes: [] })]);
-    expect(record.admit({ ...SAME_PRESS, consequences: [] }).kind).toBe("look_first");
+    expect(record.admit({ ...SAME_PRESS, consequences: [] })).toMatchObject({ kind: "look_first", unknown: true });
     record.looked();
-    expect(record.admit({ ...SAME_PRESS, consequences: [] }).kind).toBe("run");
+    expect(record.admit({ ...SAME_PRESS, consequences: [] })).toMatchObject({ kind: "look_first", unknown: true });
   });
 
   it("is held by it at the output door a web step uses too", async () => {

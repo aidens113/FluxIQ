@@ -4,12 +4,19 @@
 
 Global shared policy loads from MeritPrompts for each runtime; this repository adds
 project rules and wins where they conflict. Codex sessions read [CODEX.md](CODEX.md);
-Claude Code sessions read [CLAUDE.md](CLAUDE.md). Install the global rules for the
-runtime in use before starting a session.
+Claude Code sessions read [CLAUDE.md](CLAUDE.md); Gemini (Antigravity) sessions read
+[GEMINI.md](GEMINI.md). Install the global rules for the runtime in use before
+starting a session.
 
 Codex model ceiling: GPT-6.1 Sol at Max effort. Never use Astra for any
 role, fallback or review. Follow the shared Codex routing guide for worker
 models and escalation.
+
+Gemini (Antigravity) ceilings: do not use Orchestrator mode; the Gemini track uses
+Gemini 4 Neon (High) as ceiling (High/Medium/Low by tier), and the Antigravity
+Claude track uses Claude Opus 5.5 (`xhigh`) for supervisors and Opus 5.5 (`high`)
+for heavy workers, never Fable. Follow the shared Gemini guide for routing and
+escalation.
 
 ## Agent Roles
 
@@ -446,14 +453,21 @@ should work, then inspect processed output and repair against the task. Domain c
 **Full suites run at most twice a day (user, 2026-10-01; reaffirmed
 2026-10-31).** This applies to `pnpm check`, `pnpm test`, `pnpm build`
 and Core's whole vitest run, including paired downstream sweeps. Do not run
-a full suite before every merge or after each fix. Validate changes with
-the touched packages' type checks, tests beside the changed code and the
-structure audit; fix sweep failures forward with those narrow checks.
+a full suite before every merge or after each fix. **Typechecks and builds
+cover only changed code (user, 2026-11-19: "max 2 typechecks per day, and
+extremely targeted ones the rest of the time"; 2026-12-04: "MAKE THEM SMALLER
+OT ONLY ENCOMPASS CHANGED CODE").** Validate a change with a typecheck of only
+the files it changed (`node scripts/typecheck-changed.mjs`, which reads the
+files they import for their types and checks only the changed ones), the tests
+beside the changed code and the folders that consume it, and the structure
+audit. Never typecheck or build a whole package for one change; build a
+library only when a run cannot start without it, through the build cache. Fix
+sweep failures forward with those narrow checks.
 Record each full attempt and its result in the working document. A failed
 attempt still uses a slot; cached results do not authorise another sweep.
-When Core's current `pnpm task finish` would launch its default full check,
-use `--skip-checks` after independently passing the relevant narrow checks;
-this does not skip its mandatory contract-test gate. Promotion to `main`
+`pnpm task finish` runs the contract tests and then the narrow check: the
+structure audit and `scripts/typecheck-changed.mjs` over the task's changes.
+`--full-check` runs Core's whole `pnpm check` instead, for the sweep only. Promotion to `main`
 still requires a complete passing sweep on the commit being promoted.
 For paired worktrees created by the downstream task tool, use its
 `start --worktree --skip-workspace-build` option for narrow work; otherwise
@@ -467,8 +481,13 @@ commit the value, or silently fall back to DeepSeek. Preserve scenarios and
 acceptance checks, and record the exact model, verdict, calls, billed cost and
 runtime for comparison. Provider-free tests remain provider-free; existing
 supervision and paid-launch requirements still apply.
-Claude live tests default to $5 per build (user, 2026-10-30), across all its
-calls; explicit lower limits still hold. The normal product default is separate.
+**$0.25 per task (user, 2026-12-04):** "THE NEW LIMIT IS $0.25 per task", and
+"caching and all this other stuff needs to work as part of fluxiq CORE. The user
+shouldnt have to worry about any of this." A live task gets $0.25 in all; one that
+cannot finish within it is a defect to fix at its cause (cost per decision,
+prompt caching, wasted calls), never a reason to raise the limit. Caching and the
+purse's accounting are Core's own, with nothing for a client or person to set.
+Live tests run on Haiku as well as Sonnet.
 
 Before the final response for a code change, run the relevant narrow checks
 and read their output. These full commands are for the scheduled sweeps

@@ -47,8 +47,11 @@ export type AutomationStudioAttemptActAdmission =
   | { kind: "run" }
   /** Identical and landed: refuse, no dispatch. `rowsUnclear`: several rows fit, and which this call is on cannot be told from the one done (`./record.ts`, "Rows nobody can tell apart"), so what would help is another thing to say. */
   | { kind: "already_done"; act: AutomationStudioAttemptAct; rowsUnclear?: true }
-  /** May have landed and no look since it was last refused, or landed on the control a close call is on and not looked at since it was told (`./targets/other-inputs.ts`): refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold"). */
-  | { kind: "look_first"; act: AutomationStudioAttemptAct };
+  /**
+   * May have landed and no look since it was last refused, or landed on the control a close call is on and not looked at since it was told (`./targets/other-inputs.ts`): refuse, no dispatch. Saying this is the refusal (`./record.ts`, "A look lifts a hold").
+   * `unknown`: a lasting act whose effect is not known, which no look opens (`./record.ts`): refused every time.
+   */
+  | { kind: "look_first"; act: AutomationStudioAttemptAct; unknown?: true };
 
 /** Whether a lasting call may now be sent (`../record.ts`, `begun`). `not_written`: it is not on the persisted record, so it must not be. */
 export type AutomationStudioAttemptActBegun = "not_lasting" | "on_record" | "not_written";
@@ -83,6 +86,8 @@ export type AutomationStudioAttemptActEntry = AutomationStudioAttemptAct & {
   changedState?: true;
   /** Such a press, carried into a later attempt: there it is refused until a look, as a declared act that may have landed is (`./seed.ts`). */
   heldOnRepeat?: true;
+  /** A lasting act that was sent and whose effect is not known, its answer not come yet included: refused every time, and no look opens it (`./record.ts`). */
+  unknown?: true;
   /** Made by an earlier attempt at this task: said as already done, not as this attempt's own (`./seed.ts`). Goes when this attempt does it itself. */
   carried?: true;
   /** It stood when an attempt that ended achieved ended (`./done-in-achieved.ts`): the task was done and judged so, so carried into a later attempt it has no room for another landing, whatever its count (`./record.ts`, `hasRoom`). Goes with `carried` when an attempt does the act itself. */

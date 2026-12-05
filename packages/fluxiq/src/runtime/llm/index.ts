@@ -125,9 +125,11 @@ export * from "./model-caller.ts";
 // The host's provider for calls made on a person's behalf: their own key,
 // released per call to their authenticated principal (`session-key-provider.ts`).
 export * from "./session-key-provider.ts";
+// Core's model setup for one model on one key, which any host that holds a key itself binds (`keyed-provider-resolution.ts`).
+export * from "./keyed-provider-resolution.ts";
 export * from "./resolver-contract.ts";
-// A resolution narrowed by the Flow's own configured call count, token limits,
-// timeout and per-call cost (`flow-execution-limits/`). Numbers only: the run's budget enforces them.
+// The bounds one evidence-guided build's loop runs under: the resolution's tokens and the run's
+// purse (`flow-execution-limits/`). Numbers only: the purse enforces them.
 export * from "./flow-execution-limits/index.ts";
 // Every model exchange and tool call of a run written as its own folder when
 // `FLUXIQ_LLM_STEP_LOG_DIR` names an absolute directory (`step-log/`). Public

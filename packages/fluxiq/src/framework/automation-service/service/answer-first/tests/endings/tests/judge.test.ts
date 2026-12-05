@@ -106,7 +106,7 @@ describe("a completion and its judge never end a task", () => {
   it("a judge refused by the purse is a budget-out, with the best result and an honest label", async () => {
     const attempt = await scriptedAttempt({
       taskProcessing: { process: {} },
-      resolver: { maxTotalEstimatedCostUsd: 0.1 },
+      budgetUsd: 0.1,
       keepLooking: true,
       // The completion's own reply bills far past its estimate, so what was kept back no longer pays for the check.
       wrapProvider: (provider) => ({

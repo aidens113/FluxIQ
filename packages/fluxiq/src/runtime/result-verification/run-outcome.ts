@@ -6,14 +6,12 @@ import type { AutomationStudioRunDatasetPage, AutomationStudioRunDatasetSummary 
 import { type AutomationStudioLlmProvider, type AutomationStudioLlmTokenLimits } from "../llm/index.ts";
 import { type AutomationStudioResultRecordSetInput } from "./result-summary.ts";
 
-/** The model that judges a result, with whatever the resolution bounds it to. */
+/** The model that judges a result, with the call limits the resolution sizes it to. It spends from its run's purse, and names no money of its own (t1146). */
 export type AutomationStudioResultVerificationProvider = {
   provider: AutomationStudioLlmProvider;
   tokenLimits?: Partial<AutomationStudioLlmTokenLimits>;
   timeoutMs?: number;
-  maxEstimatedCostUsd?: number;
   maxTotalTokensPerRun?: number;
-  maxTotalEstimatedCostUsd?: number;
 };
 
 /**

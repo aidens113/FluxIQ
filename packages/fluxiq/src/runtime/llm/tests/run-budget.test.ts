@@ -54,8 +54,20 @@ describe("Automation Studio LLM run budget ledger", () => {
     expect(AutomationStudioLlmRunBudgetLedger.receiptChange(before, { ...after, costAccounting: { ...after.costAccounting, pendingCalls: 1 } })).toBeUndefined();
   });
 
+  // t1146: a reservation that named no worst case held the run cost ceiling ($0.25), whatever the run's purse, so a
+  // run of $0.10 could reserve nothing. It holds what its own run's purse allows.
+  it("holds a reservation that names no worst case at its own run's purse, never a constant", () => {
+    const small = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 1000, maxOutputTokensPerRun: 500, maxEstimatedCostUsdPerRun: 0.1 });
+    const first = small.reserve({ runId: "run.small", requestId: "whole", estimatedInputTokens: 1, maxOutputTokens: 1 });
+    expect(first.ok).toBe(true);
+    expect(small.reserve({ runId: "run.small", requestId: "more", estimatedInputTokens: 1, maxOutputTokens: 1, maxEstimatedCostUsd: 0.001 }).ok).toBe(false);
+    const large = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 1000, maxOutputTokensPerRun: 500, maxEstimatedCostUsdPerRun: 1 });
+    expect(large.reserve({ runId: "run.large", requestId: "whole", estimatedInputTokens: 1, maxOutputTokens: 1 }).ok).toBe(true);
+    expect(large.reserve({ runId: "run.large", requestId: "more", estimatedInputTokens: 1, maxOutputTokens: 1, maxEstimatedCostUsd: 0.001 }).ok).toBe(false);
+  });
+
   it("refuses invalid window limits and makes a zero window refuse every new hold", () => {
-    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 1000, maxOutputTokensPerRun: 500 });
+    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 1000, maxOutputTokensPerRun: 500, maxEstimatedCostUsdPerRun: 0.25 });
     for (const limit of [NaN, Infinity, -1]) expect(ledger.openCostWindow("run.window", limit).ok).toBe(false);
     expect(ledger.openCostWindow("run.window", 0).ok).toBe(true);
     expect(ledger.reserve({ runId: "run.window", requestId: "zero", estimatedInputTokens: 1, maxOutputTokens: 1, maxEstimatedCostUsd: 0.001 }).ok).toBe(false);
@@ -114,7 +126,7 @@ describe("Automation Studio LLM run budget ledger", () => {
   });
 
   it("rejects duplicate IDs and exhausted total budgets, and no declared call count refuses (t1056)", () => {
-    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 300, maxOutputTokensPerRun: 200 });
+    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 300, maxOutputTokensPerRun: 200, maxEstimatedCostUsdPerRun: 0.25 });
     const first = ledger.reserve({ runId: "run.one", requestId: "request.one", estimatedInputTokens: 100, maxOutputTokens: 100 });
     expect(first.ok).toBe(true);
     expect(ledger.reserve({ runId: "run.one", requestId: "request.one", estimatedInputTokens: 1, maxOutputTokens: 1 })).toMatchObject({ ok: false, diagnostic: { code: "llm_budget.duplicate_request" } });
@@ -125,7 +137,7 @@ describe("Automation Studio LLM run budget ledger", () => {
     if (once.ok) once.lease.complete({ inputTokens: 10, outputTokens: 10, totalTokens: 20, estimatedCostUsd: 0.01 });
     expect(roomy.reserve({ runId: "run.one", requestId: "request.two", estimatedInputTokens: 1, maxOutputTokens: 1, maxEstimatedCostUsd: 0.01 })).toMatchObject({ ok: true });
 
-    const total = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 100, maxOutputTokensPerRun: 100 });
+    const total = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 100, maxOutputTokensPerRun: 100, maxEstimatedCostUsdPerRun: 0.25 });
     expect(total.reserve({ runId: "run.two", requestId: "request.large", estimatedInputTokens: 75, maxOutputTokens: 50 })).toMatchObject({ ok: false, diagnostic: { code: "llm_budget.run_total_limit" } });
   });
 
@@ -143,7 +155,7 @@ describe("Automation Studio LLM run budget ledger", () => {
   });
 
   it("rejects invalid identifiers/numbers and charges invalid usage at the reservation", () => {
-    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 500, maxOutputTokensPerRun: 200 });
+    const ledger = new AutomationStudioLlmRunBudgetLedger({ maxTotalTokensPerRun: 500, maxOutputTokensPerRun: 200, maxEstimatedCostUsdPerRun: 0.25 });
     expect(ledger.reserve({ runId: "", requestId: "request.one", estimatedInputTokens: -1, maxOutputTokens: 1 })).toMatchObject({ ok: false, diagnostic: { code: "llm_budget.invalid_reservation" } });
     const lease = ledger.reserve({ runId: "run.safe", requestId: "request.safe", estimatedInputTokens: 100, maxOutputTokens: 100 });
     expect(lease.ok).toBe(true);

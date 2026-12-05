@@ -1,8 +1,13 @@
-// The environment ceiling is applied only to an explicitly isolated test runtime.
-// Ordinary Flow settings and user-driven runtime defaults do not inherit it.
+// The Lab's test ceiling on a run's purse, read from the environment only when the host marks this
+// runtime as a test (`FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`). It is one of the two things that may
+// hold a run's purse below its budget (the settings plan's `budgetCeilingUsd`: a Flow's chosen limit
+// and this); it never raises one. An ordinary runtime has no environment ceiling at all: its purse is
+// its budget (`FLUXNODE_DEFAULT_BUDGET_USD`, $0.25 per task, unless the run sets its own).
+
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
+
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_USD";
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_SCOPE";
-export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD = 0.25;
 export const AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD = 0.1;
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD = 10;
 
@@ -25,7 +30,11 @@ export function resolveAutomationStudioLlmTestRunCostCeilingUsd(env: Environment
   return value;
 }
 
-/** Default runtime purse; an ordinary runtime ignores test-only environment settings. */
+/**
+ * The Lab's reading of a run's purse when it sets no budget (`fluxiq/automation`, read by the web
+ * Lab with the test scope always set): the test ceiling, or outside a test the one default budget.
+ * Core's own runs never read it; a run's purse is its budget, held lower only by the ceilings above.
+ */
 export function resolveAutomationStudioLlmRunCostCeilingUsd(env: Environment = processEnvironment()): number {
-  return resolveAutomationStudioLlmTestRunCostCeilingUsd(env) ?? AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD;
+  return resolveAutomationStudioLlmTestRunCostCeilingUsd(env) ?? FLUXNODE_DEFAULT_BUDGET_USD;
 }

@@ -7,7 +7,7 @@ import type { AutomationStudioAttemptActEntry, AutomationStudioAttemptActNotedRo
 import type { AutomationStudioAttemptActTargetForm } from "./targets/index.ts";
 
 const RECORD_KEYS: ReadonlySet<string> = new Set(["kind", "schemaVersion", "acts", "rows", "reads", "place"]);
-const ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo", "undeclared", "changedState", "heldOnRepeat", "carried", "doneInAchieved", "stage", "actions", "keys", "handleKeys", "rows", "controls", "fingerprinted", "listBefore", "unmarked", "steps", "lookedSince", "at", "actedOnWords", "placePath", "asked", "landings", "targets"]);
+const ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo", "undeclared", "changedState", "heldOnRepeat", "unknown", "carried", "doneInAchieved", "stage", "actions", "keys", "handleKeys", "rows", "controls", "fingerprinted", "listBefore", "unmarked", "steps", "lookedSince", "at", "actedOnWords", "placePath", "asked", "landings", "targets"]);
 const CONTRACT_KEYS: ReadonlySet<string> = new Set(["id", "what", "where", "classes", "state", "rowIdentity", "undo"]);
 const ROW_KEYS: ReadonlySet<string> = new Set(["row", "handles", "fields", "paths", "commonPaths"]);
 const READ_KEYS: ReadonlySet<string> = new Set(["rows", "reads"]);
@@ -44,7 +44,7 @@ function entryRead(value: unknown, issues: Set<string>): value is AutomationStud
   return STAGES.has(value.stage) && strings(value.actions) && strings(value.keys) && strings(value.handleKeys) && strings(value.rows)
     && typeof value.lookedSince === "boolean" && typeof value.at === "number" && Number.isFinite(value.at)
     && (value.undeclared === undefined || value.undeclared === true)
-    && (value.changedState === undefined || value.changedState === true) && (value.heldOnRepeat === undefined || value.heldOnRepeat === true) && (value.carried === undefined || value.carried === true) && (value.doneInAchieved === undefined || value.doneInAchieved === true)
+    && (value.changedState === undefined || value.changedState === true) && (value.heldOnRepeat === undefined || value.heldOnRepeat === true) && (value.unknown === undefined || value.unknown === true) && (value.carried === undefined || value.carried === true) && (value.doneInAchieved === undefined || value.doneInAchieved === true)
     && (value.fingerprinted === undefined || value.fingerprinted === true) && (value.listBefore === undefined || strings(value.listBefore)) && (value.unmarked === undefined || value.unmarked === true)
     && (value.controls === undefined || strings(value.controls)) && (value.placePath === undefined || typeof value.placePath === "string")
     && (value.steps === undefined || strings(value.steps)) && (value.actedOnWords === undefined || strings(value.actedOnWords))

@@ -14,7 +14,7 @@ describe("resolveSettings", () => {
   it("gives every value setting Core's default when no layer says anything, and leaves pointer entries out", () => {
     const resolved = resolve({});
     expect(resolved["retries"]).toEqual({ value: 3, setBy: "default" });
-    expect(resolved["budgetUsd"]).toEqual({ value: 5, setBy: "default" });
+    expect(resolved["budgetUsd"]).toEqual({ value: 0.25, setBy: "default" });
     expect(resolved["model"]).toEqual({ value: undefined, setBy: "default" });
     expect(resolved["prompts"]).toEqual({ value: {}, setBy: "default" });
     expect(resolved["permissions.askAtStart"]).toEqual({ value: "when-asked", setBy: "default" });

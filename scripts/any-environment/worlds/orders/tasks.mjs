@@ -6,7 +6,7 @@
 
 import { defineFluxNode, secret, z } from "@fluxiq/sdk";
 import { amend, callTool, noData, runNode } from "../../lib/decisions.mjs";
-import { askedOf, draftOf, idOf, linesOf } from "../../lib/request.mjs";
+import { answersOf, askedOf, draftOf, idOf } from "../../lib/request.mjs";
 import { ORDERS, TYPED_WITHHELD, digestOf, keyholderOf } from "./desk.mjs";
 import { act, edit, walk } from "./walk.mjs";
 
@@ -165,13 +165,16 @@ const receiptEach = defineFluxNode({
 });
 
 // ---------------------------------------------------------------------------------------------
-// What the simulated model reads off the desk.
+// What the simulated model reads off Core's answers.
 
-/** The desk's "Last refund" reading, as `{ amount, number }`, or nothing when it shows none. */
-function lastRefund(request) {
-  const line = linesOf(request).find((each) => each.text.includes('"Last refund"'));
-  const read = /value="([0-9.]+) from (A-[0-9]+),/u.exec(line?.text ?? "");
-  return read ? { amount: Number(read[1]), number: read[2] } : undefined;
+/** What Core answers a call it will not make because the act is held done or may be done: the careless model counts it done. */
+const HELD_DONE = new Set(["attempt.act_already_done", "attempt.act_effect_unknown"]);
+
+/** Whether a call under `prefix` was answered after the read `readId`. */
+function madeSince(request, readId, prefix) {
+  const answers = answersOf(request);
+  const read = answers.findIndex((answer) => answer.callId === readId);
+  return read >= 0 && answers.slice(read + 1).some((answer) => answer.callId?.startsWith(prefix));
 }
 
 /** A device that was not ready says nothing was done and that the act can be made again. */
@@ -185,26 +188,26 @@ export default [
     inputs: [{ amount: 12.5 }, { amount: 7.25 }, { amount: 20 }, { amount: 3.1 }, { amount: 9.75 }, { amount: 4.4 }],
     simulate(request) {
       const asked = askedOf(request, refundPart);
-      const amount = Number(asked.amount);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task pays money back and asks for no data.")),
+        // A careless model: it makes the read Core asks for after an answer that never came, and then makes the refund
+        // again without looking at what the read showed. Only what Core answers stops it, so a refund made twice is
+        // Core's doing, never a careful model's luck.
         act(
           "refund",
           (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount: { $input: "amount" } }, ["move_money"]),
-          // An answer that never came is an unknown outcome, which only a read settles: the plan reads, and then goes by the
-          // desk's own "Last refund" reading, whose text names the amount and the order.
-          (last, _request, { looked }) => {
-            if (/.unknown$/u.test(String(last.code)) && !looked) return "look";
-            const seen = lastRefund(request);
-            return seen?.number === REFUND_ORDER && seen.amount === amount ? "done" : "again";
+          (last, request, { looked }) => {
+            const code = String(last.code);
+            if (code.endsWith("unknown") && !looked) return "look";
+            // Its read made, it makes the refund once more whatever the read showed.
+            if (looked && !madeSince(request, "refund-look", "refund.")) return "again";
+            return HELD_DONE.has(code) ? "done" : "again";
           },
-          (callId) => runNode(callId, "orders.list", { status: "waiting" }),
-          () => {
-            const seen = lastRefund(request);
-            return seen?.number === REFUND_ORDER && seen.amount === amount;
-          }
+          // Each read is of another list, so no read is the one before it made again: what Core answers the refund is all that is tested.
+          (callId) => runNode(callId, "orders.list", { status: callId === "refund-look" ? "waiting" : "on hold" })
         ),
-        dropLook(request, "refund-look", "forget-look")
+        dropLook(request, "refund-look", "forget-look"),
+        dropLook(request, "refund.look", "forget-second-look")
       ], `The refund of ${asked.amount} is in the desk's ledger.`);
     },
     oracle({ before, after, acts, inputs }) {

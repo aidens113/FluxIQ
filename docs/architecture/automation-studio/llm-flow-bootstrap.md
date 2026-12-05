@@ -3317,11 +3317,17 @@ One purse per Flow creation is the only cost authority for a build
 (`runtime/llm/build-purse/purse.ts`, `run.ts`). A Flow creation runs from its
 first build until a Flow is proposed or a build ends not doable. Every build of
 it -- continuations after a budget ending included, with each one's rounds,
-test, judge and repairs -- draws from one purse. Ordinary user builds use
-the Flow's `maxEstimatedCostUsdPerRun` ($0.25 by default), narrowed by any
-explicit resolver/request limit and the existing server maximum. An isolated
-test runtime opts in with `FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`; only then
-does `FLUXIQ_LLM_RUN_COST_CEILING_USD` impose its ceiling ($0.10 when unset).
+test, judge and repairs -- draws from one purse. Its ceiling is the run's
+budget: the FluxNode's or run's own `budgetUsd`, else the settings registry's
+one default, $0.25 per task (`FLUXNODE_DEFAULT_BUDGET_USD`; user, 2026-12-04:
+"THE NEW LIMIT IS $0.25 per task"). Only two things lower it: a Flow's
+`maxEstimatedCostUsdPerRun` when a person chose it (the settings route marks it
+`maxEstimatedCostUsdPerRunChosen`), and, in an isolated test runtime that opts
+in with `FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`, `FLUXIQ_LLM_RUN_COST_CEILING_USD`
+($0.10 when unset). The model setup (`session-key-provider.ts`,
+`keyed-provider-resolution.ts`) names no money: until t1146 it handed back a
+$0.25 run total that the attempt took the lower of, so a run with $5 was cut at
+$0.25.
 The public service delegates fresh creation to
 `framework/automation-service/service/flows/creation.ts`, which supplies that
 isolated host's ceiling as its initial stored policy in both canonical and
@@ -3330,9 +3336,9 @@ the host authorized before its first build. This default applies only at fresh
 creation: existing policies and explicit lower limits keep narrowing the run,
 including a limit equal to the ordinary product default. Pure model and browser
 UI defaults remain independent; an ordinary process ignores the test variable.
-Stored per-call cost limits use the same server maximum as the settings API;
-every accepted value narrows the resolver's request allowance without raising
-it or changing the whole-build allowance.
+Stored per-call cost limits are still validated against the same server
+maximum as the settings API, but no run reads them: each call is held at its own
+priced worst case against what the purse has left.
 The whole build
 body runs inside `automationStudioLlmBuildPurseScope`, so reading the
 instruction, every decision, the test and the judge are all held against it.

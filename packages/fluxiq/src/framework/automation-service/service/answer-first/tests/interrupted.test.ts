@@ -54,7 +54,7 @@ const abandon = (lane: Lane, hang: { release: () => void } | undefined, going: P
 };
 
 describe("a Core that restarted", () => {
-  it("hung mid-press: the row reads interrupted, the act may have landed, and carrying on looks first and reaches the result", async () => {
+  it("hung mid-press: the row reads interrupted, the act may have landed, and carrying on never presses that row again, a look after its refusal included", async () => {
     const hang = hanging((call) => call.value.node === RENEW_LOAN && (call.value.parameters as JsonObject).title === BIRDS);
     const old = await laterAttempts(cleanups, { titles: TITLES, fault: hang.fault });
     const going = old.attempt({ ...PERMITTED, costUsd: 0.01, script: [readLoans(), press(ATLAS), press(BIRDS)] });
@@ -89,22 +89,21 @@ describe("a Core that restarted", () => {
     expect(states(held?.data.acts)).toEqual(["landed", "may_have_landed"]);
     expect(states((await fresh.actsOn())?.acts)).toEqual(["landed", "may_have_landed"]);
 
-    const pressed = await automationStudioAnswerFirstCarryOn(fresh.service, fresh.stores, { projectId: fresh.projectId, attemptId, addUsd: 0 }, () => fresh.attempt({ ...PERMITTED, costUsd: 0.01, script: [press(BIRDS), toolCall("look.after.refusal", LOOK_TOOL, {}), press(BIRDS), press(CLOCKS), press(DUNES), complete("All renewed.")] }));
+    const pressed = await automationStudioAnswerFirstCarryOn(fresh.service, fresh.stores, { projectId: fresh.projectId, attemptId, addUsd: 0 }, () => fresh.attempt({ ...PERMITTED, costUsd: 0.01, script: [press(BIRDS), toolCall("look.after.refusal", LOOK_TOOL, {}), press(BIRDS), press(CLOCKS), press(DUNES), complete("Renewed all but Birds of the Coast, whose renewal may not have taken.")] }));
     if (!pressed.ok) throw new Error(pressed.refused);
     const answered = await pressed.finished;
     const after = answered.answer.attempt;
     expect(after).toMatchObject({ status: "achieved", attemptId, ordinal: 1, startedAtMs: row!.attempt.startedAtMs });
-    expect(fresh.target.library.renewals).toEqual(Object.fromEntries(TITLES.map((title) => [title, 1])));
+    // Its answer never came, so whether it took is not known: it is not pressed again in this task.
+    expect(fresh.target.library.renewals).toEqual(Object.fromEntries([ATLAS, CLOCKS, DUNES].map((title) => [title, 1])));
     expect(answered.answer.result?.rows?.totalRows).toBe(4);
     expect(toldTo(answered.decisions[0])?.carriedOn).toBe(true);
     expect(toldTo(answered.decisions[0])?.acts).toMatchObject({ acts: expect.arrayContaining([expect.objectContaining({ state: "landed" }), expect.objectContaining({ state: "may_have_landed" })]) });
 
-    // Looked at before the row it hung on was pressed again.
+    // The look ran, and the row it hung on was never sent again.
     const since = fresh.target.library.calls.slice(callsBefore);
-    const look = since.findIndex((call) => call.toolId === LOOK_TOOL);
-    const again = since.findIndex((call) => call.value.node === RENEW_LOAN && (call.value.parameters as JsonObject).title === BIRDS);
-    expect(look).toBeGreaterThanOrEqual(0);
-    expect(look).toBeLessThan(again);
+    expect(since.some((call) => call.toolId === LOOK_TOOL)).toBe(true);
+    expect(since.filter((call) => call.value.node === RENEW_LOAN && (call.value.parameters as JsonObject).title === BIRDS)).toEqual([]);
     expect(answered.answer.result?.acts).toHaveLength(4);
   });
 
