@@ -13,10 +13,15 @@ import { automationStudioAnswerFirstResultProcessingCall } from "./processing.ts
 
 type Call = Parameters<typeof automationStudioAnswerFirstResultProcessingCall>[0];
 
-/** What a completion's `processing` is: required while the attempt's task holds no declaration, optional after (a held one may be corrected by it). */
-export function automationStudioAnswerFirstCompletionProcessing(run: Pick<Call, "result">): "required" | "optional" {
-  const declaration = run.result.processingDeclaration();
-  return declaration !== undefined && declaration.task !== null && declaration.task.process === undefined ? "required" : "optional";
+/**
+ * What a completion's `processing` is: optional in the decision schema once the task tracks a declaration, and never
+ * flipped mid-round between `"required"` and `"optional"` when `core.set_result_processing` runs -- because `tools`
+ * render ahead of `system` in Anthropic's cached prefix, changing `required` mid-round invalidates the prompt cache
+ * for every remaining decision (t1147). While no declaration is held, completion itself still refuses with
+ * `answer_first.processing_declaration_missing` (`../result-feed/stage.ts`).
+ */
+export function automationStudioAnswerFirstCompletionProcessing(_run: Pick<Call, "result">): "optional" {
+  return "optional";
 }
 
 /** The codes the tool answers a declaration it refuses with: the declaration is not held, and the completion is not checked. */

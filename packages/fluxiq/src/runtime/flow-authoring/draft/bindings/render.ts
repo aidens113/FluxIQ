@@ -15,11 +15,11 @@
 // `null` once the step is gone from the draft. Without `steps` there is no
 // position to show, and the binding is shown as stored.
 
-import type { JsonValue } from "../../../core/index.ts";
-import { isAutomationNodeParameterStateBinding } from "../../../framework/automation-service/nodes/index.ts";
-import { AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME, automationStudioFlowDraftStoredBindingKind } from "./binding-forms.ts";
-import { automationStudioFlowDraftStepId } from "./routing.ts";
-import type { AutomationStudioFlowDraftStep } from "./step.ts";
+import type { JsonValue } from "../../../../core/index.ts";
+import { isAutomationNodeParameterStateBinding } from "../../../../framework/automation-service/nodes/index.ts";
+import { AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME, automationStudioFlowDraftStoredBindingKind } from "./forms.ts";
+import { automationStudioFlowDraftStepId } from "../routing.ts";
+import type { AutomationStudioFlowDraftStep } from "../step.ts";
 
 /** How deep a value is rendered: as far as a binding is ever stored. */
 const MAXIMUM_DEPTH = 16;

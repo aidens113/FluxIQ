@@ -74,7 +74,7 @@ function expectOneRun(runId: string, http: readonly FluxNodeRunEvent[], sdk: rea
 describe("a FluxNode run's events over the HTTP API and through the SDK", () => {
   it("are one run: live work, then the offline engine's own marker, then the ending; a later run replays with no model call and no offline work", async () => {
     const lane = await sdkLane(cleanups);
-    const model = lane.arm({ taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const model = lane.arm({ taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     const first = await startAndFollow(lane, { title: "Atlas" });
     expectOneRun(first.runId, first.http, first.sdk);
     const kinds = shape(first.http);
@@ -117,7 +117,7 @@ describe("a FluxNode run's events over the HTTP API and through the SDK", () => 
     // The domain's half of the state engine, bound as a host binds it (the web domain's `bindTraceStateDomain`); the
     // service keeps its node runtime private, so the test reaches it the way the binding is stored.
     (lane.service as unknown as { slots: { nodes: AutomationStudioNativeNodeRuntime } }).slots.nodes.bindTraceStateDomain("library", EXAMPLE_DOMAIN);
-    const model = lane.arm({ taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const model = lane.arm({ taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     const run = await startAndFollow(lane, { title: "Atlas" });
     expectOneRun(run.runId, run.http, run.sdk);
     const kinds = shape(run.http);

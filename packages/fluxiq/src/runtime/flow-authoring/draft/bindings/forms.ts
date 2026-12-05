@@ -58,10 +58,10 @@
 // Core's words only: a row and a field are the parts of any list.
 
 import { FLOW_INPUT_IDENTIFIER } from "@fluxiq/contracts/fluxnode";
-import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import { automationNodeStateBinding, isAutomationNodeParameterStateBinding } from "../../../framework/automation-service/nodes/index.ts";
-import { automationStudioFlowDraftStepId } from "./routing.ts";
-import { automationStudioFlowDraftStepIsProposable, type AutomationStudioFlowDraftStep } from "./step.ts";
+import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { automationNodeStateBinding, isAutomationNodeParameterStateBinding } from "../../../../framework/automation-service/nodes/index.ts";
+import { automationStudioFlowDraftStepId } from "../routing.ts";
+import { automationStudioFlowDraftStepIsProposable, type AutomationStudioFlowDraftStep } from "../step.ts";
 
 /** A bindable Flow input identifier; arbitrary schema property names remain a separate contract. */
 export const AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME = FLOW_INPUT_IDENTIFIER;

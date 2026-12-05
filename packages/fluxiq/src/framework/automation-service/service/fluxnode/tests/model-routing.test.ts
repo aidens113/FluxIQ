@@ -11,8 +11,8 @@ vi.setConfig({ testTimeout: 180_000 });
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-/** Prices per token far enough apart that a call charged at the wrong model cannot pass for the right one. */
-const PRICES = { [LANE_DEFAULT_MODEL]: 0.000_002, explorer: 0.000_01, judge: 0.000_4, "explorer-b": 0.000_003, "judge-b": 0.000_2 };
+/** Prices per token far enough apart that a call charged at the wrong model cannot pass for the right one, while starting models stay under the $0.25 default purse. */
+const PRICES = { [LANE_DEFAULT_MODEL]: 0.000_002, explorer: 0.000_001, judge: 0.000_4, "explorer-b": 0.000_003, "judge-b": 0.000_2 };
 /** A FluxNode the judge confirms: no check of its own and no declared outputs, judged on every run. */
 const judged = () => findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "always" } });
 const script = { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Birds" } }], columns: ["title", "due"] } }, script: [findLoans("Birds"), complete("Found the loans.")] };

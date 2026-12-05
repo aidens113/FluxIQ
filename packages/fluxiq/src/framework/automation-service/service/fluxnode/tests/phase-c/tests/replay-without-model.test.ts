@@ -22,7 +22,7 @@ describe("a saved Flow with no model configured", () => {
   it("replays with zero model calls under the program's own check, and resolves no model for it", async () => {
     const noModel = { on: false };
     const lane = await fluxNodeLane(cleanups, { noModel });
-    const explored = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    const explored = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expect(explored.result).toMatchObject({ status: "achieved", path: "explored", verdict: { label: "confirmed", by: "check" } });
 
     noModel.on = true;
@@ -40,7 +40,7 @@ describe("a saved Flow with no model configured", () => {
     const noModel = { on: false };
     const lane = await fluxNodeLane(cleanups, { noModel });
     const spec = findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "off" } });
-    const explored = await lane.run({ spec, inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const explored = await lane.run({ spec, inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     expect(explored.result).toMatchObject({ status: "achieved", path: "explored" });
 
     noModel.on = true;
@@ -54,7 +54,7 @@ describe("a saved Flow with no model configured", () => {
     const lane = await fluxNodeLane(cleanups, { noModel });
     // No check of its own and the judge always asked: a replay's result needs the judge, which is a model call.
     const spec = findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "always" } });
-    const explored = await lane.run({ spec, inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const explored = await lane.run({ spec, inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     expect(explored.result).toMatchObject({ status: "achieved", path: "explored", verdict: { label: "confirmed", by: "judge" } });
 
     noModel.on = true;
@@ -70,7 +70,7 @@ describe("a saved Flow with no model configured", () => {
   it("keeps what the saved Flow did when it fails, and waits for the person to set up a model for the repair", async () => {
     const noModel = { on: false };
     const lane = await fluxNodeLane(cleanups, { noModel });
-    await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { caller: ANA, taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
 
     noModel.on = true;
     const findsBefore = lane.engineFinds.length;

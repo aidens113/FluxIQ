@@ -106,8 +106,8 @@ export async function fluxNodeHarness(cleanups: (() => Promise<void>)[], options
   const datasetsOf = async (projectId: string, runId: string): ReturnType<Datasets["listRunDatasets"]> => await lane.service.runDatasets.listRunDatasets({ projectId, runId });
   const rowsOf = async (projectId: string, runId: string, datasetId: string): ReturnType<Datasets["getRunDatasetPage"]> => await lane.service.runDatasets.getRunDatasetPage({ projectId, runId, datasetId });
 
-  /** A first run that explores and saves the Flow later runs replay: the FluxNode `library.find-loans`, found for `Atlas`. */
-  const learned = async () => await (await start({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans("Atlas"), complete("Found the loans.")] })).end;
+  /** A first run that explores and saves the Flow later runs replay: the FluxNode `library.find-loans`, bound to `title`. */
+  const learned = async () => await (await start({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans({ $input: "title" }), complete("Found the loans.")] })).end;
 
   const harness = { ...lane, start, hold, learned, projectIdOf, sessionsOf, detailOf, datasetsOf, rowsOf };
   // The lane's service and FluxNode service are replaced by `restartCore` and `restart`: read them live, never as they were when this was made.

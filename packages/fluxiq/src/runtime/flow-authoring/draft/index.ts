@@ -16,8 +16,7 @@
 export * from "./act-claim.ts";
 export * from "./amendment/index.ts";
 export * from "./bindable/index.ts";
-export * from "./binding-forms.ts";
-export * from "./binding-render.ts";
+export * from "./bindings/index.ts";
 // The framework drafts the Flow from the calls that worked (D16).
 export * from "./compose/index.ts";
 // What each of a read's conditions kept and rejected, as its host stated it (t693).
@@ -44,8 +43,6 @@ export * from "./reversal.ts";
 export * from "./result-processing/index.ts";
 export * from "./route-places/index.ts";
 export * from "./routing.ts";
-// What a call that runs now is sent and what its step keeps of its bindings (t1144).
-export * from "./run-now-bindings.ts";
 export * from "./second-copy.ts";
 export * from "./site-memory.ts";
 export * from "./sometimes-present.ts";

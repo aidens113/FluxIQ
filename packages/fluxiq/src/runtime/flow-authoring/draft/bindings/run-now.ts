@@ -25,8 +25,8 @@
 // earlier step that answered no such field, an input this run was not given --
 // is `unresolved`, by its parameter's path, and nothing is sent.
 
-import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import { isAutomationNodeParameterStateBinding, resolveAutomationNodeParameterValues, type AutomationNodeParameterStateBinding } from "../../../framework/automation-service/nodes/index.ts";
+import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { isAutomationNodeParameterStateBinding, resolveAutomationNodeParameterValues, type AutomationNodeParameterStateBinding } from "../../../../framework/automation-service/nodes/index.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME,
   automationStudioFlowDraftStepOutputsState,
@@ -34,7 +34,7 @@ import {
   automationStudioFlowDraftTranslateBindings,
   type AutomationStudioFlowDraftBindingContext,
   type AutomationStudioFlowDraftBindingRefusal
-} from "./binding-forms.ts";
+} from "./forms.ts";
 
 /** How deep a value is searched: as far as the executor resolves a binding. */
 const MAXIMUM_DEPTH = 16;

@@ -7,7 +7,7 @@
 // after the FluxNode service is made again; and a pin that lands while a run is going holds that run's change too.
 import { FLUXNODE_PINNED_CHANGE_HELD, fluxNodeFlowExportSchema, parseFluxNodeRunEvent, parseFluxNodeRunResult, type FluxNodeEventAnswer, type FluxNodeFlowExport, type FluxNodeRunEvent } from "@fluxiq/contracts/fluxnode";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "../../../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationNodeExecutionResult } from "../../../nodes/index.ts";
 import { automationStudioAnswerFirstTaskKey } from "../../answer-first/task-key/index.ts";
 import { automationStudioAnswerFirstTaskMemoryOf } from "../../answer-first/task-memory/index.ts";
@@ -26,7 +26,7 @@ const NAME = "library.find-loans";
 const passing = (event: FluxNodeRunEvent): FluxNodeEventAnswer | undefined => (event.type === "check_needed" ? { type: "check_answer", eventId: event.eventId, pass: true } : undefined);
 /** The site changed: "Find loans" now keeps its rows under another label, so a repair's step differs from the saved one. */
 const BY_TITLE: JsonObject = { ...LOANS_OUTPUT, label: "Loans by title" };
-const findByTitle = (title: string): JsonObject => runNode("find.by-title", FIND_LOANS, { title, recordOutput: BY_TITLE }, [], { add: true });
+const findByTitle = (title: JsonValue): JsonObject => runNode("find.by-title", FIND_LOANS, { title, recordOutput: BY_TITLE }, [], { add: true });
 /** A press of the saved "Find loans" that no longer works on the site. */
 const BROKEN: AutomationNodeExecutionResult = { status: "failed", route: "failed", message: "Page says: no search box here", failure: { category: "target_not_found", code: "library.no_search", retryable: false } };
 const breaksOldLabel = (parameters: Readonly<Record<string, unknown>>): AutomationNodeExecutionResult | undefined => ((parameters.recordOutput as JsonObject | undefined)?.label === LOANS_OUTPUT.label ? BROKEN : undefined);
@@ -55,7 +55,7 @@ function expectShapes(run: { events: FluxNodeRunEvent[]; result: unknown }): voi
 describe("a pinned FluxNode replays exactly its pinned Flow, and its changes wait as proposals", () => {
   it("holds a repair as a proposal, replays the pin though it waits, adopts it on the next pin, and keeps the pin across a restart", async () => {
     const lane = await fluxNodeLane(cleanups);
-    const learned = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    const learned = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expect(learned.result).toMatchObject({ status: "achieved", path: "explored" });
     expect(learned.result.pinned).toBeUndefined();
     const { flowId } = learned.result;
@@ -68,7 +68,7 @@ describe("a pinned FluxNode replays exactly its pinned Flow, and its changes wai
 
     // The site changes: the pinned replay breaks, the run repairs to its result, and the repair is held.
     lane.engine.over = breaksOldLabel;
-    const repaired = await lane.run({ name: NAME, inputs: { title: "Birds" } }, { script: [findByTitle("Birds"), complete("Found the loans.")], answers: passing });
+    const repaired = await lane.run({ name: NAME, inputs: { title: "Birds" } }, { script: [findByTitle({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expectShapes(repaired);
     expect(repaired.result).toMatchObject({ status: "achieved", flowId, verdict: { label: "confirmed", by: "check" } });
     expect(repaired.result.path).toBe("repaired");
@@ -120,7 +120,7 @@ describe("a pinned FluxNode replays exactly its pinned Flow, and its changes wai
 
   it("holds the change of a run that was going when the pin landed, and sets the learned Flow back to the pin", async () => {
     const lane = await fluxNodeLane(cleanups);
-    const learned = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    const learned = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     let pressed: () => void = () => undefined;
     const enginePressed = new Promise<void>((resolve) => { pressed = resolve; });
     let release: () => void = () => undefined;
@@ -132,7 +132,7 @@ describe("a pinned FluxNode replays exactly its pinned Flow, and its changes wai
     };
     let pinnedDigest = "";
     const going = await lane.run({ name: NAME, inputs: { title: "Birds" } }, {
-      script: [findByTitle("Birds"), complete("Found the loans.")], answers: passing,
+      script: [findByTitle({ $input: "title" }), complete("Found the loans.")], answers: passing,
       onStarted: async () => {
         await enginePressed;
         pinnedDigest = (await exported(lane, { pin: true })).stepsDigest!;

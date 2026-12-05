@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import type { FluxNodeEventAnswer, FluxNodeRunEvent, FluxNodeRunRequest, FluxNodeRunResult, FluxNodeRunStateBody, FluxNodeSpecInput } from "@fluxiq/contracts/fluxnode";
 import { parseFluxNodeRunRequest } from "@fluxiq/contracts/fluxnode";
-import type { JsonObject } from "../../../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult, AutomationStudioLlmTaskRequest } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { IoRegistry } from "../../../../../io/index.ts";
@@ -58,7 +58,7 @@ export function loansWith(library: FakeLibrary, words: unknown): JsonObject[] {
 }
 
 /** A model's decision to find loans by hand, keeping its rows through a record output a Flow can run again. */
-export const findLoans = (title: string, callId = "find"): JsonObject => runNode(callId, FIND_LOANS, { title, recordOutput: LOANS_OUTPUT }, [], { add: true });
+export const findLoans = (title: JsonValue = { $input: "title" }, callId = "find"): JsonObject => runNode(callId, FIND_LOANS, { title, recordOutput: LOANS_OUTPUT }, [], { add: true });
 
 /**
  * The title an attempt was asked to find, read from its instruction as a model reads it (`findLoansSpec`'s goal). A
@@ -73,8 +73,8 @@ export function titleAsked(request: AutomationStudioLlmTaskRequest): string {
   throw new Error("the attempt's instruction names no title to find");
 }
 
-/** A model's decision to find the loans with the title its instruction asks for. */
-export const findLoansAsked = (request: AutomationStudioLlmTaskRequest): JsonObject => findLoans(titleAsked(request));
+/** A model's decision to find the loans with the title its instruction asks for, bound to the FluxNode's `title` input. */
+export const findLoansAsked = (request: AutomationStudioLlmTaskRequest): JsonObject => findLoans({ $input: "title", test: titleAsked(request) });
 
 type Decision = JsonObject | ((request: AutomationStudioLlmTaskRequest) => JsonObject | Promise<JsonObject>);
 type Script = {

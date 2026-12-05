@@ -3,20 +3,20 @@
 // The model writes `{"$input": name}` for a value the run's inputs give and
 // `{"$step": n, "output": o, "path": p}` for one an earlier step answered, in
 // a call that runs at once. The loop resolves each against this run before the
-// call is sent (`../evidence-loop-decision.ts`,
-// `../../flow-authoring/draft/run-now-bindings.ts`), so the host gets plain
-// values, and the step keeps the bindings (`../evidence-loop/bound-record.ts`),
-// so the Flow written from it (`../node-tools/draft-step.ts`) reads the next
+// call is sent (`../../../evidence-loop-decision.ts`,
+// `../../../../flow-authoring/draft/bindings/run-now.ts`), so the host gets plain
+// values, and the step keeps the bindings (`../../../evidence-loop/bound-record.ts`),
+// so the Flow written from it (`../../../node-tools/draft-step.ts`) reads the next
 // run's input and the next lookup's answer rather than this run's constants.
-// The llm barrel first, as `../decision-context/tests/recorded-runs.ts` says why.
+// The llm barrel first, as `../../../decision-context/tests/recorded-runs.ts` says why.
 import { describe, expect, it, vi } from "vitest";
 import {
   AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
   automationStudioFlowBootstrapDraftNodeStep,
   automationStudioLlmRunNodeTool,
   runAutomationStudioLlmEvidenceLoop
-} from "../index.ts";
-import type { JsonObject } from "../../../core/index.ts";
+} from "../../../index.ts";
+import type { JsonObject } from "../../../../../core/index.ts";
 
 const FIND = "node.find";
 const TAKE = "node.take";

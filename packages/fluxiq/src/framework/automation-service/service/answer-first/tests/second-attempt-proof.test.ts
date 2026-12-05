@@ -67,9 +67,9 @@ describe("the Flow holds", () => {
     expect(target.library.renewals).toEqual(onceEach(TITLES, 2));
     expect(target.reads).toBe(1);
 
-    // The numbers: seven model calls and 0.65 of a cent to work it out, two calls and 0.15 of a cent to run it.
+    // The numbers: seven model calls and 0.65 of a cent to work it out, one judge call and 0.05 of a cent to run it (granted replays skip the instruction read, t1144 WF-3).
     expect(first.answer.attempt.spend).toMatchObject({ calls: 7, usd: expect.closeTo(0.0065, 8) });
-    expect(second.answer.attempt.spend).toMatchObject({ calls: 2, usd: expect.closeTo(0.0015, 8) });
+    expect(second.answer.attempt.spend).toMatchObject({ calls: 1, usd: expect.closeTo(0.0005, 8) });
     expect(second.answer.attempt.spend.calls).toBeLessThan(first.answer.attempt.spend.calls);
     expect(second.answer.attempt.spend.usd).toBeLessThan(first.answer.attempt.spend.usd);
 

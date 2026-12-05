@@ -1,9 +1,9 @@
 // A call that runs now may name where a value comes from: it is sent this run's values, and its step keeps the bindings (t1144).
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../../../core/index.ts";
-import type { AutomationStudioFlowDraftBindingContext } from "../binding-forms.ts";
-import { automationStudioFlowDraftRunNowBindings as runNow } from "../run-now-bindings.ts";
-import type { AutomationStudioFlowDraftStep } from "../step.ts";
+import type { JsonObject } from "../../../../../core/index.ts";
+import type { AutomationStudioFlowDraftBindingContext } from "../forms.ts";
+import { automationStudioFlowDraftRunNowBindings as runNow } from "../run-now.ts";
+import type { AutomationStudioFlowDraftStep } from "../../step.ts";
 
 const lookup: AutomationStudioFlowDraftStep = {
   position: 1, id: "d3", iteration: 1, callId: "find", actionId: "store.find", toolId: "core.run_node",

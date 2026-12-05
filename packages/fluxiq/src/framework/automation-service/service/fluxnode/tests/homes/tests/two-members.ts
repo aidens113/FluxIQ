@@ -11,8 +11,8 @@ export const BO = person("user.bo");
 const BY_TITLE = { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } };
 /** The lane's FluxNode with no check of its own and its judge off, so a run takes its result as it stands. */
 export const unchecked = (over = {}) => findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "off" }, ...over });
-/** A script that explores for the Atlas loans and declares how its rows are kept. */
-export const learnAtlas = { taskProcessing: BY_TITLE, script: [findLoans("Atlas"), complete("Found the loans.")] };
+/** A script that explores for the Atlas loans, binds `title`, and declares how its rows are kept. */
+export const learnAtlas = { taskProcessing: BY_TITLE, script: [findLoans({ $input: "title" }), complete("Found the loans.")] };
 /** What a person is told of a home that is not theirs to use, or does not exist. */
 export const refused = (field: "context.home" | "home") => ({ ok: false, refusal: { code: "invalid_request", message: `No project you may use has the id given as ${field}.` } });
 

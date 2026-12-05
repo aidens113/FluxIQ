@@ -30,7 +30,7 @@ function expectContractShapes(run: { events: FluxNodeRunEvent[]; result: unknown
 describe("a FluxNode run is an Answer First attempt", () => {
   it("explores once to typed outputs with lineage, then replays the saved Flow on new inputs with no model call", async () => {
     const lane = await fluxNodeLane(cleanups);
-    const first = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    const first = await lane.run({ spec: findLoansSpec(), inputs: { title: "Atlas" } }, { taskProcessing: { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } }, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expectContractShapes(first);
     expect(first.result).toMatchObject({ status: "achieved", path: "explored", flowPath: "nodes/library/find-loans", verdict: { label: "confirmed", by: "check" } });
     expect(first.result.outputs).toEqual({ loans: [{ title: "Atlas of Rivers", due: "2030-01-01" }] });

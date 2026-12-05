@@ -3,10 +3,10 @@
 // What it hands on is what the call found, whole: a single read's value, not the page after it, and a
 // described element's words, with the page only where the call found nothing more particular.
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../../../../../core/index.ts";
-import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answer-first/act-record/index.ts";
-import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
-import { automationStudioAnswerFirstCallChain } from "../call-chain.ts";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import { AutomationStudioAttemptActRecord } from "../../../../../../../../runtime/answer-first/act-record/index.ts";
+import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../../../runtime/llm/index.ts";
+import { automationStudioAnswerFirstCallChain } from "../../../call-chain.ts";
 
 const WHERE = "http://127.0.0.1:5000/saved/folder/2/";
 const FOUND = "2 matches for \"maker\"\nt40 img \"First item\" (alt=\"by maker\") at the top";

@@ -1,9 +1,9 @@
 // A stored binding is shown back to the model in the form it wrote it, so the
 // draft reads in one vocabulary and `$state` never reaches a request.
 import { describe, expect, it } from "vitest";
-import { automationStudioFlowDraftTranslateBindings } from "../binding-forms.ts";
-import { automationStudioFlowDraftRenderBindings } from "../binding-render.ts";
-import type { AutomationStudioFlowDraftStep } from "../step.ts";
+import { automationStudioFlowDraftTranslateBindings } from "../forms.ts";
+import { automationStudioFlowDraftRenderBindings } from "../render.ts";
+import type { AutomationStudioFlowDraftStep } from "../../step.ts";
 
 describe("rendering stored bindings as the model's forms", () => {
   it("shows row and input bindings as written, at any depth, and leaves every other value alone", () => {

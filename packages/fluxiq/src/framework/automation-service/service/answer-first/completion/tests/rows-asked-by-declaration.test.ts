@@ -18,7 +18,10 @@ function made(readiness?: { state: "legacy" | "not-applicable" | "ready" }) {
     ...(readiness ? { processingReadiness: () => readiness } : {}),
     endView: async () => undefined,
     witnesses: () => ({}),
-    judge: async () => { judged += 1; return { verdict: "yes", reason: "It is what was asked.", checkedWhat: "the result" }; },
+    judge: async () => {
+      judged += 1;
+      return { verdict: "yes", reason: "It is what was asked.", checkedWhat: "the result" };
+    },
     purse,
     say: () => undefined
   });

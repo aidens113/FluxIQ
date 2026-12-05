@@ -2,10 +2,10 @@
 // throws or has another shape is no answer and stops nothing (t870).
 
 import { describe, expect, it } from "vitest";
-import type { JsonObject } from "../../../../../../core/index.ts";
-import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answer-first/act-record/index.ts";
-import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
-import { automationStudioAnswerFirstCallChain } from "../call-chain.ts";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import { AutomationStudioAttemptActRecord } from "../../../../../../../../runtime/answer-first/act-record/index.ts";
+import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../../../runtime/llm/index.ts";
+import { automationStudioAnswerFirstCallChain } from "../../../call-chain.ts";
 
 type Answer = AutomationStudioLlmEvidenceToolExecutionResult;
 type Describe = Parameters<typeof automationStudioAnswerFirstCallChain>[0]["describe"];

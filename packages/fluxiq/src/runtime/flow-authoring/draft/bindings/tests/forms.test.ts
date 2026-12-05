@@ -3,7 +3,7 @@
 // nothing new runs at run time; anything else written in a form's place is
 // refused by where it sits, never passed on as a literal.
 import { describe, expect, it } from "vitest";
-import { resolveAutomationNodeParameterValues } from "../../../../framework/automation-service/nodes/index.ts";
+import { resolveAutomationNodeParameterValues } from "../../../../../framework/automation-service/nodes/index.ts";
 import {
   automationStudioFlowDraftHoldsBinding,
   automationStudioFlowDraftIsBindingForm,
@@ -12,8 +12,8 @@ import {
   automationStudioFlowDraftStoredBindings,
   automationStudioFlowDraftTranslateBindings,
   type AutomationStudioFlowDraftBindingContext
-} from "../binding-forms.ts";
-import type { AutomationStudioFlowDraftStep } from "../step.ts";
+} from "../forms.ts";
+import type { AutomationStudioFlowDraftStep } from "../../step.ts";
 
 describe("translating the model's binding forms", () => {
   it("turns a row field and a Flow input into state bindings, at any depth, and leaves every other value alone", () => {

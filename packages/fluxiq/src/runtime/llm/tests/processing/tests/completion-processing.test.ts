@@ -1,6 +1,6 @@
 // A completion carries the task's processing declaration (t1144): the member the decision schema offers and the parser reads.
 import { describe, expect, it } from "vitest";
-import { automationStudioLlmEvidenceParseDecision, buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../evidence-loop-decision.ts";
+import { automationStudioLlmEvidenceParseDecision, buildAutomationStudioLlmEvidenceLoopDecisionSchema } from "../../../evidence-loop-decision.ts";
 
 type Variant = { required: string[]; properties: Record<string, unknown> };
 const completeVariant = (processing?: "required" | "optional"): Variant => {

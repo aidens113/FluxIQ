@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import { defineEnvironment, environmentNodeId, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
 import { z } from "@fluxiq/sdk";
 import { ClientGatewayRequiredCommandContext, type ClientGatewayCommandContext } from "../../../../client-gateway/index.ts";
@@ -76,7 +77,9 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
 
   it("refuses with no client view, and a raw id where a saved target belongs", async () => {
     const context = kioskContext();
-    expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } })).toMatchObject({ error: "environment.no_client" });
+    const missingClient = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } });
+    expect(missingClient).toMatchObject({ error: "environment.no_client", failure: { category: "unexpected_state", retryable: true, effect: "unacted", certainNoEffect: true, transient: true } });
+    expect(parseAutomationStudioFailureRecord(missingClient.failure)).toEqual(missingClient.failure);
     context.client.sendView(paymentScreen());
     expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: "n1234" } })).toMatchObject({ status: "rejected", error: "environment.target_unsaved" });
     expect(await context.dispatch({ outputId: "kiosk.fly", parameters: {} })).toMatchObject({ status: "rejected", error: "environment.unknown_action" });
