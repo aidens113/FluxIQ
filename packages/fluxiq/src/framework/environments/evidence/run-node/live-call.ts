@@ -25,6 +25,7 @@ import { environmentActEffect, environmentActLanded, environmentMaskBesides, Env
 import { environmentNeedsPerson, environmentPersonCall } from "./person/index.ts";
 import { resolveEnvironmentCallTargets } from "./resolve-targets.ts";
 import { environmentNotReadyFailure, runEnvironmentCallWithRetries, type EnvironmentCallAttempt, type EnvironmentRetriedCall } from "./retries/index.ts";
+import { screenEnvironmentActionFacts } from "./screen-facts.ts";
 import { environmentNodeStatement } from "./statement.ts";
 
 /** A call that was never sent, with its answer as it is to be given. */
@@ -273,6 +274,9 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const resultCode = succeeded ? `${call.node}.done` : came.code ?? `${call.node}.${result?.status ?? "unknown"}`;
     const said = screenEnvironmentClientAnswer({ message: result?.message, error: result?.error, failure: came.answer?.failure }, held, resultCode);
     const other = result?.data === undefined || (reading === undefined ? action.returns === "data" : reading.status !== "other") ? undefined : environmentOtherData(rules, result.data);
+    const facts = succeeded && came.answer?.status === "succeeded" && result?.status === "succeeded"
+      ? screenEnvironmentActionFacts(context, came.answer.payload?.facts, held)
+      : undefined;
     const rendering = context.views.present(scope, now);
     const mask = environmentMaskBesides(changes.mask(sessionId), before, refsOf(came));
     const uncertain = !onlyReads(came) && uncertainOf(came, succeeded);
@@ -293,6 +297,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
         settled: rendering.settled,
         ...(item === undefined ? {} : { actedOnItem: item }),
         ...(rows?.evidence ?? (other === undefined ? {} : { data: other as JsonValue })),
+        ...(facts === undefined ? {} : { facts }),
         ...(succeeded && came.unread !== undefined ? { unread: { ...came.unread } } : {}),
         ...(succeeded ? {} : { ok: false, code: came.code ?? said.error ?? result?.status ?? "unknown", ...(message === undefined ? {} : { message }), ...(ran.attempts > 1 ? { attempts: ran.attempts } : {}) }),
         ...(note === undefined ? {} : { note })

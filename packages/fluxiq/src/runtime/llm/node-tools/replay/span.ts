@@ -409,6 +409,10 @@ export type AutomationStudioFlowDraftReplaySpanRunResult = {
   rowsNotDone?: string[];
   /** Those of `rowsNotDone` where a step failed for another reason than finding the row's own control, so something may have been done to them. */
   rowsStepFailed?: string[];
+  /** The step position that stopped the span mid-loop (`target_not_found`), when `stopped` is true. */
+  stoppedAt?: number;
+  /** A forward-run repeat row whose target was missing from the current view, stopping further passes. */
+  targetNotFound?: { step: number; row: string; evidence: JsonValue };
 };
 
 /** Run a planned span, pass by pass (see the header). */
@@ -418,6 +422,9 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
   const observations: ReplayObservation[] = [];
   let evidence: AutomationStudioFlowDraftReplaySpanRunResult["evidence"];
   let stopped = false;
+  let stoppedAt: number | undefined;
+  let targetNotFound: AutomationStudioFlowDraftReplaySpanRunResult["targetNotFound"];
+  let targetFailure: { step: number; evidence: JsonValue } | undefined;
   let count = 0;
   let rowsDone = 0;
   let skipped = 0;
@@ -453,7 +460,8 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
   // One pass of every member, on `row` for a list: `stopped` when the walk
   // stops, `ended` when a do-while's last member ended the loop, `failed` when
   // a member did not pass, else `passed`.
-  const runPass = async (pass: number, row?: JsonObject): Promise<"stopped" | "ended" | "failed" | "passed" | "no_more" | "row_missing" | "step_failed" | "held_done"> => {
+  const runPass = async (pass: number, row?: JsonObject): Promise<"stopped" | "ended" | "failed" | "passed" | "no_more" | "row_missing" | "step_failed" | "held_done" | "target_not_found"> => {
+    targetFailure = undefined;
     // A forward pass on a row: a step that does not pass closes this pass, and no other (`./forward.ts`).
     const ownPass = row !== undefined && input.forward !== undefined;
     // A lasting step of this pass that landed.
@@ -494,6 +502,8 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
       let rowMissing = false;
       // The record refused this step as already done (`./forward.ts`).
       let heldDone = false;
+      // A forward pass on a row whose saved target is not present in the current view.
+      let targetMissing = false;
       if (built && "unresolved" in built) answered = { pass, status: "failed", resultCode: AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_UNRESOLVED_BINDING_CODE };
       else {
         const callId = `${input.callIdOf(member)}.pass.${pass}`;
@@ -509,7 +519,9 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
           else if (answer.result.resultReason === AUTOMATION_STUDIO_NODE_REPLAY_ROW_OWN_CONTROL_REASON) leftBehind = false;
         }
         heldDone = ownPass && answer.readable && input.forward?.answeredDone?.(answer.result.resultCode) === true;
-        const status = rowMissing ? "failed" : ends || heldDone ? "replayed" : answer.readable ? automationStudioNodeReplayStatus(answer.result.resultCode, mode) : "failed";
+        targetMissing = ownPass && !noMore && !heldDone && !rowMissing && isTargetNotFoundFailure(answer);
+        if (targetMissing && answer.readable) targetFailure = { step: member.position, evidence: answer.result.evidence };
+        const status = rowMissing || targetMissing ? "failed" : ends || heldDone ? "replayed" : answer.readable ? automationStudioNodeReplayStatus(answer.result.resultCode, mode) : "failed";
         answered = { pass, status, ...(answer.readable && answer.result.resultCode ? { resultCode: answer.result.resultCode } : {}) };
         observe(member, callId, answer, status, pass, mode);
         weigh(answer, mode);
@@ -525,6 +537,11 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
       if (rowMissing) {
         await comeBack(at, earlier);
         return landed && declaresNothing(member) ? "passed" : "row_missing";
+      }
+      if (targetMissing) {
+        await comeBack(at, earlier);
+        if (landed && declaresNothing(member)) return "passed";
+        return "target_not_found";
       }
       if (answered.status !== "replayed") {
         failed = true;
@@ -551,6 +568,17 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
       if (ran === "held_done") {
         skipped += 1;
         continue;
+      }
+      if (ran === "target_not_found") {
+        const named = plan.labels?.[count - 1] ?? `row ${count}`;
+        rowsFailed += 1;
+        rowsNotDone.push(named);
+        stopped = true;
+        if (targetFailure) {
+          stoppedAt = targetFailure.step;
+          targetNotFound = { step: targetFailure.step, row: named, evidence: targetFailure.evidence };
+        }
+        break;
       }
       if (ran === "row_missing" || ran === "step_failed") {
         const named = plan.labels?.[count - 1] ?? `row ${count}`;
@@ -615,7 +643,16 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     if ((stopped || rowsNotDone.length > 0) && !list.length) continue;
     outcomes.push(memberOutcome(member, list, input.modeOf(member), input.withheldBy, stoodStill && member === (ender ?? plan.members.at(-1))));
   }
-  return { outcomes, observations, ...(evidence ? { evidence } : {}), stopped, ...(input.forward && plan.kind === "list" ? { rows: { done: rowsDone, skipped, failed: rowsFailed } } : {}), ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}), ...(rowsStepFailed.length > 0 ? { rowsStepFailed } : {}) };
+  return { outcomes, observations, ...(evidence ? { evidence } : {}), stopped, ...(stoppedAt === undefined ? {} : { stoppedAt }), ...(targetNotFound ? { targetNotFound } : {}), ...(input.forward && plan.kind === "list" ? { rows: { done: rowsDone, skipped, failed: rowsFailed } } : {}), ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}), ...(rowsStepFailed.length > 0 ? { rowsStepFailed } : {}) };
+}
+
+/** Whether a forward-pass failure reports a missing row target (`environment.target_not_found`) rather than a card control or uncertain outcome. */
+function isTargetNotFoundFailure(answer: AutomationStudioFlowDraftReplayAnswer): boolean {
+  if (!answer.readable) return false;
+  const { result } = answer;
+  if (result.resultReason === AUTOMATION_STUDIO_NODE_REPLAY_ROW_CONTROL_NOT_FOUND_REASON || result.resultReason === "outcome_uncertain") return false;
+  if (result.failure?.code === "environment.target_not_found" || result.failure?.category === "target_not_found") return true;
+  return typeof result.evidence === "object" && result.evidence !== null && !Array.isArray(result.evidence) && result.evidence.code === "environment.target_not_found";
 }
 
 /** Whether a step says, in what it ran with, that it leaves nothing behind. One that says nothing has not said so. */

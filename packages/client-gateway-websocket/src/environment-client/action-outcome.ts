@@ -1,5 +1,5 @@
 import type { ClientGatewayActionResultStatus } from "@fluxiq/contracts/client-gateway";
-import type { JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 
 /**
@@ -22,6 +22,8 @@ export type EnvironmentActionOutcome = {
   acted?: false;
   view?: EnvironmentView;
   data?: JsonValue;
+  /** Optional non-secret confirmation facts about what the action did, shown to the model after screening. */
+  facts?: JsonObject;
   message?: string;
   error?: string;
 };

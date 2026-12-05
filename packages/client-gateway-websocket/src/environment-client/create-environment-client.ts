@@ -222,6 +222,7 @@ export function createEnvironmentClient(given: Environment, options: Environment
     }
     const payload: JsonObject = {};
     if (outcome.data !== undefined) payload.data = withoutEnvironmentSecretValues(outcome.data);
+    if (outcome.facts !== undefined) payload.facts = withoutEnvironmentSecretValues(outcome.facts) as JsonObject;
     let report: Report = { status: outcome.status ?? "succeeded", ...(outcome.message === undefined ? {} : { message: outcome.message }), ...(outcome.error === undefined ? {} : { error: outcome.error }), ...(outcome.status === "failed" && outcome.acted === false ? { failure: HOST_DID_NOTHING } : {}) };
     if (action.returns !== "data" || outcome.view !== undefined) {
       try {

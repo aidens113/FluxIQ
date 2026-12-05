@@ -50,6 +50,33 @@ describe("a caller's scope", () => {
     expect(verdicts).toEqual([{ permitted: false, missing: ["modify_existing"], requestId: null }, { permitted: true }]);
   });
 
+  it("states what scope.acts permits on outside_scope refusal, both when empty and when non-empty", async () => {
+    const { execute, reached } = domain();
+    const emptyScope = automationStudioAnswerFirstScopeGate({ permittedConsequences: [] }, execute);
+    const blockedEmpty = await emptyScope(call({ node: "orders.receipt", consequences: ["create_new"] }, gateSays));
+    expect(blockedEmpty).toMatchObject({
+      resultCode: "answer_first.outside_scope",
+      evidence: { ok: false, code: "answer_first.outside_scope", permittedConsequences: [] }
+    });
+    const emptyInstruction = String(((blockedEmpty as AutomationStudioLlmEvidenceToolExecutionResult).evidence as JsonObject).instruction);
+    expect(emptyInstruction).toContain("act this task may not do (create_new)");
+    expect(emptyInstruction).toContain("No lasting acts are permitted");
+    expect(emptyInstruction).toContain("consequences: []");
+    expect(code(await emptyScope(call({ node: "orders.receipt", consequences: [] }, gateSays)))).toBeUndefined();
+
+    const changeScope = automationStudioAnswerFirstScopeGate({ permittedConsequences: ["modify_existing", "create_new", "modify_existing"] }, execute);
+    const blockedChange = await changeScope(call({ node: "orders.refund", consequences: ["move_money", "move_money"] }, gateSays));
+    expect(blockedChange).toMatchObject({
+      resultCode: "answer_first.outside_scope",
+      evidence: { ok: false, code: "answer_first.outside_scope", permittedConsequences: ["modify_existing", "create_new"] }
+    });
+    const changeInstruction = String(((blockedChange as AutomationStudioLlmEvidenceToolExecutionResult).evidence as JsonObject).instruction);
+    expect(changeInstruction).toContain("act this task may not do (move_money)");
+    expect(changeInstruction).toContain("Permitted lasting acts: modify_existing, create_new");
+    expect(changeInstruction).toContain("consequences: []");
+    expect(reached).toHaveLength(1);
+  });
+
   it("with no sites, any site", async () => {
     const { execute, reached } = domain(() => "https://anywhere.example/");
     const gated = automationStudioAnswerFirstScopeGate({ permittedConsequences: [] }, execute);

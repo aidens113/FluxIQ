@@ -77,7 +77,7 @@ export async function runWorldClient(environment, makeWorld) {
       let outcome;
       try {
         const { facts, ...answered } = (await world.perform(action, refs, params)) ?? {};
-        outcome = answered;
+        outcome = facts === undefined ? answered : { ...answered, facts };
         Object.assign(entry, { status: answered.status ?? "succeeded", ...(answered.error === undefined ? {} : { error: answered.error }), ...(facts === undefined ? {} : { facts }) });
       } catch (error) {
         Object.assign(entry, { status: "failed", error: error instanceof Error ? error.message : String(error) });

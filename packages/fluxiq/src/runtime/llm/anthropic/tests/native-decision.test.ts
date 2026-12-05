@@ -218,4 +218,17 @@ describe("a judge continuing a decider sent as tools", () => {
     const { provider } = adapter([() => toolUseStreamReply([{ name: "core_check_answer", input: VERDICT }])]);
     expect(await failureOf(provider.runTask(decider()))).toMatchObject({ code: "llm.provider_output_invalid", reply: { case: "tool_call_check_only" } });
   });
+
+  it("derives summary from the assistant's preceding text when a valid tool call omits summary", async () => {
+    const { summary: _omit, ...withoutSummary } = decisionCall(DECISION).input;
+    const { provider } = adapter([() => toolUseStreamReply(
+      [{ name: "core_inspect_values", input: withoutSummary }],
+      "tool_use",
+      undefined,
+      "I will inspect the north shelf first. Then I will check the rest."
+    )]);
+    const result = await provider.runTask(decider()) as { response: { summary: string; decision: Record<string, unknown> } };
+    expect(result.response.summary).toBe("I will inspect the north shelf first.");
+    expect(result.response.decision).toEqual(DECISION.decision);
+  });
 });

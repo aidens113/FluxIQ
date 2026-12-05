@@ -701,4 +701,10 @@ describe("the policy where the result is a Flow", () => {
     const add = ((schema.oneOf as JsonObject[]).find((variant) => (variant.properties as JsonObject).toolId !== undefined)!.properties as JsonObject).add as JsonObject;
     expect(add.description).toContain("Not needed: a step that works joins the Flow by itself");
   });
+
+  it("explains how to chain a field from an earlier lookup or read step via amend_draft repeat and $row", () => {
+    const sentence = 'To pass a field from an earlier lookup or read step into a later step, use amend_draft to repeat the later step over the lookup step and bind the parameter to {"$row": "<column>"}.';
+    expect(AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION).toContain(sentence);
+    expect(sentence).not.toMatch(/\b(?:pages?|sites?|websites?|web\s*pages?|browsers?|tabs?|urls?|dom|selectors?|click(?:s|ed|ing)?|scroll(?:s|ed|ing)?|html|links?|hyperlinks?|pagers?|iframes?|xpath)\b/iu);
+  });
 });

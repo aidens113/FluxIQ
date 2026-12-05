@@ -29,7 +29,7 @@ export function environmentNodeDefinition(names: EnvironmentNames, name: string,
     id,
     version: "1.0.0",
     label: name,
-    description: action.description,
+    description: descriptionOf(action),
     category: "action",
     source: { kind: "importer", domainId: names.domainId, packageId: names.packageId, implementationKey: id },
     availability: { kind: "domain", domainId: names.domainId },
@@ -49,6 +49,22 @@ export function environmentNodeDefinition(names: EnvironmentNames, name: string,
     parameters: [...parametersOf(action), ...(action.returns === "data" ? [RECORD_OUTPUT] : [])],
     metadata: { domainId: names.domainId, outputId: id, ...(action.returns === "data" ? { recordsPath: ENVIRONMENT_RECORDS_PATH } : {}) }
   };
+}
+
+function descriptionOf(action: EnvironmentAction): string {
+  const base = action.description.trim();
+  const sentence = base.length === 0 ? "" : /[.!?]$/u.test(base) ? `${base} ` : `${base}. `;
+  if (action.lasting !== undefined) {
+    const consequences = environmentActConsequences([action.lasting]).map((each) => JSON.stringify(each)).join(", ");
+    return `${sentence}Lasting (${action.lasting}; consequences: [${consequences}]).`;
+  }
+  if (action.consequences === "declared") {
+    return `${sentence}Consequences vary by target (declare consequences, or [] when non-lasting).`;
+  }
+  if (action.consequences !== undefined) {
+    return `${sentence}Consequences vary when ${action.consequences.declaredWhen} is true (declare consequences, or [] when non-lasting).`;
+  }
+  return `${sentence}Non-lasting (consequences: []).`;
 }
 
 function parametersOf(action: EnvironmentAction): AutomationNodeParameter[] {

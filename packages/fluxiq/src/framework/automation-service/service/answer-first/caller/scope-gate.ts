@@ -37,12 +37,12 @@ const OUTSIDE_CODE = "answer_first.outside_scope";
 export function automationStudioAnswerFirstScopeGate(scope: AutomationStudioAnswerFirstCallerScope | undefined, execute: Execute): Execute {
   if (scope === undefined) return execute;
   const rule = automationStudioAnswerFirstScopeRule(scope);
-  const { notGranted, allowed, listed } = rule;
+  const { notGranted, permitted, allowed, listed } = rule;
   /** Where the page is, as the latest answer that said so put it. */
   let onPage: string | undefined;
   return async (call) => {
-    const declared = notGranted(declaredBy(call.value));
-    if (declared.length) return refused(`This was not done: it is an act this task may not do (${declared.join(", ")}). Find another way to the result that does not do that.`);
+    const declared = [...new Set(notGranted(declaredBy(call.value)))];
+    if (declared.length) return refused(outsideActInstruction(declared, permitted), { permittedConsequences: [...permitted] });
     const named = rule.bySite ? rule.hostsIn(call.value) : [];
     const outside = named.find((host) => !allowed(host));
     if (outside !== undefined) return refused(`This was not done: ${outside} is outside the sites this task may use (${listed}). Find another way to the result on those sites.`);
@@ -83,6 +83,16 @@ function locationOf(answer: JsonValue | AutomationStudioLlmEvidenceToolExecution
   return place === undefined ? undefined : hostOf(place);
 }
 
-function refused(instruction: string): AutomationStudioLlmEvidenceToolExecutionResult {
-  return { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: OUTSIDE_CODE, instruction }, effectApplied: false, targetsUnchanged: true, resultCode: OUTSIDE_CODE };
+function outsideActInstruction(declared: readonly string[], permitted: readonly AutomationStudioActionConsequence[]): string {
+  const scopeSummary = permitted.length === 0
+    ? "No lasting acts are permitted (non-lasting actions take consequences: [])."
+    : `Permitted lasting acts: ${permitted.join(", ")} (non-lasting actions take consequences: []).`;
+  const next = permitted.length === 0
+    ? "Find another way to the result that does not do that, or pass consequences: [] if the action is non-lasting."
+    : "Find another way to the result that does not do that.";
+  return `This was not done: it is an act this task may not do (${declared.join(", ")}). ${scopeSummary} ${next}`;
+}
+
+function refused(instruction: string, extra?: JsonObject): AutomationStudioLlmEvidenceToolExecutionResult {
+  return { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: OUTSIDE_CODE, instruction, ...extra }, effectApplied: false, targetsUnchanged: true, resultCode: OUTSIDE_CODE };
 }

@@ -28,7 +28,7 @@ describe("the change line", () => {
   it("says when a later read step becomes the result, and what was the result before", () => {
     const before = after(empty(), page(step(4), "c1", seats("A", 6), { place: "page=1" }));
     const later = after(before, page(step(7), "c2", [{ train: "8:05" }], { version: seatVersion([], "list:timetable", { train: "departure" }) }));
-    expect(automationStudioAnswerFirstResultChangeLine(before, later)).toBe("result 6 → 1 row: step 7 is a new read step and read unplaced read 1 (1); the result is now step 7's (it was step 4's).");
+    expect(automationStudioAnswerFirstResultChangeLine(before, later)).toBe("result 6 → 1 row: step 7 is a new read step and read unplaced read 1 (1); the result is now step 7's (it was step 4's; to combine separate reads into one result, pass recordOutput with the same datasetId and writeMode \"append\").");
   });
 
   it("names the pages of a working read that left with its step", () => {

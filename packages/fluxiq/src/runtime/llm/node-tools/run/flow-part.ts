@@ -161,16 +161,17 @@ export async function runAutomationStudioFlowDraftPart(input: AutomationStudioFl
   const replacement = passed && !input.signal?.aborted && readSince !== undefined ? input.forward?.completed?.({ from: range.from, to, callIds: invoked, readSince }) : undefined;
   const seen = input.forward && input.look ? await pageAsItStands(input, input.look) : undefined;
   if (seen?.after !== undefined) after = seen.after;
+  const lastEvidence = done.targetNotFound ? { step: done.targetNotFound.step, evidence: done.targetNotFound.evidence } : shown;
   const evidence: JsonObject = {
     ...seen?.view,
     ...(seen?.read === false ? { pageNotRead: true } : {}),
     ok: true, passed, from: range.from, to, steps: ran,
     ...(replacement === undefined ? {} : { sourceReplacement: replacement }),
     ...(stoppedAt === undefined ? {} : { stoppedAt }),
-    ...(shown ? { last: shown } : {}),
+    ...(lastEvidence ? { last: lastEvidence } : {}),
     ...(input.forward && done.rows ? { rows: done.rows } : {}),
     ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}),
-    instruction: input.forward ? forwardInstructionOf(range.from, to, stoppedAt, done.rows, rowsNotDone, rowsStepFailed, noRows) : instructionOf(range.from, to, stoppedAt)
+    instruction: input.forward ? forwardInstructionOf(range.from, to, stoppedAt, done.rows, rowsNotDone, rowsStepFailed, noRows, done.targetNotFound) : instructionOf(range.from, to, stoppedAt)
   };
   return {
     kind: "llm_evidence_tool_execution",
@@ -221,17 +222,19 @@ function instructionOf(from: number, to: number, stoppedAt: number | undefined):
  * What the model is told after a forward run: where it ran, how many rows it did and left out, and where it stopped.
  * Counts only; never that the Flow is tested or must be finished, because this is the work being done.
  */
-function forwardInstructionOf(from: number, to: number, stoppedAt: number | undefined, rows: { done: number; skipped: number; failed: number } | undefined, rowsNotDone: readonly string[], rowsStepFailed: readonly string[], noRows: boolean): string {
+function forwardInstructionOf(from: number, to: number, stoppedAt: number | undefined, rows: { done: number; skipped: number; failed: number } | undefined, rowsNotDone: readonly string[], rowsStepFailed: readonly string[], noRows: boolean, targetNotFound?: { step: number; row: string }): string {
   const part = from === to ? `Step ${from}` : `Steps ${from} to ${to}`;
   const counted = rows ? ` Rows: ${rows.done} done, ${rows.skipped} skipped as already done, ${rows.failed} failed.` : "";
   const quoted = (names: readonly string[]): string => names.map((row) => JSON.stringify(row)).join(", ");
-  const notFound = rowsNotDone.filter((row) => !rowsStepFailed.includes(row));
+  const remainingNotDone = targetNotFound && rowsNotDone.at(-1) === targetNotFound.row ? rowsNotDone.slice(0, -1) : rowsNotDone;
+  const notFound = remainingNotDone.filter((row) => !rowsStepFailed.includes(row));
   const notDone = [
     notFound.length > 0 ? ` These rows were not done, because each one's own control could not be found, and nothing was done to them: ${quoted(notFound)}.` : "",
     rowsStepFailed.length > 0 ? ` These rows were not finished, because a step failed on each one, so look at what the view shows for them: ${quoted(rowsStepFailed)}.` : "",
-    rowsNotDone.length > 0 ? " See to them another way, or say in your answer that they were not done." : ""
+    notFound.length > 0 || rowsStepFailed.length > 0 ? " See to them another way, or say in your answer that they were not done." : ""
   ].join("");
   if (noRows) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the list it repeats over answered no rows, so nothing of the repeat was sent, and nothing after it. The view is where the last step left it.${counted}${notDone}`;
+  if (targetNotFound && stoppedAt !== undefined) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt} on ${JSON.stringify(targetNotFound.row)}: its target was not found in the current view, so nothing was done to it and remaining rows were not run. Narrow the source list with the environment's filter controls before reading or move to where that row appears before running forward.${counted}${notDone}`;
   if (stoppedAt !== undefined) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the view is where that step left it, and nothing after it was sent.${counted}${notDone}`;
   return notDone
     ? `${part} ran forward from where the view stood, on what was not done yet, and went on past the rows it could not do.${counted}${notDone}`

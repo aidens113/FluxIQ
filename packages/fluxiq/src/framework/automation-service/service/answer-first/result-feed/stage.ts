@@ -52,7 +52,7 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
     declaration: () => declaration === undefined ? undefined : structuredClone(declaration),
     processing: () => bound === undefined ? undefined : structuredClone(bound),
     storedProcessing: () => bound === undefined || stored === undefined ? undefined : structuredClone(stored),
-    readiness: () => readiness,
+    readiness: (): AutomationStudioAnswerFirstResultReadiness => declaration !== undefined && declaration.task === null && !requiresData ? { state: "not-applicable" } : readiness,
     /** How the latest evaluation named the result's fields (`./column-names.ts`, t1074); absent before one. */
     naming: () => named,
     active: () => declaration !== undefined && (declaration.task !== null || requiresData),
@@ -112,13 +112,17 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       if (declaration === undefined) return { ok: false, reason: "This is a legacy task; use its existing processing tool." };
       if (process === null) {
         if (requiresData) return { ok: false, reason: "An explicit records/data-output requirement cannot be replaced by action-only N/A." };
-        if (declaration.task === null) return { ok: true, changed: false };
+        if (declaration.task === null) {
+          readiness = { state: "not-applicable" };
+          return { ok: true, changed: false };
+        }
         if (declaration.task.process !== undefined) return { ok: false, reason: "Action-only N/A cannot erase an existing data declaration, including invalid or unresolved criteria. Repair its evidence or binding explicitly." };
         if (!why?.trim()) return { ok: false, reason: "The first action-only declaration needs why explaining the requested goal has no data answer." };
         if (!Number.isSafeInteger(declaration.revision + 1)) return { ok: false, reason: "The processing revision is invalid; repair its provenance." };
         declaration = { ...declaration, revision: declaration.revision + 1, task: null };
         cached = undefined;
         bound = undefined;
+        readiness = { state: "not-applicable" };
         return { ok: true, changed: true };
       }
       if (!schema) return { ok: false, reason: "Capture the result's full retained schema before amending its data declaration." };

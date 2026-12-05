@@ -2,7 +2,7 @@
 // made-up tools and words: what the model wrote, key for key, and nothing it saw on a page.
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
-import { automationStudioLlmDecisionInputValueOf, automationStudioLlmDecisionRead } from "../index.ts";
+import { automationStudioLlmDecisionInputValueOf, automationStudioLlmDecisionRead, automationStudioLlmNormalizedCompleteDecision } from "../index.ts";
 
 const runNode = { toolId: "core.run_node", inputSchema: { type: "object", additionalProperties: false, required: ["node", "parameters", "consequences"], properties: { node: { enum: ["lib.output.read_list", "lib.output.snapshot", "lib.output.next_page"] }, parameters: { type: "object" }, consequences: { type: "array" } } } as JsonObject };
 const loopDecision = { toolId: "core.loop_decision", inputSchema: { type: "object", additionalProperties: false, required: ["decision"], properties: { decision: { enum: ["continue", "ask_person"] }, why: { type: "string" }, question: { type: "string" } } } as JsonObject };
@@ -70,5 +70,36 @@ describe("a key of the tool's input beside input, as before", () => {
     const read = automationStudioLlmDecisionRead({ kind: "callId", toolId: "core.find_text", input: {}, query: "cups" }, tools);
     expect(read.decision).toMatchObject({ kind: "tool_call", toolId: "core.find_text", input: { query: "cups" } });
     expect(read.readings.map((one) => one.code)).toEqual(["kind_inferred", "keys_folded"]);
+  });
+});
+
+describe("flat complete.processing normalization", () => {
+  it("wraps flat processing with sibling why into { process, why }", () => {
+    const normalized = automationStudioLlmNormalizedCompleteDecision(
+      {
+        kind: "complete",
+        result: { answer: "Five rows." },
+        processing: { where: [{ field: "branch", matches: "^Eastmoor$" }], columns: ["name"], minRows: 0 },
+        why: "Filtered to Eastmoor."
+      },
+      "Found five rows.",
+      "Found five rows.",
+      { type: "object", properties: { answer: { type: "string" } } }
+    );
+    expect(normalized).toEqual({
+      kind: "complete",
+      result: { answer: "Five rows." },
+      processing: {
+        process: { where: [{ field: "branch", matches: "^Eastmoor$" }], columns: ["name"], minRows: 0 },
+        why: "Filtered to Eastmoor."
+      }
+    });
+  });
+
+  it("leaves properly nested processing untouched and skips normalization when why is absent", () => {
+    const nested = { kind: "complete", result: {}, processing: { process: { minRows: 0 }, why: "Ok." } };
+    expect(automationStudioLlmNormalizedCompleteDecision(nested, "Done.", "Done.")).toEqual(nested);
+    const noWhy = { kind: "complete", result: {}, processing: { minRows: 0 } };
+    expect(automationStudioLlmNormalizedCompleteDecision(noWhy, "Done.", "Done.")).toEqual(noWhy);
   });
 });

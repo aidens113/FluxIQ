@@ -19,6 +19,8 @@ import type { AutomationStudioAnswerFirstCallerScope } from "../../flow-bootstra
 export type AutomationStudioAnswerFirstScopeRule = {
   /** The classes among `classes` the scope does not grant. */
   notGranted(classes: readonly unknown[]): AutomationStudioActionConsequence[];
+  /** The lasting consequence classes the scope grants, deduplicated in declared order. */
+  permitted: readonly AutomationStudioActionConsequence[];
   /** Whether the scope names its sites, so that addresses are held to them. */
   bySite: boolean;
   allowed(host: string): boolean;
@@ -31,10 +33,12 @@ export type AutomationStudioAnswerFirstScopeRule = {
 };
 
 export function automationStudioAnswerFirstScopeRule(scope: AutomationStudioAnswerFirstCallerScope): AutomationStudioAnswerFirstScopeRule {
-  const granted = new Set<string>(scope.permittedConsequences);
+  const permitted = [...new Set(scope.permittedConsequences)];
+  const granted = new Set<string>(permitted);
   const sites = scope.sites === undefined ? undefined : { acts: [], sites: [...scope.sites] };
   return {
     notGranted: (classes) => classes.filter((each): each is AutomationStudioActionConsequence => isAutomationStudioActionConsequence(each) && !granted.has(each)),
+    permitted,
     bySite: sites !== undefined,
     allowed: (host) => sites === undefined || fluxNodeScopeAllowsSite(sites, host),
     hostOf,

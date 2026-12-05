@@ -248,7 +248,16 @@ function parseToolCall(call: AutomationStudioAnthropicToolCall, usage: Automatio
   const read = automationStudioLlmDecisionFromToolCall(tools, call);
   if (!read.ok) throw automationStudioAnthropicPaidFailure("llm.provider_output_invalid", usage, { case: read.reason === "unknown_tool" ? "tool_call_unknown" : "content_not_object", finishReason: "tool_use", contentChars, usage });
   if (usage.inputTokens! > request.tokenLimits.maxInputTokens || usage.totalTokens! > request.tokenLimits.maxTotalTokens) throw automationStudioAnthropicPaidFailure("llm.provider_usage_limit_exceeded", usage);
-  return automationStudioAnthropicTaskAnswer(read.response, request, usage, contentChars, "tool_use");
+  const response = read.response.summary === undefined && call.precedingText
+    ? { ...read.response, summary: fallbackSummaryFromText(call.precedingText) }
+    : read.response;
+  return automationStudioAnthropicTaskAnswer(response, request, usage, contentChars, "tool_use");
+}
+
+function fallbackSummaryFromText(text: string): string {
+  const firstLine = text.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length > 0) ?? "";
+  const compact = firstLine.replace(/\s+/gu, " ");
+  return compact.match(/^.+?[.!?](?:\s|$)/u)?.[0]?.trim() ?? compact;
 }
 
 /**

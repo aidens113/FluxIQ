@@ -1,5 +1,6 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import { automationStudioLlmEvidenceIsOpeningCallId } from "../../../../runtime/agents/index.ts";
+import { CORE_SHOW_MORE_TOOL_ID } from "../../../../runtime/environment-nodes/index.ts";
 import { automationStudioEvidenceBuildScope, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
 import { environmentRowsRange } from "../../data/index.ts";
 import { environmentRouteState } from "../../host-runtime/index.ts";
@@ -40,6 +41,15 @@ export function runEnvironmentShowMore(context: EnvironmentCallContext, input: {
   if (rows?.ok === false) return environmentRefusal(rows.code, rows.message);
   if (rows !== undefined) return { kind: "llm_evidence_tool_execution", evidence: rows.evidence, effectApplied: false, resultCode: "core.show_more.shown" };
   const more = context.views.showMore(scope, input.value);
-  if (!more.ok) return environmentRefusal(more.code, more.message);
+  if (!more.ok) {
+    if (more.code === `${CORE_SHOW_MORE_TOOL_ID}.unknown_run`) {
+      const viewWord = context.environment.words.view;
+      return environmentRefusal(
+        more.code,
+        `${more.message} ${CORE_SHOW_MORE_TOOL_ID} only pages captured data runs ("rows-N" or "rows-N-left-out") or a collapsed run id shown in the current ${viewWord}, never a ${viewWord} group like "top".`
+      );
+    }
+    return environmentRefusal(more.code, more.message);
+  }
   return { kind: "llm_evidence_tool_execution", evidence: { more: more.text, range: more.range, total: more.total }, effectApplied: false, resultCode: "core.show_more.shown" };
 }
