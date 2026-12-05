@@ -136,6 +136,39 @@ describe("a tool call read back", () => {
         decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.2", input: { node: "web.click", parameters: {} } }
       }
     });
+
+    const duplicateSummary = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        callId: "step.osrs.3",
+        summary: "Outer summary.",
+        input: { node: "web.click", parameters: {}, summary: "Duplicate inner summary." }
+      }
+    });
+    expect(duplicateSummary).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Outer summary.",
+        decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.3", input: { node: "web.click", parameters: {} } }
+      }
+    });
+
+    const leakedSiblings = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        callId: "step.osrs.4",
+        input: "{\"node\": \"web.click\", \"parameters\": {\"target\": {\"handle\": \"t247\"}}, \"consequences\": []}, \"summary\": \"Open Accounts.\", \"act\": \"a1\"}"
+      }
+    });
+    expect(leakedSiblings).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Open Accounts.",
+        decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.4", act: "a1", input: { node: "web.click", parameters: { target: { handle: "t247" } }, consequences: [] } }
+      }
+    });
   });
 });
 

@@ -22,14 +22,25 @@ function toolInnerInputShape(tool: AutomationStudioLlmDecisionTool): { expectsOb
   };
 }
 
-/** Parses a stringified JSON object when a model serialized a tool's nested `input` object as text. */
-function parseObjectString(value: unknown): Record<string, unknown> | undefined {
+/**
+ * Parses a stringified JSON object when a model serialized a tool's nested `input` object as text,
+ * or leaked sibling tool keys after its closing brace (`{"node":...}, "summary":"...", "act":"a1"}`).
+ */
+function parseInputString(value: unknown): { input: Record<string, unknown>; siblings?: Record<string, unknown> } | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return isRecord(parsed) ? parsed : undefined;
+    return isRecord(parsed) ? { input: parsed } : undefined;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  try {
+    const wrapped: unknown = JSON.parse(`{"input":${trimmed}`);
+    if (!isRecord(wrapped) || !isRecord(wrapped.input)) return undefined;
+    const { input, ...siblings } = wrapped;
+    return { input, siblings };
   } catch (error) {
     if (error instanceof SyntaxError) return undefined;
     throw error;
@@ -47,10 +58,18 @@ export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioL
   let summary = call.input.summary;
   const innerShape = toolInnerInputShape(tool);
   if (innerShape.expectsObject) {
-    const parsed = parseObjectString(decision.input);
-    if (parsed !== undefined) decision.input = parsed;
-    if (summary === undefined && !innerShape.declaresSummary && isRecord(decision.input) && typeof decision.input.summary === "string") {
-      summary = decision.input.summary;
+    const parsed = parseInputString(decision.input);
+    if (parsed !== undefined) {
+      decision.input = parsed.input;
+      if (parsed.siblings) {
+        if (summary === undefined && typeof parsed.siblings.summary === "string") summary = parsed.siblings.summary;
+        for (const [key, value] of Object.entries(parsed.siblings)) {
+          if (key !== "summary" && key !== "kind" && key !== "toolId" && decision[key] === undefined) decision[key] = value;
+        }
+      }
+    }
+    if (!innerShape.declaresSummary && isRecord(decision.input) && typeof decision.input.summary === "string") {
+      if (summary === undefined) summary = decision.input.summary;
       const { summary: _lifted, ...rest } = decision.input;
       decision.input = rest;
     }

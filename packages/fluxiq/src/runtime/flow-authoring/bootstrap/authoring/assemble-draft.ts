@@ -217,9 +217,12 @@ export function assembleAutomationStudioFlowDraftPlan(input: {
   // honour, since the Flow would run the step on nothing or on the wrong value,
   // and an input tested with two values.
   if (issues.length) return { issues: all, locator, ...(built ? { refusedPlan: built } : {}) };
-  const referenced = assembled.plan ? withNodeOutputReferences(assembled.plan, draftStepIdByNodeKey(steps, assembled.plan)) : undefined;
+  const stepIds = assembled.plan ? draftStepIdByNodeKey(steps, assembled.plan) : undefined;
+  const referenced = assembled.plan && stepIds ? withNodeOutputReferences(assembled.plan, stepIds) : undefined;
+  // A single-page read recorded with `writeMode: replace` and later wrapped in a draft repeat must append across passes.
+  const appending = referenced && stepIds ? withAppendingRepeatedRecordOutputs(referenced, stepIds, repeatSpans(input.steps), input.registry, input.resolution) : undefined;
   // The result processing, on every record output it applies to (header of `./result-processing/plan.ts`, t970).
-  const processed = referenced ? automationStudioFlowBootstrapPlanWithResultProcessing(referenced, input.resultProcessing) : undefined;
+  const processed = appending ? automationStudioFlowBootstrapPlanWithResultProcessing(appending, input.resultProcessing) : undefined;
   const plan = processed?.plan;
   return {
     ...(plan ? { plan, draftStepIdByNodeKey: draftStepIdByNodeKey(steps, plan) } : {}),
@@ -540,6 +543,43 @@ function withNodeOutputReferences(plan: AutomationStudioFlowBootstrapPlan, stepI
     if (parameters === node.parameters) return node;
     changed = true;
     return { ...node, parameters };
+  });
+  return changed ? { ...plan, subflows: [{ ...first, nodes }, ...rest] } : plan;
+}
+
+/**
+ * Promotes `recordOutput.writeMode: "replace"` to `"append"` for draft steps placed inside a `repeat` span:
+ * `amend_draft` wraps already-recorded exploration reads into a loop without a verb to rewrite `writeMode`,
+ * and `record_output.replace_in_repeat` forbids replacing rows on every pass of a loop.
+ */
+function withAppendingRepeatedRecordOutputs(
+  plan: AutomationStudioFlowBootstrapPlan,
+  stepIdByKey: Readonly<Record<string, string>>,
+  spans: readonly ReadonlySet<string>[],
+  registry: AutomationStudioNodeRegistry,
+  resolution: AutomationStudioNodeRegistryResolution
+): AutomationStudioFlowBootstrapPlan {
+  if (!spans.length) return plan;
+  const repeatedIds = new Set<string>();
+  for (const span of spans) for (const id of span) repeatedIds.add(id);
+  const [first, ...rest] = plan.subflows;
+  if (!first) return plan;
+  let changed = false;
+  const nodes = first.nodes.map((node) => {
+    const stepId = stepIdByKey[node.key];
+    if (!stepId || !repeatedIds.has(stepId) || !node.parameters) return node;
+    const definition = registry.get(node.definitionId, resolution);
+    if (!definition) return node;
+    let updated: JsonObject | undefined;
+    for (const parameter of definition.parameters) {
+      if (parameter.ui?.control !== "record-output") continue;
+      const value = node.parameters[parameter.id];
+      if (typeof value !== "object" || value === null || Array.isArray(value) || (value as JsonObject).writeMode !== "replace") continue;
+      updated = { ...(updated ?? node.parameters), [parameter.id]: { ...(value as JsonObject), writeMode: "append" } };
+    }
+    if (!updated) return node;
+    changed = true;
+    return { ...node, parameters: updated };
   });
   return changed ? { ...plan, subflows: [{ ...first, nodes }, ...rest] } : plan;
 }

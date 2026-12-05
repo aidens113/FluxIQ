@@ -164,3 +164,36 @@ describe("a draft step that ran a saved part", () => {
     expect(assembled.issues.map((issue) => issue.code)).toContain("flow_script.unknown_node");
   });
 });
+
+describe("repeated draft reads with writeMode replace", () => {
+  const withLoops = new AutomationStudioNodeRegistry();
+  for (const definition of webDomainNodeDefinitionsFixture()) withLoops.register(definition);
+  const recordOutput = JSON.stringify({ datasetId: "items", writeMode: "replace", schema: { schemaVersion: "0.1", fields: [{ id: "title", label: "Title", valueType: "string" }] } });
+  const writeRead = (draftStep: AutomationStudioFlowDraftStep): AutomationStudioFlowDraftWrittenStep | undefined => {
+    if (draftStep.actionId === "read") {
+      return {
+        description: "read listings",
+        node: "web.output.dom-extract_list",
+        entries: [{ key: "extractList", value: JSON.stringify({ item: ".row", fields: { title: ".title" } }) }, { key: "recordOutput", value: recordOutput }]
+      };
+    }
+    return write(draftStep);
+  };
+
+  it("promotes writeMode replace to append inside a draft repeat span while leaving unrepeated reads replace", () => {
+    const repeated: AutomationStudioFlowDraftStep[] = [
+      { ...step(1, "press", { target: "#open-list" }), id: "s1" },
+      { ...step(2, "read", {}), id: "s2", routing: { kind: "repeat", through: "s3", while: "s3", most: 10 } },
+      { ...step(3, "press", { target: "a.next" }), id: "s3" }
+    ];
+    const loopedPlan = assembleAutomationStudioFlowDraftPlan({ steps: repeated, write: writeRead, registry: withLoops, resolution, summary: "Read 10 pages" });
+    expect(loopedPlan.issues.filter((issue) => issue.severity === "error")).toEqual([]);
+    const loopedRead = loopedPlan.plan?.subflows[0]?.nodes.find((node) => node.definitionId === "web.output.dom-extract_list");
+    expect((loopedRead?.parameters?.recordOutput as Record<string, unknown> | undefined)?.writeMode).toBe("append");
+
+    const singlePlan = assembleAutomationStudioFlowDraftPlan({ steps: [{ ...step(1, "read", {}), id: "s1" }], write: writeRead, registry: withLoops, resolution, summary: "Read 1 page" });
+    expect(singlePlan.issues.filter((issue) => issue.severity === "error")).toEqual([]);
+    const singleRead = singlePlan.plan?.subflows[0]?.nodes.find((node) => node.definitionId === "web.output.dom-extract_list");
+    expect((singleRead?.parameters?.recordOutput as Record<string, unknown> | undefined)?.writeMode).toBe("replace");
+  });
+});
