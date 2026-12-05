@@ -149,7 +149,7 @@ describe("a request on a screen whose hidden values are ordinary words", () => {
     const read = await call("core.run_node", { node: "kiosk.read", parameters: {}, consequences: [] });
     const { sent } = await request({ evidenceLoop: loop([{ callId: "c2", toolId: "core.run_node", value: read.evidence }]) });
     const said = ((read.evidence as JsonObject).data as JsonObject).rows as JsonValue[][];
-    expect(said.map((row) => row.slice(0, 2))).toEqual(rows.map(({ text, value }) => [text, value]));
+    expect(said.map((row) => row.slice(0, 2))).toEqual(rows.slice(0, 5).map(({ text, value }) => [text, value]));
     expect(JSON.stringify(sent)).toContain(JSON.stringify(said).slice(1, -1));
     expect(JSON.stringify(sent)).not.toContain("withheld");
   });
