@@ -8,7 +8,6 @@ import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_USD";
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_SCOPE";
-export const AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD = 0.1;
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD = 10;
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -17,15 +16,18 @@ function processEnvironment(): Environment {
   return (globalThis as { process?: { env?: Environment } }).process?.env ?? {};
 }
 
-/** An environment ceiling exists only when the host explicitly marks this runtime as test. */
+/**
+ * An environment ceiling exists only when the host explicitly marks this runtime as test and sets a value.
+ * Marked as test with no value there is no test ceiling: the run's budget (the one default, $0.25 per task) applies.
+ */
 export function resolveAutomationStudioLlmTestRunCostCeilingUsd(env: Environment = processEnvironment()): number | undefined {
   if (env[AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV] !== "test") return undefined;
   const raw = env[AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV];
-  if (raw === undefined || raw.trim() === "") return AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD;
+  if (raw === undefined || raw.trim() === "") return undefined;
   const text = raw.trim();
   const value = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
   if (!Number.isFinite(value) || value <= 0 || value > AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD) {
-    throw new Error(`${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV} must be a positive number of US dollars no larger than ${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD}, such as 0.10. Unset it to use the test default of $0.10.`);
+    throw new Error(`${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV} must be a positive number of US dollars no larger than ${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD}, such as 0.10. Unset it to use the run's own budget.`);
   }
   return value;
 }

@@ -13,9 +13,10 @@ import { findLoansSpec } from "../../../service/fluxnode/tests/library-lane.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 const cleanups: (() => Promise<void>)[] = [];
-// A Lab-scoped run is the one whose calls are added to the Flow's record: the scope is the process's, as the Lab sets it.
+// A Lab-scoped run is the one whose calls are added to the Flow's record: the scope and ceiling are the process's, as the Lab sets them.
 beforeEach(() => {
   vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", "test");
+  vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", "0.25");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();

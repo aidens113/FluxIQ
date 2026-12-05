@@ -19,9 +19,9 @@ describe("budget", () => {
   it("does not raise the default for a higher setting", () => {
     expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 9, env: {} })).toBe(0.25);
   });
-  it("holds a Lab-scoped ceiling, and its default of $0.10", () => {
+  it("holds an explicit Lab-scoped ceiling, and falls back to the $0.25 default when unset", () => {
     expect(automationStudioAnswerFirstBudgetUsd({ env: lab("0.2") })).toBe(0.2);
-    expect(automationStudioAnswerFirstBudgetUsd({ env: lab() })).toBe(0.1);
+    expect(automationStudioAnswerFirstBudgetUsd({ env: lab() })).toBe(0.25);
   });
   it("ignores the ceiling variable outside the test scope", () => {
     expect(automationStudioAnswerFirstBudgetUsd({ env: { FLUXIQ_LLM_RUN_COST_CEILING_USD: "0.05" } })).toBe(0.25);

@@ -2660,10 +2660,6 @@
       "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD": {
         "class": "rule",
         "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
-      },
-      "AUTOMATION_STUDIO_LLM_TEST_RUN_COST_CEILING_DEFAULT_USD": {
-        "class": "rule",
-        "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
       }
     },
     "packages/fluxiq/src/flows/authoring/model/validation/adaptation.ts": {
