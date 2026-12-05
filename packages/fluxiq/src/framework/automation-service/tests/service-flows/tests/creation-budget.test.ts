@@ -94,8 +94,9 @@ async function assertBudget(loaded: Runtime, service: Service, flow: AutomationS
   expect(creation.purse.carriedUsd).toBe(carriedUsd);
   await creation.run(async () => {
     const wholeFlow = loaded.automationStudioLlmCurrentFlowPurse();
-    if (process.env.FLUXIQ_LLM_RUN_COST_CEILING_SCOPE === "test") {
-      expect(wholeFlow?.ceilingUsd).toBe(loaded.model.resolveAutomationStudioLlmTestRunCostCeilingUsd());
+    const labCeiling = loaded.model.resolveAutomationStudioLlmTestRunCostCeilingUsd();
+    if (labCeiling !== undefined) {
+      expect(wholeFlow?.ceilingUsd).toBe(labCeiling);
       expect(wholeFlow?.spentUsd()).toBe(carriedUsd);
     } else expect(wholeFlow).toBeUndefined();
     const held = creation.purse.hold({ projectedCostUsd: expected - carriedUsd, estimatedInputTokens: 100, maxOutputTokens: 10 });
@@ -116,7 +117,7 @@ describe("public service fresh Flow budget propagation", () => {
     await assertBudget(loaded, service, flow, 0.25, 0.19);
   });
 
-  it.each([[undefined, 0.1], ["0.05", 0.05]] as const)("uses the isolated default or explicit lower host ceiling %s", async (value, expected) => {
+  it.each([[undefined, 0.25], ["0.05", 0.05]] as const)("uses the one default budget when unset, or an explicit lower host ceiling %s", async (value, expected) => {
     const loaded = await runtime(value);
     const { flow, service } = await createFlow(loaded);
     expect(flow.metadata?.adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: expected });
