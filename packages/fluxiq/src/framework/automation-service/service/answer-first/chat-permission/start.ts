@@ -32,7 +32,7 @@ export async function automationStudioAnswerFirstPermissionAtStart(input: {
   permissions: Pick<AutomationStudioFlowBootstrapActionPermissions, "askAtStart">;
   /** A carried-on attempt, already under way: nothing is asked. */
   carriedOn: boolean;
-}): Promise<AutomationStudioFlowBootstrapStartPermission> {
+}): Promise<AutomationStudioFlowBootstrapStartPermission & { declined: readonly string[] }> {
   const chat = automationStudioAnswerFirstChatPermissionOf(input.owner, input.stores);
   const instruction = automationStudioAnswerFirstChatInstruction(input.instructionText);
   const request = await automationStudioAnswerFirstChatStartRequest({ chat, projectId: input.projectId, flowId: input.flowId, instruction, taskActs: input.taskActs });
@@ -45,5 +45,8 @@ export async function automationStudioAnswerFirstPermissionAtStart(input: {
       /* best-effort: the next attempt takes the classes from the chat's reading again. */
     }
   }
-  return start;
+  // What the person refused that this task needs: the answer to the question just put, and what the chat already held of an earlier no.
+  const needed = new Set<string>(start.classes ?? request.classes ?? []);
+  const declined = start.outcome === "declined" ? [...(start.asked?.missing ?? [])] : (request.held?.declined ?? []).filter((each) => needed.has(each));
+  return { ...start, declined };
 }

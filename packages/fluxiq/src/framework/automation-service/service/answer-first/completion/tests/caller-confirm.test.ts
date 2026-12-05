@@ -15,7 +15,7 @@ function made(confirm: Parameters<typeof automationStudioAnswerFirstCompletionCh
     instructions: "List the books on loan",
     rows: async () => ({ datasetId: "dataset.1", totalRows: rows.length, truncated: false, columns, rows }),
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     judge: async () => {
@@ -79,7 +79,7 @@ describe("a caller's check", () => {
     const check = automationStudioAnswerFirstCompletionCheck({
       instructions: "List the books on loan",
       rows: async () => ({ datasetId: "dataset.1", totalRows: 1, truncated: false, columns, rows: [{ title: "Atlas" }] }),
-      acts: () => [], readsRan: () => true, endView: async () => undefined, witnesses: () => ({}), purse, say: () => undefined,
+      acts: () => [], endView: async () => undefined, witnesses: () => ({}), purse, say: () => undefined,
       judge: async (summary) => {
         judgedRows = summary.rows?.rows.length;
         return { verdict: "yes", reason: "Fine.", checkedWhat: "the list" };
@@ -139,7 +139,7 @@ describe("the judge's mode", () => {
     const check = automationStudioAnswerFirstCompletionCheck({
       instructions: "List the books on loan",
       rows: async () => ({ totalRows: 0, truncated: false, columns: [], rows: [] }),
-      acts: () => [], readsRan: () => false, endView: async () => undefined, witnesses: () => ({}), purse, say: () => undefined,
+      acts: () => [], endView: async () => undefined, witnesses: () => ({}), purse, say: () => undefined,
       judge: async () => { throw new Error("no judge"); },
       confirm: { judge: "off" }
     });

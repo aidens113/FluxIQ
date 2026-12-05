@@ -68,7 +68,7 @@ import { AutomationStudioJudgeEvidenceOrigins } from "../../../../../runtime/res
 type Execute = AutomationStudioHarnessOptionLoopBinding["executeTool"];
 
 const NO_RESET_CODE = "answer_first.no_reset";
-const NO_RESET_SAID = "This call would have put the page back to an earlier place, and an attempt goes on from the page as it stands, so nothing was sent and the page did not move. Carry on from here; to work on another page, go to it with an ordinary call.";
+const NO_RESET_SAID = "This call would have put the environment back to an earlier state, and an attempt goes on from the state as it stands, so nothing was sent and nothing changed. Carry on from here; to work on another part of the environment, move to it with an ordinary call.";
 
 /** The keys a search's and a description's answer hold what they found under (header): the web domain's own (`domain/.../page-find/search.ts`, `domain/.../describe`). */
 const FOUND_KEY = "found";

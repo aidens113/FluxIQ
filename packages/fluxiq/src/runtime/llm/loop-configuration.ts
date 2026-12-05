@@ -165,6 +165,11 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    */
   purse?: AutomationStudioLlmBuildPurse;
   completionSchema?: JsonObject;
+  /**
+   * Whether a completion carries the task's result processing (`processing`, `./evidence-loop-decision.ts`): `required` while the
+   * attempt holds no declaration, `optional` once it holds one. Absent, a completion has no such member.
+   */
+  completionProcessing?: () => "required" | "optional";
   minToolCalls?: number;
   propagateDecisionErrors?: boolean;
   // There is no setting for steps in a row without progress (t1049). Such a
@@ -235,7 +240,7 @@ export type AutomationStudioLlmEvidenceLoopInput = {
      * and the decisions the loop may still make after this one (`turnsLeft`,
      * t743), so a check that would ask for more work knows whether there is
      * room for it. */
-    context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined }
+    context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined; processing?: JsonObject | undefined }
   ): AutomationStudioLlmEvidenceCompletionCheck | Promise<AutomationStudioLlmEvidenceCompletionCheck>;
   /**
    * What a tool call that throws, or returns what is not a result, does.
@@ -504,7 +509,7 @@ export function automationStudioLlmEvidenceLoopRouteChecked(input: AutomationStu
   const routeCheck = input.draft === false ? undefined : input.draft?.routeCheck;
   if (!routeCheck) return input;
   const check = input.checkCompletion;
-  const checked = async (result: JsonObject, context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined }): Promise<AutomationStudioLlmEvidenceCompletionCheck> =>
+  const checked = async (result: JsonObject, context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined; processing?: JsonObject | undefined }): Promise<AutomationStudioLlmEvidenceCompletionCheck> =>
     await routeCheck(context.steps) ?? (check ? check.call(input, result, context) : { ok: true });
   const testRefused = (refusal: unknown): void => {
     const inner = (check as { testRefused?: unknown } | undefined)?.testRefused;

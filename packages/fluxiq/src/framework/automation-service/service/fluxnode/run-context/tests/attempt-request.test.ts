@@ -39,10 +39,13 @@ describe("fluxNodeAttemptRequest", () => {
       ["a property", { outputs: { type: "object" as const, properties: { price: { type: "number" as const } }, additionalProperties: false } }],
       ["a list", { outputs: { type: "array" as const } }],
       ["a value that may be null", { outputs: { type: ["object" as const, "null" as const], additionalProperties: false } }],
-      ["no lasting act granted", { scope: { acts: [] } }],
-      ["a goal that asks for rows", { goal: "Renew my card and extract my loans." }]
+      ["no lasting act granted", { scope: { acts: [] } }]
     ])("is not made for %s", (_what, over) => {
       expect(fluxNodeAttemptRequest({ ...nothingBack, ...over }, undefined)).not.toHaveProperty("taskProcessing");
+    });
+
+    it("is made whatever words the goal uses, since only the spec's outputs say whether rows are asked for", () => {
+      expect(fluxNodeAttemptRequest({ ...nothingBack, goal: "Renew my card and extract my loans, rows and columns." }, undefined)).toHaveProperty("taskProcessing", null);
     });
 
     it("is not made for a task known by its words, whose kept declaration other requests share, nor over the client's own", () => {

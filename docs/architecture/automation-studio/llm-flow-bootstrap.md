@@ -1677,16 +1677,11 @@ catalog was ranked against the instruction and filled to a byte budget (64
 entries for an evidence-guided build), and an entry's text was cut or
 condensed. The only bound on the request is now the model's context window: a
 request over it is refused before it is sent, with its size, and is never
-trimmed (`runtime/llm/harness/run.ts`). The instruction is still read for one
-thing: a capability it asks for (to enter, choose, press, verify and so on) that
-no offered node provides is recorded in `catalogSelection.missingRequiredTerms`
-(`runtime/flow-authoring/bootstrap/plan/required-terms.ts`), and generation fails before
-provider or secret resolution. Provided capabilities come from a node's id,
-label, declared tags and registered fixed/allowed output ids. Descriptions,
-parameter names, data ports, categories and trait names do not declare an
-operation. Catalog help remains visible to the model in full. From 0.15,
-catalogs that previously relied only on prose must name their operations in
-one of those existing identity fields.
+trimmed (`runtime/llm/harness/run.ts`). The catalog reads no word of the
+instruction (t1144): what an environment can do is what its nodes declare, and
+whether a task can be done with them is the model's to find, never a match of
+the goal's words against node names. Catalog help remains visible to the model
+in full.
 The provider independently estimates model-visible system and user message
 content as `ceil(UTF-8 bytes / 3)` plus a fixed chat-framing reserve, and rejects
 a request above either the configured input ceiling or combined input/output

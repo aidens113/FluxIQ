@@ -28,6 +28,7 @@ import {
   automationStudioFlowDraftConditionAccount,
   automationStudioFlowDraftControlWords,
   automationStudioFlowDraftHoldsBinding,
+  automationStudioFlowDraftRunNowBindings,
   automationStudioFlowDraftTranslateBindings,
   automationStudioAuthoredProcessingIssue,
   automationStudioAuthoredProcessingAmendmentsIssue,
@@ -40,7 +41,6 @@ import { automationStudioLlmDraftStatementChanged, automationStudioLlmDraftState
 import type {
   AutomationStudioLlmEvidenceRestoredStep,
   AutomationStudioLlmEvidenceCompletionCheck,
-  AutomationStudioLlmEvidenceLoopAnswerability,
   AutomationStudioLlmEvidenceLoopDecision,
   AutomationStudioLlmEvidenceTool,
   AutomationStudioLlmEvidenceToolExecutionResult
@@ -89,7 +89,7 @@ import { automationStudioLlmActionBatchSchema, automationStudioLlmActionBatchRea
  * options are each one word of one request phrase keep rows meeting each word
  * apart, never shown to meet the phrase, so a row's own text is what the read
  * tests. Its example is a venue listing, a kind of site no Lab scenario has. */
-export const AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION = "Evidence entries are the current authoritative results of prior tool calls. Declared view members in historical results carry core.view_reference with their own original callId and group from their first appearance; the rest of each result remains unchanged. The core.current_view tail contains the latest whole value for each independent group, with its source callId and optional holder. A group not present in a newer result keeps its last view; an explicitly empty or null member replaces it. Historical references are not current payloads or references to a later call. Recall preserves a separate restored-view group. A core.route_state entry with state is a screened route baseline; a later entry names baseSituation and supplies updates and removed keys. Apply that delta to its named earlier situation; omitted keys keep their earlier values. Use offered core.recall_result for original held members; to learn the target's present state, observe it now. Your goal is to produce the final structured result, not to execute the workflow that result describes. When the decision schema offers a complete variant, evaluate it first. Complete immediately once current evidence is sufficient to construct that result -- except where a core.flow_draft entry is shown: then the result is a Flow drafted from the steps you run, and it is ready only when every act on that entry's acts checklist is done by a step in the Flow. Do not select a tool merely because one remains available. Use a tool only to resolve information still missing from the result; prefer observation over mutation. Use a mutating tool only when its state change is necessary to reveal otherwise unavailable evidence, such as moving to where that evidence is kept or revealing what is hidden. Never mutate merely to perform an eventual workflow step that belongs in the generated result, unless the result is a Flow built from the steps you run or write: then run steps to learn what works; Core drafts the Flow from the steps that worked, leaving out steps that only observed, failed tries and detours, and you edit the draft; you may also write a step without running it (core.run_node with write true) once what you have seen is enough to know its node and parameters. There, repetitive work is a loop, not a sequence: list the items with a where that keeps the ones to act on, do or write the act once on one item it kept, and state repeat, never doing it to every item; only a value a step typed, or a read's condition, is bound: one that changes between runs or rows is bound ({\"$input\": ...}, {\"$row\": ...}), never typed in, and a press's control or option is never bound, except to {\"$row\": <field>} where that field of the row is a node; and never repeat a successful mutation merely to try another eventual-workflow value. When a condition the request asks for is not printed on the listed items, look for the listing's own filter whose group heading names that condition, and prefer choosing it over opening or reading every item to test it: in a library catalogue, a request for audiobooks is met by the option Audiobook under the heading Format, a filter whose words keep exactly what the request asks. A listing filter's option words do not show that each row it keeps meets the request's words; a row's own text does: on a venue listing with separate Outdoor and Weekend filters, a request for outdoor seating this weekend still needs each condition checked against row evidence, by declared result processing for data or the read's where before acting on rows. When a condition is printed on each listed item, retain it with all safe source fields, including marks, identity and date fields; requested output columns are a view, not a reason to discard source fields. With declared automatic task processing, collect candidates broadly and let Core apply the declared conditions, deduplication, order and output projection to actual rows. Do not call core.set_result_processing after each read; where offered, use it to supply missing criteria or correct them from evidence without rereading already retained originals. Without automatic processing, the offered result-processing tool still shapes the saved answer. Explicit exclusions remain authoritative. Choose a listing's filter when it substantially reduces reading or supplies a condition absent from row evidence. Rows a later step acts on are still narrowed by the read's where. Getting back to a state you were already in is not progress: only a new step in the Flow, or a state you had not reached, is. Never repeat the same toolId with the same input directly. Repeating an observation with different parameters is not progress. Do not call a mutating tool merely to unlock another observation. Treat a recoverable tool result shaped like {ok:false,code:string} as feedback and choose a different evidence-gathering action or complete if enough evidence is already available. An entry whose toolId starts with core. is Core's, not a tool result. The core.evidence_history entry is the record of all your decisions so far and what Core answered each; do not make again a decision it shows was refused or answered from memory. Every other core. entry is Core's answer to a recent decision: correct what it names, and when it names an earlier callId, use that entry instead of asking again. A tool that refused you, or was never offered, bounds only what you may do while gathering evidence, never what the result may contain: write the step you were not permitted to perform here into the result instead, from what you observed.";
+export const AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION = "Evidence entries are the current authoritative results of prior tool calls. Declared view members in historical results carry core.view_reference with their own original callId and group from their first appearance; the rest of each result remains unchanged. The core.current_view tail contains the latest whole value for each independent group, with its source callId and optional holder. A group not present in a newer result keeps its last view; an explicitly empty or null member replaces it. Historical references are not current payloads or references to a later call. Recall preserves a separate restored-view group. A core.route_state entry with state is a screened route baseline; a later entry names baseSituation and supplies updates and removed keys. Apply that delta to its named earlier situation; omitted keys keep their earlier values. Use offered core.recall_result for original held members; to learn the target's present state, observe it now. Your goal is to produce the final structured result, not to execute the workflow that result describes. When the decision schema offers a complete variant, evaluate it first. Complete immediately once current evidence is sufficient to construct that result -- except where a core.flow_draft entry is shown: then the result is a Flow drafted from the steps you run, and it is ready only when every act on that entry's acts checklist is done by a step in the Flow. Do not select a tool merely because one remains available. Use a tool only to resolve information still missing from the result; prefer observation over mutation. Use a mutating tool only when its state change is necessary to reveal otherwise unavailable evidence, such as moving to where that evidence is kept or revealing what is hidden. Never mutate merely to perform an eventual workflow step that belongs in the generated result, unless the result is a Flow built from the steps you run or write: then run steps to learn what works; Core drafts the Flow from the steps that worked, leaving out steps that only observed, failed tries and detours, and you edit the draft; you may also write a step without running it (core.run_node with write true) once what you have seen is enough to know its node and parameters. There, repetitive work is a loop, not a sequence: list the items with a where that keeps the ones to act on, do or write the act once on one item it kept, and state repeat, never doing it to every item; only a value a step typed, or a read's condition, is bound: one the run's inputs give, one an earlier step answered, or one that changes between rows is bound ({\"$input\": ...}, {\"$step\": ...}, {\"$row\": ...}) in the call that runs or writes the step, never typed in, and one you read off what is in front of you is typed as it is, and a press's control or option is never bound, except to {\"$row\": <field>} where that field of the row is a node; and never repeat a successful mutation merely to try another eventual-workflow value. When a condition the request asks for is not printed on the listed items, look for the listing's own filter whose group heading names that condition, and prefer choosing it over opening or reading every item to test it: in a library catalogue, a request for audiobooks is met by the option Audiobook under the heading Format, a filter whose words keep exactly what the request asks. A listing filter's option words do not show that each row it keeps meets the request's words; a row's own text does: on a venue listing with separate Outdoor and Weekend filters, a request for outdoor seating this weekend still needs each condition checked against row evidence, by declared result processing for data or the read's where before acting on rows. When a condition is printed on each listed item, retain it with all safe source fields, including marks, identity and date fields; requested output columns are a view, not a reason to discard source fields. With declared automatic task processing, collect candidates broadly and let Core apply the declared conditions, deduplication, order and output projection to actual rows. Do not call core.set_result_processing after each read; where offered, use it to supply missing criteria or correct them from evidence without rereading already retained originals. Without automatic processing, the offered result-processing tool still shapes the saved answer. A completion carries the task's processing declaration itself, in its processing member: required until one is held, so declare it there rather than in a separate call; the tool stays for declaring or correcting it mid-run. Explicit exclusions remain authoritative. Choose a listing's filter when it substantially reduces reading or supplies a condition absent from row evidence. Rows a later step acts on are still narrowed by the read's where. Getting back to a state you were already in is not progress: only a new step in the Flow, or a state you had not reached, is. Never repeat the same toolId with the same input directly. Repeating an observation with different parameters is not progress. Do not call a mutating tool merely to unlock another observation. Treat a recoverable tool result shaped like {ok:false,code:string} as feedback and choose a different evidence-gathering action or complete if enough evidence is already available. An entry whose toolId starts with core. is Core's, not a tool result. The core.evidence_history entry is the record of all your decisions so far and what Core answered each; do not make again a decision it shows was refused or answered from memory. Every other core. entry is Core's answer to a recent decision: correct what it names, and when it names an earlier callId, use that entry instead of asking again. A tool that refused you, or was never offered, bounds only what you may do while gathering evidence, never what the result may contain: write the step you were not permitted to perform here into the result instead, from what you observed.";
 
 /**
  * The node call's names, restated from `./node-tools/` (`run-node.ts`,
@@ -368,6 +368,22 @@ function readReplayRecord(value: unknown): AutomationStudioFlowDraftStepReplay |
 }
 
 /**
+ * The task's result processing, declared by the completion itself: the same member
+ * `core.set_result_processing` takes (`./node-tools/result/tool.ts`), applied by the
+ * completion's check before it judges anything. A model that must declare and may not
+ * call a tool (the wrap-up) can still finish, and one that has nothing to declare
+ * beyond "no data" spends no call on saying so.
+ */
+const COMPLETION_PROCESSING_SCHEMA: JsonObject = {
+  type: "object", additionalProperties: false, required: ["process", "why"],
+  description: "How the task's result is processed, declared with this completion so no other call is needed. process: null when the task asks for acts only and no data; otherwise the whole data declaration over the source fields you captured (conditions, order, columns; {} when there are no extra criteria). why: the evidence or the person's words it rests on. Required until a declaration is held; once one is held, give it again only to correct it.",
+  properties: {
+    process: { type: ["object", "null"], description: "The whole data declaration, in the form core.set_result_processing takes; null for a task with acts only and no data." },
+    why: { type: "string", maxLength: 500 }
+  }
+};
+
+/**
  * What a decision may be: complete, call one of the offered tools, or -- once
  * the draft has a step to amend -- edit the draft.
  *
@@ -381,7 +397,7 @@ function readReplayRecord(value: unknown): AutomationStudioFlowDraftStepReplay |
  * the Flow and the model edits it (user, 2026-11-25). `authoring`: the loop
  * keeps a draft, so a call carries `act` and `place` as well.
  */
-export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: AutomationStudioLlmEvidenceTool[], completionSchema: JsonObject = { type: "object" }, allowComplete = true, allowAmend = false, authoring = false, hostTools: readonly AutomationStudioLlmEvidenceTool[] = tools): JsonObject {
+export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: AutomationStudioLlmEvidenceTool[], completionSchema: JsonObject = { type: "object" }, allowComplete = true, allowAmend = false, authoring = false, hostTools: readonly AutomationStudioLlmEvidenceTool[] = tools, processing?: "required" | "optional"): JsonObject {
   // `add`, `act` and `place` are explained once, on the first call that can
   // act, and offered bare on every other: the same two sentences on each variant
   // were 468 characters a tool on every decision (t235). Every call still takes
@@ -399,8 +415,8 @@ export function buildAutomationStudioLlmEvidenceLoopDecisionSchema(tools: Automa
   return {
     oneOf: [
       ...(allowComplete ? [{
-        type: "object", additionalProperties: false, required: ["kind", "result"],
-        properties: { kind: { const: "complete" }, result: structuredClone(completionSchema) }
+        type: "object", additionalProperties: false, required: processing === "required" ? ["kind", "result", "processing"] : ["kind", "result"],
+        properties: { kind: { const: "complete" }, result: structuredClone(completionSchema), ...(processing === undefined ? {} : { processing: structuredClone(COMPLETION_PROCESSING_SCHEMA) }) }
       }] : []),
       ...(allowAmend ? [{
         type: "object", additionalProperties: false, required: ["kind", "amendments"],
@@ -512,20 +528,21 @@ export function automationStudioLlmEvidenceParseDecision(value: unknown, binding
     const actions = automationStudioLlmActionBatchRead(value.actions, (item) => automationStudioLlmEvidenceParseDecision(item, binding));
     return actions ? { kind: "action_batch", actions, ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {}) } : undefined;
   }
-  if (value.kind === "complete" && exactKeys(value, ["kind", "result", "usage"]) && isJsonObject(value.result) && validUsage(value.usage)) {
-    return { kind: "complete", result: value.result, ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {}) };
+  if (value.kind === "complete" && exactKeys(value, ["kind", "result", "processing", "usage"]) && isJsonObject(value.result) && (value.processing === undefined || isJsonObject(value.processing)) && validUsage(value.usage)) {
+    return { kind: "complete", result: value.result, ...(value.processing === undefined ? {} : { processing: value.processing }), ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {}) };
   }
   if (isToolCall(value)) {
     // A node call that writes its step, or one that may not carry a binding
     // because it runs now: read here, refused by the codes below.
     const call = readNodeCall(value.toolId, value.input, binding);
     if ("refused" in call) return undefined;
+    // A call that runs now with bindings is sent what they resolve to; its step keeps the bindings (`./evidence-loop/bound-record.ts`).
     // `act` says the step does an act, and `place` that it is on the route the
     // person named, which only a step in the Flow can: each adds. `write` puts
     // the step into the Flow by writing it: it adds too.
     const add = value.add === true || value.act !== undefined || value.place !== undefined || call.written;
     return {
-      kind: "tool_call", callId: value.callId, toolId: value.toolId, input: call.input,
+      kind: "tool_call", callId: value.callId, toolId: value.toolId, input: call.input, ...(call.bound ? { bound: call.bound } : {}),
       ...(add ? { add: true as const } : {}), ...(typeof value.act === "string" ? { act: value.act } : {}),
       ...(typeof value.place === "string" ? { place: value.place } : {}),
       ...(value.usage ? { usage: value.usage as AutomationStudioLlmUsageSummary } : {})
@@ -539,13 +556,12 @@ export function automationStudioLlmEvidenceParseDecision(value: unknown, binding
   return undefined;
 }
 
-/** A node call whose parameters carry a binding and that runs now, which no binding can (t252, D1). */
-export const AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_NEEDS_WRITE_CODE = "run_node.binding_needs_write";
-
 /**
- * A written node call with a binding that cannot be read. Sent first, then
- * once per binding as `run_node.binding_refused.<reason>:parameters.<path>`,
- * so the model is told where and why in codes alone.
+ * A node call with a binding that cannot be read, or, for one that runs now,
+ * resolved in this run (t1144: `row_needs_write`, `input_unknown`,
+ * `unresolved`). Sent first, then once per binding as
+ * `run_node.binding_refused.<reason>:parameters.<path>`, so the model is told
+ * where and why in codes alone.
  */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE = "run_node.binding_refused";
 
@@ -603,19 +619,26 @@ function validPlace(value: unknown): boolean {
  * forms become the executor's state bindings here, once, before the call is
  * sent (`../flow-draft/binding-forms.ts`), so the host and every later reader
  * see one shape; a form that cannot be translated refuses the decision rather
- * than reaching a node as an object it was never meant to receive. **Run now**:
- * a binding anywhere in its parameters refuses it, because a binding resolves
- * only in the Flow and a live call carries concrete values only. A `$step`
- * is read against `binding`, the draft the written step joins after its last
- * step (P5, t270).
+ * than reaching a node as an object it was never meant to receive. **Run now**
+ * (t1144): an input or an earlier step's output is resolved against this run
+ * (`../flow-authoring/draft/run-now-bindings.ts`): the call is sent the values,
+ * and `bound`, the call as the model wrote it, is what its step keeps; a row,
+ * which only a repeat's pass has, or a binding this run cannot resolve,
+ * refuses it. A `$step` is read against `binding`, the draft the step joins
+ * after its last step (P5, t270), and the run's inputs and its steps' answers.
  */
-function readNodeCall(toolId: string, input: JsonObject, binding?: AutomationStudioFlowDraftBindingContext): { input: JsonObject; written: boolean } | { refused: string[] } {
+function readNodeCall(toolId: string, input: JsonObject, binding?: AutomationStudioFlowDraftBindingContext): { input: JsonObject; written: boolean; bound?: JsonObject } | { refused: string[] } {
   if (toolId !== RUN_NODE_TOOL_ID) return { input, written: false };
   const processingIssue = automationStudioAuthoredProcessingIssue(input);
   if (processingIssue) return { refused: [processingIssue] };
   const parameters = input.parameters;
   if (input[WRITE_KEY] !== true) {
-    return automationStudioFlowDraftHoldsBinding(parameters) ? { refused: [AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_NEEDS_WRITE_CODE] } : { input, written: false };
+    if (!automationStudioFlowDraftHoldsBinding(parameters)) return { input, written: false };
+    // A binding is read only in a parameters object: anywhere else it would reach the host as an object no node takes.
+    if (!isJsonObject(parameters)) return { refused: [AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, bindingRefusedCode("", "malformed")] };
+    const ran = automationStudioFlowDraftRunNowBindings(parameters, binding);
+    if ("refused" in ran) return { refused: [AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, ...ran.refused.map(({ path, reason }) => bindingRefusedCode(path, reason))] };
+    return { input: { ...input, parameters: ran.sent }, written: false, bound: { ...input, parameters: ran.bound } };
   }
   // Parameters that are not an object are the host's to refuse, as for any call.
   if (!isJsonObject(parameters)) return { input, written: true };
@@ -700,13 +723,11 @@ function readAmendment(item: unknown): AutomationStudioFlowDraftAmendment | "rer
  */
 export function automationStudioLlmEvidenceParseCompletionCheck(value: unknown): AutomationStudioLlmEvidenceCompletionCheck | undefined {
   if (!isRecord(value)) return undefined;
-  const answerability = readAnswerability(value.answerability);
-  if (value.answerability !== undefined && !answerability) return undefined;
   const restoredStep = automationStudioLlmEvidenceParseRestoredStep(value.restoredStep);
   if (value.restoredStep !== undefined && !restoredStep) return undefined;
-  const facts = { ...(answerability ? { answerability } : {}), ...(restoredStep ? { restoredStep } : {}) };
-  if (value.ok === true && exactKeys(value, ["ok", "answerability", "restoredStep"])) return { ok: true, ...facts };
-  if (value.ok !== false || !exactKeys(value, ["ok", "issueCodes", "feedback", "answerability", "restoredStep"]) || !Array.isArray(value.issueCodes) || !isJsonObject(value.feedback)) return undefined;
+  const facts = { ...(restoredStep ? { restoredStep } : {}) };
+  if (value.ok === true && exactKeys(value, ["ok", "restoredStep"])) return { ok: true, ...facts };
+  if (value.ok !== false || !exactKeys(value, ["ok", "issueCodes", "feedback", "restoredStep"]) || !Array.isArray(value.issueCodes) || !isJsonObject(value.feedback)) return undefined;
   const issueCodes = value.issueCodes.filter((code): code is string => typeof code === "string" && /^[a-z0-9_.:-]{1,100}$/i.test(code));
   return { ok: false, issueCodes, feedback: structuredClone(value.feedback), ...facts };
 }
@@ -718,18 +739,6 @@ export function automationStudioLlmEvidenceParseRestoredStep(value: unknown): Au
   if (Object.keys(rest).length || !Number.isSafeInteger(step) || (step as number) < 1) return undefined;
   if (withdrawnAs !== "dropped" && withdrawnAs !== "exploratory" && withdrawnAs !== "taken") return undefined;
   return { step: step as number, withdrawnAs };
-}
-
-function readAnswerability(value: unknown): AutomationStudioLlmEvidenceLoopAnswerability | undefined {
-  if (!isRecord(value) || !exactKeys(value, ["recordsRequested", "recordProducerPresent", "recordStorePresent", "issueCode"])) return undefined;
-  if (typeof value.recordsRequested !== "boolean" || typeof value.recordProducerPresent !== "boolean" || typeof value.recordStorePresent !== "boolean") return undefined;
-  if (value.issueCode !== undefined && value.issueCode !== "bootstrap.cannot_answer_instruction") return undefined;
-  return {
-    recordsRequested: value.recordsRequested,
-    recordProducerPresent: value.recordProducerPresent,
-    recordStorePresent: value.recordStorePresent,
-    ...(value.issueCode ? { issueCode: value.issueCode } : {})
-  };
 }
 
 export function automationStudioLlmEvidenceValidTools(tools: AutomationStudioLlmEvidenceTool[]): boolean {

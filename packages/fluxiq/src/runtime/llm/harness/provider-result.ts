@@ -338,8 +338,10 @@ function validateUnknownEvidenceToolDecision(value: unknown, diagnostics: Automa
     return;
   }
   if (value.kind === "complete") {
-    rejectUnexpectedFields(value, ["kind", "result"], path, diagnostics);
+    // `processing` declares the task's result processing with the completion (`../evidence-loop-decision.ts`); the loop reads it strictly.
+    rejectUnexpectedFields(value, ["kind", "result", "processing"], path, diagnostics);
     if (!isJsonObject(value.result)) diagnostics.push({ severity: "error", code: "llm_output.invalid_evidence_completion", message: "Evidence completion requires a JSON object result.", path });
+    else if (value.processing !== undefined && !isJsonObject(value.processing)) diagnostics.push({ severity: "error", code: "llm_output.invalid_evidence_completion", message: "A completion's processing must be a JSON object.", path: `${path}.processing` });
     return;
   }
   // An edit to the draft the loop is accruing. Only the outer shape is checked

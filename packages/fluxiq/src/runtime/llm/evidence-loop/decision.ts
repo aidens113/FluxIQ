@@ -7,7 +7,13 @@ import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioFlowDraftAmendment } from "../../flow-authoring/draft/index.ts";
 import type { AutomationStudioLlmUsageSummary } from "../harness/index.ts";
 
-type ToolCall = { kind: "tool_call"; callId: string; toolId: string; input: JsonObject; add?: true; act?: string; place?: string; usage?: AutomationStudioLlmUsageSummary };
+/**
+ * `bound` is a call that runs now with a binding in its parameters (t1144): the
+ * call as the model wrote it, each binding in place, which its step keeps;
+ * `input` is the same call with each binding resolved against this run, which
+ * is what runs (`../../flow-authoring/draft/run-now-bindings.ts`).
+ */
+type ToolCall = { kind: "tool_call"; callId: string; toolId: string; input: JsonObject; bound?: JsonObject; add?: true; act?: string; place?: string; usage?: AutomationStudioLlmUsageSummary };
 
 export type AutomationStudioLlmEvidenceLoopDecision =
   /**
@@ -21,4 +27,5 @@ export type AutomationStudioLlmEvidenceLoopDecision =
   | { kind: "action_batch"; actions: readonly Omit<ToolCall, "usage">[]; usage?: AutomationStudioLlmUsageSummary }
   /** An edit to the draft the loop is accruing. Offered only once there is a step to edit. */
   | { kind: "amend_draft"; amendments: readonly AutomationStudioFlowDraftAmendment[]; usage?: AutomationStudioLlmUsageSummary }
-  | { kind: "complete"; result: JsonObject; usage?: AutomationStudioLlmUsageSummary };
+  /** `processing` is the task's result processing declared with the completion itself (`../evidence-loop-decision.ts`, `COMPLETION_PROCESSING_SCHEMA`). */
+  | { kind: "complete"; result: JsonObject; processing?: JsonObject; usage?: AutomationStudioLlmUsageSummary };

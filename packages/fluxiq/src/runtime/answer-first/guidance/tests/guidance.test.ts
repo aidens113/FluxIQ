@@ -10,7 +10,7 @@ const THEIR_WORDS = /\b(shop|store|cart|checkout|basket|product|price|seller|lis
 describe("the answer-first guidance", () => {
   it("says what the role must do", () => {
     const words = AUTOMATION_STUDIO_ANSWER_FIRST_GUIDANCE;
-    expect(words).toMatch(/get them their result: every row and every page/u);
+    expect(words).toMatch(/get them their result: every row and every part of it/u);
     expect(words).toMatch(/do the first row by hand/u);
     expect(words).toMatch(/core\.run_flow/u);
     expect(words).toMatch(/general Flow, not a list of what you pressed/u);
@@ -26,13 +26,13 @@ describe("the answer-first guidance", () => {
   it("says that looking never acts, and how a control is pressed", () => {
     const words = AUTOMATION_STUDIO_ANSWER_FIRST_GUIDANCE;
     expect(words).toMatch(/describing a control never presses, types into or opens anything/u);
-    expect(words).toMatch(/run the node that does it with core\.run_node, naming the control by the handle the page printed/u);
+    expect(words).toMatch(/run the node that does it with core\.run_node, naming the control by the handle the view printed/u);
     expect(words).toMatch(/press the control that opens it/u);
   });
 
   it("collects original fields and completes live paging without broadening action permission", () => {
     const words = AUTOMATION_STUDIO_ANSWER_FIRST_GUIDANCE;
-    expect(words).toMatch(/obtain every required page during this task/u);
+    expect(words).toMatch(/obtain every required part during this task/u);
     expect(words).toMatch(/Retain all safe source fields/u);
     expect(words).toMatch(/explicit exclusions still apply/u);
     expect(words).toMatch(/With declared automatic result processing/u);
@@ -50,6 +50,6 @@ describe("the answer-first guidance", () => {
     expect(automationStudioAnswerFirstSystemInstructions()).toMatchObject({ domainId: "fluxiq.answer-first", text: AUTOMATION_STUDIO_ANSWER_FIRST_GUIDANCE });
     const over = automationStudioAnswerFirstSystemInstructions({ version: "web-12", text: "How a page reads." });
     expect(over.text).toBe(`${AUTOMATION_STUDIO_ANSWER_FIRST_GUIDANCE}\n\nHow a page reads.`);
-    expect(over.version).toBe("answer-first.4+web-12");
+    expect(over.version).toBe("answer-first.6+web-12");
   });
 });

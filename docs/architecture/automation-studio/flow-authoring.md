@@ -192,11 +192,20 @@ a false "written" (`runtime/llm/evidence-loop/call-record.ts`). A written step
 is proposable whatever `effectApplied` says and is never `did_not_work`
 (`runtime/flow-authoring/draft/step.ts`).
 
-A live call holding a binding form, or a stored `$state`, anywhere in its
-parameters is refused `run_node.binding_needs_write`: a binding runs only in
-the Flow, so the step is written, or run with the value and bound after. A form
-the parse cannot translate is refused `run_node.binding_refused.<reason>`
-naming its parameter path (`runtime/llm/unusable-decision.ts`).
+A live call may say where its values come from with the same forms a written
+step uses: `{"$input": name}` for a value the person gave (the model is shown
+the run's input names in a `core.inputs` entry), and `{"$step": n, "output":
+o, "path": p}` for a value an earlier step of this round answered, a row of a
+list included (`"0.code"`). Core resolves them against the run before the call
+is sent, the host gets plain values, and the step keeps the bindings, so the
+saved Flow replays on other inputs and other answers
+(`runtime/flow-authoring/draft/run-now-bindings.ts`,
+`runtime/llm/evidence-loop/bound-record.ts`, t1144). Nothing is bound by a
+value being equal to an input: a literal stays a literal. A `$row` in a live
+call is refused (`row_needs_write`), as is a binding that resolves to nothing
+(`unresolved`) or an input the run does not have (`input_unknown`). A form the
+parse cannot translate is refused `run_node.binding_refused.<reason>` naming its
+parameter path (`runtime/llm/unusable-decision.ts`).
 
 ### Repeat-safe draft amendments
 

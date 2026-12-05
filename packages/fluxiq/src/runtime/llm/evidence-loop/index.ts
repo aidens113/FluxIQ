@@ -11,7 +11,8 @@
 export * from "./accounting.ts";
 export * from "./amendment-memory.ts";
 export * from "./answered-request.ts";
-export * from "./answerability.ts";
+// A call that ran with the values its bindings resolved to: its step keeps the bindings (t1144).
+export * from "./bound-record.ts";
 export * from "./call-id.ts";
 export * from "./call-record.ts";
 export * from "./framework-draft/index.ts";

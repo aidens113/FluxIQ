@@ -86,12 +86,6 @@ export async function runAutomationStudioLlmHarness(input: AutomationStudioLlmHa
   if (input.taskKind === "evidence_tool_decision" && !input.evidenceLoop) budgetDiagnostics.push({ severity: "error", code: "evidence_loop.context_missing", message: "Evidence tool decisions require bounded tool and evidence context.", path: "evidenceLoop" });
 if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.length === 0) budgetDiagnostics.push({ severity: "error", code: "bootstrap.instructions_missing", message: "Flow bootstrap requires at least one effective active instruction.", path: "instructions" });
   if (input.taskKind === "flow_bootstrap" && context.flowBootstrap?.nodeCatalog.length === 0) budgetDiagnostics.push({ severity: "error", code: "bootstrap.catalog_empty", message: "Flow bootstrap requires a viable node catalog.", path: "flowBootstrap.nodeCatalog" });
-  if (input.taskKind === "flow_bootstrap" && context.flowBootstrap?.catalogSelection.missingRequiredTerms.length) budgetDiagnostics.push({
-    severity: "error",
-    code: "bootstrap.catalog_essentials_missing",
-    message: `Required instruction vocabulary could not fit the bounded node catalog: ${context.flowBootstrap.catalogSelection.missingRequiredTerms.join(", ")}.`,
-    path: "flowBootstrap.catalogSelection"
-  });
   if (!Number.isFinite(maxEstimatedCostUsd) || maxEstimatedCostUsd <= 0 || maxEstimatedCostUsd > AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD) budgetDiagnostics.push({ severity: "error", code: "llm_budget.invalid_cost_limit", message: "Estimated cost limit is outside the server range.", path: "maxEstimatedCostUsd" });
   if (estimatedInputTokens > request.tokenLimits.maxInputTokens) {
     budgetDiagnostics.push({ severity: "error", code: "llm_budget.input_limit_exceeded", message: `Packed LLM request is an estimated ${estimatedInputTokens} input tokens (${estimatedInputBytes} bytes), over its ${request.tokenLimits.maxInputTokens}-token input limit: the ${request.tokenLimits.maxTotalTokens}-token context window less ${request.tokenLimits.maxOutputTokens} reserved for the reply. It was not sent, and nothing was trimmed to fit.`, path: "context", metadata: { estimatedInputTokens, estimatedInputBytes, maxInputTokens: request.tokenLimits.maxInputTokens, maxOutputTokens: request.tokenLimits.maxOutputTokens, maxTotalTokens: request.tokenLimits.maxTotalTokens } });

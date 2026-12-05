@@ -126,6 +126,19 @@ const pauseOwing = defineFluxNode({
   check: ({ outputs }) => (outputs?.acts?.length ?? 0) > 0 || "the task asks for changes"
 });
 
+// The same task in words a ledger uses for its own things: records, rows, columns. It asks for no data, and
+// says so by its declaration; the words of the sentence decide nothing (defect WE-5).
+const pauseOwingRecords = defineFluxNode({
+  name: "records.pause-owing-records",
+  runtime: "records",
+  start: "ledger",
+  goal: "In the town {town}, every record that owes at least {amount} is entered on a row of the list, and the owed column says how much. Pause every one of those rows. Change no other records.",
+  inputs: z.object({ town: z.string(), amount: z.number() }),
+  scope: { acts: ["change"] },
+  outputs: z.any(),
+  check: ({ outputs }) => (outputs?.acts?.length ?? 0) > 0 || "the task asks for changes"
+});
+
 const pauseTwins = defineFluxNode({
   name: "records.pause-twins",
   runtime: "records",
@@ -143,7 +156,6 @@ const pauseTwins = defineFluxNode({
  */
 function pauseEachRow(node) {
   return (request) => {
-    const asked = askedOf(request, node);
     const draft = draftOf(request);
     // The steps of the draft, as the request numbers them: the read of the list, and the pause written for each of its rows.
     const readStep = draft.find((each) => each.actionId === "records.read" && each.disposition !== "dropped")?.step;
@@ -151,8 +163,8 @@ function pauseEachRow(node) {
     const done = (id) => answersOf(request).some((answer) => answer.callId === id && answer.done);
     const plan = [
       step("declare", (callId) => noData(callId, "The task pauses lines and asks for no data.")),
-      step("town", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Town is"'), text: asked.town })),
-      step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: Number(asked.amount) })),
+      step("town", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Town is"'), text: { $input: "town" } })),
+      step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: { $input: "amount" } })),
       // The list now holds exactly the lines to pause. Reading it gives the rows the repeat goes over.
       step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
       // The pause is written for the row's own node, not done: the repeat does it once on each row.
@@ -229,12 +241,11 @@ export default [
     node: setLimit,
     inputs: [{ account: "1203", limit: 425 }, { account: "1088", limit: 275 }, { account: "1259", limit: 915 }, { account: "1012", limit: 125 }],
     simulate(request) {
-      const asked = askedOf(request, setLimit);
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task changes one record and asks for no data.")),
-        step("account", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Go to account"'), text: asked.account })),
+        step("account", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Go to account"'), text: { $input: "account" } })),
         step("go", (callId) => runNode(callId, "records.press", { target: idOf(request, '"Go"') })),
-        step("limit", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Credit limit"'), number: Number(asked.limit) }, ["modify_existing"]))
+        step("limit", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Credit limit"'), number: { $input: "limit" } }, ["modify_existing"]))
       ], "The account's credit limit is as asked.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -296,11 +307,15 @@ export default [
     name: "pause-owing",
     node: pauseOwing,
     inputs: [{ town: "Ripon", amount: 700 }, { town: "Skipton", amount: 900 }, { town: "Whitby", amount: 1000 }, { town: "Otley", amount: 900 }],
-    pendingOn: {
-      task: "defect WE-4",
-      why: "Run 1 passes. A Flow whose typed input narrows a list cannot replay with another input: the step's recorded effect is the old input's rows, so the replay stops at step 1 as core.step.effect_not_seen."
-    },
     simulate: pauseEachRow(pauseOwing),
+    oracle: pausedEachLine
+  },
+  {
+    // The same in plural row words, with action-only declared (defect WE-5). Later runs name another town and another amount.
+    name: "pause-owing-records",
+    node: pauseOwingRecords,
+    inputs: [{ town: "Ripon", amount: 700 }, { town: "Skipton", amount: 900 }, { town: "Whitby", amount: 1000 }, { town: "Otley", amount: 900 }],
+    simulate: pauseEachRow(pauseOwingRecords),
     oracle: pausedEachLine
   },
   {

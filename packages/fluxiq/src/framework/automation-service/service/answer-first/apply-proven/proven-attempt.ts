@@ -21,5 +21,5 @@ export type AutomationStudioAnswerFirstProvenAttempt = {
   /** A carry-on's: what the attempt had when the person pressed. */
   prior?: object | undefined;
   steps: readonly AutomationStudioFlowDraftStep[];
-  permissions: Pick<AutomationStudioFlowBootstrapActionPermissions, "instructed" | "declarations">;
+  permissions: Pick<AutomationStudioFlowBootstrapActionPermissions, "instructed" | "instructedForStore" | "declarations">;
 };

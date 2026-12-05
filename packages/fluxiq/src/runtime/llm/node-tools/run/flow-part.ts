@@ -226,14 +226,14 @@ function forwardInstructionOf(from: number, to: number, stoppedAt: number | unde
   const notFound = rowsNotDone.filter((row) => !rowsStepFailed.includes(row));
   const notDone = [
     notFound.length > 0 ? ` These rows were not done, because each one's own control could not be found, and nothing was done to them: ${quoted(notFound)}.` : "",
-    rowsStepFailed.length > 0 ? ` These rows were not finished, because a step failed on each one, so look at what the page shows for them: ${quoted(rowsStepFailed)}.` : "",
+    rowsStepFailed.length > 0 ? ` These rows were not finished, because a step failed on each one, so look at what the view shows for them: ${quoted(rowsStepFailed)}.` : "",
     rowsNotDone.length > 0 ? " See to them another way, or say in your answer that they were not done." : ""
   ].join("");
-  if (noRows) return `${part} ran forward from where the page stood and stopped at step ${stoppedAt}: the list it repeats over answered no rows, so nothing of the repeat was sent, and nothing after it. The page is where the last step left it.${counted}${notDone}`;
-  if (stoppedAt !== undefined) return `${part} ran forward from where the page stood and stopped at step ${stoppedAt}: the page is where that step left it, and nothing after it was sent.${counted}${notDone}`;
+  if (noRows) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the list it repeats over answered no rows, so nothing of the repeat was sent, and nothing after it. The view is where the last step left it.${counted}${notDone}`;
+  if (stoppedAt !== undefined) return `${part} ran forward from where the view stood and stopped at step ${stoppedAt}: the view is where that step left it, and nothing after it was sent.${counted}${notDone}`;
   return notDone
-    ? `${part} ran forward from where the page stood, on what was not done yet, and went on past the rows it could not do.${counted}${notDone}`
-    : `${part} ran forward from where the page stood, on what was not done yet, and passed.${counted}`;
+    ? `${part} ran forward from where the view stood, on what was not done yet, and went on past the rows it could not do.${counted}${notDone}`
+    : `${part} ran forward from where the view stood, on what was not done yet, and passed.${counted}`;
 }
 
 /**

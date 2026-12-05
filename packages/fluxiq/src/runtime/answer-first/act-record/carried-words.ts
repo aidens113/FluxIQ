@@ -10,5 +10,5 @@ const MAYBE = "May already be done";
 
 export function automationStudioAttemptActCarriedWords(what: string, state: AutomationStudioAttemptActState): string {
   const said = `${state === "landed" ? DONE : MAYBE}: ${what}`;
-  return parseAutomationStudioAttemptAct({ id: "act.words", what: said, where: "On the site", classes: [], state }).ok ? said : what;
+  return parseAutomationStudioAttemptAct({ id: "act.words", what: said, where: "In the environment", classes: [], state }).ok ? said : what;
 }

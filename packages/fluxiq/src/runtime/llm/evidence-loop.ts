@@ -6,7 +6,7 @@ import {
   automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftSettleLoopCovered,
   automationStudioFlowDraftReplaySignature, automationStudioFlowDraftStepCopy,
   automationStudioFlowDraftStepIsAction,
-  automationStudioFlowDraftStepIsProposable, automationStudioFlowDraftStepWordsOf, automationStudioFlowDraftSetRoutePlaces,
+  automationStudioFlowDraftStepIsProposable, automationStudioFlowDraftStepWordsOf, automationStudioFlowDraftSetRoutePlaces, automationStudioFlowDraftStepId,
   type AutomationStudioFlowDraftStep
 } from "../flow-authoring/draft/index.ts";
 import {
@@ -28,8 +28,7 @@ import {
   automationStudioLlmEvidenceShowVerifiedRepeat,
   automationStudioLlmEvidenceToolAdmission, type AutomationStudioLlmEvidenceAnswerCheckOutcome,
   type AutomationStudioLlmEvidenceDecisionHandlerContext,
-  type AutomationStudioLlmEvidenceLoopCounters, type AutomationStudioLlmEvidenceRerunHeld,
-  type AutomationStudioLlmEvidenceRowTransition as RowTransition
+  type AutomationStudioLlmEvidenceLoopCounters, type AutomationStudioLlmEvidenceRerunHeld
 } from "./decision-handlers/index.ts";
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID,
@@ -48,13 +47,14 @@ import {
   type AutomationStudioLlmEvidenceLoopDecision, type AutomationStudioLlmEvidenceTool,
   type AutomationStudioLlmEvidenceLoopExhaustedBound,
   type AutomationStudioLlmEvidenceLoopResult,
-  automationStudioLlmEvidenceRerunReplaced,
+  automationStudioLlmEvidenceRerunReplaced, automationStudioLlmEvidenceBoundRecord,
   automationStudioLlmEvidenceAuthoredProgress, automationStudioLlmEvidenceLoopTraceRecorder, automationStudioLlmEvidenceLoopExhaustion,
   type AutomationStudioLlmEvidenceLoopTrace,
   type AutomationStudioLlmEvidenceLoopProgress
 } from "./evidence-loop/index.ts";
 import { automationStudioLlmFailedDecisionFeedback, automationStudioLlmFailedDecisionUsage } from "./failed-decision/index.ts";
 import { automationStudioLlmEvidenceLoopInAttempt } from "./attempt-loop/index.ts";
+import { automationStudioRunSecrets } from "../run-secrets/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, AUTOMATION_STUDIO_LLM_RUN_OFFLINE_TOOL_ID, AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID, automationStudioFlowDraftDryRunGate, automationStudioLlmEvidenceLoopToolSet, automationStudioLlmEvidenceRerunCheckedRows, automationStudioNodeRerunAnswer, automationStudioNodeRerunFromItsPlace, automationStudioNodeRerunPlaceOfStep } from "./node-tools/index.ts";
 import type { AutomationStudioLlmBuildPurseRefusal } from "./build-purse/index.ts";
 import type { AutomationStudioLlmEvidenceEntry } from "./context-window.ts";
@@ -111,7 +111,6 @@ export { AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION } from "./evidence-
 export type {
   AutomationStudioLlmEvidenceCompletionCheck,
   AutomationStudioLlmEvidenceLoopAccounting,
-  AutomationStudioLlmEvidenceLoopAnswerability,
   AutomationStudioLlmEvidenceLoopDecision,
   AutomationStudioLlmEvidenceLoopDraftChange,
   AutomationStudioLlmEvidenceLoopDraftShown,
@@ -136,7 +135,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   const trace: AutomationStudioLlmEvidenceLoopTrace[] = [];
   // The one door every row enters the record through: it stamps each with the
   // draft its decision was shown, its progress and its moment, and remembers the
-  // draft's revision and the last answerability between rows (`./evidence-loop/trace.ts`).
+  // draft's revision between rows (`./evidence-loop/trace.ts`).
   const rows = automationStudioLlmEvidenceLoopTraceRecorder(trace, process.env, () => evidence); // `evidence` is declared below; read only once rows are recorded.
   const recordRow = rows.record;
   // The draft (`runtime/flow-draft/`): every action appended as it happens, so
@@ -213,6 +212,18 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   const evidence: AutomationStudioLlmEvidenceEntry[] = [];
   // Which steps read a list, and which read the table the instruction names, for the framework's choice of the result's read (`./evidence-loop/read-tests.ts`).
   const executions = new Map<string, AutomationStudioLlmKeptRowsSource>(); // Each call's whole result by call id: the evidence entry holds only what the model sees, and a read's rows are private.
+  // What a call names where it says a value comes from (t1144, `../flow-authoring/draft/run-now-bindings.ts`): the run's inputs and secrets by name,
+  // and what a step of this loop really answered, by the step's id. A step this loop did not run (carried in, or an earlier round's) answered nothing here.
+  const secretsHeld = automationStudioRunSecrets() ?? {};
+  const runInputs: Record<string, JsonValue> = { ...(input.forwardRun?.callerInputs ?? {}), ...secretsHeld };
+  const sources = {
+    ...(Object.keys(runInputs).length ? { inputs: runInputs } : {}),
+    ...(Object.keys(secretsHeld).length ? { secrets: new Set(Object.keys(secretsHeld)) } : {}),
+    outputsOf: (stepId: string): JsonObject | undefined => {
+      const step = draftSteps.find((each) => automationStudioFlowDraftStepId(each) === stepId);
+      return step?.callId === undefined ? undefined : executions.get(step.callId)?.outputs;
+    }
+  };
   const readTests = automationStudioLlmEvidenceReadTests({ namedColumns: input.namedColumns, readRowsKey: input.readRowsKey, evidence, executionOf: (callId) => executions.get(callId) });
   // Every decision and what the loop answered it, one row per place the loop
   // answers the model, shown beside the window (`decision-context/`).
@@ -242,7 +253,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     redirectAt: AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS,
     facts: () => automationStudioLlmEvidenceRedirectFacts({
       config: input, steps: draftSteps, completionAttempts: counters.completionAttempts,
-      canComplete: offeredCompletion, answerability: rows.answerability
+      canComplete: offeredCompletion
     }),
     show: (iteration: number, note: JsonObject) => {
       accountEvidence(note);
@@ -266,25 +277,27 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   // without progress, which steers and ends nothing (t1049).
   /** The same decision refused the same way, with nothing between: how many in a row (t1056). */
   let sameRefusalInARow = 0;
-  const unusable = (step: AutomationStudioLlmEvidenceLoopTrace, issueCodes: readonly string[], transition?: RowTransition): { error: unknown } | undefined => {
+  // What was refused says itself (t1144): a refused completion is counted as a completion refused again over the same draft; any other refused decision as the same refusal in a row.
+  const unusable = (step: AutomationStudioLlmEvidenceLoopTrace, issueCodes: readonly string[], refused: "completion" | "decision"): { error: unknown } | undefined => {
+    const completion = refused === "completion";
     counters.unusableInARow += 1;
     lastIssueCodes = issueCodes;
-    if (transition) noProgress.completionRefused(issueCodes);
+    if (completion) noProgress.completionRefused(issueCodes);
     const issueSet = automationStudioLlmUnusableDecisionIssueSet(issueCodes);
     // A refused completion also counts when the same draft was refused the same way before, whatever ran between (`./evidence-progress/no-progress.ts`).
-    const sameDraftRefusedAgain = transition !== undefined && noProgress.refusedAgain(automationStudioFlowDraftReplaySignature(draftSteps), issueSet);
+    const sameDraftRefusedAgain = completion && noProgress.refusedAgain(automationStudioFlowDraftReplaySignature(draftSteps), issueSet);
     const sameIssues = noProgress.sameIssuesAgain(issueSet);
     if (sameIssues || sameDraftRefusedAgain) noProgress.stepped();
     else noProgress.restarted();
     // The same decision refused the same way, nothing between: one more in a row (t1056).
     sameRefusalInARow = counters.unusableInARow > 1 && sameIssues ? sameRefusalInARow + 1 : 1;
-    recordRow(step, transition);
+    recordRow(step);
     // It is also one more repeat refused in a row, beside the identical part runs it sat between (`repeat-guard/outcomes.ts`, run-musr9pv3-f4bf6256); with a loop signal, loop detection's ladder decides (`./evidence-loop/refused-again.ts`, t1014).
     const ladder = { caught: automationStudioLlmEvidenceLoopCaught, raise: automationStudioLlmEvidenceLoopRaise };
     // A decision refused the same way again and again, before it is acted on, climbs the same ladder (`./evidence-loop/refused-again.ts`, t1056).
     const repeatsStall = sameDraftRefusedAgain
       ? automationStudioLlmEvidenceRefusedAgainEnds(handling, step.iteration, handling.repeats.refusedAgain(step.iteration), ladder)
-      : transition === undefined && automationStudioLlmEvidenceRefusedAgainEnds(handling, step.iteration, sameRefusalInARow, ladder, AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_FEEDBACK_TOOL_ID);
+      : !completion && automationStudioLlmEvidenceRefusedAgainEnds(handling, step.iteration, sameRefusalInARow, ladder, AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_FEEDBACK_TOOL_ID);
     if (!repeatsStall) {
       // A refused completion is the one stall the redirection has something
       // specific to say about: its issue codes are what stand between the
@@ -306,7 +319,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   ): "ask_again" | { error: unknown } => {
     const resultCode = issueCodes[0];
     history.record(iteration, { kind: "unusable", signature: automationStudioLlmDecisionContextSignature({ kind: "unusable", issueCodes }), issueCodes });
-    const stalled = unusable({ iteration, decision: "unusable", ...(resultCode ? { resultCode } : {}), ...(resultReason ? { resultReason } : {}), ...(usage ? { usage } : {}) }, issueCodes);
+    const stalled = unusable({ iteration, decision: "unusable", ...(resultCode ? { resultCode } : {}), ...(resultReason ? { resultReason } : {}), ...(usage ? { usage } : {}) }, issueCodes, "decision");
     if (stalled) return stalled;
     // The model is told what was wrong, as evidence, before it is asked again.
     const feedback = automationStudioLlmUnusableDecisionFeedback({ issueCodes, stepsWithoutProgress: noProgress.steps, offers, ...(fieldIssues ? { fieldIssues } : {}), ...(unknownTool ? { unknownTool } : {}) });
@@ -419,7 +432,8 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const evidenceBytes = Buffer.byteLength(JSON.stringify(value), "utf8");
     accounting.toolCalls += 1;
     accounting.evidenceBytes += evidenceBytes;
-    const record = callRecord(tool, decision.input, execution);
+    // A call that ran with the values its bindings resolved to keeps the bindings on its step (`./evidence-loop/bound-record.ts`, t1144).
+    const record = decision.bound ? automationStudioLlmEvidenceBoundRecord(callRecord(tool, decision.input, execution), decision.bound) : callRecord(tool, decision.input, execution);
     // A refused look looked at nothing, so its identical retry is not answered from it (`repeat-policy.ts`); the repeat guard refuses it on an unchanged page instead
     // (`repeat-guard/outcomes.ts`). Both doors open: the signature and the tool's latest observation. A refused action is held until the next call (`./refused-action-retest.ts`).
     const lookRefused = automationStudioLlmEvidenceLookWasRefused({ evidence: value, effect: record.effect, effectApplied });
@@ -608,7 +622,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     try {
       canAmend = drafting && !finalDecision && draftSteps.some(automationStudioFlowDraftStepIsProposable);
       // Amending stays in the schema when it is not on offer, as a wrap-up's tools stay listed: the schema sits in the head, so its changing re-sends everything behind it (`loop-budget.ts`, t869). That holds for a loop that declares a draft to build (`input.draft`), where amending is the work; a loop that declares none (a recovery's exploration) offers the vocabulary only when a step can be amended, as before, so its roughly 6,600 characters are not sent on every call. An amendment asked when it is not on offer is refused as it always was.
-      const decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(offered, input.completionSchema, canComplete, input.draft ? true : canAmend, drafting, tools);
+      const decisionSchema = buildAutomationStudioLlmEvidenceLoopDecisionSchema(offered, input.completionSchema, canComplete, input.draft ? true : canAmend, drafting, tools, input.completionProcessing?.());
       // From the second decision, when there is spending to measure it by; the first only when it is the last.
       const budgetEntry = remaining && (iteration > 1 || wrappingUp) ? automationStudioLlmEvidenceBudgetEntry(iteration, remaining, wrappingUp) : undefined;
       // Every evidence entry, and beside them the history, the draft and the
@@ -623,7 +637,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       noProgress.shown(shown.map((entry) => entry.callId));
       const raw = await purse.run(() => automationStudioLlmActionBatchAdmissionContext.run(offered, tools, () => input.decide({ iteration, tools: offered, evidence: shown, decisionSchema, canComplete, ...(input.signal ? { signal: input.signal } : {}) })));
       unreadable.readable(); unanswered.answered();
-      const binding = drafting ? { steps: draftSteps, nodeOf: input.nodeOf } : undefined; // A written call's `$step` reads the draft it joins after its last step (P5, t270).
+      const binding = drafting ? { steps: draftSteps, nodeOf: input.nodeOf, ...sources } : undefined; // A call's `$step` reads the draft it joins after its last step (P5, t270); its `$input` and `$step` resolve against this run (t1144).
       decision = automationStudioLlmEvidenceParseDecision(raw, binding);
       refusal = input.unusableDecisions ? automationStudioLlmEvidenceDecisionRefusal(raw, decision, { complete: canComplete, amend: canAmend, unknownTool: { known: toolIds, shown: offered.length ? offered : tools } }, binding) : undefined;
     } catch (thrown) { const costRefusal = purse.refused(thrown); if (costRefusal) { accounting.iterations = iteration - 1; return { kind: "complete", result: exhausted("budget", costRefusal) }; } // Not sent: the purse could not pay for it at worst, the only cost ending.

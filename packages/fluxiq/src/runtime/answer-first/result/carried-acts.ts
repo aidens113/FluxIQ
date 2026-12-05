@@ -14,7 +14,7 @@ export function automationStudioAnswerFirstCarriedActs(acts: readonly Automation
 function carried(act: AutomationStudioAttemptAct, index: number): AutomationStudioAttemptAct {
   const whole = parseAutomationStudioAttemptAct(act);
   if (whole.ok) return whole.act;
-  let safe: AutomationStudioAttemptAct = { id: `act.unreadable.${index + 1}`, what: "A change on the site, in words that could not be kept", where: "On the site", classes: [], state: "may_have_landed" };
+  let safe: AutomationStudioAttemptAct = { id: `act.unreadable.${index + 1}`, what: "A change in the environment, in words that could not be kept", where: "In the environment", classes: [], state: "may_have_landed" };
   // Each field of the given act that the contract takes, on its own.
   const fields = typeof act === "object" && act !== null ? Object.entries(act) : [];
   for (const [key, value] of fields) {

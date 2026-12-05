@@ -12,6 +12,11 @@ describe("rendering stored bindings as the model's forms", () => {
     expect(automationStudioFlowDraftRenderBindings(stored)).toEqual(written);
   });
 
+  // t1144: a secret's binding holds no default, and is shown as the name the model writes.
+  it("shows a secret input's binding, which holds no default, as its name alone", () => {
+    expect(automationStudioFlowDraftRenderBindings({ pin: { $state: { path: "pin" } } })).toEqual({ pin: { $input: "pin" } });
+  });
+
   it("leaves a state binding of another kind as it is", () => {
     const other = { $state: { path: "@s4.records" } };
     expect(automationStudioFlowDraftRenderBindings({ a: other })).toEqual({ a: other });

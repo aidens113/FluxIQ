@@ -1,6 +1,7 @@
 export * from "./already-in-state.ts";
 export * from "./attempt-inputs.ts";
 export * from "./attempt.ts";
+export * from "./bound-values-differ.ts";
 export * from "./cleared-layer.ts";
 export * from "./cleared-layers.ts";
 export * from "./execution.ts";

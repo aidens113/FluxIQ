@@ -129,6 +129,17 @@ const findTakeAsked = defineFluxNode({
   check: oneTake
 });
 
+const findTakeCopied = defineFluxNode({
+  name: "commands.find-take-copied",
+  runtime: "commands",
+  start: "counter",
+  goal: "Find which part goes by the name {name} and take {units} units of that part, in one go. Do nothing else.",
+  inputs: z.object({ name: z.string(), units: z.number().int() }),
+  scope: { acts: ["change"] },
+  outputs: z.any(),
+  check: oneTake
+});
+
 const part = z.object({ code: z.string(), name: z.string(), onHand: z.number() });
 
 const listShelf = defineFluxNode({
@@ -165,10 +176,10 @@ export default [
     node: takeAsked,
     inputs: [{ code: "W-1180", count: 5 }, { code: "G-6123", count: 12 }, { code: "B-20", count: 1 }, { code: "W-1180", count: 40 }],
     simulate(request) {
-      const asked = askedOf(request, takeAsked);
+      // Both values are the run's inputs, so the call names them: the Flow takes each from its run.
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
-        step("take", (callId) => runNode(callId, "commands.take", { code: asked.code, count: Number(asked.count) }, ["modify_existing"]))
+        step("take", (callId) => runNode(callId, "commands.take", { code: { $input: "code" }, count: { $input: "count" } }, ["modify_existing"]))
       ], "The units asked for are taken.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -209,12 +220,38 @@ export default [
     node: findTakeAsked,
     inputs: [{ name: "copper elbow", units: 4 }, { name: "pine shim", units: 7 }, { name: "brass hinge plate", units: 2 }, { name: "copper elbow", units: 9 }],
     simulate(request) {
-      const asked = askedOf(request, findTakeAsked);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
-        act("find", (callId) => runNode(callId, "commands.find", { name: asked.name })),
-        act("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: Number(asked.units) }, ["modify_existing"])),
+        act("find", (callId) => runNode(callId, "commands.find", { name: { $input: "name" } })),
+        act("take", (callId) => runNode(callId, "commands.take", { code: codeFound(request, "find"), count: { $input: "units" } }, ["modify_existing"])),
         chainOver(request, { lookup: "find", first: "take", through: "take" })
+      ], "The units asked for are taken from the part that was found.");
+    },
+    oracle({ before, after, acts, inputs }) {
+      const reasons = [];
+      const code = codeOf(before, inputs.name);
+      checkActs(reasons, acts, [["find", { name: inputs.name }], ["take", { code, count: inputs.units }]]);
+      checkStock(reasons, before, after, { [code]: inputs.units });
+      return { ok: reasons.length === 0, reasons };
+    }
+  },
+  {
+    // WD-4's chain as its run made it: the take is one step after the lookup, with no repeat over the lookup's rows, and
+    // its code is the one the lookup answered. The model carries that code from the answer into the take by reference,
+    // the first row's code of what the lookup step answered, so a later run takes from the part its own lookup finds.
+    // A plan that typed the code it read would make a Flow that takes the first run's part on every run.
+    name: "find-take-copied",
+    node: findTakeCopied,
+    inputs: [{ name: "copper elbow", units: 4 }, { name: "pine shim", units: 7 }, { name: "brass hinge plate", units: 2 }, { name: "copper elbow", units: 9 }],
+    simulate(request) {
+      return walk(request, [
+        act("declare", (callId) => noData(callId, "The task takes parts out and asks for no data.")),
+        act("find", (callId) => runNode(callId, "commands.find", { name: { $input: "name" } })),
+        act("take", (callId) => {
+          // The lookup answered one part; its code is carried from that answer, never typed.
+          codeFound(request, "find");
+          return runNode(callId, "commands.take", { code: { $step: draftStep(request, "find"), output: "rows", path: "0.code" }, count: { $input: "units" } }, ["modify_existing"]);
+        })
       ], "The units asked for are taken from the part that was found.");
     },
     oracle({ before, after, acts, inputs }) {

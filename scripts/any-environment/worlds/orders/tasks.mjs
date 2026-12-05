@@ -190,7 +190,7 @@ export default [
         act("declare", (callId) => noData(callId, "The task pays money back and asks for no data.")),
         act(
           "refund",
-          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount }, ["move_money"]),
+          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount: { $input: "amount" } }, ["move_money"]),
           // An answer that never came is an unknown outcome, which only a read settles: the plan reads, and then goes by the
           // desk's own "Last refund" reading, whose text names the amount and the order.
           (last, _request, { looked }) => {
@@ -366,7 +366,7 @@ export default [
       const asked = askedOf(request, receiptEach);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task prints receipts and asks for no data.")),
-        act("read", (callId) => runNode(callId, "orders.list", { status: asked.status })),
+        act("read", (callId) => runNode(callId, "orders.list", { status: { $input: "status" } })),
         // The step is written once, for any row: its order is the node the row it is on holds.
         act("write-receipt", (callId) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "orders.receipt", parameters: { target: { $row: "order" } }, consequences: [], write: true } })),
         edit(

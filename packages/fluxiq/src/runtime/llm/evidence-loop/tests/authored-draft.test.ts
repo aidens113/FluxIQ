@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { buildAutomationStudioLlmEvidenceLoopDecisionSchema, runAutomationStudioLlmEvidenceLoop } from "../../index.ts";
 import {
-  AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_NEEDS_WRITE_CODE,
   AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE,
   AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_INSTRUCTION,
   AUTOMATION_STUDIO_LLM_EVIDENCE_TOOL_EXECUTION_KEYS,
@@ -720,14 +719,33 @@ describe("the decision parse of a node call", () => {
     ]);
   });
 
-  it("refuses a call that runs now with a binding in its parameters", () => {
-    for (const parameters of [{ text: { $input: "query", test: "towels" } }, { deep: [{ $row: "name" }] }, { kept: { $state: { path: "item.id" } } }] as JsonObject[]) {
-      for (const write of [undefined, false]) {
-        const input: JsonObject = { node: "web.output.dom-fill", parameters, consequences: [], ...(write === undefined ? {} : { write }) };
-        expect(automationStudioLlmEvidenceParseDecision(nodeCall(input)), JSON.stringify(input)).toBeUndefined();
-        expect(automationStudioLlmEvidenceDecisionIssueCodes(nodeCall(input)), JSON.stringify(input)).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_NEEDS_WRITE_CODE]);
-      }
+  // t1144 (WD-3, WD-4): where a value comes from is said in the call that uses it, so a call that runs now may hold an input or an
+  // earlier step's output. It is sent what they resolve to in this run, and `bound`, the call as written, is what its step keeps.
+  it("sends a call that runs now the values its input and earlier-output bindings resolve to, and keeps the call as written beside them", () => {
+    const rows: JsonObject = {};
+    Object.defineProperty(rows, "rows", { value: [{ code: "S-4406" }], enumerable: false });
+    const context = { ...binding, nodeOf: () => ({ outputs: [{ id: "rows" }] }), inputs: { units: 7, pin: "4321" }, secrets: new Set(["pin"]), outputsOf: (id: string) => (id === "d4" ? rows : undefined) };
+    for (const write of [undefined, false]) {
+      const input: JsonObject = { node: "store.take", parameters: { code: { $step: 1, output: "rows", path: "0.code" }, count: { $input: "units" }, key: { $input: "pin" }, y: 45 }, consequences: [], ...(write === undefined ? {} : { write }) };
+      expect(automationStudioLlmEvidenceParseDecision(nodeCall(input), context), JSON.stringify(input)).toEqual({
+        kind: "tool_call", callId: "c1", toolId: AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
+        input: { ...input, parameters: { code: "S-4406", count: 7, key: "4321", y: 45 } },
+        bound: { ...input, parameters: { code: { $state: { path: "$step.d4.rows.0.code" } }, count: { $state: { path: "units", fallback: 7 } }, key: { $state: { path: "pin" } }, y: 45 } }
+      });
+      expect(automationStudioLlmEvidenceDecisionIssueCodes(nodeCall(input), context)).toBeUndefined();
     }
+    // With no input of that name, a test value is what it runs with now, as a written step's would be.
+    const tested = { node: "store.take", parameters: { text: { $input: "query", test: "towels" } }, consequences: [] };
+    expect(automationStudioLlmEvidenceParseDecision(nodeCall(tested))).toMatchObject({ input: { parameters: { text: "towels" } }, bound: { parameters: { text: { $state: { path: "query", fallback: "towels" } } } } });
+  });
+
+  it("refuses a call that runs now with a row, which only a repeat's pass has, or a binding this run cannot resolve", () => {
+    const refusedOf = (parameters: JsonObject) => automationStudioLlmEvidenceDecisionIssueCodes(nodeCall({ node: "web.output.dom-fill", parameters, consequences: [] }), binding);
+    expect(refusedOf({ deep: [{ $row: "name" }] })).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, `${AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE}.row_needs_write:parameters.deep.0`]);
+    expect(refusedOf({ kept: { $state: { path: "item.id" } } })).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, `${AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE}.row_needs_write:parameters.kept`]);
+    // Step 1 ran before this loop holds its answer: nothing it answered is here to send.
+    expect(refusedOf({ text: { $step: 1, output: "records", path: "name" } })).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, `${AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE}.unresolved:parameters.text`]);
+    expect(automationStudioLlmEvidenceParseDecision(nodeCall({ node: "web.output.dom-fill", parameters: { deep: [{ $row: "name" }] }, consequences: [] }), binding)).toBeUndefined();
   });
 
   it("leaves every other call as it was", () => {
@@ -742,15 +760,15 @@ describe("the decision parse of a node call", () => {
   it("is refused through the loop's unusable-decision path, which tells the model why and asks again", async () => {
     const runNode = automationStudioLlmRunNodeTool({ nodeIds: ["web.output.dom-fill"] })!;
     const decide = vi.fn()
-      .mockResolvedValueOnce(nodeCall({ node: "web.output.dom-fill", parameters: { text: { $input: "query", test: "towels" } }, consequences: [] }))
+      .mockResolvedValueOnce(nodeCall({ node: "web.output.dom-fill", parameters: { text: { $row: "name" } }, consequences: [] }))
       .mockResolvedValueOnce(nodeCall({ node: "web.output.dom-fill", parameters: { text: { $input: "query" } }, consequences: [], write: true }, { callId: "c2" }))
       .mockResolvedValueOnce(complete);
     const executeTool = vi.fn().mockResolvedValue(worked);
     await runAutomationStudioLlmEvidenceLoop({ tools: [runNode], decide, executeTool, dryRun: false, unusableDecisions: { stalled } });
     expect(executeTool).not.toHaveBeenCalled();
     const first = shownAt(decide, 1).find((entry) => entry.toolId === "core.decision_check")!.value;
-    expect(first.issueCodes).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_NEEDS_WRITE_CODE]);
-    expect(String(first.instruction)).toContain("A binding runs only in the Flow; write the step (write true), or run it with the value and bind it after");
+    expect(first.issueCodes).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, `${AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE}.row_needs_write:parameters.text`]);
+    expect(String(first.instruction)).toContain("in a written step only (row_needs_write: a row exists only in a repeat's pass)");
     const second = shownAt(decide, 2).find((entry) => entry.toolId === "core.decision_check")!.value;
     expect(second.issueCodes).toEqual([AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE, `${AUTOMATION_STUDIO_LLM_EVIDENCE_BINDING_REFUSED_CODE}.malformed:parameters.text`]);
     expect(String(second.instruction)).toContain("\"test\"");
@@ -766,7 +784,9 @@ describe("the policy where the result is a Flow", () => {
     expect(policy).toContain("write a step without running it (core.run_node with write true)");
     expect(policy).toContain("repetitive work is a loop, not a sequence");
     expect(policy).toContain("never doing it to every item");
-    expect(policy).toContain("is bound ({\"$input\": ...}, {\"$row\": ...}), never typed in");
+    // t1144: an input or an earlier answer is bound in the call that uses it, run or written; a value read off the target is typed.
+    expect(policy).toContain("is bound ({\"$input\": ...}, {\"$step\": ...}, {\"$row\": ...}) in the call that runs or writes the step, never typed in");
+    expect(policy).toContain("one you read off what is in front of you is typed as it is");
     // Live run `run-mustzxhi-2e2cda87`: bound a press's target about 12 times.
     expect(policy).toContain("only a value a step typed, or a read's condition, is bound");
     expect(policy).toContain("a press's control or option is never bound, except to {\"$row\": <field>} where that field of the row is a node");

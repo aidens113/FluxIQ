@@ -221,7 +221,7 @@ export async function automationStudioNodeRerunFromItsPlace(input: {
   const { done, doneAgain } = await redo(input, run, callId);
   const failed = firstBlocking(input.steps, done.outcomes);
   if (!failed) return { kind: "put_back", callId, startPage, doneAgain, ...unknown };
-  return notDoneAgain(callId, `step ${failed.step} before it, which started on the same page, could not be done again`, done, doneAgain, failed);
+  return notDoneAgain(callId, `step ${failed.step} before it, which started on the same view, could not be done again`, done, doneAgain, failed);
 }
 
 /** Where a rerun runs for a caller that puts no page back: here, whatever page its step started on, and nothing is sent (see the header). */
@@ -289,7 +289,7 @@ async function putBack(input: RerunPlaceInput, from: JsonObject, callId: string)
     answered = undefined;
   }
   if (answered?.resultCode === AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES.replayed && answered.effectApplied === true) return undefined;
-  return unreachable(callId, "that page could not be put back", answered ? { putBack: answered.evidence } : {});
+  return unreachable(callId, "that view could not be put back", answered ? { putBack: answered.evidence } : {});
 }
 
 /** Does `run` again the way a replay does, under `<callId>.<position>`, and names each step done again. */
@@ -367,8 +367,8 @@ function proposedBefore(steps: readonly AutomationStudioFlowDraftStep[], step: A
 /** Why a lasting act was not pressed: nothing says where the Flow's steps before it start, or, with none before it, where it does. */
 function lastingWithout(position: number, itself: boolean): string {
   return itself
-    ? "nothing recorded the page this step started on, and this step's act lasts: it is done once, and only from where it starts"
-    : `nothing recorded the page step ${position} started on, so the steps before this one cannot be done again from there first, and this step's act lasts: it is done once, and only after every step before it`;
+    ? "nothing recorded the view this step started on, and this step's act lasts: it is done once, and only from where it starts"
+    : `nothing recorded the view step ${position} started on, so the steps before this one cannot be done again from there first, and this step's act lasts: it is done once, and only after every step before it`;
 }
 
 /**
@@ -413,7 +413,7 @@ function unreachable(callId: string, why: string, more: JsonObject): AutomationS
       evidence: {
         ok: false,
         code: "rerun_place_unreachable",
-        detail: `Nothing was run. A rerun runs from the page its step started on, with what the steps before it did there, and ${why}, so reading or acting here would not be that step.`,
+        detail: `Nothing was run. A rerun runs from the view its step started on, with what the steps before it did there, and ${why}, so reading or acting here would not be that step.`,
         ...more
       }
     }
@@ -424,10 +424,10 @@ function unreachable(callId: string, why: string, more: JsonObject): AutomationS
 const RERUN_PLACE_KEY = "rerunPlace";
 
 /** What a rerun that ran where the page was is told, in words a model acts on. */
-const IN_PLACE_DETAIL = "This rerun ran where the page is now, not where its step started: nothing recorded the page the step started on, so the page was not put back. If an earlier call moved the page (another results page, a scroll, a filter), this answer is about that page and not the step's own.";
+const IN_PLACE_DETAIL = "This rerun ran where the view is now, not where its step started: nothing recorded the view the step started on, so the view was not put back. If an earlier call moved the view (another set of results, a move along the view, a filter), this answer is about that view and not the step's own.";
 
 /** What a rerun that ran where the page stands, for a caller that puts no page back, is told. */
-const FORWARD_RUN_DETAIL = "This attempt goes on from the page as it stands and puts no page back, so this rerun ran here, not on the page its step started on (stepStartedOn). If the step belongs on that page, go there first; this answer is about this page.";
+const FORWARD_RUN_DETAIL = "This attempt goes on from the view as it stands and puts no view back, so this rerun ran here, not on the view its step started on (stepStartedOn). If the step belongs on that view, go there first; this answer is about this view.";
 
 /**
  * The step a rerun replaces, for the note on a refused rerun: its position, and
@@ -479,7 +479,7 @@ function placeNote(place: AutomationStudioNodeRerunPlace | undefined, refused?: 
       place: "put_back",
       startPage: place.startPage,
       ...(place.doneAgain.length ? { doneAgain: place.doneAgain.map(({ step, actionId, outcome }) => ({ step, actionId, outcome })) } : {}),
-      ...(place.unknownBefore === undefined ? {} : { notDoneAgain: `Nothing recorded the page step ${place.unknownBefore} started on, so step ${place.unknownBefore} and the steps before it were not done again: this rerun ran without what they do on this page.` }),
+      ...(place.unknownBefore === undefined ? {} : { notDoneAgain: `Nothing recorded the view step ${place.unknownBefore} started on, so step ${place.unknownBefore} and the steps before it were not done again: this rerun ran without what they do on this view.` }),
       ...(refused ? putBackRefused(refused) : {})
     };
   }
@@ -494,11 +494,11 @@ function placeNote(place: AutomationStudioNodeRerunPlace | undefined, refused?: 
 function putBackRefused(refused: AutomationStudioNodeRerunNamed): JsonObject {
   const target = refused.words?.target?.trim();
   const meant = target
-    ? `Your argument named "${target}" on the page you read before; find that control and name it as the page in this answer shows it, then rerun.`
-    : "Find the control your argument meant and name it as the page in this answer shows it, then rerun.";
+    ? `Your argument named "${target}" on the view you read before; find that control and name it as the view in this answer shows it, then rerun.`
+    : "Find the control your argument meant and name it as the view in this answer shows it, then rerun.";
   return {
     ...(target ? { named: target } : {}),
-    detail: `The page was put back where step ${refused.step} started before this rerun ran, which loads it again, so the rerun was asked on the page as it loaded and this answer is about that page. A name read on the page before it was put back may name nothing on it now, or another control. ${meant}`
+    detail: `The view was put back where step ${refused.step} started before this rerun ran, which loads it again, so the rerun was asked on the view as it loaded and this answer is about that view. A name read on the view before it was put back may name nothing on it now, or another control. ${meant}`
   };
 }
 

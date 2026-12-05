@@ -60,7 +60,7 @@ export function repeatOver(listing: AutomationStudioDraftAmendmentFeedbackStep, 
  * the repeat on step 7, which already carried it.
  */
 export function readAfterAct(listing: number, act: number): string {
-  return `Step ${act} already repeats over step ${listing}, so the loop is in place: rerunning step ${listing} only replaces it and never adds a step after step ${act}. A read of the rows after the act is a new step: with the act done on the page, run the read there as a new call ("core.run_node"), which puts it in the draft after step ${act}, with a where keeping the rows the instruction asks for -- or write it with write true.`;
+  return `Step ${act} already repeats over step ${listing}, so the loop is in place: rerunning step ${listing} only replaces it and never adds a step after step ${act}. A read of the rows after the act is a new step: with the act done on the view, run the read there as a new call ("core.run_node"), which puts it in the draft after step ${act}, with a where keeping the rows the instruction asks for -- or write it with write true.`;
 }
 
 /**
@@ -72,5 +72,5 @@ export function readAfterAct(listing: number, act: number): string {
  */
 export function listingFirst(act: AutomationStudioDraftAmendmentFeedbackStep, listing: number): string {
   const at = act.position;
-  return `Step ${listing} is the listing, and it ran after step ${at}, the act the repeat was put on: over must come before the act, and the Flow runs its steps in the order they ran, so the same repeat is refused however often it is sent. Do the act after the listing: on the page step ${listing} left, run the act on one row it kept -- that row's own control -- with its act, then send {"step": <that new step>, "change": "repeat", "over": ${listing}}, and drop step ${at}.`;
+  return `Step ${listing} is the listing, and it ran after step ${at}, the act the repeat was put on: over must come before the act, and the Flow runs its steps in the order they ran, so the same repeat is refused however often it is sent. Do the act after the listing: on the view step ${listing} left, run the act on one row it kept -- that row's own control -- with its act, then send {"step": <that new step>, "change": "repeat", "over": ${listing}}, and drop step ${at}.`;
 }

@@ -88,7 +88,7 @@ describe("a completion that closes a replay", () => {
       instructions: "Save every dining table under $200 and list them with title and price",
       rows: async () => ({ datasetId: "dataset.1", totalRows: 2, truncated: false, columns: COLUMNS.map((id) => ({ id, label: id })), rows: [{ title: "Oak", price: 120 }, { title: "Pine", price: 90 }] }),
       acts: () => [],
-      readsRan: () => true,
+     
       endView: async () => undefined,
       witnesses: () => ({}),
       judge: async () => {

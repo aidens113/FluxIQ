@@ -13,7 +13,7 @@ import type { AutomationStudioResultTrailStep } from "../../../../../runtime/res
 const OPENED: AutomationStudioResultTrailStep = {
   did: "core.carried_acts_evidence",
   outcome: "earlier_attempt",
-  found: "The entries from here to core.carried_acts_evidence_end are what an earlier attempt at these same words did on the site to make the acts this attempt carries as already done earlier: for each such act, what that attempt looked at, read and chose before it, in the order it did them, then the act itself, each with what the site answered then. They are evidence of how those acts were chosen and that they landed, as the rest of the trail is of this attempt's own; this attempt did not do them again."
+  found: "The entries from here to core.carried_acts_evidence_end are what an earlier attempt at these same words did in the environment to make the acts this attempt carries as already done earlier: for each such act, what that attempt looked at, read and chose before it, in the order it did them, then the act itself, each with what the environment answered then. They are evidence of how those acts were chosen and that they landed, as the rest of the trail is of this attempt's own; this attempt did not do them again."
 };
 
 const CLOSED: AutomationStudioResultTrailStep = {

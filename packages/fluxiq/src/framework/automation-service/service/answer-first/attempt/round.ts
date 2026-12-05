@@ -31,7 +31,7 @@ import { automationStudioAnswerFirstClientWatch } from "../client-wait/index.ts"
 import { automationStudioAnswerFirstDecide } from "./decide.ts";
 import { automationStudioAnswerFirstEarlierRounds } from "../earlier-rounds/index.ts";
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
-import { automationStudioAnswerFirstResultProcessingExecutor, automationStudioAnswerFirstResultProcessingTools } from "../result-processing/index.ts";
+import { automationStudioAnswerFirstApplyCompletionProcessing, automationStudioAnswerFirstCompletionProcessing, automationStudioAnswerFirstResultProcessingExecutor, automationStudioAnswerFirstResultProcessingTools } from "../result-processing/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
 import { automationStudioAnswerFirstOfflineExecutor, automationStudioAnswerFirstOfflineTools } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstSay } from "./say.ts";
@@ -143,6 +143,8 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
       ...(acts.route ? { route: acts.route } : {})
     },
     completionSchema: AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA,
+    // A completion declares the task's processing itself, required until one is held (`../result-processing/completion.ts`, t1144).
+    completionProcessing: () => automationStudioAnswerFirstCompletionProcessing(run),
     decide: automationStudioAnswerFirstDecide(run, {
       ordinal: round.ordinal,
       note: round.note,
@@ -160,7 +162,7 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     }
   });
   try {
-    const loopInput = { ...observeAutomationStudioEvidenceLoop(loop), ...signalled, checkCompletion: (result: JsonObject) => checked(run, result) };
+    const loopInput = { ...observeAutomationStudioEvidenceLoop(loop), ...signalled, checkCompletion: (result: JsonObject, context: { processing?: JsonObject | undefined }) => checked(run, result, context.processing) };
     // A round repairing the saved Flow calls the repair model: after its run broke (the path says so until a fresh round replaces it, `./rounds.ts`), or as the first round of a repair route, whose saved steps did not assemble (`../route/`). A fresh exploration stays on the explore model.
     const repairing = run.path === "run_flow_then_repair" || (run.route.kind === "repair" && round.ordinal === 1);
     const result = await (repairing ? runWithAutomationStudioLlmModelRole("repair", () => runAutomationStudioLlmEvidenceLoop(loopInput)) : runAutomationStudioLlmEvidenceLoop(loopInput));
@@ -185,7 +187,10 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
  *
  * A refusal shows the model what the result holds, and one over the same evidence climbs the ladder (`../loop-signal/completion-refused-again.ts`). **A rung that ends the round answers `ok`:** that is the one way a check hands a round back with its rows, since a throw would lose them. Nothing is accepted by it, because only `state.achieved` says a result was, and `refusalEndedRound` has the round read as one that kept repeating itself.
  */
-async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
+async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject, processing?: JsonObject): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
+  // The declaration the completion carries is applied first, as the tool would apply it (`../result-processing/completion.ts`).
+  const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing);
+  if (declared) return declared;
   const answer = await run.completion.check(result);
   const { state } = run.completion;
   if (answer.ok) return answer;

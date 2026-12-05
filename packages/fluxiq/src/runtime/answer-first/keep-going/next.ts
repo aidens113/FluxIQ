@@ -24,7 +24,7 @@ const BALANCE_CODE = "llm.provider_balance_exhausted";
 const REASONS: Readonly<Record<string, string>> = AUTOMATION_STUDIO_ANSWER_FIRST_LOOP_FAILURE_REASONS;
 
 function freshRound(reason: string): AutomationStudioAnswerFirstNext {
-  const why = `The round stopped because ${reason}; I am starting another from the page as it stands.`;
+  const why = `The round stopped because ${reason}; I am starting another from the view as it stands.`;
   const note: JsonObject = { why, carriedOver: ["page", "draft", "acts", "tried"] };
   return { kind: "fresh_round", why, note };
 }

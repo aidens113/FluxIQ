@@ -94,11 +94,13 @@ describe("a gate that reads the instruction", () => {
     expect(await gate.checkFor(STEP)(REFUND)).toMatchObject({ permitted: false, missing: ["move_money"] });
   });
 
-  it("still reads the instruction once when a person's permission covers the action, so what it asks for is kept with the Flow", async () => {
+  it("does not read the instruction for an action a person's permission covers; the Flow's store asks for it (t1144, WF-3)", async () => {
     const derive = vi.fn(async () => []);
     const gate = new AutomationStudioActionPermissionGate({ stage: "authoring", permittedConsequences: ["move_money", "modify_existing"], deriveInstructed: derive });
 
     expect(await gate.checkFor(STEP)(REFUND)).toEqual({ permitted: true });
+    expect(derive).not.toHaveBeenCalled();
+    await gate.resolveInstructed();
     expect(derive).toHaveBeenCalledTimes(1);
   });
 });

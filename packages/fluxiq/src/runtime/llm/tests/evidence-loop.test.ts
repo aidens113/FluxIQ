@@ -116,7 +116,7 @@ describe("Automation Studio LLM evidence loop", () => {
     ]);
     // Every row carries the moment it was recorded, which is what lets a reader
     // put a stall on a clock instead of inferring it from one undivided gap.
-    const unchangedProgress = { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" };
+    const unchangedProgress = { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" };
     expect(blocked.trace.slice(1, 4)).toEqual([2, 3, 4].map((iteration) => (
       { iteration, decision: "tool_call", toolId: "inspect", resultCode: "llm_evidence_loop.already_observed", evidenceBytes: expect.any(Number), progress: unchangedProgress, at: expect.any(Number) }
     )));
@@ -388,7 +388,7 @@ describe("a tool request the loop has already answered", () => {
     expect(result.trace[1]).toEqual({
       iteration: 2, decision: "tool_call", toolId: "inspect", resultCode: "llm_evidence_loop.already_answered",
       evidenceBytes: noteBytes,
-      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged", answerabilityState: "unobserved" },
+      progress: { draftRevisionBefore: 0, draftRevisionAfter: 0, pageState: "unobserved", draftState: "unchanged" },
       at: expect.any(Number), usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 }
     });
   });

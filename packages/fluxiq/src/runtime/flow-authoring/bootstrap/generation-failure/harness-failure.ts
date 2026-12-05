@@ -152,8 +152,7 @@ function preProviderHarnessFailureCode(code: unknown): AutomationStudioFlowBoots
     case "evidence_loop.context_missing":
     case "bootstrap.registry_context_missing":
     case "bootstrap.instructions_missing":
-    case "bootstrap.catalog_empty":
-    case "bootstrap.catalog_essentials_missing": return "flow_bootstrap.pre_provider_context_invalid";
+    case "bootstrap.catalog_empty": return "flow_bootstrap.pre_provider_context_invalid";
     default: return runBudgetFailureCode(code) ?? "flow_bootstrap.harness_preflight_failed";
   }
 }

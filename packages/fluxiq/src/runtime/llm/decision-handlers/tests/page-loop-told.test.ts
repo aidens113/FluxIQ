@@ -25,7 +25,7 @@ describe("a refusal about a listing read page by page", () => {
     const paged = [...before, { ...read(13, "kept"), id: "s13", routing: { kind: "repeat", through: "s14", while: "s14" } }, { ...act(14), id: "s14" }];
     for (const refusal of [{ step: 13, reason: "changes_nothing" as const }, { step: 13, reason: "over_not_before" as const, over: 13 }]) {
       const next = nextOf(refusal, paged);
-      expect(next).toContain("Step 13 already reads the list page by page: steps 13 through 14 run again while step 14 succeeds");
+      expect(next).toContain("Step 13 already reads the list part by part: steps 13 through 14 run again while step 14 succeeds");
       expect(next).toContain("never repeat step 14 over step 13");
       expect(next).not.toContain(`"change": "repeat", "over"`);
     }
@@ -34,8 +34,8 @@ describe("a refusal about a listing read page by page", () => {
   it("tells a press after a read with no page loop both forms Core accepts", () => {
     const plain = nextOf({ step: 13, reason: "changes_nothing" }, [...before, read(13, "kept"), act(14)]);
     expect(plain).toContain(`the repeat goes on it: send {"step": 14, "change": "repeat", "over": 13}`);
-    expect(plain).toContain(`If it moves the list on to its next page instead, it is no row's act: the page loop goes on the read: send {"step": 13, "change": "repeat", "while": 14}`);
+    expect(plain).toContain(`If it moves the list on to its next part instead, it is no row's act: the part loop goes on the read: send {"step": 13, "change": "repeat", "while": 14}`);
     const taken = nextOf({ step: 13, reason: "changes_nothing" }, [...before, read(13, "kept"), act(14, "taken")]);
-    expect(taken).toContain(`the page loop goes on the read: send {"step": 13, "change": "repeat", "while": 14}`);
+    expect(taken).toContain(`the part loop goes on the read: send {"step": 13, "change": "repeat", "while": 14}`);
   });
 });

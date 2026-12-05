@@ -5,6 +5,8 @@ export { automationStudioAnswerFirstSaveDraft } from "./draft-save.ts";
 export type { AutomationStudioAnswerFirstAttemptInput } from "./contracts.ts";
 export { automationStudioAnswerFirstAttemptPorts, type AutomationStudioAnswerFirstAttemptPorts } from "./ports.ts";
 export { automationStudioAnswerFirstModelServiceWait, automationStudioAnswerFirstSay } from "./say.ts";
+// The run's inputs by name, shown to the model so it binds a step to one (t1144).
+export { automationStudioAnswerFirstInputsEntry } from "./inputs-entry.ts";
 export { runAutomationStudioAnswerFirstAttempt } from "./run-attempt.ts";
 export { automationStudioAnswerFirstAnswerOnStop } from "../stop/index.ts";
 export { automationStudioAnswerFirstTaskWords } from "./task-words.ts";

@@ -42,6 +42,8 @@ export type AutomationStudioAnswerFirstOfflineStageInput = {
   explored: boolean;
   ending: AutomationStudioAnswerFirstRoundsEnding;
   stopped(): boolean;
+  /** What the person refused that the task needs, in words, where they did: a stop that followed is said as that refusal. */
+  declined?(): string | undefined;
   /** The purse can pay for no more. */
   purseOut(): boolean;
   /** The engine over the draft as it stands (`./check.ts`); `started` as the engine starts, never where there is nothing to run. */
@@ -73,7 +75,10 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
   const { offline } = input;
   if (!offline) return notRun("The offline engine was not run: this attempt was given no offline input.", false);
   if (!offline.settings.offlineEngine.value) return notRun(`The offline engine is turned off (set by ${offline.settings.offlineEngine.setBy}), so the Flow was not checked against its recordings.`);
-  if (input.stopped() || input.ending === "stopped_by_person") return notRun("You stopped the task, so the Flow was not checked against its recordings.");
+  if (input.stopped() || input.ending === "stopped_by_person") {
+    const refused = input.declined?.();
+    return notRun(refused === undefined ? "You stopped the task, so the Flow was not checked against its recordings." : `${refused} The task stopped there, so the Flow was not checked against its recordings.`);
+  }
   // The attempt is not over: the Flow it ends with is checked when it is carried on (`../client-wait/`).
   if (input.ending === "waiting_for_client") return notRun("The task is waiting for a client to connect, so the Flow was not checked against its recordings yet. It is checked once the task is carried on.");
   const seen = new Set<string>();

@@ -10,9 +10,23 @@
 //   {"$input": "query", "test": v}     the Flow's input of that name; v is the
 //                                      value the build tests with, and the
 //                                      stored Flow's default
+//   {"$input": "query"}                the same, where the run has a value for it:
+//                                      that value is the test and the default
 //   {"$step": n, "output": o}          output o of the earlier step n, as that
 //   {"$step": n, "output": o,          step's node declares it; with `path`,
-//    "path": "a.b"}                    one field of a record output (P5, t270)
+//    "path": "0.code"}                 a part of it: a field by its name, a row
+//                                      of a list by its number from 0 (P5, t270)
+//
+// **A binding is where a value came from, said by whoever used it (t1144).** A
+// value the person gave, or one an earlier step answered, is bound because the
+// model wrote it bound, in the call that ran or wrote the step
+// (`./run-now-bindings.ts` for one that runs now); never because a fixed value
+// happens to equal an input or an earlier answer, which a value read off the
+// target can do by chance (`WD-3`, `WD-4`).
+//
+// **A secret input keeps no default** (`../../run-secrets/`). Its binding is its
+// name alone, whatever test the form holds, where the context names it secret:
+// the step resolves it where it runs, and no draft or Flow holds a stand-in.
 //
 // **Nothing new runs.** Each form becomes the executor's own state binding,
 // `{"$state":{"path","fallback"}}` (`../../nodes/parameter-bindings.ts`), which
@@ -65,8 +79,6 @@ const ROW_NAME = "item";
 /** A step's id and an output's id, as a stored path can carry them: one segment each. */
 const STEP_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const OUTPUT_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
-/** A list index: never a field, because the executor walks no list (`../../nodes/parameter-bindings.ts`). */
-const INDEX = /^[0-9]+$/u;
 /** How deep a value is searched: as far as the executor resolves a binding. */
 const MAXIMUM_DEPTH = 16;
 const FORM_KEYS = ["$row", "$input", "$step"] as const;
@@ -80,7 +92,7 @@ const FORM_KEYS = ["$row", "$input", "$step"] as const;
  */
 export type AutomationStudioFlowDraftBindingRefusal = {
   path: string;
-  reason: "malformed" | "step_binding_not_yet" | "step_missing" | "step_not_earlier" | "step_not_usable" | "step_output_unknown";
+  reason: "malformed" | "input_unknown" | "row_needs_write" | "unresolved" | "step_binding_not_yet" | "step_missing" | "step_not_earlier" | "step_not_usable" | "step_output_unknown";
 };
 
 /**
@@ -91,12 +103,21 @@ export type AutomationStudioFlowDraftBindingRefusal = {
  * output against the registry instead. `stepAt` finds the step at n where the
  * numbers are not the steps' own positions: an amendment's, read against the
  * draft as shown before the decision moved anything (`./amendment/shown-numbering.ts`).
+ *
+ * `inputs` are the run's input values by name, its secrets' among them, and
+ * `secrets` names the secret ones: an `$input` with no `test` takes the run's
+ * value as its test and default, and a secret's binding keeps no default.
+ * `outputsOf` answers what an earlier step really produced in this run, by the
+ * step's id, so a call that runs now can be given it (`./run-now-bindings.ts`).
  */
 export type AutomationStudioFlowDraftBindingContext = {
   steps: readonly AutomationStudioFlowDraftStep[];
   at?: number | undefined;
   stepAt?: ((position: number) => AutomationStudioFlowDraftStep | undefined) | undefined;
   nodeOf?: ((nodeId: string) => { readonly outputs: readonly { readonly id: string }[] } | undefined) | undefined;
+  inputs?: Readonly<Record<string, JsonValue>> | undefined;
+  secrets?: ReadonlySet<string> | undefined;
+  outputsOf?: ((stepId: string) => JsonObject | undefined) | undefined;
 };
 
 /** What a stored state binding stands for, when it is one of the forms a model writes. */
@@ -137,7 +158,7 @@ export function automationStudioFlowDraftStoredBindingKind(value: JsonValue | un
   const path = state.path;
   if (path.startsWith(`${AUTOMATION_STUDIO_FLOW_DRAFT_STEP_OUTPUT_ROOT}.`)) {
     const [, step, output, ...fields] = path.split(".");
-    if (state.fallback !== undefined || step === undefined || !STEP_ID.test(step) || output === undefined || !OUTPUT_ID.test(output) || !fields.every(isField)) return undefined;
+    if (state.fallback !== undefined || step === undefined || !STEP_ID.test(step) || output === undefined || !OUTPUT_ID.test(output) || !fields.every(isPart)) return undefined;
     return { kind: "step", step, output, ...(fields.length ? { path: fields.join(".") } : {}) };
   }
   if (path.startsWith(`${ROW_NAME}.`)) {
@@ -213,8 +234,14 @@ function translateForm(form: JsonObject, context: AutomationStudioFlowDraftBindi
   const test = form.test;
   if (keys.some((key) => key !== "$input" && key !== "test") || typeof name !== "string") return { reason: "malformed" };
   if (!AUTOMATION_STUDIO_FLOW_DRAFT_INPUT_NAME.test(name) || name === ROW_NAME) return { reason: "malformed" };
-  if (test === undefined || test === null || holds(test, 0)) return { reason: "malformed" };
-  return { binding: automationNodeStateBinding(name, structuredClone(test)) as unknown as JsonObject };
+  if (test === null || (test !== undefined && holds(test, 0))) return { reason: "malformed" };
+  // A secret is its name alone (see the header), so neither a stand-in nor the secret is ever a default.
+  if (context?.secrets?.has(name) === true) return { binding: automationNodeStateBinding(name) as unknown as JsonObject };
+  // The run's own value, where it has one, is what the step is learned with: the test and the stored default.
+  const given = context?.inputs?.[name];
+  const fallback = given ?? test;
+  if (fallback === undefined || fallback === null) return { reason: test === undefined && context?.inputs !== undefined ? "input_unknown" : "malformed" };
+  return { binding: automationNodeStateBinding(name, structuredClone(fallback)) as unknown as JsonObject };
 }
 
 /**
@@ -231,7 +258,7 @@ function translateStepForm(form: JsonObject, context: AutomationStudioFlowDraftB
   if (Object.keys(form).some((key) => key !== "$step" && key !== "output" && key !== "path")) return { reason: "malformed" };
   if (typeof position !== "number" || !Number.isSafeInteger(position) || position < 1) return { reason: "malformed" };
   if (typeof output !== "string" || !OUTPUT_ID.test(output)) return { reason: "malformed" };
-  if (field !== undefined && (typeof field !== "string" || !field.split(".").every(isField))) return { reason: "malformed" };
+  if (field !== undefined && (typeof field !== "string" || !field.split(".").every(isPart))) return { reason: "malformed" };
   if (context.at !== undefined && position >= context.at) return { reason: "step_not_earlier" };
   const source = context.stepAt ? context.stepAt(position) : context.steps.find((step) => step.position === position);
   if (!source) return { reason: "step_missing" };
@@ -244,9 +271,14 @@ function translateStepForm(form: JsonObject, context: AutomationStudioFlowDraftB
   return { binding: automationNodeStateBinding(stored) as unknown as JsonObject };
 }
 
-/** One segment of a field path: a field's own name, never a list index. */
-function isField(segment: string): boolean {
-  return AUTOMATION_STUDIO_FLOW_DRAFT_ROW_FIELD.test(segment) && !INDEX.test(segment);
+/**
+ * One segment of the path into an earlier step's output: a field's own name, or
+ * a row of a list by its number from 0, which the executor walks
+ * (`../../../components/automation/parameter-bindings.ts`): the lookup's first
+ * row is `0`, and a run whose lookup answers another row reads that one.
+ */
+function isPart(segment: string): boolean {
+  return AUTOMATION_STUDIO_FLOW_DRAFT_ROW_FIELD.test(segment);
 }
 
 function holds(value: JsonValue | undefined, depth: number): boolean {

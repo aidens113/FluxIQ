@@ -68,6 +68,10 @@
 // adding steps: a step that works joins the Flow, Core drafts it from the steps that worked, and the model edits it.
 // In t1107 every task gains the common human-summary instruction before its
 // task prose; decision compact-output guidance keeps its existing size bound.
+// In t1144 evidence_tool_decision was re-pinned for the run-now binding sentence, and the tasks that name a view or an
+// environment were re-pinned for neutral words (no page, site or click in what Core says to a model).
+// In t1144 (g-declare-in-complete) evidence_tool_decision was re-pinned by one sentence: a completion carries the task's
+// processing declaration in its processing member.
 // With domain instructions, their text sits after Core's format, injection and schema rules
 // and before Core's task prose, set off by blank lines -- and every word of
 // Core's message is still there.
@@ -82,7 +86,7 @@ const STRUCTURED = "The JSON object must match the outputSchema field in the use
 const BOOTSTRAP_SCHEMA = "The JSON object must match the outputSchema field in the user message.";
 const LIMITS = "Anything a person could do is allowed, but acts that spend money, delete something, or send or publish something are asked of the person first. Never type a password or other secret.";
 const HUMAN = "Write summary as one short, plain sentence for the person watching: what matters now, what you plan to try next, or what the observed result means. Describe planned work as a plan; claim results only when evidence supports them. Leave out internal names, identifiers and implementation jargon. Do not use em dashes. Keep the response fields in the schema's order.";
-const DOMAIN = { domainId: "sample", version: "sample.v1", text: "Handles name controls on the page you were last shown.\nA handle from an older page names nothing." };
+const DOMAIN = { domainId: "sample", version: "sample.v1", text: "Handles name controls on the view you were last shown.\nA handle from an older view names nothing." };
 
 const loop = { evidenceLoop: { evidence: [], tools: [], iteration: 1, decisionSchema: { type: "object" } } };
 const CASES: Record<string, AutomationStudioLlmTaskRequest> = {
@@ -134,13 +138,13 @@ describe("a verification's system message", () => {
 // site filter Core's record said removed no row (16 results before it, 16
 // after), and the prompt never said what that count is.
 describe("a verification's system message, on a narrowing step's result count", () => {
-  const SAID = "Its resultCount, where present, is the number of results the page itself stated just before that step (before) and just after it (after)";
+  const SAID = "Its resultCount, where present, is the number of results the view itself stated just before that step (before) and just after it (after)";
 
   it("says what the count means once, right after the narrowedBefore step's effects, to both verifications and no other task", () => {
     for (const name of ["loop_verification", "loop_verification_build_test"]) {
       const prompt = automationStudioDeepSeekSystemPrompt(CASES[name]!);
       expect(prompt.split(SAID)).toHaveLength(2);
-      expect(prompt).toContain(`already_shown: the page already showed it). ${SAID}`);
+      expect(prompt).toContain(`already_shown: the view already showed it). ${SAID}`);
       expect(prompt).toContain("where both are given and after equals before, the step removed no row, whatever its words say");
     }
     for (const name of Object.keys(CASES).filter((key) => !key.startsWith("loop_verification"))) {
@@ -153,7 +157,7 @@ describe("a verification's system message, on a narrowing step's result count", 
 // 0214-0218): judges read a feed's read that went on past its own end marker
 // as rows missing from the task's range and asked to page further.
 describe("a verification's system message, on a list that goes on past what was read", () => {
-  const SAID = "A read whose paging words say its list goes on past what it read has not by that alone left rows out: where the list goes on past an end the page itself marks, or past the range the request asks for, what follows is not rows missing from that range, so judge coverage against the request's own range, and ask for more of the list only where that range goes on past what was read.";
+  const SAID = "A read whose paging words say its list goes on past what it read has not by that alone left rows out: where the list goes on past an end the view itself marks, or past the range the request asks for, what follows is not rows missing from that range, so judge coverage against the request's own range, and ask for more of the list only where that range goes on past what was read.";
 
   it("says it once, right after the reads sentence, to both verifications and no other task", () => {
     for (const name of ["loop_verification", "loop_verification_build_test"]) {
@@ -162,7 +166,7 @@ describe("a verification's system message, on a list that goes on past what was 
       expect(prompt).toContain(`if the request asks for any of them, that condition is wrong and is the one to change. ${SAID} Read each row's tested value`);
     }
     for (const name of Object.keys(CASES).filter((key) => !key.startsWith("loop_verification"))) {
-      expect(automationStudioDeepSeekSystemPrompt(CASES[name]!)).not.toContain("an end the page itself marks");
+      expect(automationStudioDeepSeekSystemPrompt(CASES[name]!)).not.toContain("an end the view itself marks");
     }
   });
 });
@@ -172,7 +176,7 @@ describe("a verification's system message, on a list that goes on past what was 
 // read the trial's siteChange and judge each typed part by its change.
 describe("a verification's system message, on judging a trial by its change (t775)", () => {
   const STARTED = "and the request is met when what it asks for holds at the end, these included.";
-  const SITE = "resultSummary.siteChange, where present, is what Core read of the site just before this run and just after it, at each place a lasting step's change shows:";
+  const SITE = "resultSummary.siteChange, where present, is what Core read of the environment just before this run and just after it, at each place a lasting step's change shows:";
   const BY_CHANGE = "Judge each part with an effect by the change between before and after, never by the state after alone.";
   const CHANGE_MET = "A part asking for a change is met when after differs from before by what it asks, whatever was there before:";
   const END_STATE = "A part asking for an end state is met when after shows that state; where before already showed it, its proof says whether this run counts:";
@@ -214,7 +218,7 @@ describe("a verification's system message, on the defects a no rests on (t752)",
   const EARLIER = "resultSummary.earlierAdvice, where present, lists only the defects Core located in its own record of an earlier trial of this build and, in followed, whether this revision changed what they trace to: it is context, not an earlier judge's advice, and a changed step or condition does not prove a defect fixed. Earlier advice never overrides the original request: independently check every requirement, including ordering, formatting, required fields and actions, and report any defect introduced by earlier advice. An absent structured row defect does not prove correctness; answer unknown when the evidence cannot settle a requirement.";
   const WORKING = "resultSummary.reads[].workingRows, where present, is Core's flag on a read whose kept rows a later step was repeated over and whose list a later read (rereadBy) read again: its rows are working rows, what the repeat went over, not the answer, so judge the answer by the later read's rows.";
   const WORKING_SET = "Each record set holds the run's answer, unless only reads Core flagged with workingRows collected it:";
-  const NARROWING = "That rule is for steps that act on the site before a read, never a read's own conditions, which are judged by the rows they keep and leave out.";
+  const NARROWING = "That rule is for steps that act on the environment before a read, never a read's own conditions, which are judged by the rows they keep and leave out.";
   const STORES = "buildTest.stores is the answer the Flow would give (a dataset only reads flagged with workingRows fill holds working rows, not the answer):";
   // t810: the last sentence of a verification's message asks a yes to cite the cells it checked.
   const CHECKED = "When you answer yes, list in diagnosis.checked the stored rows you checked, each as its label in row (the row's value in its first stored column, such as a name or title, never its position), a stored column in column and that row's own value there in value, the cell that shows the request asks for it; Core looks each up in the stored rows, and a yes citing a cell the result does not hold is not taken as a yes.";
@@ -238,8 +242,8 @@ describe("a verification's system message, on the defects a no rests on (t752)",
       const prompt = automationStudioDeepSeekSystemPrompt(CASES[name]!);
       expect(prompt).toContain(`nothing fails for it. ${DEFECTS} ${NOT_A_DEFECT} ${RELATION} ${EARLIER}`);
       expect(prompt).toContain(`ask for each row it stored. ${WORKING} Before answering yes`);
-      expect(prompt).toContain(`(a notice closed, a page opened), is correct. ${NARROWING} The converse holds too`);
-      expect(prompt).toContain(`${WORKING_SET} the rows its reads collected on every page`);
+      expect(prompt).toContain(`(a notice closed, a view opened), is correct. ${NARROWING} The converse holds too`);
+      expect(prompt).toContain(`${WORKING_SET} the rows its reads collected on every part`);
       expect(prompt).not.toContain("Each record set holds the run's answer:");
     }
     // Since t963 the trail calibration follows the checked sentence and ends the message.

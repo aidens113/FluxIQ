@@ -405,11 +405,7 @@ export class AutomationStudioActionPermissionGate {
       // empty answer is the one nobody could see. A read reaches this line the
       // same way, having had nothing lasting to declare in the first place.
       if (!consequences.length) return record({ permitted: true });
-      // The instruction is read whenever an action declares anything lasting,
-      // whether or not this action could be refused: it is stored with the
-      // Flow, and a run that only ever made things would otherwise never derive
-      // it at all.
-      const instructed = await this.instructedFor();
+// The instruction is read only when a request is raised, for the authority it carries (t1144, WF-3): a held      // answer or a grant decides the verdict without it, so a replay whose answer is already held makes no model      // call. What is stored with the Flow is read by `resolveInstructed`, which the build's own checks force.
       // Only a gated class can stop anything (`destructive.ts`): moving money,
       // deleting, sending or publishing. Making or editing something is never
       // the gate's to refuse. A gated class is asked about unless a person
@@ -463,6 +459,7 @@ export class AutomationStudioActionPermissionGate {
         this.latest = this.outstanding;
         return record({ permitted: false, missing, requestId: this.outstanding.requestId });
       }
+      const instructed = await this.instructedFor();
       const stage = this.input.stage;
       const sentence = automationStudioActionPermissionSentence({ stage, kind: action.kind, verb: read.verb, controlName, controlKind: read.controlKind, missing, targets: read.targets, values: read.values });
       // A person is never asked about part of an act.

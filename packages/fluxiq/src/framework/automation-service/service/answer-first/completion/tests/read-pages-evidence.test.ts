@@ -18,7 +18,7 @@ function made(rows: boolean, evidence?: AutomationStudioResultEvidenceBundle) {
       ? { datasetId: "rooms", totalRows: 5, truncated: false, columns: [{ id: "room", label: "room" }], rows: [1, 2, 3, 4, 5].map((n) => ({ room: `Room ${n}` })) }
       : { totalRows: 0, truncated: false, columns: [], rows: [] },
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     readPages: () => READS,

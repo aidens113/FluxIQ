@@ -86,6 +86,29 @@ describe("translating the model's binding forms", () => {
   });
 });
 
+// t1144 (WD-3): the model names the run's input in the call that uses it; the run's own value is what the step is learned with.
+describe("an input the run has a value for", () => {
+  const run = (over: Partial<AutomationStudioFlowDraftBindingContext> = {}): AutomationStudioFlowDraftBindingContext => ({ steps: [], inputs: { volume: 45, name: "pine shim", pin: "4321" }, secrets: new Set(["pin"]), ...over });
+
+  it("needs no test, and takes the run's value as the test and the default over any test written", () => {
+    const { parameters, refused } = automationStudioFlowDraftTranslateBindings({ volume: { $input: "volume" }, name: { $input: "name", test: "copper elbow" } }, run());
+    expect(refused).toEqual([]);
+    expect(parameters).toEqual({ volume: { $state: { path: "volume", fallback: 45 } }, name: { $state: { path: "name", fallback: "pine shim" } } });
+  });
+
+  it("binds a secret by its name alone, with neither the secret nor a stand-in as its default", () => {
+    const { parameters } = automationStudioFlowDraftTranslateBindings({ a: { $input: "pin" }, b: { $input: "pin", test: "a stand-in" } }, run());
+    expect(parameters).toEqual({ a: { $state: { path: "pin" } }, b: { $state: { path: "pin" } } });
+    expect(JSON.stringify(parameters)).not.toContain("4321");
+  });
+
+  it("refuses a name the run has no input of, with no test, as unknown; with a test it is a written step's new input", () => {
+    const { parameters, refused } = automationStudioFlowDraftTranslateBindings({ a: { $input: "count" }, b: { $input: "count", test: 3 } }, run());
+    expect(refused).toEqual([{ path: "a", reason: "input_unknown" }]);
+    expect(parameters.b).toEqual({ $state: { path: "count", fallback: 3 } });
+  });
+});
+
 describe("reading bindings back", () => {
   it("says whether a value holds any form or stored binding", () => {
     expect(automationStudioFlowDraftHoldsBinding({ a: [{ b: { $row: "x" } }] })).toBe(true);
@@ -178,19 +201,29 @@ describe("an earlier step's output", () => {
     expect(automationStudioFlowDraftTranslateBindings({ v: { $step: 1, output: "records" } }, context()).refused).toEqual([{ path: "v", reason: "step_output_unknown" }]);
   });
 
-  it("refuses a malformed form: no output, a stray key, a position that is not a whole number, a list index or an empty field", () => {
+  it("refuses a malformed form: no output, a stray key, a position that is not a whole number or an empty field", () => {
     const { refused } = automationStudioFlowDraftTranslateBindings({
       a: { $step: 2 },
       b: { $step: 2, output: "records", extra: 1 },
       c: { $step: "2", output: "records" },
       d: { $step: 1.5, output: "records" },
       e: { $step: 0, output: "records" },
-      f: { $step: 2, output: "records", path: "0.name" },
       g: { $step: 2, output: "first", path: "a..b" },
       h: { $step: 2, output: "re cords" },
       i: { $step: 2, output: "first", path: 3 }
     }, context());
-    expect(refused).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((path) => ({ path, reason: "malformed" })));
+    expect(refused).toEqual(["a", "b", "c", "d", "e", "g", "h", "i"].map((path) => ({ path, reason: "malformed" })));
+  });
+
+  // t1144 (WD-4): "the part that was found" is the first row of what the lookup answered, read on every run from that run's answer.
+  it("takes a row of a list by its number from 0, which the executor walks, and finds no row the list does not have", () => {
+    const { parameters, refused } = automationStudioFlowDraftTranslateBindings({ code: { $step: 2, output: "records", path: "0.code" } }, context());
+    expect(refused).toEqual([]);
+    expect(parameters).toEqual({ code: { $state: { path: "$step.d12.records.0.code" } } });
+    expect(automationStudioFlowDraftStoredBindingKind(parameters.code)).toEqual({ kind: "step", step: "d12", output: "records", path: "0.code" });
+    const state = automationStudioFlowDraftStepOutputsState([["d12", { records: [{ code: "S-4406" }, { code: "E-7702" }] }]]);
+    expect(resolveAutomationNodeParameterValues(parameters, state)).toEqual({ values: { code: "S-4406" }, missingPaths: [] });
+    expect(resolveAutomationNodeParameterValues({ code: { $state: { path: "$step.d12.records.2.code" } } }, state).missingPaths).toEqual(["$step.d12.records.2.code"]);
   });
 
   it("is read back as the step, the output and the field, and a stored one passes through untouched", () => {

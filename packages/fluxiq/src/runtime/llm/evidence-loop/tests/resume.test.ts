@@ -59,7 +59,7 @@ describe("the entry a continued build starts from", () => {
     expect(instruction).not.toContain("the test found");
     expect(instruction).not.toContain("wherever the test left it");
     expect(instruction).toContain("What it had was not run from where it starts (judgement.test is not_tested), so nothing here says whether its steps work: judgement says how much of the acts checklist is done.");
-    expect(instruction).toContain("The page is wherever the last round left it, so read the page below first.");
+    expect(instruction).toContain("The view is wherever the last round left it, so read the view below first.");
     expect(instruction).toContain("The whole Flow is tested from where it starts when you complete");
     // A Flow that was run keeps the words it had.
     const ran = automationStudioLlmEvidenceResumeEntry({ revision: 2, stopped: "unusable_decisions", outstandingIssueCodes: [], judgement: { ...judgement, test: "replay_failed", stepsThatDidNotWork: [3] } }, [step(1)]).value.instruction as string;
@@ -73,7 +73,7 @@ describe("the entry a continued build starts from", () => {
     expect(entry.value).toMatchObject({ code: "llm_evidence_loop.repair", stopped: "judged_wrong", judgement: { judge } });
     const instruction = entry.value.instruction as string;
     expect(instruction).toMatch(/^The Flow you said was ready was tested from its start and judged against the instruction: judgement\.judge says what it did not do \(observed\), what was asked \(expected\) and what to change \(advice\)/u);
-    expect(instruction).toContain("The page is where the test left it: read the page below first.");
+    expect(instruction).toContain("The view is where the test left it: read the view below first.");
     expect(instruction).toContain("The acts checklist is the build's own reading and is information, not the bar: the Flow is judged on what its test does.");
     expect(instruction).toContain("complete when the Flow does what the instruction asks");
     expect(instruction).not.toContain("every act and choice on the checklist is done");
@@ -109,7 +109,7 @@ describe("the entry a continued build starts from", () => {
     const judgement = { stopped: "unusable_decisions", test: "not_tested", stepsInFlow: 0, actsDone: 0, actsTodo: ["a1", "a2"], lastRefusedFor: ["bootstrap.instructed_act_missing"] };
     const entry = automationStudioLlmEvidenceResumeEntry({ revision: 1, stopped: "unusable_decisions", outstandingIssueCodes: ["bootstrap.instructed_act_missing"], judgement }, []);
     expect(entry.value).toMatchObject({ code: "llm_evidence_loop.explore_again", draftSteps: 0, judgement, instruction: expect.stringContaining("Nothing is in the Flow yet") });
-    expect(entry.value.instruction).toContain("Keep exploring live from the page as it stands");
+    expect(entry.value.instruction).toContain("Keep exploring live from the view as it stands");
     expect(entry.value.instruction).not.toContain("judgement.judge");
   });
 
@@ -152,7 +152,7 @@ describe("the entry a continued build starts from", () => {
 // draft is not replayed from the first step before the model decides. It used
 // to be, to put the page where the draft left it.
 describe("a continued build", () => {
-  it("replays nothing before its first decision, and is told the page is where it stands", async () => {
+  it("replays nothing before its first decision, and is told the view is where it stands", async () => {
     const replayable = (position: number): AutomationStudioFlowDraftStep => step(position, { id: `s${position}`, toolId: "press", ranWith: { target: `t.${position}` }, proposes: true, replay: { from: { location: "https://store.test/start" } } });
     const executeTool = vi.fn(async (): Promise<AutomationStudioLlmEvidenceToolExecutionResult> => ({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: true, resultCode: "core.replay.replayed" }));
     const decide = vi.fn().mockRejectedValue(new Error("recorded run ended"));
@@ -215,7 +215,7 @@ describe("the opening of a round whose draft already holds the Flow", () => {
   const flowStep = (position: number, url: string): AutomationStudioFlowDraftStep =>
     step(position, { id: `s${position}`, toolId: "core.run_node", actionId: "web.output.browser-navigate", input: { node: "web.output.browser-navigate", parameters: { url } }, proposes: true });
 
-  it("looks at the page where the test left it, and never navigates, on a resumed five-step draft", async () => {
+  it("looks at the view where the test left it, and never navigates, on a resumed five-step draft", async () => {
     const { result, executeTool, decide } = await heldRound({
       seed: [kept(1), kept(2), kept(3), kept(4), kept(5)],
       resume: { revision: 1, stopped: "judged_wrong", outstandingIssueCodes: [] }
@@ -326,9 +326,9 @@ describe("the repair entry, for a Flow holding steps that never ran in this buil
 // judgement now says where each step to fix starts (`whereToFix`), and the
 // instruction points the model at it.
 describe("a repair whose judgement says where each step to fix starts", () => {
-  const judgement = { stopped: "iterations", test: "replay_failed", stepsInFlow: 5, actsDone: 1, actsTodo: [], whereToFix: ["Step 5 starts on the page step 4 leaves."] };
+  const judgement = { stopped: "iterations", test: "replay_failed", stepsInFlow: 5, actsDone: 1, actsTodo: [], whereToFix: ["Step 5 starts on the view step 4 leaves."] };
 
-  it("tells the model to look and detect where that step starts, not where the test left the page", () => {
+  it("tells the model to look and detect where that step starts, not where the test left the view", () => {
     const instruction = automationStudioLlmEvidenceResumeEntry({ revision: 1, stopped: "judged_wrong", outstandingIssueCodes: [], judgement }, [step(1)]).value.instruction as string;
     expect(instruction).toContain("judgement.whereToFix says where each step to fix starts");
   });

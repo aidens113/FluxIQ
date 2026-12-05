@@ -148,10 +148,9 @@ describe("Flow Bootstrap evidence steps: refused amendments", () => {
 
 describe("Flow Bootstrap evidence steps: content-free progress", () => {
   const instrumentation = {
-    progress: { draftRevisionBefore: 2, draftRevisionAfter: 3, pageState: "unchanged", draftState: "changed", answerabilityState: "changed" } as const,
+    progress: { draftRevisionBefore: 2, draftRevisionAfter: 3, pageState: "unchanged", draftState: "changed" } as const,
     draftChange: { targetedStepIds: ["f1", "d2"], appliedCount: 1, refusedCount: 1, keptStepCount: 2, rerunStepId: "d2" },
-    draft: { bytes: 512, budget: 4_096, steps: 2, instructionBytes: 128, unlisted: 1, withoutInput: 1, inputTooLarge: 1, overBudget: true as const, budgetBelowFloor: true as const },
-    answerability: { recordsRequested: true, recordProducerPresent: false, recordStorePresent: true }
+    draft: { bytes: 512, budget: 4_096, steps: 2, instructionBytes: 128, unlisted: 1, withoutInput: 1, inputTooLarge: 1, overBudget: true as const, budgetBelowFloor: true as const }
   };
 
   it("publishes and parses every bounded member without provider or page content", () => {
@@ -228,9 +227,7 @@ describe("Flow Bootstrap evidence steps: content-free progress", () => {
     ["unsafe step id", { draftChange: { ...instrumentation.draftChange, targetedStepIds: ["private step id"] } }],
     ["duplicate targeted ids", { draftChange: { ...instrumentation.draftChange, targetedStepIds: ["d2", "d2"] } }],
     ["inconsistent draft counts", { draft: { ...instrumentation.draft, withoutInput: 3 } }],
-    ["nonliteral draft flag", { draft: { ...instrumentation.draft, overBudget: false } }],
-    ["answerability prose", { answerability: { ...instrumentation.answerability, issueCode: "private prose" } }],
-    ["answerability extra key", { answerability: { ...instrumentation.answerability, instruction: "private" } }]
+    ["nonliteral draft flag", { draft: { ...instrumentation.draft, overBudget: false } }]
   ])("rejects a stored step carrying %s", (_name, override) => {
     expect(parseAutomationStudioFlowBootstrapEvidenceSteps([{
       toolId: "core.decision_amend_draft",

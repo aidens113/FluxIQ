@@ -84,12 +84,15 @@ function showOlderUntil(text, then) {
   );
 }
 
-/** The plan of a task that dispenses a volume into one well: move the stage to where the view says the well stands, then dispense. */
+/**
+ * The plan of a task that dispenses a volume into one well: move the stage to where the view says the well stands, then
+ * dispense. The place is read off the view, so it is written as it is; the volume is the run's input, so the call names it.
+ */
 function dispenseInto(request, well, volume) {
   return walk(request, [
     act("declare", (callId) => noData(callId, "The task dispenses buffer and asks for no data.")),
     act("move", (callId) => runNode(callId, "field.move", placeShown(request, well), ["modify_existing"])),
-    act("dispense", (callId) => runNode(callId, "field.dispense", { volume }, ["modify_existing"]))
+    act("dispense", (callId) => runNode(callId, "field.dispense", { volume: { $input: "volume" } }, ["modify_existing"]))
   ], `Well ${well} holds ${volume} µL more.`);
 }
 
@@ -182,10 +185,9 @@ export default [
     node: parkStage,
     inputs: [{ x: 12.5, y: 40 }, { x: 0, y: 72 }, { x: 107.5, y: 0.5 }, { x: 63, y: 9 }],
     simulate(request) {
-      const asked = askedOf(request, parkStage);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task moves the stage and asks for no data.")),
-        act("move", (callId) => runNode(callId, "field.move", { x: Number(asked.x), y: Number(asked.y) }, ["modify_existing"]))
+        act("move", (callId) => runNode(callId, "field.move", { x: { $input: "x" }, y: { $input: "y" } }, ["modify_existing"]))
       ], "The stage stands where it was asked to.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -210,10 +212,6 @@ export default [
     // must still go to y 45 mm.
     name: "dispense-c2",
     node: dispenseC2,
-    pendingOn: {
-      task: "defect WD-3",
-      why: "A number the model read from the view (the well's y, 45) equals the first run's volume, so Core binds it to the volume input and a later run moves the stage to the wrong place."
-    },
     inputs: [{ volume: 45 }, { volume: 18.5 }, { volume: 6 }, { volume: 30 }],
     simulate: (request) => dispenseInto(request, "C2", Number(askedOf(request, dispenseC2).volume)),
     oracle: dispensedOnce("C2")
@@ -225,11 +223,10 @@ export default [
     node: correctOldest,
     inputs: [{ offset: 0.015 }, { offset: -0.02 }, { offset: 0.004 }, { offset: -0.011 }],
     simulate(request) {
-      const asked = askedOf(request, correctOldest);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task sets one correction and asks for no data.")),
         showOlderUntil('"Reading 1"', "correct"),
-        act("correct", (callId) => runNode(callId, "field.correct", { target: idOf(request, 'kind="reading"', '"Reading 1"'), offset: Number(asked.offset) }, ["modify_existing"]))
+        act("correct", (callId) => runNode(callId, "field.correct", { target: idOf(request, 'kind="reading"', '"Reading 1"'), offset: { $input: "offset" } }, ["modify_existing"]))
       ], "Reading 1 has the correction asked for.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -243,10 +240,6 @@ export default [
   {
     // An act whose goal says "clear", a word no action of the instrument is named with.
     name: "clear-waste",
-    pendingOn: {
-      task: "defect WD-2",
-      why: "The goal says \"clear\", and no action of this instrument has clear, empty or erase in its name, so the run ends waiting_for_person (\"The steps this needs are not available here\") before any model call."
-    },
     node: flushWaste,
     simulate(request) {
       return walk(request, [

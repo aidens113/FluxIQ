@@ -6,7 +6,6 @@
 // the model is told before it is asked again.
 
 import type { JsonObject } from "../../../core/index.ts";
-import type { AutomationStudioLlmEvidenceLoopAnswerability } from "./answerability.ts";
 
 /**
  * What a caller's check made of a completed result. A refusal names why, in
@@ -15,8 +14,8 @@ import type { AutomationStudioLlmEvidenceLoopAnswerability } from "./answerabili
  * content the model has not already seen from its own tools.
  */
 export type AutomationStudioLlmEvidenceCompletionCheck =
-  | { ok: true; answerability?: AutomationStudioLlmEvidenceLoopAnswerability; restoredStep?: AutomationStudioLlmEvidenceRestoredStep }
-  | { ok: false; issueCodes: readonly string[]; feedback: JsonObject; answerability?: AutomationStudioLlmEvidenceLoopAnswerability; restoredStep?: AutomationStudioLlmEvidenceRestoredStep };
+  | { ok: true; restoredStep?: AutomationStudioLlmEvidenceRestoredStep }
+  | { ok: false; issueCodes: readonly string[]; feedback: JsonObject; restoredStep?: AutomationStudioLlmEvidenceRestoredStep };
 
 /**
  * A withdrawn draft step the check put back before checking: which one, by the

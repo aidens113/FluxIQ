@@ -52,7 +52,7 @@ export function automationStudioLlmNodeParametersRefusal(
   const code = AUTOMATION_STUDIO_LLM_NODE_PARAMETERS_REFUSED_CODE;
   const evidence: JsonObject = {
     ok: false, code,
-    instruction: `Not sent: ${definition.id} ${missing.length ? `needs ${missing.map((parameter) => parameter.id).join(", ")}` : ""}${missing.length && undeclared.length ? " and " : ""}${undeclared.length ? `does not take ${undeclared.join(", ")}` : ""}. Nothing was done on the page. Call it again with exactly the parameters it declares (shown below).`,
+    instruction: `Not sent: ${definition.id} ${missing.length ? `needs ${missing.map((parameter) => parameter.id).join(", ")}` : ""}${missing.length && undeclared.length ? " and " : ""}${undeclared.length ? `does not take ${undeclared.join(", ")}` : ""}. Nothing was done on the view. Call it again with exactly the parameters it declares (shown below).`,
     ...(missing.length ? { missingParameters: missing.map((parameter) => parameter.id) } : {}),
     ...(undeclared.length ? { undeclaredParameters: undeclared } : {}),
     declaredParameters: definition.parameters.map((parameter) => parameter.id),

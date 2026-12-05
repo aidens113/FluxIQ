@@ -14,7 +14,7 @@ import { automationStudioAnswerFirstRunActGate, automationStudioAnswerFirstRunAc
 
 const PRESS = "library.press";
 const RENEW = { selector: ".renew", element: { text: "Renew" } };
-const WORDS = { what: "Renewed a loan", where: "On the loans page" };
+const WORDS = { what: "Renewed a loan", where: "On the loans view" };
 const declared = { declaredConsequences: ["modify_existing"] };
 
 type Native = NonNullable<AutomationStudioGraphExecutionOptions["nativeNodeExecutor"]>;
@@ -84,7 +84,7 @@ describe("what it records", () => {
     const { options } = counted([{ title: "Old Roads", member: "Ann Lee" }]);
     const { record } = writing();
     await runAutomationStudioGraph(eachRow(), settling(options, record));
-    expect(record.data().acts).toEqual([expect.objectContaining({ stage: "run", classes: ["modify_existing"], state: "landed", what: "Renew the loan", where: "On the site", rowIdentity: expect.stringMatching(/^sha256:/u) })]);
+    expect(record.data().acts).toEqual([expect.objectContaining({ stage: "run", classes: ["modify_existing"], state: "landed", what: "Renew the loan", where: "In the environment", rowIdentity: expect.stringMatching(/^sha256:/u) })]);
     expect(record.rowDone({ book: "Old Roads", borrower: "Ann Lee" })).toBe(true);
     expect(record.rowDone({ book: "The Long Winter", borrower: "Ann Lee" })).toBe(false);
   });
@@ -148,7 +148,7 @@ describe("what it records", () => {
     expect(automationStudioAnswerFirstRunActNodeAnswer(failedAs(undefined, { category: "target_not_found" }))).toEqual(nothing);
     expect(automationStudioAnswerFirstRunActNodeAnswer(undefined)).toEqual(may);
     expect(automationStudioAnswerFirstRunActNodeAnswer({ status: "success", outputs: { result: { reason: "outcome_uncertain" } } })).toEqual(may);
-    expect(automationStudioAnswerFirstRunActNodeAnswer({ status: "success", outputs: { result: { effectUncertain: "The page drew no change." } } })).toEqual(may);
+    expect(automationStudioAnswerFirstRunActNodeAnswer({ status: "success", outputs: { result: { effectUncertain: "The view drew no change." } } })).toEqual(may);
     expect(automationStudioAnswerFirstRunActNodeAnswer({ status: "success", outputs: { result: {} } })).toEqual({ applied: true, uncertain: false });
   });
 
@@ -360,7 +360,7 @@ describe("a web step: the node answers, and its press is sent as an output after
     expect(silent.record.acts()).toEqual([expect.objectContaining({ state: "may_have_landed" })]);
   });
 
-  it("says nothing was pressed when the output finds the page already in its state", async () => {
+  it("says nothing was pressed when the output finds the view already in its state", async () => {
     const { record, gated } = sending(async () => ({ status: "success", route: "success", outputs: { result: { skipped: "already_in_state" } } }));
     await runAutomationStudioGraph(oneStep(), gated);
     expect(record.acts()).toEqual([]);

@@ -57,7 +57,7 @@ describe("the attempt's call chain", () => {
     expect(counts.stepped).toBe(0);
     // It says what was not done and what to do, and blames nothing on the task.
     const said = String(((answer as AutomationStudioLlmEvidenceToolExecutionResult).evidence as JsonObject).instruction);
-    expect(said).toMatch(/nothing was sent and the page did not move/u);
+    expect(said).toMatch(/nothing was sent and nothing changed/u);
     expect(said).toMatch(/Carry on from here/u);
     expect(said).not.toMatch(/task/u);
   });

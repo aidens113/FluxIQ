@@ -40,9 +40,9 @@ const OPENING_ASKED = "I keep getting stuck and would like your help with one qu
 const YOU_CAN = "What you can do: tell me in your own words where what you asked for is shown, what to try differently, or what I may have misunderstood, and I will follow your words from then on. I carry on meanwhile; press Stop to end the task here, with the result as it stands.";
 
 const UNCHANGED: Readonly<Record<AutomationStudioLlmLoopUnchanged, string>> = Object.freeze({
-  page: "the page did not change",
+  page: "the view did not change",
   rows: "nothing new was read",
-  acts: "nothing I did on the site took effect",
+  acts: "nothing I did in the environment took effect",
   draft: "my steps stayed as they were"
 });
 
@@ -64,12 +64,12 @@ function stuckOn(stuck: AutomationStudioAnswerFirstStuck): string {
   const { pattern, repeats } = stuck.finding;
   const unchanged = stuck.finding.unchanged.map((word) => UNCHANGED[word]);
   const because = unchanged.length ? `: ${listed(unchanged)}` : "";
-  if (pattern === "near_repeat") return `What is stuck: I kept making the same move on the same page, ${plural(repeats, "time")}, and it came to nothing${because}.`;
+  if (pattern === "near_repeat") return `What is stuck: I kept making the same move on the same view, ${plural(repeats, "time")}, and it came to nothing${because}.`;
   if (pattern === "cycle") return `What is stuck: I kept going back and forth between the same steps, ${plural(repeats, "time")} over, with nothing new${because}.`;
   if (pattern === "no_progress") return `What is stuck: my last ${plural(repeats, "step")} each found nothing new${because}.`;
   if (pattern === "same_fix") return "What is stuck: I kept coming back to a fix that had already been tried and did not work.";
   if (pattern === "same_act") return `What is stuck: I did the same thing to the same item ${plural(repeats, "time")}, with nothing new read between them.`;
-  return `What is stuck: the same step kept failing or changing nothing on the same page${repeats > 0 ? `, ${plural(repeats, "time")}` : ""}${because}.`;
+  return `What is stuck: the same step kept failing or changing nothing on the same view${repeats > 0 ? `, ${plural(repeats, "time")}` : ""}${because}.`;
 }
 
 /** What was tried, from the attempt's counts and record; nothing where nothing was. */
@@ -80,7 +80,7 @@ function triedWords(caught: AutomationStudioTaskAttemptLoopsCaught, tried: Autom
   const parts = [
     ...(sums.steered ? [`I noticed I was repeating myself and changed course ${plural(sums.steered, "time")}`] : []),
     ...(sums.refused ? [`${plural(sums.refused, "repeated step was", "repeated steps were")} stopped before they ran`] : []),
-    ...(tried.approaches ? [`I started afresh from the page as it stood ${plural(tried.approaches, "time")}`] : [])
+    ...(tried.approaches ? [`I started afresh from the view as it stood ${plural(tried.approaches, "time")}`] : [])
   ];
   const sentences = [
     ...(parts.length ? [`What I tried: ${listed(parts)}.`] : []),
@@ -91,7 +91,7 @@ function triedWords(caught: AutomationStudioTaskAttemptLoopsCaught, tried: Autom
 
 /** What the attempt holds so far, in plain counts. */
 function heldWords(held: AutomationStudioAnswerFirstStuckHeld): string {
-  const has = [...(held.rows ? [plural(held.rows, "row")] : []), ...(held.acts ? [`${plural(held.acts, "act")} on the site`] : []), ...(held.answered ? ["an answer in words"] : [])];
+  const has = [...(held.rows ? [plural(held.rows, "row")] : []), ...(held.acts ? [`${plural(held.acts, "act")} in the environment`] : []), ...(held.answered ? ["an answer in words"] : [])];
   return `What I have so far: ${has.length ? listed(has) : "nothing confirmed yet"}.`;
 }
 
