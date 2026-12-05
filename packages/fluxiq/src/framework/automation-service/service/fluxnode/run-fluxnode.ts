@@ -19,6 +19,11 @@
 // Its attempt then stops where it stands and is kept, as a closing Core keeps it, and the run ends waiting for a person
 // with its resume handle, so its browser, its Flow and its place go to the next run. Resuming it carries the attempt on.
 //
+// **Core closing under a run is no Stop** (`./run-registry.ts` `close`): the closing service stops the attempt where it
+// stands and keeps it, and the run waits for a person with its handle (`./result-of.ts`). It never cancels the attempt as a
+// Stop does. A run whose attempt could not start because Core is closing waits the same way. The attempt is noted on the
+// run once its row is on the record (`FluxNodeRun.attemptKept`), so a Core killed under it is read back as that attempt cut off.
+//
 // **A run stopped before its attempt opened** did nothing and spent nothing, and ends stopped in those words, never as Core
 // failing to run it. Where it was carrying an attempt on, its result is that attempt as it stood, so resuming it carries the
 // same attempt on and never starts another; a carry-on sent to set something up before it opened is the same.
@@ -68,6 +73,7 @@ import type { FluxNodeHomes } from "./homes/index.ts";
 import type { FluxNodeRegisteredSpec } from "./owner-flows.ts";
 import { AutomationStudioOfflineSettingsCallerLayers, automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
 import { automationStudioAnswerFirstConnectOfAnswer } from "../answer-first/client-to-connect/index.ts";
+import { automationStudioServiceTaskAttemptsOf } from "../answer-first/attempt-in-flight/index.ts";
 import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers, type FluxNodeOfflineRows } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
@@ -76,6 +82,9 @@ import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
+
+/** Why a run Core closed under stopped, beside the words its result waits with. */
+const CORE_CLOSING = "FluxIQ is closing.";
 
 /** How often a Stop that found no attempt registered yet is tried again. */
 const STOP_RETRY_MS = 25;
@@ -179,7 +188,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   let parked = false;
   // The attempt the engine opens, by its id (`../answer-first/interrupted/`, reached as the evidence reaches the store).
   const { AutomationStudioAnswerFirstOpenedAttempt } = await import("../answer-first/interrupted/index.ts");
-  const opened = new AutomationStudioAnswerFirstOpenedAttempt();
+  const opened = new AutomationStudioAnswerFirstOpenedAttempt((attemptId) => run.attemptKept(attemptId));
   const allowance = context.heldAllowanceMs === undefined ? undefined : new AutomationStudioHeldRunAllowance(context.heldAllowanceMs, () => { parked = true; });
   try {
     if (!run.stopRequested) {
@@ -189,7 +198,8 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
           run.tell({ type: "step", flowId: on.flowId, stepId: "fluxnode.conversation", label: "Core could not note this run on its chat thread, so the thread may not show it. The run goes on.", state: "failed" });
         }
         if (run.stopRequested) return;
-        run.whenStopped(() => cancelUntilLanded(context.service, on, attempt));
+        // Core closing stops the attempt itself, and keeps it (header); only a Stop cancels it.
+        run.whenStopped(() => { if (!run.interruptedByClose) cancelUntilLanded(context.service, on, attempt); });
         const start = context.startLocationOf(spec);
         const call = async () => await context.service.generateFlowBootstrapAdaptation({
           projectId: on.projectId, flowId: on.flowId, caller: run.payer ?? context.modelCaller, authoringMode: "answer-first",
@@ -205,6 +215,11 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
           if (!fluxNodeOfflineEngineFailed(error)) {
             // Stopped before its attempt opened (header): one that opened answers a Stop with how it ended.
             if (run.stopRequested && (error as { name?: unknown } | null)?.name === "AbortError") return;
+            // Its attempt could not start because Core is closing: the run waits to be carried on (header).
+            if (automationStudioServiceTaskAttemptsOf(context.service).closing.signal.aborted) {
+              run.interrupt(CORE_CLOSING);
+              return;
+            }
             throw error;
           }
           engineFailed = true;

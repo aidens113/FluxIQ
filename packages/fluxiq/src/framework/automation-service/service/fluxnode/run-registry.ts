@@ -14,6 +14,12 @@
 //   same FluxNode spec waits for the first; runs of other Flows go at once.
 // - **Whose it is.** A person reads, lists and resumes only their own runs (`./callers/`).
 // - **Listing** is newest first, a page at a time; the cursor is the last run of the page.
+// - **A program is told what is written.** Each write, once done, tells its run how many events it holds
+//   (`persist`), and a program reading the run's events is told only those (`./events/event-stream.ts`).
+// - **Closing is not a Stop.** The service closes with Core, and nobody asked its runs to stop: each attempt stops where
+//   it stands and is kept, as a closing Core keeps it (`interruptAttempts`), before any run hears of it, and every run is
+//   then interrupted (`FluxNodeRun.interrupt`), so each one waits for a person with its resume handle, as a run Core was
+//   killed under does. A person's Stop that came first stays a Stop.
 
 import { canonicalJson, type FluxNodeListRunsQuery, type FluxNodeListRunsResponse } from "@fluxiq/contracts/fluxnode";
 import type { JsonValue } from "../../../../core/index.ts";
@@ -24,6 +30,8 @@ import type { FluxNodeRegistered } from "./pipeline/index.ts";
 import { createMemoryFluxNodeRunStore, fluxNodeRunRecordOf, fluxNodeRunRestored, type FluxNodeRunRecord, type FluxNodeRunStore } from "./run-store/index.ts";
 
 const RESUME_PREFIX = "resume.";
+/** Why a run the closing service interrupted stopped, beside the words its result waits with. */
+const CLOSING = "The FluxNode service is closing.";
 
 /** What the registry keeps of a run beside the run: where its Flow lives and the key that started it. */
 type Kept = { pipeline: boolean; home?: string | undefined; idempotency?: { slot: string; digest: string } | undefined };
@@ -71,22 +79,36 @@ export class FluxNodeRunRegistry {
     return pending;
   }
 
-  /** Stop admissions first, then await accepted registrations, controllers, leaves, their owner cleanup and their records. */
-  close(): Promise<void> {
+  /**
+   * Stop admissions first, stop every attempt where it stands (`interruptAttempts`, at once, so an attempt hears it before
+   * any of its waits is ended), interrupt every run (header), then await accepted registrations, controllers, leaves,
+   * their owner cleanup and their records.
+   */
+  close(interruptAttempts?: () => Promise<void>): Promise<void> {
     if (this.closing) return this.closing;
     this.closed = true;
-    return this.closing = Promise.resolve().then(async () => {
-      for (const { run } of this.runs.values()) run.stop("The FluxNode service is closing.");
+    // Asked at once: the attempts' closing signal is aborted before this returns, and only then is any run interrupted.
+    const attempts = (async () => await interruptAttempts?.())();
+    this.interruptRuns();
+    return this.closing = (async () => {
+      const stopped = await Promise.allSettled([attempts]);
       const admitted = await Promise.allSettled([...this.admitting]);
       // An admission already accepted before close may have registered while
-      // closing. No later admission is accepted; stop and drain those runs too.
-      for (const { run } of this.runs.values()) run.stop("The FluxNode service is closing.");
+      // closing. No later admission is accepted; interrupt and drain those runs too.
+      this.interruptRuns();
       const ended = await Promise.allSettled([...this.runs.values()].map((held) => held.finished));
       await Promise.allSettled([...this.saving]);
-      const failures = [...admitted, ...ended].filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
+      const failures = [...stopped, ...admitted, ...ended].filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
       const errors = new Set([...this.finalizationErrors, ...failures.map((failure) => failure.reason)]);
       if (errors.size) throw new AggregateError([...errors], "Some FluxNode work could not finalize while closing.");
-    });
+    })();
+  }
+
+  /** Interrupts every run, a pipeline's calls before the pipeline, so a call keeps Core's closing and never hears its pipeline's Stop. */
+  private interruptRuns(): void {
+    const held = [...this.runs.values()];
+    for (const { run, kept } of held) if (!kept.pipeline) run.interrupt(CLOSING);
+    for (const { run } of held) run.interrupt(CLOSING);
   }
 
   /** The run an idempotency key of `owner` started, when this request is the one it named; `conflict` when it named another. */
@@ -99,7 +121,7 @@ export class FluxNodeRunRegistry {
 
   /** Holds `run` and starts `work` once its Flow is free. The key, when given, names this run from now on. Its record is written now and on every change. */
   add(run: FluxNodeRun, registered: FluxNodeRegistered, work: () => Promise<void>, key?: { key: string; request: unknown }, home?: string | undefined): void {
-    if (this.closed) run.stop("The FluxNode service is closing.");
+    if (this.closed) run.interrupt(CLOSING);
     const before = this.flowTails.get(registered.flowId) ?? Promise.resolve();
     const finished = before.then(work);
     this.flowTails.set(registered.flowId, finished.then(() => undefined, () => undefined));
@@ -176,9 +198,15 @@ export class FluxNodeRunRegistry {
     return { runs: page.map((run) => run.summary()), ...(more && page.length ? { nextCursor: page[page.length - 1]!.runId } : {}) };
   }
 
-  /** Writes the run's record. A write that fails is reported when the service closes; the run goes on. */
+  /**
+   * Writes the run's record, and once it is written tells the run how many of its events are on it, which is what its
+   * readers are told (`FluxNodeRun.keptEventsAfter`). A write that fails is reported when the service closes; the run goes
+   * on, and its readers hear those events once a later write holds them.
+   */
   private persist(held: Held): void {
-    const saved = this.store.save(fluxNodeRunRecordOf(held.run, held.kept));
+    const record = fluxNodeRunRecordOf(held.run, held.kept);
+    // Its readers are told once it is written; a failed write goes to the one report below, and they wait for a later one.
+    const saved = this.store.save(record).then(() => held.run.recorded(record.events.length));
     this.saving.add(saved);
     void saved.catch((error: unknown) => this.finalizationFailed(error)).finally(() => this.saving.delete(saved));
   }

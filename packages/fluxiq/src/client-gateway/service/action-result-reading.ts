@@ -45,13 +45,24 @@ export type ClientGatewayActionResultReading = {
   effect?: "unacted" | "ambiguous";
 };
 
+/** Whether a client's answer holds no settled outcome of the command (`interrupted`, `unknown`, or `timed_out`). */
+export function clientGatewayActionResultIsLost(input: { readonly status?: unknown; readonly payload?: unknown }): boolean {
+  if (input.status === CLIENT_GATEWAY_PERSON_NEEDED_ACTION_STATUS || input.status === "succeeded") return false;
+  if (hasInterruptedStatus(input)) return true;
+  return input.status === "unknown" || input.status === "timed_out";
+}
+
+function hasInterruptedStatus(input: { readonly status?: unknown; readonly payload?: unknown }): boolean {
+  const payloadStatus = isRecord(input.payload) ? input.payload.status : undefined;
+  return input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS || payloadStatus === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS;
+}
+
 export function readClientGatewayActionResult(input: ClientGatewayReportedActionResult): ClientGatewayActionResultReading {
   if (input.status === CLIENT_GATEWAY_PERSON_NEEDED_ACTION_STATUS) return personNeededReading(input);
-  const payloadStatus = isRecord(input.payload) ? input.payload.status : undefined;
-  const interrupted = input.status === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS || payloadStatus === CLIENT_GATEWAY_INTERRUPTED_ACTION_STATUS;
-  if (input.status !== "succeeded") {
-    if (interrupted) return lostReading(input, clientGatewayLostAnswerFailure(), interrupted);
-    if (input.status === "unknown" || input.status === "timed_out") return lostReading(input, clientGatewayLostAnswerFailure(parseAutomationStudioFailureRecord(input.failure)?.code), false);
+  const interrupted = hasInterruptedStatus(input);
+  if (clientGatewayActionResultIsLost(input)) {
+    if (interrupted) return lostReading(input, clientGatewayLostAnswerFailure(), true);
+    return lostReading(input, clientGatewayLostAnswerFailure(parseAutomationStudioFailureRecord(input.failure)?.code), false);
   }
   const result = input as ClientGatewayActionResult;
   const effect = parseAutomationStudioFailureRecord(input.failure)?.effect;

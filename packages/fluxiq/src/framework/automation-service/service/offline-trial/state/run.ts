@@ -8,9 +8,18 @@
 // The answer is pure: no judge decides it. The caller's `ports.judge` is asked, as the
 // runner asks it, and the result does not read its verdict; hand it one that calls no model
 // (`AutomationStudioOfflineCandidateTrialInput["ports"]`). Wired into no live path.
+//
+// **A recording holds each secret input as a binding to it**, never its value
+// (`runtime/recording/gateway-trace/secret-inputs/`). The trial reads a memory-only copy in which
+// each binding holds the value the run it runs in gives that input, so the Flow's sends are held to
+// what that run would send, whatever the recording's own run typed. The stored trace is only read.
 
-import { ClientGatewayTraceStateEngine, type ClientGatewayTraceMatcherSessionView, type ClientGatewayTraceStateDomain, type ClientGatewayTraceStateEngineReport, type ClientGatewayTraceStateRecordedCall, type ClientGatewayTraceStateReceipt } from "../../../../../client-gateway/index.ts";
+import type { ClientGatewayTraceStateDomain, ClientGatewayTraceStateEngineReport, ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateReceipt } from "../../../../../client-gateway/index.ts";
+import { ClientGatewayTraceStateEngine, type ClientGatewayTraceMatcherSessionView } from "../../../../../client-gateway/index.ts";
+import type { JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioTrialEvidenceResult } from "../../../../../flows/authoring/model/index.ts";
+import { automationStudioGatewayTraceSecretInputsBound, AutomationStudioGatewayTraceRecordingInputs } from "../../../../../runtime/recording/gateway-trace/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioTrialExecutedSteps, runAutomationStudioCandidateTrial, type AutomationStudioCandidateTrialOutcome } from "../../candidate-trial/index.ts";
 import type { AutomationStudioGraphExecutionTrace } from "../../../executor/index.ts";
 import { runAutomationStudioDetachedCandidate } from "../../../../../runtime/flow-authoring/bootstrap/verification/index.ts";
@@ -31,6 +40,12 @@ export type AutomationStudioOfflineStateTrialInput = Omit<AutomationStudioOfflin
   upToFirstChild?: boolean | undefined;
   /** Receipts for recorded acts, by a call's ordinal among the calls the recording holds. */
   receipts?: ((calls: readonly ClientGatewayTraceStateRecordedCall[]) => ReadonlyMap<number, ClientGatewayTraceStateReceipt>) | undefined;
+  /** Whether the task asked for rows: one that asked for none has no result read in the recording to end on. Absent, it did. */
+  asksRows?: boolean | undefined;
+  /** Non-secret Flow inputs recorded for the trace; used instead of reading them from the manifest when given. */
+  inputs?: Readonly<Record<string, unknown>> | undefined;
+  /** Non-secret Flow inputs of the calling run, used only when the recording carries none. */
+  fallbackInputs?: Readonly<Record<string, unknown>> | undefined;
 };
 
 export type AutomationStudioOfflineStateTrialRan = {
@@ -46,9 +61,19 @@ export type AutomationStudioOfflineStateTrialRan = {
 
 export type AutomationStudioOfflineStateTrialOutcome = AutomationStudioOfflineTrialRefusal | AutomationStudioOfflineStateTrialRan;
 
-export async function runAutomationStudioOfflineStateTrial(input: AutomationStudioOfflineStateTrialInput): Promise<AutomationStudioOfflineStateTrialOutcome> {
+export async function runAutomationStudioOfflineStateTrial(given: AutomationStudioOfflineStateTrialInput): Promise<AutomationStudioOfflineStateTrialOutcome> {
+  given.request.signal.throwIfAborted();
+  // The recording with this run's secret values in its bindings (header): what every reader of it below reads.
+  const boundSource = { ...given.source, ...(await automationStudioGatewayTraceSecretInputsBound(given.source, automationStudioRunSecrets())) };
+  const input: AutomationStudioOfflineStateTrialInput = { ...given, source: boundSource };
   const { request, ports, source, gateway, domain } = input;
-  request.signal.throwIfAborted();
+  const recordedInputs = input.inputs !== undefined
+    ? AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(input.inputs)
+    : AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(
+      AutomationStudioGatewayTraceRecordingInputs.fromManifest(await boundSource.store.readManifest(boundSource.traceId))
+    );
+  const resolvedInputs = recordedInputs ?? AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(input.fallbackInputs);
+  const trialPorts = resolvedInputs === undefined ? ports : withRecordingInputs(ports, resolvedInputs);
   let executed: AutomationStudioGraphExecutionTrace | undefined;
   const execute: typeof runAutomationStudioDetachedCandidate = async (run) => {
     const result = await (ports.execute ?? runAutomationStudioDetachedCandidate)(run);
@@ -64,8 +89,9 @@ export async function runAutomationStudioOfflineStateTrial(input: AutomationStud
     domain,
     ...(source.sessionRef === undefined ? {} : { sessionRef: source.sessionRef }),
     ...(input.upToFirstChild === undefined ? {} : { upToFirstChild: input.upToFirstChild }),
-    ...(input.receipts === undefined ? {} : { receipts: input.receipts })
-  }), (environment) => runAutomationStudioCandidateTrial(request, { ...ports, execute, environment, now: environment.now }));
+    ...(input.receipts === undefined ? {} : { receipts: input.receipts }),
+    ...(input.asksRows === undefined ? {} : { asksRows: input.asksRows })
+  }), (environment) => runAutomationStudioCandidateTrial(request, { ...trialPorts, execute, environment, now: environment.now }));
   if (session.status === "refused") return session;
   const { trial, report: engine, sessionView, normalizations, sourceEpisodeId } = session;
   const evidence = automationStudioStateTrialEvidenceResult({
@@ -78,4 +104,19 @@ export async function runAutomationStudioOfflineStateTrial(input: AutomationStud
   const declared = domain.normalisations.map((normalisation) => ({ field: normalisation.id, reason: normalisation.why }));
   const stepGaps = automationStudioStateTrialStepGaps({ steps: automationStudioTrialExecutedSteps(executed?.attempts ?? []), commands: engine.commandActions, gaps: engine.gaps });
   return { status: "ran", trial, evidence, engine, stepGaps, sessionView, normalizations: [...normalizations, ...declared] };
+}
+
+function withRecordingInputs(
+  ports: AutomationStudioOfflineStateTrialInput["ports"],
+  recorded: Readonly<Record<string, JsonValue>>
+): AutomationStudioOfflineStateTrialInput["ports"] {
+  return {
+    ...ports,
+    graphOptions: (graphInput) => {
+      const base = ports.graphOptions(graphInput);
+      const existing = AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(base.inputs);
+      const inputs = existing === undefined ? { ...recorded } : { ...recorded, ...existing };
+      return { ...base, inputs };
+    }
+  };
 }

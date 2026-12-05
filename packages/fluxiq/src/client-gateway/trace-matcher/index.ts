@@ -12,6 +12,7 @@ export * from "./gap-answer.ts";
 export * from "./recorded-feed.ts";
 export * from "./command-id-translation.ts";
 export * from "./recorded-deliveries.ts";
+export * from "./session-line.ts";
 export * from "./trace-admission.ts";
 export * from "./reevaluation-request.ts";
 export * from "./matcher.ts";

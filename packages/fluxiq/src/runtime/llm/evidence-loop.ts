@@ -37,6 +37,7 @@ import {
   automationStudioLlmEvidenceDecisionRefusal, automationStudioLlmEvidenceReadTests, automationStudioLlmEvidenceCarriedSteps,
   automationStudioLlmEvidenceCallDiagnostic as callDiagnostic,
   automationStudioLlmEvidenceCallRecord as callRecord,
+  automationStudioLlmEvidenceDraftEffect as draftEffect,
   automationStudioLlmEvidenceResumeEntry,
   automationStudioLlmEvidenceLoopAddUsage,
   automationStudioLlmEvidenceLoopEmptyAccounting,
@@ -462,7 +463,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       resultCode: resultCode ?? "ok", changed: record.effect === "mutate" && effectApplied ? "yes" : "no", ...(refusedCall ? { refused: true } : {})
     });
     if (record.effect === "mutate") handling.lastAction = { callId, iteration };
-    const draftChanged = decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_OFFLINE_TOOL_ID && draftRecord({ iteration, callId, ...record, ...(words ? { words } : {}), effectApplied, ...(resultCode ? { resultCode } : {}), ...(stateBefore !== undefined && stateAfter !== undefined ? { stateBefore, stateAfter } : {}), ...(rerunPlace ? { rerunPlace } : {}) }, { add: decision.add, act: decision.act, place: decision.place });
+    const draftChanged = decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID && decision.toolId !== AUTOMATION_STUDIO_LLM_RUN_OFFLINE_TOOL_ID && draftRecord({ iteration, callId, ...record, ...(words ? { words } : {}), ...draftEffect(record.effect, execution), ...(resultCode ? { resultCode } : {}), ...(stateBefore !== undefined && stateAfter !== undefined ? { stateBefore, stateAfter } : {}), ...(rerunPlace ? { rerunPlace } : {}) }, { add: decision.add, act: decision.act, place: decision.place });
     automationStudioLlmEvidenceRerunReplaced(draftSteps, rerunReplaces);
     composeDraft(); // The rerun stands where its step stood and the attempt it replaced is out (`./evidence-loop/rerun/replacement.ts`); the draft is composed over both.
     const settled = rerunHeld ? automationStudioLlmEvidenceSettleHeldAmendments(handling, iteration, rerunHeld, rerunTook ? rerunReplaces : draftSteps.find((step) => step.callId === callId), { kind: rerunTook || (!refusedCall && (record.effect !== "mutate" || effectApplied || record.written === true)) ? "accepted" : "failed", callId }, execution) : undefined;

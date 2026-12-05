@@ -7,3 +7,4 @@ export { automationStudioGatewayTraceJoinedCopy } from "./joined-copy.ts";
 export { automationStudioGatewayTraceAttemptRecordings } from "./process-recordings.ts";
 export { AutomationStudioGatewayTraceAttemptRecording, type AutomationStudioGatewayTraceSource } from "./recording.ts";
 export { AutomationStudioGatewayTraceAttemptRecordings, type AutomationStudioGatewayTraceAttemptRecordingsOptions, type AutomationStudioGatewayTraceAttemptTarget } from "./recordings.ts";
+export { AutomationStudioGatewayTraceRecordingInputs } from "./trace-inputs.ts";

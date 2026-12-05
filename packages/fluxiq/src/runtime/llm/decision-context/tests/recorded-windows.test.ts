@@ -197,7 +197,7 @@ describe("the replay is the recorded run", () => {
   it("bigbox-run6: past the last logged decision the replay runs to its scripted end", async () => {
     // On the old code this threw `Cannot measure malformed or unknown packed
     // draft shape` building decision 38's draft: a refused press is packed as
-    // `did_not_work`, which `../../evidence-loop/draft-shown.ts` did not accept.
+    // `did_not_work`, which `../../evidence-loop/draft/shown.ts` did not accept.
     // With that fixed the loop asks decision 38, where the replay is cancelled.
     const run = await replayRecordedRun("bigbox-run6", { pastLog: true });
     expect(Object.keys(run.diverges).map(Number)).toEqual(DIVERGES["bigbox-run6"]);

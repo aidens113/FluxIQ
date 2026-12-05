@@ -3,7 +3,7 @@
 // A decision is one of the forms the request's own decision schema lists. The builders here write
 // the ones a task needs; a task may also write any other form the schema lists by hand.
 
-import { answersOf } from "./request.mjs";
+import { answersOf, viewAnsweredBy } from "./request.mjs";
 
 /** The simulated model cannot go on from what the request shows. The message says why, for the row. */
 export class Stuck extends Error {
@@ -43,9 +43,18 @@ export function amend(...amendments) {
   return { kind: "amend_draft", amendments };
 }
 
-/** One step of a plan: a plain word for its id, and what to decide for it from the request. */
-export function step(id, decide, look) {
-  return { id, decide, look };
+/**
+ * One step of a plan: a plain word for its id, and what to decide for it from the request. `look` decides a call that
+ * only reads, and `shows(view)` says whether a view read by it shows the step's effect, for an act Core says may already
+ * have happened (below).
+ */
+export function step(id, decide, look, shows) {
+  return { id, decide, look, shows };
+}
+
+/** Core's answer to an act that may already have happened: it was sent before and its answer never came. */
+function mayHaveLanded(answer) {
+  return answer.code === "attempt.act_effect_unknown" || (answer.code === "attempt.act_look_first" && answer.value?.act?.state === "may_have_landed");
 }
 
 /**
@@ -58,6 +67,10 @@ export function step(id, decide, look) {
  * - When Core then refuses that as a repeat and asks how to go on, the answer is to continue,
  *   because the node moves by itself; then the step is decided again.
  * - A step Core refused because a person declined the permission it needs ends the plan: the model says nothing was done.
+ * - A step Core refused because its act may already have happened (`attempt.act_look_first` on an act that may have
+ *   landed, or `attempt.act_effect_unknown`) is met as Core says: the plan reads where its effect would show, with the
+ *   step's `look`, and counts the step done when that read shows its effect (`shows`). Where it does not, the act is
+ *   made again if Core said it may be, and otherwise the plan ends saying it was not made again.
  * - A step Core refused with `attempt.act_look_first` (an act on a control already acted on, with other inputs)
  *   is read first when the step has a `look` (a call that only reads), then decided again once, as the refusal invites.
  * - Any other refusal or failure, and a completion Core has already turned down, is `Stuck`: the
@@ -69,6 +82,23 @@ export function follow(request, steps, summary) {
     const mine = answers.filter((answer) => answer.callId === each.id || answer.callId?.startsWith(`${each.id}.`));
     const last = mine.at(-1);
     if (!last) return each.decide(each.id, request);
+    const held = mine.find(mayHaveLanded);
+    if (held && each.look) {
+      // Core describes a node before it runs it, so a look may take two calls: the description, then the read.
+      const looks = mine.filter((answer) => answer.callId?.startsWith(`${each.id}.look`));
+      const looked = looks.find((answer) => answer.done && answer.toolId === "core.run_node");
+      if (!looked) return each.look(`${each.id}.look${looks.length}`, request);
+      // The request carries the look's own view only while it is the newest (`viewAnsweredBy`). The plan makes a call
+      // for a later step only once that view showed this step's effect, so a later step's call says it did, in every
+      // later request alike.
+      const after = answers.slice(answers.indexOf(looked) + 1);
+      if (after.some((answer) => !mine.includes(answer) && (answer.kind === "call" || answer.kind === "call_refused"))) continue;
+      if (each.shows?.(viewAnsweredBy(request, looked))) continue;
+      if (last === looked) {
+        if (held.code === "attempt.act_effect_unknown") return complete(`What ${each.id} does may already have happened and does not show, so it was not made again.`);
+        return each.decide(`${each.id}.${answers.length}`, request);
+      }
+    }
     const refused = mine.filter((answer) => answer.code === "attempt.act_look_first").length;
     if (refused === 1 && each.look) {
       // Core opens such an act only after a call that reads: the plan reads, then makes the call again.

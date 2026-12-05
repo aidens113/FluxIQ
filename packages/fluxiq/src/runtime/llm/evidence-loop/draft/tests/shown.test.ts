@@ -6,8 +6,8 @@
 // entry: a rename there would quietly turn every count below into a zero.
 
 import { describe, expect, it } from "vitest";
-import { automationStudioFlowDraftEntry, type AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
-import { automationStudioLlmEvidenceLoopDraftShown } from "../draft-shown.ts";
+import { automationStudioFlowDraftEntry, type AutomationStudioFlowDraftStep } from "../../../../flow-authoring/draft/index.ts";
+import { automationStudioLlmEvidenceLoopDraftShown } from "../shown.ts";
 
 function step(position: number, input: Record<string, string>): AutomationStudioFlowDraftStep {
   return { position, iteration: position, callId: `call.${position}`, actionId: "press", input, effect: "mutate", effectApplied: true, disposition: "kept" };

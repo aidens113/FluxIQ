@@ -13,8 +13,14 @@
 // cannot be filled is left out, and the type check (`validateJsonValue`) then says what is missing,
 // as a "no" the attempt reads (`../events/check-bridge.ts`).
 //
-// **With none,** what the task produced: `records` (the rows) and `acts` (the acts that landed, in
+// **With none,** what the task produced: `records` (the rows) and `acts` (the acts that stood, in
 // Core's words), each only when there is some. Nothing at all is no outputs.
+//
+// **An act stood where it landed, or may have** (t1142), as the task's result counts it
+// (`@fluxiq/contracts/automation`, `done_on_site`). Each says its `state`, so a program reads an act
+// whose answer never came as one whose effect is not known. Counted only where it landed, a task whose
+// one act was that one made no outputs at all: its type check turned every completion down, and the
+// run, its act made once and never to be made again, could not end but stopped.
 
 import type { AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 import type { DataLineage, JsonTypeSchema } from "@fluxiq/contracts/fluxnode";
@@ -51,8 +57,8 @@ class Shaper {
   undeclared(): JsonValue | undefined {
     const outputs: JsonObject = {};
     if (this.sources.rows && this.rows.length) outputs.records = this.records(undefined, "/records");
-    const landed = this.sources.acts.filter((act) => act.state === "landed");
-    if (landed.length) outputs.acts = landed.map((act, index) => this.act(act, `/acts/${index}`));
+    const stood = this.sources.acts.filter((act) => act.state === "landed" || act.state === "may_have_landed");
+    if (stood.length) outputs.acts = stood.map((act, index) => this.act(act, `/acts/${index}`));
     return Object.keys(outputs).length ? outputs : undefined;
   }
 

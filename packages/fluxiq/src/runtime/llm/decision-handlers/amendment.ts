@@ -128,7 +128,7 @@ export function automationStudioLlmEvidenceHandleAmendment(
     ...(rerun.request ? { rerun: rerun.request.step } : { changed: amended.applied && sameDraftAs === undefined ? "yes" as const : "no" as const })
   });
   // How many steps the decision edited, beside which kind of edit it was
-  // (`../evidence-loop/draft-change.ts` says why a count had to join the word).
+  // (`../evidence-loop/draft/change.ts` says why a count had to join the word).
   const draftChange: AutomationStudioLlmEvidenceLoopDraftChange = {
     targetedStepIds,
     appliedCount: amended.applied + (rerun.request ? 1 : 0),

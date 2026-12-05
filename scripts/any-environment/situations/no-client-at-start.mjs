@@ -10,9 +10,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { beside, endedLine, plainRun, said } from "../lib/situations/parts.mjs";
 
-/** Confirmed defects this situation shows (`reports/t1140-defects.md`). */
-const BAD_RECORDING = { task: "defect WF-2", why: "The stopped run's recording holds no session view, and the next good run fails offline_engine_failed because of it." };
-
 /** How long the first run may take to tell the program there is no client, before the client is brought in under it. */
 const TOLD_WITHIN_MS = 30_000;
 
@@ -64,7 +61,7 @@ export default {
       await run(1, { label: "2 carried on with the client there", inputs, resume: { handle }, expect: { status: "achieved", path: "explored", calls: undefined } });
     } else {
       say("the first run left no handle; running the task again");
-      await run(1, { label: "2 run again with the client there", inputs, pendingOn: BAD_RECORDING });
+      await run(1, { label: "2 run again with the client there", inputs });
     }
     await run(2, { label: "3 replay" });
     row("beside the runs", troubles.length === 0, troubles);

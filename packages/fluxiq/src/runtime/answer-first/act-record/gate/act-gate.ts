@@ -51,7 +51,8 @@
 // no answer in hand, since the crash this guards against leaves no later chance. A call that
 // declares nothing asks only when its answer puts it on the record.
 //
-// Refusals here are worded for any site, and say nothing of this one's.
+// Refusals here are worded for any environment, and say nothing of this one's: they name no kind of place (a page, a
+// screen), only where an act's effect would show, so no environment's own words are needed to say them.
 
 import type { AutomationStudioAttemptAct } from "@fluxiq/contracts/automation";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
@@ -67,7 +68,7 @@ const LOOK_FIRST_CODE = "attempt.act_look_first";
 const ALREADY_DONE_SAID = "This act already happened in this task, so it was not done again. Count it as done and carry on with what is left.";
 const ROW_UNCLEAR_CODE = "attempt.act_row_unclear";
 const ROW_UNCLEAR_SAID = "This may be a row that is already done: more than one row fits it and nothing yet tells them apart, so it was not done again, since doing it twice cannot be taken back. Pressing it again will not help. Read something that tells these rows apart and act on the one you mean, or say what you have and what you could not tell.";
-const LOOK_FIRST_SAID = "This act may already have happened, so it was not done again. Check the view where its effect would show, as a result after this one carries it: if it is there, count it as done; if it is not, it may be tried again.";
+const LOOK_FIRST_SAID = "This act may already have happened, so it was not done again. Read where its effect would show, with a call that only reads: if its effect is there, count it as done; if it is not, it may be made again.";
 const TWIN_SAID = "An act like this already happened in this task on a control that reads just like this one, and nothing shows the two are for different things, so it was not done again. If they are the same thing, count it as done and carry on. If this one is for something else, read what tells the two apart and act on the one that stands with it, or say what you have and what you could not tell.";
 const EFFECT_UNKNOWN_CODE = "attempt.act_effect_unknown";
 const EFFECT_UNKNOWN_SAID = "This act was sent before and whether it took effect is not known, so it may already have happened. It will not be done again in this task, since doing it twice cannot be taken back. Read where its effect would show: if it is there, count it as done and carry on. If it is not, say so in your answer, and that it was not done again.";

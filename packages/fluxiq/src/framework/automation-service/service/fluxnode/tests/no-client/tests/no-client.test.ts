@@ -65,7 +65,8 @@ describe("a FluxNode run with no client connected", () => {
     const client = kioskClientPresence(lane);
     const first = await lane.run({ spec: kioskSpec() }, { script: [
       NO_DATA, open(), pay(),
-      // The client is gone by the time this is sent: it is never put to the client, nor its refusal to the model.
+      // The client is gone by the time this is sent: it is made, and comes back to no client connected, which ends the
+      // round (`answer-first/client-wait/round-watch.ts`, t1142). It is never put to the client, nor its refusal to the model.
       (request) => {
         client.leave();
         return kioskAction("done-late", "tap", { target: shownId(request, "Done") });
@@ -77,7 +78,8 @@ describe("a FluxNode run with no client connected", () => {
     expect(first.asked).toHaveLength(4);
     expect(acts(lane)).toEqual(["tap", "pay"]);
     const kept = await attemptOf(lane, first.result.runId);
-    expect(kept).toMatchObject({ status: "waiting_for_person", waitingFor: "client_not_connected", liveSteps: 3 });
+    // Its four calls reached the domain: the last came back to no client.
+    expect(kept).toMatchObject({ status: "waiting_for_person", waitingFor: "client_not_connected", liveSteps: 4 });
     expect((kept.taskResult as { acts: unknown[] }).acts).toEqual([expect.objectContaining({ classes: ["move_money"], state: "landed" })]);
 
     const early = await lane.run({ resumeHandle: first.result.resumeHandle }, { script: TRIES });

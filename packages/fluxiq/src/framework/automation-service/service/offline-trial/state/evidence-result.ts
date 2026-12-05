@@ -7,6 +7,9 @@
 // - no gap, an assertion violated, or a run that stopped: `fail` under `assertion_failure`,
 //   which is repair feedback on recorded support;
 // - any gap: `inconclusive`, each gap missing evidence under its own reason, scope `segment`;
+// - a recording that stopped covering the run at an unseen reconnect (`client_view_not_recorded`)
+//   or a recorded act whose answer was lost (`act_answer_lost`): the gaps after it are not told
+//   apart (`./covered-gaps.ts`);
 // - a run that never ran, or whose commands never reached the recording: `inconclusive`
 //   (`missing_transition`, at no operation), as for any offline trial. Nothing was tried
 //   against the recording, so what stopped it is not a failure the recording shows.
@@ -26,6 +29,7 @@
 import type { ClientGatewayTraceStateEngineGap, ClientGatewayTraceStateEngineReport } from "../../../../../client-gateway/index.ts";
 import { validateAutomationStudioTrialEvidenceResult, type AutomationStudioTrialEvidenceGap, type AutomationStudioTrialEvidenceResult, type AutomationStudioTrialEvidenceVerdict } from "../../../../../flows/authoring/model/index.ts";
 import type { AutomationStudioOfflineTrialRunOutcome } from "../contracts.ts";
+import { automationStudioStateTrialCoveredGaps } from "./covered-gaps.ts";
 
 /** Whether a recording's own result had a live yes: what a pass against it is worth. */
 export type AutomationStudioStateTrialReference = "judged_yes" | "unjudged";
@@ -55,7 +59,9 @@ export function automationStudioStateTrialEvidenceResult(input: {
 }): AutomationStudioTrialEvidenceResult {
   const { trial, engine } = input;
   const unreached = trial.record.execution === "not_run" || (engine.recordedOperations > 0 && engine.matchedOperations.length === 0);
-  const ran = unreached && engine.gaps.length === 0 ? [unreachedClient(trial.record.execution, engine.recordedOperations)] : engine.gaps.map(gapEvidence);
+  const { covered, uncovered } = automationStudioStateTrialCoveredGaps(engine.gaps);
+  const gaps = uncovered === undefined ? covered : [...covered, uncovered];
+  const ran = unreached && gaps.length === 0 ? [unreachedClient(trial.record.execution, engine.recordedOperations)] : gaps.map(gapEvidence);
   const missingEvidence = ran.length > 0 ? ran : input.reference === "unjudged" ? [UNJUDGED_REFERENCE] : engine.verdict.verdict === "inconclusive" ? [recordingSaysNothing(engine.verdict.reasons)] : [];
   const finished = trial.record.execution === "succeeded";
   const verdict: AutomationStudioTrialEvidenceVerdict = missingEvidence.length > 0 ? "inconclusive" : engine.verdict.verdict === "pass" && finished ? "pass" : "fail";

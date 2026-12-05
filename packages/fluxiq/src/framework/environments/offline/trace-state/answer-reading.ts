@@ -1,6 +1,6 @@
 import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
 import type { EnvironmentActionResult, EnvironmentNode } from "@fluxiq/contracts/environment-nodes";
-import type { ClientGatewayTraceRecordedPayload, ClientGatewayTraceStateAnswerReading } from "../../../../client-gateway/index.ts";
+import { clientGatewayActionResultIsLost, type ClientGatewayTraceRecordedPayload, type ClientGatewayTraceStateAnswerReading } from "../../../../client-gateway/index.ts";
 import { environmentActionReply, environmentViewDigest } from "../../views/index.ts";
 import { environmentCanonicalText } from "./canonical.ts";
 import type { EnvironmentWithTrace } from "./environment.ts";
@@ -10,7 +10,7 @@ import type { EnvironmentSight } from "./sight.ts";
 /** The call an answer is to, with what the client showed when it was sent and by the next one. */
 export type EnvironmentAnsweredCall = { sent: EnvironmentSentCall; acts: boolean; before: EnvironmentSight | null; after: EnvironmentSight | null };
 
-const UNREAD: ClientGatewayTraceStateAnswerReading = Object.freeze({ outcome: "failed", position: null, rows: null, timedOut: false });
+const UNREAD: ClientGatewayTraceStateAnswerReading = Object.freeze({ outcome: "failed", position: null, rows: null, timedOut: false, lost: false });
 
 /**
  * A recorded `client.action_result` payload as the environment's own `result` reads it: how it
@@ -26,14 +26,16 @@ const UNREAD: ClientGatewayTraceStateAnswerReading = Object.freeze({ outcome: "f
  */
 export function environmentAnswerReading(environment: EnvironmentWithTrace, answer: ClientGatewayTraceRecordedPayload | null, call: EnvironmentAnsweredCall | undefined): ClientGatewayTraceStateAnswerReading {
   if (answer === null) return UNREAD;
+  const lost = clientGatewayActionResultIsLost(answer);
   const reply = environmentActionReply(answer as unknown as ClientGatewayActionResult);
   const result = environment.result(reply);
   const nothing = call?.acts === true && (environment.trace?.changedNothing?.(reply) === true || showsNoChange(result, call));
   return {
-    outcome: result.status !== "succeeded" ? "failed" : nothing ? "no_effect" : "succeeded",
+    outcome: lost || result.status !== "succeeded" ? "failed" : nothing ? "no_effect" : "succeeded",
     position: result.view === undefined ? null : environment.trace?.place?.(result.view) ?? environmentViewDigest(result.view),
     rows: rowsOf(result.data)?.map(environmentCanonicalText) ?? null,
-    timedOut: answer.status === "timed_out"
+    timedOut: answer.status === "timed_out",
+    lost
   };
 }
 

@@ -3,7 +3,7 @@
 //
 // Since 2026-09-30 the answer is always yes: the draft entry lists every step
 // with the argument it ran with and the full guidance, whatever its size
-// (`../../flow-draft/entry.ts`). It used to be held to a byte budget and shrank
+// (`../../../flow-draft/entry.ts`). It used to be held to a byte budget and shrank
 // to fit -- packed rows, shorter guidance, arguments withheld, oldest steps
 // counted rather than listed -- and this module existed to say what that cost.
 // The fields that described the shrinking stay on the type because recorded
@@ -13,7 +13,7 @@
 // nothing here is a value from a page -- the step lines are read for their
 // *shape*, never for their content.
 
-import type { JsonValue } from "../../../core/index.ts";
+import type { JsonValue } from "../../../../core/index.ts";
 
 /** What one decision was shown of the draft. */
 export type AutomationStudioLlmEvidenceLoopDraftShown = {
