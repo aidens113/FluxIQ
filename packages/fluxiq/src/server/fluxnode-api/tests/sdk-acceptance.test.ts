@@ -50,7 +50,7 @@ const uncheckedNode = () => defineFluxNode({ name: "library.find-loans", runtime
 describe("fluxiq.run over HTTP on the real runner", () => {
   it("1. run 1 explores and returns typed outputs with lineage", async () => {
     const lane = await sdkLane(cleanups);
-    const model = lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const model = lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     const checked: unknown[] = [];
     const node = loansNode(({ outputs, inputs: given }) => {
       checked.push({ outputs, inputs: given });
@@ -72,7 +72,7 @@ describe("fluxiq.run over HTTP on the real runner", () => {
   it("2. run 2 with new inputs replays with zero model calls and returns the new inputs' result", async () => {
     const lane = await sdkLane(cleanups);
     const node = loansNode();
-    lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans("Atlas"), complete("Found the loans.")] });
+    lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     const first = await lane.fluxiq.run(node, { title: "Atlas" });
     expect(first.status).toBe("achieved");
 
@@ -120,7 +120,7 @@ describe("fluxiq.run over HTTP on the real runner", () => {
   it("4a. budgetUsd 0 with a learned Flow is replay only: achieved at zero calls", async () => {
     const lane = await sdkLane(cleanups);
     const node = loansNode();
-    lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans("Atlas"), complete("Found the loans.")] });
+    lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     expect((await lane.fluxiq.run(node, { title: "Atlas" })).status).toBe("achieved");
 
     const model = lane.arm();
@@ -198,7 +198,7 @@ describe("fluxiq.run over HTTP on the real runner", () => {
       .map(finder, { inputs: { title: { field: "title" } }, concurrency: 1, as: "found" })
       .outputs(report)
       .build();
-    const model = lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans("Atlas"), complete("Found the loans.")] });
+    const model = lane.arm({ taskProcessing: titled("Atlas"), script: [findLoans({ $input: "title" }), complete("Found the loans.")] });
     const run = await lane.fluxiq.runPipeline<Row>(built, { titles: [{ title: "Atlas" }, { title: "Clock" }] });
     expect(run.status).toBe("achieved");
     if (run.status !== "achieved") throw new Error(`not achieved: ${run.status}`);

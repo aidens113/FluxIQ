@@ -45,7 +45,7 @@ export function automationStudioAnthropicUsage(value: unknown, model: Automation
   if (!count(inputTokens) || !count(inputTokens + outputTokens)) return undefined;
   return {
     inputTokens, outputTokens, totalTokens: inputTokens + outputTokens,
-    cacheHitInputTokens: hit, cacheMissInputTokens: inputTokens - hit,
+    cacheHitInputTokens: hit, cacheMissInputTokens: inputTokens - hit, cacheWriteInputTokens: write,
     estimatedCostUsd: estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, hit, model, write, hour)
   };
 }

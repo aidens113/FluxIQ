@@ -63,7 +63,7 @@ export async function automationStudioLlmEvidenceHandleCompletion(
   // The caller's check and the draft's dry run, both asked and answered
   // together (`../evidence-loop/completion-attempt.ts` says why both).
   // The check is told how many decisions remain after this one (t743), so a rule asking for more work holds only where there is room.
-  const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: decision.result, steps: draftSteps, checkCompletion: input.checkCompletion, dryRun: context.dryRun, signal: input.signal, ...turnsAfter(context.decisionsLeft?.()) });
+  const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: decision.result, steps: draftSteps, checkCompletion: input.checkCompletion, dryRun: context.dryRun, signal: input.signal, processing: decision.processing, ...turnsAfter(context.decisionsLeft?.()) });
   if (attempt.kind === "threw") {
     if (input.propagateDecisionErrors) throw attempt.error;
     return end("llm_evidence_loop.invalid_decision");
@@ -79,10 +79,9 @@ export async function automationStudioLlmEvidenceHandleCompletion(
     ...(refusal ? { feedback: refusal } : {}),
     dryRun: dryRunSaid(context.dryRunSeen)
   });
-  const answered = attempt.answerability ? { answerability: attempt.answerability } : {};
   const usage = { ...(decision.usage ? { usage: decision.usage } : {}), ...(attempt.restoredStep ? { restoredStep: attempt.restoredStep } : {}) };
   if (attempt.kind === "accepted") {
-    context.recordRow({ iteration, decision: "complete", ...usage }, answered);
+    context.recordRow({ iteration, decision: "complete", ...usage });
     return { kind: "end", result: { ok: true, result: decision.result, trace, steps: draftSteps, accounting } };
   }
   if (!input.unusableDecisions) return end("llm_evidence_loop.invalid_decision");
@@ -93,7 +92,7 @@ export async function automationStudioLlmEvidenceHandleCompletion(
     evidence.push({ callId: `${AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID}.${iteration}`, toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID, value: feedback });
   }
   const resultCode = attempt.issueCodes[0];
-  const stalled = context.unusable({ iteration, decision: "unusable", ...(resultCode ? { resultCode } : {}), ...usage }, attempt.issueCodes, answered);
+  const stalled = context.unusable({ iteration, decision: "unusable", ...(resultCode ? { resultCode } : {}), ...usage }, attempt.issueCodes, "completion");
   if (!stalled) return { kind: "continue" };
   if (input.propagateDecisionErrors) throw stalled.error;
   return end("llm_evidence_loop.invalid_decision");

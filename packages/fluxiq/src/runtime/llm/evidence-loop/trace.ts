@@ -24,10 +24,8 @@ import type { JsonObject } from "../../../core/index.ts";
 import type { AutomationStudioTargetActionabilityRecord } from "@fluxiq/contracts/automation";
 import type { AutomationStudioLlmEvidenceRowTransition } from "../decision-handlers/index.ts";
 import type { AutomationStudioLlmUsageSummary } from "../harness/index.ts";
-import type { AutomationStudioLlmEvidenceLoopAnswerability } from "./answerability.ts";
 import type { AutomationStudioLlmEvidenceRestoredStep } from "./completion-check.ts";
-import type { AutomationStudioLlmEvidenceLoopDraftChange } from "./draft-change.ts";
-import type { AutomationStudioLlmEvidenceLoopDraftShown } from "./draft-shown.ts";
+import type { AutomationStudioLlmEvidenceLoopDraftChange, AutomationStudioLlmEvidenceLoopDraftShown } from "./draft/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID, type AutomationStudioLlmEvidenceLoopProgress } from "../evidence-progress/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_AMENDMENT_FEEDBACK_TOOL_ID } from "../draft-amendment-feedback/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID } from "../repeat-guard/index.ts";
@@ -114,7 +112,7 @@ export type AutomationStudioLlmEvidenceLoopTrace = {
   }>;
   /**
    * What this decision was shown of the draft, and what showing it cost
-   * (`./draft-shown.ts`).
+   * (`./draft/shown.ts`).
    *
    * Absent means the decision was shown no draft, which after t157 has exactly
    * one cause: the build had taken no action a Flow could be made of yet. It
@@ -136,8 +134,6 @@ export type AutomationStudioLlmEvidenceLoopTrace = {
   progress?: AutomationStudioLlmEvidenceLoopProgress;
   /** Stable step identities and bounded counts for an amendment row. */
   draftChange?: AutomationStudioLlmEvidenceLoopDraftChange;
-  /** Capability facts observed for a completion row. */
-  answerability?: AutomationStudioLlmEvidenceLoopAnswerability;
   /** A withdrawn step the completion check put back before judging the draft (`./completion-check.ts`). */
   restoredStep?: AutomationStudioLlmEvidenceRestoredStep;
   /**
@@ -161,7 +157,7 @@ export type AutomationStudioLlmEvidenceLoopTrace = {
 export type AutomationStudioLlmEvidenceLoopTraceRecorder = {
   /**
    * What this iteration's decision was shown of the draft, stamped onto every
-   * row the iteration records (`./draft-shown.ts`).
+   * row the iteration records (`./draft/shown.ts`).
    *
    * Here for the same reason the moment below is: a row that says what the model
    * was looking at is a property of the loop rather than a rule someone has to
@@ -181,8 +177,6 @@ export type AutomationStudioLlmEvidenceLoopTraceRecorder = {
   decisionStarts(): void;
   /** The draft's revision: one more for every recorded row whose transition changed the draft. */
   readonly draftRevision: number;
-  /** The capability facts the latest row that observed any carried, which the next such row is compared against. */
-  readonly answerability: AutomationStudioLlmEvidenceLoopAnswerability | undefined;
   /**
    * One row of the record, stamped with the moment it was recorded.
    *
@@ -236,7 +230,6 @@ export function automationStudioLlmEvidenceLoopTraceRecorder(
   evidence: () => ReadonlyArray<AutomationStudioLlmStepLogCoreEntry> = () => []
 ): AutomationStudioLlmEvidenceLoopTraceRecorder {
   let draftRevision = 0;
-  let previousAnswerability: AutomationStudioLlmEvidenceLoopAnswerability | undefined;
   // The call ids the evidence held when the current decision was asked, and the answers it has had so far.
   let heldBefore: ReadonlySet<string> = new Set();
   let answers: AutomationStudioLlmStepLogAnswerStep[] = [];
@@ -253,23 +246,15 @@ export function automationStudioLlmEvidenceLoopTraceRecorder(
       heldBefore = new Set(evidence().map((entry) => entry.callId));
     },
     get draftRevision() { return draftRevision; },
-    get answerability() { return previousAnswerability; },
     // A closure over `recorder` rather than `this`, so the loop may hand it on detached.
     record: (row, transition = {}) => {
       const draftRevisionBefore = draftRevision;
       if (transition.draftChanged) draftRevision += 1;
-      const answerabilityState: AutomationStudioLlmEvidenceLoopProgress["answerabilityState"] = !transition.answerability
-        ? "unobserved"
-        : !previousAnswerability
-          ? "first_observed"
-          : sameAnswerability(previousAnswerability, transition.answerability) ? "unchanged" : "changed";
-      if (transition.answerability) previousAnswerability = transition.answerability;
       const progress: AutomationStudioLlmEvidenceLoopProgress = {
         draftRevisionBefore,
         draftRevisionAfter: draftRevision,
         pageState: transition.pageState ?? "unobserved",
-        draftState: transition.draftChanged ? "changed" : "unchanged",
-        answerabilityState
+        draftState: transition.draftChanged ? "changed" : "unchanged"
       };
       const draftShown = recorder.draftShown;
       trace.push({
@@ -277,7 +262,6 @@ export function automationStudioLlmEvidenceLoopTraceRecorder(
         ...(draftShown ? { draft: draftShown } : {}),
         progress,
         ...(transition.draftChange ? { draftChange: transition.draftChange } : {}),
-        ...(transition.answerability ? { answerability: transition.answerability } : {}),
         at: Date.now()
       });
       const answer = automationStudioLlmStepLogAnswer(trace[trace.length - 1]!, env, undefined, coreAnswers);
@@ -285,11 +269,4 @@ export function automationStudioLlmEvidenceLoopTraceRecorder(
     }
   };
   return recorder;
-}
-
-function sameAnswerability(left: AutomationStudioLlmEvidenceLoopAnswerability, right: AutomationStudioLlmEvidenceLoopAnswerability): boolean {
-  return left.recordsRequested === right.recordsRequested
-    && left.recordProducerPresent === right.recordProducerPresent
-    && left.recordStorePresent === right.recordStorePresent
-    && left.issueCode === right.issueCode;
 }

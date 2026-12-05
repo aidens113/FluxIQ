@@ -227,7 +227,7 @@ async function handedOver(ports: AutomationStudioAnswerFirstFlowRunPorts, ended:
   const seen = await automationStudioAnswerFirstFlowRunStopSeen({ ended, hostRuntime, projectId: ports.input.projectId, flowId: ports.input.flowId, startLocation: ports.input.startLocation, signal });
   if (!seen) return kept;
   if (seen.kind === "page") return { ...kept, pageNow: seen.page ? { page: seen.page } : {} };
-  automationStudioLlmStepLogNote("The saved Flow's run stopped on a step's unseen effect, and the page showed it when the run was about to hand over: the run goes on from the step after it.");
+  automationStudioLlmStepLogNote("The saved Flow's run stopped on a step's unseen effect, and the view showed it when the run was about to hand over: the run goes on from the step after it.");
   const next = await again(seen.fromKey);
   if (!next.trace || !ended.trace) return kept;
   const earlier = ended.trace.attempts.map((attempt) => attempt.nodeId === seen.nodeId && attempt.status === "failed" && attempt.failure?.code === AUTOMATION_STUDIO_RECORDED_EFFECT_UNSEEN_FAILURE.code && attempt.stateHeld === undefined
@@ -251,7 +251,7 @@ async function handedOver(ports: AutomationStudioAnswerFirstFlowRunPorts, ended:
  * its record, and not the engine's parking port but the attempt's own, which puts only a check only a
  * person can clear to the person, so a step that asks anything else stops the run and asks nobody
  * (`./person-check-port.ts`, `./permission.ts`). A caller's input values are the run's inputs, so a
- * step bound to one runs with this attempt's value (`./input-bound-steps.ts`). `flowHumanness` is the run Flow's
+ * step bound to one runs with this attempt's value (`../attempt/inputs-entry.ts`). `flowHumanness` is the run Flow's
  * own stored level (header). No step count ends the run: it takes the steps it needs while it gets somewhere (`engine/automation/progress/`). `inputUse`, where the run opted in, opens its session over exactly the layers assembled here.
  * The gate gets the run's host scope, so a press an earlier attempt held only to a look gets that look (`../run-acts/run-gate.ts`).
  */

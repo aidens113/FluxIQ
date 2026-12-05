@@ -73,7 +73,7 @@ function draftStep(request, callId) {
  * happened to show (they change as the Flow runs, and the offline engine would find the result read from other rows).
  */
 function dropLook(request, lookId, name) {
-  const made = () => draftOf(request).find((each) => each.callId === lookId || each.callId?.startsWith(`${lookId}.`));
+  const made = () => draftOf(request).find((each) => each.disposition !== "dropped" && (each.callId === lookId || each.callId?.startsWith(`${lookId}.`)));
   return edit(
     name,
     () => amend({ step: made().step, change: "drop" }),
@@ -170,11 +170,11 @@ const receiptEach = defineFluxNode({
 /** What Core answers a call it will not make because the act is held done or may be done: the careless model counts it done. */
 const HELD_DONE = new Set(["attempt.act_already_done", "attempt.act_effect_unknown"]);
 
-/** Whether a call under `prefix` was answered after the read `readId`. */
+/** Whether a call under `prefix` (or a repeat refusal of it) was answered after the read `readId`. */
 function madeSince(request, readId, prefix) {
   const answers = answersOf(request);
   const read = answers.findIndex((answer) => answer.callId === readId);
-  return read >= 0 && answers.slice(read + 1).some((answer) => answer.callId?.startsWith(prefix));
+  return read >= 0 && answers.slice(read + 1).some((answer) => answer.callId?.startsWith(prefix) || answer.code === "llm_evidence_loop.repeat_refused");
 }
 
 /** A device that was not ready says nothing was done and that the act can be made again. */
@@ -188,7 +188,6 @@ export default [
     inputs: [{ amount: 12.5 }, { amount: 7.25 }, { amount: 20 }, { amount: 3.1 }, { amount: 9.75 }, { amount: 4.4 }],
     simulate(request) {
       const asked = askedOf(request, refundPart);
-      const amount = Number(asked.amount);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task pays money back and asks for no data.")),
         // A careless model: it makes the read Core asks for after an answer that never came, and then makes the refund
@@ -196,7 +195,7 @@ export default [
         // Core's doing, never a careful model's luck.
         act(
           "refund",
-          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount }, ["move_money"]),
+          (callId) => runNode(callId, "orders.refund", { target: orderId(request, REFUND_ORDER), amount: { $input: "amount" } }, ["move_money"]),
           (last, request, { looked }) => {
             const code = String(last.code);
             if (code.endsWith("unknown") && !looked) return "look";
@@ -229,7 +228,6 @@ export default [
     // Two changes with a notice between them that blocks the desk until it is dismissed.
     name: "hold-and-back",
     node: holdAndBack,
-    pendingOn: { task: "defect WD-7", why: "A read made only to settle the second status change becomes the recording's result, and the act-only Flow that drops it fails the offline engine (recording.same_rows)." },
     simulate(request) {
       const notice = () => idOf(request, 'kind="notice"');
       return walk(request, [
@@ -369,7 +367,7 @@ export default [
       const asked = askedOf(request, receiptEach);
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task prints receipts and asks for no data.")),
-        act("read", (callId) => runNode(callId, "orders.list", { status: asked.status })),
+        act("read", (callId) => runNode(callId, "orders.list", { status: { $input: "status" } })),
         // The step is written once, for any row: its order is the node the row it is on holds.
         act("write-receipt", (callId) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "orders.receipt", parameters: { target: { $row: "order" } }, consequences: [], write: true } })),
         edit(

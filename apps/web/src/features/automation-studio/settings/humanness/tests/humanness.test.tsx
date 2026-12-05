@@ -117,7 +117,7 @@ describe("humanness in the Flow settings draft and save", () => {
 
 describe("humanness in the Settings view", () => {
   async function mount(detailMetadata: Record<string, unknown>, host: FakeElement, startingHumanness?: number | "unavailable") {
-    const detail = { flowId: "flow.one", name: "Flow", updatedAt: 8, settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.deepseek", execution: { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 } } }, inputs: [], outputs: [], metadata: detailMetadata };
+    const detail = { flowId: "flow.one", name: "Flow", updatedAt: 8, settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.deepseek" } }, inputs: [], outputs: [], metadata: detailMetadata };
     const commands = {
       loadFlow: vi.fn(async () => ({ ok: true, payload: { flow: detail } })),
       listLlmSecrets: vi.fn(async () => ({ ok: true, payload: { keys: [{ id: "key.deepseek", name: "DeepSeek key", kind: "llm", enabled: true, provider: "DeepSeek", scope: "global" }] } })),

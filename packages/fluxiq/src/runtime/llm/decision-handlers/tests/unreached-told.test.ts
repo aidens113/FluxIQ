@@ -37,7 +37,7 @@ function handling(draftSteps: Step[]): AutomationStudioLlmEvidenceDecisionHandle
   return new Proxy(base, { get: (target, key) => (key in target ? target[key as string] : vi.fn()) }) as unknown as AutomationStudioLlmEvidenceDecisionHandlerContext & Told;
 }
 
-describe("a step an applied decision leaves without its way to its page", () => {
+describe("a step an applied decision leaves without its way to its view", () => {
   it("is told beside the applied decision, and the decision reads applied, refusing nothing", () => {
     // Home (in the Flow), to friends (out), then the listing on the requests page, left out by the framework.
     const steps = [step(1, HOME), step(2, FRIENDS, { disposition: "dropped" }), step(3, REQUESTS, { actionId: "web.dom.extract_list", effect: "observe", proposes: true, disposition: "taken", drafted: "dead_end" })];
@@ -50,7 +50,7 @@ describe("a step an applied decision leaves without its way to its page", () => 
       code: "llm_evidence_loop.draft_step_unreached",
       refused: [],
       applied: 1,
-      unreached: [{ step: 3, after: 1, reachedBy: [2], note: expect.stringContaining("the step before it now, step 1, does not leave the page where step 3 acted") }]
+      unreached: [{ step: 3, after: 1, reachedBy: [2], note: expect.stringContaining("the step before it now, step 1, does not leave the view where step 3 acted") }]
     });
     expect(String((told as JsonObject).instruction)).not.toContain("changed nothing");
     // Not a refusal anywhere the decision is recorded: the row carries none, so its answer reads applied.

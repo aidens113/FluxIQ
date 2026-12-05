@@ -37,6 +37,11 @@
 // that finds targets in the recorded view says so instead (`./unplaced.ts`): that is a gap only
 // if the run goes no further, since a retry may find it, or another step stand in its place.
 //
+// **A client that left and came back is one client** (`../trace-matcher/session-line.ts`): the
+// engine's one session stands in for it on every session it held, and is fed what came on each of
+// them in recorded order. What it showed on one is never what it showed on the next
+// (`./recorded-calls.ts`, rule 8 of `./walker.ts`).
+//
 // Commands are handled one at a time in the order the gateway sent them. Not wired into any
 // live path: `framework/automation-service/service/offline-trial/state/run.ts` runs it.
 
@@ -78,6 +83,8 @@ export type ClientGatewayTraceStateEngineInput = {
   upToFirstChild?: boolean | undefined;
   /** Receipts for recorded acts, by a call's ordinal among the calls the recording holds. */
   receipts?: ((calls: readonly ClientGatewayTraceStateRecordedCall[]) => ReadonlyMap<number, ClientGatewayTraceStateReceipt>) | undefined;
+  /** Whether the task asked for rows (`./recording.ts`). Absent, it did. */
+  asksRows?: boolean | undefined;
 };
 
 /** A command answered from the recording: by the recorded answer of `recordedSequence`, or computed from its rows. */
@@ -182,11 +189,11 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     const admission = await admitClientGatewayTraceForMatching({ store: input.store, traceId: input.traceId, contractVersions: input.contractVersions, sessionRef: input.sessionRef });
     const events: readonly ClientGatewayTraceEvent[] = admission.refusal === null ? await input.store.readEventRange(input.traceId, 1, Number.MAX_SAFE_INTEGER) : [];
     const shown = input.domain.sightOf === undefined ? undefined : new ClientGatewayTraceStateShown(events, input.domain);
-    const { calls, firstChild } = clientGatewayTraceStateRecordedCalls(events, shown);
+    const { calls, firstChild } = clientGatewayTraceStateRecordedCalls(events, shown, admission.sessions);
     const served = new Set(admission.operations.map((operation) => operation.sequence));
     const start = calls.find((call) => served.has(call.sequence))?.before ?? null;
     const held = calls.filter((call) => served.has(call.sequence) && !clientGatewayTraceStateIsBookkeepingCall(call.callId) && (input.upToFirstChild !== true || firstChild === null || call.sequence < firstChild));
-    const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }) });
+    const recording = clientGatewayTraceStateRecording({ calls: held, domain: input.domain, ...(input.receipts === undefined ? {} : { receipts: input.receipts(held) }), ...(input.asksRows === undefined ? {} : { asksRows: input.asksRows }) });
     return new ClientGatewayTraceStateEngine(input, admission, recording, shown?.run(start) ?? (() => null));
   }
 
@@ -285,7 +292,7 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     const refusal = this.admission.refusal;
     if (refusal !== null) return this.answerGap({ ...command, wentOn: false, reason: refusal.reason, cause: "refused_trace", fields: [], recordedSequence: null });
     const missing = clientGatewayTraceStateUnplacedFields(payload);
-    this.unplaced = missing === undefined ? undefined : { ...command, wentOn: false, reason: "missing_transition", cause: "state_rule", fields: missing, recordedSequence: null };
+    this.unplaced = missing === undefined ? undefined : { ...command, wentOn: false, reason: this.walker.standsBeforeUnseen && !this.walker.hasLeftRecording ? "client_view_not_recorded" : "missing_transition", cause: "state_rule", fields: missing, recordedSequence: null };
     if (this.unplaced !== undefined) return this.feed.receive(clientGatewayTraceGapAnswer(commandId, "missing_transition"), `the answer to ${commandId}, which found no target`);
     const answer = this.walker.answer(operation, sight);
     if (answer.status === "gap") {

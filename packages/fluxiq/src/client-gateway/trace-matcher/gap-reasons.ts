@@ -20,7 +20,8 @@
 //   different target or parameters;
 // - `ambiguous_context`: the trace holds this exact operation, but at another
 //   point in the episode (an ordering change), or the trace's operations went
-//   to more than one session and none was named;
+//   to several sessions it does not prove were one client's (`./session-line.ts`)
+//   and none was named;
 // - `missing_artifact`: the trace's captured content is not all in the store,
 //   or a recorded artifact could not be read back or fed when its point came;
 // - `incomplete_capture`: the trace is incomplete, an answer or input it

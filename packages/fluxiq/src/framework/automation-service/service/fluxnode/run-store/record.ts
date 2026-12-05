@@ -31,6 +31,8 @@ export type FluxNodeRunRecord = {
   idempotency?: { slot: string; digest: string } | undefined;
   /** The attempt segment the run ran (`../fluxnode-run.ts`), once its attempt answered: how a carried-on attempt's evidence finds its earlier segments. */
   segmentRunId?: string | undefined;
+  /** The attempt the run works on, once its row is on the record (`../fluxnode-run.ts`): what a run with no ending is read back as having been cut off in. */
+  attemptId?: string | undefined;
   events: FluxNodeRunEvent[];
   result?: FluxNodeRunResult | undefined;
 };

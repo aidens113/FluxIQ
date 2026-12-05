@@ -30,7 +30,6 @@ import { readRuntimeTargetActionability } from "../../result-control/index.ts";
 import { automationStudioLlmEvidenceDiagnostic } from "../../llm/evidence-diagnostic/index.ts";
 import type {
   AutomationStudioLlmEvidenceRestoredStep,
-  AutomationStudioLlmEvidenceLoopAnswerability,
   AutomationStudioLlmEvidenceLoopDraftChange,
   AutomationStudioLlmEvidenceLoopDraftShown,
   AutomationStudioLlmEvidenceLoopProgress,
@@ -147,14 +146,12 @@ export type AutomationStudioFlowBootstrapEvidenceStep = {
    * that keeps a list of strings.
    */
   amendmentRefusals?: string[];
-  /** Content-free measurement of the draft, page, and answerability transition. */
+  /** Content-free measurement of the draft and page transition. */
   progress?: AutomationStudioLlmEvidenceLoopProgress;
   /** Stable ids and bounded counts for one draft-amendment decision. */
   draftChange?: AutomationStudioLlmEvidenceLoopDraftChange;
   /** What the provider was shown of its draft, expressed only as bounded counts. */
   draft?: AutomationStudioLlmEvidenceLoopDraftShown;
-  /** Content-free capability facts observed by the completion check. */
-  answerability?: AutomationStudioLlmEvidenceLoopAnswerability;
   /** A withdrawn step the completion check put back before judging the draft: its position and how it was withdrawn. */
   restoredStep?: AutomationStudioLlmEvidenceRestoredStep;
   /** When the row was recorded, in epoch milliseconds. Absent where the loop recorded no moment. */
@@ -238,7 +235,6 @@ function automationStudioFlowBootstrapEvidenceStep(entry: AutomationStudioFlowBo
   const progress = evidenceStepProgress(entry.progress);
   const draftChange = evidenceStepDraftChange(entry.draftChange);
   const draft = evidenceStepDraft(entry.draft);
-  const answerability = evidenceStepAnswerability(entry.answerability);
   const restoredStep = evidenceStepRestoredStep(entry.restoredStep);
   const kept = {
     iteration: Number.isSafeInteger(entry.iteration) && entry.iteration >= 0 ? entry.iteration : 0,
@@ -257,7 +253,6 @@ function automationStudioFlowBootstrapEvidenceStep(entry: AutomationStudioFlowBo
     ...(progress ? { progress } : {}),
     ...(draftChange ? { draftChange } : {}),
     ...(draft ? { draft } : {}),
-    ...(answerability ? { answerability } : {}),
     ...(restoredStep ? { restoredStep } : {}),
     ...(nonNegative(entry.at) ? { at: entry.at as number } : {}),
     ...(usage ? { usage } : {})
@@ -324,7 +319,7 @@ const EVIDENCE_STEP_ID = /^[a-z0-9_.:-]{1,200}$/i;
  * transport failure in its place. They were in two files, which is how a step
  * came to publish three of the eight fields the trace had already kept.
  */
-const EVIDENCE_STEP_FIELDS: Array<keyof AutomationStudioFlowBootstrapEvidenceStep> = ["toolId", "iteration", "callId", "effectApplied", "actionability", "resultCode", "resultReason", "diagnostic", "nodeId", "evidenceBytes", "amended", "amendmentsRefused", "amendmentRefusals", "progress", "draftChange", "draft", "answerability", "restoredStep", "at", "usage"];
+const EVIDENCE_STEP_FIELDS: Array<keyof AutomationStudioFlowBootstrapEvidenceStep> = ["toolId", "iteration", "callId", "effectApplied", "actionability", "resultCode", "resultReason", "diagnostic", "nodeId", "evidenceBytes", "amended", "amendmentsRefused", "amendmentRefusals", "progress", "draftChange", "draft", "restoredStep", "at", "usage"];
 /** The provider's figures a step may carry, each bounded the way the build's accounting is. */
 const EVIDENCE_STEP_USAGE_TOKEN_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const;
 
@@ -361,8 +356,6 @@ export function parseAutomationStudioFlowBootstrapEvidenceSteps(value: readonly 
     if (step.draftChange !== undefined && !draftChange) return null;
     const draft = evidenceStepDraft(step.draft);
     if (step.draft !== undefined && !draft) return null;
-    const answerability = evidenceStepAnswerability(step.answerability);
-    if (step.answerability !== undefined && !answerability) return null;
     const restoredStep = evidenceStepRestoredStep(step.restoredStep);
     if (step.restoredStep !== undefined && !restoredStep) return null;
     steps.push({
@@ -382,8 +375,7 @@ export function parseAutomationStudioFlowBootstrapEvidenceSteps(value: readonly 
       ...(progress ? { progress } : {}),
       ...(draftChange ? { draftChange } : {}),
       ...(draft ? { draft } : {}),
-      ...(answerability ? { answerability } : {}),
-      ...(restoredStep ? { restoredStep } : {}),
+        ...(restoredStep ? { restoredStep } : {}),
       ...(step.at !== undefined ? { at: step.at as number } : {}),
       ...(usage ? { usage } : {})
     });
@@ -391,10 +383,9 @@ export function parseAutomationStudioFlowBootstrapEvidenceSteps(value: readonly 
   return steps;
 }
 
-const PROGRESS_FIELDS = ["draftRevisionBefore", "draftRevisionAfter", "pageState", "draftState", "answerabilityState"] as const;
+const PROGRESS_FIELDS = ["draftRevisionBefore", "draftRevisionAfter", "pageState", "draftState"] as const;
 const DRAFT_CHANGE_FIELDS = ["targetedStepIds", "appliedCount", "refusedCount", "keptStepCount", "rerunStepId"] as const;
 const DRAFT_FIELDS = ["bytes", "budget", "steps", "instructionBytes", "unlisted", "withoutInput", "inputTooLarge", "overBudget", "budgetBelowFloor"] as const;
-const ANSWERABILITY_FIELDS = ["recordsRequested", "recordProducerPresent", "recordStorePresent", "issueCode"] as const;
 /**
  * A withdrawn step the completion check put back, as a row or a published step
  * carries it: a draft position and a closed word, or nothing when it is not
@@ -418,14 +409,12 @@ export function evidenceStepProgress(value: unknown): AutomationStudioLlmEvidenc
     || !wholeNumber(value.draftRevisionBefore)
     || !wholeNumber(value.draftRevisionAfter)
     || !["changed", "unchanged", "unobserved"].includes(value.pageState as string)
-    || !["changed", "unchanged"].includes(value.draftState as string)
-    || !["first_observed", "changed", "unchanged", "unobserved"].includes(value.answerabilityState as string)) return undefined;
+    || !["changed", "unchanged"].includes(value.draftState as string)) return undefined;
   return {
     draftRevisionBefore: value.draftRevisionBefore as number,
     draftRevisionAfter: value.draftRevisionAfter as number,
     pageState: value.pageState as AutomationStudioLlmEvidenceLoopProgress["pageState"],
-    draftState: value.draftState as AutomationStudioLlmEvidenceLoopProgress["draftState"],
-    answerabilityState: value.answerabilityState as AutomationStudioLlmEvidenceLoopProgress["answerabilityState"]
+    draftState: value.draftState as AutomationStudioLlmEvidenceLoopProgress["draftState"]
   };
 }
 
@@ -468,20 +457,6 @@ export function evidenceStepDraft(value: unknown): AutomationStudioLlmEvidenceLo
     ...(value.inputTooLarge !== undefined ? { inputTooLarge: value.inputTooLarge as number } : {}),
     ...(value.overBudget === true ? { overBudget: true as const } : {}),
     ...(value.budgetBelowFloor === true ? { budgetBelowFloor: true as const } : {})
-  };
-}
-
-export function evidenceStepAnswerability(value: unknown): AutomationStudioLlmEvidenceLoopAnswerability | undefined {
-  if (!isStepRecord(value) || !hasExactFields(value, ANSWERABILITY_FIELDS)
-    || typeof value.recordsRequested !== "boolean"
-    || typeof value.recordProducerPresent !== "boolean"
-    || typeof value.recordStorePresent !== "boolean"
-    || (value.issueCode !== undefined && value.issueCode !== "bootstrap.cannot_answer_instruction")) return undefined;
-  return {
-    recordsRequested: value.recordsRequested,
-    recordProducerPresent: value.recordProducerPresent,
-    recordStorePresent: value.recordStorePresent,
-    ...(value.issueCode !== undefined ? { issueCode: value.issueCode } : {})
   };
 }
 

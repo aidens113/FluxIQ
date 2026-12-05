@@ -11,7 +11,6 @@ import { endedLine, plainRun, said, verdict } from "../lib/situations/parts.mjs"
 const PER_CALL_USD = 0.001;
 const SMALL_BUDGET_USD = 0.0025;
 const ADDED_BUDGET_USD = 1;
-const BAD_RECORDING = { task: "defect WF-5", why: "The budget-out run's recording holds no session view, so the resume fails offline_engine_failed (as WF-2)." };
 
 export default {
   about: "a small budget ends the run budget_out with what it cost; a resume with more budget goes on, achieves and makes no act twice",
@@ -41,7 +40,7 @@ export default {
       const after = await stage.client.state();
       const acts = [...spent.acts, ...more.acts];
       const oracle = verdict(task, { before, after, acts, result: more.outcome, inputs });
-      row("2 the resume achieves", more.outcome.status === "achieved", [`The resumed run ended "${more.outcome.status}": ${said(more.outcome) || "no words"}.`], BAD_RECORDING);
+      row("2 the resume achieves", more.outcome.status === "achieved", [`The resumed run ended "${more.outcome.status}": ${said(more.outcome) || "no words"}.`]);
       row("2 over the two runs each act was made once, as asked", oracle.ok, oracle.reasons);
       row("2 its cost goes on from the first run's", typeof more.outcome.cost?.usd === "number" && more.outcome.cost.usd >= (out.cost?.usd ?? 0), [`The first run cost ${out.cost?.usd}, and the resumed run reports ${more.outcome.cost?.usd}.`]);
     } else {

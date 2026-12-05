@@ -18,7 +18,7 @@ function made() {
     instructions: "List the books on the shelf, as a table with the column title",
     rows: async () => ({ datasetId: "result", totalRows: rows.length, truncated: false, columns: [{ id: "title", label: "title" }], rows: [...rows] }),
     acts: () => [],
-    readsRan: () => true,
+   
     endView: async () => undefined,
     witnesses: () => ({}),
     trail: () => trail,

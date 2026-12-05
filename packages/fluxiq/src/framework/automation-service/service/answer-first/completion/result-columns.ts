@@ -28,7 +28,7 @@ import type { AutomationStudioAnswerFirstRowsSummary } from "../rows/index.ts";
  * list itself (D13), so what it needs is the page that shows the table and a line of that table. Generic: no site,
  * task or value.
  */
-const OWN_LIST = "The table asked for is a list of its own: a read names its list by one of that list's own lines, on the page that shows it, and finds the list itself, so a read named by a line from another page or another list returns that other list, or nothing, and never the table asked for, whatever its columns are named.";
+const OWN_LIST = "The table asked for is a list of its own: a read names its list by one of that list's own lines, on the view that shows it, and finds the list itself, so a read named by a line from another view or another list returns that other list, or nothing, and never the table asked for, whatever its columns are named.";
 
 export function automationStudioAnswerFirstResultColumnsWords(instructions: string, rows: AutomationStudioAnswerFirstRowsSummary): string | undefined {
   const contract = automationStudioAnswerFirstAnswerContractOf(instructions);
@@ -36,5 +36,5 @@ export function automationStudioAnswerFirstResultColumnsWords(instructions: stri
   const held = rows.columns.length ? rows.columns.map((column) => column.id) : [...new Set(rows.rows.flatMap((row) => Object.keys(row)))];
   const lacking = contract.columns.filter((column) => automationStudioResultHeldColumn(column, held) === undefined);
   if (!lacking.length) return undefined;
-  return `The rows the check read hold columns ${held.join(", ")}, and no ${lacking.join(" or ")}, which the request names, so they are not the table it asks for. The result is the draft's last read step not marked intermediate, as resultHolds.result names it. ${OWN_LIST} To make the table asked for the result, go to the page that shows it and read it there, named by one of its own lines, naming the request's columns as your names for that list's own keys: running that read puts it in the draft, and where the draft holds another read as the result, amend_draft with change "result" on that read's step makes it the result's step. Where the result's processing is set, set it again over the new step's columns.`;
+  return `The rows the check read hold columns ${held.join(", ")}, and no ${lacking.join(" or ")}, which the request names, so they are not the table it asks for. The result is the draft's last read step not marked intermediate, as resultHolds.result names it. ${OWN_LIST} To make the table asked for the result, go to the view that shows it and read it there, named by one of its own lines, naming the request's columns as your names for that list's own keys: running that read puts it in the draft, and where the draft holds another read as the result, amend_draft with change "result" on that read's step makes it the result's step. Where the result's processing is set, set it again over the new step's columns.`;
 }

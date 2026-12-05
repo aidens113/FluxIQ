@@ -14,8 +14,8 @@ const shownAt = (decide: { mock: { calls: unknown[][] } }, index: number): Shown
 const ofTool = (evidence: Shown, toolId: string) => evidence.filter((entry) => entry.toolId === toolId);
 const historyRows = (evidence: Shown): unknown[][] => (evidence.find((entry) => entry.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID)!.value as { rows: unknown[][] }).rows;
 
-const inspect = { toolId: "inspect", description: "Read the page.", inputSchema: { type: "object" }, effect: "observe" as const };
-const act = { toolId: "act", description: "Change the page.", inputSchema: { type: "object" }, effect: "mutate" as const };
+const inspect = { toolId: "inspect", description: "Read the view.", inputSchema: { type: "object" }, effect: "observe" as const };
+const act = { toolId: "act", description: "Change the view.", inputSchema: { type: "object" }, effect: "mutate" as const };
 const look = (callId: string, page = 1) => ({ kind: "tool_call", callId, toolId: "inspect", input: { page } });
 
 describe("a completion refused twice over the same draft", () => {
@@ -116,7 +116,7 @@ describe("a request answered from memory", () => {
 });
 
 describe("a look asked again, when the caller digests its state", () => {
-  it("is run once more and, finding the page exactly as before, replaces the answering result with a note saying so", async () => {
+  it("is run once more and, finding the view exactly as before, replaces the answering result with a note saying so", async () => {
     const decide = vi.fn().mockResolvedValueOnce(look("call.1")).mockResolvedValueOnce(look("call.2")).mockResolvedValueOnce({ kind: "complete", result: {} });
     const executeTool = vi.fn(async (_call: { callId: string }) => ({ page: 1 }));
     const captureStateDigest = vi.fn(async (_input: { callId: string }) => "state.a");
@@ -130,10 +130,10 @@ describe("a look asked again, when the caller digests its state", () => {
     expect(ofTool(shown, "inspect").map((entry) => entry.callId)).toEqual(["call.2"]);
     const note = ofTool(shown, "core.request_check")[0]!.value;
     expect(note).toMatchObject({ code: "llm_evidence_loop.looked_again_unchanged", answeredByCallId: "call.2", pageUnchanged: true, timesAsked: 2, askedAt: [1, 2] });
-    expect(note.instruction).toContain("Core looked again just now and the page is exactly as before.");
+    expect(note.instruction).toContain("Core looked again just now and the view is exactly as before.");
   });
 
-  it("is an ordinary look when the page moved by itself, and every later ask is answered from memory with no digest", async () => {
+  it("is an ordinary look when the view moved by itself, and every later ask is answered from memory with no digest", async () => {
     const decide = vi.fn()
       .mockResolvedValueOnce(look("call.1")).mockResolvedValueOnce(look("call.2")).mockResolvedValueOnce(look("call.3"))
       .mockResolvedValueOnce({ kind: "complete", result: {} });

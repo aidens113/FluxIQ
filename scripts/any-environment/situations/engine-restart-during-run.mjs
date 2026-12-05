@@ -17,12 +17,6 @@ import { askProgram, beside, endedLine, plainRun, said, until } from "../lib/sit
 /** The tank must be at least this warm; the task's own words say so. */
 const WARM = 24;
 
-/** What a stopped (not killed) engine does to the run it was running, until Core mends it. */
-const STOP_LOSES_RUN = { task: "defect WF-10", why: "An engine told to stop while a run is going ends that run as stopped (\"You stopped the task\"), with no handle and nothing to resume, where a killed engine leaves a run that can be found and carried on." };
-
-/** What a carried-on run's own account holds. */
-const RESUME_FORGETS_ACTS = { task: "defect WF-14", why: "A run carried on after an interruption reports only the acts it made itself in `outputs.acts` (one of the two), so the task's check refuses it, though the acts made before the interruption stand and were not made again." };
-
 export default {
   about: "the engine is stopped, and then killed, while a run waits on the tank; each run is found again, resumed and achieves with no act made twice",
   world: "hub",
@@ -65,7 +59,7 @@ export default {
       const reachedByItself = interrupted.outcome.status === "achieved";
       row(`${name}: the run is found again`, reachedByItself || typeof handle === "string", [
         `The program's run ended "${interrupted.outcome.status}" (${said(interrupted.outcome) || "with no words"}) and the engine's list shows no run with a handle to carry on.`
-      ], hard ? undefined : STOP_LOSES_RUN);
+      ]);
 
       let finalOutcome = interrupted.outcome;
       if (!reachedByItself && typeof handle === "string") {
@@ -73,7 +67,7 @@ export default {
         const resumed = await plainRun(stage, task, `run-${name.replaceAll(" ", "-")}-resumed`, { resume: { handle } });
         say(`the resumed run ${endedLine(resumed)}`);
         finalOutcome = resumed.outcome;
-        row(`${name}: the resumed run achieves`, resumed.outcome.status === "achieved", [`The resumed run ended "${resumed.outcome.status}": ${said(resumed.outcome) || "no words"}.`], RESUME_FORGETS_ACTS);
+        row(`${name}: the resumed run achieves`, resumed.outcome.status === "achieved", [`The resumed run ended "${resumed.outcome.status}": ${said(resumed.outcome) || "no words"}.`]);
       } else if (reachedByItself) {
         say("the program's own run went on through the restart and achieved");
       }
@@ -91,8 +85,8 @@ export default {
         if (["clock.seconds", "hall.temperature", "tank.temperature", "tank.boost"].includes(key)) continue;
         if (after.values[key] !== was) reasons.push(`${key} went from ${JSON.stringify(was)} to ${JSON.stringify(after.values[key])}, and the task did not ask for that.`);
       }
-      row(`${name}: the lasting acts were made once`, reasons.length === 0, reasons, hard ? undefined : STOP_LOSES_RUN);
-      row(`${name}: the answer says it achieved`, finalOutcome.status === "achieved" && finalOutcome.verdict !== "refuted", [`The last answer is "${finalOutcome.status}".`], hard ? RESUME_FORGETS_ACTS : STOP_LOSES_RUN);
+      row(`${name}: the lasting acts were made once`, reasons.length === 0, reasons);
+      row(`${name}: the answer says it achieved`, finalOutcome.status === "achieved" && finalOutcome.verdict !== "refuted", [`The last answer is "${finalOutcome.status}".`]);
     }
     // Whatever the restarts did, the Flow still replays with no model call.
     await run(4, { label: "4 replay after both" });

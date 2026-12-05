@@ -123,6 +123,32 @@ describe("a lasting step held to its recorded effect", () => {
     expect(current.asked).toEqual([]);
   });
 
+  describe("the effect was recorded with the values the step's bindings were learned with", () => {
+    /** A step that types a town, bound to the Flow's input `town` as it was learned (Malton), with the effect its build recorded. */
+    const typing = (): AutomationStudioFlowNode => press("add", { parameters: { elementId: "add", town: { $state: { path: "town", fallback: "Malton" } } } }, LASTING);
+
+    it("a run with the learned value is still held to it", async () => {
+      for (const inputs of [undefined, { town: "Malton" }]) {
+        const current = page(["not_seen"]);
+        const trace = await runAutomationStudioGraph(flow(typing()), { ...options(current), ...(inputs ? { inputs } : {}) });
+
+        expect(trace.status).toBe("failed");
+        expect(trace.attempts.find((attempt) => attempt.nodeId === "add")?.failure).toMatchObject({ code: "core.step.effect_not_seen" });
+        expect(current.asked[0]).toEqual(ADD_EFFECT);
+      }
+    });
+
+    it("a run with another value is not: what the act brought was recorded for the learned one, so its absence is no sign the act did nothing", async () => {
+      const current = page(["not_seen"]);
+      const trace = await runAutomationStudioGraph(flow(typing()), { ...options(current), inputs: { town: "Leeds" } });
+
+      expect(trace.status).toBe("succeeded");
+      expect(current.presses).toEqual(["add", "next"]);
+      expect(current.asked).toEqual([]);
+      expect(current.looks).toBe(0);
+    });
+  });
+
   it("a step whose act does not last, or that recorded no effect, is not asked", async () => {
     for (const metadata of [{ declaredConsequences: [], routeSignatures: { effect: ADD_EFFECT } }, { declaredConsequences: ["create_new"] }] as JsonObject[]) {
       const current = page(["not_seen"]);

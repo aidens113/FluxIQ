@@ -17,17 +17,22 @@ import type { AutomationStudioLlmUsageSummary } from "../contracts/index.ts";
  * sent, with its measured size (`./run.ts`, `../deepseek/provider.ts`), and is
  * never trimmed to fit.
  *
- * Spend is not bounded here. The run cost ceiling
- * (`AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD`, $0.10 unless
- * FLUXIQ_LLM_RUN_COST_CEILING_USD says otherwise) and the per-call cost check
- * derived from it (`../flow-execution-limits/`) are what stop a build spending.
+ * Spend is not bounded here. A run's purse (its budget, held lower only by a
+ * Flow's chosen limit and the Lab's test ceiling) holds each call's worst case
+ * against what it has left, and is what stops a run spending
+ * (`../../llm/build-purse/`, `../../answer-first/attempt-purse/`).
  *
  * Every other per-request ceiling reads this: the API handler's Flow-settings
  * bound, the provider's pre-flight, the session-key profile and the web app's
  * Flow settings form.
  */
 export const AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST: number = AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS;
-export const AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD = 0.25;
+/**
+ * The most one call may be held at, in dollars: the server's bound on any one request, which the
+ * provider's pre-send check also holds. Not a purse: a call that names no worst case of its own is
+ * held at its priced worst case against what its run's purse has left (t1146: it was held at a $0.25
+ * constant, `AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD`, whatever the run's budget).
+ */
 export const AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD = 10;
 
 export type AutomationStudioLlmTokenLimits = {

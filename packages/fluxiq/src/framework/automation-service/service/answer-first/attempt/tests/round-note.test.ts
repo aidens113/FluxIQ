@@ -21,7 +21,7 @@ describe("the note on a failed saved step", () => {
 
   it("says what happened first, and then how a changed step gets run", () => {
     const said = happened(runThatFailed({ position: 3, happened: "That step's control was not found." }));
-    expect(said.startsWith("That step's control was not found. The page is where it left it.")).toBe(true);
+    expect(said.startsWith("That step's control was not found. The environment is as that step left it.")).toBe(true);
     expect(said).toMatch(/only checks it when it acts lastingly, and does nothing/u);
     expect(said).toMatch(/write the changed step as a new step, drop the old one, and then run forward/u);
   });
@@ -29,20 +29,21 @@ describe("the note on a failed saved step", () => {
   it("names no site, no tool and no parameter", () => {
     const said = happened(runThatFailed({ position: 3, happened: "" }));
     expect(said).not.toMatch(/core\.|run_node|amend|rerun|write:|library|loan|renew|card/iu);
+    expect(said).not.toMatch(/\b(page|site|browser|click|url)\b/iu);
   });
 
-  it("tells a stop on an unseen effect as the page was read at handoff, never as the step left it (t1088)", () => {
+  it("tells a stop on an unseen effect as the environment was read at handoff, never as the step left it (t1088)", () => {
     const run = runThatFailed({ position: 3, happened: "The step's effect was not seen.", pageNow: { page: "shop.example" } });
     const said = happened(run);
-    expect(said.startsWith("The step's effect was not seen. The page was read again as the run stopped, and it does not show what this step brought; it shows shop.example.")).toBe(true);
-    expect(said).not.toMatch(/where it left it/u);
+    expect(said.startsWith("The step's effect was not seen. What the environment shows was read again as the run stopped, and it does not show what this step brought; it shows shop.example.")).toBe(true);
+    expect(said).not.toMatch(/as that step left it/u);
     expect(said).toMatch(/write the changed step as a new step, drop the old one, and then run forward/u);
   });
 
-  it("still says the page was read when it has no name to give", () => {
+  it("still says it was read again when it has no name to give", () => {
     const said = happened(runThatFailed({ position: 3, happened: "x.", pageNow: {} }));
     expect(said).toMatch(/does not show what this step brought\. Look at it as it is now/u);
-    expect(said).not.toMatch(/where it left it/u);
+    expect(said).not.toMatch(/as that step left it/u);
   });
 
   it("says nothing of it where the run stopped on no step", () => {

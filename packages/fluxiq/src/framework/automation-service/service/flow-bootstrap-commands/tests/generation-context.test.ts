@@ -34,3 +34,10 @@ it("does not invoke an inventory accessor or accept supplied undefined", () => {
   expect(calls).toBe(0);
   expect(() => context({ ...input(), originalInstructionInventory: undefined } as never)).toThrow();
 });
+it("does not refuse a goal for words no node of the environment shares (WD-2)", () => {
+  // "clear", "scroll", "press" and "key" were web verbs Core matched against the goal: with no node named
+  // so, the build was refused before any model call. What an environment can do is its declared actions.
+  const request = input();
+  request.instructions[0]!.body = "Clear the waste line, scroll through the readings and press the key once.";
+  expect(() => context(request)).not.toThrow();
+});

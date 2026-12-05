@@ -18,9 +18,11 @@
 // sent. A call that then reports costing more than it was held at is a breach,
 // counted with its overshoot in dollars (`overshootUsd`).
 //
-// **One purse per Flow creation, and the only cost authority (t234).** The
-// user's limit is a Flow's: the resolved normal policy, or the Lab-only scoped
-// FLUXIQ_LLM_RUN_COST_CEILING_USD when testing it. Two counts used to stop a build -- this purse and the loop's own
+// **One purse per Flow creation, and the only cost authority (t234).** Its
+// ceiling is the run's budget ($0.25 per task unless the run sets its own,
+// `FLUXNODE_DEFAULT_BUDGET_USD`), lowered only by a Flow limit a person chose
+// or the Lab-only scoped FLUXIQ_LLM_RUN_COST_CEILING_USD when testing (t1146);
+// the model setup names no money of its own. Two counts used to stop a build -- this purse and the loop's own
 // count of decisions left (`../loop-budget.ts`), which held back an extra
 // average decision and stopped `run-muqbzu32-8691a65e` with $0.026 unspent and
 // no figures -- and every round, the judge and every later build each started
@@ -266,9 +268,14 @@ export class AutomationStudioLlmBuildPurse {
     return above === undefined ? own : Math.min(own, above);
   }
 
-  /** The provider's price, at the rate in force now, for a request of `inputTokens` and a reply of `outputTokens`, all uncached; `undefined` before any call brought a price, or where it prices nonsense. */
-  priceUsd(inputTokens: number, outputTokens: number): number | undefined {
-    return this.judgingReserve.priceUsd(inputTokens, outputTokens);
+  /**
+   * The provider's price, at the rate in force now, for a request of `inputTokens` and a reply of `outputTokens`, all
+   * uncached; with `cacheHitInputTokens` of it read from the provider's cache when given, which is how the count of
+   * decisions left prices a coming decision (`../../llm/evidence-loop/cost-purse.ts`, t1146). `undefined` before any
+   * call brought a price, or where it prices nonsense.
+   */
+  priceUsd(inputTokens: number, outputTokens: number, cacheHitInputTokens?: number): number | undefined {
+    return this.judgingReserve.priceUsd(inputTokens, outputTokens, cacheHitInputTokens);
   }
 
   /** What an allowance could still be carved at: the ceiling less what is spent, in flight, kept back for judging and still held by open allowances; never below nothing. */

@@ -38,7 +38,7 @@ import { automationStudioRerunArgumentNote, type AutomationStudioRerunArgumentMe
  * by keep, and a step joins by running it, with act naming the act.
  */
 const KEEP_ADDS_NOTHING_INSTRUCTION = "keep adds nothing here: every amendment in this decision was keep on a step already in the Flow or drop of a step already out, so the Flow is exactly as it was. "
-  + "keep puts back only a step the framework left out (its out line says why). A step joins the Flow by running it: an act or choice still not done on the checklist is done by running, on the page that shows its control, the call that does it, with act naming it. "
+  + "keep puts back only a step the framework left out (its out line says why). A step joins the Flow by running it: an act or choice still not done on the checklist is done by running, on the view that shows its control, the call that does it, with act naming it. "
   + "Do not send keep for steps already in the Flow; this decision counts toward stopping this exploration.";
 
 /**
@@ -128,7 +128,7 @@ export function automationStudioLlmEvidenceHandleAmendment(
     ...(rerun.request ? { rerun: rerun.request.step } : { changed: amended.applied && sameDraftAs === undefined ? "yes" as const : "no" as const })
   });
   // How many steps the decision edited, beside which kind of edit it was
-  // (`../evidence-loop/draft-change.ts` says why a count had to join the word).
+  // (`../evidence-loop/draft/change.ts` says why a count had to join the word).
   const draftChange: AutomationStudioLlmEvidenceLoopDraftChange = {
     targetedStepIds,
     appliedCount: amended.applied + (rerun.request ? 1 : 0),

@@ -76,7 +76,7 @@ describe("a call already tried on this same page", () => {
       refusedInARow: 1
     });
     expect(note).not.toHaveProperty("maxRefusedInARow");
-    expect(String(note?.instruction)).toContain("on this exact page");
+    expect(String(note?.instruction)).toContain("on this exact view");
   });
 
   it("t227's list read rerun eight times on an unchanged page: the same argument runs once, then is refused, and the round goes on", async () => {

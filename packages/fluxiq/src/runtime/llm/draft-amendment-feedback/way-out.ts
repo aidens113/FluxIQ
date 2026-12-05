@@ -14,7 +14,7 @@ import { lastPosition } from "./positions.ts";
 export function reach(refusal: AutomationStudioFlowDraftAmendmentRefusal): string | undefined {
   if (refusal.reason !== "strands_a_step" || refusal.strands === undefined) return undefined;
   const kept = refusal.strands;
-  return `Step ${refusal.step} stays in the Flow: it is the only step of the Flow that brings the page to where step ${kept} acted, and step ${kept} is still in the Flow. Leave step ${refusal.step} in, or drop step ${kept} too if the Flow does not need it.`;
+  return `Step ${refusal.step} stays in the Flow: it is the only step of the Flow that brings the view to where step ${kept} acted, and step ${kept} is still in the Flow. Leave step ${refusal.step} in, or drop step ${kept} too if the Flow does not need it.`;
 }
 
 /**
@@ -38,8 +38,8 @@ export function replacedAttempt(refusal: AutomationStudioFlowDraftAmendmentRefus
 export function secondCopy(refusal: AutomationStudioFlowDraftAmendmentRefusal, steps: readonly AutomationStudioDraftAmendmentFeedbackStep[]): string | undefined {
   if (refusal.reason !== "second_copy" || refusal.copyOf === undefined) return undefined;
   const effect = steps.find((step) => step.position === refusal.copyOf)?.effect;
-  const what = effect === "mutate" ? "the same press on the same page"
-    : effect === undefined ? "the same press on the same page, or a read of the same list with nothing changed in between"
+  const what = effect === "mutate" ? "the same press on the same view"
+    : effect === undefined ? "the same press on the same view, or a read of the same list with nothing changed in between"
       : "a read of the same list with nothing changed in between";
   return `Step ${refusal.step} was not put back in the Flow: step ${refusal.copyOf} already does this (${what}); the Flow does each step once.`;
 }

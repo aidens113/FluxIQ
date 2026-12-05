@@ -183,3 +183,18 @@ describe("a recording of an attempt that ran out of budget and was never carried
     expect((await recordingsOf(lane, fresh)).map((each) => each.way)).toEqual(["part", "whole"]);
   });
 });
+
+describe("the recording of an attempt whose budget ran out before anything went to its client", () => {
+  it("begins with the segment that sends, is whole once carried on to its result, and the Flow passes on it", async () => {
+    const lane = await kioskLane(cleanups, WORLD);
+    // A quarter of a cent: the declaration is paid for, and the next decision is past what is left for finishing.
+    const first = await lane.run({ spec: kioskSpec(), options: { budgetUsd: 0.0025 } }, { script: [NO_DATA, open(), ...TRIES] });
+    expect(first.result, told(first)).toMatchObject({ status: "budget_out" });
+    expect(await recordingsOf(lane, first)).toEqual([]);
+
+    const last = await lane.run({ resumeHandle: first.result.resumeHandle, addBudgetUsd: 1 }, { script: [open(), pay(), done(), BOUGHT] });
+    expect(last.result, told(last)).toMatchObject({ status: "achieved", attemptId: first.result.attemptId, offline: { ran: true, verdict: "passed", passed: 1, failed: 0, notCovered: 0 } });
+    expect(repairs(last)).toBe(0);
+    expect(await recordingsOf(lane, last)).toEqual([{ way: "whole", attemptId: first.result.attemptId, sent: 3 }]);
+  });
+});

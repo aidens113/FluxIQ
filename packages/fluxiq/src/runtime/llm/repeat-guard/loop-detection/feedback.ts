@@ -34,7 +34,7 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_SIGNAL_CODES: Readonly<Record<A
 });
 
 const UNCHANGED_WORDS: Readonly<Record<AutomationStudioLlmLoopUnchanged, string>> = Object.freeze({
-  page: "no new page",
+  page: "no new view",
   rows: "no new rows",
   acts: "no act that landed",
   draft: "no change to the draft"
@@ -42,8 +42,8 @@ const UNCHANGED_WORDS: Readonly<Record<AutomationStudioLlmLoopUnchanged, string>
 
 /** What the model's own loop can do instead: a loop that drafts nothing has no draft to change. */
 const DO_INSTEAD = {
-  drafted: "Do something different: read the page below for what you need, use a different control or a different input, go to another page, amend the draft, or ask the person.",
-  undrafted: "Do something different: read the page below for what you need, use a different control or a different input, go to another page, or ask the person."
+  drafted: "Do something different: read the view below for what you need, use a different control or a different input, go to another view, amend the draft, or ask the person.",
+  undrafted: "Do something different: read the view below for what you need, use a different control or a different input, go to another view, or ask the person."
 } as const;
 
 /** Which loop is being told: whether it holds a draft it can amend. */
@@ -58,12 +58,12 @@ function repeated(finding: AutomationStudioLlmLoopFinding): string {
   if (finding.toolIds.includes(AUTOMATION_STUDIO_LLM_LOOP_REFUSED_RUN_TOOL_ID)) return `Your last ${finding.repeats} decisions were refused, or changed nothing, for the same reason (named in core.refusal_run).`;
   if (finding.pattern === "near_repeat" && finding.replays) return `You have replayed the Flow's steps with ${calls} ${finding.repeats} times, from different steps, without the result changing, without a new run through to its end, and without trying to complete. Replaying from another step will not change that: complete with what the result holds if it answers the task, or change the steps that keep it from doing so.`;
   if (finding.pattern === "near_repeat" && finding.succeeded) return `You have made the same call to ${calls} ${finding.repeats} times, and it went through every time with the same result: ${unchanged}. Doing it again will bring the same result.`;
-  if (finding.pattern === "near_repeat") return `You have made the same call to ${calls} on the same page ${finding.repeats} times, changing at most its wording, and it came to nothing: ${unchanged}.`;
+  if (finding.pattern === "near_repeat") return `You have made the same call to ${calls} on the same view ${finding.repeats} times, changing at most its wording, and it came to nothing: ${unchanged}.`;
   if (finding.pattern === "cycle") return `You have been going round the same calls (${calls}) ${finding.repeats} times in the same order, and the last round brought nothing new: ${unchanged}.`;
   if (finding.pattern === "no_progress") return `Your last ${finding.repeats} calls (${calls}) each ran and brought nothing new: ${unchanged}.`;
   if (finding.pattern === "same_fix") return `This fix has been tried ${finding.repeats} times already, and what it leads to has already stood and did not work.`;
-  if (finding.pattern === "same_act") return `You have done this same lasting act on the same target ${finding.repeats} times (${calls}), with no new row between them. The page changing does not make it new work: each one did it again.`;
-  return `You have made this exact call on this exact page ${finding.repeats} times, and it did not work or changed nothing.`;
+  if (finding.pattern === "same_act") return `You have done this same lasting act on the same target ${finding.repeats} times (${calls}), with no new row between them. The view changing does not make it new work: each one did it again.`;
+  return `You have made this exact call on this exact view ${finding.repeats} times, and it did not work or changed nothing.`;
 }
 
 /**
@@ -107,6 +107,6 @@ export function automationStudioLlmLoopChatWords(finding: AutomationStudioLlmLoo
   if (finding.pattern === "cycle") return { title, text: "FluxIQ kept going back and forth between the same steps with nothing new to show for it, so it is trying something else." };
   if (finding.pattern === "no_progress") return { title, text: `The last ${finding.repeats} steps found nothing new, so FluxIQ is changing what it does next.` };
   if (finding.pattern === "same_fix") return { title, text: "That fix was already tried and did not work, so FluxIQ is looking for a different one." };
-  if (finding.pattern === "same_act") return { title, text: `FluxIQ did the same thing ${finding.repeats} times on the same item, so it is checking the page before doing any more.` };
+  if (finding.pattern === "same_act") return { title, text: `FluxIQ did the same thing ${finding.repeats} times on the same item, so it is checking the view before doing any more.` };
   return { title, text: `FluxIQ tried the same thing ${finding.repeats} times and it did not work, so it is trying something else.` };
 }

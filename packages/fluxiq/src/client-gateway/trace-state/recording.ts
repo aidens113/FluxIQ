@@ -15,12 +15,17 @@
 // - A failed or no-effect call starts no new state.
 // - Where the domain reads sights, they say more than answers do, and they win: a call was
 //   made where the client was when it was sent, whatever it answers, and led to where the
-//   client was by the next command.
+//   client was by the next command. A call sent where the client came back, before it had
+//   shown anything there, was made nowhere the recording can say.
 //
 // A successful act enters every later call's `actsBefore`, unless it holds a receipt:
 // a receipt says it changed nothing that a later read could show. `layerActsAreReceipted`
 // gives one to every act marked as closing a layer, to measure how far that goes; it
 // also means a Flow may drop such an act unseen, which is why it is asked for by name.
+//
+// **The result is the rows the task asked for** (`asksRows`): the last read that returned rows. A task that asked
+// for none, only acts, has no result read, whatever the recording read on the way (a read made only to look before
+// an act): it ends after its last act, else where the recording ended.
 
 import type { ClientGatewayTraceRecordedPayload } from "../trace-matcher/index.ts";
 import { clientGatewayTraceStateCallKeys } from "./call-keys.ts";
@@ -46,6 +51,8 @@ export function clientGatewayTraceStateRecording(input: {
   /** Receipts by the call's ordinal among `calls`. */
   receipts?: ReadonlyMap<number, ClientGatewayTraceStateReceipt>;
   layerActsAreReceipted?: boolean;
+  /** Whether the task asked for rows (header). Absent, it did. */
+  asksRows?: boolean;
 }): ClientGatewayTraceStateRecording {
   const { domain } = input;
   const handles = domain.handleScope();
@@ -66,7 +73,11 @@ export function clientGatewayTraceStateRecording(input: {
     const reading = readings[index]!;
     const kind = kinds[index]!;
     const shown = call.before?.position;
-    if (shown !== undefined) {
+    if (call.unseen === true) {
+      // Nothing says where a client that came back was: not where it was before it left.
+      position = null;
+      depth = 0;
+    } else if (shown !== undefined) {
       if (shown !== position) depth = 0;
       position = shown;
     } else if (kind === "read" && reading.outcome !== "failed" && reading.position !== null && reading.position !== position) {
@@ -105,12 +116,13 @@ export function clientGatewayTraceStateRecording(input: {
     if (kind === "read" && call.answer !== null) readBefore = call.answer;
   }
   const endNode = nodeOf(position, depth);
-  const resultEntry = lastRows(entries);
+  const asksRows = input.asksRows !== false;
+  const resultEntry = asksRows ? lastRows(entries) : null;
   const lastAct = lastSuccessfulAct(entries);
   // A task that ends in an act ends after it, whatever it read on the way.
   const resultNode = lastAct !== null && (resultEntry === null || lastAct > resultEntry) ? entries[lastAct]!.nodeAfter : resultEntry === null ? endNode : entries[resultEntry]!.node;
   const resultRows = resultEntry === null ? [] : rowsOfKey(entries, entries[resultEntry]!.key);
-  return Object.freeze({ entries: Object.freeze(entries), acts: Object.freeze(acts), startNode, endNode, resultEntry, resultRows, resultNode, receipts });
+  return Object.freeze({ entries: Object.freeze(entries), acts: Object.freeze(acts), startNode, endNode, asksRows, resultEntry, resultRows, resultNode, receipts });
 }
 
 /** Where the recording began: what a read before its first move or act saw. A recording that begins by moving began nowhere it can say. */

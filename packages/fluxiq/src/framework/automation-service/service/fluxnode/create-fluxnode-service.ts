@@ -22,6 +22,10 @@
 // **A run that throws** is Core failing, not the task: it ends `stopped` with what it had, after a
 // failed step event naming only the error's kind. There is no `failed` ending to give it.
 //
+// **Closing it is Core closing, not a Stop** (`./run-registry.ts`): every attempt it runs stops where it stands and is kept,
+// and every run waits for a person with its resume handle, so an engine stopped for an upgrade loses no run. A person's
+// Stop that came first stays a Stop.
+//
 // **A pin is enforced on every run** (`./pin/`): kept with the Flow, read as each run starts.
 //
 // **Each run's lasting acts are its own** (`./act-scope/`): scoped as it is launched by its idempotency key
@@ -61,6 +65,7 @@ import { fluxNodeSpecRefusal } from "./spec-refusal.ts";
 import { fluxNodeTargetOf } from "./target-of.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
 import { createMemoryPipelineState, type PipelineFetch, type PipelineFileWriter, type PipelineState } from "../pipelines/index.ts";
+import { closeAutomationStudioTaskAttempts } from "../answer-first/attempt-in-flight/index.ts";
 
 /** What the runner is built from. Only `service` is needed; the rest default as a local engine wants. */
 export type FluxNodeServiceSource = {
@@ -277,7 +282,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   };
 
   return {
-    close: () => runs.close(),
+    // Closing with Core: its attempts stop where they stand and are kept, and its runs wait to be carried on (`./run-registry.ts`).
+    close: () => runs.close(async () => await closeAutomationStudioTaskAttempts(source.service)),
     recordingHome: () => flows.ownerProjectId(),
     async register(_caller, request) {
       if (!runs.accepting) return refuse(CLOSING);

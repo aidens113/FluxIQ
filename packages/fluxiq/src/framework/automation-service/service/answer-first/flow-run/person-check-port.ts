@@ -34,7 +34,7 @@ import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.
 import type { AutomationStudioAnswerFirstFlowRunPorts } from "./ports.ts";
 
 /** What the engine is told when it opens a question this run may not ask. Nothing of the ask: its words may quote the page. */
-const REFUSED = "answer_first.flow_run_asks_nobody: a saved Flow's run asks a person only to clear a check on the page";
+const REFUSED = "answer_first.flow_run_asks_nobody: a saved Flow's run asks a person only to clear a check on the view";
 
 /** The run's parking port, or nothing where nobody can be asked and waited on in place. `halt` aborts the run's own signal. */
 export function automationStudioAnswerFirstFlowRunPersonCheckPort(person: AutomationStudioAnswerFirstFlowRunPorts["personCheck"], refused: () => void, halt: () => void): AutomationStudioParkingPort | undefined {

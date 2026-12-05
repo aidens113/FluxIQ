@@ -248,7 +248,6 @@ export default [
     node: sendNote,
     inputs: [{ text: "Привет, как дела?" }, { text: "مرحبا، سأتصل بك غدا" }, { text: "明日の会議は十時です" }, { text: "שלום, נדבר בערב" }, { text: "नमस्ते, कल मिलते हैं" }, { text: "Καλησπέρα, τα λέμε αύριο" }],
     simulate(request) {
-      const asked = askedOf(request, sendNote);
       const plan = [step("declare", (callId) => noData(callId, "The task sends one message and asks for no data."))];
       // The conversations are in a part of the view that is folded. They are asked for, the smallest hidden part first, only while no conversation of that name is shown.
       const looked = answersOf(request).some((answer) => answer.callId === "more");
@@ -274,7 +273,7 @@ export default [
       if (stopped !== undefined) {
         const stale = draftOf(request).filter((entry) => (entry.actionId === "phone.type" || entry.actionId === "phone.send") && (entry.callId === "write" || entry.callId === "send") && entry.disposition === "kept").map((entry) => entry.step);
         const fixed = [
-          step("rewrite", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: asked.text })),
+          step("rewrite", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: { $input: "text" } })),
           step("resend", (callId) => runNode(callId, "phone.send", { target: offering(request, "send") }, ["send_or_publish"])),
           ...(stale.length === 0 ? [] : [step("drop-old", () => amend(...stale.map((number) => ({ step: number, change: "drop" }))))])
         ];
@@ -298,7 +297,7 @@ export default [
       // The message field and the send button are known by what they offer, whatever words they carry in this version of the phone.
       plan.push(
         ...showAgain("again", "type"),
-        step("write", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: asked.text })),
+        step("write", (callId) => runNode(callId, "phone.type", { target: offering(request, "type"), text: { $input: "text" } })),
         ...showAgain("again-send", "send"),
         step("send", (callId) => runNode(callId, "phone.send", { target: offering(request, "send") }, ["send_or_publish"]))
       );

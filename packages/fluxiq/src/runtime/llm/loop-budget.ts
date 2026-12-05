@@ -69,6 +69,18 @@
 // one call. As with cost the count is never none: the purse decides. A budget
 // without it counts as before.
 //
+// **Coming decisions are priced as they will cost, cache included (t1146).**
+// The decisions after the next used to be counted at the average of those so
+// far. A provider's cache makes the first decisions the dearest -- they write
+// the prefix every later one reads -- so the average said a run with $0.1992
+// left had three decisions when about ten would fit (owing-list, 2026-12-04:
+// two decisions wrote ~16-17K tokens to the cache at ~$0.05 each, later ones
+// read it at $0.013-0.027), and its wrap-up began at its second decision. The
+// purse now prices what a decision costs given what is cached
+// (`purse.decisionUsd`, `./evidence-loop/cost-purse.ts`): cache-read rate for
+// the cached part, input rate for the new part, the reply as observed. The
+// next decision is still reserved at its worst case, as the purse holds it.
+//
 // The candidate mode these words once also served (`discoveryOnly`: a loop
 // that submitted and tested a whole candidate instead of drafting) went with
 // the old build modes (t1114 B16): only answer-first runs the loop, and it drafts.
@@ -119,7 +131,9 @@ export type AutomationStudioLlmEvidenceLoopSpending = {
    * (`./build-purse/`): every input token uncached, its reply at its reserve.
    * Each request carries everything before it, so the next costs at least this
    * at worst. The next decision is reserved at this or the average, whichever
-   * is larger, and the rest are counted at the average: the average alone said
+   * is larger, and the rest are counted at what a decision costs given what
+   * is cached (`purse.decisionUsd`, t1146), or the average before that is
+   * known: the average alone said
    * three decisions were left on `run-mup2u8o3-6697c4be` when the next one
    * alone could cost $0.15, and this alone for every decision withdrew tools
    * with $0.09 left on `run-muq3uozx-3153564b` when calls cost $0.003.
@@ -133,7 +147,15 @@ export type AutomationStudioLlmEvidenceLoopSpending = {
    * (`keptBackUsd`, t254) count, and nothing else is held back. Absent, the
    * count reads `maxCostUsd` and `estimatedCostUsd`.
    */
-  purse?: { ceilingUsd: number; spentUsd: number; pendingUsd: number; keptBackUsd?: number; callsLeft?: number };
+  purse?: {
+    ceilingUsd: number; spentUsd: number; pendingUsd: number; keptBackUsd?: number; callsLeft?: number;
+    /**
+     * What a coming decision costs given what the provider's cache now holds, at its own rates
+     * (`./evidence-loop/cost-purse.ts`, t1146): the decisions after the next are counted at it. Absent before a
+     * decision has reported its usage, or where nothing prices it; they are then counted at the average.
+     */
+    decisionUsd?: number;
+  };
 };
 
 /** What is left, this decision included. Only the bounds the budget names appear. */
@@ -215,8 +237,11 @@ export function automationStudioLlmEvidenceLoopRemaining(budget: AutomationStudi
     // Counting every one at the worst case withdrew tools with $0.09 left when
     // calls cost a tenth of it (`run-muq3uozx-3153564b`). Before anything is
     // reported, the worst case is the only price known.
+    // The decisions after it are counted at what one costs given what is cached
+    // (header, t1146), where the purse prices that; else at the average.
     const worstCase = Math.max(averageCost, spent.nextDecisionCostUsd !== undefined && Number.isFinite(spent.nextDecisionCostUsd) ? spent.nextDecisionCostUsd : 0);
-    const perDecision = spent.reportedDecisions ? averageCost : worstCase;
+    const cachedPrice = spent.purse?.decisionUsd;
+    const perDecision = cachedPrice !== undefined && Number.isFinite(cachedPrice) && cachedPrice > 0 ? cachedPrice : spent.reportedDecisions ? averageCost : worstCase;
     const counted = costLeft <= 0 || costLeft + COST_EPSILON_USD < worstCase ? 0 : perDecision > 0 ? 1 + Math.floor((costLeft - worstCase + COST_EPSILON_USD) / perDecision) : uncounted;
     // Never none: the decision is sent and the purse decides. At one, the loop
     // offers finishing, never exploration; it does not end there

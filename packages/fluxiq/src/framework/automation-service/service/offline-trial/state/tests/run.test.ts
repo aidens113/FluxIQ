@@ -23,7 +23,8 @@ const domain: ClientGatewayTraceStateDomain = {
     outcome: answer?.status === "succeeded" ? "succeeded" : "failed",
     position: "here",
     rows: Array.isArray(payloadOf(answer).rows) ? (payloadOf(answer).rows as readonly unknown[]).map((row) => JSON.stringify(row)) : null,
-    timedOut: false
+    timedOut: false,
+    lost: false
   }),
   isOneTimeLayerAct: () => false,
   handleScope: () => (operation) => operation,
@@ -149,5 +150,15 @@ describe("the state trial's evidence result", () => {
     const evidence = automationStudioStateTrialEvidenceResult({ trial: trial(), engine: engine("inconclusive", [], [gap]), sourceEpisodeId: "episode", goalContractVersion: "goal", reference: "judged_yes" });
     expect(evidence).toMatchObject({ verdict: "inconclusive", reasonCodes: ["after_unrecorded_act"], scope: "segment", missingEvidence: [{ reasonCode: "after_unrecorded_act", operation: "act#2" }] });
     expect(validateAutomationStudioTrialEvidenceResult(evidence).ok).toBe(true);
+  });
+
+  it("names where a recording's client came back and what it showed was not recorded, and nothing the run did after it", () => {
+    const gap = (ordinal: number, reason: ClientGatewayTraceStateEngineGap["reason"]): ClientGatewayTraceStateEngineGap => ({ ordinal, commandId: "c", actionType: "act", wentOn: false, reason, cause: "state_rule", fields: [], recordedSequence: null });
+    const evidenceOf = (...gaps: ClientGatewayTraceStateEngineGap[]) => automationStudioStateTrialEvidenceResult({ trial: trial("failed"), engine: engine("inconclusive", [], gaps), sourceEpisodeId: "episode", goalContractVersion: "goal", reference: "judged_yes" });
+    expect(evidenceOf(gap(2, "client_view_not_recorded"), gap(3, "after_unrecorded_act"))).toMatchObject({ verdict: "inconclusive", reasonCodes: ["client_view_not_recorded"], missingEvidence: [{ operation: "act#2" }] });
+    // What it did before is told with it.
+    expect(evidenceOf(gap(1, "other_position"), gap(2, "client_view_not_recorded"), gap(3, "after_unrecorded_act"))).toMatchObject({ reasonCodes: ["other_position", "client_view_not_recorded"] });
+    expect(evidenceOf(gap(2, "act_answer_lost"), gap(3, "after_unrecorded_act"))).toMatchObject({ verdict: "inconclusive", reasonCodes: ["act_answer_lost"], missingEvidence: [{ operation: "act#2" }] });
+    expect(evidenceOf(gap(1, "other_position"), gap(2, "act_answer_lost"), gap(3, "after_unrecorded_act"))).toMatchObject({ reasonCodes: ["other_position", "act_answer_lost"] });
   });
 });

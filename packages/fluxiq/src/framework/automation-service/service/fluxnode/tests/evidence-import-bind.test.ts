@@ -17,7 +17,7 @@ const ANA = person("user.ana");
 const BO = person("user.bo");
 const BY_TITLE = { process: { where: [{ field: "title", contains: { $input: "title", test: "Atlas" } }], columns: ["title", "due"] } };
 const unchecked = (over = {}) => findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "off" }, ...over });
-const learnAtlas = { taskProcessing: BY_TITLE, script: [findLoans("Atlas"), complete("Found the loans.")] };
+const learnAtlas = { taskProcessing: BY_TITLE, script: [findLoans({ $input: "title" }), complete("Found the loans.")] };
 
 describe("a run's evidence", () => {
   it("says what an exploring run and its replay did, from the attempt's record, session and datasets, to the person whose run it is", async () => {

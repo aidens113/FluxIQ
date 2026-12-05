@@ -56,7 +56,6 @@ export const AUTOMATION_STUDIO_ANSWER_FIRST_PRE_MODEL = Object.freeze({
   "flow_bootstrap.instruction_resolution_failed": setup("I could not read what you asked for. Say it again in the chat, then I can start."),
   "flow_bootstrap.bootstrap_context_failed": setup(TRY_AGAIN),
   "flow_bootstrap.node_catalog_unavailable": setup(NO_TARGET),
-  "flow_bootstrap.required_capabilities_unavailable": setup("The steps this needs are not available here. Update FluxIQ and connect it, then ask again."),
   "flow_bootstrap.evidence_runtime_unavailable": setup(NO_TARGET),
   // The harness, refusing a request it built. Each is of that one request, or of its limits.
   "flow_bootstrap.harness_preflight_failed": freshRound(REQUEST_REFUSED),

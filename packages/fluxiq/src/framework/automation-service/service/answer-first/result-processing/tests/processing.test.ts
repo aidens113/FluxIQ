@@ -61,7 +61,7 @@ describe("core.set_result_processing in an attempt", () => {
       instructions: "List every piece of garden furniture, leaving out covers and anything featured, with columns title and price.",
       rows: async () => p.feed.rows(),
       acts: () => [],
-      readsRan: () => true,
+     
       endView: async () => undefined,
       witnesses: () => ({}),
       readPages: () => p.feed.readPages(),

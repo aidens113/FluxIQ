@@ -12,21 +12,19 @@
 // request is now the model's context window, which refuses an oversized request
 // loudly before it is sent and never trims it (`../../llm/harness/run.ts`).
 //
-// The instruction is still read for one thing: a capability it asks for that
-// no offered node provides (`./required-terms.ts`), which no catalog could
-// supply and which refuses the build before a provider is called.
+// The instruction is not read at all (t1144, WD-2): what an environment can do is
+// what its offered nodes declare, and the model decides from the whole catalog.
+// Core matches no word of the sentence against a node, so no goal is refused before a model call.
 import { AUTOMATION_STUDIO_FLOW_SIZE_SETTING } from "../../../../flows/authoring/model/index.ts";
 import { AutomationStudioNodeRegistry, type AutomationStudioNodeDefinition, type AutomationStudioNodeRegistryResolution } from "../../../../framework/automation-service/nodes/index.ts";
 import type { AutomationStudioFlowBootstrapCatalogEntry, AutomationStudioFlowBootstrapContext } from "./contracts.ts";
 import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_OUTPUT_SCHEMA, automationStudioFlowBootstrapOutputSchema } from "./output-schema.ts";
 import { automationStudioFlowBootstrapParameterTextAccount } from "./parameter-text.ts";
-import { automationStudioFlowBootstrapRequiredTerms } from "./required-terms.ts";
 import type { AutomationStudioFlowBootstrapSizeLimits } from "./size-limits.ts";
 
 export function buildAutomationStudioFlowBootstrapContext(input: {
   registry?: AutomationStudioNodeRegistry;
   resolution: AutomationStudioNodeRegistryResolution;
-  instructionText?: string;
   /** Where the Flow starts, when the build was told (`../start-location.ts`). Carried into the context unread. */
   startLocation?: string;
   /**
@@ -43,7 +41,6 @@ export function buildAutomationStudioFlowBootstrapContext(input: {
   const compacted = definitions.map(catalogEntry);
   const nodeCatalog = compacted.map((item) => item.entry);
   const withheldParameterText = compacted.flatMap((item) => item.withheld.map((parameterId) => `${item.entry.id}.${parameterId}`));
-  const required = automationStudioFlowBootstrapRequiredTerms(definitions, input.instructionText ?? "");
   return {
     outputSchema: input.size ? automationStudioFlowBootstrapOutputSchema(input.size) : AUTOMATION_STUDIO_FLOW_BOOTSTRAP_OUTPUT_SCHEMA,
     ...(input.size && input.size.maxNodesPerSubflow !== AUTOMATION_STUDIO_FLOW_SIZE_SETTING.defaultValue ? { maxNodesPerSubflow: input.size.maxNodesPerSubflow } : {}),
@@ -56,8 +53,6 @@ export function buildAutomationStudioFlowBootstrapContext(input: {
     catalogTruncated: false,
     catalogSelection: {
       usedBytes: Buffer.byteLength(JSON.stringify(nodeCatalog), "utf8"),
-      requiredTerms: required.map((item) => item.term),
-      missingRequiredTerms: required.filter((item) => !item.provided).map((item) => item.term),
       ...(withheldParameterText.length ? { withheldParameterText } : {})
     }
   };

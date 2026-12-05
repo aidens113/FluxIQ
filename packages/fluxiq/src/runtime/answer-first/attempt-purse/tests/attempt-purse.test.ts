@@ -1,42 +1,41 @@
-// The attempt's purse: the $5 default, what an explicit limit does to it, and a
-// judge call kept payable when decisions are refused.
+// The attempt's purse: the one default budget, what a caller's budget and the two ceilings do to
+// it, and a judge call kept payable when decisions are refused.
 
 import { describe, expect, it } from "vitest";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import { AutomationStudioLlmBuildPurse } from "../../../llm/build-purse/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_DEFAULT_BUDGET_USD, automationStudioAnswerFirstBudgetUsd, automationStudioAnswerFirstKeepBackJudge } from "../index.ts";
+import { automationStudioAnswerFirstBudgetUsd, automationStudioAnswerFirstKeepBackJudge } from "../index.ts";
 
 const lab = (value?: string) => ({ FLUXIQ_LLM_RUN_COST_CEILING_SCOPE: "test", ...(value === undefined ? {} : { FLUXIQ_LLM_RUN_COST_CEILING_USD: value }) });
 
 describe("budget", () => {
-  it("is $5 with nothing explicit", () => {
-    expect(AUTOMATION_STUDIO_ANSWER_FIRST_DEFAULT_BUDGET_USD).toBe(5);
-    expect(automationStudioAnswerFirstBudgetUsd({ env: {} })).toBe(5);
-  });
-  it("holds an explicit $0.25 Flow setting, as it holds any explicit one", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 0.25, env: {} })).toBe(0.25);
+  it("is the settings registry's one default, $0.25 per task, with nothing explicit", () => {
+    expect(FLUXNODE_DEFAULT_BUDGET_USD).toBe(0.25);
+    expect(automationStudioAnswerFirstBudgetUsd({ env: {} })).toBe(0.25);
   });
   it("holds an explicit lower Flow setting", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 1, env: {} })).toBe(1);
+    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 0.1, env: {} })).toBe(0.1);
   });
   it("does not raise the default for a higher setting", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 9, env: {} })).toBe(5);
+    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 9, env: {} })).toBe(0.25);
   });
-  it("holds a Lab-scoped ceiling, and its default of $0.10", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ env: lab("0.5") })).toBe(0.5);
-    expect(automationStudioAnswerFirstBudgetUsd({ env: lab() })).toBe(0.1);
+  it("holds an explicit Lab-scoped ceiling, and falls back to the $0.25 default when unset", () => {
+    expect(automationStudioAnswerFirstBudgetUsd({ env: lab("0.2") })).toBe(0.2);
+    expect(automationStudioAnswerFirstBudgetUsd({ env: lab() })).toBe(0.25);
   });
   it("ignores the ceiling variable outside the test scope", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ env: { FLUXIQ_LLM_RUN_COST_CEILING_USD: "0.5" } })).toBe(5);
+    expect(automationStudioAnswerFirstBudgetUsd({ env: { FLUXIQ_LLM_RUN_COST_CEILING_USD: "0.05" } })).toBe(0.25);
   });
   it("takes the lowest of the explicit limits", () => {
-    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 0.3, env: lab("0.5") })).toBe(0.3);
+    expect(automationStudioAnswerFirstBudgetUsd({ flowSetting: 0.15, env: lab("0.2") })).toBe(0.15);
   });
 });
 
 describe("a caller's budget", () => {
-  it("replaces the default, above $5 as well as below", () => {
+  it("replaces the default, above it as well as below", () => {
     expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 12, env: {} })).toBe(12);
-    expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 0.5, env: {} })).toBe(0.5);
+    expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 1, env: {} })).toBe(1);
+    expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 0.1, env: {} })).toBe(0.1);
     expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 0, env: {} })).toBe(0);
   });
   it("is still held lower by a Flow's chosen limit and a Lab's ceiling", () => {
@@ -44,7 +43,7 @@ describe("a caller's budget", () => {
     expect(automationStudioAnswerFirstBudgetUsd({ callerUsd: 12, env: lab("0.5") })).toBe(0.5);
   });
   it("is no budget when it is not a finite amount of at least 0, and the default stands", () => {
-    for (const callerUsd of [Number.NaN, Number.POSITIVE_INFINITY, -1]) expect(automationStudioAnswerFirstBudgetUsd({ callerUsd, env: {} }), String(callerUsd)).toBe(5);
+    for (const callerUsd of [Number.NaN, Number.POSITIVE_INFINITY, -1]) expect(automationStudioAnswerFirstBudgetUsd({ callerUsd, env: {} }), String(callerUsd)).toBe(0.25);
   });
 });
 

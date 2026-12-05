@@ -24,7 +24,7 @@ describe("a replay whose model fails", () => {
   /** A FluxNode with a saved Flow, ready to run again on a clock of its own. */
   async function learned(spec = findLoansSpec(), stopAtMs?: number) {
     const lane = await fluxNodeLane(cleanups);
-    const first = await lane.run({ spec, inputs: { title: "Atlas" } }, { taskProcessing: ATLAS, script: [findLoans("Atlas"), complete("Found the loans.")], answers: passing });
+    const first = await lane.run({ spec, inputs: { title: "Atlas" } }, { taskProcessing: ATLAS, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expect(first.result).toMatchObject({ status: "achieved", path: "explored" });
     return { lane, clock: simulatedClock(lane, stopAtMs === undefined ? {} : { stopAtMs }) };
   }
@@ -76,7 +76,7 @@ describe("a replay whose model fails", () => {
     lane.engine.over = () => (broken ? BROKEN : undefined);
     const repaired = (): JsonObject => {
       broken = false;
-      return findLoans("Clock");
+      return findLoans({ $input: "title" });
     };
     const run = await clock.run({ name: "library.find-loans", inputs: { title: "Clock" } }, { script: [...scriptDone(() => clock, 3), repaired, complete("Found the loans.")], answers: passing });
 

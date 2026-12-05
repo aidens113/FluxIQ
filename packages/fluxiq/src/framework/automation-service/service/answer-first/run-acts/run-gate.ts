@@ -100,7 +100,7 @@ const POLICY_OUTPUT_EFFECT = "policy.output.dispatch";
 /** The port a loop hands its current row to (`engine/.../zero-pass-loop.ts`). */
 const ROW_PORT = "item";
 const ROW_LEFT_BEHIND_CODE = "answer_first.row_left_behind";
-const ROW_LEFT_BEHIND_SAID = "This step was not done, because the step before it went by a link not shown to be this row's, so nothing says the page is this row's.";
+const ROW_LEFT_BEHIND_SAID = "This step was not done, because the step before it went by a control not shown to be this row's, so nothing says the view is this row's.";
 const NOT_RECORDED_CODE = "answer_first.act_not_recorded";
 const NOT_RECORDED_SAID = "This step was not done, because the record of what this task did could not be saved first. Nothing was sent.";
 

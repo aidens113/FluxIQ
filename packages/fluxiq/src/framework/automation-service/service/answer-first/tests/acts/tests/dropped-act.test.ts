@@ -213,7 +213,7 @@ describe("a model that drops a step that made a landed act", () => {
 
   it("an attempt that ran out of budget: the next one does not press the act again, by the Flow or by hand, since the record says it is done", async () => {
     const { lane, target } = await siteLane(cleanups);
-    const first = await lane.attempt({ ...FLOW_OF_TWO, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.2, keepLooking: true, script: [...asked(), drop(PRESS_BIRDS)] });
+    const first = await lane.attempt({ ...FLOW_OF_TWO, costUsd: 0.04, budgetUsd: 0.2, keepLooking: true, script: [...asked(), drop(PRESS_BIRDS)] });
     expect(first.answer.attempt.status).toBe("budget_out");
     expect(target.library.renewals).toEqual({ [ATLAS]: 1, [BIRDS]: 1 });
 

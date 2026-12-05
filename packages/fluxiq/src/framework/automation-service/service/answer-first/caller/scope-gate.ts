@@ -46,7 +46,7 @@ export function automationStudioAnswerFirstScopeGate(scope: AutomationStudioAnsw
     const named = rule.bySite ? rule.hostsIn(call.value) : [];
     const outside = named.find((host) => !allowed(host));
     if (outside !== undefined) return refused(`This was not done: ${outside} is outside the sites this task may use (${listed}). Find another way to the result on those sites.`);
-    if (onPage !== undefined && !allowed(onPage) && !named.some(allowed)) return refused(`This was not done: the page is on ${onPage}, outside the sites this task may use (${listed}). Go back to one of them, by its address, and carry on from there.`);
+    if (onPage !== undefined && !allowed(onPage) && !named.some(allowed)) return refused(`This was not done: the view is on ${onPage}, outside the sites this task may use (${listed}). Go back to one of them, by its address, and carry on from there.`);
     const answer = await execute(call.permission ? { ...call, permission: withinGrant(call.permission, notGranted) } : call);
     const at = rule.bySite ? locationOf(answer, rule.hostOf) : undefined;
     if (at !== undefined) onPage = at;

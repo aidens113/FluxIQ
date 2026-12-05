@@ -58,7 +58,7 @@ describe("the same words after an achieved attempt", () => {
     expect(lane.target.library.renewals.card).toBe(1);
     expect(second.answer.attempt.status).toBe("achieved");
     const told = toldTo(second.decisions[0]);
-    expect(told?.earlierActs).toEqual(expect.stringContaining("do not press them again"));
+    expect(told?.earlierActs).toEqual(expect.stringContaining("do not do them again"));
     expect(JSON.stringify(told?.acts)).toContain("\"carried\":true");
     const refused = JSON.stringify(second.decisions[1]?.context.evidenceLoop?.evidence.find((entry) => entry.callId === "again") ?? null);
     expect(refused).toContain("attempt.act_already_done");

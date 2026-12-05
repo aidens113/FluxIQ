@@ -102,16 +102,16 @@ describe("a FluxNode's secret input", () => {
     expect((await filesHolding(steps, "[withheld]")).filter((file) => file.endsWith("call.json"))).not.toEqual([]);
   });
 
-  it("typed out by the model, is still bound with no default, and withheld from what the model is sent next", async () => {
+  it("bound in a call that runs now, is still kept with no default, and withheld from every request and export", async () => {
     const lane = await fluxNodeLane(cleanups);
-    const first = await lane.run({ spec: spec(), inputs: { title: FIRST } }, { taskProcessing: { process: { columns: ["title", "due"] } }, script: [findLoans(FIRST), complete("Found the loans.")], answers: passing });
+    const first = await lane.run({ spec: spec(), inputs: { title: FIRST } }, { taskProcessing: { process: { columns: ["title", "due"] } }, script: [findLoans({ $input: "title" }), complete("Found the loans.")], answers: passing });
     expect(first.result).toMatchObject({ status: "achieved", path: "explored" });
-    // The scripted model typed it, which a model never shown it cannot; every request after that call withholds it.
     expect(first.decisions.length).toBeGreaterThan(1);
     expect(JSON.stringify(first.asked)).not.toContain(FIRST);
     const exported = await exportText(lane);
     expect(exported).not.toContain(FIRST);
     expect(exported).toContain("{\"$state\":{\"path\":\"title\"}}");
+    expect(exported).not.toMatch(/"path":"title","fallback"/u);
     const second = await lane.run({ name: "library.find-loans", inputs: { title: SECOND } }, { answers: passing });
     expect(second.result).toMatchObject({ status: "achieved", path: "replayed" });
     expect(lane.engineFinds).toEqual([SECOND]);

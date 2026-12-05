@@ -4,7 +4,8 @@
 // **A run Core stopped under** (no result in its record) ended with the process. It ends now, waiting for a
 // person with a resume handle, as an attempt Core restarted under does (`../result-of.ts`, `interrupted`): the
 // person says whether it should go on, and carrying it on continues its act scope and task, so an act that may
-// have landed is never pressed again blind.
+// have landed is never pressed again blind. Where its record names the attempt it worked on (`attemptId`), the result
+// names it too, so the resume carries that same attempt on, its acts and its recording included, never a new one.
 //
 // **One whose secret inputs were withheld from its record** waits the same way, with the same handle, and says the
 // person must give its secret inputs again (`../secrets/secrets-needed.ts`). They are never kept, by design, so its
@@ -25,10 +26,14 @@ import type { FluxNodeRunRecord } from "./record.ts";
 
 /** The most a wait's words may hold (the contract's `personText`). */
 const MOST_WORDS = 4000;
+/** An id as a result may name it (`../result-of.ts`). */
+const ID = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 export function fluxNodeRunRestored(record: FluxNodeRunRecord, resumeHandle: string, now: () => number): FluxNodeRun {
   const run = new FluxNodeRun(record.runId, record.target, structuredClone(record.carried), record.eventsPath, now, [], { owner: record.owner, startedAt: record.startedAt, inputsWithheld: record.secretsWithheld });
   const result = asRead(record);
+  // Noted before it is restored as ended, so the record written again keeps it.
+  if (typeof record.attemptId === "string" && ID.test(record.attemptId)) run.attemptKept(record.attemptId);
   run.restore(record.events.map((event) => asTold(event, result)), result, record.budgetUsd);
   run.segmentRunId = typeof record.segmentRunId === "string" ? record.segmentRunId : undefined;
   if (!record.result) run.end(interrupted(record, resumeHandle, now()));
@@ -64,6 +69,7 @@ function interrupted(record: FluxNodeRunRecord, resumeHandle: string, at: number
     status: "waiting_for_person", resumeHandle, waitingFor: record.secretsWithheld ? FLUXNODE_SECRETS_NEEDED : FLUXNODE_INTERRUPTED, waitingReason: "person",
     verdict: { label: "unverified" }, path: "explored", cost: { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: record.startedAt, endedAt, durationMs: endedAt - record.startedAt }, projectId: target.projectId,
+    ...(typeof record.attemptId === "string" && ID.test(record.attemptId) ? { attemptId: record.attemptId } : {}),
     ...(record.carried.correlationId === undefined ? {} : { correlationId: record.carried.correlationId })
   });
 }

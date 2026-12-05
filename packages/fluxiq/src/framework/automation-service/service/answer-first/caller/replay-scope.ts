@@ -11,7 +11,7 @@
 // **While it runs, on each step's call** (`gated`): a step whose parameters, as the engine resolved
 // them for this run, name an address off the sites is refused unsent, as a failed step that did
 // nothing, and the run stops there like any failing step. That is what reaches an address the plan
-// could not show: a step bound to a caller's input (`../flow-run/input-bound-steps.ts`) takes this
+// could not show: a step bound to a caller's input (`{"$input": <name>}`, `../attempt/inputs-entry.ts`) takes this
 // run's value only now. A step's input row is not read: a row's own links are what was read, not
 // where the step goes.
 //

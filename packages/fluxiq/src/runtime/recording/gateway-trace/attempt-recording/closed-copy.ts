@@ -11,6 +11,7 @@
 // changed. The source store is only read.
 
 import { ClientGatewayTraceMemoryStore, type ClientGatewayTraceEvent, type ClientGatewayTraceLoss, type ClientGatewayTraceManifest, type ClientGatewayTraceStore } from "../../../../client-gateway/index.ts";
+import { AutomationStudioGatewayTraceRecordingInputs } from "./trace-inputs.ts";
 
 const OPEN_COPY_DETAIL = "a copy of a recording that was still open, as it stood when copied";
 
@@ -25,6 +26,7 @@ export async function automationStudioGatewayTraceClosedCopy(input: {
   asTraceId?: string;
   into?: ClientGatewayTraceStore;
   now: () => number;
+  recordingInputs?: Readonly<Record<string, unknown>> | undefined;
 }): Promise<ClientGatewayTraceStore> {
   const { store, traceId } = input;
   const asTraceId = input.asTraceId ?? traceId;
@@ -44,7 +46,8 @@ export async function automationStudioGatewayTraceClosedCopy(input: {
   }
   if (events.length > 0) await into.appendEvents(asTraceId, events.map((event) => renamed(event, asTraceId)));
   const copied = manifest.closedAt === null ? closedAt(manifest, lastSequence, inventory, input.now) : manifest;
-  await into.writeManifest({ ...copied, traceId: asTraceId });
+  const context = AutomationStudioGatewayTraceRecordingInputs.withContext(copied.context, input.recordingInputs);
+  await into.writeManifest({ ...copied, traceId: asTraceId, context });
   return into;
 }
 

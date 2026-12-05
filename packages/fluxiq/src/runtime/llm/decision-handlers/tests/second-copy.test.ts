@@ -116,7 +116,7 @@ describe("the feedback a step not added as a second copy is told", () => {
     const feedback = feedbackOf([{ step: 3, reason: "second_copy", copyOf: 1 }], ["a3"]);
     const [entry] = refusedOf(feedback);
     expect(entry).toMatchObject({ step: 3, reason: "second_copy", copyOf: 1 });
-    expect(entry?.next).toBe("Step 3 was not put back in the Flow: step 1 already does this (the same press on the same page); the Flow does each step once. Still not done on the checklist: a3. Go on with those.");
+    expect(entry?.next).toBe("Step 3 was not put back in the Flow: step 1 already does this (the same press on the same view); the Flow does each step once. Still not done on the checklist: a3. Go on with those.");
     expect((feedback.reasons as Record<string, string>).second_copy).toContain("copyOf names the step");
   });
 
@@ -124,6 +124,6 @@ describe("the feedback a step not added as a second copy is told", () => {
     expect(refusedOf(feedbackOf([{ step: 4, reason: "second_copy", copyOf: 2 }]))[0]?.next)
       .toBe("Step 4 was not put back in the Flow: step 2 already does this (a read of the same list with nothing changed in between); the Flow does each step once.");
     expect(refusedOf(feedbackOf([{ step: 4, reason: "second_copy", copyOf: 9 }]))[0]?.next)
-      .toContain("(the same press on the same page, or a read of the same list with nothing changed in between)");
+      .toContain("(the same press on the same view, or a read of the same list with nothing changed in between)");
   });
 });

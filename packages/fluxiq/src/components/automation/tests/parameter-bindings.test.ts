@@ -98,6 +98,16 @@ describe("Automation Studio node parameter state bindings", () => {
     expect(resolved.missingPaths).toEqual([]);
   });
 
+  // t1144 (WD-4): a step reads one field of a row an earlier step answered, as a data output's `resultPath` is walked.
+  it("walks a list by a row's number from 0, and finds no row the list does not have", () => {
+    const state = { "node-7.rows": [{ code: "S-4406" }, { code: "E-7702" }] } as Record<string, JsonValue>;
+    expect(resolveAutomationNodeParameterValues({ first: automationNodeStateBinding("node-7.rows.0.code"), second: automationNodeStateBinding("node-7.rows.1.code") }, state))
+      .toEqual({ values: { first: "S-4406", second: "E-7702" }, missingPaths: [] });
+    for (const path of ["node-7.rows.2.code", "node-7.rows.00.code", "node-7.rows.-1.code", "node-7.rows.length", "node-7.rows.x"]) {
+      expect(resolveAutomationNodeParameterValues({ v: automationNodeStateBinding(path) }, state).missingPaths, path).toEqual([path]);
+    }
+  });
+
   it("reaches a recorded node's output under its dotted id", () => {
     expect(resolveAutomationNodeParameterValues({
       text: automationNodeStateBinding("recorded.candidate.x.result.extracted")

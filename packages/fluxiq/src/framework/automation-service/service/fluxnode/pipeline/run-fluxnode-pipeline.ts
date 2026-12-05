@@ -7,7 +7,8 @@
 // waiting ends the pipeline the same way (there is no failed ending), with the cost so far; the records of
 // the steps before it are not kept. The program's Stop (or `timeoutMs`) aborts the pipeline and stops the
 // call under way. A step that cannot run as declared (a callback that raised, a type the records do not
-// fit, a port that was never given) ends the run `stopped` after a failed step event naming why.
+// fit, a port that was never given) ends the run `stopped` after a failed step event naming why. Core closing under it is no
+// Stop (`../fluxnode-run.ts` `interrupt`): it waits for a person with its handle, as a run Core restarted under does.
 //
 // **What the sinks stored is kept as the run's work ends**, whatever its ending: withheld by every value the run met,
 // and only then written where it stays (`./datasets.ts`). A dataset that could not be kept then fails the run, with why.
@@ -22,6 +23,7 @@ import type { FluxNodePipelineContext } from "./fluxnode-pipeline-context.ts";
 import { PipelineCallEnded } from "./call-ended.ts";
 import { fluxNodePipelineResult, type PipelineResultInput } from "./result.ts";
 import { pipelineSdkPort } from "./sdk-port.ts";
+import { FLUXNODE_INTERRUPTED } from "../run-store/index.ts";
 import { PipelineSecrets } from "./pipeline-secrets.ts";
 import { PipelineSpend } from "./spend.ts";
 import { fluxNodePipelineStateWithoutSecrets } from "./secret-safe-state.ts";
@@ -58,16 +60,18 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
     const refuted: FluxNodeVerdict | undefined = error instanceof PipelineRejectedError ? { label: "refuted", by: "type", reason: error.message.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) } : undefined;
     return finished({ status: "failed", failed: { code: "pipeline_failed", cause: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) }, ...(refuted ? { verdict: refuted } : {}) });
   };
+  // A Stop ends it stopped; Core closing under it leaves it to carry on (header).
+  const stopped = (): FluxNodeRunOutcome => run.interruptedByClose ? finished({ status: "waiting_for_person", waitingFor: FLUXNODE_INTERRUPTED }) : finished({ status: "stopped" });
   const ran = async (): Promise<FluxNodeRunOutcome> => {
     try {
-      if (run.stopRequested) return finished({ status: "stopped" });
+      if (run.stopRequested) return stopped();
       const outcome: PipelineRunOutcome = await secrets.within(() => runCompiledPipelineFlow(compilePipeline(pipeline), { runId: run.runId, flowId: registered.flowId, projectId: registered.projectId, pipeline: registered.name, inputs: run.carried.inputs, ports, signal: abort.signal }));
       const verdict: FluxNodeVerdict = pipeline.outputs === undefined ? { label: "unverified" } : { label: "confirmed", by: "type" };
       return finished({ status: "achieved", records: outcome.records, datasets: outcome.datasets, verdict });
     } catch (error) {
       if (error instanceof PipelineCallEnded) return finished({ status: error.called.status, ...(error.called.waitingFor === undefined ? {} : { waitingFor: error.called.waitingFor }) });
       if (!(error instanceof PipelineError)) throw error;
-      if (error.code === "pipeline.aborted" || run.stopRequested) return finished({ status: "stopped" });
+      if (error.code === "pipeline.aborted" || run.stopRequested) return stopped();
       return couldNotGoOn(error);
     }
   };

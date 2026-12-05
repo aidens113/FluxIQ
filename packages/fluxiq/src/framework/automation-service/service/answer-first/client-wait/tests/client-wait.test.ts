@@ -1,5 +1,5 @@
-// When an attempt waits for a client, and how a round its client leaves ends: before anything is sent or asked with none
-// connected, and after a call that comes back to none, whatever that call answered.
+// When an attempt waits for a client, and how a round its client leaves ends: after a call that comes back to none,
+// whatever that call answered. A call made with none connected is the call's own to wait out, as for any target (t1142).
 import { describe, expect, it } from "vitest";
 import type { AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
@@ -58,15 +58,24 @@ describe("whether an attempt has a client to act through", () => {
 });
 
 describe("a round its client leaves", () => {
-  it("sends nothing and asks nothing with none connected", async () => {
+  it("leaves a call made with none connected to meet that itself, and ends when it comes back to none", async () => {
     const clients = presence(false);
     const watch = automationStudioAnswerFirstClientWatch({ clients });
-    let sent = 0;
-    const execute = watch.executeTool(answering(DONE, () => { sent += 1; }));
-    await expect((async () => await execute(call))()).rejects.toBeInstanceOf(AutomationStudioAnswerFirstClientLeft);
-    expect(sent).toBe(0);
+    // The environment refuses it before anything is sent, and waits for a client as for any target it acts on.
+    const refused: Answer = { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: "environment.no_client" }, effectApplied: false };
+    let made = 0;
+    await expect(watch.executeTool(answering(refused, () => { made += 1; }))(call)).resolves.toBe(refused);
+    expect(made).toBe(1);
     expect(watch.signal.aborted).toBe(true);
     expect(() => watch.checkpoint()).toThrow(AutomationStudioAnswerFirstClientLeft);
+  });
+
+  it("goes on where the client its call was made without came back while the call waited for it (t1142)", async () => {
+    const clients = presence(false);
+    const watch = automationStudioAnswerFirstClientWatch({ clients });
+    await expect(watch.executeTool(answering(DONE, () => { clients.here = true; }))(call)).resolves.toBe(DONE);
+    expect(watch.signal.aborted).toBe(false);
+    expect(() => watch.checkpoint()).not.toThrow();
   });
 
   it("ends after the call its client left in, with that call's own answer or throw kept", async () => {

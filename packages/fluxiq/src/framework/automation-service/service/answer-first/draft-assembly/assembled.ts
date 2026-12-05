@@ -2,7 +2,7 @@
 // and the offline engine (`../offline-engine/check.ts`) use, so the Flow the engine runs is exactly the Flow that is saved.
 //
 // From the attempt's steps, in order: the known start's steps this attempt never ran left out (`./known-start.ts`, t1125);
-// a caller's input values bound as the Flow's inputs (`../flow-run/input-bound-steps.ts`);
+// a secret input's stand-in default taken out (`../flow-run/without-secret-defaults.ts`: a step's bindings are the ones its call wrote);
 // the reads that only repeat a paging loop's own work by hand left out, with the presses that moved the list on for
 // them (`../result/loop-copies.ts`, run-mwcncux8); the result's processing written into its output steps' record outputs
 // (`../result-processing/`, t970); the check a legacy completion goes through; every step whose rows are the answer
@@ -19,7 +19,7 @@
 import { automationStudioLlmStepLogNote, checkAutomationStudioFlowBootstrapCompletion } from "../../../../../runtime/llm/index.ts";
 import type { AutomationStudioFlowBuildPlan, AutomationStudioFlowBootstrapIssueLocator } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { automationStudioFlowDraftStepCopy, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
-import { automationStudioAnswerFirstInputBoundSteps, automationStudioAnswerFirstStampedPlan, automationStudioAnswerFirstStatedToggles } from "../flow-run/index.ts";
+import { automationStudioAnswerFirstStampedPlan, automationStudioAnswerFirstStatedToggles, automationStudioAnswerFirstWithoutSecretDefaults } from "../flow-run/index.ts";
 import { automationStudioAnswerFirstResultLoopCopies, automationStudioAnswerFirstResultOutputSaved, type AutomationStudioAnswerFirstResultSavedRead } from "../result/index.ts";
 import { automationStudioAnswerFirstResultVersionOf } from "../result-feed/index.ts";
 import { automationStudioAnswerFirstStepsWithResultProcessing } from "../result-processing/index.ts";
@@ -51,7 +51,8 @@ export async function automationStudioAnswerFirstDraftAssembled(run: AutomationS
   const { input } = run;
   try {
     const own = automationStudioAnswerFirstWithoutUnrunKnownStart(run, run.steps);
-    const bound = input.caller?.inputs ? automationStudioAnswerFirstInputBoundSteps(own, input.caller.inputs) : own;
+    // Each step's bindings are the ones its call wrote; only a secret's stand-in default is taken out (`../flow-run/without-secret-defaults.ts`).
+    const bound = automationStudioAnswerFirstWithoutSecretDefaults(own);
     const upTo = options.upTo;
     const ranged = upTo === undefined ? bound : bound.filter((step) => step.position <= upTo);
     // The result feed holds the steps without the loop copies while the output group is read off them (header).

@@ -28,6 +28,7 @@ import { automationStudioLlmEvidenceRecallBinding, automationStudioLlmEvidenceRe
 import { automationStudioLlmPageChannelBinding, type AutomationStudioLlmPageChannel, type AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import { builtinAutomationStudioHarnessOptions } from "./builtin.ts";
 import { automationStudioCoreMoveRunning } from "./core-move.ts";
+import { automationStudioShownCoreLookRunning } from "./shown-core-look.ts";
 import { automationStudioEvidenceBuildId } from "./evidence-build.ts";
 import { runWithAutomationStudioEvidenceBuildScope, type AutomationStudioEvidenceBuildScope } from "./evidence-build-scope.ts";
 import type { AutomationStudioHarnessOptionHost } from "./host.ts";
@@ -220,13 +221,11 @@ export class AutomationStudioHarnessOptionRegistry {
    * only ever meant "not again until something changes", and with nothing able
    * to change anything the loop's duplicate-request check already says the same.
    *
-   * An `initialObservation` is deliberately *not* dropped with it. The loop
-   * reads one as the same rule stated implicitly, so dropping the policy here
-   * and leaving the free first look in place used to shut the option anyway --
-   * a repair under a policy that denies side effects looked once, before it was
-   * asked anything, and never again. The loop now applies that rule only where
-   * a mutation is reachable, so the free look survives the refusal and the
-   * model may still ask for another. `sideEffectAllows` is unchanged by it:
+   * An `initialObservation` is not a repeat policy and is left as it is. The
+   * opening look is Core's own call with an input only Core sends; the loop
+   * answers that input again from what it returned and offers the tool from the
+   * first decision, so a model's own question of it always runs
+   * (`../repeat-policy.ts`, t1147). `sideEffectAllows` is unchanged by it:
    * what a mutating option needs is still permission -- the run's gate, or
    * the policy's -- never whatever a tool list happens to hold.
    */
@@ -265,7 +264,8 @@ export class AutomationStudioHarnessOptionRegistry {
    * t728): which build it belongs to and how it stands to it, said by Core so
    * the domain never parses Core's call ids. `buildId` is the build record's id
    * the caller has in scope, when it has one. A call made inside
-   * `runAsAutomationStudioCoreMove` is framed `move: "core"` (`./core-move.ts`).
+   * `runAsAutomationStudioCoreMove` is framed `move: "core"` (`./core-move.ts`). One made inside
+   * `runAsAutomationStudioShownCoreLook` is framed `look: "shown"` (`./shown-core-look.ts`).
    */
   evidenceLoopBinding(
     context: { projectId: string; flowId: string; runId?: string; buildId?: string },
@@ -327,6 +327,8 @@ function evidenceBuildScopes(context: { projectId: string; flowId: string; runId
     if (opening !== undefined) scope.opening = opening;
     // A move Core makes itself, said by the marker its move code runs inside, never by the call's id (`./core-move.ts`, t743).
     if (automationStudioCoreMoveRunning()) scope.move = "core";
+    // A look Core takes itself and shows the model, said the same way (`./shown-core-look.ts`, t1147).
+    if (automationStudioShownCoreLookRunning()) scope.look = "shown";
     return scope;
   };
 }

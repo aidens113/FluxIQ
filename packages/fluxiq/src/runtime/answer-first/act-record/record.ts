@@ -170,8 +170,8 @@ import { AutomationStudioAttemptActCalls } from "./call-acts.ts";
 import { AutomationStudioAttemptActKnownTargets, type AutomationStudioAttemptActTargets } from "./targets/index.ts";
 import { AutomationStudioAttemptActLookup as ActLookup, type AutomationStudioAttemptActIdentity as Identity } from "./lookup.ts";
 
-/** What a fresh round is told about the record, in words that teach nothing about any site. */
-const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. Check the page for one that may have landed: if its effect is there, it is done. A first try at it again is refused and says to check, and only a call that reads the page after that lets it go.";
+/** What a fresh round is told about the record, in words that teach nothing about any site and name no environment's kind of place. */
+const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. For one that may have landed, read where its effect would show: if its effect is there, it is done. A first try at it again is refused and says to read, and only a call that reads after that lets it go.";
 
 type ForRun = { actionId: string; parameters: JsonObject; row?: JsonObject | undefined; steps?: readonly string[] | undefined; counted?: boolean };
 /** A lasting call on the record and not yet answered: its entry, and what that entry was before, where it was there. */

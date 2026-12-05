@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { parseAutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import { defineEnvironment, environmentNodeId, type Environment, type EnvironmentNodeAttributeMap } from "@fluxiq/contracts/environment-nodes";
+import { parseRuntimeFailureRecord } from "@fluxiq/contracts/runtime";
 import { z } from "@fluxiq/sdk";
 import { ClientGatewayRequiredCommandContext, type ClientGatewayCommandContext } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
@@ -76,7 +78,11 @@ describe("the environment's dispatcher (a saved step's replay)", () => {
 
   it("refuses with no client view, and a raw id where a saved target belongs", async () => {
     const context = kioskContext();
-    expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } })).toMatchObject({ error: "environment.no_client" });
+    const away = await context.dispatch({ outputId: "kiosk.tap", parameters: { target: savedPay(context) } });
+    // A client that is not there may come back: the record is one Core's retries read, and they ask again.
+    expect(away).toMatchObject({ status: "failed", error: "environment.no_client", failure: { category: "unexpected_state", retryable: true, effect: "unacted", certainNoEffect: true, transient: true } });
+    expect(parseRuntimeFailureRecord(away.failure)).toEqual({ category: "unexpected_state", code: "environment.no_client", retryable: true, transient: true, stage: "dispatch", effect: "unacted", certainNoEffect: true });
+    expect(parseAutomationStudioFailureRecord(away.failure)).toEqual(away.failure);
     context.client.sendView(paymentScreen());
     expect(await context.dispatch({ outputId: "kiosk.tap", parameters: { target: "n1234" } })).toMatchObject({ status: "rejected", error: "environment.target_unsaved" });
     expect(await context.dispatch({ outputId: "kiosk.fly", parameters: {} })).toMatchObject({ status: "rejected", error: "environment.unknown_action" });

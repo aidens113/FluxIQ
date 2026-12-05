@@ -27,7 +27,8 @@ export const EXAMPLE_DOMAIN: ClientGatewayTraceStateDomain = {
     outcome: answer?.status === "succeeded" ? "succeeded" : "failed",
     position: "here",
     rows: Array.isArray(payloadOf(answer).rows) ? (payloadOf(answer).rows as readonly unknown[]).map((row) => JSON.stringify(row)) : null,
-    timedOut: false
+    timedOut: false,
+    lost: false
   }),
   isOneTimeLayerAct: () => false,
   handleScope: () => (operation) => operation,

@@ -11,9 +11,11 @@
 export * from "./accounting.ts";
 export * from "./amendment-memory.ts";
 export * from "./answered-request.ts";
-export * from "./answerability.ts";
+// A call that ran with the values its bindings resolved to: its step keeps the bindings (t1144).
+export * from "./bound-record.ts";
 export * from "./call-id.ts";
 export * from "./call-record.ts";
+export * from "./draft/index.ts";
 export * from "./framework-draft/index.ts";
 export * from "./completion-attempt.ts";
 export * from "./completion-check.ts";
@@ -22,8 +24,6 @@ export * from "../configuration-issue/index.ts";
 export * from "./cost-purse.ts";
 export * from "./decision.ts";
 export * from "./decision-refusal.ts";
-export * from "./draft-shown.ts";
-export * from "./draft-change.ts";
 export * from "./exhaustion.ts";
 export * from "./final-decision-row.ts";
 export * from "./held-amendments.ts";

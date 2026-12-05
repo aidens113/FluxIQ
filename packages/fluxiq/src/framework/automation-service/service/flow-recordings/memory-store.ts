@@ -4,7 +4,7 @@
 // noting why. Held for the life of the process.
 
 import { ClientGatewayTraceMemoryStore } from "../../../../client-gateway/index.ts";
-import { automationStudioGatewayTraceClosedCopy } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
+import { automationStudioGatewayTraceClosedCopy, AutomationStudioGatewayTraceRecordingInputs } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
 import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings, AutomationStudioFlowRecordingWay } from "./offline-input.ts";
 import { automationStudioFlowRecordingChecked } from "./recording-check.ts";
 import { automationStudioFlowRecordingTraceOperations } from "./trace-operations.ts";
@@ -27,7 +27,8 @@ export class AutomationStudioMemoryFlowRecordings implements AutomationStudioFlo
     const recordings: AutomationStudioFlowRecording[] = [];
     for (const { row, store } of kept) {
       const operations = automationStudioFlowRecordingTraceOperations(await store.readEventRange(row.recordingId, 1, Number.MAX_SAFE_INTEGER));
-      recordings.push(AutomationStudioFlowRecordingTraces.attach({ ...row, operations }, async (options) => {
+      const inputs = AutomationStudioGatewayTraceRecordingInputs.fromManifest(await store.readManifest(row.recordingId));
+      recordings.push(AutomationStudioFlowRecordingTraces.attach({ ...row, operations, ...(inputs === undefined ? {} : { inputs }) }, async (options) => {
         if (options?.into === undefined && options?.asTraceId === undefined) return { store, traceId: row.recordingId };
         const asTraceId = options.asTraceId ?? row.recordingId;
         return { store: await automationStudioGatewayTraceClosedCopy({ store, traceId: row.recordingId, asTraceId, now: this.now, ...(options.into === undefined ? {} : { into: options.into }) }), traceId: asTraceId };

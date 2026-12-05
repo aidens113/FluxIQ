@@ -25,7 +25,6 @@ import { expectedOutputForTask } from "./task-kind.ts";
 import type { AutomationStudioLlmHarnessInput, AutomationStudioLlmTaskRequest, AutomationStudioLlmTaskResult } from "./task-request.ts";
 import {
   AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD,
-  AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD,
   validateAutomationStudioLlmUsage
 } from "../../models/limits/index.ts";
 
@@ -36,7 +35,9 @@ export async function runAutomationStudioLlmHarness(input: AutomationStudioLlmHa
   const idempotencyKey = validRequestIdentity(input.idempotencyKey) ? input.idempotencyKey : requestId;
   // How long the model service may be silent (`../../models/retry/call.ts`). A run's own (W3 overrides frame, bounded 1-45 s by the contract) wins over what the caller passed: answer-first passes the provider's timeout explicitly. The 45 s maximum below still refuses anything above it.
   const timeoutMs = automationStudioRunOverrides()?.deadlines?.llmCallMs ?? input.timeoutMs ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
-  const maxEstimatedCostUsd = input.maxEstimatedCostUsd ?? AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD;
+  // A call that names no worst case of its own is held below at its priced worst case, under only the server's bound
+  // on one request: never at a constant share of a purse (t1146). The run's purse holds it against what it has left.
+  const maxEstimatedCostUsd = input.maxEstimatedCostUsd ?? AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD;
   const timeoutDiagnostics: AutomationStudioLlmDiagnostic[] = !Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS
     ? [{ severity: "error", code: "llm.provider_invalid_timeout", message: `LLM timeout must be between 1 and ${AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS} milliseconds.`, path: "timeoutMs" }]
     : [];
@@ -86,12 +87,6 @@ export async function runAutomationStudioLlmHarness(input: AutomationStudioLlmHa
   if (input.taskKind === "evidence_tool_decision" && !input.evidenceLoop) budgetDiagnostics.push({ severity: "error", code: "evidence_loop.context_missing", message: "Evidence tool decisions require bounded tool and evidence context.", path: "evidenceLoop" });
 if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.length === 0) budgetDiagnostics.push({ severity: "error", code: "bootstrap.instructions_missing", message: "Flow bootstrap requires at least one effective active instruction.", path: "instructions" });
   if (input.taskKind === "flow_bootstrap" && context.flowBootstrap?.nodeCatalog.length === 0) budgetDiagnostics.push({ severity: "error", code: "bootstrap.catalog_empty", message: "Flow bootstrap requires a viable node catalog.", path: "flowBootstrap.nodeCatalog" });
-  if (input.taskKind === "flow_bootstrap" && context.flowBootstrap?.catalogSelection.missingRequiredTerms.length) budgetDiagnostics.push({
-    severity: "error",
-    code: "bootstrap.catalog_essentials_missing",
-    message: `Required instruction vocabulary could not fit the bounded node catalog: ${context.flowBootstrap.catalogSelection.missingRequiredTerms.join(", ")}.`,
-    path: "flowBootstrap.catalogSelection"
-  });
   if (!Number.isFinite(maxEstimatedCostUsd) || maxEstimatedCostUsd <= 0 || maxEstimatedCostUsd > AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD) budgetDiagnostics.push({ severity: "error", code: "llm_budget.invalid_cost_limit", message: "Estimated cost limit is outside the server range.", path: "maxEstimatedCostUsd" });
   if (estimatedInputTokens > request.tokenLimits.maxInputTokens) {
     budgetDiagnostics.push({ severity: "error", code: "llm_budget.input_limit_exceeded", message: `Packed LLM request is an estimated ${estimatedInputTokens} input tokens (${estimatedInputBytes} bytes), over its ${request.tokenLimits.maxInputTokens}-token input limit: the ${request.tokenLimits.maxTotalTokens}-token context window less ${request.tokenLimits.maxOutputTokens} reserved for the reply. It was not sent, and nothing was trimmed to fit.`, path: "context", metadata: { estimatedInputTokens, estimatedInputBytes, maxInputTokens: request.tokenLimits.maxInputTokens, maxOutputTokens: request.tokenLimits.maxOutputTokens, maxTotalTokens: request.tokenLimits.maxTotalTokens } });
@@ -145,7 +140,7 @@ if (input.taskKind === "flow_bootstrap" && context.instructions.instructions.len
       maxOutputTokens: request.tokenLimits.maxOutputTokens,
       // The request's own worst case, under its ceiling: a small call is not
       // held at the price of a full window, which at the window profile is
-      // the whole run purse (then $0.25) and refused every call after the first.
+      // the whole run purse and refused every call after the first.
       maxEstimatedCostUsd: reservedCostUsd(served, pricedInputTokens, replyReserveTokens, request.maxEstimatedCostUsd),
       ...(input.runBudgetAllowance ? { allowance: input.runBudgetAllowance } : {}),
       // What the call is, for its own line on the run's receipt.

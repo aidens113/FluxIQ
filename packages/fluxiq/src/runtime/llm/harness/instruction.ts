@@ -52,13 +52,13 @@ export const AUTOMATION_STUDIO_LLM_IN_RUN_REPAIR_INSTRUCTION: Readonly<Automatio
     "`context.inRunRepair` names that unit (`unit`: a node, a handler or a part, with its id), what it promised (`contract`), the failure (`incident`, `failedAttempt`), the recoveries already tried (`recoveriesTried`) and the acts already completed (`actsCompleted`).",
     "Change only the named unit. A patch that touches any other unit is refused.",
     "Never repeat an act listed as completed, and never offer again, unchanged, a recovery listed as tried.",
-    "When the failure is an interruption met here, something the page shows that stands between the step and its work, prefer `add_handler`: give it a `when` made of conditions the page shows now, in the failure evidence, and a completion check that is true once the interruption is gone.",
+    "When the failure is an interruption met here, something the view shows that stands between the step and its work, prefer `add_handler`: give it a `when` made of conditions the view shows now, in the failure evidence, and a completion check that is true once the interruption is gone.",
     "Otherwise use `replace_unit` for the named unit, or one of the other patch kinds offered.",
     "A step of the fix names each control it acts on, and a condition its control, only by the handle the evidence printed for it, copied exactly: {\"handle\": \"<handle>\"} in a step, `handles` in a condition. A control named any other way refuses the fix.",
     "When the unit's `contract` has an output read from a step by its key, the replacement must leave a step carrying that key: give that step a `key` equal to it. A replaced step keeps its own key unless you give another; a fix that leaves an output without its step is refused.",
-    "Once the fix is applied, the unit is attempted again on this page from where the run stopped. That attempt is the fix's trial: if it does not hold, the fix is dropped.",
+    "Once the fix is applied, the unit is attempted again on this view from where the run stopped. That attempt is the fix's trial: if it does not hold, the fix is dropped.",
     "Never add a speculative handler: write one only for an interruption the evidence shows was met, never for one that might appear.",
-    "For example, on a clinic's appointment booking page a notice that the session is about to expire covers the time slots: the fix is a handler whose `when` is that notice being shown, whose step presses the notice's own control to stay signed in, and whose completion check is the notice being gone."
+    "For example, on a clinic's appointment booking view a notice that the session is about to expire covers the time slots: the fix is a handler whose `when` is that notice being shown, whose step presses the notice's own control to stay signed in, and whose completion check is the notice being gone."
   ].join(" "),
   priority: 900,
   requirement: "required",

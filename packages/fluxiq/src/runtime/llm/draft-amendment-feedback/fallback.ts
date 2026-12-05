@@ -35,7 +35,7 @@ export function fallback(refusal: AutomationStudioFlowDraftAmendmentRefusal, ste
     did_not_work: () => `Step ${n} did not work, so it is already out of the Flow: leave it, and do not drop or keep it. To have what it tried, read what its result${under(step)} names as refused and rerun it with exactly that changed: ${rerun} -- or run the action again as a new call.`,
     already_in_flow: () => `Step ${n} is in the Flow already: leave it, and do not keep it again. Run what the Flow still lacks, or complete.`,
     already_out: () => `Step ${n} is out of the Flow already: leave it out, or send {"step": ${n}, "change": "keep"} if the Flow needs it after all.`,
-    changes_nothing: () => `Step ${n}'s identical call was not sent again: on the same page it would do what it did before. Rerun it only with what should differ -- ${rerun} -- or leave step ${n} as it is and go on with what the Flow still lacks.`,
+    changes_nothing: () => `Step ${n}'s identical call was not sent again: on the same view it would do what it did before. Rerun it only with what should differ -- ${rerun} -- or leave step ${n} as it is and go on with what the Flow still lacks.`,
     act_on_a_read: () => actOnRead(n, steps),
     act_already_named: () => refusal.act !== undefined && actsNotDone?.includes(refusal.act)
       ? `Step ${n} already names ${refusal.act}, and the checklist still shows it not done: naming it again changes nothing. Its todo says why and which step: correct exactly that step -- rerun it with a corrected argument -- or run the act's own control as a new call with act ${refusal.act}.`
@@ -47,7 +47,7 @@ export function fallback(refusal: AutomationStudioFlowDraftAmendmentRefusal, ste
     bind_row_outside_loop: () => `Step ${n} is in no repeat, so ${key} has no row to come from: send {"step": ${n}, "change": "repeat", "over": <the listing>} first and the bind after it, or bind ${key} as {"$input": <name>, "test": <its value>} when it is the same for every row.`,
     bind_malformed: () => `Write ${key} on step ${n} again in one of the forms reasons.bind_malformed lists and send it again; to set a concrete value instead, rerun step ${n} with it: ${rerun}.`,
     rerun_holds_binding: () => `Step ${n} holds a binding, so it runs only in the Flow: rerun it with a concrete value for every bound parameter -- {"step": ${n}, "change": "rerun", "input": {<each bound key: a value>}} -- or write the step you need as a new call to core.run_node with write true.`,
-    strands_a_step: () => `Step ${n} stays in the Flow: it brings the page to where a later step of the Flow acted. Leave step ${n} in, or drop that later step too if the Flow does not need it.`,
+    strands_a_step: () => `Step ${n} stays in the Flow: it brings the view to where a later step of the Flow acted. Leave step ${n} in, or drop that later step too if the Flow does not need it.`,
     second_copy: () => `Step ${n} was not put back in the Flow: a step of the Flow already does it, and the Flow does each step once. Leave it out and go on with what the Flow still lacks.`,
     act_not_done_there: () => {
       const act = refusal.act ?? "<the act>";

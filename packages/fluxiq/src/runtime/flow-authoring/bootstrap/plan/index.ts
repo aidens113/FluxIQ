@@ -2,7 +2,7 @@
 // published before the split, plus the feedback a refused plan is answered
 // with, which the evidence-guided completion check builds.
 //
-// issues.ts, json-guards.ts, layout.ts, parameter-text.ts, required-terms.ts and
+// issues.ts, json-guards.ts, layout.ts, parameter-text.ts and
 // risk.ts are deliberately absent: they export helpers shared between the
 // modules below, and publishing them would widen the program's public surface.
 //

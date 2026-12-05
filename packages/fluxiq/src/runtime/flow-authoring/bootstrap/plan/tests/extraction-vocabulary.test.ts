@@ -57,11 +57,6 @@ const resolution = {
   permissions: ["web-automation.action"]
 };
 
-const INSTRUCTION = "Find every pair of wireless earbuds in the store's search results that is Brightaisle Plus eligible, "
-  + "rated 4.0 or higher and priced under $50, going through every page of results. Leave out sponsored placements "
-  + "and accessories such as ear tips or charging cases, list each pair only once even if it turns up on two pages, "
-  + "and keep the order the search results show them in, with columns name, price, rating and url.";
-
 const EXTRACTION_NODE_ID = "web.output.dom-extract_list";
 
 /** The web domain's definitions, with the extraction node's grammar as it stands today. */
@@ -78,8 +73,7 @@ function withGrammar(parameter: AutomationNodeParameter, grammar: string): Autom
 function catalogAt(grammar: string = EXTRACT_LIST_GRAMMAR) {
   return buildAutomationStudioFlowBootstrapContext({
     registry: new AutomationStudioNodeRegistry(definitionsWithGrammar(grammar)),
-    resolution,
-    instructionText: INSTRUCTION
+    resolution
   });
 }
 

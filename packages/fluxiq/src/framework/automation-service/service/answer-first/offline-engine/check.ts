@@ -9,6 +9,9 @@
 // **The recordings it counts** are the Flow's own (`list`) and this attempt's so far
 // (`currentRecording`), each worth what `./counted.ts` says.
 //
+// **What it holds the Flow to** is the task's: one that asks for no rows (`set_result_processing` with none) is
+// held to its acts and where it ends, never to a read its recording made on the way.
+//
 // **Three answers.** `ran`, with the report. `nothing`: there is nothing to run on, or nothing to
 // run (no recordings yet, recordings turned off, a domain with no half of the state engine, steps
 // that are no Flow yet), said plainly. `failed`: there are recordings the engine should be able to
@@ -17,9 +20,9 @@
 
 import { ClientGatewayTraceMemoryStore } from "../../../../../client-gateway/index.ts";
 import { AutomationStudioOfflineEngineActsRegistry } from "../../../../../runtime/automation-runtimes/index.ts";
-import { automationStudioGatewayTraceSecretInputsBound } from "../../../../../runtime/recording/gateway-trace/index.ts";
+import { automationStudioGatewayTraceSecretInputsBound, AutomationStudioGatewayTraceRecordingInputs } from "../../../../../runtime/recording/gateway-trace/index.ts";
 import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
-import { AutomationStudioFlowRecordingTraces, type AutomationStudioAnswerFirstOfflineInput, type AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
+import { automationStudioFlowRecordingNoteInputs, AutomationStudioFlowRecordingTraces, type AutomationStudioAnswerFirstOfflineInput, type AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
 import { AutomationStudioServiceTrialCollaboratorRegistry } from "../../trial-ports/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../attempt/index.ts";
 import { automationStudioAnswerFirstDraftAssembled, automationStudioAnswerFirstDraftCandidate, type AutomationStudioAnswerFirstDraftAssembly } from "../draft-assembly/index.ts";
@@ -48,6 +51,7 @@ const SUMMARY = "What the attempt did, as a Flow.";
 export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline: AutomationStudioAnswerFirstOfflineInput, options: { confirmed: boolean; range?: AutomationStudioAnswerFirstOfflineRange | undefined; started?: (() => void) | undefined }): Promise<AutomationStudioAnswerFirstOfflineChecked> {
   const { input } = run;
   const { projectId, flowId } = input;
+  automationStudioFlowRecordingNoteInputs(offline, input.caller?.inputs);
   let stored: readonly AutomationStudioFlowRecording[];
   try {
     stored = await offline.recordings.list(projectId, flowId);
@@ -76,30 +80,36 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
   const acts = AutomationStudioOfflineEngineActsRegistry.of(domain);
   // Said only now: the engine runs (`./activity.ts`).
   options.started?.();
+  const currentInputs = AutomationStudioGatewayTraceRecordingInputs.nonSecret(input.caller?.inputs);
   const report = await runAutomationStudioAnswerFirstOfflineEngine({
     candidate: automationStudioAnswerFirstDraftCandidate(run, made.summary, made.buildPlan),
     candidateId: `offline.${run.attemptId}`,
     assembly: { buildPlan: made.buildPlan, locator: made.locator },
     steps: made.steps,
     recordings: counted,
+    ...(currentInputs === undefined ? {} : { fallbackInputs: currentInputs }),
     // A copy of its own, closed, for every run: the engine never reads a trace still being written. A recording holds
     // each secret input as a binding to it, so the copy is given this run's values: the Flow sends what this run would.
+    // The trial gives them back itself (`../../offline-trial/state/run.ts`); they are given here too because the
+    // environment's acts read the view the recording began in from this same copy (`world` below).
     sourceOf: async (recording) => {
       const copy = await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: recording.recordingId, into: new ClientGatewayTraceMemoryStore() });
       return copy === undefined ? { why: "This recording carries no trace the offline engine can read." } : await automationStudioGatewayTraceSecretInputsBound(copy, automationStudioRunSecrets());
     },
     domain,
-    world: (source) => {
+    world: (source, recording) => {
       const made = automationStudioAnswerFirstOfflineWorld({
         collaborators, projectId, flowId, sourceInstructionIds: input.instructionIds, startLocation: input.startLocation, registry: input.registry, resolution: input.resolution,
         deniedEvidenceKeys: binding?.deniedEvidenceKeys, observedStateKeys: binding?.observedStateKeys,
+        ...(recording.inputs === undefined ? {} : { inputs: recording.inputs }),
         ...(acts ? { acts: (gateway) => acts({ gateway, source, projectId }) } : {})
       });
       // The run asks of the base the draft was written on, which is the one this attempt ran on.
       return { ...made, ports: (seen) => ({ ...made.ports(seen), currentBaseDigest: async () => input.baseDependencyDigest }) };
     },
     signal: input.cancellation.signal() ?? new AbortController().signal,
-    range: options.range
+    range: options.range,
+    asksRows: run.result.processingDeclaration()?.task !== null
   });
   return { kind: "ran", report, recordings, viewChars: run.options.pageChannel?.budgetChars };
 }

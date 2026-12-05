@@ -245,9 +245,15 @@ decision made three times on the same view, stop a simulated run and fail its ro
 That is how a simulated model that cannot do a task from what it is shown becomes a finding
 instead of a run that never ends.
 
-A value typed from an input needs no binding by the model: Core binds a step's own top-level
-parameter to an input when the two are equal, so a replay with another input types the new value.
-Give two inputs of one run different values, or neither is bound.
+A value that comes from somewhere is written as where it comes from, in the call that uses it,
+whether the call runs now or is written: `{ $input: "<name>" }` for one of the run's inputs (the
+request names them in its `core.inputs` entry), and `{ $step: <n>, output: "<output>", path: "<part>" }`
+for what an earlier step answered (a part is a field by name, or a row of a list by its number from 0:
+`"0.code"`; `n` is the step's number in the request's draft, `draftOf`). Core sends the call this run's
+values and keeps the bindings on the step, so a replay uses its own input and its own lookup's
+answer. A value read off the view is written as it is. Core never binds a value because it equals an
+input or an earlier answer: a plan that types an input's value makes a Flow that types that value on
+every run.
 
 ### Request kinds
 

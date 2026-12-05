@@ -15,4 +15,5 @@ export type { AutomationStudioGatewayTraceRegistry } from "./registry.ts";
 export { AutomationStudioGatewayTraceReplaySources } from "./replay-sources.ts";
 export { AutomationStudioGatewayTraceScreeningSink } from "./screening-sink.ts";
 export { automationStudioGatewayTraceSecretInputsBound } from "./secret-inputs/index.ts";
+export { AutomationStudioGatewayTraceRecordingInputs } from "./attempt-recording/index.ts";
 export type * from "./types.ts";

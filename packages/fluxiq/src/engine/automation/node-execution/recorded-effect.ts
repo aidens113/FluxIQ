@@ -19,6 +19,12 @@
 // moment late is not judged; `seen` and `unknown`, no host, no effect, or an
 // observation that failed leave the attempt as its act answered.
 //
+// **It is evidence only for the values it was recorded with.** A step whose bound input
+// narrows a list brought the rows of the value the build typed; run with another value those
+// rows are not there, which is what the run asked for, not an act that did nothing. So a
+// step whose state binding resolved to something other than the value it was recorded with
+// (`./bound-values-differ.ts`) is judged by its act's own answer, as with no recorded effect.
+//
 // The attempt then fails as an output not observed, found after acting (stage
 // `verification`), as a step whose facts stayed false does, so the act is not
 // made again (`../defensive/assess.ts`): the page's absence of a lasting act's
@@ -67,9 +73,11 @@ export async function automationStudioAttemptWithRecordedEffect(
   node: AutomationStudioFlowNode,
   attempt: AutomationStudioNodeAttemptTrace,
   options: AutomationStudioGraphExecutionOptions,
-  actionEffect?: AutomationStudioResolvedActionEffect
+  actionEffect?: AutomationStudioResolvedActionEffect,
+  /** A binding the step carries resolved to another value than the one it was recorded with (`./bound-values-differ.ts`). */
+  recordedWithOtherValues = false
 ): Promise<AutomationStudioNodeAttemptTrace> {
-  if (attempt.status !== "succeeded" || attempt.skipped || attempt.stateHeld) return attempt;
+  if (attempt.status !== "succeeded" || attempt.skipped || attempt.stateHeld || recordedWithOtherValues) return attempt;
   // A step with its own expected state -- a `done when:` -- was judged by it already.
   const expectedState = attempt.transitionComparison?.expected.expectedState;
   if (expectedState && Object.keys(expectedState).length > 0) return attempt;

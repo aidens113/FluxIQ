@@ -726,6 +726,48 @@ await client.start();
 
 **Settling is the client's `settled` flag**, set in the view it sends. It is never a wait in Core.
 
+**A client that leaves and comes back is one client.** A client that loses its connection in the
+middle of a run comes back under a new session, and the run goes on there:
+
+- **Live.** A call made while the client is away is refused as not ready (`environment.no_client`,
+  nothing done), so Core's retries wait for it as for anything not ready yet, on a saved Flow's step as on
+  a model's call; then the run works on the session the client came back on, from the view it shows there.
+  An act a person approved before it left is refused there (`environment.client_changed`, nothing done).
+  A command whose answer was lost is asked about where the client came back; a lasting one is never made
+  twice, and its answer shows the view the client came back showing, never the last one of the session it
+  left. Only a call that comes back to no client connected ends the round and makes the run wait for a
+  person; a call is never refused before it is made because the client is away at that moment.
+  A lasting act whose answer never came is a step of the drafted Flow whose effect is not known, never one
+  that did not work, so a task whose act was that one still has a Flow; made again after a read showed it
+  had not landed, the second is a copy of the first and the Flow does it once. A FluxNode's outputs list it
+  among the acts that stood, said as one that may have landed, so the run can end with it.
+  A node whose reading moved since the model was shown it is refused with the view as it now stands, and
+  the same call sent once more is accepted, since it now names the node as shown.
+- **In the recording.** The sessions are one line only where the recording proves it: each session's
+  claim record names the same paired client and the same environment, and each ended before the next
+  opened. A client's own id proves nothing. Sessions that are not proven one line are refused in plain
+  words, and Core never takes the first of several. A session that was asked nothing joins the line when it is
+  proven the same way, and is left out otherwise.
+- **Offline.** The state engine plays the joined line in recorded order: what came on every session, and
+  a lost answer as the run was told it. What the client showed on one session is never what it showed
+  on the next. A call sent where the client came back, before it had shown anything there, was made
+  nowhere the recording can say: there the recording does not cover the Flow
+  (`client_view_not_recorded`), which is never a failure of the Flow. An act whose wait ran out with nothing
+  from the client on what became of it is held as unanswered: the gateway's record of that wait says only
+  that nothing is known, so an attempt carried on after it keeps a `cut` recording until it sends the act again.
+- **The engine itself restarting.** However an engine stops under a run (its instance closed, its
+  FluxNode runs closed first as `fluxiq dev` stops, or the process killed), the run waits for a person with
+  its resume handle and the attempt it was working on. Closing is never a Stop: the attempt stops where it
+  stands and is kept, unended. Resumed, that same attempt goes on with the client as it stands, so its account
+  of what was done holds the acts made before the restart. It keeps one recording: a closed engine kept what
+  the attempt had recorded, and the resume goes on from it, whole once the attempt reaches its result. A
+  killed engine kept nothing of that part, so the one recording lacks its start and is `cut`, which the
+  offline engine counts as not covered, never as a failure. A carried-on attempt cut off while its saved Flow
+  ran never ended, so nothing says how far that Flow got: what was done by hand from there stands in for the
+  saved steps it did again, matched from the end of the Flow back. A program following the run's events is
+  told each event only once the run's record holding it is written, so the engine that comes back after a kill
+  numbers the run's ending after every event the program read, and the program hears it.
+
 ## Testing without a device
 
 `createTestEnvironmentClient(environment, { screens, start?, on })` is an in-memory client. It

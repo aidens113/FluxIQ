@@ -20,6 +20,7 @@
 
 import { ClientGatewayTraceMemoryStore, CLIENT_GATEWAY_PROTOCOL_VERSION, CLIENT_GATEWAY_TRACE_TAP_STREAMS, type ClientGatewayTraceEvent, type ClientGatewayTraceManifest, type ClientGatewayTraceStore } from "../../../../client-gateway/index.ts";
 import type { AutomationStudioGatewayTraceSource } from "./recording.ts";
+import { AutomationStudioGatewayTraceRecordingInputs } from "./trace-inputs.ts";
 
 const CLAIMED = "session.claimed";
 const COMMAND = "server.execute_action";
@@ -33,6 +34,7 @@ export async function automationStudioGatewayTraceJoinedCopy(input: {
   later: AutomationStudioGatewayTraceSource;
   asTraceId: string;
   into?: ClientGatewayTraceStore | undefined;
+  recordingInputs?: Readonly<Record<string, unknown>> | undefined;
 }): Promise<AutomationStudioGatewayTraceSource> {
   const { asTraceId } = input;
   const into = input.into ?? new ClientGatewayTraceMemoryStore();
@@ -55,9 +57,12 @@ export async function automationStudioGatewayTraceJoinedCopy(input: {
   if (events.length > 0) await into.appendEvents(asTraceId, events);
   const losses = [...earlier.manifest.completeness.losses.map((loss) => (loss.range.to === null ? { ...loss, range: { from: loss.range.from, to: from } } : loss)), ...later.manifest.completeness.losses.map((loss) => ({ ...loss, range: { from: movedTo(loss.range.from), to: loss.range.to === null ? null : movedTo(loss.range.to) } }))];
   const incomplete = losses.length > 0 || earlier.manifest.completeness.status === "incomplete" || later.manifest.completeness.status === "incomplete";
+  const recordingInputs = input.recordingInputs ?? AutomationStudioGatewayTraceRecordingInputs.fromManifest(earlier.manifest) ?? AutomationStudioGatewayTraceRecordingInputs.fromManifest(later.manifest);
+  const context = AutomationStudioGatewayTraceRecordingInputs.withContext(earlier.manifest.context, recordingInputs);
   await into.writeManifest({
     ...earlier.manifest,
     traceId: asTraceId,
+    context,
     streams: [...new Set([...earlier.manifest.streams, ...later.manifest.streams])],
     artifacts: [...earlier.manifest.artifacts, ...later.manifest.artifacts.map((entry) => ({ ...entry, sequence: movedTo(entry.sequence) }))],
     checkpoints: [...earlier.manifest.checkpoints, ...later.manifest.checkpoints.map((checkpoint) => ({ ...checkpoint, sequence: movedTo(checkpoint.sequence) }))],

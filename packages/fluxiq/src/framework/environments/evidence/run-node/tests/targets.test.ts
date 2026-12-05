@@ -63,6 +63,8 @@ describe("core.run_node on an environment's node", () => {
     const refused = await run("kiosk.tap", { target: amount });
     expect(refused.resultCode).toBe("environment.node.changed");
     expect(String((refused.evidence as JsonObject).view)).toContain('value="99.00"');
+    // The same call sent again names the node as now shown: Core's repeat guard lets that one resend through (t1142).
+    expect((refused.evidence as JsonObject).diagnostics).toEqual({ resend: "accepted_once" });
     expect(context.client.commands).toEqual([]);
     await run("kiosk.tap", { target: amount });
     expect(context.client.commands).toEqual([{ actionType: "kiosk.tap", lasting: false, parameters: { target: "r-amount" }, target: { ref: "r-amount" } }]);

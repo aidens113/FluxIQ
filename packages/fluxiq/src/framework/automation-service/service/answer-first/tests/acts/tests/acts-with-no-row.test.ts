@@ -28,7 +28,7 @@ describe("acts with no row, on the kept attempt", () => {
 
   it("a press no read could tie to a row is counted on the attempt, and the count survives a carry-on", async () => {
     const lane = await laterAttempts(cleanups, { titles: TITLES });
-    const first = await lane.attempt({ ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.12, keepLooking: true, script: [readLoans("read", {}), press(UNLISTED), readLoans("read2", {})] });
+    const first = await lane.attempt({ ...PERMITTED, costUsd: 0.04, budgetUsd: 0.12, keepLooking: true, script: [readLoans("read", {}), press(UNLISTED), readLoans("read2", {})] });
     expect(first.answer.attempt.status).toBe("budget_out");
     expect(first.answer.attempt.actsWithNoRow).toBe(1);
     expect((await lane.rows()).at(-1)!.attempt.actsWithNoRow).toBe(1);

@@ -308,17 +308,19 @@ describe("an act that took its target away", () => {
 });
 
 describe("a saved step whose recorded answer was lost", () => {
-  const lost = (then: EnvironmentView): RecordedKioskAct => ({ action: "tap", params: { target: "r-lamp" }, answer: { status: "unknown" }, then: [then] });
+  const lost = (then?: EnvironmentView): RecordedKioskAct => ({ action: "tap", params: { target: "r-lamp" }, answer: { status: "unknown" }, ...(then === undefined ? {} : { then: [then] }) });
 
-  it("is done where the recording then shows it, as a live run is", async () => {
-    const trace = await recordedKiosk("lost-and-landed", lampScreen(), [lost(lampScreen({ on: true }))]);
-    const { results } = await runOnRecording(trace, [tap(lampScreen(), "r-lamp")]);
-    expect(results.map((result) => result.status)).toEqual(["succeeded"]);
-  }, 20_000);
+  it("stops covering the run with act_answer_lost instead of acting as a recorded failure, even when the recording then shows another view", async () => {
+    const withView = await recordedKiosk("lost-and-landed", lampScreen(), [lost(lampScreen({ on: true }))]);
+    const first = await runOnRecording(withView, [tap(lampScreen(), "r-lamp")]);
+    expect(first.results.map((result) => result.status)).toEqual(["failed"]);
+    expect(first.report.gaps).toEqual([expect.objectContaining({ actionType: "kiosk.tap", reason: "act_answer_lost", cause: "state_rule", wentOn: false })]);
+    expect(first.report.verdict).toMatchObject({ verdict: "inconclusive" });
 
-  it("is not known where the recording shows nothing of it", async () => {
-    const trace = await recordedKiosk("lost-and-unseen", lampScreen(), [{ action: "tap", params: { target: "r-lamp" }, answer: { status: "unknown" } }]);
-    const { results } = await runOnRecording(trace, [tap(lampScreen(), "r-lamp")]);
-    expect(results.map((result) => result.status)).not.toEqual(["succeeded"]);
+    const withoutView = await recordedKiosk("lost-and-unseen", lampScreen(), [lost()]);
+    const second = await runOnRecording(withoutView, [tap(lampScreen(), "r-lamp")]);
+    expect(second.results.map((result) => result.status)).toEqual(["failed"]);
+    expect(second.report.gaps).toEqual([expect.objectContaining({ actionType: "kiosk.tap", reason: "act_answer_lost", cause: "state_rule", wentOn: false })]);
+    expect(second.report.verdict).toMatchObject({ verdict: "inconclusive" });
   }, 20_000);
 });

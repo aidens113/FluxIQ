@@ -246,7 +246,7 @@ describe("the judge is told what the rows a condition left out by itself are", (
 
   it("says what a not_run proof, or notRun on a shown part, means (t796)", () => {
     expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("not_run means the step doing what the part asks did not run on the passes its notRun lists");
-    expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("whatever the page looks like; a shown part carrying notRun has the same gap on the passes listed, and either is no yes");
+    expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("whatever the view looks like; a shown part carrying notRun has the same gap on the passes listed, and either is no yes");
   });
 });
 
@@ -254,7 +254,7 @@ describe("the judge is told what the rows a condition left out by itself are", (
 // still held acts the build could not undo, and the judge was told nothing.
 describe("the judge is told what the build had already done when the run began", () => {
   it("reads resultSummary.startedWith as already done, neither the run's doing nor its failure", () => {
-    expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("resultSummary.startedWith, where present, lists what the build itself had already done on the site");
+    expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("resultSummary.startedWith, where present, lists what the build itself had already done in the environment");
     expect(AUTOMATION_STUDIO_RESULT_VERIFICATION_INSTRUCTION).toContain("neither this run's doing nor its failure");
     for (const buildTest of [false, true]) expect(automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest })).toContain("resultSummary.startedWith");
   });
@@ -330,7 +330,7 @@ describe("the post-run check is told it judges a finished run, and only a build'
   });
 
   // Cause 7: neither judge was shown the page the run or test ended on.
-  it("tells every judge what the page the run or test ended on is, and how to read it", () => {
+  it("tells every judge what the view the run or test ended on is, and how to read it", () => {
     for (const prompt of [automationStudioDiagnosisPromptInstruction("loop_verification"), automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest: true })]) {
       expect(prompt).toContain("resultSummary.endView");
     }
@@ -340,7 +340,7 @@ describe("the post-run check is told it judges a finished run, and only a build'
   // quantity of 1 from status rows and a stale end, never shown what each step changed.
   it("tells the post-run check what each step's own change is, and to read it before the end view", () => {
     const finished = automationStudioDiagnosisPromptInstruction("loop_verification");
-    expect(finished).toContain("resultSummary.flowShape[].changed, where present, is what this run saw that step change on the page it stayed on");
+    expect(finished).toContain("resultSummary.flowShape[].changed, where present, is what this run saw that step change on the view it stayed on");
     expect(finished).toContain("read each act's own change before endView, which shows only the end");
   });
 });
@@ -364,13 +364,13 @@ describe("the build-test judge is told what a repeated step's passes and the Flo
 // exploration's "3 Cart" as the Flow's result, and was shown a press that
 // un-chose Space Grey as plain `replayed`. t193 1003 w3 (`run-musp4h2f-72e8ed99`):
 // the judge never saw the quantity a replayed "+" set. Only a build's test is told.
-describe("the build-test judge is told the page kept what exploration did, and what a replayed step changed", () => {
+describe("the build-test judge is told the view kept what exploration did, and what a replayed step changed", () => {
   it("says a count or a collected state may predate the test, and how to read observed.changed", () => {
     const prompt = automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest: true });
-    expect(prompt).toContain("The test started from a page that kept what the build did while it explored");
+    expect(prompt).toContain("The test started from a view that kept what the build did while it explored");
     expect(prompt).toContain("is exploration's doing, not proof the Flow does it");
     expect(prompt).not.toContain("may predate the test");
-    expect(prompt).toContain("for a changing step run again, what it changed or what the page answered");
+    expect(prompt).toContain("for a changing step run again, what it changed or what the view answered");
     expect(prompt).toContain("observed.changed gives the lines about its own control first, then text that now reads otherwise");
     expect(automationStudioDiagnosisPromptInstruction("loop_verification")).not.toContain("kept what the build did while it explored");
   });
@@ -382,9 +382,9 @@ describe("the build-test judge is told the page kept what exploration did, and w
 // and `run-musq0b1m-0472cfa0` read exploration's cart count and a collected
 // coupon as the Flow's result. Each judge's request now says what startView is
 // and to credit only what changed.
-describe("each judge is told the page before it is not the Flow's doing, and to credit only what changed", () => {
-  const FINISHED = "resultSummary.startView, where present, is the same view of the page before the run did anything: what it already shows -- a count, an entry in a reading list, a saved search, a chosen branch library -- predates the run and is not its doing; credit an act only where startView and endView differ on it or the act's own step shows it.";
-  const TEST = "resultSummary.startView, where present, is that page just before the test did anything: what it already shows -- a count, an entry in a reading list, a saved search, a chosen branch library -- predates the test and is not its doing, so credit an act only where startView and endView differ on it or the act's own step shows it";
+describe("each judge is told the view before it is not the Flow's doing, and to credit only what changed", () => {
+  const FINISHED = "resultSummary.startView, where present, is the same view of the view before the run did anything: what it already shows -- a count, an entry in a reading list, a saved search, a chosen branch library -- predates the run and is not its doing; credit an act only where startView and endView differ on it or the act's own step shows it.";
+  const TEST = "resultSummary.startView, where present, is that view just before the test did anything: what it already shows -- a count, an entry in a reading list, a saved search, a chosen branch library -- predates the test and is not its doing, so credit an act only where startView and endView differ on it or the act's own step shows it";
   // What the system prompt says for a post-run check, and for a build's test (`deepseek/system-prompt.ts` picks by `resultSummary.buildTest`).
   const judged = (buildTest: boolean) => automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest });
 
@@ -395,7 +395,7 @@ describe("each judge is told the page before it is not the Flow's doing, and to 
     expect(finished).not.toContain(TEST);
   });
 
-  it("tells the judge of a build's test that startView is the page exploration left", () => {
+  it("tells the judge of a build's test that startView is the view exploration left", () => {
     const test = judged(true);
     expect(test).toContain(TEST);
     expect(test).toContain(FINISHED);
@@ -420,7 +420,7 @@ describe("the judge's instruction on an excused step", () => {
 // way is the build-test judge's to see, from the steps and the person's words.
 describe("the build-test judge is told a named route is part of what was asked", () => {
   it("says a Flow that starts deeper than the route's first place, or skips a place, does not do what was asked", () => {
-    const sentence = "When the person's instructions name a route to follow -- pages, menus or links to go through in order -- a Flow that starts deeper than the route's first place, or skips a place on it, does not do what was asked.";
+    const sentence = "When the person's instructions name a route to follow -- views, menus or controls to go through in order -- a Flow that starts deeper than the route's first place, or skips a place on it, does not do what was asked.";
     // Followed only by the trail's calibration, which every judge's instruction ends with (t963).
     expect(automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest: true })).toContain(`${sentence} resultSummary.trail, where present`);
     expect(automationStudioDiagnosisPromptInstruction("loop_verification")).not.toContain("name a route to follow");
@@ -429,8 +429,8 @@ describe("the build-test judge is told a named route is part of what was asked",
 
 // Live run `run-mv5uu9g1-9d80deea` (t477): a trial searched, filtered and read one page of 14 results; one judge read the
 // start view -- the unfiltered search page, with five pages -- as the read's page and answered no for pages never read.
-describe("each judge is told the start view is not the page a list read ran on", () => {
-  const SENTENCE = "startView is never the page a list read ran on once an earlier step searched, filtered, sorted or went to another page: a read's pages, and whether a further page was found, are in that read's own account (reads, or its step's observed), so never judge a read's paging or count from what startView shows.";
+describe("each judge is told the start view is not the view a list read ran on", () => {
+  const SENTENCE = "startView is never the view a list read ran on once an earlier step searched, filtered, sorted or went to another view: a read's parts, and whether a further part was found, are in that read's own account (reads, or its step's observed), so never judge a read's paging or count from what startView shows.";
   it("tells the post-run check and the build-test judge alike", () => {
     for (const buildTest of [false, true]) expect(automationStudioDiagnosisPromptInstruction("loop_verification", { buildTest }), String(buildTest)).toContain(SENTENCE);
   });
@@ -463,7 +463,7 @@ describe("the judge's rule for a step before a read that keeps less than asked",
     expect(said).toContain("never reached the read, so no condition's leftOutOnlyByThis and no count can show them");
     expect(said).toContain("so answer no");
     expect(said).toContain("in changed name that step by its nodeId");
-    expect(said).toContain("A step whose words keep exactly what a clause of the request asks for, or that narrows nothing (a notice closed, a page opened), is correct.");
+    expect(said).toContain("A step whose words keep exactly what a clause of the request asks for, or that narrows nothing (a notice closed, a view opened), is correct.");
   });
 
   it("teaches nothing a Lab scenario could be passed by: no price, currency, shop or product", () => {

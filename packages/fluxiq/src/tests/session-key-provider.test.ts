@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioLlmTaskRequest } from "../runtime/llm/harness/index.ts";
 import type { AutomationStudioSessionKeyPorts } from "../runtime/llm/deepseek/index.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS, AUTOMATION_STUDIO_DEEPSEEK_MODELS } from "../runtime/llm/deepseek/index.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, automationStudioLlmResolutionWithinFlowSettings } from "../runtime/llm/flow-execution-limits/index.ts";
 import { AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS, createAutomationStudioSessionKeyProviderResolver } from "../runtime/llm/index.ts";
 import { heldSessionPorts } from "./held-session-ports.ts";
 import { IdentityAccessService } from "../programs/identity-access/index.ts";
@@ -40,7 +39,7 @@ describe("session-key provider resolver", () => {
     });
     const resolution = resolve({ projectId: "project.one", flowId: "flow.one", caller: { actorUserId: "user.one", actorSessionId: "session.one" } });
     expect(resolution).toBeDefined();
-    expect(resolution).toMatchObject({ timeoutMs: AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS.timeoutMs, maxEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, maxTotalEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD });
+    expect(resolution).toMatchObject({ timeoutMs: AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS.timeoutMs });
     const first = await resolution!.provider.runTask(request()) as { response: unknown };
     await resolution!.provider.runTask(request({ requestId: "request.two", idempotencyKey: "idempotency.two" }));
     expect(first.response).toMatchObject({ kind: "diagnosis" });
@@ -49,22 +48,20 @@ describe("session-key provider resolver", () => {
     expect(reveals).toEqual([{ sessionId: "session.one", userId: "user.one" }, { sessionId: "session.one", userId: "user.one" }]);
   });
 
-  // The one per-request limit is the model's context window (2026-09-30): the
-  // profile is the whole window, the reply reserved out of it.
-  it("clamps a session-backed Flow to the isolated test budget while leaving settings untouched", async () => {
-    const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: ports(), env: { FLUXIQ_LLM_RUN_COST_CEILING_SCOPE: "test", FLUXIQ_LLM_RUN_COST_CEILING_USD: "0.1" } });
-    const metadata = { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 1 } };
-    const resolution = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, metadata });
-    expect(resolution).toMatchObject({ maxEstimatedCostUsd: 0.1, maxTotalEstimatedCostUsd: 0.1 });
-    expect(metadata.adaptationPolicySettings.maxEstimatedCostUsdPerRun).toBe(1);
-  });
-
-  it("honors a normal user's explicit Flow budget rather than lowering it to the default", () => {
+  // t1146: the setup handed back the run cost ceiling ($0.25, or the Lab's) as the run's total and each call's worst
+  // case, lowered by the Flow's stored limit, and the attempt took the lower of that and its budget, so a FluxNode run
+  // of $5 was cut at $0.25. A run's money is its own purse (`answer-first/attempt-purse/`): the setup names none.
+  it("names no money, whatever the Flow stores and whatever the test scope says", () => {
+    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", "test");
+    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", "0.1");
     const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: ports() });
-    const resolution = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, metadata: { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 1 } } });
-    expect(resolution).toMatchObject({ maxEstimatedCostUsd: 1, maxTotalEstimatedCostUsd: 1 });
-    const narrowed = automationStudioLlmResolutionWithinFlowSettings(resolution, { llmExecutionSettings: { maxEstimatedCostUsd: 0.05 } });
-    expect(narrowed).toMatchObject({ maxEstimatedCostUsd: 0.05, maxTotalEstimatedCostUsd: 1 });
+    const metadata = { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 1, maxEstimatedCostUsdPerRunChosen: true }, llmExecutionSettings: { maxEstimatedCostUsd: 0.05 } };
+    const resolution = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, metadata })!;
+    expect(resolution).not.toHaveProperty("maxTotalEstimatedCostUsd");
+    expect(resolution).not.toHaveProperty("maxEstimatedCostUsd");
+    expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxTotalEstimatedCostUsd");
+    expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxEstimatedCostUsd");
+    expect(metadata.adaptationPolicySettings.maxEstimatedCostUsdPerRun).toBe(1);
   });
 
   it("sizes one call to the model's whole context window", () => {

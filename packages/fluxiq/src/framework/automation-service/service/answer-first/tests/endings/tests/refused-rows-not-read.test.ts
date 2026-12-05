@@ -17,7 +17,7 @@ const TABLE = "Renew the card on my library account, then give me my loans as a 
 const WORDS = "| title | due |\n|---|---|\n| Atlas of Rivers | 2030-01-01 |";
 // Changed by t984 (05d61fea4, `../../../completion/check.ts`): a declared data task's completion is refused by its data stage
 // before any other check, so rows asked for and never read come back as the stage's missing source schema, not as
-// `answer_first.rows_not_read`, which now speaks only for a legacy task with no declaration. Still refused without a judge.
+// a refusal that no longer exists (t1144: Core reads no words of the request). Still refused without a judge.
 const NOT_READ = "answer_first.processing_schema_missing";
 
 describe("rows asked for, completed with no read", () => {

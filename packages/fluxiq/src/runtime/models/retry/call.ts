@@ -309,8 +309,9 @@ async function runProviderWithEnforcedDeadline<Request extends ModelRequest>(pro
   try {
     // Never sent: the caller's signal had ended before this attempt could begin.
     if (controller.signal.aborted) throw providerAbortFailure(parentSignal, { provenance: { providerInvocation: "not_attempted", providerResponse: "not_received" } });
-    const task = provider.runTask(request, { signal: controller.signal, progress });
+    // Listened for before the provider is asked: a Stop that lands while it starts (heard in the same turn) still ends the call.
     const ended = new Promise<typeof ENDED>((resolve) => controller.signal.addEventListener("abort", () => resolve(ENDED), { once: true }));
+    const task = provider.runTask(request, { signal: controller.signal, progress });
     let outcome: unknown;
     try {
       outcome = await Promise.race([task, ended]);

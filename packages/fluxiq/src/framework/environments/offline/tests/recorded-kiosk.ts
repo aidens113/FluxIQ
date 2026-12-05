@@ -57,13 +57,14 @@ export function savedTarget(view: EnvironmentView, ref: string): JsonObject {
   return environmentNodeIdentityRecord(kioskRules, node) as unknown as JsonObject;
 }
 
-/** Runs saved steps on a recording, stopping at the first that does not succeed unless `goOn`. */
-export async function runOnRecording(trace: OpenTrace, steps: readonly SavedKioskStep[], options: { environment?: EnvironmentWithTrace; goOn?: boolean; domain?: ClientGatewayTraceStateDomain } = {}): Promise<{ results: FluxIQRuntimeCommandResult[]; report: ClientGatewayTraceStateEngineReport }> {
+/** Runs saved steps on a recording, stopping at the first that does not succeed unless `goOn`. `waitMs`: the run waits that long for an answer, on a clock that waits as long as it is moved. */
+export async function runOnRecording(trace: OpenTrace, steps: readonly SavedKioskStep[], options: { environment?: EnvironmentWithTrace; goOn?: boolean; domain?: ClientGatewayTraceStateDomain; waitMs?: number } = {}): Promise<{ results: FluxIQRuntimeCommandResult[]; report: ClientGatewayTraceStateEngineReport }> {
   const environment = options.environment ?? kioskEnvironment;
   let current: string | undefined;
-  const gateway = new ClientGatewayService({ commandTimeoutMs: 60_000, reconcileAnswerMs: 5_000, channelScope: { current: () => current } });
+  const gateway = new ClientGatewayService({ commandTimeoutMs: options.waitMs ?? 60_000, reconcileAnswerMs: 5_000, channelScope: { current: () => current } });
+  const advance = async (ms: number): Promise<void> => { if (options.waitMs !== undefined) await new Promise((resolve) => setTimeout(resolve, ms)); };
   const source = { store: trace.store, traceId: trace.traceId };
-  const engine = await ClientGatewayTraceStateEngine.load({ ...source, gateway, clock: { advance: async () => undefined }, contractVersions: { protocol: CLIENT_GATEWAY_PROTOCOL_VERSION }, domain: options.domain ?? environmentTraceStateDomain(environment, names) });
+  const engine = await ClientGatewayTraceStateEngine.load({ ...source, gateway, clock: { advance }, contractVersions: { protocol: CLIENT_GATEWAY_PROTOCOL_VERSION }, domain: options.domain ?? environmentTraceStateDomain(environment, names) });
   const acts = environmentOfflineEngineActs(environment, kioskRules, names)({ gateway, source, projectId: "project.kiosk" });
   engine.attach("scope.kiosk");
   current = "scope.kiosk";

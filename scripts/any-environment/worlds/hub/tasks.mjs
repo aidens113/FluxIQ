@@ -118,11 +118,10 @@ export default [
     node: setTwo,
     inputs: [{ degrees: 21, percent: 40 }, { degrees: 18, percent: 65 }, { degrees: 23.5, percent: 10 }, { degrees: 16, percent: 100 }],
     simulate(request) {
-      const asked = askedOf(request, setTwo);
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task changes two settings and asks for no data.")),
-        step("target", (callId) => runNode(callId, "hub.set", { target: idOf(request, '"Hall target temperature"'), value: Number(asked.degrees) }, ["modify_existing"])),
-        step("brightness", (callId) => runNode(callId, "hub.set", { target: idOf(request, '"Kitchen lamp brightness"'), value: Number(asked.percent) }, ["modify_existing"]))
+        step("target", (callId) => runNode(callId, "hub.set", { target: idOf(request, '"Hall target temperature"'), value: { $input: "degrees" } }, ["modify_existing"])),
+        step("brightness", (callId) => runNode(callId, "hub.set", { target: idOf(request, '"Kitchen lamp brightness"'), value: { $input: "percent" } }, ["modify_existing"]))
       ], "The hall target temperature and the kitchen lamp brightness are as asked.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -158,7 +157,8 @@ export default [
     simulate(request) {
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task switches a boost and waits; it asks for no data.")),
-        step("on", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: true }, ["modify_existing"])),
+        // Where an engine stopped under the run may have left the boost switched on, its effect shows on the hub.
+        step("on", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: true }, ["modify_existing"]), readTheHub, (view) => /"Water tank boost" value="on"/u.test(view)),
         step("wait", (callId) => runNode(callId, "hub.wait_until", { target: idOf(request, '"Water tank temperature"'), atLeast: TANK_AT_LEAST })),
         step("off", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: false }, ["modify_existing"]), readTheHub)
       ], `The tank reached ${TANK_AT_LEAST} and its boost is off again.`);
@@ -210,15 +210,10 @@ export default [
     name: "mode-by-name",
     node: modeByName,
     inputs: [{ mode: "heat" }, { mode: "cool" }, { mode: "off" }, { mode: "heat" }],
-    pendingOn: {
-      task: "defect WD-1",
-      why: "A text input that equals a shown attribute of the step's own target is bound inside the saved target's record, so the Flow does not save and every run explores again."
-    },
     simulate(request) {
-      const asked = askedOf(request, modeByName);
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task changes one setting and asks for no data.")),
-        step("mode", (callId) => runNode(callId, "hub.choose", { target: idOf(request, '"Hall heating mode"'), choice: asked.mode }, ["modify_existing"]))
+        step("mode", (callId) => runNode(callId, "hub.choose", { target: idOf(request, '"Hall heating mode"'), choice: { $input: "mode" } }, ["modify_existing"]))
       ], "The hall heating mode is as asked.");
     },
     oracle({ before, after, acts, inputs }) {
@@ -235,17 +230,10 @@ export default [
     node: lockDoor,
     inputs: [{ locked: true }, { locked: false }],
     simulate(request) {
-      const asked = askedOf(request, lockDoor);
-      // The switch's `on` is not the input as it stands (it is "on" when the input is true), so the model
-      // binds it to the input, as the draft says it may (`bindable`).
+      // The switch's `on` is the run's input, so the call names it, and Core binds the step to it as it runs.
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task changes one setting and asks for no data.")),
-        act("lock", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Front door lock"'), on: asked.locked === "true" }, ["modify_existing"])),
-        edit(
-          "bind",
-          () => amend({ step: draftOf(request).find((each) => each.callId === "lock" || each.callId?.startsWith("lock."))?.step, change: "bind", input: { on: { $input: "locked", test: asked.locked === "true" } } }),
-          (_request, answers) => answers.some((answer) => answer.kind === "amendment" && answer.code === "applied")
-        )
+        act("lock", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Front door lock"'), on: { $input: "locked" } }, ["modify_existing"]))
       ], "The front door lock is as asked.");
     },
     oracle({ before, after, acts, inputs }) {
