@@ -120,16 +120,19 @@ DeepSeek reads the same request and caches its longest shared prefix itself.
   answers that input again, and every call the model makes asks something new
   (`runtime/llm/repeat-policy.ts`). Before t1147 it was held back until an act had run,
   and live runs of 2026-12-04 wrote about 17,000 tokens to the cache twice per explored
-  task. `core.run_flow` is offered from the first decision and refused by name until a
+  task. A tool declaring `repeatPolicy: "after_mutation"` (such as Core's built-in
+  `core.state_snapshot` or a domain's mutation-gated observation) likewise stays in the
+  fixed offered tool list from the first decision to the last: the loop enforces its
+  wait-until-mutation rule at call admission instead of changing the offer, refusing a
+  repeat before an action has run via `core.request_check` without running the tool
+  (`runtime/llm/evidence-loop.ts`, `runtime/llm/tests/evidence-loop/tests/after-mutation-fixed-offer.test.ts`).
+  `core.run_flow` is offered from the first decision and refused by name until a
   step can run. The proof drives an environment's FluxNode run and holds every part up
   to each marker of one decision to the next decision's bytes
   (`runtime/llm/anthropic/tests/environment-run-cache-prefix.test.ts`).
 
 What still changes the head, each once: completion first being offered, on a loop with
-no opening call; and a new stage's `promptVersion`. A tool whose domain declares
-`repeatPolicy: "after_mutation"` (Core's built-in state snapshot) is still left out of
-the offer until an act has run, which changes the head each time it does; that rule
-belongs in the loop's admission, not its offer.
+no opening call; and a new stage's `promptVersion`.
 
 **Caching is Core's own.** The stable prefix is decided in Core's provider-neutral
 request building (`runtime/llm/provider-task/request-messages.ts`), so a provider that

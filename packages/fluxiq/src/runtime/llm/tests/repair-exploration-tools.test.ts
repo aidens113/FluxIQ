@@ -58,23 +58,41 @@ describe("what a repair may explore with", () => {
     expect(offered[1]).toEqual(OBSERVATIONS);
   });
 
-  it("still holds a mutation-gated observation shut until a mutation is applied, when one is reachable", async () => {
+  it("keeps a mutation-gated observation in the fixed offer and refuses repeats at admission until a mutation runs, when one is reachable", async () => {
     const registry = domainRegistry();
     const tools = registry.tools(allowing());
     expect(tools.find((tool) => tool.toolId === INSPECT)?.repeatPolicy).toBe("after_mutation");
 
-    const offered = await offeredPerIteration(tools, 2);
-    // The free look has already been taken, and the policy that would let a
-    // mutation undo it has not been exercised, so inspect is withheld.
-    // `core.run_flow` is offered from the first decision (page-diff D11).
-    expect(offered[0]).toEqual([WAIT, DETECT, ...MUTATIONS, "core.run_flow"]);
-    expect(offered[1]).toEqual([WAIT, DETECT, ...MUTATIONS, "core.run_flow"]);
+    const offered: string[][] = [];
+    const executed: string[] = [];
+    let iterations = 0;
+    const result = await runAutomationStudioLlmEvidenceLoop({
+      tools,
+      decide: async (decision) => {
+        offered.push(decision.tools.map((tool) => tool.toolId).filter((id: string) => id !== "core.loop_decision"));
+        iterations += 1;
+        if (iterations === 1) return { kind: "tool_call", callId: "call.1", toolId: INSPECT, input: {} };
+        return { kind: "complete", result: {} };
+      },
+      executeTool: async ({ callId, toolId }) => {
+        executed.push(callId);
+        return MUTATIONS.includes(toolId)
+          ? { kind: "llm_evidence_tool_execution" as const, evidence: { revealed: true }, effectApplied: true }
+          : { looked: true };
+      }
+    });
+    // The free look has already been taken, so calling inspect before a mutation is refused at admission without removing it from the fixed offer (t1153).
+    expect(offered[0]).toEqual([...OBSERVATIONS, ...MUTATIONS, "core.run_flow"]);
+    expect(offered[1]).toEqual([...OBSERVATIONS, ...MUTATIONS, "core.run_flow"]);
+    expect(executed).toEqual([`initial.${INSPECT}`]);
+    expect(result.trace[1]).toMatchObject({ toolId: INSPECT, resultCode: "llm_evidence_loop.already_answered" });
   });
 
-  it("offers a mutation-gated observation again once a mutation really was applied", async () => {
+  it("keeps the offer fixed and admits a mutation-gated observation again once a mutation really was applied", async () => {
     const registry = domainRegistry();
     const tools = registry.tools(allowing());
     const offered: string[][] = [];
+    const executed: string[] = [];
     let iterations = 0;
     await runAutomationStudioLlmEvidenceLoop({
       tools,
@@ -82,14 +100,20 @@ describe("what a repair may explore with", () => {
         offered.push(decision.tools.map((tool) => tool.toolId).filter((id: string) => id !== "core.loop_decision"));
         iterations += 1;
         if (iterations === 1) return { kind: "tool_call", callId: "call.1", toolId: REVEAL, input: {} };
+        if (iterations === 2) return { kind: "tool_call", callId: "call.2", toolId: INSPECT, input: {} };
         return { kind: "complete", result: {} };
       },
-      executeTool: async ({ toolId }) => (MUTATIONS.includes(toolId)
-        ? { kind: "llm_evidence_tool_execution" as const, evidence: { revealed: true }, effectApplied: true }
-        : { looked: true })
+      executeTool: async ({ callId, toolId }) => {
+        executed.push(callId);
+        return MUTATIONS.includes(toolId)
+          ? { kind: "llm_evidence_tool_execution" as const, evidence: { revealed: true }, effectApplied: true }
+          : { looked: true };
+      }
     });
-    expect(offered[0]).toEqual([WAIT, DETECT, ...MUTATIONS, "core.run_flow"]);
+    expect(offered[0]).toEqual([...OBSERVATIONS, ...MUTATIONS, "core.run_flow"]);
     expect(offered[1]).toEqual([...OBSERVATIONS, ...MUTATIONS, "core.run_flow"]);
+    expect(offered[2]).toEqual([...OBSERVATIONS, ...MUTATIONS, "core.run_flow"]);
+    expect(executed).toEqual([`initial.${INSPECT}`, "call.1", "call.2"]);
   });
 });
 

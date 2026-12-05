@@ -382,7 +382,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // The framework's draft, composed again after the model's edits (`../flow-authoring/draft/amendment/edits/`).
     composeDraft
   };
-  const eligibleNow = () => tools.filter((tool) => runFlow.offered(tool) && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
+  // The offered tool list is fixed for the whole loop (t1147, t1153): Anthropic renders tools first in its prompt-cache prefix, so removing or re-adding an `after_mutation` tool mid-run discards the cache. Eligibility (`eligibleNow`) gates call admission instead.
+  const fixedOffered = tools.filter((tool) => runFlow.offered(tool)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
+  const eligibleNow = () => tools.filter((tool) => runFlow.offered(tool) && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch));
   const admission = (decision: { toolId: string; input: JsonObject }, context: { eligibleToolIds: ReadonlySet<string>; offered: readonly AutomationStudioLlmEvidenceTool[]; withholds(toolId: string, value: JsonObject): boolean }, options: { rerunning?: boolean } = {}) => automationStudioLlmEvidenceToolAdmission({
     toolId: decision.toolId, value: decision.input, toolsById, ...context, repeats: handling.repeats, answeredRequests, latestObservations,
     attemptEpoch: counters.attemptEpoch, mutationEpoch: counters.mutationEpoch, draftKey: draftOf(decision.toolId),
@@ -595,7 +597,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     let rerunHeld: AutomationStudioLlmEvidenceRerunHeld | undefined;
     // A look asked again for the first time, run to see whether the page is as its answer left it (`decision-handlers/answer-check.ts`).
     let verifying: Extract<AutomationStudioLlmEvidenceAnswerCheckOutcome, { kind: "verify" }> | undefined;
-    // What may be offered. Nothing is withdrawn (page-diff D4, D11): a tool not on offer is refused by name.
+    // Every decision offers `fixedOffered`; eligibility (`eligibleToolIds`) gates call admission so `after_mutation` tools stay in the fixed list (t1153) and a withheld call is refused by name.
     const eligibleTools = eligibleNow();
     const eligibleToolIds = new Set(eligibleTools.map((tool) => tool.toolId));
     const canComplete = accounting.toolCalls - counters.failedToolCalls >= limits.minToolCalls;
@@ -615,7 +617,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     finalDecision = remaining !== undefined && remaining.decisionsLeft === 1 && canComplete;
     // The wrap-up (`./loop-budget.ts`): the last few decisions offer finishing
     // and amending, so a refused completion still has turns to be answered in.
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, tools: eligibleTools }); const { wrappingUp } = wrapUp;
+    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, tools: fixedOffered }); const { wrappingUp } = wrapUp;
     const offered = wrapUp.offered;
     const offers = (): AutomationStudioLlmUnusableDecisionOffers => ({ tools: offered.length > 0 && !wrappingUp, complete: canComplete, amend: canAmend }); // A wrap-up's list stays for the head of the request, not to be chosen from.
     // A reply read and still not a decision this iteration offered (`./evidence-loop/decision-refusal.ts`).
@@ -743,9 +745,10 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const toolRequestSignature = admitted.signature!;
     const triedHere = admitted.triedHere ?? (rerunning || admitted.answered ? undefined : automationStudioLlmEvidenceLoopCheck(handling, decision)); // The repeat guard first; then the ladder, for a call that would run (`./decision-handlers/loop-check.ts`).
     // A look asked again for the first time is run once more, to see whether
-    // the page is as its answer left it; every other repeat is answered from
-    // memory, with no capture (`decision-handlers/answer-check.ts`).
-    const check: AutomationStudioLlmEvidenceAnswerCheckOutcome | undefined = triedHere || !admitted.answered ? undefined : admitted.withheld ? { kind: "answer" } : automationStudioLlmEvidenceAnswerCheck(handling, { answeredByCallId: admitted.by!, requestSignature: toolRequestSignature });
+    // the page is as its answer left it; a withheld call or an `after_mutation`
+    // reobservation is refused at admission without running, and every other
+    // repeat is answered from memory, with no capture (`decision-handlers/answer-check.ts`).
+    const check: AutomationStudioLlmEvidenceAnswerCheckOutcome | undefined = triedHere || !admitted.answered ? undefined : admitted.withheld || admitted.reobservation ? { kind: "answer" } : automationStudioLlmEvidenceAnswerCheck(handling, { answeredByCallId: admitted.by!, requestSignature: toolRequestSignature });
     if (triedHere || check?.kind === "answer") {
       const handled = triedHere ? automationStudioLlmEvidenceHandleRefusedRepeat(handling, iteration, decision, triedHere) : automationStudioLlmEvidenceHandleAnsweredRequest(handling, iteration, decision, admitted.code!, admitted.by!, toolRequestSignature);
       // Unrun, a call is still loop detection's (t1096): the near repeat it made is steered, else the ladder's next rung may be due, as after a call that ran (a refusal checked its own).
