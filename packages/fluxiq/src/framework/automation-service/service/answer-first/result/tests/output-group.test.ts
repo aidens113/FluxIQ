@@ -20,7 +20,7 @@ describe("steps appending to one named output", () => {
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s2", "s4"]);
     expect(port.outputStep()?.id).toBe("s4");
     expect(line).toBe("result 2 → 3 rows: step 4 is a new read step and read unplaced read 1 (1); the result is now step 2 then step 4's, each appending to one record output (it was step 2's).");
-    expect(port.header()).toMatch(/^Result: step 2 \(v1: 1 condition\), 2 rows over 1 page: unplaced read 1 \(2\); then step 4 \(v1: 1 condition\), 1 row over 1 page: unplaced read 1 \(1\); each appending to one record output, 3 rows in all; columns seat, price, state/u);
+    expect(port.header()).toMatch(/^Result: step 2 \(v1: 1 condition\), 2 rows over 1 part: unplaced read 1 \(2\); then step 4 \(v1: 1 condition\), 1 row over 1 part: unplaced read 1 \(1\); each appending to one record output, 3 rows in all; columns seat, price, state/u);
     expect(port.header()).not.toContain("Working reads");
     expect(port.record([look("c3", seats("C", 5))])).toBe("a look: the result is unchanged (step 2 then step 4, 3 rows).");
     expect(port.emptyRefusal()).toBeUndefined();
@@ -33,7 +33,7 @@ describe("steps appending to one named output", () => {
     port.record([page(writing(3, APPEND), "c3", seats("C", 1), { version: seatVersion([], null) })]);
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s2", "s3"]);
     expect(seatsOf(port)).toEqual(["B1", "C1"]);
-    expect(port.header()).toContain("Working reads, not the answer: step 1 (1 page, 1 row)");
+    expect(port.header()).toContain("Working reads, not the answer: step 1 (1 part, 1 row)");
   });
 
   it("is the output step alone where it starts its output over, or names another", () => {
@@ -80,7 +80,7 @@ describe("result reads of one list", () => {
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s6", "s12"]);
     expect(seatsOf(port)).toEqual(["B1", "B2", "B3", "A1", "A2"]);
     expect(line).toBe("result 3 → 5 rows: step 12 is a new read step and read page=1 (2); the result is now step 6 then step 12's, each a result read of the same list (it was step 6's).");
-    expect(port.header()).toMatch(/^Result: step 6 \(v1: no conditions\), 3 rows over 1 page: page=2 \(3\); then step 12 \(v1: no conditions\), 2 rows over 1 page: page=1 \(2\); each a result read of the same list, 5 rows in all; columns seat, price, state/u);
+    expect(port.header()).toMatch(/^Result: step 6 \(v1: no conditions\), 3 rows over 1 part: page=2 \(3\); then step 12 \(v1: no conditions\), 2 rows over 1 part: page=1 \(2\); each a result read of the same list, 5 rows in all; columns seat, price, state/u);
     expect(port.header()).not.toContain("Working reads");
     // What was read of the list is said once, from both steps' pages: page=1 is among them, page=2 is the last.
     expect(port.header()).toContain("columns seat, price, state; paging after page=2 not yet checked.");
@@ -94,7 +94,7 @@ describe("result reads of one list", () => {
     port.record([page(step(5), "c5", seats("U", 1), { version: seatVersion([], null, { seat: "seat label" }) })]);
     port.record([pageTwo(), pageOne()]);
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s6", "s12"]);
-    expect(port.header()).toContain("Working reads, not the answer: step 2 (1 page, 1 row), step 4 (1 page, 1 row), step 5 (1 page, 1 row).");
+    expect(port.header()).toContain("Working reads, not the answer: step 2 (1 part, 1 row), step 4 (1 part, 1 row), step 5 (1 part, 1 row).");
   });
 
   it("leave out a read of the list that the output the answer fills started over", () => {
@@ -117,7 +117,7 @@ describe("result reads of one list", () => {
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s5"]);
     expect(seatsOf(port)).toEqual(["S1", "S2", "S3"]);
     expect(line).toBe("result 4 → 3 rows: step 5 is a new read step and read page=1 (3); the result is now step 5's (it was step 3's).");
-    expect(port.header()).toContain("Working reads, not the answer: step 3 (1 page, 4 rows).");
+    expect(port.header()).toContain("Working reads, not the answer: step 3 (1 part, 4 rows).");
   });
 
   it("fall back to the output step's own pages where no address was recorded", () => {

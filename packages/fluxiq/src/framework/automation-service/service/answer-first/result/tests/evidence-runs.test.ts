@@ -25,7 +25,7 @@ describe("the runs the ledger was built from", () => {
     port.record([look("c51", seats("A", 15), { version: seatVersion([]) })]);
     port.record([look("c52", seats("A", 27), { version: seatVersion([]) })]);
     expect(port.answer().rows).toHaveLength(16);
-    expect(port.header()).toContain("16 rows over 2 pages");
+    expect(port.header()).toContain("16 rows over 2 parts");
     expect(port.header()).toContain("Looks not in it: call c51 (15 rows), call c52 (27 rows).");
   });
 
@@ -40,10 +40,10 @@ describe("the runs the ledger was built from", () => {
     const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
     run(port, 12, 5);
     const v2 = seatVersion([FREE, AISLE, UNDER_TEN, ROW_A]);
-    expect(port.record([{ kind: "step", step: step(9), version: v2 }])).toBe("result 17 → 0 rows: step 9 is now v2; v1's page=1 (12), page=2 (5) left the result; v2 has read no page yet.");
+    expect(port.record([{ kind: "step", step: step(9), version: v2 }])).toBe("result 17 → 0 rows: step 9 is now v2; v1's page=1 (12), page=2 (5) left the result; v2 has read no part yet.");
     port.record([page(step(9), "b3", seats("A", 11), { place: "page=1", paging: MOVED, version: v2 })]);
     port.record([page(step(9), "b4", seats("B", 5), { place: "page=2", paging: ENDED, version: v2 })]);
-    expect(port.header()).toBe("Result: step 9 (v2: 4 conditions), 16 rows over 2 pages: page=1 (11), page=2 (5); columns seat, price, state; the list ended after page=2 (no next page).");
+    expect(port.header()).toBe("Result: step 9 (v2: 4 conditions), 16 rows over 2 parts: page=1 (11), page=2 (5); columns seat, price, state; the list ended after page=2 (no next page).");
   });
 
   it("Saturday (run-mwc6ut8u): three weeks read by three steps on three handles of one list give one step's 3 pages", () => {
@@ -56,7 +56,7 @@ describe("the runs the ledger was built from", () => {
     expect(port.ledger().steps).toHaveLength(1);
     expect(port.outputStep()?.pages).toHaveLength(3);
     expect(port.answer().rows.map((row) => row.day)).toEqual([...week(1), ...week(2), ...week(3)].map((row) => row.day));
-    expect(port.header()).toContain("21 rows over 3 pages");
+    expect(port.header()).toContain("21 rows over 3 parts");
   });
 
   it("run-mwb2kkv5: a column the request did not name is not in the contract or the answer", () => {

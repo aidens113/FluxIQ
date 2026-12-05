@@ -20,7 +20,7 @@ export const ACTIVITY_ACTION_REFUSAL_WORDS = Object.freeze({
     act_already_named: "that step already does that",
     already_in_flow: "that step is already in the Flow",
     already_out: "that step is already out of the Flow",
-    changes_nothing: "that step was already tried exactly this way on this same page, and trying it again would end the same way",
+    changes_nothing: "that step was already tried exactly this way on this same view, and trying it again would end the same way",
     no_such_step: "the Flow has no such step",
     no_such_position: "a repeat must end on a step at or after the one it starts on",
     not_a_kept_step: "the step it named is not in the Flow",
@@ -30,7 +30,7 @@ export const ACTIVITY_ACTION_REFUSAL_WORDS = Object.freeze({
     over_not_before: "a repeat must start on a step that comes after the list it repeats over",
     no_step_before_it: "there is no step before it",
     run_by_the_loop: "that step could not be tried again this way",
-    act_on_a_read: "that step only reads the page, so it cannot do the action",
+    act_on_a_read: "that step only reads the view, so it cannot do the action",
     bind_not_a_binding: "a value can only be made to vary with a placeholder for it",
     bind_new_key: "that step has no such value to make vary",
     bind_row_outside_loop: "that step is not repeated for each item, so there is no item to take the value from",
@@ -38,7 +38,7 @@ export const ACTIVITY_ACTION_REFUSAL_WORDS = Object.freeze({
     rerun_holds_binding: "that step takes a value that varies, which is known only when the Flow runs",
     // A drop put back: it was the only step that brings the page to where a
     // step still in the Flow acted (`flow-draft/amendment/strand-check.ts`).
-    strands_a_step: "that step is the only one that gets to the page a later step needs",
+    strands_a_step: "that step is the only one that gets to the view a later step needs",
     // Settings that would change the control or value a step ran with (`flow-draft/amendment/settings-rewrite-run.ts`).
     settings_rewrite_run: "that would change what the step was done with, which makes it a different step",
     // A step that copies one already in the Flow: the same press on the same page, or the same list read again (`flow-draft/second-copy.ts`).

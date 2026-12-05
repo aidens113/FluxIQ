@@ -37,7 +37,7 @@ describe("a draft read step's page", () => {
     port.record([event]);
     expect(port.answer().rows.map((row) => row.seat)).toEqual(["A1", "A2", "A3"]);
     expect(port.outputStep()?.pages[0]?.leftOut?.sets[0]?.rows).toEqual([{ seat: "A9", state: "taken" }]);
-    expect(port.header()).toContain("3 rows over 1 page");
+    expect(port.header()).toContain("3 rows over 1 part");
   });
 });
 
@@ -48,7 +48,7 @@ describe("a new step reading the same list the same way (D2)", () => {
     const line = port.record([page(step(12), "c2", seats("B", 5), { place: "page=2" })]);
     expect(port.ledger().steps).toHaveLength(1);
     expect(port.answer().rows).toHaveLength(17);
-    expect(line).toBe("result 12 → 17 rows: step 9 (also step 12, the same list read the same way) read page=2 (5); step 12 reads the same list as step 9 with the same conditions and fields, so its pages are step 9's.");
+    expect(line).toBe("result 12 → 17 rows: step 9 (also step 12, the same list read the same way) read page=2 (5); step 12 reads the same list as step 9 with the same conditions and fields, so its parts are step 9's.");
   });
 
   it("does not fold a step whose list was not said, or whose list, conditions or fields differ", () => {
@@ -90,7 +90,7 @@ describe("a step's version changes", () => {
     const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
     port.record([page(step(9), "c1", seats("A", 12), { place: "page=1" })]);
     const line = port.record([{ kind: "step", step: step(9), version: seatVersion([FREE, AISLE], null) }]);
-    expect(line).toBe("result 12 → 0 rows: step 9 is now v2; v1's page=1 (12) left the result; v2 has read no page yet.");
+    expect(line).toBe("result 12 → 0 rows: step 9 is now v2; v1's page=1 (12) left the result; v2 has read no part yet.");
   });
 
   it("does not change when only the list key is said for the first time", () => {
@@ -190,7 +190,7 @@ describe("the output step", () => {
       page(step(11, true), "c9", seats("T", 1), { version: seatVersion([], "list:totals") }),
     ]);
     expect(port.outputStep()?.position).toBe(9);
-    expect(port.header()).toContain("Working reads, not the answer: step 2 (1 page, 3 rows), step 11 (1 page, 1 row).");
+    expect(port.header()).toContain("Working reads, not the answer: step 2 (1 part, 3 rows), step 11 (1 part, 1 row).");
   });
 });
 

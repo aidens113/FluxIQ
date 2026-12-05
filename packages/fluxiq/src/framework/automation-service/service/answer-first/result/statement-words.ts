@@ -25,9 +25,9 @@ export const automationStudioAnswerFirstResultWords = {
     const labels = automationStudioAnswerFirstResultPlaceLabels(pages);
     return pages.map((page, index) => `${labels[index]} (${page.kept.length}${page.completeCoverage ? ", all rows across all parts captured" : ""}${page.carried ? ", carried from an earlier attempt" : ""})`).join(", ");
   },
-  /** "1 page", "2 pages". */
+  /** "1 part", "2 parts". */
   pageCount(count: number): string {
-    return count === 1 ? "1 page" : `${count} pages`;
+    return count === 1 ? "1 part" : `${count} parts`;
   },
   /** A look by its call and kept count: "call p1.read.4 (12 rows)". */
   look(look: AutomationStudioAnswerFirstResultRead): string {

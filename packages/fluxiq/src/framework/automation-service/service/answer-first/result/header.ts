@@ -67,7 +67,7 @@ function resultWords(ledger: AutomationStudioAnswerFirstResultLedger, group: rea
 /** A step of the result by its version and pages, with `rows` as its count. */
 function stepWords(step: AutomationStudioAnswerFirstResultStep, rows: number): string {
   const named = `${words.step(step)} (${words.version(step)})`;
-  return step.pages.length ? `${named}, ${words.rows(rows)} over ${words.pageCount(step.pages.length)}: ${words.pages(step.pages)}` : `${named}, 0 rows: v${step.version} has read no page yet`;
+  return step.pages.length ? `${named}, ${words.rows(rows)} over ${words.pageCount(step.pages.length)}: ${words.pages(step.pages)}` : `${named}, 0 rows: v${step.version} has read no part yet`;
 }
 
 function columnWords(ledger: AutomationStudioAnswerFirstResultLedger, group: readonly AutomationStudioAnswerFirstResultStep[], answerColumns?: readonly string[]): string | undefined {
@@ -101,8 +101,8 @@ function coverageWords(steps: readonly AutomationStudioAnswerFirstResultStep[], 
   const paging = coverage.last.paging;
   const listKey = output.reads.listKey;
   const pagerless = listKey !== undefined && pagers?.[listKey] === false;
-  if (!paging) parts.push(pagerless ? "the list shows no pager, so it holds one page" : `paging after ${coverage.last.place} not yet checked`);
+  if (!paging) parts.push(pagerless ? "the list shows no next-part control, so it holds one part" : `paging after ${coverage.last.place} not yet checked`);
   else if (paging.verdict === "ended") parts.push(`the list ended after ${coverage.last.place} (${paging.reason})`);
-  else parts.push(`a page follows ${coverage.last.place} (the list moved on), not read yet`);
+  else parts.push(`a part follows ${coverage.last.place} (the list moved on), not read yet`);
   return parts.join("; ");
 }

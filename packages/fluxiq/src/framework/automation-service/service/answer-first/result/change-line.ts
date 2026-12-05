@@ -28,8 +28,8 @@ export function automationStudioAnswerFirstResultChangeLine(before: AutomationSt
     }
     matched.add(later);
     if (later.version !== earlier.version) {
-      const left = earlier.pages.length ? `v${earlier.version}'s ${words.pages(earlier.pages)} left ${where}` : `v${earlier.version} had read no page`;
-      const read = later.pages.length ? `v${later.version} has read ${automationStudioAnswerFirstResultPlaceLabels(later.pages).join(", ")} only` : `v${later.version} has read no page yet`;
+      const left = earlier.pages.length ? `v${earlier.version}'s ${words.pages(earlier.pages)} left ${where}` : `v${earlier.version} had read no part`;
+      const read = later.pages.length ? `v${later.version} has read ${automationStudioAnswerFirstResultPlaceLabels(later.pages).join(", ")} only` : `v${later.version} has read no part yet`;
       parts.push(`${words.step(later)} is now v${later.version}; ${left}; ${read}`);
       continue;
     }
@@ -39,7 +39,7 @@ export function automationStudioAnswerFirstResultChangeLine(before: AutomationSt
   for (const later of after.steps) {
     if (!matched.has(later)) parts.push(`${words.step(later)} is a new read step${later.pages.length ? ` and read ${words.pages(later.pages)}` : ""}`);
     for (const folded of later.folded.filter((each) => !foldedBefore.has(each.id))) {
-      parts.push(`step ${folded.position} reads the same list as step ${later.position} with the same conditions and fields, so its pages are step ${later.position}'s`);
+      parts.push(`step ${folded.position} reads the same list as step ${later.position} with the same conditions and fields, so its parts are step ${later.position}'s`);
     }
   }
   // The result's steps: the output step, after any steps appending to the same output (`./output-group.ts`).

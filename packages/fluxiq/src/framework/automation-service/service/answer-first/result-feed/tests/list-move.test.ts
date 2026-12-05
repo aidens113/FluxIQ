@@ -32,7 +32,7 @@ describe("paging settled per list by a move the model ran", () => {
     const p = resultPipeline();
     await p.read({ source: "read.1", rows: rows(3), place: "page=1", listKey: LIST });
     p.feed.called(nextCall("next.1"), moved({ listKey: LIST, verdict: "moved", place: "page=2" }), undefined);
-    expect(p.feed.slot()).toContain("a page follows page=1 (the list moved on), not read yet");
+    expect(p.feed.slot()).toContain("a part follows page=1 (the list moved on), not read yet");
     await p.read({ source: "read.2", rows: rows(2, 3), place: "page=2", listKey: LIST });
     expect(p.feed.slot()).toContain("paging after page=2 not yet checked");
   });
@@ -48,7 +48,7 @@ describe("paging settled per list by a move the model ran", () => {
     const later = resultPipeline();
     await later.read({ source: "read.1", rows: rows(3), place: "page=1", listKey: LIST });
     later.feed.called(nextCall("next.1"), moved({ listKey: LIST, verdict: "ended", said: "no way on", place: "page=3" }), undefined);
-    expect(later.feed.slot()).toContain("a page follows page=1 (the list moved on), not read yet");
+    expect(later.feed.slot()).toContain("a part follows page=1 (the list moved on), not read yet");
     const earlier = resultPipeline();
     await earlier.read({ source: "read.1", rows: rows(3), place: "page=3", listKey: LIST });
     earlier.feed.called(nextCall("next.1"), moved({ listKey: LIST, verdict: "ended", said: "no way on", place: "page=1" }), undefined);

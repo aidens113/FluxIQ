@@ -22,7 +22,7 @@ describe("a list's declared paging", () => {
     await p.read({ source: "read.1", rows: rows(8), listKey: LIST, place: "offset=0", kind: "add", extra: { url: SHELF } });
     expect(p.feed.slot()).toContain("paging after offset=0 not yet checked");
     p.feed.called(detectCall("detect.1"), detected([{ listKey: LIST, pages: false }, { listKey: "list.cells", pages: false }]), undefined);
-    expect(p.feed.slot()).toContain("the list shows no pager, so it holds one page");
+    expect(p.feed.slot()).toContain("the list shows no next-part control, so it holds one part");
     expect(p.feed.slot()).not.toContain("not yet checked");
   });
 
@@ -30,7 +30,7 @@ describe("a list's declared paging", () => {
     const p = resultPipeline();
     p.feed.called(detectCall("detect.1"), detected([{ listKey: LIST, pages: false }]), undefined);
     await p.read({ source: "read.1", rows: rows(4), listKey: LIST, place: "offset=0", kind: "add", extra: { url: SHELF } });
-    expect(p.feed.slot()).toContain("the list shows no pager, so it holds one page");
+    expect(p.feed.slot()).toContain("the list shows no next-part control, so it holds one part");
     p.feed.called(detectCall("detect.2"), detected([{ listKey: LIST, pages: true }]), undefined);
     expect(p.feed.slot()).toContain("paging after offset=0 not yet checked");
   });
@@ -55,7 +55,7 @@ describe("a run's pass of a draft read step whose answer names no list", () => {
     p.feed.called(call, answer, saved);
     p.feed.passed(step, [step], answer);
     expect(places(p)).toEqual(["offset=0"]);
-    expect(p.feed.slot()).toContain("8 rows over 1 page: offset=0 (8)");
+    expect(p.feed.slot()).toContain("8 rows over 1 part: offset=0 (8)");
     expect(p.feed.evidence().pages.map((page) => page.source)).toEqual(["run.6"]);
   });
 });

@@ -269,8 +269,8 @@ describe("a read step that leaves the draft and comes back", () => {
     expect(p.feed.slot()).toContain("step 14 left the draft");
     p.feed.draft([step({ result: true })]);
     expect(p.feed.rows().totalRows).toBe(26);
-    expect(p.feed.port.header()).toContain("step 14 (v1: no conditions), 26 rows over 1 page: page=1 (26)");
-    expect(p.feed.port.header()).not.toContain("has read no page yet");
+    expect(p.feed.port.header()).toContain("step 14 (v1: no conditions), 26 rows over 1 part: page=1 (26)");
+    expect(p.feed.port.header()).not.toContain("has read no part yet");
     expect(p.feed.evidence().pages.map((page) => page.source)).toEqual(["read4"]);
     expect(p.feed.evidence().working).toEqual([]);
   });
@@ -281,7 +281,7 @@ describe("a read step that leaves the draft and comes back", () => {
     const other = { ...value, parameters: { read: { fields: { title: ".name", price: ".price", bids: ".bids" }, where: [] } } };
     p.feed.draft([step({ input: other })]);
     expect(p.feed.rows().totalRows).toBe(0);
-    expect(p.feed.port.header()).toContain("has read no page yet");
+    expect(p.feed.port.header()).toContain("has read no part yet");
     expect(p.feed.evidence().working.map((entry) => ("source" in entry ? entry.source : undefined))).toEqual(["read4"]);
   });
 
@@ -302,6 +302,6 @@ describe("a result read carried from an earlier attempt that has read nothing he
     const header = p.feed.port.header();
     expect(header).not.toContain("the draft has no read step yet");
     expect(header).toContain("step 6");
-    expect(header).toContain("has read no page yet");
+    expect(header).toContain("has read no part yet");
   });
 });

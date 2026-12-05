@@ -20,7 +20,7 @@ describe("a read the pager named no place for", () => {
     const p = resultPipeline();
     for (let n = 1; n <= 7; n += 1) await p.read({ source: `read.${n}`, rows: rows(3), listKey: LIST, kind: "rerun", extra: { url: SHELF } });
     expect(places(p)).toEqual(["unplaced read 1"]);
-    expect(p.feed.slot()).toContain("3 rows over 1 page");
+    expect(p.feed.slot()).toContain("3 rows over 1 part");
   });
 
   it("replayed with other rows (the site moved on between runs) is still that one place", async () => {
@@ -28,7 +28,7 @@ describe("a read the pager named no place for", () => {
     await p.read({ source: "read.1", rows: rows(3), listKey: LIST, kind: "rerun", extra: { url: SHELF } });
     await p.read({ source: "read.2", rows: rows(4, 10), listKey: LIST, kind: "rerun", extra: { url: SHELF } });
     expect(places(p)).toEqual(["unplaced read 1"]);
-    expect(p.feed.slot()).toContain("4 rows over 1 page");
+    expect(p.feed.slot()).toContain("4 rows over 1 part");
   });
 
   it("is a new place once the list moved in place on the same address, and a replay of that stays one", async () => {
@@ -38,7 +38,7 @@ describe("a read the pager named no place for", () => {
     await p.read({ source: "read.2", rows: rows(3, 3), listKey: LIST, kind: "rerun", extra: { url: SHELF } });
     await p.read({ source: "read.3", rows: rows(3, 3), listKey: LIST, kind: "rerun", extra: { url: SHELF } });
     expect(places(p)).toEqual(["unplaced read 1", "unplaced read 2"]);
-    expect(p.feed.slot()).toContain("6 rows over 2 pages");
+    expect(p.feed.slot()).toContain("6 rows over 2 parts");
   });
 
   it("keeps two draft steps folded into one version apart, and another address its own place", async () => {
@@ -70,7 +70,7 @@ describe("a saved Flow's run", () => {
     const step = p.step("s1", p.input());
     for (let run = 1; run <= 3; run += 1) p.feed.batches([{ batch: batch("reader.attempt.1", 3), step }]);
     expect(places(p)).toEqual(["unplaced read 1"]);
-    expect(p.feed.slot()).toContain("3 rows over 1 page");
+    expect(p.feed.slot()).toContain("3 rows over 1 part");
   });
 
   it("with a two-page in-place loop is two places, and a second run of it is those two again", () => {
@@ -78,6 +78,6 @@ describe("a saved Flow's run", () => {
     const step = p.step("s1", p.input());
     for (let run = 1; run <= 2; run += 1) p.feed.batches([{ batch: batch("reader.attempt.1", 3), step }, { batch: batch("reader.attempt.2", 3, 3), step }]);
     expect(places(p)).toEqual(["unplaced read 1", "unplaced read 2"]);
-    expect(p.feed.slot()).toContain("6 rows over 2 pages");
+    expect(p.feed.slot()).toContain("6 rows over 2 parts");
   });
 });

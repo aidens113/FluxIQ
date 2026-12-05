@@ -73,7 +73,7 @@ describe("the declared result and published dataset are the same records", () =>
     const p = resultPipeline();
     const first = await p.read({ source: "s1", place: "page=1", rows: [row("A"), row("A"), row("B")] });
     expect(first.line).toMatch(/^result 0 → 2 rows/u);
-    expect(p.feed.slot()).toMatch(/2 rows over 1 page/u);
+    expect(p.feed.slot()).toMatch(/2 rows over 1 part/u);
     expect(p.feed.slot()).toMatch(/3 rows kept before result processing/u);
     const look = await p.read({ source: "look", kind: "look", rows: [row("C")] });
     expect(look.line).toContain("2 rows");
