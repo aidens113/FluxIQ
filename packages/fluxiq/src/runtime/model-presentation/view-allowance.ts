@@ -12,6 +12,12 @@ import { modelPresentationBudget } from "./budget.ts";
  */
 export const MODEL_VIEW_ALLOWANCE_TOKENS = 20_000;
 
+/** Compact sample of rows shown in tool answers so read/processing previews stay small while 100% of rows stay in the dataset. */
+export const MODEL_VIEW_PREVIEW_ROWS = 5;
+
+/** Compact sample of per-condition left-out labels shown in result-processing answers while the judge receives the full list. */
+export const MODEL_VIEW_PREVIEW_LEFT_OUT = 5;
+
 /**
  * The room a section holds back from the allowance for the one plain sentence that says what its view left
  * out (an estimate, generous for the sentences `modelViewLeftOutSaid` and the sites make), so a view and its

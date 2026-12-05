@@ -12,7 +12,7 @@ import path from "node:path";
 /** The name of the environment variable the key is read from. */
 export const LIVE_KEY_NAME = "CLAUDE_API_KEY";
 /** The model a live run starts on, and stays on, unless the run names another. */
-export const LIVE_DEFAULT_MODEL = "claude-sonnet-5-5";
+export const LIVE_DEFAULT_MODEL = "claude-haiku-5-5";
 
 /** Why a live run may not start, in plain words, or `undefined` when it may. */
 export function liveRefusal({ watching, environment }) {

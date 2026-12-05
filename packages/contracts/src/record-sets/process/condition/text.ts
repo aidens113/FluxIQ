@@ -11,11 +11,11 @@
 
 import { automationStudioRecordConditionComparesDates } from "../compares-dates.ts";
 import { AUTOMATION_STUDIO_RECORD_CONDITION_BOUNDS, AUTOMATION_STUDIO_RECORD_CONDITION_TEXTS } from "../processing-vocabulary.ts";
-import type { AutomationStudioRecordCondition } from "../types.ts";
+import type { AutomationStudioRecordCondition, AutomationStudioRecordConditionValue } from "../types.ts";
 
 /** The condition as words: its field, `not` where it says so, and every comparison with its written value. */
 export function automationStudioRecordConditionText(condition: AutomationStudioRecordCondition): string {
-  const compared = [...AUTOMATION_STUDIO_RECORD_CONDITION_BOUNDS, "within" as const, "equals" as const, ...AUTOMATION_STUDIO_RECORD_CONDITION_TEXTS]
+  const compared = [...AUTOMATION_STUDIO_RECORD_CONDITION_BOUNDS, "within" as const, "equals" as const, "notEquals" as const, ...AUTOMATION_STUDIO_RECORD_CONDITION_TEXTS]
     .filter((key) => condition[key] !== undefined)
     .map((key) => `${key} ${written(condition[key]!)}`);
   const dated = automationStudioRecordConditionComparesDates(condition) ? " as a date" : "";
@@ -24,6 +24,6 @@ export function automationStudioRecordConditionText(condition: AutomationStudioR
   return `${condition.field} not ${compared.length > 1 ? `(${said})` : said}`;
 }
 
-function written(value: string | number | readonly (string | number)[]): string {
+function written(value: AutomationStudioRecordConditionValue | readonly AutomationStudioRecordConditionValue[]): string {
   return Array.isArray(value) ? `[${value.map((entry) => JSON.stringify(entry)).join(", ")}]` : JSON.stringify(value);
 }

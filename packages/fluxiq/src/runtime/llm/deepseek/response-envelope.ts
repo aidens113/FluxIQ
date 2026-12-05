@@ -56,7 +56,7 @@ function parseDeepSeekStructuredResponse(structured: unknown, request: Automatio
     // wrapper, a summary missing (`evidence-loop-decision.ts`). A long summary is
     // read whole, and the chat shortens what it shows. What the decision may be
     // is unchanged.
-    const decision = automationStudioLlmEvidenceNormalizedDecisionResponse(structured, Number.POSITIVE_INFINITY);
+    const decision = automationStudioLlmEvidenceNormalizedDecisionResponse(structured, Number.POSITIVE_INFINITY, request.context?.evidenceLoop?.completionSchema);
     if (!decision) outputInvalid();
     return decision as AutomationStudioLlmStructuredResponse;
   }

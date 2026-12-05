@@ -11,6 +11,8 @@ export function automationStudioAnswerFirstResultLookLine(ledger: AutomationStud
   const group = automationStudioAnswerFirstResultOutputGroup(ledger);
   const rows = answerRows ?? group.reduce((sum, step) => sum + words.keptCount(step), 0);
   const stands = group.length ? `${group.map((step) => words.step(step)).join(" then ")}, ${words.rows(rows)}` : "no read step in the draft, so no rows";
+  const look = ledger.looks.find((each) => each.source === source);
+  const coverage = look?.completeCoverage ? "; all rows across all parts were captured (no paging needed)" : "";
   const take = rows ? "" : `; call "${source}" is a step of the draft: amend_draft with change "result" on its step makes it the result, with no new act`;
-  return `a look: the result is unchanged (${stands})${take}.`;
+  return `a look: the result is unchanged (${stands})${coverage}${take}.`;
 }

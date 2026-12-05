@@ -125,7 +125,7 @@ export type AutomationStudioAnswerFirstResultFeed = {
   /** The result processing `core.set_result_processing` holds (header); `undefined` clears it. */
   setProcessing(declared: AutomationStudioRecordProcessing | undefined): void;
   /** The rows the answer is made from, before any processing, with their schema: what the result processing reads (header). */
-  collected(): { datasetId: string; schema: AutomationStudioRecordSchema; rows: JsonObject[] } | undefined;
+  collected(): { datasetId: string; schema: AutomationStudioRecordSchema; rows: JsonObject[]; completeCoverage?: boolean } | undefined;
   readiness(): AutomationStudioAnswerFirstResultReadiness;
   processingDeclaration(): AutomationStudioAnswerFirstProcessingDeclaration | undefined;
   boundProcessing(): AutomationStudioRecordProcessing | undefined;
@@ -396,7 +396,8 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       const rows = group.flatMap((step) => step.pages).flatMap((page) => page.kept.map((row) => ({ ...row })));
       const actual = retainedSchema();
       const schema = actual.ok ? actual.schema : stage.active() ? undefined : rows.length ? automationStudioAnswerFirstReadSchema(rows) : undefined;
-      return output && schema ? { datasetId: automationStudioAnswerFirstStoredDatasetId("step", output.id, output.version), schema, rows } : undefined;
+      const completeCoverage = group.length > 0 && group.every((step) => step.pages.length > 0 && step.pages.every((page) => page.completeCoverage === true));
+      return output && schema ? { datasetId: automationStudioAnswerFirstStoredDatasetId("step", output.id, output.version), schema, rows, ...(completeCoverage ? { completeCoverage: true } : {}) } : undefined;
     },
     expect(next) {
       intent = next;

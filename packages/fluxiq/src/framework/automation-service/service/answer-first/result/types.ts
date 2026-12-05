@@ -38,6 +38,8 @@ export type AutomationStudioAnswerFirstResultRead = {
   /** The view of the site it read, without what only turns the page. */
   where?: string | undefined;
   paging?: AutomationStudioAnswerFirstResultPaging | undefined;
+  /** True when the read declared that all rows across all parts were captured (`coverage.complete: true` without `more: true`). */
+  completeCoverage?: boolean | undefined;
   /** Copied from an earlier attempt's result by a carry-on, not read in this attempt. */
   carried?: boolean;
 };
@@ -81,6 +83,7 @@ export type AutomationStudioAnswerFirstResultPage = {
   leftOut: AutomationStudioFlowLessReadLeftOut | undefined;
   where: string | undefined;
   paging: AutomationStudioAnswerFirstResultPaging | undefined;
+  completeCoverage?: boolean | undefined;
   carried: boolean;
   /** When it was set, counting the ledger's reads: which page is the step's most recent. */
   seq: number;

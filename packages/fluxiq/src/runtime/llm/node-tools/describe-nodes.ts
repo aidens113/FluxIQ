@@ -65,7 +65,7 @@ export function automationStudioLlmDescribeNodesBundle(memory: AutomationStudioL
             // catalog does not hold is listed under `unknown`; a call naming
             // only such ids is refused `describe_nodes.unknown_nodes`.
             items: { type: "string", pattern: IDENTIFIER.source },
-            description: "The ids of the nodes to describe, each copied exactly from flowBootstrap.nodeCatalog, where it comes before the colon."
+            description: "The ids of the nodes to describe, each copied exactly from flowBootstrap.nodeCatalog, where it comes before \"(\" or \":\"."
           }
         }
       },

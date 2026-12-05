@@ -54,4 +54,12 @@ describe("the result header", () => {
     none.record([page(step(2), "c1", seats("A", 1), { place: "page=1" })]);
     expect(none.header()).toContain("columns as read: seat, price, state");
   });
+
+  it("never says paging is unchecked when completeCoverage signals all parts were captured", () => {
+    const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
+    const note = port.record([page(step(3), "c1", seats("A", 300), { completeCoverage: true, paging: { verdict: "ended", reason: "all rows across all parts captured; no paging needed" } })]);
+    expect(note).toContain("300, all rows across all parts captured");
+    expect(port.header()).toContain("the list ended after unplaced read 1 (all rows across all parts captured; no paging needed)");
+    expect(port.header()).not.toContain("not yet checked");
+  });
 });

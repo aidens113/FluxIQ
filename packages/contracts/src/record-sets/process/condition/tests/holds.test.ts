@@ -135,4 +135,17 @@ describe("automationStudioRecordConditionHolds", () => {
     expect(automationStudioRecordConditionHolds({ lessThan: 50, not: true }, "$79.99")).toBe(true);
     expect(automationStudioRecordConditionHolds({ not: false, contains: "case" }, "Acme Case")).toBe(true);
   });
+
+  it("reads booleans and boolean arrays in equals and notEquals", () => {
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: false }, false)).toBe(true);
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: false }, true)).toBe(false);
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: false }, " False ")).toBe(true);
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: false }, 0)).toBe(false);
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: false }, undefined)).toBe(false);
+    expect(automationStudioRecordConditionHolds({ field: "paused", equals: [true, false] }, true)).toBe(true);
+    expect(automationStudioRecordConditionHolds({ field: "paused", notEquals: true }, false)).toBe(true);
+    expect(automationStudioRecordConditionHolds({ field: "paused", notEquals: true }, true)).toBe(false);
+    expect(automationStudioRecordConditionHolds({ field: "paused", notEquals: [true] }, false)).toBe(true);
+    expect(automationStudioRecordConditionHolds({ field: "paused", notEquals: true }, undefined)).toBe(false);
+  });
 });

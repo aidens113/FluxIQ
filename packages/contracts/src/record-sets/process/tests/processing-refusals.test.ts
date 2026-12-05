@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindAutomationStudioRecordProcessing, parseAutomationStudioRecordProcessing, type AutomationStudioRecordSchema } from "../../index.ts";
+import { bindAutomationStudioRecordProcessing, parseAutomationStudioRecordProcessing, processAutomationStudioRecordRows, type AutomationStudioRecordSchema } from "../../index.ts";
 
 // Run `run-mwyg0x66-4d561a42` (t1070), step 0061: the declaration exactly as the model sent it, against the fields its
 // read retained (the bindings steps 0059 and 0063 were answered with). It was refused fourteen times in that shape,
@@ -98,5 +98,38 @@ describe("a refused processing names each invalid part and why (t1070)", () => {
     const words = ["35\\s?-?s\\b", "mk\\.?\\s?(ii|2)", "mark 2", "\\b350\\b", "50 deluxe", "lens only", "case only", "box only", "strap", "spares", "not working", "half case"];
     const process = { ...STEP_0061, where: [...STEP_0061.where.slice(0, 3), { field: "link_text", matches: words, not: true }] };
     expect(parseAutomationStudioRecordProcessing(process, SCHEMA)).toMatchObject({ ok: true });
+  });
+
+  it("accepts true/false and boolean arrays in equals/notEquals and evaluates them over boolean columns", () => {
+    const schema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "id", label: "id", valueType: "string" },
+        { id: "paused", label: "paused", valueType: "boolean" }
+      ]
+    };
+    for (const condition of [
+      { field: "paused", equals: false },
+      { field: "paused", equals: [false] },
+      { field: "paused", notEquals: true },
+      { field: "paused", notEquals: [true] }
+    ]) {
+      const parsed = parseAutomationStudioRecordProcessing({ where: [condition] }, schema);
+      expect(parsed).toMatchObject({ ok: true });
+      if (!parsed.ok) return;
+      const out = processAutomationStudioRecordRows({
+        rows: [
+          { values: { id: "a", paused: false }, nodeId: "read", batchKey: "b1" },
+          { values: { id: "b", paused: true }, nodeId: "read", batchKey: "b1" }
+        ],
+        schema,
+        process: parsed.processing,
+        now: 0
+      });
+      expect(out.rows).toEqual([{ id: "a", paused: false }]);
+    }
+
+    const bad = parseAutomationStudioRecordProcessing({ where: [{ field: "paused", equals: {} }, { field: "paused", notEquals: [] }] }, schema);
+    expect(bad).toMatchObject({ ok: false, issues: ["record_output.process_invalid_condition"] });
   });
 });

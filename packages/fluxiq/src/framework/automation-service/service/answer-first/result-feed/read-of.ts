@@ -47,6 +47,9 @@ export function automationStudioAnswerFirstResultReadOfCall(
   const evidence = automationStudioAnswerFirstReadEvidenceOf(call, answer, readRowsKey);
   const place = automationStudioRecordReadPlace(answer.evidence, path);
   const data = automationStudioDatasetCaptureData.of(answer);
+  const preview = isObject(answer.evidence) && isObject(answer.evidence.data) ? answer.evidence.data : undefined;
+  const coverage = preview && isObject(preview.coverage) ? preview.coverage : isObject(answer.evidence) && isObject(answer.evidence.coverage) ? answer.evidence.coverage : undefined;
+  const completeCoverage = coverage?.complete === true && coverage.listGoesOn !== true && coverage.more !== true;
   return stagedRead(answer, {
     source: call.callId,
     ...(data ? { sourceCapture: automationStudioRecordSourceLineage.of(data) } : {}),
@@ -56,6 +59,7 @@ export function automationStudioAnswerFirstResultReadOfCall(
     ...(invalidCount === undefined ? {} : { invalidCount }),
     ...(evidence.leftOut ? { leftOut: evidence.leftOut } : {}),
     ...(evidence.list === undefined ? {} : { where: evidence.list }),
+    ...(completeCoverage ? { completeCoverage: true, paging: { verdict: "ended", reason: "all rows across all parts captured; no paging needed" } } : {}),
   });
 }
 

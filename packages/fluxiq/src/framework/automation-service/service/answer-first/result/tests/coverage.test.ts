@@ -33,4 +33,12 @@ describe("coverage", () => {
       last: { place: "cursor=x7", paging: undefined },
     });
   });
+
+  it("treats an unplaced completeCoverage read as reading from the start through the end", () => {
+    expect(coverageAfter(page(step(9), "c1", seats("A", 5), { completeCoverage: true, paging: { verdict: "ended", reason: "all rows across all parts captured; no paging needed" } }))).toEqual({
+      places: ["unplaced read 1"],
+      first: "read",
+      last: { place: "unplaced read 1", paging: { verdict: "ended", reason: "all rows across all parts captured; no paging needed" } },
+    });
+  });
 });

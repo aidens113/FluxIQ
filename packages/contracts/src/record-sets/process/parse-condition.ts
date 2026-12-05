@@ -39,7 +39,7 @@ import {
   AUTOMATION_STUDIO_RECORD_CONDITION_TYPES,
   AUTOMATION_STUDIO_RECORD_CONDITION_WITHIN_UNITS
 } from "./processing-vocabulary.ts";
-import type { AutomationStudioRecordCondition } from "./types.ts";
+import type { AutomationStudioRecordCondition, AutomationStudioRecordConditionValue } from "./types.ts";
 
 const CONDITION_KEYS: readonly string[] = [
   "field",
@@ -48,6 +48,7 @@ const CONDITION_KEYS: readonly string[] = [
   "within",
   "as",
   "equals",
+  "notEquals",
   ...AUTOMATION_STUDIO_RECORD_CONDITION_TEXTS,
   "not"
 ];
@@ -126,10 +127,18 @@ export function readAutomationStudioRecordCondition(value: unknown): AutomationS
     }
   }
   if (value.equals !== undefined) {
-    const equals = oneOrMany(value.equals, comparedRefusal);
+    const equals = oneOrMany<AutomationStudioRecordConditionValue>(value.equals, comparedRefusal);
     if (!equals.ok) refuse(equals.reason, "equals");
     else {
       condition.equals = equals.value;
+      compares = true;
+    }
+  }
+  if (value.notEquals !== undefined) {
+    const notEquals = oneOrMany<AutomationStudioRecordConditionValue>(value.notEquals, comparedRefusal);
+    if (!notEquals.ok) refuse(notEquals.reason, "notEquals");
+    else {
+      condition.notEquals = notEquals.value;
       compares = true;
     }
   }
@@ -152,7 +161,7 @@ export function readAutomationStudioRecordCondition(value: unknown): AutomationS
 }
 
 /** One accepted value, or a non-empty list of them, copied; else why, naming the list entry where it is one. */
-function oneOrMany<T extends string | number>(value: unknown, refusal: (entry: unknown) => string | undefined): { ok: true; value: T | T[] } | { ok: false; reason: string } {
+function oneOrMany<T extends AutomationStudioRecordConditionValue>(value: unknown, refusal: (entry: unknown) => string | undefined): { ok: true; value: T | T[] } | { ok: false; reason: string } {
   if (!Array.isArray(value)) {
     const reason = refusal(value);
     return reason === undefined ? { ok: true, value: value as T } : { ok: false, reason };
@@ -176,7 +185,11 @@ function patternRefusal(entry: unknown): string | undefined {
 }
 
 function comparedRefusal(entry: unknown): string | undefined {
-  return (typeof entry === "number" && Number.isFinite(entry)) || (typeof entry === "string" && entry.trim() !== "") ? undefined : "must be nonblank text, a finite number, or a nonempty list of them.";
+  return (typeof entry === "number" && Number.isFinite(entry))
+    || (typeof entry === "string" && entry.trim() !== "")
+    || typeof entry === "boolean"
+    ? undefined
+    : "must be nonblank text, a finite number, true or false, or a nonempty list of them.";
 }
 
 /** Keys a sentence may name, each quoted; one that is not an identifier is counted, never quoted. */
