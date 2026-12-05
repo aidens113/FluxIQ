@@ -12,6 +12,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { cacheLine, cacheMisses } from "./cache-account.mjs";
 import { inputsOf } from "./worlds.mjs";
 
 /** The watch speaks up when the model has made the same decision on the same view this many times. */
@@ -46,7 +47,7 @@ export async function runOnce(stage, task, run, options = {}) {
   const program = stage.startProgram();
   let stopped = false;
   stage.hearModelCalls(({ call }) => {
-    options.watch?.(`  model call ${call.n}: ${call.kind}${call.tool ?? call.does ? ` ${call.tool ?? call.does}` : ""}${call.node ? ` ${call.node}` : ""}${call.error ? ` FAILED: ${call.error}` : ""}  $${(call.costSoFarUsd ?? 0).toFixed(4)} so far`);
+    options.watch?.(`  model call ${call.n}: ${call.kind}${call.tool ?? call.does ? ` ${call.tool ?? call.does}` : ""}${call.node ? ` ${call.node}` : ""}${call.error ? ` FAILED: ${call.error}` : ""}${call.cache ? `  cache read ${call.cache.read ?? "?"}, wrote ${call.cache.written ?? "?"}` : ""}  $${(call.costSoFarUsd ?? 0).toFixed(4)} so far`);
     const alert = alertOf(call);
     if (!alert) return;
     options.watch?.(`  ALERT: ${alert}`);
@@ -79,6 +80,9 @@ export async function runOnce(stage, task, run, options = {}) {
   if (expect.path !== undefined && outcome.path !== expect.path) reasons.push(`The run was "${outcome.path ?? "none"}", not "${expect.path}"${outcome.offline?.note ? ` (${outcome.offline.note})` : ""}.`);
   if (expect.calls !== undefined && calls.total !== expect.calls) reasons.push(`The run made ${calls.total} model call(s) (${byKind(calls)}), not ${expect.calls}.`);
   if (outcome.cost && outcome.cost.calls !== calls.answered) notes.push(`The run's own count of model calls is ${outcome.cost.calls}; the harness counted ${calls.answered} answered.`);
+  // A decision that read back nothing its predecessor wrote paid for the whole prompt again. Reported, never acted on:
+  // caching is Core's, and a cache lapses after minutes, so a run that waited on a person may miss it honestly.
+  notes.push(...calls.cacheMisses);
   const oracle = verdictOf(task, { before, after, acts, result: outcome, inputs });
   reasons.push(...oracle.reasons.map((reason) => `Oracle: ${reason}`));
   // What the watch saw fails a simulated run, whose model will not do better. On a live run it is for the watcher to weigh.
@@ -114,13 +118,17 @@ function alertOf(call) {
   return undefined;
 }
 
-/** The run's model calls, read from the engine's account of them in the run's folder. */
+/**
+ * The run's model calls, read from the engine's account of them in the run's folder: how many of each kind, and what
+ * each read from the prompt cache and wrote to it where its provider said (`cache`, `n: read/written`; `./cache-account.mjs`).
+ */
 function callsOf(folder) {
   const file = path.join(folder, "calls.jsonl");
   const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
   const kinds = {};
   for (const call of lines) kinds[call.kind] = (kinds[call.kind] ?? 0) + 1;
-  return { total: lines.length, answered: lines.filter((call) => call.error === undefined).length, failed: lines.filter((call) => call.error !== undefined).length, kinds };
+  const cache = cacheLine(lines);
+  return { total: lines.length, answered: lines.filter((call) => call.error === undefined).length, failed: lines.filter((call) => call.error !== undefined).length, kinds, ...(cache ? { cache } : {}), cacheMisses: cacheMisses(lines) };
 }
 
 function byKind(calls) {
