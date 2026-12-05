@@ -7,7 +7,7 @@ const environment = defineEnvironment({
   id: "kitchen",
   title: "Kitchen panel",
   runtime: "kitchen",
-  attributes: { label: { weight: 1, showToModel: true }, pin: {} },
+  attributes: { label: { weight: 1, showToModel: true }, pin: { showToModel: false } },
   identity: { idFrom: ["label"] },
   actions: { start: { description: "Start a timer.", params: z.object({ timer: environmentNodeId() }) } },
   guidance: { instructions: "Use the timers." }

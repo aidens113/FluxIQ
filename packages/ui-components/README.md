@@ -25,7 +25,7 @@ import "@fluxiq/ui-components/styles/chat.css";
 const unsupported = <T>(): Promise<ChatResult<T>> => Promise.resolve({ ok: false, sentence: "Not available here.", unsupported: true });
 
 export async function mountChat(container: HTMLElement) {
-  const fluxiq = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
+  const fluxiq = await FluxIQ.connect({ url: location.origin, credential: { type: "panel-session" } });
   const transport: ChatTransport = {
     // The conversation, activity and run ports are the client's own adapters. Answer `unsupported` where a client has none.
     conversation: { listThreads: unsupported, readThread: unsupported, send: unsupported, answer: unsupported },

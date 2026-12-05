@@ -20,7 +20,7 @@ export function linkToServer(options: FluxIQConnectOptions): ServerLink {
   if (unknown.length > 0) {
     const nodeOnly = unknown.some((key) => NODE_ONLY.has(key));
     throw new SdkError("connection", `FluxIQ.connect does not take ${unknown.join(", ")} here.`, {
-      hint: nodeOnly ? 'apiKey, keyFile, profile, env and cwd are Node conveniences of `@fluxiq/sdk`. Here, pass credential: { kind: "api-key", key }.' : "It takes url, credential, settings, fetch and allowUnencryptedConnection."
+      hint: nodeOnly ? 'apiKey, keyFile, profile, env and cwd are Node conveniences of `@fluxiq/sdk`. Here, pass credential: { type: "api-key", key }.' : "It takes url, credential, settings, fetch and allowUnencryptedConnection."
     });
   }
   const connection: Record<string, unknown> = {};
@@ -35,7 +35,7 @@ export function linkToServer(options: FluxIQConnectOptions): ServerLink {
   }
   const { session, credentials } = credentialSession(parsed.value.credential);
   const origin = optedInPlain
-    ? serverOrigin(options.url, { allowUnencryptedConnection: true, withApiKey: parsed.value.credential?.kind === "api-key" })
+    ? serverOrigin(options.url, { allowUnencryptedConnection: true, withApiKey: parsed.value.credential?.type === "api-key" })
     : serverOrigin(parsed.value.url);
   const link: ServerLink = { url: origin, session, fetch: boundFetch(options.fetch) };
   if (credentials !== undefined) link.credentials = credentials;

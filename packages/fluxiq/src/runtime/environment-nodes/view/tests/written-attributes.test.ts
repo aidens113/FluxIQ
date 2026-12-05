@@ -11,7 +11,7 @@ const ATTRIBUTES: EnvironmentNodeAttributes = {
   value: { showToModel: true },
   checked: { showToModel: true, modelFormat: "flag" },
   disabled: { showToModel: true, modelFormat: "flag" },
-  key: { weight: 1 }
+  key: { weight: 1, showToModel: false }
 };
 const render = (nodes: EnvironmentNode[], attributes = ATTRIBUTES) => renderEnvironmentView({ nodes, settled: true }, testIds(nodes), { attributes });
 

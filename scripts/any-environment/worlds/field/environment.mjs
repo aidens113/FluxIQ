@@ -14,23 +14,23 @@ export default defineEnvironment({
 
   attributes: {
     // What sort of thing this is: a value of the instrument, a well, a reading, a control.
-    kind: { weight: 10, showToModel: true },
+    type: { weight: 10 },
     // A well's place on the tray ("B3"), a reading's number ("Reading 12"), a value's or a control's own name.
-    name: { weight: 50, compare: "exact", showToModel: true, modelFormat: "quoted" },
+    name: { weight: 50, compare: "exact", modelFormat: "quoted" },
     // Where a well stands, as the instrument writes it: "x 45 mm, y 27 mm". A well never moves.
-    at: { weight: 5, showToModel: true },
+    at: { weight: 5 },
     // These change as the instrument is used, so they carry no weight.
-    value: { showToModel: true },
-    unit: { showToModel: true },
-    holds: { showToModel: true },
-    well: { showToModel: true },
-    absorbance: { showToModel: true },
-    temperature: { showToModel: true },
-    correction: { showToModel: true },
-    shown: { showToModel: true }
+    value: {},
+    unit: {},
+    holds: {},
+    well: {},
+    absorbance: {},
+    temperature: {},
+    correction: {},
+    shown: {}
   },
 
-  identity: { idFrom: ["kind", "name"] },
+  identity: { idFrom: ["type", "name"] },
 
   actions: {
     move: {

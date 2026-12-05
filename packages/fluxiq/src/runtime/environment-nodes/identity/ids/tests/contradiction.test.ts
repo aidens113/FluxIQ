@@ -24,15 +24,15 @@ const KEY = new Uint8Array(Array.from({ length: 32 }, (_, index) => (index * 5 +
 /** A made-up ledger: an entry's control has an id from its text, a shown label, and an entry number the model is never shown. */
 const LEDGER: EnvironmentNodeRules = {
   environmentId: "ledger",
-  attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { weight: 30, compare: "exact" } },
+  attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { weight: 30, compare: "exact", showToModel: false } },
   identity: { idFrom: ["text"] }
 };
 /** The same ledger with the entry number counting for almost nothing, so a score over every attribute still clears the bar. */
-const LEDGER_ENTRY_LIGHT: EnvironmentNodeRules = { ...LEDGER, attributes: { ...LEDGER.attributes, entry: { weight: 1, compare: "exact" } } };
+const LEDGER_ENTRY_LIGHT: EnvironmentNodeRules = { ...LEDGER, attributes: { ...LEDGER.attributes, entry: { weight: 1, compare: "exact", showToModel: false } } };
 /** The ledger with an entry number that is a plain number, so it is compared exactly without saying so. */
-const LEDGER_INFERRED: EnvironmentNodeRules = { ...LEDGER, attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { weight: 1 } } };
+const LEDGER_INFERRED: EnvironmentNodeRules = { ...LEDGER, attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { weight: 1, showToModel: false } } };
 /** The ledger whose ids come from the entry number alone, which carries no weight. */
-const LEDGER_BY_ENTRY: EnvironmentNodeRules = { ...LEDGER, attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { compare: "exact" } }, identity: { idFrom: ["entry"] } };
+const LEDGER_BY_ENTRY: EnvironmentNodeRules = { ...LEDGER, attributes: { text: { weight: 10, showToModel: true }, label: { weight: 30, showToModel: true }, entry: { compare: "exact", showToModel: false } }, identity: { idFrom: ["entry"] } };
 
 const control = (ref: string, text: string, attributes: EnvironmentNodeAttributeMap = {}): EnvironmentNode => ({ ref, attributes: { text, label: "Entry", ...attributes }, actions: ["remove"] });
 const view = (...nodes: EnvironmentNode[]): EnvironmentView => ({ nodes, settled: true });

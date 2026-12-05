@@ -18,7 +18,7 @@ const OWING_AT_LEAST = 900;
 
 /** The rows of the newest view: the lines the list has on show, each `{ id, text }`. */
 function rowsOf(request) {
-  return linesOf(request).filter((line) => line.id && line.text.includes('kind="row"'));
+  return linesOf(request).filter((line) => line.id && line.text.includes('type="row"'));
 }
 
 /** Whether the field named `label` already holds `text`: typing it again would change nothing, and the world is never reset between runs. */
@@ -166,7 +166,7 @@ function pauseEachRow(node) {
       step("town", (callId) => runNode(callId, "records.type", { target: idOf(request, '"Town is"'), text: { $input: "town" } })),
       step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: { $input: "amount" } })),
       // The list now holds exactly the lines to pause. Reading it gives the rows the repeat goes over.
-      step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
+      step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'type="list"') })),
       // The pause is written for the row's own node, not done: the repeat does it once on each row.
       step("write", (callId) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "records.pause", parameters: { target: { $row: "row" }, paused: true }, consequences: ["modify_existing"], write: true } }))
     ];
@@ -267,7 +267,7 @@ export default [
       return follow(request, [
         step("least", (callId) => runNode(callId, "records.enter", { target: idOf(request, '"Owes at least"'), number: OWING_AT_LEAST })),
         step("hide", (callId) => runNode(callId, "records.switch", { target: idOf(request, '"Hide paused"'), on: true })),
-        step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'kind="list"') })),
+        step("read", (callId) => runNode(callId, "records.read", { target: idOf(request, 'type="list"') })),
         step("shape", (callId) => callTool(callId, "core.set_result_processing", {
           process: { dedupe: { by: [...OWING_COLUMNS] }, columns: [...OWING_COLUMNS] },
           why: "Each record is wanted once, in the program's own order, with its account, name, town, amount owed, opening date and whether it is paused."

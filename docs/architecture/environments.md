@@ -133,7 +133,7 @@ A secret value never leaves the client, and Core never keeps one:
 | --- | --- |
 | `weight` | How much the attribute counts toward "the same node". Absent or 0 means it is not used for matching. |
 | `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. When omitted it is inferred from the value: a string is `text`, a number or flag is `exact`, a list is `set`, a box is `bounds`, any other map is `pairs`. |
-| `showToModel` | The model sees the attribute. Absent or false means never. |
+| `showToModel` | Whether the model sees the attribute. Defaults to `true`; set `false` so the model never sees it. |
 | `modelFormat` | How a shown attribute is written: `named` (`name="value"`, the default), `value` (the value alone, quoted unless it is one plain word), `quoted` (`"value"`), `flag` (the bare name when true, nothing when false) or `node` (below). |
 | `separators` | For a `path` comparison: the characters, besides whitespace, that split a path into segments. Absent means `/` and `.`. An environment whose paths use other punctuation lists it here, for example `"/.:"`. |
 
@@ -141,7 +141,7 @@ A secret value never leaves the client, and Core never keeps one:
 another node of the same view, or a list of them, such as what covers a control:
 
 ```ts
-const attributes = { "covered-by": { showToModel: true, modelFormat: "node" } };
+const attributes = { "covered-by": { modelFormat: "node" } };
 ```
 
 The model reads the attribute's name and that node's id (`covered-by [n4f2]`), never the ref. A ref
@@ -283,7 +283,7 @@ The model reads one line for each environment node that has something to show:
 - The view's `context` comes first, one `name: value` line per fact, after a line saying the
   environment is still changing when it is.
 - `[id]`, then each shown attribute in the order the attributes are declared, each written in
-  its `modelFormat`. An attribute is shown only when it has `showToModel: true`, the node has
+  its `modelFormat`. An attribute is shown unless `showToModel: false`, provided the node has
   it, and the node has not marked it secret.
 - Then ` · ` and the node's actions, separated by commas, when it has any.
 - Children are indented two spaces under their parent.
@@ -317,7 +317,7 @@ breaks, including the Unicode line and paragraph separators, are escaped, and a 
 context entry is quoted unless it is one plain word.
 
 **Nothing else reaches a model.** The model passes only ids; Core never writes it a ref, a secret, or
-an attribute without `showToModel`. Everything written for a model is made from shown attributes: the
+an attribute with `showToModel: false`, or an undeclared attribute. Everything written for a model is made from shown attributes: the
 view, an answer, a preview, a call's words. What a saved step keeps of its target is an identity
 record, which holds more, so the binding's `projectForModel` projects every request by the closed
 shapes Core writes: a record (`{attributes}`), a row's node (`{rowNode: {attributes}}`) and a value
@@ -647,10 +647,10 @@ await client.start();
   refused with `environment_client.insecure_url`, saying so. With it on, the token crosses the
   network in clear, so it is for a trusted local network only. Every other scheme is still
   refused. The SDK uses the same option name.
-- These credential kinds work today: `paired-client` with a `token` (carried in the connection's
+- These credential types work today: `paired-client` with a `token` (carried in the connection's
   hello), `panel-session` (carried by the socket's own session cookies where the platform sends
   them), and no credential at all, in which case the client asks to be paired and `onPairing`
-  hears the reference code a person approves. The `api-key` kind is accepted by the type, but
+  hears the reference code a person approves. The `api-key` type is accepted by the type, but
   today `createEnvironmentClient` refuses it with `environment_client.credential_unsupported`,
   because the connection's hello has no field to carry a key.
 - `capture()` returns the environment as it stands. The client drops secret values from it, then

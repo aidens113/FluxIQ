@@ -24,7 +24,7 @@ export async function ready(over: Partial<EnvironmentClientOptions> = {}, setup:
   const performed: unknown[][] = [];
   const errors: string[] = [];
   const client = createEnvironmentClient(setup.environment ?? kioskEnvironment, {
-    connection: { url: "wss://gateway.test/client", credential: { kind: "paired-client", token: TOKEN } },
+    connection: { url: "wss://gateway.test/client", credential: { type: "paired-client", token: TOKEN } },
     clientId: "kiosk-1",
     capture: () => screen.current,
     perform: (...args) => {

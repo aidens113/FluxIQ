@@ -16,10 +16,10 @@ export const kioskEnvironment = defineEnvironment({
     role: { weight: 10, compare: "loose", showToModel: true, modelFormat: "value" },
     text: { weight: 24, showToModel: true, modelFormat: "quoted" },
     value: { showToModel: true },
-    handle: { weight: 26, compare: "exact" },
-    path: { weight: 13, compare: "path" },
-    area: { weight: 8 },
-    pin: { weight: 4 }
+    handle: { weight: 26, compare: "exact", showToModel: false },
+    path: { weight: 13, compare: "path", showToModel: false },
+    area: { weight: 8, showToModel: false },
+    pin: { weight: 4, showToModel: false }
   },
   identity: { idFrom: ["role", "text"] },
   actions: {

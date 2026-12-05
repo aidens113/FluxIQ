@@ -66,7 +66,7 @@ function dispensed(before, well, volume) {
 
 /** Where a well stands, read from its line of the view: `at="x 45 mm, y 27 mm"`. */
 function placeShown(request, well) {
-  const line = linesOf(request).find((each) => each.text.includes('kind="well"') && each.text.includes(`"${well}"`));
+  const line = linesOf(request).find((each) => each.text.includes('type="well"') && each.text.includes(`"${well}"`));
   const read = /at="x ([0-9.]+) mm, y ([0-9.]+) mm"/u.exec(line?.text ?? "");
   if (!read) throw new Error(`The view shows no place for well ${well}.`);
   return { x: Number(read[1]), y: Number(read[2]) };
@@ -79,7 +79,7 @@ const callDone = (answers, id) => answers.some((answer) => answer.done && (answe
 function showOlderUntil(text, then) {
   return edit(
     "older",
-    (_id, request) => runNode(`older.${answersOf(request).length}`, "field.more", { target: idOf(request, 'kind="control"', '"Show older readings"') }),
+    (_id, request) => runNode(`older.${answersOf(request).length}`, "field.more", { target: idOf(request, 'type="control"', '"Show older readings"') }),
     (request, answers) => callDone(answers, then) || shows(request, text)
   );
 }
@@ -226,7 +226,7 @@ export default [
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task sets one correction and asks for no data.")),
         showOlderUntil('"Reading 1"', "correct"),
-        act("correct", (callId) => runNode(callId, "field.correct", { target: idOf(request, 'kind="reading"', '"Reading 1"'), offset: { $input: "offset" } }, ["modify_existing"]))
+        act("correct", (callId) => runNode(callId, "field.correct", { target: idOf(request, 'type="reading"', '"Reading 1"'), offset: { $input: "offset" } }, ["modify_existing"]))
       ], "Reading 1 has the correction asked for.");
     },
     oracle({ before, after, acts, inputs }) {

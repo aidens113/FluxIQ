@@ -17,8 +17,8 @@ const counter = defineEnvironment({
   attributes: {
     kind: { showToModel: true, modelFormat: "value", weight: 4 },
     label: { showToModel: true, modelFormat: "quoted", weight: 20 },
-    staffCode: { weight: 12 },
-    code: { weight: 2 }
+    staffCode: { weight: 12, showToModel: false },
+    code: { weight: 2, showToModel: false }
   },
   identity: { idFrom: ["kind", "label"] },
   actions: {

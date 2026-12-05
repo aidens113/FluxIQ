@@ -31,7 +31,7 @@ it("refuses callbacks, Flow maps, sinks, external joins, embedded routing, state
   const steps: JsonObject[] = [
     { id: "bad", kind: "transform", callback: "external" },
     { id: "bad", kind: "map", target: { fluxNode: "other" }, inputs: {} },
-    { id: "bad", kind: "sink", to: { kind: "dataset", name: "copy" } },
+    { id: "bad", kind: "sink", to: { type: "dataset", name: "copy" } },
     { id: "bad", kind: "join", with: { dataset: { datasetId: "foreign" } }, on: [{ left: "id", right: "id" }] },
     { id: "bad", kind: "limit", count: 1, input: "other" },
     { id: "bad", kind: "filter", where: { value: { $state: { path: "raw" } } } },

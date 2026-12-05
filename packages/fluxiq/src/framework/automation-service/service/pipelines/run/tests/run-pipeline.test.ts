@@ -7,7 +7,7 @@ describe("runPipeline sources", () => {
     const store = datasetPort();
     const readDataset = async () => [{ n: 1 }, { n: 2 }];
     const outcome = await runPipeline(
-      { name: "demo.copy", source: { kind: "dataset", dataset: { datasetId: "ds-in" } }, steps: [{ id: "keep", kind: "filter", where: { op: "gt", args: [{ field: "n" }, { value: 1 }] } }, { id: "save", kind: "sink", to: { kind: "dataset", name: "out" } }] },
+      { name: "demo.copy", source: { kind: "dataset", dataset: { datasetId: "ds-in" } }, steps: [{ id: "keep", kind: "filter", where: { op: "gt", args: [{ field: "n" }, { value: 1 }] } }, { id: "save", kind: "sink", to: { type: "dataset", name: "out" } }] },
       context({ readDataset, writeDataset: store.write })
     );
     expect(outcome.records.map((record) => record.data)).toEqual([{ n: 2 }]);

@@ -85,7 +85,7 @@ describe("a pipeline maps a FluxNode over records", () => {
     const pipeline: DataPipelineInput = {
       name: "demo.double-it",
       source: { kind: "input", field: "rows" },
-      steps: [{ id: "double", kind: "transform", callback: "doubleIt" }, { id: "tell", kind: "sink", to: { kind: "sdk", callback: "onRows" } }]
+      steps: [{ id: "double", kind: "transform", callback: "doubleIt" }, { id: "tell", kind: "sink", to: { type: "sdk", callback: "onRows" } }]
     };
     const seen: { stepId: string; callback: string }[] = [];
     const answers = (event: FluxNodeRunEvent): FluxNodeEventAnswer | undefined => {

@@ -10,7 +10,7 @@ complete example for each server and each credential is in
 ```ts
 type FluxIQServerConnection = {
   url?: string;
-  credential?: { kind: "api-key"; key: string } | { kind: "paired-client"; token: string } | { kind: "panel-session" };
+  credential?: { type: "api-key"; key: string } | { type: "paired-client"; token: string } | { type: "panel-session" };
 };
 ```
 
@@ -48,7 +48,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const fluxiq = await FluxIQ.connect({
   url: "http://192.168.1.10:3000",
-  credential: { kind: "paired-client", token },
+  credential: { type: "paired-client", token },
   allowUnencryptedConnection: true
 });
 ```
@@ -62,10 +62,10 @@ credential belongs in `credential`.
 | `credential` | What each call carries | Notes |
 | --- | --- | --- |
 | none | `FluxIQ-Client: sdk` only | Open mode. Only a local engine accepts it, and the local engine refuses a call that a browser makes for another origin. |
-| `{ kind: "api-key", key }` | `Authorization: Bearer <key>` | For a key that is sent as it is. |
-| `{ kind: "api-key", key }` with a signing key | `Authorization: Bearer <session token>` | A signing key is a private key: PEM text, or `fxkey1.<base64url>`. `@fluxiq/sdk` proves it once at connect by the key exchange (`POST /api/keys/session`) and never sends it. `@fluxiq/sdk/client` refuses it with `SdkError` code `key_unreadable`: never put a private key in code people download. |
-| `{ kind: "paired-client", token }` | `Authorization: Bearer <token>` | The token a paired client was given. One word of visible characters. |
-| `{ kind: "panel-session" }` | No token; the call is sent with `credentials: "include"` | The panel's sign-in cookie goes by itself. Use it from code the panel serves, with `url` set to the panel's address. |
+| `{ type: "api-key", key }` | `Authorization: Bearer <key>` | For a key that is sent as it is. |
+| `{ type: "api-key", key }` with a signing key | `Authorization: Bearer <session token>` | A signing key is a private key: PEM text, or `fxkey1.<base64url>`. `@fluxiq/sdk` proves it once at connect by the key exchange (`POST /api/keys/session`) and never sends it. `@fluxiq/sdk/client` refuses it with `SdkError` code `key_unreadable`: never put a private key in code people download. |
+| `{ type: "paired-client", token }` | `Authorization: Bearer <token>` | The token a paired client was given. One word of visible characters. |
+| `{ type: "panel-session" }` | No token; the call is sent with `credentials: "include"` | The panel's sign-in cookie goes by itself. Use it from code the panel serves, with `url` set to the panel's address. |
 
 Every call also carries `FluxIQ-Client: sdk`. The server decides whether it accepts a credential; the SDK only
 presents it. With `@fluxiq/sdk/client`, a refused token or session fails on the first call as a `FluxNodeApiError`.
@@ -79,10 +79,10 @@ import { FluxIQ } from "@fluxiq/sdk/client";
 const local = await FluxIQ.connect();
 
 // A hosted panel, from a paired client.
-const hosted = await FluxIQ.connect({ url: "https://panel.example.com", credential: { kind: "paired-client", token: "pc_example_token" } });
+const hosted = await FluxIQ.connect({ url: "https://panel.example.com", credential: { type: "paired-client", token: "pc_example_token" } });
 
 // A cloud server's panel, from code it serves.
-const panel = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
+const panel = await FluxIQ.connect({ url: location.origin, credential: { type: "panel-session" } });
 ```
 
 ```ts
@@ -92,7 +92,7 @@ import { FluxIQ } from "@fluxiq/sdk";
 const fluxiq = await FluxIQ.connect();
 
 // Node: a signing key named outright, proven by the key exchange.
-const proven = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "api-key", key: process.env.MY_FLUXIQ_KEY! } });
+const proven = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { type: "api-key", key: process.env.MY_FLUXIQ_KEY! } });
 ```
 
 In Node, a `credential` is used as given and the chain is not walked. Giving `credential` together with `apiKey`,

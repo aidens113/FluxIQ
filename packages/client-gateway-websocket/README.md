@@ -30,10 +30,10 @@ const shop = defineEnvironment({
   title: "Small shop",
   runtime: "shop", // the name a FluxNode uses to say "run me here"
   attributes: {
-    role: { weight: 10, showToModel: true },
-    label: { weight: 60, showToModel: true }
+    type: { weight: 10 },
+    label: { weight: 60 }
   },
-  identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
+  identity: { idFrom: ["type", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: {
     click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },
@@ -46,7 +46,7 @@ const client = createEnvironmentClient(shop, {
   // What the page shows now. `ref` is your own pointer to each node.
   capture: () => ({
     settled: true,
-    nodes: [{ ref: "b1", attributes: { role: "button", label: "Buy" }, actions: ["click"] }]
+    nodes: [{ ref: "b1", attributes: { type: "button", label: "Buy" }, actions: ["click"] }]
   }),
   // The engine names an action; `refs.target` is the ref you gave in `capture`.
   perform: async (action, refs) => {
@@ -66,7 +66,7 @@ dropped from every screen, result and recorded act before anything is sent, and 
 
 `connection` is a `FluxIQServerConnection` (`@fluxiq/contracts/connection`): a `url` and a credential. With no
 credential the client asks to be paired and a person approves it in the panel. Give it
-`{ kind: "paired-client", token }` once you have a token. Only that kind and `panel-session` work today; the
+`{ type: "paired-client", token }` once you have a token. Only that type and `panel-session` work today; the
 `api-key` credential is refused.
 
 - `wss://` or `https://` may name any machine.
@@ -90,14 +90,14 @@ const shop = defineEnvironment({
   id: "shop",
   title: "Small shop",
   runtime: "shop",
-  attributes: { role: { weight: 10, showToModel: true }, label: { weight: 60, showToModel: true } },
-  identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
+  attributes: { type: { weight: 10 }, label: { weight: 60 } },
+  identity: { idFrom: ["type", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
   guidance: { instructions: "You are working a small online shop. Each line is one thing on the page." }
 });
 
-const buy = { ref: "b1", attributes: { role: "button", label: "Buy" }, actions: ["click"] };
-const thanks = { ref: "t1", attributes: { role: "text", label: "Thank you" }, actions: [] };
+const buy = { ref: "b1", attributes: { type: "button", label: "Buy" }, actions: ["click"] };
+const thanks = { ref: "t1", attributes: { type: "text", label: "Thank you" }, actions: [] };
 
 const client = createTestEnvironmentClient(shop, {
   screens: { home: { settled: true, nodes: [buy] }, done: { settled: true, nodes: [thanks] } },

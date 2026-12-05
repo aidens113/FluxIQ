@@ -48,7 +48,7 @@ export function makePhone({ saved, version: startsAt = 1 }) {
   function settingNode(setting) {
     return {
       ref: `set-${setting.key}`,
-      attributes: { kind: setting.kind, label: setting.label, value: settings[setting.key], ...(setting.choices ? { choices: setting.choices } : {}) },
+      attributes: { type: setting.kind, label: setting.label, value: settings[setting.key], ...(setting.choices ? { choices: setting.choices } : {}) },
       actions: [setting.kind === "switch" ? "switch" : "choose"]
     };
   }
@@ -57,7 +57,7 @@ export function makePhone({ saved, version: startsAt = 1 }) {
   function boxed() {
     let inside = SETTINGS.filter((setting) => setting.deep).map(settingNode);
     for (let box = BOXES; box >= 1; box -= 1) {
-      inside = [{ ref: `box-${box}`, attributes: BARE_BOXES ? {} : { kind: "box", label: `層 ${box}` }, children: inside }];
+      inside = [{ ref: `box-${box}`, attributes: BARE_BOXES ? {} : { type: "box", label: `層 ${box}` }, children: inside }];
     }
     return inside;
   }
@@ -65,8 +65,8 @@ export function makePhone({ saved, version: startsAt = 1 }) {
   function composer() {
     const words = COMPOSER[version];
     return [
-      { ref: "msg-field", attributes: { kind: "field", label: words.field, seat: words.fieldSeat, value: screen.typed }, actions: screen.open === null ? [] : ["type"] },
-      { ref: "msg-send", attributes: { kind: "button", label: words.send, seat: words.sendSeat }, actions: screen.open === null ? [] : ["send"] }
+      { ref: "msg-field", attributes: { type: "field", label: words.field, seat: words.fieldSeat, value: screen.typed }, actions: screen.open === null ? [] : ["type"] },
+      { ref: "msg-send", attributes: { type: "button", label: words.send, seat: words.sendSeat }, actions: screen.open === null ? [] : ["send"] }
     ];
   }
 
@@ -76,32 +76,32 @@ export function makePhone({ saved, version: startsAt = 1 }) {
     const from = (open?.messages.length ?? 0) - bubbles.length;
     const thread = {
       ref: "msg-thread",
-      attributes: { kind: "thread", label: open ? open.name : "—" },
+      attributes: { type: "thread", label: open ? open.name : "—" },
       children: [
-        ...bubbles.map((message, index) => ({ ref: `bubble-${from + index + 1}`, attributes: { kind: "bubble", label: message.text, from: message.from } })),
+        ...bubbles.map((message, index) => ({ ref: `bubble-${from + index + 1}`, attributes: { type: "bubble", label: message.text, from: message.from } })),
         ...(version === 1 ? composer() : [])
       ]
     };
     return {
       settled: true,
       nodes: [
-        ...(version === 2 ? [{ ref: "msg-bar", attributes: { kind: "bar", label: "⌨" }, children: composer().reverse() }] : []),
-        { ref: "sec-settings", attributes: { kind: "section", label: "設定" }, children: [...SETTINGS.filter((setting) => !setting.deep).map(settingNode), ...boxed()] },
+        ...(version === 2 ? [{ ref: "msg-bar", attributes: { type: "bar", label: "⌨" }, children: composer().reverse() }] : []),
+        { ref: "sec-settings", attributes: { type: "section", label: "設定" }, children: [...SETTINGS.filter((setting) => !setting.deep).map(settingNode), ...boxed()] },
         {
           ref: "sec-contacts",
-          attributes: { kind: "section", label: "Контакты" },
+          attributes: { type: "section", label: "Контакты" },
           children: [{
             ref: "lst-contacts",
-            attributes: { kind: "list", label: "Все контакты" },
+            attributes: { type: "list", label: "Все контакты" },
             actions: ["read"],
-            children: contacts.map((contact) => ({ ref: `con-${contact.serial}`, attributes: { kind: "contact", label: contact.name, number: contact.number, group: contact.group, starred: contact.starred }, actions: ["star"] }))
+            children: contacts.map((contact) => ({ ref: `con-${contact.serial}`, attributes: { type: "contact", label: contact.name, number: contact.number, group: contact.group, starred: contact.starred }, actions: ["star"] }))
           }]
         },
         {
           ref: "sec-messages",
-          attributes: { kind: "section", label: "رسائل" },
+          attributes: { type: "section", label: "رسائل" },
           children: [
-            ...chats.map((chat) => ({ ref: `chat-${chat.serial}`, attributes: { kind: "chat", label: chat.name, newest: chat.messages.at(-1)?.text ?? "" }, actions: ["tap"] })),
+            ...chats.map((chat) => ({ ref: `chat-${chat.serial}`, attributes: { type: "chat", label: chat.name, newest: chat.messages.at(-1)?.text ?? "" }, actions: ["tap"] })),
             thread
           ]
         }

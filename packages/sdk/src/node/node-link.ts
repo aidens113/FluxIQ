@@ -25,8 +25,8 @@ async function withCredential(options: ConnectOptions & Required<Pick<ConnectOpt
     throw new SdkError("connection", "Give credential, or apiKey, keyFile or profile, not both.", { hint: "credential names the key outright; the others find one." });
   }
   const { credential } = options;
-  const url = resolveEndpoint(options.url, undefined, env, cwd, { allowUnencryptedConnection: options.allowUnencryptedConnection, withApiKey: credential.kind === "api-key" });
-  if (credential.kind !== "api-key" || !isSigningKeyText(credential.key)) {
+  const url = resolveEndpoint(options.url, undefined, env, cwd, { allowUnencryptedConnection: options.allowUnencryptedConnection, withApiKey: credential.type === "api-key" });
+  if (credential.type !== "api-key" || !isSigningKeyText(credential.key)) {
     const portable: FluxIQConnectOptions = { url, credential };
     if (options.allowUnencryptedConnection !== undefined) portable.allowUnencryptedConnection = options.allowUnencryptedConnection;
     if (options.settings !== undefined) portable.settings = options.settings;

@@ -1,4 +1,4 @@
-import { isEnvironmentNodeReference, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
+import { environmentNodeSecretNames, isEnvironmentNodeReference, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentViewEntry } from "../entry.ts";
 import { environmentViewLineBytes } from "./line-bytes.ts";
 import { environmentViewLineText } from "../line-text.ts";
@@ -41,9 +41,10 @@ export function planEnvironmentEntries(entries: readonly EnvironmentViewEntry[],
 
 /** What the model is shown of a node: its attributes but for the secret ones and those that refer to other nodes, what its line says of those, and its actions. */
 function shownNode(id: string, node: EnvironmentNode, attributes: EnvironmentNodeAttributes, idOfRef: EnvironmentNodeIdOfRef): EnvironmentNodeShown {
+  const isSecret = environmentNodeSecretNames(node as unknown as Record<string, unknown>);
   const open: EnvironmentNodeAttributeMap = {};
   for (const [name, value] of Object.entries(node.attributes)) {
-    if (!(node.secret ?? []).includes(name) && !isEnvironmentNodeReference(attributes[name])) open[name] = value;
+    if (!isSecret?.(name) && !isEnvironmentNodeReference(attributes[name])) open[name] = value;
   }
   const shown: EnvironmentNodeShown = { id, ref: node.ref, attributes: open, actions: node.actions ?? [] };
   const references = shownEnvironmentNodeReferences(node, attributes, idOfRef);

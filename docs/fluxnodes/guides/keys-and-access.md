@@ -85,7 +85,7 @@ const fluxiq = await FluxIQ.connect({ url: "https://fluxiq.example.org" });
 // Or name the key outright: the fxkey1. line from the panel, or PEM text.
 const named = await FluxIQ.connect({
   url: "https://fluxiq.example.org",
-  credential: { kind: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
+  credential: { type: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
 });
 ```
 
@@ -111,7 +111,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const fluxiq = await FluxIQ.connect({
   url: "https://fluxiq.example.org",
-  credential: { kind: "paired-client", token }
+  credential: { type: "paired-client", token }
 });
 ```
 
@@ -125,7 +125,7 @@ Code the panel serves is already signed in. It uses the panel's own cookie, so t
 ```ts
 import { FluxIQ } from "@fluxiq/sdk/client";
 
-const fluxiq = await FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } });
+const fluxiq = await FluxIQ.connect({ url: location.origin, credential: { type: "panel-session" } });
 ```
 
 A call made with the cookie must come from the panel's own origin.

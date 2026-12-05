@@ -544,7 +544,7 @@ const environment = defineEnvironment({
   title: "Notes app",
   runtime: "desktop",
   attributes: {
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" }
+    label: { weight: 60, modelFormat: "quoted" }
   },
   identity: { idFrom: ["label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: {

@@ -40,8 +40,8 @@ describe("dataStepFromForm", () => {
     expect(dataStepFromForm({ kind: "sort", field: "price", order: "lowest" })).toEqual({ ok: true, data: { kind: "sort", by: [{ field: "price", order: "asc" }] } });
     expect(dataStepFromForm({ kind: "keep-first", count: "10" })).toEqual({ ok: true, data: { kind: "limit", count: 10 } });
     expect(dataStepFromForm({ kind: "remove-duplicates", field: "seller.name" })).toEqual({ ok: true, data: { kind: "dedupe", key: ["seller.name"], keep: "first" } });
-    expect(dataStepFromForm({ kind: "save-dataset", name: " Listings " })).toEqual({ ok: true, data: { kind: "sink", to: { kind: "dataset", name: "Listings" } } });
-    expect(dataStepFromForm({ kind: "export", format: "csv", path: "exports/rows.csv" })).toEqual({ ok: true, data: { kind: "sink", to: { kind: "file", format: "csv", path: "exports/rows.csv" } } });
+    expect(dataStepFromForm({ kind: "save-dataset", name: " Listings " })).toEqual({ ok: true, data: { kind: "sink", to: { type: "dataset", name: "Listings" } } });
+    expect(dataStepFromForm({ kind: "export", format: "csv", path: "exports/rows.csv" })).toEqual({ ok: true, data: { kind: "sink", to: { type: "file", format: "csv", path: "exports/rows.csv" } } });
   });
 
   it("says what is missing in plain words", () => {

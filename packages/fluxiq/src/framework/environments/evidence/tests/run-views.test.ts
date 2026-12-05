@@ -12,7 +12,7 @@ const SCOPE = { projectId: "project.shop", flowId: "flow.shop" };
 /** A made-up shop: a control's id comes from its text alone, and its label is weighted and shown. */
 const SHOP: EnvironmentNodeRules = {
   environmentId: "shop",
-  attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, label: { weight: 20, showToModel: true }, code: { weight: 4 } },
+  attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, label: { weight: 20, showToModel: true }, code: { weight: 4, showToModel: false } },
   identity: { idFrom: ["text"] }
 };
 const addButton = (ref: string, label: string, code = "c-1"): EnvironmentNode => ({ ref, attributes: { text: "Add", label, code }, actions: ["press"] });
@@ -43,7 +43,7 @@ describe("EnvironmentRunViews", () => {
   });
 
   it("refuses an id whose node now holds another value of an exact attribute the model was never shown", () => {
-    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { weight: 30, compare: "exact" } }, identity: { idFrom: ["text"] } };
+    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { weight: 30, compare: "exact", showToModel: false } }, identity: { idFrom: ["text"] } };
     const remove = (ref: string, entry: string): EnvironmentNode => ({ ref, attributes: { text: "Remove", entry }, actions: ["remove"] });
     const views = new EnvironmentRunViews(ledger);
     const id = idOf(views.present(SCOPE, view(remove("r-a", "A-1"))).text, "Remove");
@@ -54,7 +54,7 @@ describe("EnvironmentRunViews", () => {
   });
 
   it("refuses an id whose node's idFrom attribute, which carries no weight, now holds another value", () => {
-    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { compare: "exact" } }, identity: { idFrom: ["entry"] } };
+    const ledger: EnvironmentNodeRules = { environmentId: "ledger", attributes: { text: { weight: 10, showToModel: true }, entry: { compare: "exact", showToModel: false } }, identity: { idFrom: ["entry"] } };
     const remove = (ref: string, entry: string): EnvironmentNode => ({ ref, attributes: { text: "Remove", entry }, actions: ["remove"] });
     const views = new EnvironmentRunViews(ledger);
     const id = idOf(views.present(SCOPE, view(remove("r-a", "A-1"))).text, "Remove");

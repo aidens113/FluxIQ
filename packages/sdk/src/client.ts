@@ -1,6 +1,6 @@
 // `@fluxiq/sdk/client`: the browser-safe client of the FluxNode HTTP API.
 //
-//   const fluxiq = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "panel-session" } });
+//   const fluxiq = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { type: "panel-session" } });
 //   const run = await fluxiq.run(node, inputs);
 //
 // It reaches every kind of FluxIQ server through one `FluxIQServerConnection` and imports

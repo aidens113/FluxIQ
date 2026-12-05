@@ -14,23 +14,23 @@ export default defineEnvironment({
 
   attributes: {
     // What sort of thing this is: a section, a box, a switch, a choice, the list, a contact, a chat, a thread, a bubble, a field, a button.
-    kind: { weight: 10, showToModel: true },
+    type: { weight: 10 },
     // The words on it, in the language its owner set.
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
+    label: { weight: 60, modelFormat: "quoted" },
     // Where a control sits on the device. Never shown; it moves when the program is redesigned.
-    seat: { weight: 15, compare: "path" },
+    seat: { weight: 15, compare: "path", showToModel: false },
     // What a switch, a choice or a field holds now. No weight, because it changes.
-    value: { showToModel: true },
-    choices: { showToModel: true },
+    value: {},
+    choices: {},
     // A contact's number, group and star; a chat's newest message; who a bubble is from.
-    number: { showToModel: true },
-    group: { showToModel: true },
-    starred: { showToModel: true },
-    newest: { showToModel: true },
-    from: { showToModel: true }
+    number: {},
+    group: {},
+    starred: {},
+    newest: {},
+    from: {}
   },
 
-  identity: { idFrom: ["kind", "label"] },
+  identity: { idFrom: ["type", "label"] },
 
   actions: {
     tap: {

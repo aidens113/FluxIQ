@@ -13,11 +13,11 @@ export default defineEnvironment({
 
   attributes: {
     // The cabinet's own name for a drawer. It makes the id and is never shown.
-    key: { weight: 60, compare: "exact" },
-    label: { weight: 30, showToModel: true, modelFormat: "quoted" },
+    key: { weight: 60, compare: "exact", showToModel: false },
+    label: { weight: 30, modelFormat: "quoted" },
     // What the drawer holds, or the number a dial is at.
-    stock: { showToModel: true },
-    number: { showToModel: true }
+    stock: {},
+    number: {}
   },
   identity: { idFrom: ["key"] },
 

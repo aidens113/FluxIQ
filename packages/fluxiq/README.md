@@ -38,9 +38,9 @@ to run work.
 ## Plugging in an environment
 
 An environment is a place the engine can work: a website, a phone app, a desktop program. You describe it once with
-`defineEnvironment` (nodes with attributes, each with a matching weight and an opt-in `showToModel`, and the actions
-each node offers). The engine scores attributes, mints the node ids, and shows the model only ids, the attributes you
-marked `showToModel`, and each node's actions.
+`defineEnvironment` (nodes with attributes, each with a matching weight and optional `showToModel`, default `true`, and the actions
+each node offers). The engine scores attributes, mints the node ids, and shows the model only ids, shown
+attributes (all declared attributes except `showToModel: false` and node secrets), and each node's actions.
 
 Put the definition in a module that default-exports it, and point the engine at it:
 
@@ -55,10 +55,10 @@ const environment = defineEnvironment({
   title: "Small shop",
   runtime: "shop", // the name a FluxNode uses to say "run me here". You choose it.
   attributes: {
-    role: { weight: 10, showToModel: true },
-    label: { weight: 60, showToModel: true }
+    type: { weight: 10 },
+    label: { weight: 60 }
   },
-  identity: { idFrom: ["role", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
+  identity: { idFrom: ["type", "label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: {
     click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },

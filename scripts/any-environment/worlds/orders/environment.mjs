@@ -19,24 +19,24 @@ export default defineEnvironment({
 
   attributes: {
     // What sort of thing this is: an order, a slip, a field, a button, a notice, a reading, a list.
-    kind: { weight: 10, showToModel: true },
+    type: { weight: 10 },
     // An order's number, a slip's or a control's own name, a notice's words. Two orders never share one.
-    name: { weight: 50, compare: "exact", showToModel: true, modelFormat: "quoted" },
-    customer: { weight: 15, showToModel: true },
-    item: { weight: 15, showToModel: true },
+    name: { weight: 50, compare: "exact", modelFormat: "quoted" },
+    customer: { weight: 15 },
+    item: { weight: 15 },
     // These change as the desk is worked, so they carry no weight.
-    total: { showToModel: true },
-    status: { showToModel: true },
-    refunded: { showToModel: true },
-    weight: { showToModel: true },
-    receipts: { showToModel: true },
+    total: {},
+    status: {},
+    refunded: {},
+    weight: {},
+    receipts: {},
     // A slip's state ("printed" or "none"), a reading's value, a field's content (secret where it is a passphrase).
-    state: { showToModel: true },
-    value: { showToModel: true },
-    filled: { showToModel: true }
+    state: {},
+    value: {},
+    filled: {}
   },
 
-  identity: { idFrom: ["kind", "name"] },
+  identity: { idFrom: ["type", "name"] },
 
   actions: {
     enter: {

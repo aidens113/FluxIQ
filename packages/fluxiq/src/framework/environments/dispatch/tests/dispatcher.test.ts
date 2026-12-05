@@ -23,7 +23,7 @@ function thinContext() {
     id: "kiosk",
     title: "Ticket kiosk",
     runtime: "kiosk",
-    attributes: { role: { weight: 10, showToModel: true }, text: { showToModel: true }, handle: { weight: 40, compare: "exact" } },
+    attributes: { role: { weight: 10, showToModel: true }, text: { showToModel: true }, handle: { weight: 40, compare: "exact", showToModel: false } },
     identity: { idFrom: ["handle"] },
     actions: { tap: { description: "Tap a control.", params: z.object({ target: environmentNodeId() }) } },
     lastingAct: (call) => (call.nodes.target?.text === "Send" ? "send" : undefined),

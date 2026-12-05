@@ -6,12 +6,12 @@ import shop from "./shop.mjs";
 // `ref` is your own name for a node. FluxIQ hands it back to you and never shows it to the model.
 const pages = new Map([
   ["home", [
-    { ref: "mug-link", attributes: { kind: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
-    { ref: "notebook-link", attributes: { kind: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
+    { ref: "mug-link", attributes: { type: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
+    { ref: "notebook-link", attributes: { type: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
   ]],
-  ["mug", [{ ref: "buy-button", attributes: { kind: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
-  ["notebook", [{ ref: "buy-button", attributes: { kind: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
-  ["order-placed", [{ ref: "home-link", attributes: { kind: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
+  ["mug", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
+  ["notebook", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
+  ["order-placed", [{ ref: "home-link", attributes: { type: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
 ]);
 // Which page each node leads to.
 const leadsTo = new Map([["mug-link", "mug"], ["notebook-link", "notebook"], ["buy-button", "order-placed"], ["home-link", "home"]]);

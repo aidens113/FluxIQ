@@ -1,4 +1,4 @@
-// The browser-safe `FluxIQ.connect` (I-8): each credential kind, the local engine in open mode, and hosted,
+// The browser-safe `FluxIQ.connect` (I-8): each credential type, the local engine in open mode, and hosted,
 // self-hosted and cloud addresses all reached the same way; then every FluxNode route as it leaves the SDK.
 import { FLUXNODE_FLOW_EXPORT_FORMAT, type FluxNodeFlowExport } from "@fluxiq/contracts/fluxnode";
 import { describe, expect, it } from "vitest";
@@ -35,40 +35,40 @@ describe("FluxIQ.connect (browser-safe)", () => {
   });
 
   it("sends an api-key as a bearer key to a hosted address, using only its origin", async () => {
-    const call = await firstCall({ url: "https://getfluxiq.com/some/page?x=1", credential: { kind: "api-key", key: "fxk_live.0123456789abcdef" } });
+    const call = await firstCall({ url: "https://getfluxiq.com/some/page?x=1", credential: { type: "api-key", key: "fxk_live.0123456789abcdef" } });
     expect(call.url).toBe("https://getfluxiq.com/api/fluxnode/v1/runs/run_1");
     expect(call.headers).toEqual({ accept: "application/json", "fluxiq-client": "sdk", authorization: "Bearer fxk_live.0123456789abcdef" });
     expect(call.credentials).toBeUndefined();
   });
 
   it("sends a paired client's token as a bearer token to a self-hosted address", async () => {
-    const call = await firstCall({ url: "https://fluxiq.example.org:8443", credential: { kind: "paired-client", token: "pair_abc.def" } });
+    const call = await firstCall({ url: "https://fluxiq.example.org:8443", credential: { type: "paired-client", token: "pair_abc.def" } });
     expect(call.url).toBe("https://fluxiq.example.org:8443/api/fluxnode/v1/runs/run_1");
     expect(call.headers).toEqual({ accept: "application/json", "fluxiq-client": "sdk", authorization: "Bearer pair_abc.def" });
   });
 
   it("sends the panel session as the browser's cookie, with no token, to a cloud address", async () => {
-    const call = await firstCall({ url: "https://cloud.example.net", credential: { kind: "panel-session" } });
+    const call = await firstCall({ url: "https://cloud.example.net", credential: { type: "panel-session" } });
     expect(call.url).toBe("https://cloud.example.net/api/fluxnode/v1/runs/run_1");
     expect(call.headers).toEqual({ accept: "application/json", "fluxiq-client": "sdk" });
     expect(call.credentials).toBe("include");
   });
 
   it("takes a local panel on http loopback", async () => {
-    const call = await firstCall({ url: "http://localhost:3100", credential: { kind: "panel-session" } });
+    const call = await firstCall({ url: "http://localhost:3100", credential: { type: "panel-session" } });
     expect(call.url).toBe("http://localhost:3100/api/fluxnode/v1/runs/run_1");
     expect(call.credentials).toBe("include");
   });
 
   it("takes plain http to another machine only with allowUnencryptedConnection, and never with an api key", async () => {
-    const paired = { kind: "paired-client", token: "pair_1" } as const;
+    const paired = { type: "paired-client", token: "pair_1" } as const;
     const lan = "http://192.168.1.10:3000";
     expect((await refusal({ url: lan, credential: paired })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
     expect((await refusal({ url: lan, credential: paired, allowUnencryptedConnection: false })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
     const call = await firstCall({ url: `${lan}/some/page`, credential: paired, allowUnencryptedConnection: true });
     expect(call.url).toBe("http://192.168.1.10:3000/api/fluxnode/v1/runs/run_1");
     expect(call.headers.authorization).toBe("Bearer pair_1");
-    const withKey = await refusal({ url: lan, credential: { kind: "api-key", key: "fxk_live.0123456789abcdef" }, allowUnencryptedConnection: true });
+    const withKey = await refusal({ url: lan, credential: { type: "api-key", key: "fxk_live.0123456789abcdef" }, allowUnencryptedConnection: true });
     expect(withKey.code).toBe("connection");
     expect(withKey.message).toMatch(/never allowed with an API key/u);
   });
@@ -76,7 +76,7 @@ describe("FluxIQ.connect (browser-safe)", () => {
   it("leaves https and loopback as they were when allowUnencryptedConnection is given, and still refuses bad addresses", async () => {
     expect((await firstCall({ url: "https://getfluxiq.com", allowUnencryptedConnection: true })).url).toBe("https://getfluxiq.com/api/fluxnode/v1/runs/run_1");
     expect((await firstCall({ url: "http://localhost:3100", allowUnencryptedConnection: true })).url).toBe("http://localhost:3100/api/fluxnode/v1/runs/run_1");
-    const key = { kind: "api-key", key: "fxk_live.0123456789abcdef" } as const;
+    const key = { type: "api-key", key: "fxk_live.0123456789abcdef" } as const;
     expect((await firstCall({ url: "https://getfluxiq.com", credential: key, allowUnencryptedConnection: true })).headers.authorization).toBe("Bearer fxk_live.0123456789abcdef");
     expect((await refusal({ url: "http://user:pw@192.168.1.10:3000", allowUnencryptedConnection: true })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
     expect((await refusal({ url: "ftp://192.168.1.10", allowUnencryptedConnection: true })).issues.map((issue) => issue.code)).toEqual(["connection.url"]);
@@ -84,15 +84,15 @@ describe("FluxIQ.connect (browser-safe)", () => {
 
   it("refuses a signing key, which must never leave the program, before any request", async () => {
     const pem = generateKeyPair().privateKeyPem;
-    expect((await refusal({ credential: { kind: "api-key", key: pem } })).code).toBe("key_unreadable");
-    expect((await refusal({ credential: { kind: "api-key", key: "fxkey1.AAAA" } })).code).toBe("key_unreadable");
+    expect((await refusal({ credential: { type: "api-key", key: pem } })).code).toBe("key_unreadable");
+    expect((await refusal({ credential: { type: "api-key", key: "fxkey1.AAAA" } })).code).toBe("key_unreadable");
   });
 
   it("refuses plain http off this computer, a bad credential, and the Node conveniences", async () => {
-    const lan = await refusal({ url: "http://192.168.1.10:3000", credential: { kind: "paired-client", token: "t" } });
+    const lan = await refusal({ url: "http://192.168.1.10:3000", credential: { type: "paired-client", token: "t" } });
     expect(lan.code).toBe("connection");
     expect(lan.issues.map((issue) => issue.code)).toEqual(["connection.url"]);
-    expect((await refusal({ credential: { kind: "paired-client", token: "has space" } })).issues.map((issue) => issue.code)).toEqual(["connection.token_form"]);
+    expect((await refusal({ credential: { type: "paired-client", token: "has space" } })).issues.map((issue) => issue.code)).toEqual(["connection.token_form"]);
     const node = await refusal({ apiKey: "fxk_live.x" });
     expect(node.message).toMatch(/apiKey/u);
     expect(node.hint).toMatch(/Node conveniences/u);
@@ -103,7 +103,7 @@ describe("FluxIQ.connect (browser-safe)", () => {
 describe("FluxIQ routes", () => {
   async function connected(settings?: FluxIQConnectOptions["settings"]) {
     const recorder = recordingFetch();
-    const options: FluxIQConnectOptions = { url: "https://getfluxiq.com", credential: { kind: "paired-client", token: "pair_1" }, fetch: recorder.fetch };
+    const options: FluxIQConnectOptions = { url: "https://getfluxiq.com", credential: { type: "paired-client", token: "pair_1" }, fetch: recorder.fetch };
     if (settings !== undefined) options.settings = settings;
     return { fluxiq: await FluxIQ.connect(options), calls: recorder.calls };
   }

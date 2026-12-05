@@ -15,7 +15,7 @@ export default defineEnvironment({
   // No view of this world ever holds a node. `defineEnvironment` still wants one attribute and an
   // identity made of it (`environment.empty_id_from`), so this one is declared and never sent.
   attributes: {
-    nothing: { weight: 1 }
+    nothing: { weight: 1, showToModel: false }
   },
   identity: { idFrom: ["nothing"] },
 

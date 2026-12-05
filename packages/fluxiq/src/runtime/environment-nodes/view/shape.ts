@@ -22,7 +22,7 @@ export function environmentNodeShape(node: EnvironmentNode, attributes: Environm
   return JSON.stringify({ ...(kind === undefined ? { shows: shown.map(({ name }) => name) } : { kind }), actions: node.actions ?? [] });
 }
 
-const isKind = (declaration: EnvironmentNodeAttributeDeclaration): boolean => declaration.showToModel === true && declaration.modelFormat === "value" && !saysHowItStands(declaration);
+const isKind = (declaration: EnvironmentNodeAttributeDeclaration): boolean => declaration.showToModel !== false && declaration.modelFormat === "value" && !saysHowItStands(declaration);
 
 /** It says how the node is now, not which kind it is. */
 const saysHowItStands = (declaration: EnvironmentNodeAttributeDeclaration): boolean => declaration.modelFormat === "flag" || declaration.state !== undefined || isEnvironmentNodeReference(declaration);

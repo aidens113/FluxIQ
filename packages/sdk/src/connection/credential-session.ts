@@ -1,4 +1,4 @@
-// How each credential kind authenticates a call, without signing anything: open mode,
+// How each credential type authenticates a call, without signing anything: open mode,
 // a bearer token, or the panel's cookie. A signing key is refused here; the Node entry
 // proves it by the key exchange before it reaches this point.
 
@@ -12,8 +12,8 @@ const HEADER_TOKEN = /^[\x21-\x7E]+$/u;
 /** The session for `credential`, and `include` credentials for the panel session. */
 export function credentialSession(credential: FluxIQServerCredential | undefined): { session: Session; credentials?: RequestCredentials } {
   if (credential === undefined) return { session: createOpenSession() };
-  if (credential.kind === "panel-session") return { session: createOpenSession(), credentials: "include" };
-  if (credential.kind === "paired-client") return { session: createBearerSession(credential.token) };
+  if (credential.type === "panel-session") return { session: createOpenSession(), credentials: "include" };
+  if (credential.type === "paired-client") return { session: createBearerSession(credential.token) };
   if (isSigningKeyText(credential.key)) {
     throw new SdkError("key_unreadable", "This api-key is a signing key (PEM, or fxkey1.), which proves itself by signing and is never sent. The browser-safe entry does not sign.", {
       hint: "Connect from Node with `@fluxiq/sdk`, which proves the key by the key exchange. In a web page use a paired-client token or the panel session; never put a private key in a page."

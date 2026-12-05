@@ -62,7 +62,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const fluxiq = await FluxIQ.connect({
   url: "https://panel.example.com",
-  credential: { kind: "paired-client", token }
+  credential: { type: "paired-client", token }
 });
 const { runs } = await fluxiq.listRuns({ limit: 5 });
 console.log(runs.map((run) => `${run.name} ${run.state}`));
@@ -76,7 +76,7 @@ import { FluxIQ } from "@fluxiq/sdk/client";
 export async function recentRuns(token: string): Promise<string[]> {
   const fluxiq = await FluxIQ.connect({
     url: "https://panel.example.com",
-    credential: { kind: "paired-client", token }
+    credential: { type: "paired-client", token }
   });
   const { runs } = await fluxiq.listRuns({ limit: 5 });
   return runs.map((run) => `${run.name} ${run.state}`);
@@ -97,7 +97,7 @@ if (key === undefined) throw new Error("Set FLUXIQ_KEY.");
 
 const fluxiq = await FluxIQ.connect({
   url: "https://fluxiq.internal.example.org",
-  credential: { kind: "api-key", key }
+  credential: { type: "api-key", key }
 });
 const { runs } = await fluxiq.listRuns({ limit: 5 });
 console.log(runs.map((run) => `${run.name} ${run.state}`));
@@ -118,7 +118,7 @@ import { FluxIQ } from "@fluxiq/sdk/client";
 export async function recentRunsFromThePanelPage(): Promise<string[]> {
   const fluxiq = await FluxIQ.connect({
     url: location.origin,
-    credential: { kind: "panel-session" }
+    credential: { type: "panel-session" }
   });
   const { runs } = await fluxiq.listRuns({ limit: 5 });
   return runs.map((run) => `${run.name} ${run.state}`);
@@ -178,10 +178,10 @@ noted. See [errors](../reference/errors.md#connection-issue-codes).
 | You wrote | Why it is refused |
 | --- | --- |
 | `url: "http://fluxiq.example.org"` | A plain `http://` address to another machine would send your credential across the network in clear. Use `https://`. Plain `http://` is allowed on this computer (`localhost`, `127.0.0.1` or `[::1]`), and on another machine only with [`allowUnencryptedConnection`](#a-plain-address-on-a-trusted-network). |
-| `allowUnencryptedConnection: true` together with `credential: { kind: "api-key", ... }` (or an API key from the Node chain) | The key would cross the network in clear, so it is never allowed. Use a `paired-client` token. |
+| `allowUnencryptedConnection: true` together with `credential: { type: "api-key", ... }` (or an API key from the Node chain) | The key would cross the network in clear, so it is never allowed. Use a `paired-client` token. |
 | `url: "https://user:secret@fluxiq.example.org"` or a `#fragment` | A user name, password or fragment in the address is refused. Put the credential in `credential`. |
 | A token in a start address, such as `start: "https://app.example/?token=..."` | Not a connection error, but never do it. A start address is stored with the FluxNode's spec and its learned Flow, so a token in it would be saved. Pass a secret as a secret input instead (see [the spec](../reference/spec.md#secret-inputs)). |
-| `credential: { kind: "api-key", key: "-----BEGIN PRIVATE KEY-----..." }` from `@fluxiq/sdk/client` | This entry never signs, and a private key must never be put in code people download (`key_unreadable`). Use `@fluxiq/sdk` in Node, or a paired-client token. |
+| `credential: { type: "api-key", key: "-----BEGIN PRIVATE KEY-----..." }` from `@fluxiq/sdk/client` | This entry never signs, and a private key must never be put in code people download (`key_unreadable`). Use `@fluxiq/sdk` in Node, or a paired-client token. |
 | `credential` together with `apiKey`, `keyFile` or `profile` | Two ways to name the key. Give one. |
 | `apiKey`, `keyFile`, `profile`, `env` or `cwd` from `@fluxiq/sdk/client` | Those are Node conveniences. Pass `credential` instead. |
 | A key in `fluxiq.config.json` | A project never holds a key (`key_insecure`). Name a profile instead. |
@@ -202,7 +202,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const fluxiq = await FluxIQ.connect({
   url: "http://192.168.1.10:3000",
-  credential: { kind: "paired-client", token },
+  credential: { type: "paired-client", token },
   allowUnencryptedConnection: true
 });
 ```
@@ -225,7 +225,7 @@ const notes = defineEnvironment({
   id: "notes",
   title: "Notes app",
   runtime: "android",
-  attributes: { label: { weight: 60, showToModel: true } },
+  attributes: { label: { weight: 60 } },
   identity: { idFrom: ["label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: { tap: { description: "Tap a control.", params: z.object({ target: environmentNodeId() }) } },
   guidance: { instructions: "Each line is one thing on the screen. Tap controls to move around." }
@@ -235,7 +235,7 @@ const token = process.env.FLUXIQ_PAIRED_TOKEN;
 if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 const client = createEnvironmentClient(notes, {
-  connection: { url: "wss://fluxiq.internal.example.org/client", credential: { kind: "paired-client", token } },
+  connection: { url: "wss://fluxiq.internal.example.org/client", credential: { type: "paired-client", token } },
   clientId: "notes-phone-1", // the id this client was approved with
   capture: () => ({ settled: true, nodes: [] }),
   perform: () => ({})
@@ -269,7 +269,7 @@ const bench = defineEnvironment({
   id: "bench",
   title: "Bench device",
   runtime: "bench",
-  attributes: { label: { weight: 60, showToModel: true } },
+  attributes: { label: { weight: 60 } },
   identity: { idFrom: ["label"], sameNodeAt: 0.5, ambiguousWithin: 0.15 },
   actions: { press: { description: "Press a button.", params: z.object({ target: environmentNodeId() }) } },
   guidance: { instructions: "Each line is one thing on the device's screen. Press buttons to move around." }
@@ -280,7 +280,7 @@ if (token === undefined) throw new Error("Set FLUXIQ_PAIRED_TOKEN.");
 
 // A trusted bench network with no TLS. The token crosses it in clear.
 const client = createEnvironmentClient(bench, {
-  connection: { url: "ws://192.168.1.20:4777/client", credential: { kind: "paired-client", token } },
+  connection: { url: "ws://192.168.1.20:4777/client", credential: { type: "paired-client", token } },
   clientId: "bench-1", // the id this client was approved with
   allowUnencryptedConnection: true,
   capture: () => ({ settled: true, nodes: [] }),

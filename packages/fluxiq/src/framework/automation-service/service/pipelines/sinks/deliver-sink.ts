@@ -22,7 +22,7 @@ export async function deliverSink(stepId: string, sink: DataSink, records: reado
   if (!checked.success) throw new PipelineError("pipeline.bad_sink", `Step "${stepId}": ${checked.error.issues[0]?.message ?? "the sink is not valid."}`, stepId);
   const target = checked.data;
   const rows = records.map((record) => record.data);
-  switch (target.kind) {
+  switch (target.type) {
     case "dataset": {
       if (context.ports.writeDataset === undefined) throw missing("writeDataset", stepId);
       return context.ports.writeDataset(target.name, rows);

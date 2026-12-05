@@ -11,10 +11,10 @@ const VALUE_COLUMN = "value";
 
 /**
  * A bare list of rows, for a client that declares no columns: every key any row
- * holds is a column. Nobody declared them, so the environment's own opt-in says
- * what the model is shown: a key that names an attribute the environment shows,
- * and any other only as far as its values are nodes, which are shown by their
- * attributes' opt-in (`node` columns, where every value is one). Every other key
+ * holds is a column. Nobody declared them, so the environment's `showToModel`
+ * setting says what the model is shown: a key that names an attribute the
+ * environment shows, and any other only as far as its values are nodes, which are
+ * shown by their shown attributes (`node` columns, where every value is one). Every other key
  * is `hidden`: captured whole and shown to nobody. An entry that is not an
  * object is a row of one column, `value`. Where every entry is an environment
  * node, a row is the attributes the environment shows of it, its children, and

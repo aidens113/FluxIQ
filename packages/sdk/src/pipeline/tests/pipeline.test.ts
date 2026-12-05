@@ -17,7 +17,7 @@ describe("pipeline()", () => {
       .sort([{ field: "sku" }])
       .limit(10)
       .validate({ type: "object", properties: { sku: { type: "string" } }, required: ["sku"] })
-      .sink({ kind: "file", format: "csv", path: "exports/report.csv" })
+      .sink({ type: "file", format: "csv", path: "exports/report.csv" })
       .build();
     expect(parseDataPipeline(built.definition).ok).toBe(true);
     expect(built.definition.steps.map((step) => step.id)).toEqual(["map-1", "filter-2", "dedupe-3", "sort-4", "limit-5", "validate-6", "sink-7"]);
@@ -30,7 +30,7 @@ describe("pipeline()", () => {
     const built = pipeline("market.report").fromDataset("listings").transform({ fn: (records) => records.map((record) => ({ ...record, seen: true })), batchSize: 50 }).sink((records) => void seen.push(records.length)).build();
     expect(built.definition.steps).toMatchObject([
       { kind: "transform", callback: "transform1", batchSize: 50 },
-      { kind: "sink", to: { kind: "sdk", callback: "sink2" } }
+      { kind: "sink", to: { type: "sdk", callback: "sink2" } }
     ]);
     expect(Object.keys(built.callbacks)).toEqual(["transform1", "sink2"]);
     expect(await built.callbacks.transform1?.([{ a: 1 }])).toEqual([{ a: 1, seen: true }]);

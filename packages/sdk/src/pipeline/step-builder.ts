@@ -102,7 +102,7 @@ export class PipelineBuilder {
       await to(records);
       return records;
     });
-    return this.#add("sink", options, { to: { kind: "sdk", callback } });
+    return this.#add("sink", options, { to: { type: "sdk", callback } });
   }
 
   /** The type the final records are checked against. */

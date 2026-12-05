@@ -219,7 +219,7 @@ describe("outlineFlow", () => {
       step("cheap", { kind: "filter", where: { op: "lte", args: [{ field: "price" }, { value: 20 }] } }),
       step("order", { kind: "sort", by: [{ field: "price", order: "asc" }] }),
       step("top", { kind: "limit", count: 10 }),
-      step("keep", { kind: "sink", to: { kind: "dataset", name: "cheapest" } })
+      step("keep", { kind: "sink", to: { type: "dataset", name: "cheapest" } })
     ];
     const outline = outlineFlow(graph(nodes, chain("__source", "cheap", "order", "top", "keep")));
     expect(readable(outline)).toEqual([

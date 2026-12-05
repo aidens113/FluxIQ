@@ -39,15 +39,15 @@ export default defineEnvironment({
 
   // What the client reports for each thing on the page.
   attributes: {
-    kind: { weight: 10, showToModel: true },
-    key: { weight: 40, compare: "exact" },
-    text: { weight: 60, showToModel: true, modelFormat: "quoted" },
-    selected: { showToModel: true },
-    bounds: { weight: 5 } // a box: { x, y, width, height }
+    type: { weight: 10 },
+    key: { weight: 40, compare: "exact", showToModel: false },
+    text: { weight: 60, modelFormat: "quoted" },
+    selected: {},
+    bounds: { weight: 5, showToModel: false } // a box: { x, y, width, height }
   },
 
-  // An id is made from kind and key. A node counts as the same one from 0.5 up.
-  identity: { idFrom: ["kind", "key"], sameNodeAt: 0.5 },
+  // An id is made from type and key. A node counts as the same one from 0.5 up.
+  identity: { idFrom: ["type", "key"], sameNodeAt: 0.5 },
 
   // What the client can do. Each action is a library node named shop.<action>.
   actions: {
@@ -89,11 +89,11 @@ Each attribute has up to four settings.
 | --- | --- |
 | `weight` | How much the attribute counts when Core decides whether two readings are the same node. Absent or 0 means it does not count. |
 | `compare` | How two values are compared: `exact`, `loose`, `text`, `path`, `set`, `pairs` or `bounds`. Left out, it follows the value: a string is `text`, a number or flag is `exact`. |
-| `showToModel` | The model sees this attribute. It is opt-in: absent means the model never sees it. |
+| `showToModel` | Whether the model sees this attribute. Defaults to `true`; set `false` so the model never sees it. |
 | `modelFormat` | How a shown attribute is written: `named` (`text="x"`, the default), `value`, `quoted`, `flag` (the bare name when true) or `node` (the value is another node's `ref`, or a list of them, and the model reads that node's id; never weighted, never in `idFrom`). |
 
-You decide which attributes a model sees. In the shop, `kind`, `text` and `selected` are shown.
-`key` and `bounds` are not, but `key` still feeds the id and the matching.
+You decide which attributes a model sees. In the shop, `type`, `text` and `selected` omit `showToModel` (so they are shown).
+`key` and `bounds` set `showToModel: false` so they are hidden, while `key` still feeds the id and the matching.
 
 ### Identity
 
@@ -104,22 +104,22 @@ the weights, and keeps the id if the match is clear and at least `sameNodeAt`.
 
 ## What the model sees, and never sees
 
-The model reads the screen as lines. Each has an id, then the attributes you marked
-`showToModel`, in the order declared, then the node's actions after a middle dot:
+The model reads the screen as lines. Each has an id, then the shown attributes
+(those without `showToModel: false` or node secrets), in the order declared, then the node's actions after a middle dot:
 
 ```
-[nq4bx] kind="list"
-  [n7hd2] kind="item" "Coffee mug" selected=false · click, read
-  [nfw3k] kind="item" "Notebook" selected=true · click, read
-[nc6vm] kind="button" "Buy" · click
-[n3p5e] kind="field" "Name for the order" · type, read
+[nq4bx] type="list"
+  [n7hd2] type="item" "Coffee mug" selected=false · click, read
+  [nfw3k] type="item" "Notebook" selected=true · click, read
+[nc6vm] type="button" "Buy" · click
+[n3p5e] type="field" "Name for the order" · type, read
 ```
 
 The model:
 
-- **sees** ids, the attributes marked `showToModel`, and each node's actions;
-- **never sees** the client's own pointer to a node (its `ref`), any attribute you did not mark
-  `showToModel`, a secret value, or the raw data the client read the screen from.
+- **sees** ids, the declared attributes that do not set `showToModel: false`, and each node's actions;
+- **never sees** the client's own pointer to a node (its `ref`), any attribute with
+  `showToModel: false`, any undeclared attribute, a secret value, or the raw data the client read the screen from.
 
 The model names a node only by its id. Core refuses a call whose id was never shown, whose node
 is gone, or whose node no longer reads as it did when shown, and the model is then shown the
@@ -139,8 +139,8 @@ export default defineEnvironment({
   id: "shop",
   title: "Small shop",
   runtime: "shop",
-  attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
-  identity: { idFrom: ["kind", "text"] },
+  attributes: { type: { weight: 10 }, text: { weight: 60 } },
+  identity: { idFrom: ["type", "text"] },
   actions: {
     click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) }
   },
@@ -175,8 +175,8 @@ const environment = defineEnvironment({
   id: "shop",
   title: "Small shop",
   runtime: "shop",
-  attributes: { kind: { weight: 10, showToModel: true }, text: { weight: 60, showToModel: true } },
-  identity: { idFrom: ["kind", "text"] },
+  attributes: { type: { weight: 10 }, text: { weight: 60 } },
+  identity: { idFrom: ["type", "text"] },
   actions: {},
   guidance: { instructions: "You are working a small online shop." }
 });
@@ -201,8 +201,8 @@ const environment = defineEnvironment({
   id: "shop",
   title: "Small shop",
   runtime: "shop",
-  attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
-  identity: { idFrom: ["kind", "key"] },
+  attributes: { type: { weight: 10 }, key: { weight: 40, compare: "exact", showToModel: false }, text: { weight: 60 } },
+  identity: { idFrom: ["type", "key"] },
   actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
   guidance: { instructions: "You are working a small online shop." }
 });
@@ -223,7 +223,7 @@ const client = createEnvironmentClient(environment, {
     settled: await site.idle(),
     nodes: (await site.controls()).map((control) => ({
       ref: control.pointer,
-      attributes: { kind: control.kind, key: control.key, text: control.text },
+      attributes: { type: control.kind, key: control.key, text: control.text },
       actions: control.clickable ? ["click"] : []
     }))
   }),
@@ -246,7 +246,7 @@ Things to know:
   connects with another is asked to pair again after every reconnect. The approval's token is kept in memory
   unless you pass a `tokenStorage`, so a client that restarts needs one to stay approved.
 - With no `credential`, the client asks to be paired and a person approves it in the panel. Give
-  it a `{ kind: "paired-client", token }` credential once you have a token. `panel-session` also
+  it a `{ type: "paired-client", token }` credential once you have a token. `panel-session` also
   works. `createEnvironmentClient` refuses the `api-key` credential today.
 - A `wss:` or `https:` address may name any machine. A `ws:` or `http:` address works only for a
   server on the same machine as the client. For a server on a trusted local network, set
@@ -313,14 +313,14 @@ const environment = defineEnvironment({
   id: "shop",
   title: "Small shop",
   runtime: "shop",
-  attributes: { kind: { weight: 10, showToModel: true }, key: { weight: 40, compare: "exact" }, text: { weight: 60, showToModel: true } },
-  identity: { idFrom: ["kind", "key"] },
+  attributes: { type: { weight: 10 }, key: { weight: 40, compare: "exact", showToModel: false }, text: { weight: 60 } },
+  identity: { idFrom: ["type", "key"] },
   actions: { click: { description: "Click a link or a button.", params: z.object({ target: environmentNodeId() }) } },
   guidance: { instructions: "You are working a small online shop." }
 });
 
-const mugLink = { ref: "b1", attributes: { kind: "link", key: "mug", text: "Coffee mug" }, actions: ["click"] };
-const buyButton = { ref: "b2", attributes: { kind: "button", key: "buy", text: "Buy" }, actions: ["click"] };
+const mugLink = { ref: "b1", attributes: { type: "link", key: "mug", text: "Coffee mug" }, actions: ["click"] };
+const buyButton = { ref: "b2", attributes: { type: "button", key: "buy", text: "Buy" }, actions: ["click"] };
 
 it("moves from the home page to the product page", async () => {
   const client = createTestEnvironmentClient(environment, {
@@ -430,7 +430,7 @@ Things to know:
   refused before anything is made.
 - The model reads a recording's description and each of its steps, in order. A step says the act
   (the last word of its event type, `clicked` here), the node it was done on as the model sees nodes
-  (the attributes you mark `showToModel`, written as a view writes them), and whether it put a
+  (all declared attributes except `showToModel: false` and node secrets, written as a view writes them), and whether it put a
   value in. It never says the value typed or chosen, a node's `ref`, an attribute the model is not
   shown, or a `state` attribute. A step on a node with a `secret` attribute is left out and only
   counted, and so is one whose node's words read like a password or a card. A recorded node carries

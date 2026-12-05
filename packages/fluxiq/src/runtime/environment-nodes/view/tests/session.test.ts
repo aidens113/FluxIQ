@@ -132,7 +132,7 @@ describe("EnvironmentViewSession, a node against what was shown under its id", (
 
 describe("EnvironmentViewSession, identity the model was never shown", () => {
   // `entry` and `count` are weighted and compared exactly (one declared, one a number); `handle` makes the id and has no weight.
-  const attributes: EnvironmentNodeAttributes = { label: { showToModel: true, modelFormat: "quoted" }, entry: { weight: 30, compare: "exact" }, count: { weight: 2 }, handle: { compare: "exact" }, note: { weight: 3 } };
+  const attributes: EnvironmentNodeAttributes = { label: { showToModel: true, modelFormat: "quoted" }, entry: { weight: 30, compare: "exact", showToModel: false }, count: { weight: 2, showToModel: false }, handle: { compare: "exact", showToModel: false }, note: { weight: 3, showToModel: false } };
   const node = (ref: string, extra: EnvironmentNodeAttributeMap): EnvironmentNode => ({ ref, attributes: { label: "Remove", ...extra }, actions: ["remove"] });
   const shown = node("r", { entry: "A-1", count: 3, handle: "h-1", note: "first" });
   const session = () => {

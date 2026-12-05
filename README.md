@@ -75,15 +75,15 @@ export default defineEnvironment({
 
   // What your client reports about each environment node (each link or button on the page).
   // `weight`: how much this counts when FluxIQ looks for the same node again later.
-  // `showToModel`: the model may read it. Leave it out and the model never sees it.
+  // `showToModel`: shown to the model by default. Set `false` so the model never sees it.
   attributes: {
-    kind: { weight: 10, showToModel: true },
-    text: { weight: 60, showToModel: true },
-    name: { weight: 30 }
+    type: { weight: 10 },
+    text: { weight: 60 },
+    name: { weight: 30, showToModel: false }
   },
 
   // The attributes that identify a node. FluxIQ makes each node's id from them.
-  identity: { idFrom: ["kind", "name"] },
+  identity: { idFrom: ["type", "name"] },
 
   // What your client can do. `target` is the node to do it to.
   actions: {
@@ -110,12 +110,12 @@ import shop from "./shop.mjs";
 // `ref` is your own name for a node. FluxIQ hands it back to you and never shows it to the model.
 const pages = new Map([
   ["home", [
-    { ref: "mug-link", attributes: { kind: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
-    { ref: "notebook-link", attributes: { kind: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
+    { ref: "mug-link", attributes: { type: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
+    { ref: "notebook-link", attributes: { type: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
   ]],
-  ["mug", [{ ref: "buy-button", attributes: { kind: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
-  ["notebook", [{ ref: "buy-button", attributes: { kind: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
-  ["order-placed", [{ ref: "home-link", attributes: { kind: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
+  ["mug", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
+  ["notebook", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
+  ["order-placed", [{ ref: "home-link", attributes: { type: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
 ]);
 // Which page each node leads to.
 const leadsTo = new Map([["mug-link", "mug"], ["notebook-link", "notebook"], ["buy-button", "order-placed"], ["home-link", "home"]]);
@@ -236,10 +236,10 @@ as it does it: `click mug-link`, `buy buy-button`, `click home-link`. All the mo
 this one:
 
 ```text
-[n7hd2] kind="link" text="Coffee mug, 12.50" · click
+[n7hd2] type="link" text="Coffee mug, 12.50" · click
 ```
 
-That is the node's id, the attributes you marked `showToModel`, and its actions. It never saw `ref` or `name`.
+That is the node's id, its shown attributes, and its actions. It never saw `ref` or `name` (because `name` sets `showToModel: false`).
 
 ### 8. Run it again
 
@@ -333,10 +333,10 @@ import { FluxIQ } from "@fluxiq/sdk";
 const local = await FluxIQ.connect();
 
 // The hosted service, with an API key you made in its panel.
-const hosted = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key: process.env["FLUXIQ_KEY"] ?? "" } });
+const hosted = await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { type: "api-key", key: process.env["FLUXIQ_KEY"] ?? "" } });
 
 // A self-hosted or cloud server, with the token of a client a person approved.
-const own = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "paired-client", token: process.env["FLUXIQ_TOKEN"] ?? "" } });
+const own = await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { type: "paired-client", token: process.env["FLUXIQ_TOKEN"] ?? "" } });
 
 console.log(local.url, hosted.url, own.url);
 ```
@@ -381,8 +381,8 @@ import { createTestEnvironmentClient } from "@fluxiq/client-gateway-websocket";
 import shop from "./shop.mjs";
 
 // Two recorded pages, and what moves the shop from one to the other.
-const mugLink = { ref: "mug-link", attributes: { kind: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] };
-const buyButton = { ref: "buy-button", attributes: { kind: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] };
+const mugLink = { ref: "mug-link", attributes: { type: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] };
+const buyButton = { ref: "buy-button", attributes: { type: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] };
 const client = createTestEnvironmentClient(shop, {
   // `screens` is the option's name whatever the environment is. Here each one is a page.
   screens: { home: { settled: true, nodes: [mugLink] }, mug: { settled: true, nodes: [buyButton] } },

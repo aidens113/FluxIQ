@@ -17,7 +17,7 @@ export function pipelineScenario(options: { endBudgetOut?: boolean } = {}): Scen
     let records = (field.reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], run.inputs) ?? []) as JsonObject[];
     let asked = 0;
     for (const step of pipeline.steps) {
-      const callback = step.kind === "transform" ? step.callback : step.kind === "sink" && step.to.kind === "sdk" ? step.to.callback : undefined;
+      const callback = step.kind === "transform" ? step.callback : step.kind === "sink" && step.to.type === "sdk" ? step.to.callback : undefined;
       if (callback === undefined) continue;
       asked += 1;
       const eventId = `transform_${asked}`;

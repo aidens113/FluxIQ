@@ -19,7 +19,7 @@ afterEach(async () => {
 describe("FluxIQ.connect (Node)", () => {
   it("proves a signing api-key credential by the key exchange and never sends the key", async () => {
     keyed = await startKeyedEngine({ scenario: checkedListingsScenario() });
-    const fluxiq = await FluxIQ.connect({ url: keyed.engine.url, credential: { kind: "api-key", key: keyed.privateKeyPem }, env: {}, cwd: process.cwd() });
+    const fluxiq = await FluxIQ.connect({ url: keyed.engine.url, credential: { type: "api-key", key: keyed.privateKeyPem }, env: {}, cwd: process.cwd() });
     expect(fluxiq).toBeInstanceOf(BrowserFluxIQ);
     const run = await fluxiq.run(listingsNode(), { query: "lens hood", country: "UK", count: 3 });
     expect(run.status).toBe("achieved");
@@ -30,13 +30,13 @@ describe("FluxIQ.connect (Node)", () => {
 
   it("uses a bearer credential as given, at the address FLUXIQ_ENDPOINT names", async () => {
     const recorder = recordingFetch();
-    const fluxiq = await FluxIQ.connect({ credential: { kind: "paired-client", token: "pair_9" }, env: { FLUXIQ_ENDPOINT: "https://fluxiq.example.org" }, cwd: process.cwd(), fetch: recorder.fetch });
+    const fluxiq = await FluxIQ.connect({ credential: { type: "paired-client", token: "pair_9" }, env: { FLUXIQ_ENDPOINT: "https://fluxiq.example.org" }, cwd: process.cwd(), fetch: recorder.fetch });
     await fluxiq.getRun("run_1");
     expect(recorder.calls.map((call) => [call.url, call.headers.authorization])).toEqual([["https://fluxiq.example.org/api/fluxnode/v1/runs/run_1", "Bearer pair_9"]]);
   });
 
   it("refuses a credential beside apiKey, keyFile or profile", async () => {
-    const error = await FluxIQ.connect({ credential: { kind: "panel-session" }, profile: "default", env: {}, cwd: process.cwd() }).catch((caught: unknown) => caught);
+    const error = await FluxIQ.connect({ credential: { type: "panel-session" }, profile: "default", env: {}, cwd: process.cwd() }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SdkError);
     expect((error as SdkError).code).toBe("connection");
   });
@@ -50,7 +50,7 @@ describe("FluxIQ.connect (Node)", () => {
   it("takes a plain-http address off this computer only with allowUnencryptedConnection, and never with a key", async () => {
     const recorder = recordingFetch();
     const env = { FLUXIQ_ENDPOINT: "http://10.0.0.5:3000" };
-    const fluxiq = await FluxIQ.connect({ credential: { kind: "paired-client", token: "pair_9" }, env, cwd: process.cwd(), fetch: recorder.fetch, allowUnencryptedConnection: true });
+    const fluxiq = await FluxIQ.connect({ credential: { type: "paired-client", token: "pair_9" }, env, cwd: process.cwd(), fetch: recorder.fetch, allowUnencryptedConnection: true });
     await fluxiq.getRun("run_1");
     expect(recorder.calls.map((call) => call.url)).toEqual(["http://10.0.0.5:3000/api/fluxnode/v1/runs/run_1"]);
     const withKey = await FluxIQ.connect({ apiKey: generateKeyPair().privateKeyPem, env, cwd: process.cwd(), allowUnencryptedConnection: true }).catch((caught: unknown) => caught);

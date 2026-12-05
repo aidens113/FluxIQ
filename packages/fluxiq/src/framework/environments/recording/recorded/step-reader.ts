@@ -1,4 +1,4 @@
-import { isEnvironmentNodeReference, type Environment, type EnvironmentNode, type EnvironmentNodeAttributeDeclaration, type EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
+import { environmentNodeSecretNames, isEnvironmentNodeReference, type Environment, type EnvironmentNode, type EnvironmentNodeAttributeDeclaration, type EnvironmentNodeAttributes } from "@fluxiq/contracts/environment-nodes";
 import { screenedEnvironmentViewText, writtenEnvironmentAttributes } from "../../../../runtime/environment-nodes/index.ts";
 import type { AutomationStudioRecordedStepReader } from "../../../automation-service/nodes/index.ts";
 import { environmentMappedAct } from "./mapped-act.ts";
@@ -71,9 +71,10 @@ function without(attributes: EnvironmentNodeAttributes, name: string | undefined
 
 /** The node's first shown attribute written as a bare value, screened: the kind of thing it is, and its name. */
 function roleOf(environment: Environment, node: EnvironmentNode): { name: string; text: string } | undefined {
+  const isSecret = environmentNodeSecretNames(node as unknown as Record<string, unknown>);
   for (const [name, declared] of Object.entries(environment.attributes)) {
-    if (declared.showToModel !== true || declared.state !== undefined || isEnvironmentNodeReference(declared) || declared.modelFormat !== "value") continue;
-    if (!Object.hasOwn(node.attributes, name) || (node.secret ?? []).includes(name)) continue;
+    if (declared.showToModel === false || declared.state !== undefined || isEnvironmentNodeReference(declared) || declared.modelFormat !== "value") continue;
+    if (!Object.hasOwn(node.attributes, name) || isSecret?.(name)) continue;
     const value = node.attributes[name];
     const text = typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
     if (text && screenedEnvironmentViewText(text) === text) return { name, text };
@@ -87,8 +88,9 @@ function marksSecret(node: EnvironmentNode): boolean {
 }
 
 function identityWords(environment: Environment, node: EnvironmentNode, said: EnvironmentNodeAttributes): string[] {
+  const isSecret = environmentNodeSecretNames(node as unknown as Record<string, unknown>);
   return Object.entries(environment.attributes).flatMap(([name, declared]) => {
-    if (declared.state !== undefined || isEnvironmentNodeReference(declared) || !Object.hasOwn(node.attributes, name) || (node.secret ?? []).includes(name)) return [];
+    if (declared.state !== undefined || isEnvironmentNodeReference(declared) || !Object.hasOwn(node.attributes, name) || isSecret?.(name)) return [];
     if (!((declared.weight ?? 0) > 0 || Object.hasOwn(said, name))) return [];
     const value = node.attributes[name];
     return typeof value === "string" ? [value] : [];

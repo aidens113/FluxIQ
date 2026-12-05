@@ -11,15 +11,15 @@ export default defineEnvironment({
 
   // What your client reports about each environment node (each link or button on the page).
   // `weight`: how much this counts when FluxIQ looks for the same node again later.
-  // `showToModel`: the model may read it. Leave it out and the model never sees it.
+  // `showToModel`: shown to the model by default. Set `false` so the model never sees it.
   attributes: {
-    kind: { weight: 10, showToModel: true },
-    text: { weight: 60, showToModel: true },
-    name: { weight: 30 }
+    type: { weight: 10 },
+    text: { weight: 60 },
+    name: { weight: 30, showToModel: false }
   },
 
   // The attributes that identify a node. FluxIQ makes each node's id from them.
-  identity: { idFrom: ["kind", "name"] },
+  identity: { idFrom: ["type", "name"] },
 
   // What your client can do. `target` is the node to do it to.
   actions: {

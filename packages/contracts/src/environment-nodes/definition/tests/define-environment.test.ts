@@ -87,6 +87,7 @@ describe("defineEnvironment", () => {
     expect(codeOf({ ...base(), attributes: { kind: { compare: wrong("fuzzy") } } })).toBe("environment.invalid_compare");
     expect(codeOf({ ...base(), attributes: { kind: { modelFormat: wrong("bare") } } })).toBe("environment.invalid_model_format");
     expect(codeOf({ ...base(), attributes: { kind: { showToModel: wrong("yes") } } })).toBe("environment.invalid_attribute");
+    expect(defineEnvironment({ ...base(), attributes: { ...base().attributes, internal: { showToModel: false } } }).attributes.internal).toEqual({ showToModel: false });
     expect(codeOf({ ...base(), guidance: { instructions: "" } })).toBe("environment.invalid_guidance");
     expect(codeOf({ ...base(), words: { view: "", node: "cell" } })).toBe("environment.invalid_words");
     expect(codeOf({ ...base(), scope: { allows: wrong("yes") } })).toBe("environment.invalid_scope");

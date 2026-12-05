@@ -13,7 +13,7 @@ export type EnvironmentNodeAttributeDeclaration = {
    * whose paths use other punctuation lists it here.
    */
   separators?: string;
-  /** The model sees it; absent or false means never. */
+  /** Shown to the model unless explicitly `false`. */
   showToModel?: boolean;
   /**
    * When shown: `name="value"` (default), the value alone (quoted unless it is one plain word), `"value"`, `flag` (the bare name when true, nothing when

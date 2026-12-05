@@ -6,8 +6,8 @@ import { testIds } from "../../tests/support.ts";
 const ATTRIBUTES: EnvironmentNodeAttributes = {
   label: { showToModel: true, modelFormat: "quoted" },
   "covered-by": { showToModel: true, modelFormat: "node" },
-  owner: { modelFormat: "node" },
-  key: { weight: 1 }
+  owner: { showToModel: false, modelFormat: "node" },
+  key: { weight: 1, showToModel: false }
 };
 const render = (nodes: EnvironmentNode[]) => renderEnvironmentView({ nodes, settled: true }, testIds(nodes), { attributes: ATTRIBUTES });
 const cover: EnvironmentNode = { ref: "ref-cover-marker", attributes: { label: "Notice" }, actions: ["close"] };

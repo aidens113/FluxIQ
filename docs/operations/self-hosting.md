@@ -181,7 +181,7 @@ import { FluxIQ } from "@fluxiq/sdk";
 
 const fluxiq = await FluxIQ.connect({
   url: "https://fluxiq.example.org",
-  credential: { kind: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
+  credential: { type: "api-key", key: process.env["MY_FLUXIQ_KEY"] ?? "" }
 });
 ```
 
@@ -196,9 +196,9 @@ const fluxiq = await FluxIQ.connect({
   `FLUXIQ_ENDPOINT`, then that profile.
 - In a browser, import `@fluxiq/sdk/client`, which adds none of the Node
   conveniences. A page the panel serves can use
-  `{ kind: "panel-session" }` and the panel's own cookie.
+  `{ type: "panel-session" }` and the panel's own cookie.
 - A client that was paired (any client app, an environment client) uses
-  `{ kind: "paired-client", token }`. A person approves the pairing in the
+  `{ type: "paired-client", token }`. A person approves the pairing in the
   panel.
 
 An environment client (a program that hosts an environment and acts on it)

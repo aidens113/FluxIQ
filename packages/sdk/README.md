@@ -74,9 +74,9 @@ import { FluxIQ } from "@fluxiq/sdk/client"; // browser-safe; `@fluxiq/sdk` in N
 
 export async function connectEverywhere(key: string, token: string) {
   await FluxIQ.connect(); // the local engine, open mode
-  await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { kind: "api-key", key } });
-  await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { kind: "paired-client", token } });
-  return FluxIQ.connect({ url: location.origin, credential: { kind: "panel-session" } }); // the panel's own cookie
+  await FluxIQ.connect({ url: "https://getfluxiq.com", credential: { type: "api-key", key } });
+  await FluxIQ.connect({ url: "https://fluxiq.example.org", credential: { type: "paired-client", token } });
+  return FluxIQ.connect({ url: location.origin, credential: { type: "panel-session" } }); // the panel's own cookie
 }
 ```
 

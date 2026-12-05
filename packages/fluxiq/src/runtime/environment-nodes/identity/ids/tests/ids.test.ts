@@ -60,7 +60,7 @@ describe("EnvironmentNodeIds", () => {
 
   it("depends on the key Core holds, so an id is never the plain digest of its idFrom values", () => {
     // `pin` makes the id, is shown to no model and is not marked secret.
-    const rules: EnvironmentNodeRules = { environmentId: "kiosk", attributes: { pin: { weight: 10, compare: "exact" }, text: { weight: 24, showToModel: true } }, identity: { idFrom: ["pin"] } };
+    const rules: EnvironmentNodeRules = { environmentId: "kiosk", attributes: { pin: { weight: 10, compare: "exact", showToModel: false }, text: { weight: 24, showToModel: true } }, identity: { idFrom: ["pin"] } };
     const nodes = ["4821", "0000", "1234", "9999"].map((pin, index) => ({ ref: `r${String(index)}`, attributes: { pin, text: "Field" } }));
     const ids = fresh(rules).assign(view(...nodes));
     for (const node of nodes) {

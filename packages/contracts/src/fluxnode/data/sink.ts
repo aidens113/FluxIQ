@@ -27,11 +27,11 @@ function isWebhookAddress(value: string): boolean {
  *   credentials in the address;
  * - `sdk`: a callback the program registered.
  */
-export const dataSinkSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("dataset"), name: fluxNodeFieldSchemas.shortText }).strict(),
-  z.object({ kind: z.literal("file"), format: z.enum(["json", "csv"]), path: z.string().regex(RELATIVE_FILE, "A relative path with no \"..\", such as \"exports/listings.csv\".") }).strict(),
-  z.object({ kind: z.literal("webhook"), url: z.string().max(2048).refine(isWebhookAddress, "An https address with no credentials in it (http only for localhost).") }).strict(),
-  z.object({ kind: z.literal("sdk"), callback: sdkCallbackNameSchema }).strict()
+export const dataSinkSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("dataset"), name: fluxNodeFieldSchemas.shortText }).strict(),
+  z.object({ type: z.literal("file"), format: z.enum(["json", "csv"]), path: z.string().regex(RELATIVE_FILE, "A relative path with no \"..\", such as \"exports/listings.csv\".") }).strict(),
+  z.object({ type: z.literal("webhook"), url: z.string().max(2048).refine(isWebhookAddress, "An https address with no credentials in it (http only for localhost).") }).strict(),
+  z.object({ type: z.literal("sdk"), callback: sdkCallbackNameSchema }).strict()
 ]);
 
 export type DataSink = z.infer<typeof dataSinkSchema>;
