@@ -2,13 +2,17 @@
 // the completion check judges, and a filter that drops a right row is in front of the judge with the condition that
 // dropped it -- its own proof, over rows a live run read, once caught a plausible filter dropping three right rows.
 import { describe, expect, it } from "vitest";
+import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../../core/index.ts";
+import { automationStudioAnswerFirstResultFeed } from "../../result-feed/index.ts";
+import { automationStudioAnswerFirstTaskProcessing } from "../task.ts";
 import { AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID } from "../../../../../../runtime/llm/index.ts";
 import { MODEL_VIEW_PREVIEW_LEFT_OUT, MODEL_VIEW_PREVIEW_ROWS } from "../../../../../../runtime/model-presentation/index.ts";
 import { automationStudioFlowLessJudgedSummary, type AutomationStudioFlowLessSummary, type AutomationStudioResultTrailStep } from "../../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstCompletionCheck } from "../../completion/index.ts";
 import { resultPipeline } from "../../result-feed/tests/pipeline.ts";
-import type { AutomationStudioFlowDraftResultProcessing } from "../../../../../../runtime/flow-authoring/draft/index.ts";
+import type { AutomationStudioFlowDraftResultProcessing, AutomationStudioFlowDraftStep } from "../../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioAnswerFirstApplyCompletionProcessing } from "../completion.ts";
 import { automationStudioAnswerFirstResultProcessingCall, automationStudioAnswerFirstResultProcessingExecutor, automationStudioAnswerFirstResultProcessingTools, automationStudioAnswerFirstStepsWithResultProcessing } from "../processing.ts";
 
 const purse: Parameters<typeof automationStudioAnswerFirstCompletionCheck>[0]["purse"] = { keepBackForJudging: () => undefined };
@@ -151,5 +155,66 @@ describe("core.set_result_processing in an attempt", () => {
     // 100% of rows and judge leftOutOnlyByThis stay intact!
     expect(auto.feed.rows().rows).toHaveLength(78);
     expect(auto.feed.evidence().processing!.filters[0]!.leftOutOnlyByThis).toHaveLength(120);
+    expect((evidence as JsonObject).note).toContain("Result processing shapes only the final answer table and never filters which rows repeat over visits");
+    expect((evidence as JsonObject).note).toContain("narrow the source list with the environment's filter controls before reading");
+  });
+
+  it("includes the repeat-over warning when where/anyOf/compare is set, and omits it when only columns/sort/clear are set", async () => {
+    const { run } = await attempt();
+    const filtered = automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "c.filter",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { where: [{ field: "badge", is: "absent" }] } }
+    });
+    expect((filtered.evidence as JsonObject).note).toContain("never filters which rows repeat over visits");
+
+    const columnsOnly = automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "c.cols",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { columns: ["title", "price"] } }
+    });
+    expect((columnsOnly.evidence as JsonObject).note).toBeUndefined();
+
+    const { automaticFeed } = await import("../../result-feed/tests/automatic-support.ts");
+    const auto = automaticFeed({});
+    auto.read("r1", [{ id: "1", title: "A", price: "$5", promoted: false, date: "2030-01-01" }]);
+    const anyOfAnswer = automationStudioAnswerFirstResultProcessingCall({ result: auto.feed, trail: [] }, {
+      callId: "amend.anyof",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { anyOf: [[{ field: "promoted", equals: false }]], columns: ["title"] }, why: "Filter via anyOf." }
+    });
+    expect((anyOfAnswer.evidence as JsonObject).note).toContain("never filters which rows repeat over visits");
+
+    const cleared = automationStudioAnswerFirstResultProcessingCall({ result: auto.feed, trail: [] }, {
+      callId: "amend.clear",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { clear: true, why: "Clear filters." }
+    });
+    expect((cleared.evidence as JsonObject).note).toBeUndefined();
+  });
+
+  it("lets complete with process: null succeed on the first try after a lookup step read rows", async () => {
+    const goal = "Look up one command and execute it.";
+    const f = automationStudioAnswerFirstResultFeed({
+      instructionText: goal,
+      readRowsKey: "read.extracted",
+      processing: automationStudioAnswerFirstTaskProcessing({ instructionText: goal, declared: {}, kept: undefined, legacy: false })!
+    });
+    const value = { node: "commands.find", parameters: { read: { fields: { code: ".code" } } } };
+    const schema: AutomationStudioRecordSchema = { schemaVersion: "0.1", fields: [{ id: "code", label: "Code", valueType: "string" }] };
+    const rows = [{ code: "E-7702" }];
+    f.expect({ kind: "add", position: 1, intermediate: false });
+    f.called({ callId: "find.1", toolId: "core.run_node", value }, { kind: "llm_evidence_tool_execution", effectApplied: false, evidence: { read: { extracted: rows, listKey: "commands.find" } } }, { rows, schema, datasetId: "read.find.1", invalidCount: 0, truncated: false });
+    f.draft([{ id: "find.1", callId: "find.1", position: 1, iteration: 1, disposition: "kept", proposes: true, effect: "observe", input: value, toolId: "core.run_node", actionId: "commands.find" } as AutomationStudioFlowDraftStep]);
+    expect(f.rows()).toBeDefined();
+    expect(f.readiness()).toMatchObject({ state: "missing-evidence", code: "answer_first.processing_declaration_missing" });
+
+    const run = { result: f, trail: [] };
+    const refusal = automationStudioAnswerFirstApplyCompletionProcessing(run, "complete.1", {
+      process: null,
+      why: "Action-only lookup and command execution; no data output is requested."
+    });
+    expect(refusal).toBeUndefined();
+    expect(f.readiness()).toEqual({ state: "not-applicable" });
   });
 });

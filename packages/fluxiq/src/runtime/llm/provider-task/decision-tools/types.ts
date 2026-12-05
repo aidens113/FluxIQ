@@ -15,6 +15,8 @@ export type AutomationStudioLlmDecisionTool = {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly variant: AutomationStudioLlmDecisionToolVariant;
+  /** Inner `input` property names lifted to the tool's top level when none collide with outer call keys. */
+  readonly flattenedInputKeys?: readonly string[];
 };
 
 /** The tools one decision request offers, in the decision schema's order, and the wrapper's own word. */

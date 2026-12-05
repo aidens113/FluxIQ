@@ -12,6 +12,9 @@ import type { AutomationStudioLlmDecisionFromToolCallResult, AutomationStudioLlm
 
 /** Whether the tool's own `input` property expects a JSON object that does not declare a `summary` field. */
 function toolInnerInputShape(tool: AutomationStudioLlmDecisionTool): { expectsObject: boolean; declaresSummary: boolean } {
+  if (tool.flattenedInputKeys !== undefined) {
+    return { expectsObject: true, declaresSummary: tool.flattenedInputKeys.includes("summary") };
+  }
   const properties = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : undefined;
   const inputSchema = properties && isRecord(properties.input) ? properties.input : undefined;
   if (!inputSchema) return { expectsObject: false, declaresSummary: false };
@@ -24,27 +27,32 @@ function toolInnerInputShape(tool: AutomationStudioLlmDecisionTool): { expectsOb
 
 /**
  * Parses a stringified JSON object when a model serialized a tool's nested `input` object as text,
- * or leaked sibling tool keys after its closing brace (`{"node":...}, "summary":"...", "act":"a1"}`).
+ * or leaked sibling tool keys after its closing brace (`{"node":...}, "summary":"...", "act":"a1"}`
+ * or without the trailing `}`).
  */
 function parseInputString(value: unknown): { input: Record<string, unknown>; siblings?: Record<string, unknown> } | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return isRecord(parsed) ? { input: parsed } : undefined;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
+  if (!trimmed.startsWith("{")) return undefined;
+  if (trimmed.endsWith("}")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return isRecord(parsed) ? { input: parsed } : undefined;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
   }
-  try {
-    const wrapped: unknown = JSON.parse(`{"input":${trimmed}`);
-    if (!isRecord(wrapped) || !isRecord(wrapped.input)) return undefined;
-    const { input, ...siblings } = wrapped;
-    return { input, siblings };
-  } catch (error) {
-    if (error instanceof SyntaxError) return undefined;
-    throw error;
+  for (const suffix of trimmed.endsWith("}") ? ["", "}"] : ["}"]) {
+    try {
+      const wrapped: unknown = JSON.parse(`{"input":${trimmed}${suffix}`);
+      if (!isRecord(wrapped) || !isRecord(wrapped.input)) continue;
+      const { input, ...siblings } = wrapped;
+      return { input, siblings };
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
   }
+  return undefined;
 }
 
 /** The wrapper `call` stands for (header), or why it stands for none. */
@@ -54,7 +62,13 @@ export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioL
   if (!isRecord(call.input)) return { ok: false, reason: "input_not_object" };
   const decision: Record<string, unknown> = { kind: tool.variant.kind };
   if (tool.variant.toolId !== undefined) decision.toolId = tool.variant.toolId;
-  for (const [key, value] of Object.entries(call.input)) if (key !== "summary" && key !== "kind" && key !== "toolId") decision[key] = value;
+  const flattened = tool.flattenedInputKeys ? new Set(tool.flattenedInputKeys) : undefined;
+  const flatInput: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(call.input)) {
+    if (key === "summary" || key === "kind" || key === "toolId") continue;
+    if (flattened?.has(key)) flatInput[key] = value;
+    else decision[key] = value;
+  }
   let summary = call.input.summary;
   const innerShape = toolInnerInputShape(tool);
   if (innerShape.expectsObject) {
@@ -64,9 +78,17 @@ export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioL
       if (parsed.siblings) {
         if (summary === undefined && typeof parsed.siblings.summary === "string") summary = parsed.siblings.summary;
         for (const [key, value] of Object.entries(parsed.siblings)) {
-          if (key !== "summary" && key !== "kind" && key !== "toolId" && decision[key] === undefined) decision[key] = value;
+          if (key === "summary" || key === "kind" || key === "toolId") continue;
+          if (flattened?.has(key)) {
+            if (flatInput[key] === undefined) flatInput[key] = value;
+          } else if (decision[key] === undefined) {
+            decision[key] = value;
+          }
         }
       }
+    }
+    if (Object.keys(flatInput).length > 0) {
+      decision.input = isRecord(decision.input) ? { ...flatInput, ...decision.input } : flatInput;
     }
     if (!innerShape.declaresSummary && isRecord(decision.input) && typeof decision.input.summary === "string") {
       if (summary === undefined) summary = decision.input.summary;

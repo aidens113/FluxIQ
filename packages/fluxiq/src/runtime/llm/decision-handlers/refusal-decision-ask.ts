@@ -18,6 +18,6 @@ export function automationStudioLlmEvidenceRefusalDecisionAsk(context: Automatio
   const pattern: AutomationStudioLlmLoopPattern = (AUTOMATION_STUDIO_LLM_LOOP_PATTERNS as readonly string[]).includes(earlier.outcome) ? earlier.outcome as AutomationStudioLlmLoopPattern : "exact_repeat";
   const finding: AutomationStudioLlmLoopFinding = { pattern, repeats: earlier.repeats ?? inARow + 1, toolIds: [toolId], unchanged: ["page"] };
   context.loops.record.noted(finding);
-  const decide = automationStudioLlmLoopDecisionAsk(context.loops.cameBack(finding), automationStudioLlmEvidenceLoopDecisionOptions(context));
-  return { ...note, instruction: `${String(note.instruction ?? "")} ${String(decide.instruction)}`.trim(), decide };
+  const { instruction: decideInstruction, ...decideRest } = automationStudioLlmLoopDecisionAsk(context.loops.cameBack(finding), automationStudioLlmEvidenceLoopDecisionOptions(context));
+  return { ...note, instruction: `${String(note.instruction ?? "")} ${String(decideInstruction ?? "")}`.trim(), decide: decideRest };
 }

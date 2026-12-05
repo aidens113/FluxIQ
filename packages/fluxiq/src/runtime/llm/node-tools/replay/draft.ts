@@ -296,6 +296,8 @@ export type AutomationStudioFlowDraftReplayStepsResult = Pick<AutomationStudioFl
   rowsNotDone?: string[];
   /** Those of `rowsNotDone` where a step failed for another reason than finding the row's own control; absent when there were none. */
   rowsStepFailed?: string[];
+  /** A forward-run repeat row whose target was missing from the current view, stopping further passes. */
+  targetNotFound?: { step: number; row: string; evidence: JsonValue };
 };
 
 /**
@@ -348,6 +350,7 @@ export async function automationStudioFlowDraftReplaySteps(input: AutomationStud
     return answer;
   };
   let stoppedAt: number | undefined;
+  let targetNotFound: AutomationStudioFlowDraftReplayStepsResult["targetNotFound"];
   for (let index = 0; index < proposed.length && stoppedAt === undefined; index += 1) {
     const step = proposed[index]!;
     // A carried join is where two ways meet, not a step: nothing is sent and it has no outcome (see the header).
@@ -378,7 +381,8 @@ export async function automationStudioFlowDraftReplaySteps(input: AutomationStud
       if (span.rows) rows = { done: (rows?.done ?? 0) + span.rows.done, skipped: (rows?.skipped ?? 0) + span.rows.skipped, failed: (rows?.failed ?? 0) + span.rows.failed };
       if (span.rowsNotDone) rowsNotDone.push(...span.rowsNotDone);
       if (span.rowsStepFailed) rowsStepFailed.push(...span.rowsStepFailed);
-      if (span.stopped) stoppedAt = span.outcomes.at(-1)?.step;
+      if (span.targetNotFound) targetNotFound = span.targetNotFound;
+      if (span.stopped) stoppedAt = span.stoppedAt ?? span.outcomes.at(-1)?.step;
       index += plan.members.length - 1;
       continue;
     }
@@ -459,7 +463,7 @@ export async function automationStudioFlowDraftReplaySteps(input: AutomationStud
     // A part run is the exception: it stops where the Flow would, and leaves the target there.
     if (input.stopsAt?.(step, excused(stepId) || checks.has(stepId))) stoppedAt = step.position;
   }
-  return { outcomes, observations, ...(evidence ? { evidence } : {}), ...(stoppedAt === undefined ? {} : { stoppedAt }), ...(rows ? { rows } : {}), ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}), ...(rowsStepFailed.length > 0 ? { rowsStepFailed } : {}) };
+  return { outcomes, observations, ...(evidence ? { evidence } : {}), ...(stoppedAt === undefined ? {} : { stoppedAt }), ...(rows ? { rows } : {}), ...(rowsNotDone.length > 0 ? { rowsNotDone } : {}), ...(rowsStepFailed.length > 0 ? { rowsStepFailed } : {}), ...(targetNotFound ? { targetNotFound } : {}) };
 }
 
 function verdictOf(

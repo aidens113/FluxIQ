@@ -36,6 +36,7 @@ import {
 import { automationStudioResultTrailStepOfCall, type AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioAnswerFirstResultFeed } from "../result-feed/index.ts";
 import { automationStudioAnswerFirstAmendProcessing } from "./amend.ts";
+import { automationStudioAnswerFirstWithRowFilterNote } from "./filter-note.ts";
 
 type Execute = AutomationStudioLlmEvidenceLoopInput["executeTool"];
 
@@ -76,16 +77,17 @@ export function automationStudioAnswerFirstResultProcessingCall(
   const automatic = run.result.processingDeclaration() !== undefined;
   const made = automatic ? { held: run.resultProcessing, answer: automationStudioAnswerFirstAmendProcessing(run.result, value) }
     : automationStudioLlmSetResultProcessing({ value: shown, held: run.resultProcessing, rowsOf: () => collected, now: run.processingReferenceTimeMs });
+  const answer = automatic ? made.answer : automationStudioAnswerFirstWithRowFilterNote(made.answer, value);
   if (!automatic) {
     run.resultProcessing = made.held;
     run.result.setProcessing(made.held?.[AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY]);
   }
   try {
-    run.trail.push(automationStudioResultTrailStepOfCall({ callId: call.callId, toolId: call.toolId, value: shown }, made.answer));
+    run.trail.push(automationStudioResultTrailStepOfCall({ callId: call.callId, toolId: call.toolId, value: shown }, answer));
   } catch {
     /* best-effort: the trail is evidence for a later check, never a reason to lose the call's answer */
   }
-  return made.answer;
+  return answer;
 }
 
 /** The steps with the held declaration written into the record output of each step whose pages are the answer (header); the steps as they are where none is held. */

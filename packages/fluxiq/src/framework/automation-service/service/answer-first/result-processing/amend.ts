@@ -2,6 +2,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
 import { modelViewResultPreview } from "../../../../../runtime/model-presentation/index.ts";
 import type { AutomationStudioAnswerFirstResultFeed } from "../result-feed/index.ts";
+import { automationStudioAnswerFirstWithRowFilterNote } from "./filter-note.ts";
 
 /** An explicit, evidenced amendment of automatic processing, never another blind transformation pass. */
 export function automationStudioAnswerFirstAmendProcessing(result: AutomationStudioAnswerFirstResultFeed, value: JsonObject): AutomationStudioLlmEvidenceToolExecutionResult {
@@ -24,7 +25,7 @@ export function automationStudioAnswerFirstAmendProcessing(result: AutomationStu
     ...(evidence?.filters ? { filters: evidence.filters } : {}),
     ...(allPartsCaptured ? { completeCoverage: true } : {})
   });
-  return {
+  return automationStudioAnswerFirstWithRowFilterNote({
     kind: "llm_evidence_tool_execution", effectApplied: false,
     resultCode: readiness.state === "missing-evidence" ? readiness.code : "result_processing.set",
     evidence: {
@@ -41,5 +42,5 @@ export function automationStudioAnswerFirstAmendProcessing(result: AutomationStu
       ...(preview.note !== undefined ? { note: preview.note } : {}),
       rows: preview.rows,
     }
-  };
+  }, value);
 }

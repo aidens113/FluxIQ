@@ -45,7 +45,11 @@ export function automationStudioAnswerFirstResultChangeLine(before: AutomationSt
   // The result's steps: the output step, after any steps appending to the same output (`./output-group.ts`).
   const groupNow = groupBefore.map((step) => successor(after, step));
   const sameGroup = groupNow.length === groupAfter.length && groupNow.every((step, index) => step === groupAfter[index]);
-  if (outputAfter && !sameGroup) parts.push(`the result is now ${whose(groupAfter, words.step)}${outputBefore ? ` (it was ${whose(groupBefore, (step) => `step ${step.position}`)})` : ""}`);
+  if (outputAfter && !sameGroup) {
+    const replaced = outputBefore !== undefined && !groupNow.some((step) => step !== undefined && groupAfter.includes(step));
+    const was = outputBefore ? ` (it was ${whose(groupBefore, (step) => `step ${step.position}`)}${replaced ? `; to combine separate reads into one result, pass recordOutput with the same datasetId and writeMode "append"` : ""})` : "";
+    parts.push(`the result is now ${whose(groupAfter, words.step)}${was}`);
+  }
   if (!outputAfter && outputBefore) parts.push("no read step is the result now");
   const rowsBefore = counts?.before ?? kept(groupBefore);
   const rowsAfter = counts?.after ?? kept(groupAfter);

@@ -169,6 +169,95 @@ describe("a tool call read back", () => {
         decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.4", act: "a1", input: { node: "web.click", parameters: { target: { handle: "t247" } }, consequences: [] } }
       }
     });
+
+    const leakedWithoutClosingBrace = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        callId: "step.osrs.5",
+        input: "{\"node\": \"web.click\", \"parameters\": {\"target\": {\"handle\": \"t247\"}}, \"consequences\": []}, \"summary\": \"Open Accounts.\""
+      }
+    });
+    expect(leakedWithoutClosingBrace).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Open Accounts.",
+        decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.5", input: { node: "web.click", parameters: { target: { handle: "t247" } }, consequences: [] } }
+      }
+    });
+  });
+
+  it("flattens non-colliding tool_call input properties to the top level and packs them back on readback", () => {
+    const flatTools: AutomationStudioLlmEvidenceTool[] = [
+      {
+        toolId: "core.run_node",
+        description: "Run one node.",
+        effect: "mutate",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["node", "parameters", "consequences"],
+          properties: {
+            node: { type: "string" },
+            parameters: { type: "object" },
+            consequences: { type: "array", items: { type: "string" } },
+            write: { type: "boolean" }
+          }
+        }
+      },
+      {
+        toolId: "core.recall_result",
+        description: "Recall an earlier result.",
+        effect: "observe",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["callId"],
+          properties: { callId: { type: "string" }, round: { type: "number" } }
+        }
+      }
+    ];
+    const offer = automationStudioLlmDecisionTools(outputSchema(flatTools))!;
+    const runTool = offer.tools.find((t) => t.name === "core_run_node")!;
+    const recallTool = offer.tools.find((t) => t.name === "core_recall_result")!;
+
+    expect(Object.keys(runTool.inputSchema.properties as Record<string, unknown>)).toEqual([
+      "summary", "callId", "node", "parameters", "consequences", "write", "add", "act", "place"
+    ]);
+    expect(runTool.inputSchema.required).toEqual(["summary", "callId", "node", "parameters", "consequences"]);
+    expect(runTool.flattenedInputKeys).toEqual(["node", "parameters", "consequences", "write"]);
+    expect(runTool.description).not.toContain("its input goes in input");
+
+    // Colliding inner `callId` stays nested.
+    expect(Object.keys(recallTool.inputSchema.properties as Record<string, unknown>)).toEqual(["summary", "callId", "input"]);
+    expect(recallTool.flattenedInputKeys).toBeUndefined();
+    expect(recallTool.description).toContain("its input goes in input");
+
+    const readFlat = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        summary: "Press Save.",
+        callId: "step.save",
+        node: "env.press",
+        parameters: { target: "n1" },
+        consequences: [],
+        act: "a1"
+      }
+    });
+    expect(readFlat).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Press Save.",
+        decision: {
+          kind: "tool_call",
+          toolId: "core.run_node",
+          callId: "step.save",
+          act: "a1",
+          input: { node: "env.press", parameters: { target: "n1" }, consequences: [] }
+        }
+      }
+    });
   });
 });
 

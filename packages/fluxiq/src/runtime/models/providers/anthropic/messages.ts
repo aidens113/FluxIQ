@@ -57,8 +57,8 @@ export type AutomationStudioAnthropicMessageInput<T> = {
   replyArrived?: ((content: ReadonlyArray<Record<string, unknown>>) => void) | undefined;
 };
 
-/** The one tool call a reply made: the tool's name and its input as parsed JSON. */
-export type AutomationStudioAnthropicToolCall = { name: string; input: unknown };
+/** The one tool call a reply made: the tool's name, its input as parsed JSON, and any preceding assistant text. */
+export type AutomationStudioAnthropicToolCall = { name: string; input: unknown; precedingText?: string };
 
 /** Native Messages transport shared by Flow tasks and chat; no key is retained across calls. */
 export async function automationStudioAnthropicMessage<T>(input: AutomationStudioAnthropicMessageInput<T>): Promise<{ response: T; usage: AutomationStudioLlmUsageSummary }> {
@@ -197,7 +197,7 @@ export async function automationStudioAnthropicMessage<T>(input: AutomationStudi
     const said = call ? JSON.stringify(call.input ?? null) : text;
     let answer: T;
     try {
-      answer = call && input.readToolCall ? input.readToolCall({ name: call.name as string, input: call.input }, paid) : input.readAnswer(jsonTextFallback ? trimmedText : text, paid);
+      answer = call && input.readToolCall ? input.readToolCall({ name: call.name as string, input: call.input, ...(text.trim() ? { precedingText: text } : {}) }, paid) : input.readAnswer(jsonTextFallback ? trimmedText : text, paid);
     } catch (error) {
       // An answer Core cannot read is the one a person most needs to see, so its raw reply is kept,
       // through the step log's own screen, once it has passed the credential check above. It is

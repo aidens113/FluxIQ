@@ -194,3 +194,65 @@ describe("the page a forward run's answer holds", () => {
     expect(executor.calls.some((call) => call.callId === "fw.look")).toBe(false);
   });
 });
+
+describe("a forward repeat whose row target is missing from the current view (environment.target_not_found)", () => {
+  const targetMissing: Answer = {
+    effectApplied: false,
+    resultCode: "core.replay.failed",
+    evidence: { ok: false, code: "environment.target_not_found", message: "The row's own node, the target of target, is gone.", parameter: "target" },
+    failure: { category: "target_not_found", code: "environment.target_not_found", retryable: true, stage: "target_resolution", effect: "unacted", certainNoEffect: true }
+  };
+
+  it("stops immediately on the first missing target without walking remaining rows or later steps", async () => {
+    const executor = host({ "fw.2.pass.1": targetMissing });
+    const result = await run(executor);
+    expect(executor.calls.map((call) => call.callId)).toEqual(["fw.1", "fw.2.pass.1"]);
+    expect(result.resultCode).toBe("core.run_flow.stopped");
+    expect(result.evidence).toMatchObject({
+      ok: true,
+      passed: false,
+      stoppedAt: 2,
+      rows: { done: 0, skipped: 0, failed: 1 },
+      rowsNotDone: ["Ada"],
+      last: { step: 2, evidence: { ok: false, code: "environment.target_not_found" } }
+    });
+    const instruction = String((result.evidence as JsonObject).instruction);
+    expect(instruction).toContain('"Ada"');
+    expect(instruction).toContain("stopped at step 2");
+    expect(instruction).toContain("target was not found in the current view");
+    expect(instruction).toContain("remaining rows were not run");
+    expect(instruction).not.toMatch(/core\.|reason/u);
+  });
+
+  it("stops mid-loop on the exact step after earlier rows succeeded, leaving the view cleanly returned", async () => {
+    const executor = host({ "fw.2.pass.2": targetMissing });
+    const result = await run(executor);
+    expect(executor.calls.map((call) => call.callId)).toEqual(["fw.1", "fw.2.pass.1", "fw.3.pass.1", "fw.4.pass.1", "fw.2.pass.2"]);
+    expect(result.resultCode).toBe("core.run_flow.stopped");
+    expect(result.evidence).toMatchObject({
+      passed: false,
+      stoppedAt: 2,
+      rows: { done: 1, skipped: 0, failed: 1 },
+      rowsNotDone: ["Ben"],
+      last: { step: 2, evidence: { ok: false, code: "environment.target_not_found" } }
+    });
+  });
+
+  it("keeps skipping held-done / uncertain rows (lost-answer-not-twice) and single-row row_control_not_found skips", async () => {
+    const executor = host({
+      "fw.2.pass.1": { effectApplied: false, resultCode: "attempt.act_effect_unknown", resultReason: "outcome_uncertain" },
+      "fw.2.pass.2": { effectApplied: false, resultCode: "core.replay.unreproducible", resultReason: ROW_MISSING, failure: { category: "target_not_found", code: "web.target.missing", retryable: true, stage: "target_resolution" } }
+    });
+    const result = await runAutomationStudioFlowDraftPart({
+      steps: draft(),
+      value: { from: 1 },
+      callId: "fw",
+      executeTool: executor.executeTool,
+      nodeOf: (id) => NODES[id],
+      forward: { ...forward, answeredDone: (code) => code === "attempt.act_effect_unknown" }
+    });
+    expect(result.resultCode).toBe("core.run_flow.ran");
+    expect(executor.calls.map((call) => call.callId)).toEqual(["fw.1", "fw.2.pass.1", "fw.2.pass.2", "fw.2.pass.3", "fw.3.pass.3", "fw.4.pass.3"]);
+    expect(result.evidence).toMatchObject({ passed: false, rows: { done: 1, skipped: 1, failed: 1 }, rowsNotDone: ["Ben"] });
+  });
+});
