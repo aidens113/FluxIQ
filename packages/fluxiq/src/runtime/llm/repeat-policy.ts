@@ -75,11 +75,20 @@ export function automationStudioLlmEvidenceRequestSignature(input: {
 
 /**
  * Whether an observation must wait for something to happen before it may be
- * made again.
+ * made again: one whose domain declared `repeatPolicy: "after_mutation"`.
  *
- * An initial observation is already the tool's observation for epoch zero, so
- * it is protected even when the domain omitted the redundant explicit repeat
- * policy, and allowed again only after an action has run.
+ * **A tool's opening look is not such a policy (t1147).** The opening is Core's
+ * own call of the tool with an input only Core sends (`initialObservation`),
+ * and its answer is filed as that request's answer, so the identical request is
+ * already answered from memory by the duplicate-request check. Every call the
+ * model makes of the tool asks something the opening did not: an environment's
+ * `core.show_more` names a range of a collapsed run, which the opening never
+ * shows. Reading the opening as "not again until an action has run" withheld the
+ * tool from every decision before the first act, so the model could not open a
+ * collapsed list it had just been shown; and since the tools head every provider
+ * request, the offer changing at the next decision discarded the whole prompt
+ * cache the first had written (live, 2026-12-04: the second decision of each
+ * explored task read none of the first's 16,000 cached tokens and wrote 17,000).
  *
  * `mutable` is why this reads the whole offered list rather than one tool. The
  * rule only ever meant "not again until something happens", and where nothing
@@ -88,11 +97,9 @@ export function automationStudioLlmEvidenceRequestSignature(input: {
  * anything, and could not look a second time. That is not a gate the domain
  * asked for; it is a gate that appeared because a different gate closed. The
  * harness-option registry already drops an explicit `repeatPolicy` for exactly
- * this reason, and dropping it there was never enough, because an initial
- * observation carries the same rule implicitly. With no action reachable the
- * loop's own duplicate-request check is what bounds repeating: the same tool
- * with the same input is still refused, so looking again has to ask something
- * new.
+ * this reason. With no action reachable the loop's own duplicate-request check
+ * is what bounds repeating: the same tool with the same input is still refused,
+ * so looking again has to ask something new.
  */
 export function automationStudioLlmEvidenceLookNeedsAttempt(tool: AutomationStudioLlmEvidenceTool, mutable: boolean): boolean {
   // Only an observation waits. A tool that can act is not a look, and one whose
@@ -100,7 +107,7 @@ export function automationStudioLlmEvidenceLookNeedsAttempt(tool: AutomationStud
   // something has happened would shut the only way anything can happen, which
   // is exactly what it did the first time the library became one tool.
   if (tool.effect === "mutate" || tool.perCallEffect === true) return false;
-  return mutable && (tool.repeatPolicy === "after_mutation" || tool.initialObservation !== undefined);
+  return mutable && tool.repeatPolicy === "after_mutation";
 }
 
 /**
