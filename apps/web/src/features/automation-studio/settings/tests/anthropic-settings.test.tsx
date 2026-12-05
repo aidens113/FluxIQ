@@ -25,16 +25,6 @@ describe("Claude settings and authoring integration", () => {
     expect(flowEffectiveSettings(flow, draft).find((entry) => entry.key === "llmModel")).toMatchObject({ value: "claude-sonnet-5-5", source: "Flow override" });
   });
 
-  it("loads and saves a five-dollar test Flow without changing ordinary defaults", () => {
-    const scoped = { ...flow, metadata: { ...flow.metadata, llmExecutionSettings: { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 250, timeoutMs: 20000, maxEstimatedCostUsd: 5, retryCount: 0 } } };
-    const draft = flowSettingsDraftFromFlow(scoped);
-    expect(draft.llmMaxCostUsd).toBe("5");
-    expect(flowLlmSettingsErrors(draft, [key], true)).toEqual([]);
-    expect(buildFlowSettingsSavePayload(scoped, draft).metadata.llmExecutionSettings.maxEstimatedCostUsd).toBe(5);
-    expect(flowSettingsDraftFromFlow(flow).llmMaxCostUsd).toBe("0.25");
-    expect(flowLlmSettingsErrors({ ...draft, llmMaxCostUsd: "10.01" }, [key], true)).toContain("Diagnosis cost limit must be greater than 0 and no more than 10 USD.");
-  });
-
   it("shows Claude key readiness and model labels without loading a secret value", () => {
     const availability = aiProviderKeyAvailability({ provider: "anthropic", keys: [key], loading: false, error: "" });
     expect(availability).toMatchObject({ status: "ready", usableKeys: [key] });

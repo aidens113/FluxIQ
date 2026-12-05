@@ -92,7 +92,7 @@ describe("the Maximum nodes per Subflow control", () => {
     flowId: "flow.one",
     name: "Flow",
     updatedAt: 8,
-    settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.deepseek", execution: { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 } } },
+    settings: { llm: { provider: "deepseek", model: "deepseek-flash", secretKeyId: "key.deepseek" } },
     inputs: [],
     outputs: [],
     flowSizeSettings: { maxNodesPerSubflow }

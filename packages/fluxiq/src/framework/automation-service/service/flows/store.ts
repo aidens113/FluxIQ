@@ -340,8 +340,7 @@ export class AutomationStudioFlowStore {
           llm: {
             provider: typeof metadata.llmProvider === "string" ? metadata.llmProvider : "host",
             ...(typeof metadata.llmModel === "string" ? { model: metadata.llmModel } : {}),
-            ...(typeof metadata.llmSecretKeyId === "string" ? { secretKeyId: metadata.llmSecretKeyId } : {}),
-            execution: jsonObjectFromUnknown(metadata.llmExecutionSettings) ?? {}
+            ...(typeof metadata.llmSecretKeyId === "string" ? { secretKeyId: metadata.llmSecretKeyId } : {})
           },
           safety: {}
         },

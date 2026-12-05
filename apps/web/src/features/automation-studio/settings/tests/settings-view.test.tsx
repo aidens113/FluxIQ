@@ -9,7 +9,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams()
 }));
 import { SettingsView, SubflowSettingsView, SubflowSettingsViewContent, FlowSettingsView, FlowSettingsViewContent, FLOW_LLM_PROVIDERS, SubflowMappingEditor, applyFlowAdaptationPreset, applyFlowTrainingMode, buildFlowSettingsSavePayload, flowAdaptationErrors, flowEffectiveSettings, flowGeneralRuntimeErrors, flowLimitsInterfaceErrors, flowLlmProvider, flowLlmSettingsErrors, flowSettingsDraftFromFlow, flowSettingsFlowFromDetail, readSettingsSection, settingsConcurrentRevisionAction, settingsDraftIsDirty, subflowSettingsDraft, subflowSettingsErrors } from "../index";
-import { FLOW_LLM_HARD_MAX_TOKENS } from "../flow-settings-model";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -100,12 +99,9 @@ describe("Automation Settings workspace", () => {
     };
     expect(getByRoleAndExactName("combobox", "Provider").props.value).toBe("deepseek");
     expect(getByRoleAndExactName("combobox", "Model").props.value).toBe("deepseek-flash");
-    for (const name of ["Input tokens", "Output tokens", "Total tokens", "Timeout (seconds)", "Max cost (USD)", "Provider retries"]) {
-      getByRoleAndExactName("spinbutton", name);
-    }
-    // Runs iterate within Core's guards; Flow Settings offers no call limit.
-    expect(renderer.root.findAll((node) => node.type === "input" && node.props["aria-label"] === "Max calls")).toHaveLength(0);
-    expect(renderer.root.findAll((node) => typeof node.props?.["aria-label"] === "string" && node.props["aria-label"].startsWith("Provider"))).toHaveLength(2);
+    // Flow Settings offers no per-request limit (t1149): a run's money is its purse.
+    expect(renderer.root.findAll((node) => node.type === "input" && node.props.type === "number" && ["Input tokens", "Output tokens", "Total tokens", "Timeout (seconds)", "Max cost (USD)", "Provider retries", "Max calls"].includes(node.props["aria-label"]))).toHaveLength(0);
+    expect(renderer.root.findAll((node) => typeof node.props?.["aria-label"] === "string" && node.props["aria-label"].startsWith("Provider"))).toHaveLength(1);
     await act(async () => { renderer.unmount(); });
     if (previousWindow === undefined) delete (globalThis as any).window;
     else (globalThis as any).window = previousWindow;
@@ -117,23 +113,16 @@ describe("Automation Settings workspace", () => {
     // had already withdrawn.
     expect(flowLlmProvider("deepseek").models).toEqual(AUTOMATION_STUDIO_DEEPSEEK_MODELS);
     expect(flowLlmProvider("deepseek").models).toContain("deepseek-flash");
-    const draft = { allowLlmIntervention: true, llmProvider: "deepseek", llmModel: "deepseek-flash", llmSecretKeyId: "", llmMaxInputTokens: "8000", llmMaxOutputTokens: "2000", llmMaxTotalTokens: "10000", llmTimeoutSeconds: "20", llmMaxCostUsd: "0.25", llmRetryCount: "0" };
+    const draft = { allowLlmIntervention: true, llmProvider: "deepseek", llmModel: "deepseek-flash", llmSecretKeyId: "" };
     expect(flowLlmSettingsErrors(draft, [], true)).toContain("Choose an enabled encrypted key for DeepSeek.");
     expect(flowLlmSettingsErrors({ ...draft, llmSecretKeyId: "secret.deepseek" }, [{ id: "secret.deepseek" }], true)).toEqual([]);
-    expect(flowLlmSettingsErrors({ ...draft, llmSecretKeyId: "secret.deepseek", llmMaxTotalTokens: String(FLOW_LLM_HARD_MAX_TOKENS + 1) }, [{ id: "secret.deepseek" }], true)).toContain("Total-token limit must be a whole number from 1 to 1,000,000.");
-    expect(FLOW_LLM_HARD_MAX_TOKENS).toBe(1_000_000);
-    expect(flowLlmSettingsErrors({ ...draft, llmSecretKeyId: "secret.deepseek", llmMaxInputTokens: "9000", llmMaxOutputTokens: "2000" }, [{ id: "secret.deepseek" }], true)).toContain("Input and output token limits together cannot exceed the total-token limit.");
     const html = renderToStaticMarkup(createElement(SettingsView, { projectId: null, flow: { flowId: "flow.checkout", name: "Checkout", metadata: { llmProvider: "deepseek", llmModel: "deepseek-reasoner" } } }));
     expect(html).toContain("LLM Connection");
     expect(html).toContain("DeepSeek");
     expect(html).toContain("deepseek-flash");
     expect(html).not.toContain("deepseek-reasoner");
-    expect(html).toContain("Per-request LLM limits");
-    expect(html).toContain(`context window of ${FLOW_LLM_HARD_MAX_TOKENS.toLocaleString("en-US")} total tokens`);
-    expect(html).toContain("1,000,000 total tokens");
-    expect(html).not.toContain("64,000");
-    expect(html).toContain(`max="${FLOW_LLM_HARD_MAX_TOKENS}"`);
-    expect(html).not.toContain('max="64000"');
+    expect(html).not.toContain("Per-request LLM limits");
+    expect(html).not.toContain("Max cost");
     expect(html).toContain("Encrypted API key");
     expect(html).toContain("Manage Keys");
     expect(html).toContain("Secret values are never loaded here");
@@ -177,8 +166,7 @@ describe("Automation Settings workspace", () => {
     expect(payload.executionDefaults).not.toHaveProperty("timeoutMs");
     expect(payload.metadata).toHaveProperty("llmProvider", "deepseek");
     expect(payload.metadata.trainingModeSettings ?? {}).not.toHaveProperty("recoveryBudget");
-    // This Flow stored no execution settings; Core still requires a call count, so the save carries the one this form always wrote.
-    expect(payload.metadata.llmExecutionSettings).toEqual({ tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 });
+    expect(payload.metadata).not.toHaveProperty("llmExecutionSettings");
     const html = renderToStaticMarkup(createElement(SettingsView, { projectId: null, flow }));
     expect(html).toContain("Framework default");
     expect(html).toContain("Flow override");
