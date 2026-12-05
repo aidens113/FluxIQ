@@ -1,6 +1,7 @@
 // Reading a trace's commands and answers, and telling Core's bookkeeping from the model's calls.
 
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../../../core/index.ts";
 import type { ClientGatewayTraceEvent } from "../../trace/index.ts";
 import { clientGatewayTraceStateIsBookkeepingCall } from "../bookkeeping-calls.ts";
 import { clientGatewayTraceStateRecordedCalls } from "../recorded-calls.ts";
@@ -40,6 +41,19 @@ describe("a trace's recorded calls", () => {
   it("keeps a command with no answer, with no answer", () => {
     const { calls } = clientGatewayTraceStateRecordedCalls([command(1, "c1", "scan")]);
     expect(calls[0]).toMatchObject({ answer: null, latencyMs: null, redacted: false });
+  });
+
+  it("reads what the run was told of a command whose answer never came as its answer, unless the client's came first", () => {
+    const never = (sequence: number, commandId: string, value: JsonObject): ClientGatewayTraceEvent => event(sequence, "synthesized", "server.execute_action", { encoding: "json", value }, sequence, {
+      correlation: { commandId, recordingId: null, causationEventId: null, owner: null, observationRevision: null, baseRevision: null }
+    } as Partial<ClientGatewayTraceEvent>);
+    const told = { commandId: "c1", status: "succeeded", metadata: { reconciled: "landed" } };
+    const lost = clientGatewayTraceStateRecordedCalls([command(1, "c1", "pick"), never(31, "c1", { outcome: "answer_never_came", reconcileState: "landed", waitMs: 30, result: told }), answer(40, "c1", "late", 40)]);
+    expect(lost.calls[0]).toMatchObject({ answer: told, latencyMs: 30, redacted: false });
+    const came = clientGatewayTraceStateRecordedCalls([command(1, "c1", "pick"), answer(2, "c1", "ok", 2), never(31, "c1", { outcome: "answer_never_came", result: told })]);
+    expect(came.calls[0]).toMatchObject({ answer: { status: "ok" }, latencyMs: 1 });
+    // Another outcome Core made itself is no answer of the client's.
+    expect(clientGatewayTraceStateRecordedCalls([command(1, "c1", "pick"), never(2, "c1", { outcome: "gateway_closed", result: told })]).calls[0]).toMatchObject({ answer: null });
   });
 
   it("marks a call whose answer was withheld at capture", () => {

@@ -326,3 +326,22 @@ describe("what every answer reports for routing", () => {
     expect(answer.routeState).not.toEqual(opened.routeState);
   });
 });
+
+// A client whose connection dropped while it acted, and that came back on a new session before Core heard of the act
+// (t1142): the act's session is gone, so the answer shows the client where it now stands. Shown the view of the session
+// it left, the model read a client standing before the act it had made, and named a control that was not there.
+describe("an act whose client came back on a new session before it was answered", () => {
+  it("is answered with the view the client came back showing, not the last one of the session it left", async () => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const pay = idOn(await kiosk.open(), '"Pay"');
+    kiosk.answers(() => {
+      kiosk.client.comeBack();
+      kiosk.client.sendView(busyScreen(PAID));
+      return done();
+    });
+    const answer = await kiosk.run("kiosk.pay", { target: pay, amount: 12.5 });
+    expect(String(answer.evidence.view)).toContain('"Paid"');
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+});

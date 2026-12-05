@@ -71,6 +71,14 @@ prove it on a made-up environment: after an exploration, after a second explorat
 a redesign that replaces an old recording, the engine made 0 model calls every time, and the later replay made none at
 all.
 
+A client can lose its connection in the middle of a run and come back. The run waits for it, goes on where it
+came back, and never makes a lasting act twice because an answer was lost. Its recording is one recording: the
+engine reads both sides of the gap as one client when the recording itself proves it was the same paired client, with
+the same environment, that had left before it came back. Otherwise the engine refuses that recording and says why; it
+never picks one side. Where the recording does not hold what the client showed when it came back, the engine marks
+that point as not covered and guesses nothing. Later runs replay with no model call, whether or not the client
+leaves and comes back while they do.
+
 ## 4. The settings
 
 Recordings and the offline engine are **on by default**. A person can turn either off in the panel, and a

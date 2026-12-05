@@ -284,6 +284,24 @@ describe("what a retried call records", () => {
     expect(Date.now() - from).toBeLessThan(FIRST_BACKOFF_MS);
   });
 
+  it("ends a request whose Stop lands while the provider is starting it, and asks no more", async () => {
+    const controller = new AbortController();
+    let asked = 0;
+    const provider: ModelProvider = {
+      metadata: { provider: "deepseek", model: "deepseek-flash" },
+      runTask: () => {
+        asked += 1;
+        // Stopped in the same turn the provider is asked: nothing after this would ever hear it.
+        controller.abort();
+        return new Promise<never>(() => undefined);
+      }
+    };
+    const outcome = await automationStudioLlmProviderCall({ provider, request: request({ timeoutMs: 60_000 }), now: Date.now, signal: controller.signal });
+
+    expect(asked).toBe(1);
+    expect(outcome.retry.stop).toBe("cancelled");
+  });
+
   it("ends a request in flight at once on the caller's Stop, and asks no more", async () => {
     const controller = new AbortController();
     let asked = 0;

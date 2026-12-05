@@ -31,6 +31,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioRuntimeSession } from "../../../../../flows/authoring/model/index.ts";
 import { ClientGatewayRuntimeTransport, RuntimeService } from "../../../../../runtime/index.ts";
 import { runAutomationStudioDetachedCandidate } from "../../../../../runtime/flow-authoring/bootstrap/verification/index.ts";
+import { AutomationStudioGatewayTraceRecordingInputs } from "../../../../../runtime/recording/gateway-trace/index.ts";
 import { AutomationStudioChannelScope } from "../../../environment/index.ts";
 import type { AutomationStudioRecordBatch } from "../../../executor/index.ts";
 import type { AutomationStudioOfflineEngineActsBound } from "../../../../../runtime/automation-runtimes/index.ts";
@@ -69,6 +70,8 @@ export type AutomationStudioAnswerFirstOfflineWorldInput = {
   resolution: AutomationStudioNodeRegistryResolution;
   deniedEvidenceKeys?: readonly string[] | undefined;
   observedStateKeys?: readonly string[] | undefined;
+  /** Non-secret Flow inputs for the recorded run; omitted when the recording carries none. */
+  inputs?: Readonly<Record<string, unknown>> | undefined;
   /** The domain's acts on the world's own gateway, for a domain whose acts Core itself sends (header). */
   acts?: ((gateway: ClientGatewayService) => AutomationStudioOfflineEngineActsBound) | undefined;
 };
@@ -102,8 +105,10 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
       graphOptions: ({ runId, signal }) => {
         const kept: AutomationStudioRecordBatch[] = [];
         batches.set(runId, kept);
+        const safeInputs = AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(input.inputs);
         const options = automationStudioRunGraphOptions({
           signal, io: executor.io, nativeNodeRuntime: executor.nativeNodeRuntime, runtimeService, authorizedDomainIds: [],
+          ...(safeInputs === undefined ? {} : { inputs: safeInputs }),
           onRecordBatch: (batch) => {
             kept.push(batch);
             seen.rowsByNode.set(batch.nodeId, (seen.rowsByNode.get(batch.nodeId) ?? 0) + batch.rows.length);

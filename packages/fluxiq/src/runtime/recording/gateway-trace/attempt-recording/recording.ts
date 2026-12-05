@@ -7,6 +7,7 @@
 import type { ClientGatewayTraceOperation, ClientGatewayTraceStore } from "../../../../client-gateway/index.ts";
 import type { AutomationStudioGatewayTraceOpenEpisode } from "../open-episode.ts";
 import { automationStudioGatewayTraceClosedCopy } from "./closed-copy.ts";
+import { AutomationStudioGatewayTraceRecordingInputs } from "./trace-inputs.ts";
 
 /** Where a closed trace can be read: the store holding it and its id there. */
 export type AutomationStudioGatewayTraceSource = { readonly store: ClientGatewayTraceStore; readonly traceId: string };
@@ -40,12 +41,20 @@ export class AutomationStudioGatewayTraceAttemptRecording {
    * under `asTraceId` when either is given or the episode is still open, otherwise the closed
    * trace where it was written.
    */
-  async snapshot(options: { asTraceId?: string; into?: ClientGatewayTraceStore } = {}): Promise<AutomationStudioGatewayTraceSource> {
+  async snapshot(options: { asTraceId?: string; into?: ClientGatewayTraceStore; recordingInputs?: Readonly<Record<string, unknown>> } = {}): Promise<AutomationStudioGatewayTraceSource> {
     const closed = this.episode.sink.status().state === "closed";
-    if (closed && options.asTraceId === undefined && options.into === undefined) return { store: this.episode.store, traceId: this.episode.traceId };
+    const recordingInputs = AutomationStudioGatewayTraceRecordingInputs.nonSecret(options.recordingInputs);
+    if (closed && options.asTraceId === undefined && options.into === undefined && recordingInputs === undefined) return { store: this.episode.store, traceId: this.episode.traceId };
     if (!closed) await this.episode.sink.flush();
     const traceId = options.asTraceId ?? this.episode.traceId;
-    const store = await automationStudioGatewayTraceClosedCopy({ store: this.episode.store, traceId: this.episode.traceId, asTraceId: traceId, now: this.now, ...(options.into === undefined ? {} : { into: options.into }) });
+    const store = await automationStudioGatewayTraceClosedCopy({
+      store: this.episode.store,
+      traceId: this.episode.traceId,
+      asTraceId: traceId,
+      now: this.now,
+      ...(options.into === undefined ? {} : { into: options.into }),
+      ...(recordingInputs === undefined ? {} : { recordingInputs })
+    });
     return { store, traceId };
   }
 }

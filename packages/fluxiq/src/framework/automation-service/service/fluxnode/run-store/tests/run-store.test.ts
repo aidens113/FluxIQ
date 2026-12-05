@@ -50,6 +50,23 @@ describe("a run's record", () => {
     expect(back.eventsAfter(0).map((event) => event.type)).toEqual(["step", "cost", "ended"]);
   });
 
+  it("a run Core stopped under in its attempt names that attempt, so its resume carries it on, and keeps naming it when recorded again", () => {
+    const run = new FluxNodeRun("fnr-9", target("p1"), { inputs: {} }, "/events", () => 10);
+    let woken = 0;
+    run.listen(() => { woken += 1; });
+    run.attemptKept("attempt.kept-1");
+    // The store is woken at once, so a Core killed from here has it written.
+    expect(woken).toBe(1);
+    const record = fluxNodeRunRecordOf(run, { pipeline: false });
+    expect(record.attemptId).toBe("attempt.kept-1");
+    const back = fluxNodeRunRestored(record, "resume.fnr-0000000009", () => 50);
+    expect(back.result).toMatchObject({ status: "waiting_for_person", waitingFor: FLUXNODE_INTERRUPTED, attemptId: "attempt.kept-1" });
+    expect(parseFluxNodeRunResult(back.result).ok).toBe(true);
+    expect(fluxNodeRunRecordOf(back, { pipeline: false }).attemptId).toBe("attempt.kept-1");
+    // One with no attempt on the record names none.
+    expect(fluxNodeRunRestored(recordOf("fnr-10", "p1"), "resume.fnr-0000000010", () => 50).result?.attemptId).toBeUndefined();
+  });
+
   it("one whose secret inputs were withheld waits for its person too, with a handle, asking for them again, and never fails", () => {
     const back = fluxNodeRunRestored(recordOf("fnr-4", "p1", { secretsWithheld: true }), "resume.fnr-0000000004", () => 50);
     expect(back.result).toMatchObject({ status: "waiting_for_person", waitingReason: "person", resumeHandle: "resume.fnr-0000000004", waitingFor: FLUXNODE_SECRETS_NEEDED });

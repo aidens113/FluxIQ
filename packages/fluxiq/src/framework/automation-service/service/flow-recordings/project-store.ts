@@ -29,7 +29,7 @@ import {
   type AutomationStudioProjectDatabasePool
 } from "../../../persistence/automation/index.ts";
 import { AutomationStudioGatewayTraceProjectStore } from "../../../../runtime/recording/gateway-trace/wiring/index.ts";
-import { automationStudioGatewayTraceClosedCopy } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
+import { automationStudioGatewayTraceClosedCopy, AutomationStudioGatewayTraceRecordingInputs } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
 import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings, AutomationStudioFlowRecordingWay } from "./offline-input.ts";
 import { automationStudioFlowRecordingChecked } from "./recording-check.ts";
 import { AUTOMATION_STUDIO_FLOW_RECORDINGS_MIGRATION } from "./schema.ts";
@@ -128,7 +128,8 @@ export class AutomationStudioProjectFlowRecordings implements AutomationStudioFl
   private async recordingOf(projectId: string, row: RecordingRow): Promise<AutomationStudioFlowRecording> {
     const traces = this.traceStore(projectId);
     const operations = automationStudioFlowRecordingTraceOperations(await traces.readEventRange(row.trace_id, 1, Number.MAX_SAFE_INTEGER));
-    const recording = { recordingId: row.recording_id, attemptId: row.attempt_id, at: row.at_ms, route: row.route, place: row.place, way: row.way, operations };
+    const inputs = AutomationStudioGatewayTraceRecordingInputs.fromManifest(await traces.readManifest(row.trace_id));
+    const recording = { recordingId: row.recording_id, attemptId: row.attempt_id, at: row.at_ms, route: row.route, place: row.place, way: row.way, operations, ...(inputs === undefined ? {} : { inputs }) };
     return AutomationStudioFlowRecordingTraces.attach(recording, async (options) => {
       if (options?.into === undefined && options?.asTraceId === undefined) return { store: traces, traceId: row.trace_id };
       const asTraceId = options.asTraceId ?? row.trace_id;

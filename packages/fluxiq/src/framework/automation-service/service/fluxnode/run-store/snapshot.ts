@@ -14,6 +14,7 @@ export function fluxNodeRunRecordOf(run: FluxNodeRun, kept: { pipeline: boolean;
     ...(run.budgetUsd === undefined ? {} : { budgetUsd: run.budgetUsd }),
     ...(kept.idempotency === undefined ? {} : { idempotency: { ...kept.idempotency } }),
     ...(run.segmentRunId === undefined ? {} : { segmentRunId: run.segmentRunId }),
+    ...(run.attemptId === undefined ? {} : { attemptId: run.attemptId }),
     events: structuredClone(run.eventsAfter(0)),
     ...(result === undefined ? {} : { result: structuredClone(result) })
   };

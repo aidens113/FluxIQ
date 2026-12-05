@@ -255,7 +255,11 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
 
   async function answerOf(sent: Sent, ran: EnvironmentRetriedCall<Came>): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
     let came: Sent = undone.has(sent) ? { ...sent, did: "nothing" } : sent;
-    const { sessionId, before } = came.act;
+    const { before } = came.act;
+    // Where the client now stands: the session the act went on, or, where that session is gone and the client came back
+    // on another (t1142), the one it came back on. Shown the view of a session that is gone, the model reads a client that
+    // stands before the act it made.
+    const sessionId = store.latest(came.act.sessionId) === undefined ? cameBackOn() ?? came.act.sessionId : came.act.sessionId;
     const now = store.latest(sessionId) ?? before;
     seen.push(now);
     const result = came.result;
@@ -303,6 +307,12 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
       ...(came.person ? environmentPersonCall(statement, environmentPersonFailure(said.failure, came.did, came.act.lasting), came.act.lasting) : {})
     };
     return rows === undefined ? answer : rows.attach(answer);
+  }
+
+  /** The session the run's client is on now, where there is one to choose without guessing. */
+  function cameBackOn(): string | undefined {
+    const session = environmentClientSession(environment, store);
+    return session.ok ? session.sessionId : undefined;
   }
 
   /** The failure a call that did not work leaves. What a client said of a call whose answer was lost is not it. */

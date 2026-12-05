@@ -12,4 +12,5 @@ export { AutomationStudioMemoryFlowRecordings } from "./memory-store.ts";
 export { automationStudioFlowRecordingsOf } from "./of.ts";
 export { automationStudioFlowRecordingRouteOf } from "./route-of-path.ts";
 export { automationStudioFlowRecordingAttempt, type AutomationStudioFlowRecordingAttemptTarget } from "./attempt.ts";
+export { automationStudioFlowRecordingNoteInputs } from "./attempt-inputs.ts";
 export { automationStudioAnswerFirstOfflineField } from "./offline-field.ts";

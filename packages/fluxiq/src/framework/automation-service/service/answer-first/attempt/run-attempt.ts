@@ -85,7 +85,7 @@ import { automationStudioAnswerFirstFlowRunEngineOf } from "../flow-run/index.ts
 import { automationStudioFlowHumanness } from "../../flow-settings/index.ts";
 import { automationStudioEndViewLook } from "../../end-view/index.ts";
 import { automationStudioAnswerFirstKnownParts } from "../../project-parts/index.ts";
-import { automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
+import { AutomationStudioAnswerFirstOpenedAttempt, automationStudioAnswerFirstAttemptsRead, automationStudioAnswerFirstInterruptedView, automationStudioAnswerFirstLiveAttemptsOf } from "../interrupted/index.ts";
 import { automationStudioAnswerFirstTriedAsContract } from "../loop-signal/index.ts";
 import { automationStudioTaskAttemptClosingCancellation, automationStudioTaskAttemptsHeldOf, automationStudioTaskAttemptStoppedWords, automationStudioTaskAttemptUntilClosing } from "../attempt-in-flight/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../../flow-bootstrap-commands/index.ts";
@@ -201,6 +201,8 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   if (!automationStudioAnswerFirstEndsWithoutModel(input.caller)) automationStudioAnswerFirstKeepBackJudge(input.creation.purse);
   // On the row before anything is sent, so the first round shows as working and a Core that dies in it leaves something to read as cut off. A carry-on's press has already written its own.
   if (!hold) await automationStudioAnswerFirstKeep(run);
+  // Whoever started it may note it now: a Core that dies from here leaves it to carry on (`../interrupted/opened-attempt.ts`).
+  AutomationStudioAnswerFirstOpenedAttempt.kept(run.attemptId);
   // The common path's purse is opened as a repair's, whose part it would write: this is an attempt's creation.
   const { ending, explored } = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => stagedUntilStopped(run));
   stopIfClosing(run);

@@ -13,6 +13,11 @@
 // not run on its recordings, `./offline/engine-failed.ts`, or Core could not carry it out) is `failed`, with its
 // `endingCode` and `endingCause` and nothing to carry on, and carries what the attempt spent and its id.
 //
+// **Core closing under a run** (`FluxNodeRun.interrupt`) is no Stop: a run it ended before its attempt had an ending of its
+// own (stopped before it opened, or a carry-on that never opened again) waits for a person with its handle, in the words a
+// run Core restarted under waits with, as one whose attempt answered `interrupted` does. A person's Stop said as they
+// answered a check stays a Stop.
+//
 // **A wait for a client** (the attempt's `client_not_connected`, `../answer-first/client-wait/`) says which one to connect
 // in its environment's own words and carries `waitingReason: "client"`; every other wait of an attempt is for a person.
 //
@@ -74,7 +79,10 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
   const { run, answered } = input;
   const attempt = answered?.attempt;
   const setup = setupWords(input.setup);
-  const status = input.failed ? "failed" : setup ? "waiting_for_person" : input.unopened ? "stopped" : statusOf(answered);
+  const ending = input.failed ? "failed" : setup ? "waiting_for_person" : input.unopened ? "stopped" : statusOf(answered);
+  // Core closed under it before it had an ending of its own (header).
+  const closedUnder = ending === "stopped" && run.interruptedByClose && attempt?.status !== "stopped_by_person";
+  const status: FluxNodeRunStatus = closedUnder ? "waiting_for_person" : ending;
   const { outputs, lineage } = await outputsOf(input, status);
   const result: FluxNodeRunResult = {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath, status,
@@ -86,9 +94,9 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     timings: { startedAt: run.startedAt, endedAt: Math.max(run.startedAt, input.endedAt), durationMs: Math.max(0, input.endedAt - run.startedAt) },
     // A person's own Stop can be carried on from where it stopped (t1114 I-2); the program's and Core's cannot. A Stop no
     // caller asked of the run is a person's, given where they answered a check or held the run.
-    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && (run.stoppedByPerson || (attempt?.status === "stopped_by_person" && !run.stopRequested))) ? { resumeHandle: input.resumeHandle } : {}),
+    ...(status === "budget_out" || status === "waiting_for_person" || (status === "stopped" && (run.stoppedByPerson || (attempt?.status === "stopped_by_person" && (!run.stopRequested || run.interruptedByClose)))) ? { resumeHandle: input.resumeHandle } : {}),
     ...(input.failed ? { endingCode: input.failed.code, endingCause: failureWords(input.failed.cause) } : {}),
-    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? input.parked ? { waitingFor: FLUXNODE_PARKED, waitingReason: "person" as const } : waitOf(attempt?.status === "waiting_for_person" ? attempt.waitingFor : "person_only_check", input.connect) : {}),
+    ...(setup ? { waitingFor: setup, waitingReason: "setup" as const } : status === "waiting_for_person" ? closedUnder ? { waitingFor: FLUXNODE_INTERRUPTED, waitingReason: "person" as const } : input.parked ? { waitingFor: FLUXNODE_PARKED, waitingReason: "person" as const } : waitOf(attempt?.status === "waiting_for_person" ? attempt.waitingFor : "person_only_check", input.connect) : {}),
     projectId: run.target.projectId,
     ...(attempt && ID.test(attempt.attemptId) ? { attemptId: attempt.attemptId } : {}),
     ...(lineage.length ? { lineage } : {}),
