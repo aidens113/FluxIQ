@@ -7,7 +7,7 @@
 // state engine replays the whole trace, not these: `AutomationStudioFlowRecordingTraces.traceOf`
 // (`./trace-source.ts`) gives the trace of any recording `list` or `currentRecording` answered.
 
-import type { ClientGatewayTraceOperation, ClientGatewayTraceStateDomain } from "../../../../client-gateway/index.ts";
+import type { ClientGatewayTraceJsonValue, ClientGatewayTraceOperation, ClientGatewayTraceStateDomain } from "../../../../client-gateway/index.ts";
 
 export type AutomationStudioOfflineSettingLayer = "default" | "server" | "workspace" | "project" | "client" | "fluxnode" | "run";
 export type AutomationStudioOfflineSettingsResolved = {
@@ -25,6 +25,8 @@ export type AutomationStudioFlowRecording = {
   recordingId: string; attemptId: string; at: number; route: "explore" | "repair"; place: string;
   way: AutomationStudioFlowRecordingWay;
   operations: readonly ClientGatewayTraceOperation[]; // screened, as stored
+  /** Non-secret Flow inputs the recorded attempt ran with, when recorded; absent on older or input-free recordings. */
+  inputs?: Readonly<Record<string, ClientGatewayTraceJsonValue>> | undefined;
 };
 export type AutomationStudioFlowRecordings = {
   list(projectId: string, flowId: string): Promise<readonly AutomationStudioFlowRecording[]>;

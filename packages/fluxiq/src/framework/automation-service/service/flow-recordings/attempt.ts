@@ -34,10 +34,12 @@ import { emitAutomationStudioActivity } from "../../../../runtime/activity/index
 import {
   automationStudioGatewayTraceAttemptRecordings,
   automationStudioGatewayTraceJoinedCopy,
+  AutomationStudioGatewayTraceRecordingInputs,
   type AutomationStudioGatewayTraceAttemptRecording,
   type AutomationStudioGatewayTraceAttemptRecordings
 } from "../../../../runtime/recording/gateway-trace/attempt-recording/index.ts";
 import { automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
+import { automationStudioFlowRecordingInputsOf } from "./attempt-inputs.ts";
 import { automationStudioFlowRecordingGoingOn, type AutomationStudioFlowRecordingCarriedOn } from "./carried-on.ts";
 import { automationStudioFlowRecordingsOf } from "./of.ts";
 import type { AutomationStudioAnswerFirstOfflineInput, AutomationStudioFlowRecording } from "./offline-input.ts";
@@ -56,6 +58,8 @@ export type AutomationStudioFlowRecordingAttemptTarget = {
   traceStateDomain: ClientGatewayTraceStateDomain | undefined;
   /** The attempt this run carries on, where it does: it goes on with the recording that one began. */
   carriedOn?: AutomationStudioFlowRecordingCarriedOn | undefined;
+  /** Optional non-secret Flow inputs the attempt runs with, when passed directly by the caller. */
+  inputs?: Readonly<Record<string, unknown>> | undefined;
   /** The recordings to record through; the process's own unless a test gives its own. */
   recordings?: AutomationStudioGatewayTraceAttemptRecordings;
   now?: () => number;
@@ -83,15 +87,35 @@ export async function automationStudioFlowRecordingAttempt<Answer extends { atte
   if (!settings.recordings.value) return await attempt({ settings, recordings, currentRecording: () => undefined, traceStateDomain }, () => undefined);
   const { kept } = goingOn;
   const begun = { recordingId: kept?.recordingId ?? `recording.${randomUUID()}`, at: kept?.at ?? (target.now ?? Date.now)(), place: kept?.place ?? place };
+  let activeOffline: AutomationStudioAnswerFirstOfflineInput | undefined;
+  const currentInputs = () =>
+    AutomationStudioGatewayTraceRecordingInputs.nonSecret(target.inputs)
+    ?? (activeOffline === undefined ? undefined : automationStudioFlowRecordingInputsOf(activeOffline))
+    ?? kept?.inputs;
   /** The attempt's recording as it stands: what it began, and what this segment sent. */
   const asItStands = (made: AutomationStudioGatewayTraceAttemptRecording, said: Pick<AutomationStudioFlowRecording, "attemptId" | "route"> & { achieved: boolean }): AutomationStudioFlowRecording => {
     const way = goingOn.lacks(made.operations()) ? "cut" : said.achieved ? "whole" : "part";
-    const fields = { ...begun, attemptId: said.attemptId, route: said.route, way, operations: [...(kept?.operations ?? []), ...made.operations()] } as const;
+    const inputs = currentInputs();
+    const fields = {
+      ...begun,
+      attemptId: said.attemptId,
+      route: said.route,
+      way,
+      operations: [...(kept?.operations ?? []), ...made.operations()],
+      ...(inputs === undefined ? {} : { inputs })
+    } as const;
     return AutomationStudioFlowRecordingTraces.attach(fields, async (options) => {
-      if (kept === undefined) return await made.snapshot(options ?? {});
+      const recordingInputs = currentInputs() ?? inputs;
+      if (kept === undefined) return await made.snapshot({ ...options, ...(recordingInputs === undefined ? {} : { recordingInputs }) });
       const earlier = await AutomationStudioFlowRecordingTraces.traceOf(kept);
       if (earlier === undefined) throw new Error(`Recording ${kept.recordingId} carries no trace to go on from.`);
-      return await automationStudioGatewayTraceJoinedCopy({ earlier, later: await made.snapshot(), asTraceId: options?.asTraceId ?? earlier.traceId, into: options?.into });
+      return await automationStudioGatewayTraceJoinedCopy({
+        earlier,
+        later: await made.snapshot(),
+        asTraceId: options?.asTraceId ?? earlier.traceId,
+        into: options?.into,
+        ...(recordingInputs === undefined ? {} : { recordingInputs })
+      });
     });
   };
   /** Keeps what was made, as `said` decides (header, 5). */
@@ -114,8 +138,14 @@ export async function automationStudioFlowRecordingAttempt<Answer extends { atte
       { projectId, flowId, episodeId: target.buildId, context: { flowId, place } },
       async (recording) => {
         made = recording;
-        const currentRecording = () => recording === undefined ? undefined : asItStands(recording, { attemptId: target.buildId, route: kept?.route ?? "explore", achieved: false });
-        return await attempt({ settings, recordings, currentRecording, traceStateDomain }, (current) => { said = current; });
+        const offline: AutomationStudioAnswerFirstOfflineInput = {
+          settings,
+          recordings,
+          currentRecording: () => recording === undefined ? undefined : asItStands(recording, { attemptId: target.buildId, route: kept?.route ?? "explore", achieved: false }),
+          traceStateDomain
+        };
+        activeOffline = offline;
+        return await attempt(offline, (current) => { said = current; });
       }
     );
   } catch (error) {

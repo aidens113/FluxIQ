@@ -45,7 +45,9 @@ export type AutomationStudioAnswerFirstOfflineEngineInput = {
   sourceOf(recording: AutomationStudioFlowRecording): Promise<AutomationStudioOfflineTrialSource | { why: string }>;
   domain: ClientGatewayTraceStateDomain;
   /** A fresh world for one recording's run, given that recording's trace; closed when the run ends. */
-  world(source: AutomationStudioOfflineTrialSource): AutomationStudioAnswerFirstOfflineWorld;
+  world(source: AutomationStudioOfflineTrialSource, recording: AutomationStudioFlowRecording): AutomationStudioAnswerFirstOfflineWorld;
+  /** Non-secret Flow inputs of the calling run, used only when a recording carries none. */
+  fallbackInputs?: Readonly<Record<string, unknown>> | undefined;
   signal: AbortSignal;
   range?: AutomationStudioAnswerFirstOfflineRange | undefined;
   /** Whether the task asks for rows. One that asks for none, only acts, is never held to a read its recording made on the way. Absent, it does. */
@@ -80,7 +82,7 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
     return { ...base, status: "not_run", why: `its recording could not be read: ${said(error)}` };
   }
   if ("why" in source) return { ...base, status: "not_run", why: source.why };
-  const world = input.world(source);
+  const world = input.world(source, recording);
   const seen: AutomationStudioAnswerFirstOfflineRunSeen = { rowsByNode: new Map() };
   try {
     const { candidate } = input;
@@ -93,7 +95,9 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
       phase: "test",
       domain: input.domain,
       reference: counted.reference,
-      asksRows: input.asksRows
+      asksRows: input.asksRows,
+      ...(recording.inputs === undefined ? {} : { inputs: recording.inputs }),
+      ...(input.fallbackInputs === undefined ? {} : { fallbackInputs: input.fallbackInputs })
     }));
     if (outcome.status === "refused") return { ...base, status: "not_run", why: `the engine refused its recording (${outcome.reasonCode}): ${outcome.detail}` };
     return automationStudioAnswerFirstOfflineRecordingResult({ base, outcome, seen, assembly: input.assembly, steps: input.steps, range: input.range });
