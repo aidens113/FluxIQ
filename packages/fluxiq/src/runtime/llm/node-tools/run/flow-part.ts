@@ -61,7 +61,7 @@ import {
 } from "../../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceViewGroups } from "../../decision-context/view-groups.ts";
 import { automationStudioLlmEvidenceParseToolExecutionResult } from "../../evidence-loop-decision.ts";
-import { runAsAutomationStudioShownCoreLook } from "../../harness-options/index.ts";
+import { runAsAutomationStudioShownCoreLook } from "../../harness-options/shown-core-look.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../evidence-loop.ts";
 import { automationStudioNodeReplayStepCall } from "../replay/replay.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_ROWS_CODE, automationStudioFlowDraftReplaySteps } from "../replay/draft.ts";
