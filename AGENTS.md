@@ -4,12 +4,19 @@
 
 Global shared policy loads from MeritPrompts for each runtime; this repository adds
 project rules and wins where they conflict. Codex sessions read [CODEX.md](CODEX.md);
-Claude Code sessions read [CLAUDE.md](CLAUDE.md). Install the global rules for the
-runtime in use before starting a session.
+Claude Code sessions read [CLAUDE.md](CLAUDE.md); Gemini (Antigravity) sessions read
+[GEMINI.md](GEMINI.md). Install the global rules for the runtime in use before
+starting a session.
 
 Codex model ceiling: GPT-6.1 Sol at Max effort. Never use Astra for any
 role, fallback or review. Follow the shared Codex routing guide for worker
 models and escalation.
+
+Gemini (Antigravity) ceilings: do not use Orchestrator mode; the Gemini track uses
+Gemini 4 Neon (High) as ceiling (High/Medium/Low by tier), and the Antigravity
+Claude track uses Claude Opus 5.5 (`xhigh`) for supervisors and Opus 5.5 (`high`)
+for heavy workers, never Fable. Follow the shared Gemini guide for routing and
+escalation.
 
 ## Agent Roles
 
