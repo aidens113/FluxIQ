@@ -39,7 +39,7 @@ type FlowScope = { projectId: string; flowId: string };
  * of one of its actions asks Core to admit its act at the point it sends it
  * (`admitsActsAtSend`), where its targets are found and it is permitted.
  *
- * A value the environment never shows (declared without `showToModel`,
+ * A value the environment never shows (declared with `showToModel: false`,
  * undeclared, a ref, or secret on its node) is in nothing written for a model:
  * the view, an answer and a preview are made from shown attributes, a call is
  * told by the words of those. A client's own words are its to choose, screened

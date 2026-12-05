@@ -70,7 +70,7 @@ describe("pure data kernels", () => {
       dataStepSchema.parse({ id: "a", kind: "map", target: { fluxNode: "some.flow" }, inputs: {} }),
       dataStepSchema.parse({ id: "b", kind: "transform", callback: "external" }),
       dataStepSchema.parse({ id: "c", kind: "join", with: { dataset: { datasetId: "foreign" } }, on: [{ left: "id", right: "id" }] }),
-      dataStepSchema.parse({ id: "d", kind: "sink", to: { kind: "dataset", name: "copy" } })
+      dataStepSchema.parse({ id: "d", kind: "sink", to: { type: "dataset", name: "copy" } })
     ];
     for (const declared of impure) expect(() => executePureDataStep(declared as PureDataStep, [record({ id: 1 })], supplied, [])).toThrow();
     expect(callback).not.toHaveBeenCalled();

@@ -38,7 +38,7 @@ export function environmentClientServerUrl(connection: FluxIQServerConnection, o
   if (encrypted === undefined && plain === undefined) {
     throw new EnvironmentClientError("environment_client.unsupported_url", "the connection's url must be a wss:// address, or a ws:// address on this machine.");
   }
-  const optedIn = options.allowUnencryptedConnection === true && connection.credential?.kind !== "api-key";
+  const optedIn = options.allowUnencryptedConnection === true && connection.credential?.type !== "api-key";
   if (plain !== undefined && !isLoopback(parsed.hostname) && !optedIn) {
     if (options.allowUnencryptedConnection === true) {
       throw new EnvironmentClientError(

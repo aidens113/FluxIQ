@@ -8,7 +8,7 @@ import { complete, follow, step } from "../decisions.mjs";
 
 const FIELDS = ["at", "kind", "toolId", "actionId", "callId", "code", "changed", "detail", "sameAs"];
 const reference = (callId) => ({ "core.view_reference": { callId, group: "top" } });
-const sprinkler = (value) => `[ns1] kind="switch" "Sprinkler" value="${value}" · switch`;
+const sprinkler = (value) => `[ns1] type="switch" "Sprinkler" value="${value}" · switch`;
 
 /** A request whose history is the given rows, each `[kind, toolId, callId, code, value]`, and whose current view is the newest view. */
 function request(rows, current) {

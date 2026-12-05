@@ -12,7 +12,7 @@ const UNREACHABLE = "FluxIQ could not be reached from here. Try again.";
 
 /** Connects the SDK client to the panel's own origin as the signed-in person. */
 export function connectPanelFluxNodeClient(origin: string = window.location.origin): Promise<FluxNodeSdkClient> {
-  return FluxIQ.connect({ url: origin, credential: { kind: "panel-session" } }) as unknown as Promise<FluxNodeSdkClient>;
+  return FluxIQ.connect({ url: origin, credential: { type: "panel-session" } }) as unknown as Promise<FluxNodeSdkClient>;
 }
 
 /** The run port over a client made on first use by `connect`. */

@@ -89,13 +89,13 @@ function textsIn(value) {
 }
 
 /**
- * The id of the node of the given kind named `name`, read from the newest view or from what Core
+ * The id of the node of the given type named `name`, read from the newest view or from what Core
  * answered when more of a folded run was asked for. Undefined when the request shows that node nowhere.
  */
-function namedId(request, kind, name) {
+function namedId(request, type, name) {
   const asked = answersOf(request).filter((answer) => answer.toolId === "core.show_more").flatMap((answer) => textsIn(answer.value)).flatMap((text) => text.split("\n"));
   const lines = [...linesOf(request).map((line) => line.text), ...asked.map((line) => line.trim())];
-  const found = lines.find((line) => line.includes(`kind="${kind}"`) && line.includes(`"${name}"`));
+  const found = lines.find((line) => line.includes(`type="${type}"`) && line.includes(`"${name}"`));
   return found === undefined ? undefined : /^\[([A-Za-z0-9]+)\]/u.exec(found)?.[1];
 }
 
@@ -115,7 +115,7 @@ function foldedContacts(request) {
   const lines = linesOf(request);
   for (const [index, line] of lines.entries()) {
     const fold = /^\[(run-[^\]]+)\] (\d+) of (\d+) similar entries shown/u.exec(line.text);
-    if (fold && lines[index - 1]?.text.includes('kind="contact"')) return { run: fold[1], shown: Number(fold[2]), total: Number(fold[3]) };
+    if (fold && lines[index - 1]?.text.includes('type="contact"')) return { run: fold[1], shown: Number(fold[2]), total: Number(fold[3]) };
   }
   throw new Error(`The newest view shows neither the contact nor a folded run of contacts:\n${lines.slice(0, 40).map((line) => line.text).join("\n")}`);
 }
@@ -216,7 +216,7 @@ export default [
     node: familyList,
     simulate(request) {
       return follow(request, [
-        step("read",(callId) => runNode(callId, "phone.read", { target: idOf(request, 'kind="list"') })),
+        step("read",(callId) => runNode(callId, "phone.read", { target: idOf(request, 'type="list"') })),
         step("shape", (callId) => callTool(callId, "core.set_result_processing", {
           process: { where: [{ field: "group", equals: FAMILY }], columns: ["name", "number"] },
           why: "Only the contacts of the asked group are wanted, in the phone's own order, each with its name and its number."

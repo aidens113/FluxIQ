@@ -23,7 +23,7 @@ const lockers = defineEnvironment({
   id: "lockers",
   title: "Locker panel",
   runtime: "lockers",
-  attributes: { label: { weight: 10, showToModel: true }, code: {} },
+  attributes: { label: { weight: 10, showToModel: true }, code: { showToModel: false } },
   identity: { idFrom: ["label"] },
   actions: { enter: { description: "Enter a code into a field.", params: z.object({ field: environmentNodeId(), code: z.string() }) } },
   recording: {

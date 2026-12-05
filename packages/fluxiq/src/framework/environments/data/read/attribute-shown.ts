@@ -8,5 +8,5 @@ import { isEnvironmentNodeReference, type Environment } from "@fluxiq/contracts/
 export function environmentDataAttributeShown(environment: Environment, name: string): boolean {
   if (!Object.hasOwn(environment.attributes, name)) return false;
   const declared = environment.attributes[name];
-  return declared?.showToModel === true && !isEnvironmentNodeReference(declared);
+  return declared !== undefined && declared.showToModel !== false && !isEnvironmentNodeReference(declared);
 }

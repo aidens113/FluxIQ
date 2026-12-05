@@ -54,6 +54,7 @@ describe("environment node schemas", () => {
   it("accepts and refuses attribute declarations", () => {
     const ok = (attributes: object) => environmentNodeAttributesSchema.safeParse(attributes).success;
     expect(ok({ label: { weight: 3, compare: "text", showToModel: true, modelFormat: "quoted" }, area: {} })).toBe(true);
+    expect(ok({ hidden: { weight: 3, showToModel: false } })).toBe(true);
     expect(ok({ label: { weight: -1 } })).toBe(false);
     expect(ok({ label: { compare: "fuzzy" } })).toBe(false);
     expect(ok({ label: { modelFormat: "bare" } })).toBe(false);

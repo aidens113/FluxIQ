@@ -71,9 +71,13 @@ describe("a data result as Core holds it", () => {
       { text: "Night ferry", value: "kept aside", not_shown: { attributes: { gate: "gate 9", STAFF: ["Ada"] }, capturedOnly: true } },
       { text: "Day pass", not_shown: { attributes: { gate: { of: 4 } }, capturedOnly: true } }
     ]);
-    const unshownValue = defineEnvironment({ ...kioskEnvironment, attributes: { ...kioskEnvironment.attributes, value: { weight: 2 } } });
+    const unshownValue = defineEnvironment({ ...kioskEnvironment, attributes: { ...kioskEnvironment.attributes, value: { weight: 2, showToModel: false } } });
     const given = readEnvironmentData(unshownValue, environmentNodeRules(unshownValue), [{ value: "kept aside" }]);
     expect(given).toMatchObject({ data: { columns: [{ key: "value", shown: false }], rows: [{ not_shown: { attributes: { value: "kept aside" } } }] } });
+    const shownByDefault = defineEnvironment({ ...kioskEnvironment, attributes: { ...kioskEnvironment.attributes, badge: { weight: 2 } } });
+    expect(readEnvironmentData(shownByDefault, environmentNodeRules(shownByDefault), [{ badge: "New" }])).toMatchObject({
+      data: { columns: [{ key: "badge", shown: true }], rows: [{ badge: "New" }] }
+    });
   });
 
   it("makes a column of a bare list a node column where every value of it is a node, whatever else the node holds", () => {

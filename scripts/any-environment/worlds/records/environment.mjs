@@ -13,26 +13,26 @@ export default defineEnvironment({
 
   attributes: {
     // What sort of thing this is: a field, a switch, a button, a pane, a text, the list, a row.
-    kind: { weight: 10, showToModel: true },
+    type: { weight: 10 },
     // A control's own name, or a row's record name.
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
+    label: { weight: 60, modelFormat: "quoted" },
     // A row's account number. Two rows with other accounts are never the same row.
-    account: { weight: 30, compare: "exact", showToModel: true },
+    account: { weight: 30, compare: "exact" },
     // A row's line in the ledger. It never changes, so it names a line whatever part or narrowing it is on.
-    line: { weight: 40, compare: "exact", showToModel: true },
+    line: { weight: 40, compare: "exact" },
     // What a field, a switch or a text holds now. It carries no weight, because it changes.
-    value: { showToModel: true },
-    town: { showToModel: true },
-    owed: { showToModel: true },
-    opened: { showToModel: true },
-    paused: { showToModel: true },
-    limit: { showToModel: true },
+    value: {},
+    town: {},
+    owed: {},
+    opened: {},
+    paused: {},
+    limit: {},
     // On the list: which lines are on show, and which part that is.
-    showing: { showToModel: true },
-    part: { showToModel: true }
+    showing: {},
+    part: {}
   },
 
-  identity: { idFrom: ["kind", "label", "account", "line"] },
+  identity: { idFrom: ["type", "label", "account", "line"] },
 
   actions: {
     type: {

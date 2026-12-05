@@ -49,12 +49,12 @@ export function dataStepFromForm(form: DataStepForm): { ok: true; data: DataStep
     case "save-dataset": {
       const name = form.name.trim();
       if (!name) return { ok: false, reason: "Give the dataset a name." };
-      return { ok: true, data: { kind: "sink", to: { kind: "dataset", name } } };
+      return { ok: true, data: { kind: "sink", to: { type: "dataset", name } } };
     }
     case "export": {
       const path = form.path.trim();
       if (!path || path.startsWith("/") || path.split(/[\\/]/u).includes("..")) return { ok: false, reason: "Give a file name inside the project, such as exports/rows.csv." };
-      return { ok: true, data: { kind: "sink", to: { kind: "file", format: form.format, path } } };
+      return { ok: true, data: { kind: "sink", to: { type: "file", format: form.format, path } } };
     }
   }
 }

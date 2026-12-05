@@ -15,7 +15,7 @@ const UNSETTLED_LINE: EnvironmentViewLine = { key: "settled", text: "The environ
 /**
  * Renders a view as the text the model reads: the view's `context` as
  * `name: value` lines first, then an id on every shown node, each showing only
- * the attributes the definition opts in plus its actions, every shown value
+ * the shown attributes (all declared attributes except `showToModel: false` and node secrets) plus its actions, every shown value
  * screened for credential and card-number shapes. Lists are shown whole while
  * the estimate fits the allowance; past it the longest runs of similar entries
  * collapse first, to their first entries and a line with the counts

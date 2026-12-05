@@ -90,9 +90,9 @@ kept. See [spec](reference/spec.md).
 
 ## What the model sees
 
-The definition gives each attribute of a node a matching weight and an opt-in `showToModel`. Core scores the attributes
-to recognize the same node again, and mints each node's id. The model sees only the ids, the attributes marked
-`showToModel`, and each node's actions. See
+The definition gives each attribute of a node a matching weight and an optional `showToModel` flag (default `true`; opt out with `false`). Core scores the attributes
+to recognize the same node again, and mints each node's id. The model sees only the ids, the shown
+attributes, and each node's actions. See
 [what the model sees](guides/defining-an-environment.md#what-the-model-sees-and-never-sees).
 
 ## How a run ends

@@ -38,7 +38,7 @@ export function makeRecords({ saved }) {
 
   /** A line as a row node's attributes: everything the program shows of it. */
   function rowAttributes(line) {
-    return { kind: "row", label: line.name, account: line.account, line: line.line, town: line.town, owed: line.owed, opened: line.opened, paused: line.paused, limit: line.limit };
+    return { type: "row", label: line.name, account: line.account, line: line.line, town: line.town, owed: line.owed, opened: line.opened, paused: line.paused, limit: line.limit };
   }
 
   function capture() {
@@ -48,28 +48,28 @@ export function makeRecords({ saved }) {
     return {
       settled: true,
       nodes: [
-        { ref: "ctl-find", attributes: { kind: "field", label: "Find", value: set.find }, actions: ["type"] },
-        { ref: "ctl-town", attributes: { kind: "field", label: "Town is", value: set.town }, actions: ["type"] },
-        { ref: "ctl-least", attributes: { kind: "field", label: "Owes at least", value: set.least }, actions: ["enter"] },
-        { ref: "ctl-hide", attributes: { kind: "switch", label: "Hide paused", value: set.hidePaused }, actions: ["switch"] },
-        { ref: "ctl-goto", attributes: { kind: "field", label: "Go to account", value: set.goTo }, actions: ["type"] },
-        { ref: "ctl-go", attributes: { kind: "button", label: "Go" }, actions: ["press"] },
+        { ref: "ctl-find", attributes: { type: "field", label: "Find", value: set.find }, actions: ["type"] },
+        { ref: "ctl-town", attributes: { type: "field", label: "Town is", value: set.town }, actions: ["type"] },
+        { ref: "ctl-least", attributes: { type: "field", label: "Owes at least", value: set.least }, actions: ["enter"] },
+        { ref: "ctl-hide", attributes: { type: "switch", label: "Hide paused", value: set.hidePaused }, actions: ["switch"] },
+        { ref: "ctl-goto", attributes: { type: "field", label: "Go to account", value: set.goTo }, actions: ["type"] },
+        { ref: "ctl-go", attributes: { type: "button", label: "Go" }, actions: ["press"] },
         {
           ref: "ctl-pane",
-          attributes: { kind: "pane", label: "Open record" },
+          attributes: { type: "pane", label: "Open record" },
           children: open
             ? [
-              { ref: "ctl-pane-account", attributes: { kind: "text", label: "Open account", value: open.account } },
-              { ref: "ctl-pane-name", attributes: { kind: "text", label: "Open name", value: open.name } },
-              { ref: "ctl-pane-town", attributes: { kind: "text", label: "Open town", value: open.town } },
-              { ref: "ctl-pane-limit", attributes: { kind: "field", label: "Credit limit", value: open.limit }, actions: ["enter"] }
+              { ref: "ctl-pane-account", attributes: { type: "text", label: "Open account", value: open.account } },
+              { ref: "ctl-pane-name", attributes: { type: "text", label: "Open name", value: open.name } },
+              { ref: "ctl-pane-town", attributes: { type: "text", label: "Open town", value: open.town } },
+              { ref: "ctl-pane-limit", attributes: { type: "field", label: "Credit limit", value: open.limit }, actions: ["enter"] }
             ]
-            : [{ ref: "ctl-pane-none", attributes: { kind: "text", label: "No record is open" } }]
+            : [{ ref: "ctl-pane-none", attributes: { type: "text", label: "No record is open" } }]
         },
         {
           ref: "ctl-list",
           attributes: {
-            kind: "list",
+            type: "list",
             label: "Records",
             showing: all.length === 0 ? "none of 0" : `${from + 1} to ${from + rows.length} of ${all.length}`,
             part: `${set.part} of ${parts}`
@@ -77,8 +77,8 @@ export function makeRecords({ saved }) {
           actions: ["read"],
           children: rows.map((line, index) => ({ ref: `row-${index + 1}`, attributes: rowAttributes(line), actions: ["pause"] }))
         },
-        { ref: "ctl-previous", attributes: { kind: "button", label: "Previous part" }, actions: set.part > 1 ? ["press"] : [] },
-        { ref: "ctl-next", attributes: { kind: "button", label: "Next part" }, actions: set.part < parts ? ["press"] : [] }
+        { ref: "ctl-previous", attributes: { type: "button", label: "Previous part" }, actions: set.part > 1 ? ["press"] : [] },
+        { ref: "ctl-next", attributes: { type: "button", label: "Next part" }, actions: set.part < parts ? ["press"] : [] }
       ]
     };
   }

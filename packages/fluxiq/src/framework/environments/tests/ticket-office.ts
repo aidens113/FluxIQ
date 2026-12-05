@@ -16,11 +16,11 @@ export const officeEnvironment = defineEnvironment({
     role: { weight: 10, compare: "loose", showToModel: true, modelFormat: "value" },
     text: { weight: 24, showToModel: true, modelFormat: "quoted" },
     state: { showToModel: true },
-    handle: { weight: 26, compare: "exact" },
-    path: { weight: 13, compare: "path" },
-    area: { weight: 8 },
-    margin: { weight: 2 },
-    pin: { weight: 2 }
+    handle: { weight: 26, compare: "exact", showToModel: false },
+    path: { weight: 13, compare: "path", showToModel: false },
+    area: { weight: 8, showToModel: false },
+    margin: { weight: 2, showToModel: false },
+    pin: { weight: 2, showToModel: false }
   },
   identity: { idFrom: ["role", "text"] },
   actions: {

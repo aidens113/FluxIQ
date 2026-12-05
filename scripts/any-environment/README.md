@@ -196,7 +196,7 @@ from the request, never from the world.
 | `draftOf(request)` | the steps of the draft Core keeps of the Flow |
 | `toolsOf(request)` | the ids of the tools on offer |
 
-A view line looks like `[n3go2] kind="number" "Hall target temperature" value=19 unit="C" · set`:
+A view line looks like `[n3go2] type="number" "Hall target temperature" value=19 unit="C" · set`:
 the id in brackets, the attributes the environment shows, and after the dot the actions the node
 offers. Ids are Core's, never the client's refs, and they change when the engine is started again,
 so they are always read from the request. Give `idOf` enough of the line to name one node, quotes included where one name starts

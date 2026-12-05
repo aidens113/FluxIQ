@@ -13,7 +13,7 @@ let replacement: PanelFluxNodeClient | null = null;
 /** The panel's client, connected on first use to this page's own origin with the panel session. */
 export function panelFluxNodeClient(): Promise<PanelFluxNodeClient> {
   if (replacement) return Promise.resolve(replacement);
-  connected ??= FluxIQ.connect({ url: globalThis.location.origin, credential: { kind: "panel-session" } }).catch((failure: unknown) => {
+  connected ??= FluxIQ.connect({ url: globalThis.location.origin, credential: { type: "panel-session" } }).catch((failure: unknown) => {
     connected = null;
     throw failure;
   });

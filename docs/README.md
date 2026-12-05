@@ -12,7 +12,7 @@ through `@fluxiq/sdk`. These pages are readable here and through the Docs progra
 ### Guides
 
 - [Defining an environment](fluxnodes/guides/defining-an-environment.md): plug in any environment with
-  `defineEnvironment`, with attribute weights and `showToModel`.
+  `defineEnvironment`, with attribute weights and `showToModel` (opt-out with `false`).
 - [Authenticating](fluxnodes/guides/authenticating.md): the servers, the three credentials, and what a person may
   reach.
 - [Runs, people and home projects](fluxnodes/guides/runs-and-people.md)

@@ -29,7 +29,7 @@ describe("createEnvironmentClient connection", () => {
   });
 
   it("asks to be paired when it has no credential, and with a panel session puts no token in the hello", async () => {
-    for (const credential of [undefined, { kind: "panel-session" as const }]) {
+    for (const credential of [undefined, { type: "panel-session" as const }]) {
       FakeSocket.reset();
       const lane = await ready({ connection: { url: "wss://gateway.test/client", ...(credential === undefined ? {} : { credential }) } });
       expect(sentOf(lane.socket(), "client.hello")[0]!.payload).not.toHaveProperty("token");
@@ -37,12 +37,12 @@ describe("createEnvironmentClient connection", () => {
   });
 
   it("uses the local engine when the connection names no url", async () => {
-    await ready({ connection: { credential: { kind: "paired-client", token: TOKEN } } });
+    await ready({ connection: { credential: { type: "paired-client", token: TOKEN } } });
     expect(FakeSocket.latest().url).toBe("ws://127.0.0.1:4777/client");
   });
 
   it("refuses an API key, which the gateway's hello cannot carry", () => {
-    expect(() => createEnvironmentClient(kioskEnvironment, { connection: { credential: { kind: "api-key", key: "synthetic-key" } }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}) })).toThrow(EnvironmentClientError);
+    expect(() => createEnvironmentClient(kioskEnvironment, { connection: { credential: { type: "api-key", key: "synthetic-key" } }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}) })).toThrow(EnvironmentClientError);
   });
 
   it("refuses a plain object that defineEnvironment did not make, naming the parts it lacks", () => {
@@ -205,7 +205,7 @@ describe("createEnvironmentClient secrets", () => {
 
 describe("createEnvironmentClient address", () => {
   it("refuses a plain ws:// address to another machine, whatever the credential", () => {
-    for (const credential of [{ kind: "paired-client" as const, token: TOKEN }, { kind: "panel-session" as const }, undefined]) {
+    for (const credential of [{ type: "paired-client" as const, token: TOKEN }, { type: "panel-session" as const }, undefined]) {
       const create = (): unknown => createEnvironmentClient(kioskEnvironment, { connection: { url: "ws://gateway.test/client", ...(credential === undefined ? {} : { credential }) }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket });
       expect(create).toThrow("environment_client.insecure_url");
       expect(create).toThrow("panel-session");
@@ -215,7 +215,7 @@ describe("createEnvironmentClient address", () => {
 
   it("allows plain ws:// to this machine, and wss:// anywhere", async () => {
     for (const url of ["ws://127.0.0.1:4777/client", "ws://localhost:4777/client", "ws://[::1]:4777/client", "wss://gateway.test/client"]) {
-      expect(() => createEnvironmentClient(kioskEnvironment, { connection: { url, credential: { kind: "paired-client", token: TOKEN } }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket })).not.toThrow();
+      expect(() => createEnvironmentClient(kioskEnvironment, { connection: { url, credential: { type: "paired-client", token: TOKEN } }, clientId: "kiosk-1", capture: () => welcomeScreen, perform: () => ({}), WebSocketImpl: FakeSocket })).not.toThrow();
     }
   });
 

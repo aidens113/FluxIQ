@@ -19,7 +19,7 @@ const definition: DataPipelineInput = {
     { id: "names", kind: "join", input: "totals", with: { step: "cheap" }, on: [{ left: "shop", right: "shop" }], how: "left", as: "first" },
     { id: "best", kind: "sort", by: [{ field: "sum", order: "desc" }] },
     { id: "top", kind: "limit", count: 2 },
-    { id: "save", kind: "sink", to: { kind: "dataset", name: "report" } }
+    { id: "save", kind: "sink", to: { type: "dataset", name: "report" } }
   ],
   outputs: { type: "object", properties: { shop: { type: "string" }, sum: { type: "number" } }, required: ["shop", "sum"] }
 };

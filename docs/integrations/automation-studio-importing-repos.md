@@ -32,9 +32,8 @@ already exists.
 Earlier versions asked an importing repository to write reducers, state
 element descriptors and visual frames by hand. That path is replaced by the
 environment definition: you declare nodes with attributes, each attribute with a
-matching weight and an opt-in `showToModel`. Core scores the attributes and
-mints the node ids. The model sees only ids, the attributes marked
-`showToModel`, and each node's actions.
+matching weight and an optional `showToModel` flag (default `true`; opt out with `false`). Core scores the attributes and
+mints the node ids. The model sees only ids, the shown attributes, and each node's actions.
 
 ## How Recordings Are Mined
 

@@ -9,7 +9,7 @@ import { EnvironmentRunViews } from "../index.ts";
 
 const RULES: EnvironmentNodeRules = {
   environmentId: "shop",
-  attributes: { code: { weight: 10, compare: "exact" }, text: { weight: 24, showToModel: true, modelFormat: "quoted" } },
+  attributes: { code: { weight: 10, compare: "exact", showToModel: false }, text: { weight: 24, showToModel: true, modelFormat: "quoted" } },
   identity: { idFrom: ["code"] }
 };
 const nodes = (): EnvironmentNode[] => ["0001", "0002", "0003", "0004"].map((code) => ({ ref: `r-${code}`, attributes: { code, text: `Item ${code}` }, actions: ["press"] }));

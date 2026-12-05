@@ -18,8 +18,8 @@ const PIPELINE: DataPipelineInput = {
     { id: "top", kind: "limit", count: 10 },
     { id: "totals", kind: "aggregate", input: "top", groupBy: ["seller"], measures: [{ name: "n", op: "count" }, { name: "avgPrice", op: "avg", field: "price" }] },
     { id: "checked", kind: "validate", input: "top", type: { type: "object", properties: { price: { type: "number" } }, required: ["price"] } },
-    { id: "save", kind: "sink", to: { kind: "file", format: "csv", path: "exports/price-watch.csv" } },
-    { id: "notify", kind: "sink", input: "totals", to: { kind: "webhook", url: "https://hooks.example/price" } }
+    { id: "save", kind: "sink", to: { type: "file", format: "csv", path: "exports/price-watch.csv" } },
+    { id: "notify", kind: "sink", input: "totals", to: { type: "webhook", url: "https://hooks.example/price" } }
   ]
 };
 
@@ -71,13 +71,13 @@ describe("dataStepSchema", () => {
 
   it("refuses unsafe sinks: a path out of the export folder, an http webhook elsewhere, credentials in the address", () => {
     const sink = (to: unknown): boolean => dataStepSchema.safeParse({ id: "s", kind: "sink", to }).success;
-    expect(sink({ kind: "file", format: "json", path: "../secrets.json" })).toBe(false);
-    expect(sink({ kind: "file", format: "json", path: "/etc/x.json" })).toBe(false);
-    expect(sink({ kind: "file", format: "json", path: "a/../../x.json" })).toBe(false);
-    expect(sink({ kind: "webhook", url: "http://hooks.example/x" })).toBe(false);
-    expect(sink({ kind: "webhook", url: "http://localhost:8080/x" })).toBe(true);
-    expect(sink({ kind: "webhook", url: "https://user:pass@hooks.example/x" })).toBe(false);
-    expect(sink({ kind: "sdk", callback: "saveRows" })).toBe(true);
-    expect(sink({ kind: "dataset", name: "Watched prices" })).toBe(true);
+    expect(sink({ type: "file", format: "json", path: "../secrets.json" })).toBe(false);
+    expect(sink({ type: "file", format: "json", path: "/etc/x.json" })).toBe(false);
+    expect(sink({ type: "file", format: "json", path: "a/../../x.json" })).toBe(false);
+    expect(sink({ type: "webhook", url: "http://hooks.example/x" })).toBe(false);
+    expect(sink({ type: "webhook", url: "http://localhost:8080/x" })).toBe(true);
+    expect(sink({ type: "webhook", url: "https://user:pass@hooks.example/x" })).toBe(false);
+    expect(sink({ type: "sdk", callback: "saveRows" })).toBe(true);
+    expect(sink({ type: "dataset", name: "Watched prices" })).toBe(true);
   });
 });

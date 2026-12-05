@@ -11,17 +11,17 @@ import type { EnvironmentNodeRules } from "../rules/index.ts";
 export const KIOSK_RULES: EnvironmentNodeRules = {
   environmentId: "kiosk",
   attributes: {
-    handle: { weight: 26, compare: "exact" },
+    handle: { weight: 26, compare: "exact", showToModel: false },
     role: { weight: 10, compare: "loose", showToModel: true, modelFormat: "value" },
     text: { weight: 24, showToModel: true, modelFormat: "quoted" },
     value: { weight: 6, showToModel: true },
-    path: { weight: 13, compare: "path" },
-    area: { weight: 8 },
-    tags: { weight: 5 },
-    traits: { weight: 6 },
-    count: { weight: 4 },
+    path: { weight: 13, compare: "path", showToModel: false },
+    area: { weight: 8, showToModel: false },
+    tags: { weight: 5, showToModel: false },
+    traits: { weight: 6, showToModel: false },
+    count: { weight: 4, showToModel: false },
     note: { showToModel: true },
-    hint: { weight: 0 }
+    hint: { weight: 0, showToModel: false }
   },
   identity: { idFrom: ["handle", "text"] }
 };

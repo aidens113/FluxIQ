@@ -26,7 +26,7 @@ describe("renderEnvironmentView", () => {
     expect(renderEnvironmentView(view(nodes), testIds(nodes), options).text).toBe("[n1] · open, close");
   });
 
-  it("never renders an attribute without showToModel, a secret attribute, an undeclared attribute or a ref", () => {
+  it("never renders an attribute with showToModel: false, a secret attribute, an undeclared attribute or a ref", () => {
     const nodes: EnvironmentNode[] = [{
       ref: "ref-marker-1",
       attributes: {
@@ -47,6 +47,37 @@ describe("renderEnvironmentView", () => {
     expect(shown.ref).toBe("ref-marker-1");
     expect(shown.attributes).toEqual({ kind: "text field", label: "Code", key: "hidden-marker-3", bounds: { x: 1, y: 2, width: 3, height: 4 }, stray: "undeclared-marker-4" });
     expect("value" in shown.attributes).toBe(false);
+  });
+
+  it("shows declared attributes by default when showToModel is omitted, hides showToModel: false, and never leaks secrets", () => {
+    const attributes: EnvironmentNodeAttributes = {
+      kind: { modelFormat: "value" },
+      label: { modelFormat: "quoted" },
+      badge: {},
+      secretField: {},
+      hiddenInternal: { weight: 10, showToModel: false }
+    };
+    const nodes: EnvironmentNode[] = [
+      {
+        ref: "ref-1",
+        attributes: { kind: "field", label: "Token", badge: "live", secretField: "secret-should-hide", hiddenInternal: "internal-only", undeclared: "raw-undeclared" },
+        secret: ["secretField"]
+      },
+      {
+        ref: "ref-malformed",
+        attributes: { kind: "field", label: "MalformedSecret", badge: "should-hide-all" },
+        secret: 42 as unknown as string[],
+        actions: ["type"]
+      }
+    ];
+    const out = renderEnvironmentView(view(nodes), testIds(nodes), { attributes });
+    expect(out.text).toBe('[n1] field "Token" badge="live"\n[n2] · type');
+    expect(out.text).not.toContain("secret-should-hide");
+    expect(out.text).not.toContain("internal-only");
+    expect(out.text).not.toContain("raw-undeclared");
+    expect(out.text).not.toContain("should-hide-all");
+    expect("secretField" in out.shown.get("n1")!.attributes).toBe(false);
+    expect(out.shown.get("n2")!.attributes).toEqual({});
   });
 
   it("writes each model format, and escapes quoted strings as JSON", () => {

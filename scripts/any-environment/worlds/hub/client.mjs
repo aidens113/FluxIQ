@@ -82,7 +82,7 @@ function makeHub({ saved, changed }) {
       nodes: VALUES.map((value) => ({
         ref: value.key,
         attributes: {
-          kind: value.kind, address: value.key, name: value.name, value: now[value.key],
+          type: value.kind, address: value.key, name: value.name, value: now[value.key],
           ...(value.unit ? { unit: value.unit } : {}),
           ...(value.least === undefined ? {} : { range: `${value.least} to ${value.most}` }),
           ...(value.choices ? { choices: value.choices } : {})

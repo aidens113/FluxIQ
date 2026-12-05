@@ -17,7 +17,7 @@ export const environmentShownWords = Object.freeze({
 
 function textOf(environment: Pick<Environment, "attributes">, attributes: EnvironmentNodeAttributeMap, format: (format: EnvironmentNodeModelFormat | undefined) => boolean): string | undefined {
   for (const [name, declaration] of Object.entries(environment.attributes)) {
-    if (declaration.showToModel !== true || declaration.state !== undefined || isEnvironmentNodeReference(declaration) || !format(declaration.modelFormat)) continue;
+    if (declaration.showToModel === false || declaration.state !== undefined || isEnvironmentNodeReference(declaration) || !format(declaration.modelFormat)) continue;
     const value = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
     if (typeof value === "string" && value.trim() !== "") return value.trim();
   }

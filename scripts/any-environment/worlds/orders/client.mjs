@@ -44,29 +44,29 @@ function makeDesk({ saved }) {
     return {
       settled: true,
       nodes: [
-        ...(truth.notice ? [{ ref: "nzk1", attributes: { kind: "notice", name: NOTICE }, actions: ["dismiss"] }] : []),
+        ...(truth.notice ? [{ ref: "nzk1", attributes: { type: "notice", name: NOTICE }, actions: ["dismiss"] }] : []),
         {
           ref: "fzk1",
-          attributes: { kind: "field", name: PASSPHRASE_FIELD, filled: typed !== "", ...(typed === "" ? {} : { value: typed }) },
+          attributes: { type: "field", name: PASSPHRASE_FIELD, filled: typed !== "", ...(typed === "" ? {} : { value: typed }) },
           ...(typed === "" ? {} : { secret: ["value"] }),
           actions: ["enter"]
         },
-        { ref: "bzk1", attributes: { kind: "button", name: SIGN_OFF }, actions: ["press"] },
-        { ref: "gzk1", attributes: { kind: "reading", name: "Sign-offs so far", value: truth.signOffs.length } },
-        { ref: "gzk2", attributes: { kind: "reading", name: "Last signed off by", value: truth.signOffs.at(-1)?.by ?? "nobody yet" } },
-        { ref: "gzk3", attributes: { kind: "reading", name: "Last refund", value: truth.refunds.length === 0 ? "none yet" : `${truth.refunds.at(-1).amount} from ${truth.refunds.at(-1).number}, refund ${truth.refunds.length} of the ledger` } },
+        { ref: "bzk1", attributes: { type: "button", name: SIGN_OFF }, actions: ["press"] },
+        { ref: "gzk1", attributes: { type: "reading", name: "Sign-offs so far", value: truth.signOffs.length } },
+        { ref: "gzk2", attributes: { type: "reading", name: "Last signed off by", value: truth.signOffs.at(-1)?.by ?? "nobody yet" } },
+        { ref: "gzk3", attributes: { type: "reading", name: "Last refund", value: truth.refunds.length === 0 ? "none yet" : `${truth.refunds.at(-1).amount} from ${truth.refunds.at(-1).number}, refund ${truth.refunds.length} of the ledger` } },
         {
           ref: "lzk1",
-          attributes: { kind: "list", name: "Orders" },
+          attributes: { type: "list", name: "Orders" },
           children: truth.orders.map((order) => ({
             ref: refOf(order),
             attributes: {
-              kind: "order", name: order.number, customer: order.customer, item: order.item, total: order.total, status: order.status, refunded: order.refunded,
+              type: "order", name: order.number, customer: order.customer, item: order.item, total: order.total, status: order.status, refunded: order.refunded,
               ...(order.weight === null ? {} : { weight: `${order.weight} kg` }),
               receipts: order.receipts
             },
             actions: ["mark", "refund", "weigh", "receipt"],
-            children: [{ ref: slipRefOf(order), attributes: { kind: "slip", name: `Packing slip of ${order.number}`, state: order.slip }, actions: order.slip === "printed" ? ["discard"] : ["print"] }]
+            children: [{ ref: slipRefOf(order), attributes: { type: "slip", name: `Packing slip of ${order.number}`, state: order.slip }, actions: order.slip === "printed" ? ["discard"] : ["print"] }]
           }))
         }
       ]
@@ -146,7 +146,7 @@ function makeDesk({ saved }) {
       if (action === "list") {
         const rows = truth.orders.filter((order) => order.status === params.status).map((order) => ({
           number: order.number, customer: order.customer, item: order.item, total: order.total, status: order.status,
-          order: { attributes: { kind: "order", name: order.number, customer: order.customer, item: order.item } }
+          order: { attributes: { type: "order", name: order.number, customer: order.customer, item: order.item } }
         }));
         return {
           data: {

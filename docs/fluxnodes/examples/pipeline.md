@@ -81,7 +81,7 @@ import { pipeline, z } from "@fluxiq/sdk";
 
 const exported = pipeline("shop.export", { inputs: z.object({ rows: z.array(z.object({ sku: z.string() })) }) })
   .fromInput("rows")
-  .sink({ kind: "file", format: "csv", path: "exports/prices.csv" })
+  .sink({ type: "file", format: "csv", path: "exports/prices.csv" })
   .outputs(z.object({ sku: z.string() }))
   .build();
 ```

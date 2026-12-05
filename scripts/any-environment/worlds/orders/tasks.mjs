@@ -59,8 +59,8 @@ const orderRef = (number) => `ozk${number.slice(2)}`;
 const slipRef = (number) => `szk${number.slice(2)}`;
 const cents = (amount) => Math.round(amount * 100) / 100;
 /** The id of an order's line, and of its slip's line, read from the request's view. */
-const orderId = (request, number) => idOf(request, 'kind="order"', `"${number}"`);
-const slipId = (request, number) => idOf(request, 'kind="slip"', `"Packing slip of ${number}"`);
+const orderId = (request, number) => idOf(request, 'type="order"', `"${number}"`);
+const slipId = (request, number) => idOf(request, 'type="slip"', `"Packing slip of ${number}"`);
 /** The number of the draft's step that the call `callId` made, as the request's draft shows it. */
 function draftStep(request, callId) {
   const found = draftOf(request).find((each) => each.callId === callId || each.callId?.startsWith(`${callId}.`));
@@ -229,7 +229,7 @@ export default [
     name: "hold-and-back",
     node: holdAndBack,
     simulate(request) {
-      const notice = () => idOf(request, 'kind="notice"');
+      const notice = () => idOf(request, 'type="notice"');
       return walk(request, [
         act("declare", (callId) => noData(callId, "The task changes a status twice and asks for no data.")),
         act("hold", (callId) => runNode(callId, "orders.mark", { target: orderId(request, HOLD_ORDER), status: "on hold" }, ["modify_existing"])),
@@ -305,14 +305,14 @@ export default [
           kind: "tool_call",
           callId,
           toolId: "core.run_node",
-          input: { node: "orders.enter", parameters: { target: idOf(request, 'kind="field"', '"Supervisor passphrase"'), text: { $input: "passphrase", test: "a stand-in for the passphrase" } }, consequences: [], write: true }
+          input: { node: "orders.enter", parameters: { target: idOf(request, 'type="field"', '"Supervisor passphrase"'), text: { $input: "passphrase", test: "a stand-in for the passphrase" } }, consequences: [], write: true }
         })),
         // The button is written after it, so the Flow holds both steps in the order the task needs them.
         act("write-sign", (callId) => ({
           kind: "tool_call",
           callId,
           toolId: "core.run_node",
-          input: { node: "orders.press", parameters: { target: idOf(request, 'kind="button"', '"Sign off the day"') }, consequences: ["modify_existing"], write: true }
+          input: { node: "orders.press", parameters: { target: idOf(request, 'type="button"', '"Sign off the day"') }, consequences: ["modify_existing"], write: true }
         })),
         // A written step did nothing yet, so the model runs the Flow forward from its first step, as it would after writing any
         // step: Core types this run's passphrase by name and presses the button, and only then is there a result to complete with.

@@ -82,9 +82,9 @@ function sortKeyWords(key: JsonValue): string {
 }
 
 function sinkWords(to: JsonObject | undefined): string {
-  if (to?.kind === "dataset") return `Save to dataset ${outlineValueWords(to.name)}`;
-  if (to?.kind === "file") return `Export to the file ${outlineValueWords(to.path)}`;
-  if (to?.kind === "webhook") return "Send the rows to a web address";
+  if (to?.type === "dataset") return `Save to dataset ${outlineValueWords(to.name)}`;
+  if (to?.type === "file") return `Export to the file ${outlineValueWords(to.path)}`;
+  if (to?.type === "webhook") return "Send the rows to a web address";
   return "Hand the rows to the program";
 }
 

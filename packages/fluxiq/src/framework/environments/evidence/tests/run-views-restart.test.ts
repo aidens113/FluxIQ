@@ -19,7 +19,7 @@ const BUILD = { ...SCOPE, buildId: "build.shop" };
 /** A made-up shop: a control's id comes from its words; its place is weighted and exact, so a control whose words change is found again by its place. */
 const SHOP: EnvironmentNodeRules = {
   environmentId: "shop",
-  attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, place: { weight: 40, compare: "exact" } },
+  attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, place: { weight: 40, compare: "exact", showToModel: false } },
   identity: { idFrom: ["text"] }
 };
 const control = (text: string, place: string, ref = `r-${place}`): EnvironmentNode => ({ ref, attributes: { text, place }, actions: ["press"] });

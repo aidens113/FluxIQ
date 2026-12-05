@@ -11,7 +11,7 @@ import { EnvironmentClientError } from "./error.ts";
  */
 export function environmentClientCredentialToken(connection: FluxIQServerConnection): string | undefined {
   const credential = connection.credential;
-  if (credential === undefined || credential.kind === "panel-session") return undefined;
-  if (credential.kind === "paired-client") return credential.token;
+  if (credential === undefined || credential.type === "panel-session") return undefined;
+  if (credential.type === "paired-client") return credential.token;
   throw new EnvironmentClientError("environment_client.credential_unsupported", "the client gateway's hello cannot carry an API key yet; use a paired-client token or a panel session.");
 }

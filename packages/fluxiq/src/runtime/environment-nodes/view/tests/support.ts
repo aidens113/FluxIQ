@@ -5,8 +5,8 @@ export const TEST_ATTRIBUTES: EnvironmentNodeAttributes = {
   kind: { showToModel: true, modelFormat: "value" },
   label: { showToModel: true, modelFormat: "quoted" },
   value: { showToModel: true },
-  key: { weight: 1 },
-  bounds: {}
+  key: { weight: 1, showToModel: false },
+  bounds: { showToModel: false }
 };
 
 /** Ids for every node, in walk order, as `n1`, `n2`, ... Made-up ids for tests only. */

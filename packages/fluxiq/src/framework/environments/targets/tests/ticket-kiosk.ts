@@ -17,9 +17,9 @@ export const ticketKiosk = defineEnvironment({
   attributes: {
     role: { weight: 10, compare: "loose", showToModel: true, modelFormat: "value" },
     text: { weight: 24, showToModel: true, modelFormat: "quoted" },
-    handle: { weight: 26, compare: "exact" },
-    path: { weight: 13, compare: "path" },
-    pin: { weight: 4 }
+    handle: { weight: 26, compare: "exact", showToModel: false },
+    path: { weight: 13, compare: "path", showToModel: false },
+    pin: { weight: 4, showToModel: false }
   },
   identity: { idFrom: ["role", "text"] },
   actions: {

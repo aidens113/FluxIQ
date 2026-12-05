@@ -10,6 +10,6 @@ import type { EnvironmentNodeRules } from "../../../../runtime/environment-nodes
 export function environmentRouteAttributes(rules: Pick<EnvironmentNodeRules, "attributes" | "identity">): string[] {
   const identifying = new Set(rules.identity.idFrom);
   return Object.entries(rules.attributes)
-    .filter(([name, declaration]) => declaration.showToModel === true && ((declaration.weight ?? 0) > 0 || identifying.has(name)))
+    .filter(([name, declaration]) => declaration.showToModel !== false && ((declaration.weight ?? 0) > 0 || identifying.has(name)))
     .map(([name]) => name);
 }

@@ -13,7 +13,7 @@ import { coveredKioskContext } from "./covered-kiosk.ts";
 const SCOPE = { projectId: "project.kiosk", flowId: "flow.kiosk" };
 const permitted: AutomationStudioActionPermissionCheck = async () => ({ permitted: true });
 
-/** Every control carries one mark in each place the model is never shown: an undeclared attribute, declared ones without `showToModel`, a secret it should not have sent, and its ref. */
+/** Every control carries one mark in each place the model is never shown: an undeclared attribute, declared ones with `showToModel: false`, a secret it should not have sent, and its ref. */
 function marked(name: string, text: string, extra: Partial<EnvironmentNode> = {}): EnvironmentNode {
   return {
     ref: `mark-ref-${name}`,

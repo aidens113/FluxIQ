@@ -34,26 +34,26 @@ function makeInstrument({ saved, changed }) {
     return {
       settled: true,
       nodes: [
-        { ref: "vqx1", attributes: { kind: "value", name: "Stage x", value: truth.stage.x, unit: "mm" } },
-        { ref: "vqx2", attributes: { kind: "value", name: "Stage y", value: truth.stage.y, unit: "mm" } },
-        { ref: "vqx3", attributes: { kind: "value", name: "Nozzle", value: under() ? `over well ${under()}` : "over no well" } },
-        { ref: "vqx4", attributes: { kind: "value", name: "Chamber temperature", value: CHAMBER, unit: "°C" } },
-        { ref: "vqx5", attributes: { kind: "value", name: "Waste line flushes", value: truth.flushes } },
+        { ref: "vqx1", attributes: { type: "value", name: "Stage x", value: truth.stage.x, unit: "mm" } },
+        { ref: "vqx2", attributes: { type: "value", name: "Stage y", value: truth.stage.y, unit: "mm" } },
+        { ref: "vqx3", attributes: { type: "value", name: "Nozzle", value: under() ? `over well ${under()}` : "over no well" } },
+        { ref: "vqx4", attributes: { type: "value", name: "Chamber temperature", value: CHAMBER, unit: "°C" } },
+        { ref: "vqx5", attributes: { type: "value", name: "Waste line flushes", value: truth.flushes } },
         {
           ref: "tqx1",
-          attributes: { kind: "tray", name: "Tray" },
-          children: WELLS.map((name) => ({ ref: `wqx${name}`, attributes: { kind: "well", name, at: `x ${placeOf(name).x} mm, y ${placeOf(name).y} mm`, holds: `${truth.wells[name].holds} µL` } }))
+          attributes: { type: "tray", name: "Tray" },
+          children: WELLS.map((name) => ({ ref: `wqx${name}`, attributes: { type: "well", name, at: `x ${placeOf(name).x} mm, y ${placeOf(name).y} mm`, holds: `${truth.wells[name].holds} µL` } }))
         },
         {
           ref: "lqx1",
-          attributes: { kind: "log", name: "Readings", shown: `${Math.min(truth.shown, total())} of ${total()}` },
+          attributes: { type: "log", name: "Readings", shown: `${Math.min(truth.shown, total())} of ${total()}` },
           children: [
             ...showing().map((reading) => ({
               ref: `rqx${reading.number}`,
-              attributes: { kind: "reading", name: `Reading ${reading.number}`, well: reading.well, absorbance: `${reading.absorbance} AU`, temperature: `${reading.temperature} °C`, correction: `${reading.correction} AU` },
+              attributes: { type: "reading", name: `Reading ${reading.number}`, well: reading.well, absorbance: `${reading.absorbance} AU`, temperature: `${reading.temperature} °C`, correction: `${reading.correction} AU` },
               actions: ["correct"]
             })),
-            ...(truth.shown < total() ? [{ ref: "cqx1", attributes: { kind: "control", name: "Show older readings" }, actions: ["more"] }] : [])
+            ...(truth.shown < total() ? [{ ref: "cqx1", attributes: { type: "control", name: "Show older readings" }, actions: ["more"] }] : [])
           ]
         }
       ]

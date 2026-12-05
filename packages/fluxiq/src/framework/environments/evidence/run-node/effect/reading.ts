@@ -6,7 +6,7 @@ export const environmentNodeReading = Object.freeze({
   /** Whether one attribute of it counts. */
   counts(rules: Pick<EnvironmentNodeRules, "attributes">, name: string, value: EnvironmentNodeAttributeValue | undefined): boolean {
     const declaration = Object.hasOwn(rules.attributes, name) ? rules.attributes[name] : undefined;
-    if (declaration?.showToModel === true || value === undefined) return true;
+    if (value === undefined || (declaration !== undefined && declaration.showToModel !== false)) return true;
     const compare = environmentNodeAttributeCompare(declaration, value);
     return compare !== "bounds" && compare !== "path";
   },

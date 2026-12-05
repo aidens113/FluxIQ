@@ -25,9 +25,9 @@ export const lockerEnvironment = defineEnvironment({
     held: { showToModel: true, state: true },
     chosen: { showToModel: true, modelFormat: "flag", state: "chosen" },
     open: { showToModel: true, modelFormat: "flag", state: true },
-    slot: { weight: 26, compare: "exact" },
-    path: { weight: 13, compare: "path" },
-    code: {}
+    slot: { weight: 26, compare: "exact", showToModel: false },
+    path: { weight: 13, compare: "path", showToModel: false },
+    code: { showToModel: false }
   },
   identity: { idFrom: ["kind", "label"] },
   actions: {

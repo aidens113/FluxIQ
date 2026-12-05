@@ -12,6 +12,6 @@ export type EnvironmentModelLens = {
 /** The lens of one environment, made once when its evidence runtime is. */
 export function environmentModelLens(environment: Environment): EnvironmentModelLens {
   return {
-    shown: Object.entries(environment.attributes).filter(([, declaration]) => declaration.showToModel === true && !isEnvironmentNodeReference(declaration)).map(([name]) => name)
+    shown: Object.entries(environment.attributes).filter(([, declaration]) => declaration.showToModel !== false && !isEnvironmentNodeReference(declaration)).map(([name]) => name)
   };
 }

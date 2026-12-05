@@ -10,16 +10,16 @@ export default defineEnvironment({
 
   attributes: {
     // What sort of value this is: a reading, a number, a choice or a switch.
-    kind: { weight: 10, showToModel: true },
+    type: { weight: 10 },
     // The hub's own address for the value. It makes the id and is never shown.
-    address: { weight: 60, compare: "exact" },
-    name: { weight: 30, showToModel: true, modelFormat: "quoted" },
+    address: { weight: 60, compare: "exact", showToModel: false },
+    name: { weight: 30, modelFormat: "quoted" },
     // The value now. It carries no weight, because it changes.
-    value: { showToModel: true },
-    unit: { showToModel: true },
+    value: {},
+    unit: {},
     // For a number: the least and most it takes. For a choice: what can be chosen.
-    range: { showToModel: true },
-    choices: { showToModel: true }
+    range: {},
+    choices: {}
   },
 
   identity: { idFrom: ["address"] },

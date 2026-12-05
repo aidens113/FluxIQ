@@ -229,7 +229,7 @@ envrionmentnodes and the llm DOES NOT see the raw data, but rather just IDs & av
 actions to interact with envrionment nodes"; "when defining the environment, the CLIENT
 should determinie which envrionmentnode attributes a model sees. For instance web client
 would want visibleText visible to LLM." So an environment declares each attribute's
-matching weight and whether the model sees it (opt-in); Core never shows anything else.
+matching weight and whether the model sees it (`showToModel` defaults to `true`, user 2026-12-05; set `showToModel: false` to hide internal/matching-only attributes); Core never shows undeclared or secret attributes.
 Plan: downstream `docs/working/environment-definition-plan.md`; the web move list is the
 phase 0 audit in downstream `docs/working/full-page-model-input-plan.md`; enforced by the
 `web-vocabulary` rule ratcheting to zero.

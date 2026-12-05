@@ -26,11 +26,11 @@ export default defineEnvironment({
 
   // What the device reports for each thing on the screen.
   attributes: {
-    role: { weight: 10, showToModel: true },
-    resourceId: { weight: 40, compare: "exact" },
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
-    checked: { showToModel: true },
-    bounds: { weight: 5 } // a box: { x, y, width, height }
+    role: { weight: 10 },
+    resourceId: { weight: 40, compare: "exact", showToModel: false },
+    label: { weight: 60, modelFormat: "quoted" },
+    checked: {},
+    bounds: { weight: 5, showToModel: false } // a box: { x, y, width, height }
   },
 
   // An id is made from role and resourceId. A node counts as the same one from 0.5 up.
@@ -72,8 +72,8 @@ export default defineEnvironment({
 
 Why these choices:
 
-- `role`, `label` and `checked` have `showToModel: true`, so the model reads them. `resourceId`
-  and `bounds` do not, so the model never sees them, but `resourceId` makes the id and both count
+- `role`, `label` and `checked` omit `showToModel` (which defaults to `true`), so the model reads them. `resourceId`
+  and `bounds` set `showToModel: false`, so the model never sees them, but `resourceId` makes the id and both count
   toward matching the same node later. Core makes the id with a key only it holds, so the id says
   nothing about the `resourceId` it came from.
 - `label` weighs most, since it is what a person would say. A node whose label was edited still
@@ -104,7 +104,7 @@ const environment = defineEnvironment({
   id: "tasks",
   title: "Task list app",
   runtime: "android",
-  attributes: { role: { weight: 10, showToModel: true }, label: { weight: 60, showToModel: true } },
+  attributes: { role: { weight: 10 }, label: { weight: 60 } },
   identity: { idFrom: ["role", "label"] },
   actions: {},
   guidance: { instructions: "You are working an app on a phone." }
@@ -158,8 +158,8 @@ await client.start();
 ```
 
 With no `credential`, the client asks to be paired and a person approves it in the panel. Give the
-connection a `{ kind: "paired-client", token }` credential once you have a token. Only that kind and
-`panel-session` work today; `{ kind: "api-key" }` is refused.
+connection a `{ type: "paired-client", token }` credential once you have a token. Only that type and
+`panel-session` work today; `{ type: "api-key" }` is refused.
 
 A `ws://` or `http://` address works only for a server on the same machine as the client
 (`localhost`, `127.x.x.x` or `[::1]`). For a server elsewhere, use `wss://` or `https://`; the
@@ -226,8 +226,8 @@ Before a run starts, Core asks the environment's own `scope` functions: `scope.s
 
 ## 5. What the model sees
 
-The model reads the screen as lines, each with an id Core made. Only the attributes marked
-`showToModel` appear, in the order they are declared, then the node's actions after a middle dot:
+The model reads the screen as lines, each with an id Core made. Only the shown attributes
+(not `showToModel: false` or node secrets) appear, in the order they are declared, then the node's actions after a middle dot:
 
 ```
 [nxq4b] role="list"
@@ -278,10 +278,10 @@ const environment = defineEnvironment({
   title: "Task list app",
   runtime: "android",
   attributes: {
-    role: { weight: 10, showToModel: true },
-    resourceId: { weight: 40, compare: "exact" },
-    label: { weight: 60, showToModel: true, modelFormat: "quoted" },
-    checked: { showToModel: true }
+    role: { weight: 10 },
+    resourceId: { weight: 40, compare: "exact", showToModel: false },
+    label: { weight: 60, modelFormat: "quoted" },
+    checked: {}
   },
   identity: { idFrom: ["role", "resourceId"] },
   actions: {

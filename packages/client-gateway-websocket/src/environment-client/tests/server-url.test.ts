@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { environmentClientServerUrl } from "../index.ts";
 
-const credential = { kind: "paired-client" as const, token: "synthetic-token" };
+const credential = { type: "paired-client" as const, token: "synthetic-token" };
 const connect = (url: string): string => environmentClientServerUrl({ url, credential });
 
 describe("environmentClientServerUrl", () => {
@@ -58,7 +58,7 @@ describe("environmentClientServerUrl", () => {
   });
 
   it("never opts in for an API key, nor for any other scheme", () => {
-    const apiKey = { kind: "api-key" as const, key: "synthetic-key" };
+    const apiKey = { type: "api-key" as const, key: "synthetic-key" };
     expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential: apiKey }, { allowUnencryptedConnection: true })).toThrow("environment_client.insecure_url");
     expect(() => environmentClientServerUrl({ url: "ws://gateway.test/client", credential: apiKey }, { allowUnencryptedConnection: true }), "the refusal says the option is never allowed with an API key").toThrow(/allowUnencryptedConnection is never allowed with an API key/u);
     for (const url of ["ftp://gateway.test/client", "file:///client", "gopher://gateway.test/"]) {

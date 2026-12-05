@@ -30,7 +30,7 @@ const pipeline = (extra: Record<string, unknown> = {}): DataPipelineInput => ({
   source: { kind: "input", field: "rows" },
   steps: [
     { id: "find", kind: "map", target: { fluxNode: "library.find-loans" }, inputs: { title: { field: "password" } }, concurrency: 1, as: "found", ...extra },
-    { id: "keep", kind: "sink", to: { kind: "dataset", name: "report" } }
+    { id: "keep", kind: "sink", to: { type: "dataset", name: "report" } }
   ]
 });
 const parsed = (definition: DataPipelineInput) => {
@@ -79,7 +79,7 @@ describe("a pipeline maps a record field into a FluxNode's secret input", () => 
   it("B-2: a run whose sink stored the record ahead of the mapped call keeps both datasets in its project once it ends, with the value withheld", async () => {
     const lane = await fluxNodeLane(cleanups);
     expect(await lane.fluxNodes.register(OWNER, { spec: spec() })).toMatchObject({ ok: true });
-    const early = parsed({ ...pipeline(), steps: [{ id: "early", kind: "sink", to: { kind: "dataset", name: "raw" } }, ...pipeline().steps] });
+    const early = parsed({ ...pipeline(), steps: [{ id: "early", kind: "sink", to: { type: "dataset", name: "raw" } }, ...pipeline().steps] });
     const run = await lane.run({ pipeline: early, inputs: { rows: [{ user: "ann", password: SECRET }] } }, { taskProcessing: { process: { columns: ["title", "due"] } }, script: [writtenFind(), toolCall("forward", "core.run_flow", { from: 2 }), complete("Found the loans.")] });
     expect(run.result).toMatchObject({ status: "achieved" });
     expect(run.result.datasets?.map((dataset) => dataset.name)).toEqual(["raw", "report"]);
