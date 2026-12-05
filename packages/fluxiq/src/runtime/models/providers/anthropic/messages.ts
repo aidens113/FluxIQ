@@ -44,6 +44,12 @@ export type AutomationStudioAnthropicMessageInput<T> = {
    */
   readToolCall?: ((call: AutomationStudioAnthropicToolCall, usage: AutomationStudioLlmUsageSummary) => T) | undefined;
   /**
+   * When true alongside `readToolCall` (a continuing judge whose system message still carries JSON-object instructions),
+   * a reply with no tool call whose trimmed text is a complete `{...}` JSON object is validated through `readAnswer`
+   * instead of being discarded as `tool_call_missing`. Plain prose still fails as `tool_call_missing`.
+   */
+  acceptJsonTextFallback?: boolean | undefined;
+  /**
    * Handed the reply's content blocks as they arrived, once the reply has passed the credential check and before it is
    * read, so a caller whose reply then cannot be read can answer it in the same conversation (a judge continuing the
    * decider, `./judge-call-answered.ts`, t1065). Reading and every refusal are unchanged.
@@ -177,8 +183,10 @@ export async function automationStudioAnthropicMessage<T>(input: AutomationStudi
     };
     // A tool where text was the answer, or no single offered call where one was: paid, and said which.
     input.replyArrived?.(envelope.content as Array<Record<string, unknown>>);
+    const trimmedText = text.trim();
+    const jsonTextFallback = toolAnswer && calls.length === 0 && input.acceptJsonTextFallback === true && trimmedText.startsWith("{") && trimmedText.endsWith("}");
     if (!toolAnswer && calls.length) throw unusable("tool_call_unexpected", text.length);
-    if (toolAnswer && calls.length === 0) throw unusable("tool_call_missing", text.length);
+    if (toolAnswer && calls.length === 0 && !jsonTextFallback) throw unusable("tool_call_missing", text.length);
     if (toolAnswer && calls.length > 1) throw unusable("tool_call_several", text.length);
     const call = calls[0];
     if (call && (call.input_unreadable === true || typeof call.name !== "string")) throw unusable("content_invalid", 0);

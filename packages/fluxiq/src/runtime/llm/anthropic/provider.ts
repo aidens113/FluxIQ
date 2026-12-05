@@ -74,9 +74,11 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
             ...(request.context.evidenceLoop?.iteration ? { iteration: request.context.evidenceLoop.iteration } : {}),
             requestShape: { model, taskKind: request.taskKind, requestId: request.requestId, bodyBytes: Buffer.byteLength(prepared.body, "utf8"), responseFormat: tools || judgeTurn?.answerTool ? "decision_tools" : prepared.format.jsonText ? "json_text" : "json_schema", measuredInput: prepared.estimatedInputTokens, maxOutput: AUTOMATION_STUDIO_ANTHROPIC_MODEL_LIMITS[model].maxOutputTokens },
             resolveKey: async (signal) => await options.resolveSecret({ provider: "anthropic", secretReference: reference, projectId: request.context.projectId, flowId: request.context.flowId, requestId: request.requestId, purpose: "llm_provider_request", outboundBody: prepared.body, signal }),
-            readAnswer: (text, usage) => parseAnswer(text, usage, request, prepared.format.jsonText),
-            // A judge continuing a decider sent as tools answers by calling the check's answer tool, and by nothing else.
+            readAnswer: (text, usage) => parseAnswer(text, usage, request, prepared.format.jsonText && judgeTurn?.answerTool !== true),
+            // A judge continuing a decider sent as tools answers by calling the check's answer tool (or, if it followed
+            // the judge system prompt's JSON-object rule directly, with a complete `{...}` JSON verdict checked identically).
             readToolCall: judgeTurn?.answerTool ? (call, usage) => parseJudgeAnswer(call, usage, request) : tools ? (call, usage) => parseToolCall(call, usage, request, tools) : undefined,
+            ...(judgeTurn?.answerTool ? { acceptJsonTextFallback: true } : {}),
             replyArrived: judgeTurn ? (reply) => { arrived = reply; } : undefined
           });
         } catch (error) {
