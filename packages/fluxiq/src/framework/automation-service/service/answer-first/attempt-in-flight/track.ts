@@ -15,9 +15,10 @@ import { automationStudioServiceTaskAttemptsOf } from "./service-attempts.ts";
  */
 export async function trackAutomationStudioTaskAttempt<T>(owner: object, work: (closing: AbortSignal) => Promise<T>): Promise<T> {
   const held = automationStudioServiceTaskAttemptsOf(owner);
-  if (held.closing.signal.aborted) throw new AutomationStudioTaskAttemptClosed();
+  const callerClosing = AutomationStudioTaskAttemptPlace.callerClosingSignal();
+  if (held.closing.signal.aborted || callerClosing?.aborted) throw new AutomationStudioTaskAttemptClosed();
   // Started at once, so it is counted and hears the signal from the moment it is accepted; a throw becomes its rejection.
-  const place = new AutomationStudioTaskAttemptPlace(owner, held);
+  const place = new AutomationStudioTaskAttemptPlace(owner, held, callerClosing);
   const host = AutomationStudioHeldRunAllowance.current();
   const allowance = host && new AutomationStudioHeldRunAllowance(host.ms, () => {
     if (place.giveBack()) host.over();

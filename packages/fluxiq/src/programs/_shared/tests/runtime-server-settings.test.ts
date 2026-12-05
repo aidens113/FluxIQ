@@ -56,7 +56,7 @@ describe("the runtime's server settings", () => {
   it("are one service's own, and a runtime given none leaves the process's as they are", async () => {
     runtime({ serverSettings: layer });
     const other = runtime();
-    expect((await resolveSettingsForRun(other.automationStudio, { projectId: "project-1" }))["budgetUsd"]).toMatchObject({ value: 5, setBy: "default" });
+    expect((await resolveSettingsForRun(other.automationStudio, { projectId: "project-1" }))["budgetUsd"]).toMatchObject({ value: 0.25, setBy: "default" });
     expect(automationStudioSetting("budgetUsd")).toBe(2);
   });
 

@@ -30,8 +30,8 @@ export const ownerHeartbeat = Object.freeze({
     try {
       await utimes(file, now, now);
     } catch (error) {
-      // Removed between the read and the touch: another process took the root.
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "lost";
+      // Removed between the read and the touch: distinguish another process taking over from the root itself being deleted.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return await restore(file, owner);
       throw error;
     }
     return "renewed";

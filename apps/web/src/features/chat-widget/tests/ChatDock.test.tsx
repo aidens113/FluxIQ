@@ -44,6 +44,7 @@ vi.mock("../../automation-studio/conversation", async (importOriginal) => ({
   }
 }));
 
+const { CONVERSATION_TEXT_MAX } = await import("../../automation-studio/conversation");
 const { ChatDock } = await import("../ChatDock");
 const { ChatWidgetPage } = await import("../ChatWidgetPage");
 const { commitAutomationStudioMutation } = await import("../../automation-studio/stores");
@@ -437,7 +438,7 @@ describe("the chat-alone route", () => {
       expect(host.textContent).toContain("Permission before anything lasting");
       expect(api.sentTo("list-conversations")).toContainEqual({ projectId: "project.one", limit: 25 });
       const box = host.descendants().find((node) => node.id === "conversationInput")!;
-      expect(box.getAttribute("maxlength")).toBe("8000");
+      expect(box.getAttribute("maxlength")).toBe(String(CONVERSATION_TEXT_MAX));
     });
   });
 

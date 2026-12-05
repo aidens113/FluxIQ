@@ -41,7 +41,7 @@
         },
         "budgetUsd": {
           "description": "The most a run may spend on model calls, in dollars. 0 means it only replays its saved Flow.",
-          "default": 5,
+          "default": 0.25,
           "type": "number",
           "minimum": 0,
           "maximum": 100000
@@ -249,14 +249,14 @@
           "additionalProperties": false,
           "properties": {
             "llmCallMs": {
-              "description": "The longest one model call may take, in milliseconds.",
+              "description": "The longest a model may be silent in one call before it is asked again, in milliseconds.",
               "default": 20000,
               "type": "integer",
               "minimum": 1000,
               "maximum": 45000
             },
             "judgeMs": {
-              "description": "The longest the judge may take to check a result, in milliseconds. Default: At least 2 minutes, and long enough for every call the judge may make at the per-call deadline plus 30 seconds.",
+              "description": "How long the judge may go on asking while it checks a result, in milliseconds. A reply that is still arriving is always read to its end. Default: At least 2 minutes, and long enough for every call the judge may make at the per-call deadline plus 30 seconds.",
               "type": "integer",
               "minimum": 30000,
               "maximum": 1800000
@@ -317,7 +317,7 @@
               "maximum": 3600000
             },
             "perRunMs": {
-              "description": "The most all the waits between retries in one run may add up to, in milliseconds. Default: 5 minutes, scaled up with retries above 3.",
+              "description": "The most all the waits between retries in one run may add up to, in milliseconds. Default: No limit: every retry waits its own time.",
               "type": "integer",
               "minimum": 0,
               "maximum": 86400000

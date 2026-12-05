@@ -35,6 +35,7 @@ const SELECTED_PANEL_READ: Row = ["allowed", "allowed", "forbidden: This endpoin
 const UNBILLED: Row = ["unavailable", "unavailable", "unavailable", "unavailable"];
 const needs = (permission: string): Row => ["allowed", `forbidden: Permission required: ${permission}`, "unauthenticated", "unauthenticated"];
 const selectedNeeds = (permission: string): Row => ["allowed", `forbidden: Permission required: ${permission}`, SELECTED_PANEL_READ[2], SELECTED_PANEL_READ[3]];
+const fluxNodeNeeds = (permission: string): Row => ["allowed", `forbidden: Permission required: ${permission}`, "allowed", `forbidden: Permission required: ${permission}`];
 
 // Today's checks, route by route: the permission each read, and whether it took a token.
 const TODAY: Readonly<Record<string, Row>> = {
@@ -84,7 +85,24 @@ const TODAY: Readonly<Record<string, Row>> = {
   "POST /api/platform/v1/environments": UNBILLED,
   "POST /api/platform/v1/environments/[environmentId]/start": UNBILLED,
   "POST /api/platform/v1/environments/[environmentId]/stop": UNBILLED,
-  "DELETE /api/platform/v1/environments/[environmentId]": UNBILLED
+  "DELETE /api/platform/v1/environments/[environmentId]": UNBILLED,
+  // FluxNode API (t1114 B5): panel and paired client callers alike need the endpoint's permission.
+  "POST /api/fluxnode/v1/[...path] (specs)": fluxNodeNeeds("flows.write"),
+  "POST /api/fluxnode/v1/[...path] (runs)": fluxNodeNeeds("runtime.control"),
+  "GET /api/fluxnode/v1/[...path] (runs)": ["allowed", "allowed", "allowed", "allowed"],
+  "GET /api/fluxnode/v1/[...path] (run)": ["allowed", "allowed", "allowed", "allowed"],
+  "GET /api/fluxnode/v1/[...path] (runEvents)": ["allowed", "allowed", "allowed", "allowed"],
+  "POST /api/fluxnode/v1/[...path] (runAnswers)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (runStop)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (runControl)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (fluxNodeExport)": fluxNodeNeeds("flows.write"),
+  "GET /api/fluxnode/v1/[...path] (runEvidence)": ["allowed", "allowed", "allowed", "allowed"],
+  "POST /api/fluxnode/v1/[...path] (flowImport)": fluxNodeNeeds("flows.write"),
+  "POST /api/fluxnode/v1/[...path] (flowExport)": fluxNodeNeeds("flows.write"),
+  // Panel offline settings (t1114 I-7): configuration belongs to the panel caller only.
+  "GET /api/panel/offline-settings": SELECTED_PANEL_READ,
+  "POST /api/panel/offline-settings (workspace)": selectedNeeds("programs.write"),
+  "POST /api/panel/offline-settings (project)": selectedNeeds("flows.write")
 };
 
 const PEOPLE_AND_ACTIVITY = APP_ROUTE_IAM_CONTRACTS.filter((contract) => contract.path.startsWith("/api/accounts/") || contract.path === "/api/security/audit").map(key);

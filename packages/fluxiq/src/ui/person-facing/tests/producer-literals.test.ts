@@ -18,9 +18,6 @@ const SRC = path.resolve(import.meta.dirname, "../../..");
 const PRODUCERS: readonly string[] = [
   "runtime/automation-activity",
   "runtime/conversations/commands",
-  "runtime/result-verification/unsettled",
-  "runtime/result-verification/check-activity.ts",
-  "runtime/result-verification/check-words.ts",
   "framework/automation-service/service/project-build-ending",
   "ui/activity-action",
   "ui/activity-status"

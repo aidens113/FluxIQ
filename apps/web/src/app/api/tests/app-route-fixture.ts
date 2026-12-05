@@ -107,6 +107,27 @@ const fluxiq = {
           [Symbol.asyncIterator]: async function* () { yield "Title\r\n"; }
         })
       }
+    },
+    fluxNodes: {
+      register: async () => ({ ok: true, value: { name: "notes.today", specHash: SHA, flowPath: "notes/today", created: true } }),
+      start: async () => ({ ok: true, value: { runId: "run_1", name: "notes.today", state: "running", startedAt: 1, eventsPath: "/api/fluxnode/v1/runs/run_1/events", cost: { calls: 0, tokens: 0, usd: 0 } } }),
+      list: async () => ({ ok: true, value: { runs: [] } }),
+      get: async () => ({ ok: true, value: { runId: "run_1", name: "notes.today", state: "running", startedAt: 1, eventsPath: "/api/fluxnode/v1/runs/run_1/events", cost: { calls: 0, tokens: 0, usd: 0 } } }),
+      events: async () => ({ ok: true, value: (async function* () {})() }),
+      answer: async () => ({ ok: true, value: { accepted: true } }),
+      stop: async () => ({ ok: true, value: { runId: "run_1", name: "notes.today", state: "stopped", startedAt: 1, eventsPath: "/api/fluxnode/v1/runs/run_1/events", cost: { calls: 0, tokens: 0, usd: 0 } } }),
+      control: async () => ({ ok: true, value: { runId: "run_1", name: "notes.today", state: "running", startedAt: 1, eventsPath: "/api/fluxnode/v1/runs/run_1/events", cost: { calls: 0, tokens: 0, usd: 0 } } }),
+      evidence: async () => ({ ok: true, value: { runId: "run_1", events: [] } }),
+      exportFlow: async () => ({ ok: true, value: { format: "fluxiq.fluxnode-flow", formatVersion: 1, name: "notes.today", specHash: SHA, flowId: "flow-1", flowPath: "notes/today", flowVersion: 1, pinned: false, exportedAt: 1, flow: {} } }),
+      exportFlowById: async () => ({ ok: true, value: { format: "fluxiq.fluxnode-flow", formatVersion: 1, name: "notes.today", specHash: SHA, flowId: "flow-1", flowPath: "notes/today", flowVersion: 1, pinned: false, exportedAt: 1, flow: {} } }),
+      importFlow: async () => ({ ok: true, value: { name: "notes.today", specHash: SHA, projectId: "project-1", flowId: "flow-1", flowPath: "notes/today", stepsDigest: SHA, created: true } })
+    },
+    offlineSettings: {
+      workspace: async () => ({}),
+      project: async () => ({}),
+      setWorkspace: async (values: unknown) => values,
+      setProject: async (_projectId: string, values: unknown) => values,
+      resolvedFor: async () => ({ recordings: { value: true, setBy: "default" }, offlineEngine: { value: true, setBy: "default" } })
     }
   },
   paths: {},
@@ -155,10 +176,10 @@ export function nextHeadersMock() {
 }
 
 /** A request from `caller`: its cookie is set on the fixture, its token sent as a bearer header. */
-export function routeRequest(caller: RouteCaller, path: string, init: { method?: string; json?: unknown; bytes?: Uint8Array<ArrayBuffer>; mediaType?: string } = {}): NextRequest {
+export function routeRequest(caller: RouteCaller, path: string, init: { method?: string; json?: unknown; bytes?: Uint8Array<ArrayBuffer>; mediaType?: string; headers?: Record<string, string> } = {}): NextRequest {
   fixture.cookie = caller.kind === "cookie" ? `cookie-${caller.person}` : undefined;
   fixture.cookieName = FLUXIQ_SESSION_COOKIE;
-  const headers: Record<string, string> = caller.kind === "token" ? { authorization: `Bearer token-${caller.person}` } : {};
+  const headers: Record<string, string> = { ...(init.headers ?? {}), ...(caller.kind === "token" ? { authorization: `Bearer token-${caller.person}` } : {}) };
   if (fixture.cookie !== undefined) headers.cookie = `${FLUXIQ_SESSION_COOKIE}=${fixture.cookie}`;
   if (init.json !== undefined) headers["content-type"] = "application/json";
   if (init.bytes !== undefined) {
@@ -180,8 +201,9 @@ export async function outcome(response: Response): Promise<{ outcome: "unauthent
   if (response.status >= 500) throw new Error(`Route fixture failed with HTTP ${response.status}`);
   if (response.status === 401) return { outcome: "unauthenticated" };
   if (response.status === 403) {
-    const body = (await response.json()) as { error?: string };
-    return { outcome: "forbidden", ...(body.error === undefined ? {} : { error: body.error }) };
+    const body = (await response.json()) as { error?: string | { message?: string } };
+    const error = typeof body.error === "string" ? body.error : body.error?.message;
+    return { outcome: "forbidden", ...(error === undefined ? {} : { error }) };
   }
   if (response.status === 404) return { outcome: "unavailable" };
   return { outcome: "allowed" };

@@ -50,8 +50,14 @@ describe("the panel's FluxNode-only doors", () => {
     expect(found).toEqual([]);
   });
 
-  it("starts every run through the FluxNode client, the one place that calls `startFlowRun`", () => {
-    const callers = files.filter((file) => /\bclient\.start(Flow)?Run\(/u.test(readFileSync(file, "utf8"))).map((file) => relative(FEATURES, file).replaceAll("\\", "/"));
-    expect(callers).toEqual(["automation-studio/fluxnode-runs/start-flow-run.ts"]);
+  it("starts every run through the FluxNode client (`start-flow-run` and `carry-on-run`)", () => {
+    const callers = files
+      .filter((file) => /\bclient\.start(Flow)?Run\(/u.test(readFileSync(file, "utf8")))
+      .map((file) => relative(FEATURES, file).replaceAll("\\", "/"))
+      .sort();
+    expect(callers).toEqual([
+      "automation-studio/fluxnode-runs/carry-on/carry-on-run.ts",
+      "automation-studio/fluxnode-runs/start-flow-run.ts"
+    ]);
   });
 });

@@ -82,7 +82,8 @@ async function createWithContent(target: string, content: string): Promise<boole
     await link(written, target);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST" || (process.platform === "win32" && code === "EPERM")) return false;
     throw error;
   } finally {
     await rm(written, { force: true });
@@ -94,7 +95,8 @@ async function readClaim(target: string): Promise<string | null> {
   try {
     return await readFile(target, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || (process.platform === "win32" && code === "EPERM")) return null;
     throw error;
   }
 }

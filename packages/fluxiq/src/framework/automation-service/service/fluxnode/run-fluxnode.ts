@@ -73,7 +73,7 @@ import type { FluxNodeHomes } from "./homes/index.ts";
 import type { FluxNodeRegisteredSpec } from "./owner-flows.ts";
 import { AutomationStudioOfflineSettingsCallerLayers, automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
 import { automationStudioAnswerFirstConnectOfAnswer } from "../answer-first/client-to-connect/index.ts";
-import { automationStudioServiceTaskAttemptsOf } from "../answer-first/attempt-in-flight/index.ts";
+import { AutomationStudioTaskAttemptPlace, automationStudioServiceTaskAttemptsOf } from "../answer-first/attempt-in-flight/index.ts";
 import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers, type FluxNodeOfflineRows } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
@@ -107,6 +107,8 @@ export type FluxNodeRunContext = {
   hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> | undefined;
   /** The environment a spec's runtime runs in (`./runtime-view/`): a view, or nothing for the bound one. Throws for a runtime nothing serves. */
   runtimeOf?: ((spec: FluxNodeSpec) => AutomationStudioRuntimeView | undefined) | undefined;
+  /** Aborted when this FluxNode service closes, stopping attempts it started without closing the shared AutomationStudioService. */
+  closing?: AbortSignal | undefined;
   now: () => number;
 };
 
@@ -205,7 +207,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
           projectId: on.projectId, flowId: on.flowId, caller: run.payer ?? context.modelCaller, authoringMode: "answer-first",
           ...fluxNodeAttemptRequest(spec, asked), ...(start === undefined ? {} : { startLocation: start })
         }, callerOptions);
-        const engine = async () => await AutomationStudioAnswerFirstOpenedAttempt.within(opened, async () => await AutomationStudioHeldRunAllowance.within(allowance, call));
+        const engine = async () => await AutomationStudioTaskAttemptPlace.withClosing(context.closing, async () => await AutomationStudioAnswerFirstOpenedAttempt.within(opened, async () => await AutomationStudioHeldRunAllowance.within(allowance, call)));
         let generated: Awaited<ReturnType<typeof engine>>;
         try {
           generated = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => (Object.keys(acting).length ? await ClientGatewayRuntimeTransport.actingFor(acting, engine) : await engine()));
@@ -216,7 +218,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
             // Stopped before its attempt opened (header): one that opened answers a Stop with how it ended.
             if (run.stopRequested && (error as { name?: unknown } | null)?.name === "AbortError") return;
             // Its attempt could not start because Core is closing: the run waits to be carried on (header).
-            if (automationStudioServiceTaskAttemptsOf(context.service).closing.signal.aborted) {
+            if (automationStudioServiceTaskAttemptsOf(context.service).closing.signal.aborted || context.closing?.aborted) {
               run.interrupt(CORE_CLOSING);
               return;
             }

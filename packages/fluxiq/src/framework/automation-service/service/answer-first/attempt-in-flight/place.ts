@@ -13,14 +13,27 @@ import type { AutomationStudioTaskAttemptsHeld } from "./service-attempts.ts";
 
 export class AutomationStudioTaskAttemptPlace {
   private static readonly frames = new AsyncLocalStorage<AutomationStudioTaskAttemptPlace>();
+  private static readonly callerClosing = new AsyncLocalStorage<AbortSignal>();
 
   readonly closing = new AbortController();
   private readonly leaving: (() => Promise<void>)[] = [];
   private parked = false;
   private readonly onServiceClosing = (): void => this.closing.abort(this.service.closing.signal.reason);
+  private readonly onCallerClosing = (): void => this.closing.abort(this.extraClosing?.reason);
 
-  constructor(private readonly owner: object, private readonly service: AutomationStudioTaskAttemptsHeld) {
+  constructor(private readonly owner: object, private readonly service: AutomationStudioTaskAttemptsHeld, private readonly extraClosing?: AbortSignal | undefined) {
     service.closing.signal.addEventListener("abort", this.onServiceClosing, { once: true });
+    extraClosing?.addEventListener("abort", this.onCallerClosing, { once: true });
+  }
+
+  /** Runs `work` with an additional host closing signal that stops attempts started inside it without closing the shared service. */
+  static withClosing<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+    return signal ? AutomationStudioTaskAttemptPlace.callerClosing.run(signal, work) : work();
+  }
+
+  /** The caller-scoped closing signal active for the current async context, if any. */
+  static callerClosingSignal(): AbortSignal | undefined {
+    return AutomationStudioTaskAttemptPlace.callerClosing.getStore();
   }
 
   /** The place of `owner`'s attempt this work is part of, inside one. */
@@ -59,6 +72,7 @@ export class AutomationStudioTaskAttemptPlace {
 
   private async left(): Promise<void> {
     this.service.closing.signal.removeEventListener("abort", this.onServiceClosing);
+    this.extraClosing?.removeEventListener("abort", this.onCallerClosing);
     if (!this.parked) return;
     // One that fails leaves its record as it stood; the attempt's own answer is not lost to it.
     for (const end of this.leaving.splice(0)) await end().catch(/* best-effort: a session not ended reads as it was left, and the attempt's row says it waits */ () => undefined);

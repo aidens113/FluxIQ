@@ -65,7 +65,7 @@ import { fluxNodeSpecRefusal } from "./spec-refusal.ts";
 import { fluxNodeTargetOf } from "./target-of.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
 import { createMemoryPipelineState, type PipelineFetch, type PipelineFileWriter, type PipelineState } from "../pipelines/index.ts";
-import { closeAutomationStudioTaskAttempts } from "../answer-first/attempt-in-flight/index.ts";
+import { AutomationStudioTaskAttemptClosed } from "../answer-first/attempt-in-flight/index.ts";
 
 /** What the runner is built from. Only `service` is needed; the rest default as a local engine wants. */
 export type FluxNodeServiceSource = {
@@ -148,8 +148,9 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     if ("unserved" in selected) throw new Error(`fluxnode.runtime_unserved: ${selected.unserved}`);
     return selected.view;
   };
+  const closing = new AbortController();
   const context: FluxNodeRunContext = {
-    service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf,
+    service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf, closing: closing.signal,
     heldAllowanceMs: source.hosts?.heldAllowanceMs ?? source.heldRunAllowanceMs,
     personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf
   };
@@ -282,8 +283,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   };
 
   return {
-    // Closing with Core: its attempts stop where they stand and are kept, and its runs wait to be carried on (`./run-registry.ts`).
-    close: () => runs.close(async () => await closeAutomationStudioTaskAttempts(source.service)),
+    // Closing this FluxNode service stops the attempts it started without closing the shared AutomationStudioService (`./run-registry.ts`).
+    close: () => runs.close(async () => { if (!closing.signal.aborted) closing.abort(new AutomationStudioTaskAttemptClosed()); }),
     recordingHome: () => flows.ownerProjectId(),
     async register(_caller, request) {
       if (!runs.accepting) return refuse(CLOSING);

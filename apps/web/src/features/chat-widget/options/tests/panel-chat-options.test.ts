@@ -2,6 +2,7 @@
 // chat-alone route share, in the words and numbers the old conversation used.
 
 import { describe, expect, it } from "vitest";
+import { CONVERSATION_TEXT_MAX } from "../../../automation-studio/conversation";
 import { panelChatOptions } from "../panel-chat-options";
 
 const input = {
@@ -45,7 +46,7 @@ describe("the chat's options in this panel", () => {
 
   it("limits the composer to the conversation's length, keeps the draft in memory and says the keys", () => {
     expect(options.composer).toEqual({
-      maxLength: 8000,
+      maxLength: CONVERSATION_TEXT_MAX,
       remainingHintBelow: 500,
       keepDraft: false,
       sendHint: "Send (Enter). Shift and Enter start a new line."

@@ -3,6 +3,7 @@
 // answer carries.
 
 import { describe, expect, it } from "vitest";
+import { CONVERSATION_TEXT_MAX } from "../../../automation-studio/conversation";
 import { presentAsk } from "../present-ask";
 
 const permissionAsk = {
@@ -70,7 +71,7 @@ describe("a question in the panel's words", () => {
 
   it("takes words for an open ask, up to the conversation's length limit", () => {
     const presented = presentAsk({ askId: "ask.4", kind: "open", status: "pending", parks: true })!;
-    expect(presented).toMatchObject({ takesText: true, actions: [], textMax: 8000, textHint: "Answer in your own words. FluxIQ reads this on its next turn." });
+    expect(presented).toMatchObject({ takesText: true, actions: [], textMax: CONVERSATION_TEXT_MAX, textHint: "Answer in your own words. FluxIQ reads this on its next turn." });
   });
 
   it("leaves a record it cannot read to the chat's own words", () => {
