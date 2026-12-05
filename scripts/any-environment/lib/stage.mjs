@@ -162,6 +162,12 @@ export async function openStage({ world, model, directory, onModelCall, say = ()
     exitAfterNextAct: () => clientProcess.ask("exit-after-next-act"),
     /** A person uses the client: `{ eventType, ref, perform: { action, refs, params }, payload }`. The client library reports it as a recorded act. */
     person: (act) => clientProcess.ask("person", act),
+    /** A person starts a recording of their acts on the client, described: the client library's `startRecording`. Answers the recording. */
+    startRecording: (description) => clientProcess.ask("recording.start", { description }),
+    /** A person stops the recording going: the client library's `stopRecording`. Answers the finished recording. */
+    stopRecording: () => clientProcess.ask("recording.stop"),
+    /** The recording going now (`recording()`), and every start and stop the client library told the client of (`onRecording`). */
+    recordingsHeard: () => clientProcess.ask("recording.heard"),
     /** Changes the world to another version of itself. */
     version: (version) => clientProcess.ask("version", { version }),
     /** Every act the client performed, oldest first, read from its log. */

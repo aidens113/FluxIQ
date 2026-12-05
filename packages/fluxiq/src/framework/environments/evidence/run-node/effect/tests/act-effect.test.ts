@@ -4,6 +4,8 @@
 // would have shown.
 
 import { describe, expect, it } from "vitest";
+import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { lockerScreen } from "../../tests/parcel-lockers.ts";
 import { environmentActEffect } from "../index.ts";
 import { bareScreen, tickingLockers, tickingScreen } from "./ticking-lockers.ts";
 
@@ -69,5 +71,38 @@ describe("the effect of an act", () => {
     expect(await environmentActEffect(kiosk, kiosk.act(["r-release"], tickingScreen({ ...NOW, settled: false })))).toBe("unknown");
     const other = ticking();
     expect(await environmentActEffect(other, other.act([], tickingScreen(NOW), { targets: { target: { kind: "lever", label: "Nowhere" } } }))).toBe("unknown");
+  });
+});
+
+/** The lockers' main screen, its code field keeping the code typed into it secret (so no view holds the code); `status`, what the panel says. */
+function codeKept(over: { status?: string; kept?: boolean } = {}): EnvironmentView {
+  const screen = lockerScreen(over.status === undefined ? {} : { status: over.status });
+  return { ...screen, nodes: screen.nodes.map((node) => (node.ref === "r-code" && over.kept !== false ? { ...node, secret: ["code"] } : node)) };
+}
+
+describe("the effect of an act on a node that keeps a secret", () => {
+  it("is a change where the view says something else since, as for any node", async () => {
+    const kiosk = tickingLockers();
+    kiosk.idle(codeKept());
+    expect(await environmentActEffect(kiosk, kiosk.act(["r-code"], codeKept({ status: "Code taken: 1 parcel" })))).toBe("changed");
+  });
+
+  it("is a change where the node's secret comes or goes", async () => {
+    const empty = tickingLockers();
+    empty.idle(codeKept({ kept: false }));
+    expect(await environmentActEffect(empty, empty.act(["r-code"], codeKept()))).toBe("changed");
+    const kept = tickingLockers();
+    kept.idle(codeKept());
+    expect(await environmentActEffect(kept, kept.act(["r-code"], codeKept({ kept: false })))).toBe("changed");
+  });
+
+  it("is unknown, never nothing, where the views read the same: the act may have changed only what the node keeps secret", async () => {
+    const kept = tickingLockers();
+    kept.idle(codeKept());
+    expect(await environmentActEffect(kept, kept.act(["r-code"], codeKept()))).toBe("unknown");
+    // The same screens, the field keeping nothing secret: an act there would have shown.
+    const plain = tickingLockers();
+    plain.idle(codeKept({ kept: false }));
+    expect(await environmentActEffect(plain, plain.act(["r-code"], codeKept({ kept: false })))).toBe("nothing");
   });
 });

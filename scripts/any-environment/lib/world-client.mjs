@@ -12,7 +12,9 @@
 //   before the act's answer leaves. An oracle reads this log and the world's state, never what a
 //   model said it did.
 // - It answers the harness: a snapshot of the world's state, go away, come back, close the
-//   connection after the next act, end the process after the next act, change version.
+//   connection after the next act, end the process after the next act, change version, and a
+//   person's use of the client: their acts, and starting and stopping a recording of them with the
+//   client library's own `startRecording` and `stopRecording`.
 //
 // `makeWorld({ saved, version, changed })` returns the world:
 //
@@ -44,6 +46,8 @@ export async function runWorldClient(environment, makeWorld) {
   let connected = false;
   /** The client library's `emit` for a person's own acts, once the client has started. */
   let emitPersonAct;
+  /** Every recording start and stop the client library told this client of (`onRecording`), oldest first: the recording, or null once one stopped. */
+  const recordingsHeard = [];
   let version = kept?.version ?? 1;
   let acts = existsSync(actsFile) ? readFileSync(actsFile, "utf8").split("\n").filter(Boolean).length : 0;
 
@@ -89,6 +93,10 @@ export async function runWorldClient(environment, makeWorld) {
       return () => {
         emitPersonAct = undefined;
       };
+    },
+    onRecording: (recording) => {
+      recordingsHeard.push(recording ?? null);
+      console.log(recording ? `recording ${recording.recordingId} started` : "the recording stopped");
     },
     onPairing: (code, reason) => {
       console.log(`Waiting for approval. Code: ${code} (${reason})`);
@@ -155,6 +163,10 @@ export async function runWorldClient(environment, makeWorld) {
       keep();
       await emitPersonAct({ eventType: message.eventType, payload: { ...message.payload, ...(node ? { node } : {}) } });
     },
+    // A person starts and stops a recording of their acts on the client, through the client library.
+    "recording.start": async ({ description }) => await client.startRecording(description),
+    "recording.stop": async () => await client.stopRecording(),
+    "recording.heard": () => ({ now: client.recording() ?? null, heard: recordingsHeard }),
     version: async (message) => {
       if (!world.setVersion) throw new Error(`The ${environment.id} world has one version only.`);
       version = message.version;

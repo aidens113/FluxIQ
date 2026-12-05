@@ -146,6 +146,12 @@ export class AutomationStudioAttemptActKnownTargets {
     }))];
   }
 
+  /** The rows read whose own node a call's target is: as it is sent, else as it is foreseen to run (`../record.ts`, "The row a target's own node is in"). */
+  rowsOfCall(actionId: string, parameters: JsonObject, foreseen: readonly AutomationStudioAttemptActTargetForm[] | undefined): string[] {
+    const sent = this.rowsOf(this.keysOf(actionId, parameters).forms);
+    return sent.length > 0 ? sent : this.rowsOf(foreseen);
+  }
+
   /** An act answers to these forms of its targets too. */
   hold(entry: AutomationStudioAttemptActEntry, forms: readonly AutomationStudioAttemptActTargetForm[]): void {
     const held = [...new Map([...(entry.targets ?? []), ...forms].map((form) => [form.key, form])).values()];

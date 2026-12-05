@@ -95,8 +95,10 @@ describe("the run-node tool's declaration", () => {
     expect(built.inputSchema.required).toEqual(["node", "parameters", "consequences"]);
     expect(properties.write?.type).toBe("boolean");
     expect(properties.write?.description).toContain("without running it");
-    expect(properties.write?.description).toContain("the test runs it");
-    expect(properties.write?.description).toContain("prefer write for a lasting act on items a loop selects: the test acts on exactly the items the Flow selects");
+    // A written step does nothing until the Flow runs it, and the model runs it forward itself: no loop is said to have a test.
+    expect(properties.write?.description).toContain("it does nothing until the Flow runs it, so run the Flow over it with core.run_flow before you count on what it does");
+    expect(properties.write?.description).not.toMatch(/\btest\b/iu);
+    expect(properties.write?.description).toContain("prefer write for a lasting act on items a loop selects: running the Flow acts on exactly the items the Flow selects");
     // On the property, not the description, which has no room under its 1,500.
     expect(built.description.length).toBeLessThanOrEqual(1_500);
     expect(automationStudioLlmEvidenceValidTools([built])).toBe(true);

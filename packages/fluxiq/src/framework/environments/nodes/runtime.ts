@@ -6,7 +6,7 @@ import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationNodeExecutionRes
 import { ENVIRONMENT_RECORDS_PATH, environmentParametersWithoutRecordOutput } from "../data/index.ts";
 import { environmentStepMetadata } from "../dispatch/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
-import { environmentRecordingMapper } from "../recording/index.ts";
+import { environmentRecordedStepReader, environmentRecordingMapper } from "../recording/index.ts";
 import { environmentNodeDefinition } from "./definition.ts";
 import { environmentNodeMatcher } from "./matcher.ts";
 
@@ -16,7 +16,8 @@ import { environmentNodeMatcher } from "./matcher.ts";
  * parameters (the dispatcher finds every target by identity when it runs) and
  * the consequences the step was saved with, where it says them, the
  * identity engine as the domain's matcher, and, when the environment records,
- * its recording mapper.
+ * its recording mapper and the reading of a recorded step a build model is
+ * shown (`environmentRecordedStepReader`).
  */
 export function environmentNodeRuntime(environment: Environment, rules: EnvironmentNodeRules, names: EnvironmentNames): AutomationStudioNativeNodeRuntime {
   const actions = Object.entries(environment.actions);
@@ -38,7 +39,7 @@ export function environmentNodeRuntime(environment: Environment, rules: Environm
       packageVersion: names.packageVersion,
       implementations,
       elementMatcher: environmentNodeMatcher(rules),
-      ...(records ? { recordingMappers: { [names.mapperId]: environmentRecordingMapper(environment, rules, names) } } : {})
+      ...(records ? { recordingMappers: { [names.mapperId]: environmentRecordingMapper(environment, rules, names) }, recordedStepReader: environmentRecordedStepReader(environment) } : {})
     }
   );
 }

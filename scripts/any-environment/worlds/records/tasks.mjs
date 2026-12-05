@@ -324,8 +324,8 @@ export default [
     node: pauseTwins,
     inputs: [{ town: "Malton", amount: 900 }, { town: "Selby", amount: 900 }, { town: "Thirsk", amount: 900 }, { town: "Malton", amount: 500 }],
     pendingOn: {
-      task: "defect WE-3",
-      why: "A repeat over a read's rows does one act per distinct row, read by its cells, so the second line of a record entered twice (every cell alike, only its node differs) is skipped as already done. After it, replay with another input also stops (defect WE-4)."
+      task: "defect WE-4",
+      why: "Run 1 passes, both lines of a record entered twice paused once each. Run 2 replays the saved Flow with another town, and the replay stops at its first step, the typed town, as core.step.effect_not_seen: the step's recorded effect is the first town's rows. The run then explores, and its retyping of the town answers records.type.no_effect, since the field already holds it."
     },
     simulate: pauseEachRow(pauseTwins),
     oracle: pausedEachLine

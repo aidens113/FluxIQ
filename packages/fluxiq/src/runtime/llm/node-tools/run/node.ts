@@ -98,9 +98,14 @@ const DESCRIPTION = [
  * `core.run_node.written` (`./replay.ts`); the decision parse reads `write`
  * as `add` (`../evidence-loop-decision.ts`). Said on the property rather than
  * in the description above, which is held under 1,500 characters.
+ *
+ * A written step does nothing until the Flow runs it, and no loop runs it on
+ * the model's behalf before the model counts on it: answer-first has no dry run
+ * and runs what was written only by a forward `core.run_flow` (`./flow.ts`), so
+ * the words say that, and nothing about a test, which only some loops have.
  */
-const WRITE_DESCRIPTION = "true: write this step into the Flow without running it -- nothing is done now; it is checked as a run would check it, frozen as written and added, and the test runs it. "
-  + "Use it once what you have seen is enough to know the node and its parameters, and prefer write for a lasting act on items a loop selects: the test acts on exactly the items the Flow selects, and the build changes nothing the Flow should not. "
+const WRITE_DESCRIPTION = "true: write this step into the Flow without running it. Nothing is done now: it is checked as a run would check it, frozen as written and added, and it does nothing until the Flow runs it, so run the Flow over it with core.run_flow before you count on what it does. "
+  + "Use it once what you have seen is enough to know the node and its parameters, and prefer write for a lasting act on items a loop selects: running the Flow acts on exactly the items the Flow selects, and nothing is done that the Flow would not do. "
   + "Declare consequences as for a run.";
 
 /**

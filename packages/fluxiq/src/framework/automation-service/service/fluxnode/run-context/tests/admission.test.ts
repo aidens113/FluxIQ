@@ -8,7 +8,8 @@ import { fluxNodeContextRefusal } from "../index.ts";
 const projects = new Set(["project.home", "project.other"]);
 const recordings: Record<string, unknown> = {
   "rec.ok": { metadata: { projectId: "project.home" }, endedAt: 1, description: "Renewing a card.", timeline: [], environment: { domainId: "library" } },
-  "rec.open": { metadata: { projectId: "project.home" }, description: "Still recording.", timeline: [], environment: { domainId: "library" } }
+  "rec.open": { metadata: { projectId: "project.home" }, description: "Still recording.", timeline: [], environment: { domainId: "library" } },
+  "rec.owned": { metadata: { projectId: "project.fluxnodes" }, endedAt: 2, description: "Sending a message.", timeline: [], environment: { domainId: "library" } }
 };
 const service = {
   projects: { requireProject: async (projectId: string) => { if (!projects.has(projectId)) throw new Error("missing"); } },
@@ -23,7 +24,7 @@ const OWNER: FluxNodeCaller = { principal: "owner", policy: "FluxNodeRunner", vi
 const ANA: FluxNodeCaller = { principal: "person", policy: "FluxNodeRunner", via: "panel_session", actorUserId: "user.ana", actorSessionId: "session.ana" };
 /** Ana may use her own project only, as the panel's project access decision would answer. */
 const access: FluxNodeProjectAccess = async (person, projectId) => person.actorUserId === "user.ana" && projectId === "project.home";
-const given = { service, projectAccess: access };
+const given = { service, projectAccess: access, ownerProject: async (): Promise<string | undefined> => "project.fluxnodes" };
 const problem = (message: unknown) => ({ code: "invalid_request", message });
 
 describe("fluxNodeContextRefusal", () => {
@@ -44,14 +45,20 @@ describe("fluxNodeContextRefusal", () => {
   });
 
   it("refuses a person's home, as Core failing, when their access could not be decided", async () => {
-    const failing = { service, projectAccess: async () => { throw new Error("policy store unavailable"); } };
+    const failing = { ...given, projectAccess: async () => { throw new Error("policy store unavailable"); } };
     const refused = await fluxNodeContextRefusal(failing, ANA, { home: { projectId: "project.home" } });
     expect(refused).toMatchObject({ code: "internal" });
     expect(refused?.message).not.toMatch(/policy store/u);
   });
 
-  it("recordings need a home, and must be ones the build would take", async () => {
-    expect(await fluxNodeContextRefusal(given, OWNER, { evidence: { recordingIds: ["rec.ok"] } })).toEqual(problem(expect.stringMatching(/name it as context.home/u)));
+  it("recordings must be ones the build would take: in the home, or with none in the FluxNodes project, finished and described", async () => {
+    // WE-2: with no home the run lives in the FluxNodes project, where a local engine keeps a client's own recording.
+    expect(await fluxNodeContextRefusal(given, OWNER, { evidence: { recordingIds: ["rec.owned"] } })).toBeUndefined();
+    expect(await fluxNodeContextRefusal(given, OWNER, { evidence: { recordingIds: ["rec.ok"] } })).toEqual(problem(expect.stringMatching(/in the FluxNodes project, where a client's own recording is kept, finished, and described/u)));
+    expect(await fluxNodeContextRefusal({ ...given, ownerProject: async () => undefined }, OWNER, { evidence: { recordingIds: ["rec.owned"] } })).toEqual(problem(expect.stringMatching(/FluxNodes project/u)));
+    expect(await fluxNodeContextRefusal(given, OWNER, { home: { projectId: "project.home" }, evidence: { recordingIds: ["rec.owned"] } })).toEqual(problem(expect.stringMatching(/in the home project, finished, and described/u)));
+    // A person's recordings belong to a project they may use: with no home they are not taken.
+    expect(await fluxNodeContextRefusal(given, ANA, { evidence: { recordingIds: ["rec.owned"] } })).toEqual(problem(expect.stringMatching(/name it as context.home/u)));
     expect(await fluxNodeContextRefusal(given, OWNER, { home: { projectId: "project.home" }, evidence: { recordingIds: ["rec.open"] } })).toEqual(problem(expect.stringMatching(/finished, and described/u)));
     expect(await fluxNodeContextRefusal(given, OWNER, { home: { projectId: "project.home" }, evidence: { recordingIds: ["rec.none"] } })).toEqual(problem(expect.stringMatching(/finished, and described/u)));
   });

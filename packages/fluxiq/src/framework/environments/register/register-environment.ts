@@ -1,4 +1,4 @@
-import { fluxNodeRuntimeSchema } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_RUNTIME_RULE, fluxNodeRuntimeSchema } from "@fluxiq/contracts/fluxnode";
 import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
 import { environmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { FluxIQ } from "../../index.ts";
@@ -85,7 +85,7 @@ function environmentHeldView(store: EnvironmentViewStore, names: EnvironmentName
 }
 
 function refuseUnregistrable(fluxiq: FluxIQ, environment: Environment, domainId: string, adapterId: string): void {
-  if (!fluxNodeRuntimeSchema.safeParse(environment.runtime).success) throw new EnvironmentRegistrationError("environment.register.invalid_runtime", `"${environment.runtime}" is not a FluxNode runtime id.`);
+  if (!fluxNodeRuntimeSchema.safeParse(environment.runtime).success) throw new EnvironmentRegistrationError("environment.register.invalid_runtime", `runtime "${environment.runtime}" is not a FluxNode runtime id. ${FLUXNODE_RUNTIME_RULE}`);
   if (fluxiq.runtimeBundles.multiple) throw new EnvironmentRegistrationError("environment.register.instance_taken", "this FluxIQ instance already has an environment registered; it binds one until Core routes by runtime.");
   if (fluxiq.activeDomainId !== null && fluxiq.activeDomainId !== domainId) {
     throw new EnvironmentRegistrationError("environment.register.other_active_domain", `this FluxIQ instance runs domain "${fluxiq.activeDomainId}"; create it with domainId "${domainId}" or none.`);

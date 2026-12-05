@@ -7,8 +7,8 @@ import { environmentDraftFacts, type EnvironmentDraftFacts } from "./draft-facts
 
 type ReadFacts = Pick<NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]>, "reads" | "conditions">;
 
-/** What one call of an environment's node says it was, for the draft: the node, the call as the model may be shown it again, the step as the Flow keeps it, and what the call did, as Core's draft statement carries it. */
-export type EnvironmentNodeStatement = { actionId: string; input: JsonObject; ranWith: JsonObject; effect: "observe" | "mutate"; replay?: Record<never, never> } & EnvironmentDraftFacts & ReadFacts;
+/** What one call of an environment's node says it was, for the draft: the node, the call as the model may be shown it again, the step as the Flow keeps it, that it can be run again, and what the call did, as Core's draft statement carries it. */
+export type EnvironmentNodeStatement = { actionId: string; input: JsonObject; ranWith: JsonObject; effect: "observe" | "mutate"; replay: Record<never, never> } & EnvironmentDraftFacts & ReadFacts;
 
 /**
  * The draft statement of a `core.run_node` call, in Core's own shape, so the
@@ -19,11 +19,15 @@ export type EnvironmentNodeStatement = { actionId: string; input: JsonObject; ra
  * and both carry the consequences the call was gated on, so the step declares
  * exactly what was asked. A data action with nothing lasting only observes.
  *
- * A call that ran gives its two views (without what changes by itself), with
- * the environment and the nodes it was on, and the statement says what it did
- * (`environmentDraftFacts`) and that it can be run again with nothing to put back
- * (`replay`); a written step did nothing and gives neither. A read
- * gives `data`, what its answer says for the draft. What a step did to the view,
+ * Every step, run or written, can be run again by `ranWith`, with nothing to put
+ * back first (`replay`): an environment declares no way to put its client back,
+ * so each step runs on the view it meets. That is what lets Core's test and a
+ * forward run (`core.run_flow`) run a written step as they run any step
+ * (`runtime/flow-authoring/draft/step.ts`, `written`). A call that ran also
+ * gives its two views (without what changes by itself), with the environment
+ * and the nodes it was on, and the statement says what it did
+ * (`environmentDraftFacts`); a written step did nothing and says nothing of
+ * that. A read gives `data`, what its answer says for the draft. What a step did to the view,
  * as routing reads it, is no part of a statement: Core signs it from the route
  * states the call reports.
  */
@@ -42,7 +46,8 @@ export function environmentNodeStatement(input: {
     input: { node: call.node, parameters: input.shownParams, consequences: [...consequences] },
     ranWith: { node: call.node, parameters: input.savedParams, consequences: [...consequences] },
     effect,
-    ...(input.views === undefined ? {} : { replay: {}, ...environmentDraftFacts({ environment: input.environment, action, shownParams: input.shownParams, nodes: input.nodes, views: input.views, effect }) }),
+    replay: {},
+    ...(input.views === undefined ? {} : { ...environmentDraftFacts({ environment: input.environment, action, shownParams: input.shownParams, nodes: input.nodes, views: input.views, effect }) }),
     ...(effect === "observe" ? input.data ?? {} : {})
   };
 }

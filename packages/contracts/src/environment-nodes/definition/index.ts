@@ -6,6 +6,7 @@ export type * from "./environment.ts";
 export * from "./error/index.ts";
 export * from "./node-id/index.ts";
 export * from "./params/index.ts";
+export * from "./require-environment.ts";
 export * from "./recording/index.ts";
 export type * from "./scope.ts";
 export type * from "./trace/index.ts";

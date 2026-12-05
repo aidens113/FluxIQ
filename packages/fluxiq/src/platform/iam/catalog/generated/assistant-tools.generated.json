@@ -2180,7 +2180,7 @@
       "name": "automation-studio__list-flow-runs",
       "programId": "automation-studio",
       "endpoint": "list-flow-runs",
-      "summary": "Lists the runs of a project or of one Flow, newest first.",
+      "summary": "Lists the runs of a project or of one Flow, newest first, or only each Flow's newest run.",
       "phrases": [
         "show my runs",
         "what runs happened"
@@ -2231,6 +2231,10 @@
               "asc",
               "desc"
             ]
+          },
+          "onePerFlow": {
+            "description": "True for one run of each Flow: the first the chosen order gives it, so its newest when ordered by updated, descending.",
+            "type": "boolean"
           },
           "limit": {
             "description": "The most rows to return in one page.",

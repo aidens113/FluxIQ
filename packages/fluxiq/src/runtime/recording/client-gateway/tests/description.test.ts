@@ -29,7 +29,7 @@ it("client-start returns description refusal before owner lookup and start ackno
     await gateway.receive(session.sessionId, { id: "hello", type: "client.hello", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 1, payload: { clientId: "description-test", clientType: "custom", name: "Recorder" } });
     await gateway.approvePairing(gateway.snapshot().pairings[0]!.pairingCode, { approvedByUserId: "operator" });
     await gateway.receive(session.sessionId, { id: "start", type: "client.start_recording", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 2, payload: { recordingId: "missing-description" } });
-    expect(error).toHaveBeenCalledWith(session.sessionId, { code: "recording.description_required", message: "Describe what this recording demonstrates before starting it." });
+    expect(error).toHaveBeenCalledWith(session.sessionId, { code: "recording.description_required", message: "Describe what this recording demonstrates before starting it.", metadata: { recordingId: "missing-description" } });
     expect(lookup).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();

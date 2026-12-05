@@ -18,7 +18,11 @@ export const ENVIRONMENT_DEFINITION_ERROR_CODES = [
   "environment.unsupported_param",
   "environment.invalid_scope",
   "environment.invalid_guidance",
-  "environment.invalid_words"
+  "environment.invalid_words",
+  "environment.missing_attributes",
+  "environment.missing_identity",
+  "environment.missing_actions",
+  "environment.not_defined"
 ] as const;
 
 export type EnvironmentDefinitionErrorCode = (typeof ENVIRONMENT_DEFINITION_ERROR_CODES)[number];

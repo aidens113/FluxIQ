@@ -8,6 +8,7 @@ export * from "./cut-words.ts";
 export * from "./done-in-achieved.ts";
 export * from "./item-names.ts";
 export * from "./item-words.ts";
+export * from "./lookup.ts";
 export * from "./record-data.ts";
 export * from "./record.ts";
 export * from "./row-ties.ts";

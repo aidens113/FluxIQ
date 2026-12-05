@@ -1,19 +1,17 @@
 import { FLOW_INPUT_IDENTIFIER } from "@fluxiq/contracts/fluxnode";
-import { environmentNodeParamSites, type Environment, type EnvironmentNode, type EnvironmentRecordingEvent } from "@fluxiq/contracts/environment-nodes";
-import type { JsonObject, JsonValue } from "../../../core/index.ts";
-import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
-import { automationNodeStateBinding } from "../../automation-service/nodes/index.ts";
-import { environmentSavedParameters } from "../targets/index.ts";
+import type { Environment, EnvironmentNode, EnvironmentRecordingEvent } from "@fluxiq/contracts/environment-nodes";
+import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import type { EnvironmentNodeRules } from "../../../../runtime/environment-nodes/index.ts";
+import { automationNodeStateBinding } from "../../../automation-service/nodes/index.ts";
+import { environmentSavedParameters } from "../../targets/index.ts";
+import { environmentMappedAct } from "./mapped-act.ts";
 
 /** A recorded act as a saved step: the action it is, and its parameters with every node as an identity record. */
 export type EnvironmentRecordedAct = { action: string; parameters: JsonObject };
 
 /**
- * Reads a person's recorded act through the environment's own mapper for its
- * event type. An event with no mapper, a mapper that answers `null`, an action
- * the environment does not declare, or a node parameter, at any depth, that is
- * not a node, is no act at all: nothing is guessed. A mapper that throws is the environment's
- * fault, and its error is not hidden.
+ * Reads a person's recorded act through the environment's own mapper
+ * (`environmentMappedAct`, which says what is no act at all).
  *
  * An act on a secret target (a node that marks any attribute secret) keeps none
  * of what was put into it: every other value of the act (text typed into a PIN
@@ -22,18 +20,10 @@ export type EnvironmentRecordedAct = { action: string; parameters: JsonObject };
  * replay takes it from the run that replays it and never from the recording.
  */
 export function environmentRecordedAct(environment: Environment, rules: EnvironmentNodeRules, event: EnvironmentRecordingEvent): EnvironmentRecordedAct | null {
-  const mapper = Object.hasOwn(environment.recording, event.eventType) ? environment.recording[event.eventType] : undefined;
-  if (!mapper) return null;
-  const mapped = mapper(event);
-  if (!mapped || !Object.hasOwn(environment.actions, mapped.action)) return null;
-  const action = environment.actions[mapped.action]!;
-  const nodes: Record<string, EnvironmentNode> = {};
-  for (const { path, value, above } of environmentNodeParamSites(action, mapped.params)) {
-    if (above || !isNode(value)) return null;
-    nodes[path] = value;
-  }
-  const parameters = environmentSavedParameters(rules, action, mapped.params as Record<string, JsonValue | EnvironmentNode>, nodes);
-  return { action: mapped.action, parameters: withheldIntoSecret(parameters, nodes) };
+  const mapped = environmentMappedAct(environment, event);
+  if (!mapped) return null;
+  const parameters = environmentSavedParameters(rules, environment.actions[mapped.action]!, mapped.params, mapped.nodes);
+  return { action: mapped.action, parameters: withheldIntoSecret(parameters, mapped.nodes) };
 }
 
 /**
@@ -93,10 +83,4 @@ function carriesValue(value: JsonValue | undefined): boolean {
 function inputName(name: string): string {
   const cleaned = name.replace(/[^A-Za-z0-9_]/gu, "_");
   return FLOW_INPUT_IDENTIFIER.test(cleaned) ? cleaned : `_${cleaned}`;
-}
-
-function isNode(value: unknown): value is EnvironmentNode {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const node = value as { ref?: unknown; attributes?: unknown };
-  return typeof node.ref === "string" && typeof node.attributes === "object" && node.attributes !== null && !Array.isArray(node.attributes);
 }

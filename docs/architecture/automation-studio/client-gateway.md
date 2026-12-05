@@ -89,6 +89,28 @@ instructions or invalid supporting evidence and can open the correct editor.
   `recording.project_context_mismatch`. `activeProjectId` in the refusal
   metadata names the current project, or is null when there is none
   (`resolveClientRecordingProject`, `apps/web/src/lib/automation-studio-context.ts`).
+  A local engine (`fluxiq dev`, the `local` IAM profile) serves its owner alone
+  and has no person's current project, so its runtime installs
+  `ownerProjectRecordingContext`: a start that names no project goes into the
+  FluxNodes project, where a FluxNode run with no `context.home` lives and may
+  name the recording as evidence (`fluxnode/run-context/admission.ts`; only the
+  local owner names recordings there). A host that serves people installs its
+  own provider over it. Every refusal of a client's start carries
+  `metadata.recordingId`, so the client hears which start it was. A start for
+  the recording the client already has open is acknowledged again and makes
+  nothing.
+- `client.stop_recording` is carried out only for a recording the client made:
+  its open one, or one whose `metadata.clientRecordingOwner` is the client's
+  owner key (written after the client's own metadata, so a client cannot name
+  it). Any other is refused with `recording.not_open_here`, in the same words
+  whether or not the recording exists. Once the recording is finished
+  (finalizing is idempotent, so a Stop asked again is answered again) the
+  client is sent `server.stop_recording` naming it, unless a newer recording of
+  the client opened meanwhile, which that word could be taken to stop. A
+  finalization that fails is answered with `recording.stop_failed`. The client
+  library (`createEnvironmentClient`: `startRecording`, `stopRecording`,
+  `onRecording`, `recording()`) waits for these words, and records a person's
+  act only into the recording going, sending none when there is none.
 - `server.execute_action` waits for `client.action_result`; resolved action
   results are appended as `action` timeline entries when a client recording is
   active. A result may carry a structured `failure` record. The runtime
@@ -1368,7 +1390,7 @@ reported by name (`clientGatewayOpenFailureMessage`: `open_timeout`,
 **Trust lineage.** Core mints a new `sessionId` for every socket, and a
 reconnect resumes the trusted client by its token, which Core rotates on each
 resume. Core keys a client's active recording by that trusted client
-(`recordingOwnerKey` in the bridge), so a recording survives a reconnect. The
+(`ClientRecordingOwners.keyOf`, `recording-owners.ts`), so a recording survives a reconnect. The
 client's queue is therefore bound not to the wire `sessionId`, which would drop
 every entry on every reconnect, but to a trust lineage: one id kept while each
 new socket resumes by token, and replaced whenever a socket had to pair or said
