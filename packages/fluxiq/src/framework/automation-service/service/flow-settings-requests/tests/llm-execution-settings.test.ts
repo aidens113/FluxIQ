@@ -1,8 +1,8 @@
-// Covers ../llm-execution-settings.ts.
+// Covers ../llm-execution-settings.ts and ../update.ts.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { assertFlowLlmExecutionSettings } from "../index.ts";
+import { assertFlowLlmExecutionSettings, updateFlowSettingsForRequest } from "../index.ts";
 
 describe("Flow LLM settings API validation", () => {
   const valid = { llmProvider: "deepseek", llmModel: "deepseek-flash" };
@@ -26,8 +26,36 @@ describe("Flow LLM settings API validation", () => {
   it("refuses the per-request execution settings, whatever they hold", () => {
     for (const execution of [
       { maxEstimatedCostUsd: 0.25 },
+      { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 } },
+      { timeoutMs: 20000 },
+      { retryCount: 0 },
+      { maxCalls: 1 },
       { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 },
-      {}
+      {},
+      null
     ]) expect(() => assertFlowLlmExecutionSettings({ ...valid, llmExecutionSettings: execution })).toThrow(/no longer a Flow setting/);
+  });
+
+  it("refuses llmExecutionSettings on update-flow-settings without saving, and drops any legacy copy on ordinary saves", async () => {
+    const legacyExecution = { tokenLimits: { maxInputTokens: 8000, maxOutputTokens: 2000, maxTotalTokens: 10000 }, maxCalls: 1, timeoutMs: 20000, maxEstimatedCostUsd: 0.25, retryCount: 0 };
+    let stored: any = { flowId: "flow.1", metadata: { llmProvider: "deepseek", llmModel: "deepseek-flash", llmExecutionSettings: legacyExecution } };
+    const saveFlow = vi.fn(async (input: { flow: unknown }) => { stored = input.flow; });
+    const service = {
+      getFlow: async () => stored,
+      saveFlow,
+      getFlowMetadataDetail: async () => ({ flowId: "flow.1", settings: { llm: { provider: "deepseek", model: "deepseek-v4-pro" } } })
+    } as unknown as Parameters<typeof updateFlowSettingsForRequest>[0];
+
+    await expect(updateFlowSettingsForRequest(service, "project.1", "flow.1", {
+      flow: { metadata: { ...valid, llmExecutionSettings: { maxEstimatedCostUsd: 0.25 } } }
+    })).rejects.toThrow(/no longer a Flow setting/);
+    expect(saveFlow).not.toHaveBeenCalled();
+
+    await updateFlowSettingsForRequest(service, "project.1", "flow.1", {
+      flow: { metadata: { llmProvider: "deepseek", llmModel: "deepseek-v4-pro" } }
+    });
+    expect(saveFlow).toHaveBeenCalledTimes(1);
+    expect(stored.metadata).not.toHaveProperty("llmExecutionSettings");
+    expect(stored.metadata).toMatchObject({ llmProvider: "deepseek", llmModel: "deepseek-v4-pro" });
   });
 });

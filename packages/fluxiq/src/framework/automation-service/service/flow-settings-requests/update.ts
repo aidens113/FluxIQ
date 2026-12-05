@@ -19,6 +19,7 @@ export async function updateFlowSettingsForRequest(service: Pick<AutomationStudi
   assertFlowLlmExecutionSettings(metadata as Record<string, unknown>);
   assertFlowSizeSettings(metadata as Record<string, unknown>);
   assertFlowHumanness((metadata as Record<string, unknown>).humanness);
+  const { llmExecutionSettings: _removedLlmExecutionSettings, ...currentMetadata } = current.metadata ?? {};
   const next = {
     ...current,
     ...(typeof patch.name === "string" ? { name: patch.name } : {}),
@@ -26,7 +27,7 @@ export async function updateFlowSettingsForRequest(service: Pick<AutomationStudi
     ...(patch.visibility === "private" || patch.visibility === "public" ? { visibility: patch.visibility } : {}),
     ...(patch.interface && typeof patch.interface === "object" ? { interface: patch.interface } : {}),
     ...(patch.executionDefaults && typeof patch.executionDefaults === "object" ? { executionDefaults: patch.executionDefaults } : {}),
-    metadata: withFlowHumannessPatch(withAutomationStudioCostLimitChoice(withStatedInterventionMode({ ...(current.metadata ?? {}), ...metadata }, metadata), current.metadata, metadata), metadata),
+    metadata: withFlowHumannessPatch(withAutomationStudioCostLimitChoice(withStatedInterventionMode({ ...currentMetadata, ...metadata }, metadata), currentMetadata, metadata), metadata),
     ...(current.source?.mode === "code" && patch.source?.mode === "code"
       ? { source: { ...current.source, declaredDependencies: Array.isArray(patch.source.declaredDependencies) ? patch.source.declaredDependencies : current.source.declaredDependencies } }
       : {})

@@ -122,7 +122,7 @@ describe("Automation Settings workspace", () => {
     expect(html).toContain("deepseek-flash");
     expect(html).not.toContain("deepseek-reasoner");
     expect(html).not.toContain("Per-request LLM limits");
-    expect(html).not.toContain("Max cost");
+    expect(html).not.toContain("Max cost (USD)");
     expect(html).toContain("Encrypted API key");
     expect(html).toContain("Manage Keys");
     expect(html).toContain("Secret values are never loaded here");

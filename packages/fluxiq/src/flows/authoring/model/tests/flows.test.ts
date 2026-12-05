@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createBlankAutomationStudioFlowArtifact,
   createPublishedFlowSnapshot,
+  defaultAutomationStudioFlowSettingsMetadata,
   validateAutomationStudioFlow,
   type AutomationStudioFlowArtifact
 } from "../index.ts";
@@ -27,6 +28,9 @@ describe("canonical Automation Studio Flow contract", () => {
       updatedAt: 1_000
     });
     expect(validateAutomationStudioFlow(flow)).toEqual({ ok: true, issues: [] });
+    // t1149: a new Flow stores no per-request llmExecutionSettings (token, timeout, cost, retry or call limits).
+    expect(defaultAutomationStudioFlowSettingsMetadata()).not.toHaveProperty("llmExecutionSettings");
+    expect(flow.metadata).not.toHaveProperty("llmExecutionSettings");
   });
 
   it("accepts a versioned public domain Flow with typed interface defaults", () => {

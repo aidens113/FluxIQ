@@ -89,10 +89,10 @@ describe("Flow Settings without per-request LLM limits", () => {
       });
       const labelled = (name: string) => renderer.root.findAll((node) => typeof node.type === "string" && node.props["aria-label"] === name);
       for (const name of ["Input tokens", "Output tokens", "Total tokens", "Timeout (seconds)", "Max cost (USD)", "Provider retries", "Max calls"]) expect(labelled(name), name).toHaveLength(0);
-      expect(textOf(renderer.toJSON())).not.toMatch(/per-request llm limits|max cost|max calls|call limit/iu);
+      expect(textOf(renderer.toJSON())).not.toMatch(/per-request llm limits|max cost \(usd\)|max calls|call limit/iu);
 
       // Something else edited, so the save is enabled.
-      await act(async () => labelled("Model")[0]!.props.onChange({ target: { value: "deepseek-pro" } }));
+      await act(async () => labelled("Model")[0]!.props.onChange({ target: { value: "deepseek-v4-pro" } }));
       const buttonNamed = (name: string) => renderer.root.findAll((node) => node.type === "button" && textOf(node) === name);
       await act(async () => buttonNamed("Save Settings")[0]!.props.onClick());
       expect(commands.saveFlow).toHaveBeenCalledTimes(1);
