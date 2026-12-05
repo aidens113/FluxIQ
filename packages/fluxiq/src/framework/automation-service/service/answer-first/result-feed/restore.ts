@@ -30,13 +30,13 @@ export function automationStudioAnswerFirstRestoreResult(input: {
   for (const [pageIndex, page] of evidence.pages.entries()) {
     const candidates = input.steps.filter((step) => step.disposition === "kept" && step.effect === "observe" && automationStudioFlowDraftStepIsAction(step) && !automationStudioAnswerFirstResultIntermediate(step.input) && [step.id, step.callId, step.standsFor].includes(page.step));
     if (candidates.length !== 1) {
-      issues.push(`Contributing page ${page.source} no longer names exactly one kept read step ${page.step}. Repair that source association.`);
+      issues.push(`Contributing part ${page.source} no longer names exactly one kept read step ${page.step}. Repair that source association.`);
       continue;
     }
     const step = candidates[0]!;
     const version = automationStudioAnswerFirstResultVersionOf(step.input, page.listKey);
     if (stableJson(version) !== stableJson({ conditions: page.conditions, fields: page.fields, ...(page.listKey === undefined ? {} : { listKey: page.listKey }) })) {
-      issues.push(`Contributing page ${page.source} has different conditions or fields from kept step ${page.step}. Re-read its current version.`);
+      issues.push(`Contributing part ${page.source} has different conditions or fields from kept step ${page.step}. Re-read its current version.`);
       continue;
     }
     const matching = input.batches.filter((entry) => entry.batchKey === page.source || entry.batchKey === `read/${encodeURIComponent(page.source)}`);
@@ -52,7 +52,7 @@ export function automationStudioAnswerFirstRestoreResult(input: {
     const original = originals.length === 1 && validCount(originals[0]!.invalidCount) ? originals[0] : undefined;
     if (original) {
       if (invalidCount !== undefined && invalidCount !== original.invalidCount) {
-        requireDataset(datasetId, `Contributing source ${page.source} validation count contradicts its exact original batch. The reported page metadata cannot be accepted.`);
+        requireDataset(datasetId, `Contributing source ${page.source} validation count contradicts its exact original batch. The reported part metadata cannot be accepted.`);
         continue;
       }
       invalidCount = original.invalidCount;
@@ -67,14 +67,14 @@ export function automationStudioAnswerFirstRestoreResult(input: {
     const checked = validateAutomationStudioRecords(page.rows, source.schema);
     const actual = new Set(source.rows.map(stableJson));
     if (checked.invalidCount || checked.truncated || stableJson(checked.rows) !== stableJson(page.rows) || page.rows.some((row) => !actual.has(stableJson(row)))) {
-      issues.push(`Contributing page ${page.source} disagrees with its copied full original records or schema. Restore the actual source evidence instead of a projection.`);
+      issues.push(`Contributing part ${page.source} disagrees with its copied full original records or schema. Restore the actual source evidence instead of a projection.`);
       continue;
     }
     let sourceCapture = page.sourceCapture ?? matching.find(entry => entry.source)?.source;
     if (page.sourceCapture && matching.some(entry => entry.source)) {
       try { sourceCapture = automationStudioRecordSourceLineage.merge([page.sourceCapture, ...matching.map(entry => entry.source)]); }
       catch {
-        issues.push(`Contributing page ${page.source} has conflicting original capture receipts.`);
+        issues.push(`Contributing part ${page.source} has conflicting original capture receipts.`);
         continue;
       }
     }
@@ -85,7 +85,7 @@ export function automationStudioAnswerFirstRestoreResult(input: {
     const batches = input.batches.filter((entry) => entry.datasetId === datasetId);
     if (!batches.length) continue; // A validated private checkpoint still carries its own original page facts.
     if (batches.some((entry) => !validCount(entry.invalidCount))) {
-      requireDataset(datasetId, `Dataset ${datasetId} has unknown aggregate source-validation provenance. Individual page rereads cannot settle the whole dataset.`);
+      requireDataset(datasetId, `Dataset ${datasetId} has unknown aggregate source-validation provenance. Individual part rereads cannot settle the whole dataset.`);
       continue;
     }
     const aggregate = batches.reduce((total, entry) => total + entry.invalidCount!, 0);

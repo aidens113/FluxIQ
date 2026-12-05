@@ -78,7 +78,7 @@ describe("the draft's read steps are the result, and every read that worked is a
     }, cleanups);
     const last = decisions(attempt).at(-1);
     expect(noteOn(last, "page-two") ?? "").not.toMatch(/a look/u);
-    expect(headerOf(last)).toContain("5 rows over 2 pages: page=1 (3), page=2 (2)");
+    expect(headerOf(last)).toContain("5 rows over 2 parts: page=1 (3), page=2 (2)");
     expect(headerOf(last)).not.toContain("Looks not in it");
     expect(resultTitles(attempt)).toEqual(["Loan 1", "Loan 2", "Loan 3", "Loan 4", "Loan 5"]);
   });
@@ -98,7 +98,7 @@ describe("the draft's read steps are the result, and every read that worked is a
       ],
     }, cleanups);
     const last = decisions(attempt).at(-1);
-    expect(headerOf(last)).toMatch(/v2: 2 conditions\), 16 rows over 2 pages: page=1 \(11\), page=2 \(5\)/u);
+    expect(headerOf(last)).toMatch(/v2: 2 conditions\), 16 rows over 2 parts: page=1 \(11\), page=2 \(5\)/u);
     expect(resultTitles(attempt)).toHaveLength(16);
   });
 
@@ -113,7 +113,7 @@ describe("the draft's read steps are the result, and every read that worked is a
         complete("Listed."),
       ],
     }, cleanups);
-    expect(headerOf(decisions(attempt).at(-1))).toContain("5 rows over 3 pages: page=1 (2), page=2 (2), page=3 (1)");
+    expect(headerOf(decisions(attempt).at(-1))).toContain("5 rows over 3 parts: page=1 (2), page=2 (2), page=3 (1)");
     expect(resultTitles(attempt)).toEqual(["Loan 1", "Loan 2", "Loan 3", "Loan 4", "Loan 5"]);
   });
 
@@ -125,7 +125,7 @@ describe("the draft's read steps are the result, and every read that worked is a
       script: [read("by-hand", { page: 1 }), complete("Listed.")],
     }, cleanups);
     expect(JSON.stringify(decisions(attempt).flatMap((request) => request.context.evidenceLoop?.evidence ?? []))).not.toContain("answer_first.result_empty");
-    expect(headerOf(decisions(attempt).at(-1))).toContain("3 rows over 1 page");
+    expect(headerOf(decisions(attempt).at(-1))).toContain("3 rows over 1 part");
     expect(resultTitles(attempt)).toEqual(["Loan 1", "Loan 2", "Loan 3"]);
   });
 

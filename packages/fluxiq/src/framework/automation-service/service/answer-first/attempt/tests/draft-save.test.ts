@@ -231,6 +231,6 @@ describe("an answer-first draft's save", () => {
     }
     expect(verdictFor.assembled).toEqual([1, 2]);
     expect(run.steps.filter((step) => step.disposition === "dropped").map((step) => step.position)).toEqual([3, 4]);
-    expect(result.port.header()).toContain("2 rows over 2 pages");
+    expect(result.port.header()).toContain("2 rows over 2 parts");
   });
 });

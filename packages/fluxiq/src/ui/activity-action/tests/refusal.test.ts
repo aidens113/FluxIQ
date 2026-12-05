@@ -64,10 +64,11 @@ describe("activityActionRefusal", () => {
     expect(activityActionRefusal({ resultCode: "llm_evidence_loop.repeat_refused", reason: "some_new_outcome" })?.because).toBe("it was already tried exactly this way, and trying it again would end the same way");
   });
 
-  it("has words for a refusal's every outcome, none of them a code", () => {
-    for (const words of [...Object.values(ACTIVITY_ACTION_REFUSAL_WORDS.amendment), ...Object.values(ACTIVITY_ACTION_REFUSAL_WORDS.repeated)]) {
+  it("has words for a refusal's every outcome, none of them a code or web-domain word", () => {
+    for (const words of [...Object.values(ACTIVITY_ACTION_REFUSAL_WORDS.amendment), ...Object.values(ACTIVITY_ACTION_REFUSAL_WORDS.repeated), ...Object.values(ACTIVITY_ACTION_REFUSAL_WORDS.resent)]) {
       expect(words).toMatch(/^[a-z]/u);
       expect(words).not.toMatch(/_/u);
+      expect(words).not.toMatch(/\b(?:pages?|sites?|websites?|browsers?|tabs?|urls?|dom|selectors?|clicks?|scrolls?|html|links?|pagers?)\b/iu);
     }
   });
 });

@@ -177,7 +177,7 @@ describe("a read whose answer is not the rows asked for", () => {
   const answers: [name: string, data: unknown, explored: string, saved: string][] = [
     ["malformed", { ...register(2, "first"), coverage: {} }, "environment.data_malformed", "environment.data_malformed"],
     ["streamed, and not there to read back", { ...streamed, recordsCapture: { version: 1, captureId: "c", datasetId: "d" } }, "environment.data_capture_unread", "environment.data_capture_unread"],
-    ["empty", register(0, "first"), "answer_first.processing_empty", "0 rows over 1 page"],
+    ["empty", register(0, "first"), "answer_first.processing_empty", "0 rows over 1 part"],
     ["one object", { total: 4, note: "four tickets" }, "the draft has no read step", "record_output.records_missing"]
   ];
 

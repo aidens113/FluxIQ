@@ -378,7 +378,7 @@ describe("a read that changes which rows the result holds says so in the model's
       ]
     }, cleanups);
     expect(attempt.answered.status).toBe("answered");
-    expect(headerIn(seen[0]!)).toContain("Working reads, not the answer: step 2 (1 page, 3 rows)");
+    expect(headerIn(seen[0]!)).toContain("Working reads, not the answer: step 2 (1 part, 3 rows)");
     expect(attempt.answered.status === "answered" && attempt.answered.result?.rows?.totalRows).toBe(1);
   });
 });

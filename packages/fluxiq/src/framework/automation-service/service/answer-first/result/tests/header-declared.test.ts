@@ -36,7 +36,7 @@ describe("the header's paging, by what the domain declared of the list", () => {
     port.record([page(step(6), "c1", seats("A", 8), { place: "offset=0" })]);
     expect(port.header()).toContain("paging after offset=0 not yet checked");
     port.record([{ kind: "pager", listKey: SEAT_LIST, pages: false }]);
-    expect(port.header()).toContain("the list shows no pager, so it holds one page");
+    expect(port.header()).toContain("the list shows no next-part control, so it holds one part");
     expect(port.header()).not.toContain("not yet checked");
   });
 

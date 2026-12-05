@@ -8,7 +8,7 @@ describe("the result header", () => {
     const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
     const version = seatVersion([FREE, AISLE, UNDER_TEN, ROW_A]);
     port.record([page(step(9), "c1", seats("A", 11), { place: "page=1", version, paging: MOVED }), page(step(9), "c2", seats("B", 5), { place: "page=2", version, paging: ENDED }), look("c7", seats("C", 12))]);
-    expect(port.header()).toBe("Result: step 9 (v1: 4 conditions), 16 rows over 2 pages: page=1 (11), page=2 (5); columns seat, price, state; the list ended after page=2 (no next page). Looks not in it: call c7 (12 rows).");
+    expect(port.header()).toBe("Result: step 9 (v1: 4 conditions), 16 rows over 2 parts: page=1 (11), page=2 (5); columns seat, price, state; the list ended after page=2 (no next page). Looks not in it: call c7 (12 rows).");
   });
 
   it("holds no row of the result, only counts and ids", () => {
@@ -27,13 +27,13 @@ describe("the result header", () => {
     const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
     port.record([page(step(9), "c1", seats("A", 4), { place: "page=1" })]);
     port.record([{ kind: "step", step: step(9), version: seatVersion([FREE, AISLE]) }]);
-    expect(port.header()).toBe("Result: step 9 (v2: 2 conditions), 0 rows: v2 has read no page yet; columns seat, price, state.");
+    expect(port.header()).toBe("Result: step 9 (v2: 2 conditions), 0 rows: v2 has read no part yet; columns seat, price, state.");
   });
 
   it("says when the list moved on after the last page read, and when the first place is not among the pages", () => {
     const port = automationStudioAnswerFirstResultPort(SEAT_REQUEST);
     port.record([page(step(9), "c1", seats("C", 4), { place: "page=3", paging: MOVED })]);
-    expect(port.header()).toContain("the first place is not among them; a page follows page=3 (the list moved on), not read yet");
+    expect(port.header()).toContain("the first place is not among them; a part follows page=3 (the list moved on), not read yet");
   });
 
   it("states the list's paging plainly: not yet checked before any check, a page follows, or ended, never unsettled after an end (t1013)", () => {

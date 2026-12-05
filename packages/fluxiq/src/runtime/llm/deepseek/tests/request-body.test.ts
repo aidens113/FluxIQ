@@ -104,7 +104,7 @@ describe("what a build is told about where its Flow starts", () => {
     const note = (userPayload(evidenceRequest(catalogContext)).context.flowBootstrap as Record<string, unknown>).startLocationNote as string;
 
     expect(note).toContain("the Flow's first step, already kept");
-    expect(note).toContain("may instead go straight to the address where the work begins");
+    expect(note).toContain("may instead go straight to the location where the work begins");
     expect(note).toContain("stable");
     expect(note).toContain("session");
     expect(note).toContain("rerun step 1 with it");
@@ -129,7 +129,7 @@ describe("what a build whose entry Core prepared is told about where its Flow st
     expect(note).toContain("Only if that entry failed, or your evidence opens with neither it nor an entry Core prepared, must your first call be the node that goes there");
     expect(note).toContain("When your evidence opens instead with a look whose entry says prepared: true");
     expect(note).toContain("do not go to startLocation");
-    expect(note).toContain("if an action there is refused not_at_start_location, first go to the address of the view you are shown, then act.");
+    expect(note).toContain("if an action there is refused not_at_start_location, first go to the location of the view you are shown, then act.");
     expect(note).not.toContain("does not open with it");
   });
 });

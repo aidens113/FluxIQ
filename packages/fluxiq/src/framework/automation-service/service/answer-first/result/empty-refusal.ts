@@ -15,7 +15,7 @@ export function automationStudioAnswerFirstResultEmptyRefusal(ledger: Automation
   const output = group.at(-1);
   const why = !output
     ? (ledger.steps.length ? "every read step in the draft is marked intermediate" : "the draft has no read step")
-    : (output.pages.length ? `${words.step(output)} (v${output.version}) kept no rows on ${words.pages(output.pages)}` : `${words.step(output)} (v${output.version}) has read no page yet`);
+    : (output.pages.length ? `${words.step(output)} (v${output.version}) kept no rows on ${words.pages(output.pages)}` : `${words.step(output)} (v${output.version}) has read no part yet`);
   const holding = ledger.looks.filter((look) => look.kept.length > 0);
   if (!holding.length) return `The result holds no rows: ${why}. No read outside the draft kept rows either.`;
   const named = holding.map((look) => words.look(look)).join(", ");
