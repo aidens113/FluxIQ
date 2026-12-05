@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV, AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV, resolveAutomationStudioLlmRunCostCeilingUsd } from "../index.ts";
+import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV, AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV, resolveAutomationStudioLlmRunCostCeilingUsd, resolveAutomationStudioLlmTestRunCostCeilingUsd } from "../index.ts";
 
 const testEnv = (value?: string) => ({ [AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV]: "test", [AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV]: value });
 
@@ -10,9 +10,11 @@ describe("isolated test runtime ceiling", () => {
     for (const value of ["0.1", "0.05", "bad"]) expect(resolveAutomationStudioLlmRunCostCeilingUsd({ [AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV]: value })).toBe(FLUXNODE_DEFAULT_BUDGET_USD);
     expect(resolveAutomationStudioLlmRunCostCeilingUsd({ ...testEnv("0.1"), [AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV]: "production" })).toBe(FLUXNODE_DEFAULT_BUDGET_USD);
   });
-  it("defaults an explicitly isolated test runtime to .10", () => {
-    expect(resolveAutomationStudioLlmRunCostCeilingUsd(testEnv())).toBe(0.1);
-    expect(resolveAutomationStudioLlmRunCostCeilingUsd(testEnv("  "))).toBe(0.1);
+  it("has no test ceiling when an isolated test runtime sets none: the one default budget stands", () => {
+    expect(resolveAutomationStudioLlmTestRunCostCeilingUsd(testEnv())).toBeUndefined();
+    expect(resolveAutomationStudioLlmTestRunCostCeilingUsd(testEnv("  "))).toBeUndefined();
+    expect(resolveAutomationStudioLlmRunCostCeilingUsd(testEnv())).toBe(FLUXNODE_DEFAULT_BUDGET_USD);
+    expect(resolveAutomationStudioLlmRunCostCeilingUsd(testEnv("  "))).toBe(FLUXNODE_DEFAULT_BUDGET_USD);
   });
   it.each(["0.05", "0.5", " 1 ", "10"])("honors a configured test ceiling %s", (value) => {
     expect(resolveAutomationStudioLlmRunCostCeilingUsd(testEnv(value))).toBe(Number(value));
