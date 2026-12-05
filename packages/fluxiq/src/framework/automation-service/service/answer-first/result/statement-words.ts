@@ -23,7 +23,7 @@ export const automationStudioAnswerFirstResultWords = {
   /** Each page by its label and kept count, in place order: "page=1 (11), page=2 (5, carried from an earlier attempt)". */
   pages(pages: readonly AutomationStudioAnswerFirstResultPage[]): string {
     const labels = automationStudioAnswerFirstResultPlaceLabels(pages);
-    return pages.map((page, index) => `${labels[index]} (${page.kept.length}${page.carried ? ", carried from an earlier attempt" : ""})`).join(", ");
+    return pages.map((page, index) => `${labels[index]} (${page.kept.length}${page.completeCoverage ? ", all rows across all parts captured" : ""}${page.carried ? ", carried from an earlier attempt" : ""})`).join(", ");
   },
   /** "1 page", "2 pages". */
   pageCount(count: number): string {

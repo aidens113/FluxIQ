@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject, JsonPrimitive } from "../../../../core/index.ts";
 import { kioskEnvironment } from "../../tests/made-up-environment.ts";
-import { MODEL_VIEW_ALLOWANCE_TOKENS } from "../../../../runtime/model-presentation/index.ts";
+import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_PREVIEW_ROWS } from "../../../../runtime/model-presentation/index.ts";
 import { environmentDataAnswer, environmentRowsRange, environmentRowTables, EnvironmentRunData, estimateEnvironmentDataTokens } from "../index.ts";
 import { SCOPE, TICKET_NAME, ticketData, ticketResult, ticketRow } from "./ticket-data.ts";
 
@@ -20,7 +20,7 @@ describe("what the model is shown of ten thousand rows", () => {
     expect(data.rows).toHaveLength(10_000);
     expect(preview.captured).toBe(10_000);
     expect(preview.shown).toBe(preview.rows.length);
-    expect(preview.shown).toBeGreaterThan(100);
+    expect(preview.shown).toBe(MODEL_VIEW_PREVIEW_ROWS);
     expect(preview.shown).toBeLessThan(10_000);
     expect(estimateEnvironmentDataTokens(said.evidence.data)).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
     expect(preview.estimate).toMatchObject({ allowanceEstimatedTokens: MODEL_VIEW_ALLOWANCE_TOKENS, method: expect.stringContaining("estimate") });
@@ -28,6 +28,18 @@ describe("what the model is shown of ten thousand rows", () => {
     expect((preview.estimate as JsonObject).estimatedTokens).toBeLessThanOrEqual(MODEL_VIEW_ALLOWANCE_TOKENS);
     expect(String(preview.note)).toContain(`the first ${preview.shown} of the 10000 captured`);
     expect(preview.coverage).toEqual({ complete: true, listGoesOn: true });
+  });
+
+  it("signals all parts captured when coverage.complete is true without more, while keeping 100% of captured rows reachable", () => {
+    const { data, runData, preview } = answer(ticketResult(300, { coverage: { complete: true }, list: { key: "tickets-all" } }));
+    expect(data.rows).toHaveLength(300);
+    expect(preview.captured).toBe(300);
+    expect(preview.shown).toBe(MODEL_VIEW_PREVIEW_ROWS);
+    expect(preview.rows).toHaveLength(MODEL_VIEW_PREVIEW_ROWS);
+    expect(preview.coverage).toEqual({ complete: true, allPartsCaptured: true });
+    expect(String(preview.note)).toContain("All 300 rows across all parts were captured (coverage.complete: true); no paging call is needed.");
+    expect(estimateEnvironmentDataTokens(preview)).toBeLessThan(1_500);
+    expect(environmentRowsRange(runData, SCOPE, { run: preview.run, startIndex: 299, endIndexExclusive: 300 })).toMatchObject({ ok: true, evidence: { captured: 300 } });
   });
 
   it("holds for a much smaller allowance, and never cuts inside a row", () => {
@@ -47,7 +59,12 @@ describe("what the model is shown of ten thousand rows", () => {
 
   it("shows every column it may, asked for or not, the asked first, and says which column is the row's item", () => {
     const { preview } = answer(ticketResult(2));
-    expect(preview.columns).toEqual(["price", { name: TICKET_NAME, label: "Ticket name" }, "seats", "item"]);
+    expect(preview.columns).toEqual([
+      { name: "price", type: "number" },
+      { name: TICKET_NAME, label: "Ticket name", type: "string" },
+      { name: "seats", type: "string" },
+      { name: "item", type: "node" }
+    ]);
     expect(preview.asked).toEqual(["price"]);
     expect(preview.itemColumns).toEqual(["item"]);
     expect(preview.columnsCapturedButNotShown).toBe(1);
@@ -167,7 +184,7 @@ describe("the rows a read's conditions left out", () => {
     const named = (only!.rows as JsonObject[]).length;
     expect(named).toBeGreaterThan(10);
     expect(only).toMatchObject({ condition: "price", conditionIndex: 1, rowsNotShown: 4_000 - named });
-    expect(preview.shown).toBeGreaterThan(10);
+    expect(preview.shown).toBe(MODEL_VIEW_PREVIEW_ROWS);
     expect(preview.leftOutByConditions).toEqual({ total: 4_000, run: `${preview.run}-left-out` });
     expect(environmentRowsRange(runData, SCOPE, { run: `${preview.run}-left-out`, startIndex: 3_999, endIndexExclusive: 4_000 })).toMatchObject({ ok: true, evidence: { rows: [[4_099, "Harbour tour 3999", "39 left", expect.any(String), "2"]] } });
   });

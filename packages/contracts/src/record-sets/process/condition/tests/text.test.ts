@@ -11,5 +11,7 @@ describe("automationStudioRecordConditionText", () => {
     expect(automationStudioRecordConditionText({ field: "badge", is: "absent" })).toBe("badge is absent");
     expect(automationStudioRecordConditionText({ field: "badge", not: true })).toBe("badge not is present");
     expect(automationStudioRecordConditionText({ field: "kind", equals: [1, "one"] })).toBe("kind equals [1, \"one\"]");
+    expect(automationStudioRecordConditionText({ field: "paused", equals: false })).toBe("paused equals false");
+    expect(automationStudioRecordConditionText({ field: "paused", notEquals: [true, "yes"] })).toBe("paused notEquals [true, \"yes\"]");
   });
 });

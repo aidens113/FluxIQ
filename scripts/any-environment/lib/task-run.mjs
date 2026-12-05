@@ -165,6 +165,11 @@ export async function runTask(stage, task, { runs, watch, report, overrides }) {
     const row = await runOnce(stage, task, run, { watch, overrides });
     report?.(row);
     rows.push(row);
+    // When a live Run 1 fails to explore a Flow, later runs would only re-explore from scratch and burn credits.
+    if (stage.model === "live" && run === 1 && row.status !== "achieved") {
+      if (run < runs) watch?.(`  stopping live task: run 1 ended "${row.status}" (not "achieved"), skipping remaining ${runs - run} run(s).`);
+      break;
+    }
   }
   return rows;
 }

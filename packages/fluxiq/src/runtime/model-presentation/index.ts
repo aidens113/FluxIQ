@@ -19,9 +19,17 @@ export type {
   ModelPresentationShown,
   ModelPresentationSubject
 } from "./types.ts";
+export { modelViewResultPreview } from "./result-preview.ts";
+export type {
+  ModelViewResultColumnInput,
+  ModelViewResultLeftOutGroup,
+  ModelViewResultPreview
+} from "./result-preview.ts";
 export {
   MODEL_VIEW_ALLOWANCE_TOKENS,
   MODEL_VIEW_LEFT_OUT_SAID_TOKENS,
+  MODEL_VIEW_PREVIEW_LEFT_OUT,
+  MODEL_VIEW_PREVIEW_ROWS,
   modelViewFirst,
   modelViewAllowance,
   modelViewFirstAndLast,

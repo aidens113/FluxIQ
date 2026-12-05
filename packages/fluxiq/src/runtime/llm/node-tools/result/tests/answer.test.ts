@@ -2,6 +2,7 @@ import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/automation"
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY } from "../../../../flow-authoring/draft/index.ts";
+import { MODEL_VIEW_PREVIEW_LEFT_OUT, MODEL_VIEW_PREVIEW_ROWS } from "../../../../model-presentation/index.ts";
 import { automationStudioLlmSetResultProcessing, automationStudioLlmSetResultProcessingTool, AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID } from "../index.ts";
 
 const SCHEMA: AutomationStudioRecordSchema = {
@@ -72,5 +73,48 @@ describe("core.set_result_processing", () => {
     const call = automationStudioLlmSetResultProcessing({ value: { process: { limit: 3 }, dataset: "people" }, held: undefined, rowsOf: () => undefined });
     expect(call.held).toEqual({ people: { limit: 3 } });
     expect(call.answer.evidence).toMatchObject({ ok: true, held: true, dataset: "people" });
+  });
+
+  it("shows a compact preview with columnTypes, small row and leftOutOnlyByThis samples, boolean equals, and complete-coverage note", () => {
+    const boolSchema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "account", label: "Account", valueType: "string" },
+        { id: "owing", label: "Owing", valueType: "number" },
+        { id: "paused", label: "Paused", valueType: "boolean" }
+      ]
+    };
+    const manyRows: JsonObject[] = [
+      ...Array.from({ length: 30 }, (_, index) => ({ account: `Keep ${index}`, owing: 10 + index, paused: false })),
+      ...Array.from({ length: 20 }, (_, index) => ({ account: `Paused ${index}`, owing: 50 + index, paused: true }))
+    ];
+    const call = automationStudioLlmSetResultProcessing({
+      value: { process: { where: [{ field: "paused", equals: false }], columns: ["account", "owing", "paused"] } },
+      held: undefined,
+      rowsOf: () => ({ datasetId: "result", schema: boolSchema, rows: manyRows, completeCoverage: true })
+    });
+    const evidence = call.answer.evidence as JsonObject & {
+      rows: JsonObject[];
+      conditions: Array<{ leftOut: number; leftOutOnlyByThis: string[]; leftOutOnlyByThisNotShown?: number }>;
+    };
+    expect(evidence.ok).toBe(true);
+    expect(evidence.read).toBe(50);
+    expect(evidence.kept).toBe(30);
+    expect(evidence.leftOut).toBe(20);
+    expect(evidence.shown).toBe(MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.rowsNotShown).toBe(30 - MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.rows).toHaveLength(MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.columnTypes).toEqual([
+      { name: "account", label: "Account", type: "string" },
+      { name: "owing", label: "Owing", type: "number" },
+      { name: "paused", label: "Paused", type: "boolean" }
+    ]);
+    expect(evidence.conditions[0]).toMatchObject({
+      leftOut: 20,
+      leftOutOnlyByThisNotShown: 20 - MODEL_VIEW_PREVIEW_LEFT_OUT
+    });
+    expect(evidence.conditions[0]!.leftOutOnlyByThis).toHaveLength(MODEL_VIEW_PREVIEW_LEFT_OUT);
+    expect(evidence.coverage).toEqual({ complete: true, allPartsCaptured: true });
+    expect(String(evidence.note)).toContain("All source rows across all parts were captured (coverage.complete: true); no paging call is needed.");
   });
 });

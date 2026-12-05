@@ -7,8 +7,8 @@ import type {
   AUTOMATION_STUDIO_RECORD_SORT_TYPES
 } from "./processing-vocabulary.ts";
 
-/** One thing a condition's value may equal: a number, against the number the value states, or a string, against its text. */
-export type AutomationStudioRecordConditionValue = string | number;
+/** One thing a condition's value may equal or exclude: a number against the number the value states, a boolean, or a string against its text. */
+export type AutomationStudioRecordConditionValue = string | number | boolean;
 
 /**
  * A bound: a number, against the number the value states, or a date written as
@@ -55,6 +55,7 @@ export type AutomationStudioRecordCondition = {
    */
   as?: AutomationStudioRecordConditionType;
   equals?: AutomationStudioRecordConditionValue | AutomationStudioRecordConditionValue[];
+  notEquals?: AutomationStudioRecordConditionValue | AutomationStudioRecordConditionValue[];
   /** A regular expression; a bare source ignores case, `/source/flags` says what its flags say. */
   matches?: string | string[];
   contains?: string | string[];

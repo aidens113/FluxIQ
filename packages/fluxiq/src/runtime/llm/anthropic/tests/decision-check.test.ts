@@ -11,7 +11,7 @@ import { automationStudioLlmLoopDecisionTool } from "../../loop-decision/index.t
 import { automationStudioLlmUnusableDecisionFeedback } from "../../unusable-decision.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { automationStudioAnthropicTaskAnswer } from "../task-answer.ts";
-import { decisionRequest, streamReply } from "./fixtures.ts";
+import { decisionRequest, streamReply, toolUseStreamReply } from "./fixtures.ts";
 
 const USAGE = { inputTokens: 100, outputTokens: 30, totalTokens: 130 };
 const NODES = ["lib.output.read_list", "lib.output.snapshot", "lib.output.next_page", "lib.output.press"];
@@ -128,5 +128,72 @@ describe("run-mwuxd2v9 step 74: the envelope inside the envelope", () => {
     const provider = createAutomationStudioAnthropicProvider({ secretReference: { kind: "secret_reference", id: "secret:claude" }, resolveSecret: async () => "dummy-provider-key", decisionTools: false, fetchImpl: vi.fn(async () => streamReply(twice, "end_turn")) });
     const result = await provider.runTask(offering(ALL)) as { response: { decision: unknown } };
     expect(result.response.decision).toEqual(decision);
+  });
+});
+
+describe("complete accepts top-level summary when result.summary is omitted", () => {
+  const completionWithSummarySchema: JsonObject = {
+    type: "object",
+    additionalProperties: false,
+    required: ["summary"],
+    properties: {
+      summary: { type: "string", minLength: 1 },
+      notes: { type: "object" }
+    }
+  };
+
+  function requestRequiringSummary(): AutomationStudioLlmTaskRequest {
+    const base = offering(ALL);
+    const loop = base.context.evidenceLoop!;
+    return {
+      ...base,
+      context: {
+        ...base.context,
+        evidenceLoop: {
+          ...loop,
+          completionSchema: completionWithSummarySchema,
+          decisionSchema: buildAutomationStudioLlmEvidenceLoopDecisionSchema(ALL, completionWithSummarySchema, true, true, true)
+        }
+      }
+    };
+  }
+
+  it("defaults missing or blank result.summary from top-level summary without failing content_off_shape", async () => {
+    const requestWithSummary = requestRequiringSummary();
+    const answered = automationStudioAnthropicTaskAnswer(
+      { kind: "evidence_tool_decision", summary: "Collected all unpaused owing accounts.", decision: { kind: "complete", result: { notes: { total: 203 } } } },
+      requestWithSummary,
+      USAGE,
+      300
+    ) as unknown as { decision: { result: { summary: string; notes: { total: number } } } };
+    expect(answered.decision.result).toEqual({ summary: "Collected all unpaused owing accounts.", notes: { total: 203 } });
+
+    const nativeProvider = createAutomationStudioAnthropicProvider({
+      secretReference: { kind: "secret_reference", id: "secret:claude" },
+      resolveSecret: async () => "dummy-provider-key",
+      fetchImpl: vi.fn(async () => toolUseStreamReply([{ name: "complete", input: { summary: "Collected all unpaused owing accounts.", result: { notes: { total: 203 } } } }])) as unknown as typeof fetch
+    });
+    const nativeAnswered = await nativeProvider.runTask(requestWithSummary) as { response: { decision: { kind: string; result: { summary: string; notes: { total: number } } } } };
+    expect(nativeAnswered.response.decision).toEqual({ kind: "complete", result: { summary: "Collected all unpaused owing accounts.", notes: { total: 203 } } });
+
+    // Preserves explicit result.summary when present.
+    const explicit = automationStudioAnthropicTaskAnswer(
+      { kind: "evidence_tool_decision", summary: "Outer summary.", decision: { kind: "complete", result: { summary: "Explicit inner summary." } } },
+      requestWithSummary,
+      USAGE,
+      300
+    ) as unknown as { decision: { result: { summary: string } } };
+    expect(explicit.decision.result.summary).toBe("Explicit inner summary.");
+  });
+
+  it("still fails content_off_shape when both top-level summary and result.summary are missing", () => {
+    const failure = thrownBy(() => automationStudioAnthropicTaskAnswer(
+      { kind: "evidence_tool_decision", decision: { kind: "complete", result: { notes: { total: 203 } } } },
+      requestRequiringSummary(),
+      USAGE,
+      300
+    ));
+    expect(failure?.code).toBe("llm.provider_output_invalid");
+    expect(failure?.reply?.misses).toEqual([{ path: "response.decision.result.summary", rule: "is missing, and it must be there" }]);
   });
 });

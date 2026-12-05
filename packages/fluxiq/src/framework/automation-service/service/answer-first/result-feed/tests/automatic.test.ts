@@ -153,3 +153,35 @@ it("keeps a listing on two overlapping pages read by two extractions once, judge
   // The declaration as bound, saved and shown to the judge is the model's: the key is this evaluation's alone.
   expect(p.feed.boundProcessing()?.dedupe).toBeUndefined();
 });
+
+it("signals all parts captured when coverage.complete is true in read evidence data without saying paging is unchecked", () => {
+  const p = automaticFeed({ where: [{ field: "paused", equals: false }], columns: ["title"] });
+  const rows = [
+    { id: "a", title: "Account A", date: "2030-01-10", paused: false },
+    { id: "b", title: "Account B", date: "2030-01-10", paused: true }
+  ];
+  const fullSchema = {
+    ...SCHEMA,
+    fields: [...SCHEMA.fields, { id: "paused", label: "Paused", valueType: "boolean" as const }]
+  };
+  const value = { node: "records.read", parameters: { target: "records.list" } };
+  p.feed.expect({ kind: "add", position: 1, intermediate: false });
+  const note = p.feed.called(
+    { callId: "read.all", toolId: "core.run_node", value },
+    { kind: "llm_evidence_tool_execution", effectApplied: false, resultCode: "records.read.done", evidence: { data: { coverage: { complete: true }, rows } } },
+    { datasetId: "d1", rows, invalidCount: 0, truncated: false, schema: fullSchema }
+  );
+  p.feed.draft([{ id: "read.all", callId: "read.all", position: 1, iteration: 1, disposition: "kept", proposes: true, effect: "observe", input: value, toolId: "core.run_node", actionId: "records.read" }]);
+  expect(note).toContain("all rows across all parts captured");
+  expect(p.feed.slot()).toContain("the list ended after unplaced read 1 (all rows across all parts captured; no paging needed)");
+  expect(p.feed.slot()).not.toContain("not yet checked");
+  const amended = automationStudioAnswerFirstResultProcessingCall(
+    { result: p.feed, trail: [] },
+    { callId: "amend.cov", toolId: "core.set_result_processing", value: { process: { where: [{ field: "paused", equals: false }], columns: ["title"] }, why: "Filter unpaused accounts." } }
+  );
+  expect(amended.evidence).toMatchObject({
+    ok: true,
+    coverage: { complete: true, allPartsCaptured: true },
+    note: expect.stringContaining("All source rows across all parts were captured")
+  });
+});

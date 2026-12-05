@@ -9,7 +9,7 @@ const TESTED_COLUMN = /^.+? — ([\p{L}\p{N}_.$@-]{1,64}): /su;
 /** A presence test's wording (`../../read-account/condition.ts`): its column, what its read found where said, and `is present` or `is absent`. */
 const PRESENCE_WORDING = /^([\p{L}\p{N}_.$@-]{1,64})(?: \(read .*\))? (?:not )?is (?:present|absent)$/su;
 /** A text test's wording when a column names what it tests (t624). */
-const TEXT_WORDING = /^([\p{L}\p{N}_.$@-]{1,64})(?: \(read .*\))? (?:not )?(?:contains|startsWith|endsWith|matches|equals) \[?"/su;
+const TEXT_WORDING = /^([\p{L}\p{N}_.$@-]{1,64})(?: \(read .*\))? (?:not )?(?:contains|startsWith|endsWith|matches|equals|notEquals) \[?"/su;
 
 /**
  * The column a settled condition's first row or wording names, where one can be

@@ -47,6 +47,7 @@ import type {
 } from "./evidence-loop.ts";
 import type { AutomationStudioLlmEvidenceToolFailureCode, AutomationStudioLlmEvidenceToolResultCheck } from "./tool-failure.ts";
 import { automationStudioLlmActionBatchSchema, automationStudioLlmActionBatchRead } from "./action-batch/grammar/index.ts";
+import { automationStudioLlmNormalizedCompleteDecision } from "./decision-reading/index.ts";
 
 /** Provider-neutral decision policy for bounded evidence loops. Provider adapters
  * should include this policy in their structured-decision instruction.
@@ -499,14 +500,15 @@ const DECISION_KINDS = new Set(["tool_call", "action_batch", "complete", "amend_
  * Only the shared single-call reader infers an unknown kind that can mean one
  * tool call; the harness records that reading as a warning for every provider.
  */
-export function automationStudioLlmEvidenceNormalizedDecisionResponse(value: unknown, maxSummaryLength: number): JsonObject | undefined {
+export function automationStudioLlmEvidenceNormalizedDecisionResponse(value: unknown, maxSummaryLength: number, completionSchema?: JsonObject): JsonObject | undefined {
   if (!isRecord(value)) return undefined;
   const bare = typeof value.kind === "string" && DECISION_KINDS.has(value.kind) && value.decision === undefined;
   if (!bare && value.kind !== undefined && value.kind !== "evidence_tool_decision") return undefined;
   const { summary, ...rest } = value;
   const decision = bare ? rest : value.decision;
   if (!isRecord(decision)) return undefined;
-  return { kind: "evidence_tool_decision", summary: decisionSummary(summary, decision, maxSummaryLength), decision: decision as JsonObject };
+  const resolved = decisionSummary(summary, decision, maxSummaryLength);
+  return { kind: "evidence_tool_decision", summary: resolved, decision: automationStudioLlmNormalizedCompleteDecision(decision, summary, resolved, completionSchema) as JsonObject };
 }
 
 /** The reply's own line where it wrote a usable one, otherwise the shortest true thing Core can say about the decision. */

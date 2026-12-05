@@ -23,6 +23,7 @@
 
 import { automationStudioRecordProcessingRefusalText, parseAutomationStudioRecordProcessing, processAutomationStudioRecordRows, type AutomationStudioRecordProcessing, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
+import { modelViewResultPreview } from "../../../model-presentation/index.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY,
   automationStudioFlowDraftWithResultProcessing,
@@ -31,7 +32,7 @@ import {
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../evidence-loop/index.ts";
 
 /** The rows a result holds as read, before any processing, with their schema. */
-export type AutomationStudioLlmResultRows = { datasetId: string; schema: AutomationStudioRecordSchema; rows: readonly JsonObject[] };
+export type AutomationStudioLlmResultRows = { datasetId: string; schema: AutomationStudioRecordSchema; rows: readonly JsonObject[]; completeCoverage?: boolean };
 
 /**
  * The declaration held after the call and its answer. `rowsOf` gives the rows
@@ -73,6 +74,18 @@ export function automationStudioLlmSetResultProcessing(input: {
     now: input.now ?? Date.now()
   });
   const account = made.account;
+  const fieldById = new Map(read.schema.fields.filter((field) => field.handling !== "exclude").map((field) => [field.id, field]));
+  const answerColumns = (parsed.processing.columns ?? [...fieldById.keys()]).map((id) => {
+    const field = fieldById.get(id);
+    return { id, ...(field ? { label: field.label, type: field.valueType } : {}) };
+  });
+  const preview = modelViewResultPreview({
+    rows: made.rows as JsonObject[],
+    columns: answerColumns,
+    ...(account.conditions?.length ? { conditions: account.conditions.map((condition) => ({ condition: condition.condition, leftOut: condition.rejected, leftOutOnlyByThis: condition.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
+    ...(account.filters?.length ? { filters: account.filters.map((filter) => ({ condition: filter.condition, leftOut: filter.rejected, leftOutOnlyByThis: filter.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
+    ...(read.completeCoverage ? { completeCoverage: true } : {})
+  });
   return {
     held: automationStudioFlowDraftWithResultProcessing(input.held, key, parsed.processing),
     answer: answered({
@@ -83,10 +96,15 @@ export function automationStudioLlmSetResultProcessing(input: {
       repeats: account.duplicates,
       cut: account.cut,
       kept: account.kept,
-      ...(account.conditions?.length ? { conditions: account.conditions.map((condition) => ({ condition: condition.condition, leftOut: condition.rejected, leftOutOnlyByThis: condition.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
-      ...(account.filters?.length ? { filters: account.filters.map((filter) => ({ condition: filter.condition, leftOut: filter.rejected, leftOutOnlyByThis: filter.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
+      ...(preview.conditions ? { conditions: preview.conditions } : {}),
+      ...(preview.filters ? { filters: preview.filters } : {}),
       ...(account.belowMinRows !== undefined ? { fewerThanExpected: account.belowMinRows } : {}),
-      rows: made.rows as JsonObject[]
+      ...(preview.columnTypes.length > 0 ? { columnTypes: preview.columnTypes } : {}),
+      ...(preview.coverage ? { coverage: preview.coverage } : {}),
+      shown: preview.shown,
+      ...(preview.rowsNotShown !== undefined ? { rowsNotShown: preview.rowsNotShown } : {}),
+      ...(preview.note !== undefined ? { note: preview.note } : {}),
+      rows: preview.rows
     })
   };
 }

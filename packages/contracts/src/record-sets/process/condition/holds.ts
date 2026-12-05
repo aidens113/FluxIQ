@@ -89,7 +89,7 @@ function valueHolds(condition: AutomationStudioRecordConditionTest, cell: unknow
   const value = cellText(cell);
   const bounds = AUTOMATION_STUDIO_RECORD_CONDITION_BOUNDS.filter((key) => condition[key] !== undefined);
   const texts = AUTOMATION_STUDIO_RECORD_CONDITION_TEXTS.filter((key) => condition[key] !== undefined);
-  if (bounds.length === 0 && texts.length === 0 && condition.equals === undefined && condition.within === undefined) {
+  if (bounds.length === 0 && texts.length === 0 && condition.equals === undefined && condition.notEquals === undefined && condition.within === undefined) {
     return (value !== undefined) === (condition.is !== "absent");
   }
   if (value === undefined) return false;
@@ -111,6 +111,7 @@ function valueHolds(condition: AutomationStudioRecordConditionTest, cell: unknow
     if (!anyOf(condition[key] as string | readonly string[]).some((entry) => TEXT_HOLDS[key](text, entry))) return false;
   }
   if (condition.equals !== undefined && !equalsHolds(anyOf(condition.equals), value, number)) return false;
+  if (condition.notEquals !== undefined && equalsHolds(anyOf(condition.notEquals), value, number)) return false;
   return true;
 }
 
@@ -143,7 +144,11 @@ function withinHolds(written: unknown, cell: unknown, now: number): boolean {
 
 function equalsHolds(written: readonly AutomationStudioRecordConditionValue[], value: string, number: number | undefined): boolean {
   const text = foldedText(value);
-  return written.some((entry) => (typeof entry === "number" ? number !== undefined && Math.abs(number - entry) <= EQUAL_WITHIN : foldedText(entry) === text));
+  return written.some((entry) => {
+    if (typeof entry === "number") return number !== undefined && Math.abs(number - entry) <= EQUAL_WITHIN;
+    if (typeof entry === "boolean") return text === String(entry);
+    return foldedText(entry) === text;
+  });
 }
 
 function anyOf<T>(written: T | readonly T[]): readonly T[] {

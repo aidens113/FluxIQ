@@ -38,7 +38,7 @@ export function automationStudioAnthropicTaskAnswer(structured: unknown, request
   const schema = automationStudioLlmTaskOutputSchema(request);
   const decisionTask = request.taskKind === "evidence_tool_decision";
   const worded = automationStudioAnthropicReplyKeyUp(automationStudioAnthropicReplyOwnWord(structured, schema), schema);
-  const answer = (decisionTask ? automationStudioLlmEvidenceNormalizedDecisionResponse(worded, Number.POSITIVE_INFINITY) : undefined) ?? worded;
+  const answer = (decisionTask ? automationStudioLlmEvidenceNormalizedDecisionResponse(worded, Number.POSITIVE_INFINITY, request.context?.evidenceLoop?.completionSchema) : undefined) ?? worded;
   const lengths = !decisionTask && automationStudioLlmTaskExpectedOutput(request.taskKind) !== "diagnosis";
   const checked = decisionTask ? automationStudioAnthropicDecisionCheck(answer, schema) : { value: answer, schema };
   const misses = automationStudioAnthropicSchemaMisses(checked.value, checked.schema, { lengths });

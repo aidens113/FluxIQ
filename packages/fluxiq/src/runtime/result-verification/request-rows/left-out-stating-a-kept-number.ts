@@ -42,7 +42,7 @@ import { automationStudioRequestRowLabel, automationStudioRequestRowsReads } fro
 import type { AutomationStudioRequestRowsKeptNumberLeftOut } from "./types.ts";
 
 /** A relation a condition's wording says (`../read-account/condition.ts`), each after a space and before its value. */
-const RELATION = /\s(?:not\s+)?(matches|contains|startsWith|endsWith|equals|atLeast|atMost|lessThan|greaterThan|is)\s/gu;
+const RELATION = /\s(?:not\s+)?(matches|contains|startsWith|endsWith|equals|notEquals|atLeast|atMost|lessThan|greaterThan|is)\s/gu;
 /** The relations that compare a value's text. `equals` does too, where what it is given is text. */
 const TEXT_RELATIONS: ReadonlySet<string> = new Set(["matches", "contains", "startsWith", "endsWith"]);
 /** A digit, or a regex digit class as a pattern writes it. */
@@ -106,8 +106,8 @@ function textTestAboutANumber(wording: string): { subject: string } | undefined 
     const key = relation[1]!;
     if (key === "matches" && relation[0].trimStart().startsWith("not ")) continue;
     const text = operand.startsWith("\"") || operand.startsWith("[\"");
-    if (key === "equals" && !text) return undefined;
-    if ((TEXT_RELATIONS.has(key) || key === "equals") && WRITES_A_NUMBER.test(operand)) aboutANumber = true;
+    if ((key === "equals" || key === "notEquals") && !text) return undefined;
+    if ((TEXT_RELATIONS.has(key) || key === "equals" || key === "notEquals") && WRITES_A_NUMBER.test(operand)) aboutANumber = true;
   }
   return aboutANumber ? { subject } : undefined;
 }

@@ -32,6 +32,7 @@ export function automationStudioAnswerFirstResultPageSet(ledger: AutomationStudi
     leftOut: read.leftOut,
     where: read.where,
     paging: read.paging,
+    ...(read.completeCoverage ? { completeCoverage: true } : {}),
     carried: read.carried === true,
     seq: set.ledger.seq,
   };
