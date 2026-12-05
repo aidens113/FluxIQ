@@ -89,6 +89,8 @@ export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioL
     }
     if (Object.keys(flatInput).length > 0) {
       decision.input = isRecord(decision.input) ? { ...flatInput, ...decision.input } : flatInput;
+    } else if (tool.flattenedInputKeys !== undefined && tool.flattenedInputHasRequired === false && decision.input === undefined && decision.callId !== undefined) {
+      decision.input = {};
     }
     if (!innerShape.declaresSummary && isRecord(decision.input) && typeof decision.input.summary === "string") {
       if (summary === undefined) summary = decision.input.summary;

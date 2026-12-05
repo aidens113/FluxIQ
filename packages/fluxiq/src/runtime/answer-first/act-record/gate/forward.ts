@@ -8,9 +8,9 @@ import type { AutomationStudioAttemptActRecord } from "../record.ts";
 import { AUTOMATION_STUDIO_ATTEMPT_ACT_HELD_CODES } from "./act-gate.ts";
 
 /** `rowDone`, `stepDone` and `answeredDone` of the loop input's `forwardRun`, answered by the record and its gate. */
-export function automationStudioAttemptActForward(record: AutomationStudioAttemptActRecord): { rowDone(row: JsonObject): boolean; stepDone(step: AutomationStudioFlowDraftStep): boolean; answeredDone(resultCode: string | undefined): boolean } {
+export function automationStudioAttemptActForward(record: AutomationStudioAttemptActRecord): { rowDone(row: JsonObject, actions?: readonly string[]): boolean; stepDone(step: AutomationStudioFlowDraftStep): boolean; answeredDone(resultCode: string | undefined): boolean } {
   return {
-    rowDone: (row) => record.rowDone(row),
+    rowDone: (row, actions) => record.rowDone(row, actions),
     stepDone: (step) => record.stepDone({ actionId: step.actionId, parameters: parametersOf(step) }),
     answeredDone: (resultCode) => resultCode !== undefined && AUTOMATION_STUDIO_ATTEMPT_ACT_HELD_CODES.has(resultCode)
   };

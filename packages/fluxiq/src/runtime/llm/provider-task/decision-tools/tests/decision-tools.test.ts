@@ -215,23 +215,49 @@ describe("a tool call read back", () => {
           required: ["callId"],
           properties: { callId: { type: "string" }, round: { type: "number" } }
         }
+      },
+      {
+        toolId: "core.run_offline",
+        description: "Run offline.",
+        effect: "observe",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          properties: { from: { type: "number" }, to: { type: "number" } }
+        }
       }
     ];
     const offer = automationStudioLlmDecisionTools(outputSchema(flatTools))!;
     const runTool = offer.tools.find((t) => t.name === "core_run_node")!;
     const recallTool = offer.tools.find((t) => t.name === "core_recall_result")!;
+    const offlineTool = offer.tools.find((t) => t.name === "core_run_offline")!;
 
     expect(Object.keys(runTool.inputSchema.properties as Record<string, unknown>)).toEqual([
       "summary", "callId", "node", "parameters", "consequences", "write", "add", "act", "place"
     ]);
     expect(runTool.inputSchema.required).toEqual(["summary", "callId", "node", "parameters", "consequences"]);
     expect(runTool.flattenedInputKeys).toEqual(["node", "parameters", "consequences", "write"]);
+    expect(runTool.flattenedInputHasRequired).toBe(true);
     expect(runTool.description).not.toContain("its input goes in input");
+    expect(offlineTool.flattenedInputHasRequired).toBe(false);
 
     // Colliding inner `callId` stays nested.
     expect(Object.keys(recallTool.inputSchema.properties as Record<string, unknown>)).toEqual(["summary", "callId", "input"]);
     expect(recallTool.flattenedInputKeys).toBeUndefined();
     expect(recallTool.description).toContain("its input goes in input");
+
+    const readOfflineEmpty = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_offline",
+      input: { summary: "Check offline.", callId: "offline.1" }
+    });
+    expect(readOfflineEmpty).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Check offline.",
+        decision: { kind: "tool_call", toolId: "core.run_offline", callId: "offline.1", input: {} }
+      }
+    });
 
     const readFlat = automationStudioLlmDecisionFromToolCall(offer, {
       name: "core_run_node",

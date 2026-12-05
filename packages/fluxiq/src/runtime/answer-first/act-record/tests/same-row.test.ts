@@ -142,4 +142,21 @@ describe("the same row under another read", () => {
     expect(held.rowDone({ who: "Ximena Ruiz" })).toBe(true);
     expect(held.rowDone({ who: "Lucia Romano" })).toBe(false);
   });
+
+  it("treats a row whose non-lasting repeat action already changed state as done for that forward repeat only", () => {
+    const record = new AutomationStudioAttemptActRecord();
+    const rows: JsonObject[] = [
+      { number: "A-1041", customer: "Ana Lima" },
+      { number: "A-1052", customer: "Bo Chen" }
+    ];
+    record.noteReadRows(rows);
+    record.settled(
+      { actionId: "orders.receipt", parameters: { target: { handle: "n1" } }, consequences: [], stage: "exploration" },
+      { effectApplied: true, changedState: true, words: { what: "A-1041", where: "On desk" }, actedOn: "A-1041" }
+    );
+    expect(record.rowDone(rows[0]!)).toBe(false);
+    expect(record.rowDone(rows[0]!, ["orders.receipt"])).toBe(true);
+    expect(record.rowDone(rows[1]!, ["orders.receipt"])).toBe(false);
+    expect(record.rowDone(rows[0]!, ["orders.receipt", "orders.mark"])).toBe(false);
+  });
 });
