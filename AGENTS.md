@@ -4,12 +4,19 @@
 
 Global shared policy loads from MeritPrompts for each runtime; this repository adds
 project rules and wins where they conflict. Codex sessions read [CODEX.md](CODEX.md);
-Claude Code sessions read [CLAUDE.md](CLAUDE.md). Install the global rules for the
-runtime in use before starting a session.
+Claude Code sessions read [CLAUDE.md](CLAUDE.md); Gemini (Antigravity) sessions read
+[GEMINI.md](GEMINI.md). Install the global rules for the runtime in use before
+starting a session.
 
 Codex model ceiling: GPT-6.1 Sol at Max effort. Never use Astra for any
 role, fallback or review. Follow the shared Codex routing guide for worker
 models and escalation.
+
+Gemini (Antigravity) ceilings: do not use Orchestrator mode; the Gemini track uses
+Gemini 4 Neon (High) as ceiling (High/Medium/Low by tier), and the Antigravity
+Claude track uses Claude Opus 5.5 (`xhigh`) for supervisors and Opus 5.5 (`high`)
+for heavy workers, never Fable. Follow the shared Gemini guide for routing and
+escalation.
 
 ## Agent Roles
 
@@ -467,12 +474,22 @@ For paired worktrees created by the downstream task tool, use its
 that setup command launches a full downstream build. Core library preparation
 and currency checks still run. This flag belongs to the downstream tool.
 
-**Live model provider (user, 2026-10-30).** FluxIQ live model-backed tests use
-Anthropic Claude, with the downstream Lab reading `CLAUDE_API_KEY` from its
-repository's `.env.local` or explicitly supplied environment. Never expose or
-commit the value, or silently fall back to DeepSeek. Preserve scenarios and
-acceptance checks, and record the exact model, verdict, calls, billed cost and
-runtime for comparison. Provider-free tests remain provider-free; existing
+**Live model provider (user, 2026-10-30; updated 2026-12-05).** FluxIQ live
+model-backed tests use Anthropic Claude — **Haiku only** (user, 2026-12-05:
+"to be clear about testing, only use haiku from now on. You can experiment with
+thought lvls"), with the downstream Lab reading `CLAUDE_API_KEY` from its
+repository's `.env.local` or explicitly supplied environment. Do not run live
+tests on Sonnet or Opus; experimenting with thinking/effort levels on Haiku is
+allowed. Never expose or commit the value, or silently fall back to DeepSeek.
+Preserve scenarios and acceptance checks, and record the exact model, thinking
+level, verdict, calls, billed cost and runtime for comparison. **Audit what the
+model saw on every live run (user, 2026-12-05):** "when live testing its VERY
+important taht you audit exactly what the model would have seen when trying to
+complete a task so we can figure out any holes in the harness that make it hard
+for model to perform well". After every live run, inspect the exact requests,
+prompts, offered tools, views, and error/result payloads the model actually
+received at each decision so harness, framing, or missing-context holes are
+surfaced and fixed at the root. Provider-free tests remain provider-free; existing
 supervision and paid-launch requirements still apply.
 **$0.25 per task (user, 2026-12-04):** "THE NEW LIMIT IS $0.25 per task", and
 "caching and all this other stuff needs to work as part of fluxiq CORE. The user
@@ -480,7 +497,6 @@ shouldnt have to worry about any of this." A live task gets $0.25 in all; one th
 cannot finish within it is a defect to fix at its cause (cost per decision,
 prompt caching, wasted calls), never a reason to raise the limit. Caching and the
 purse's accounting are Core's own, with nothing for a client or person to set.
-Live tests run on Haiku as well as Sonnet.
 
 Before the final response for a code change, run the relevant narrow checks
 and read their output. These full commands are for the scheduled sweeps

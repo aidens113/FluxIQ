@@ -12,13 +12,15 @@ export function resultOf(row) {
   return row.ok ? "pass" : "FAIL";
 }
 
-/** The lines printed when a run ends: how it ended, what it cost, what was done, and every reason it failed. */
+/** The lines printed when a run ends: how it ended, what it cost and read from the prompt cache, what was done, and every reason it failed. */
 export function runLines(row) {
   const name = [row.situation ? `situation ${row.situation}` : undefined, row.world, row.task, row.status === undefined ? row.run : `run ${row.run}`].filter(Boolean).join(" / ");
   const lines = [`${name}: ${resultOf(row)}`];
   if (row.status !== undefined) {
     lines.push(`  ended ${row.status}${row.path ? `, ${row.path}` : ""}${row.verdict?.label ? `, ${row.verdict.label} by ${row.verdict.by}` : ""}`);
     lines.push(`  model calls: ${callsText(row)}, ${costText(row)}, ${timeText(row)}`);
+    // Each call's prompt-cache tokens read/written, where its provider said (a live run's; the simulated model says none).
+    if (row.calls?.cache) lines.push(`  prompt cache, tokens read/written per call: ${row.calls.cache}`);
     lines.push(`  acts: ${row.acts?.length ? row.acts.join("; ") : "none"}`);
     lines.push(`  oracle: ${row.oracle?.ok ? "ok" : "no"}`);
   }

@@ -1,6 +1,5 @@
 // What a request to change a Flow's settings does, and the bounds it holds them to.
 export * from "./assert-flow-humanness.ts";
-export * from "./bounded-whole-number.ts";
 export * from "./humanness-detail.ts";
 export * from "./flow-humanness-patch.ts";
 export * from "./llm-execution-settings.ts";

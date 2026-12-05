@@ -30,6 +30,11 @@
 //   (t743, `./core-move.ts`) -- so a domain applies to it none of the rules it
 //   holds the model's calls to; absent on every call the model wrote. Set from
 //   the async-context marker Core's move code runs inside, never from a call id.
+// - `look`: `"shown"` on a look Core takes itself whose answer the model is
+//   shown -- the view a forward run of the draft ends on (t1147,
+//   `./shown-core-look.ts`) -- so a domain answers the tool's opening input there
+//   as it does on the opening; absent on every call the model wrote. Set from
+//   the async-context marker the look runs inside, never from a call id.
 //
 // The frame is Core's alone: a domain reads it, and nothing a model writes can
 // set it, since a model-written id never starts like an opening one.
@@ -57,6 +62,8 @@ export type AutomationStudioEvidenceBuildScope = {
   readonly opening?: "fresh" | "continuing";
   /** `"core"`: a move Core makes itself, not a call the model wrote (header, t743). */
   readonly move?: "core";
+  /** `"shown"`: a look Core takes itself whose answer the model is shown, not a call the model wrote (header, t1147). */
+  readonly look?: "shown";
 };
 
 /** The registered key every copy of this module keeps the one store under (header). */
@@ -73,6 +80,7 @@ export function runWithAutomationStudioEvidenceBuildScope<T>(scope: AutomationSt
   if (scope.callScope !== undefined) frame.callScope = scope.callScope;
   if (scope.opening !== undefined) frame.opening = scope.opening;
   if (scope.move === "core") frame.move = "core";
+  if (scope.look === "shown") frame.look = "shown";
   return calls.run(Object.freeze(frame), fn);
 }
 

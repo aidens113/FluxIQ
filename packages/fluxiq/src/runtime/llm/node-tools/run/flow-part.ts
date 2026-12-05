@@ -61,6 +61,7 @@ import {
 } from "../../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceViewGroups } from "../../decision-context/view-groups.ts";
 import { automationStudioLlmEvidenceParseToolExecutionResult } from "../../evidence-loop-decision.ts";
+import { runAsAutomationStudioShownCoreLook } from "../../harness-options/shown-core-look.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../evidence-loop.ts";
 import { automationStudioNodeReplayStepCall } from "../replay/replay.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_REPLAY_NO_ROWS_CODE, automationStudioFlowDraftReplaySteps } from "../replay/draft.ts";
@@ -184,7 +185,8 @@ export async function runAutomationStudioFlowDraftPart(input: AutomationStudioFl
 async function pageAsItStands(input: AutomationStudioFlowDraftPartRunInput, look: NonNullable<AutomationStudioFlowDraftPartRunInput["look"]>): Promise<{ read: boolean; view?: JsonObject; after?: string }> {
   const members = automationStudioLlmEvidenceViewGroups(look.observedStateKeys).find((group) => group.holder === undefined)?.members ?? [];
   try {
-    const ran = await input.executeTool({ callId: `${input.callId}.look`, toolId: look.toolId, value: structuredClone(look.input), ...(input.signal ? { signal: input.signal } : {}) });
+    // Core's own look, whose answer the model is shown: marked so, as Core marks its own moves (t1147).
+    const ran = await runAsAutomationStudioShownCoreLook(() => input.executeTool({ callId: `${input.callId}.look`, toolId: look.toolId, value: structuredClone(look.input), ...(input.signal ? { signal: input.signal } : {}) }));
     const answer = automationStudioLlmEvidenceParseToolExecutionResult(ran, "observe");
     const evidence = answer?.evidence;
     if (typeof evidence !== "object" || evidence === null || Array.isArray(evidence) || evidence.ok === false) return { read: false };
