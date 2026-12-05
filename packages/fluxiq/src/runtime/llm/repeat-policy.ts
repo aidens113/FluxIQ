@@ -77,6 +77,11 @@ export function automationStudioLlmEvidenceRequestSignature(input: {
  * Whether an observation must wait for something to happen before it may be
  * made again: one whose domain declared `repeatPolicy: "after_mutation"`.
  *
+ * The loop keeps such tools in its fixed offered tool list from decision 1 so
+ * the provider prompt-cache prefix never shifts mid-run, and uses this check
+ * only at call admission to refuse a repeat before an action has run
+ * (`./evidence-loop.ts`, t1153).
+ *
  * **A tool's opening look is not such a policy (t1147).** The opening is Core's
  * own call of the tool with an input only Core sends (`initialObservation`),
  * and its answer is filed as that request's answer, so the identical request is

@@ -105,8 +105,8 @@ describe("Automation Studio LLM evidence loop", () => {
     const blocked = await runAutomationStudioLlmEvidenceLoop({ tools: progressTools, decide: blockedDecide, executeTool: blockedExecute });
     expect(blocked).toMatchObject({ ok: true, accounting: { iterations: 5, toolCalls: 1 } });
     expect(blockedExecute).toHaveBeenCalledTimes(1);
-    expect(blockedDecide.mock.calls[1]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["act", "core.run_flow"]); // `core.run_flow` is offered from the first decision (page-diff D11), refused by name until a step can run again.
-    expect(JSON.stringify(blockedDecide.mock.calls[1]?.[0].decisionSchema)).not.toContain('"inspect"');
+    expect(blockedDecide.mock.calls[1]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "act", "core.run_flow"]); // Both `inspect` (`after_mutation`, t1153) and `core.run_flow` (page-diff D11) stay in the fixed offer and are gated at admission.
+    expect(JSON.stringify(blockedDecide.mock.calls[1]?.[0].decisionSchema)).toContain('"inspect"');
     expect(blockedDecide.mock.calls[2]?.[0].evidence).toEqual([
       { callId: "call.observe.1", toolId: "inspect", value: { observed: true } },
       { callId: "core.request_check.2", toolId: "core.request_check", value: expect.objectContaining({
@@ -130,7 +130,7 @@ describe("Automation Studio LLM evidence loop", () => {
       ? { kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: true, targetsUnchanged: true }
       : { observed: true } }))
       .resolves.toMatchObject({ ok: true, result: { ready: true }, accounting: { iterations: 4, toolCalls: 3 } });
-    expect(progressiveDecide.mock.calls[1]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["act", "core.run_flow"]);
+    expect(progressiveDecide.mock.calls[1]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "act", "core.run_flow"]);
     expect(progressiveDecide.mock.calls[2]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "act", "core.run_flow"]);
 
     const recoverableDecide = vi.fn()

@@ -48,8 +48,9 @@ describe("looking again after being refused", () => {
       tools, decide, unusableDecisions: { stalled }, executeTool: refusing
     });
     expect(result).toMatchObject({ ok: true, accounting: { iterations: 6, toolCalls: 5 } });
-    // Every look after a refusal ran, and the observation was offered each time.
+    // Every look after a refusal ran, and the observation stayed in the fixed offer across every decision (t1153).
     expect(result.trace.filter((entry) => entry.toolId === "inspect").every((entry) => entry.callId !== undefined)).toBe(true);
+    expect(decide.mock.calls[1]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "press", "core.run_flow"]);
     expect(decide.mock.calls[2]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "press", "core.run_flow"]); // `core.run_flow` is offered from the first decision (page-diff D11), refused by name until a step can run again.
     expect(decide.mock.calls[4]?.[0].tools.map((tool: { toolId: string }) => tool.toolId).filter((id: string) => id !== "core.loop_decision")).toEqual(["inspect", "press", "core.run_flow"]);
   });
