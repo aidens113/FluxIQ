@@ -8,7 +8,33 @@
 // the harness). A name the offer does not hold is said to be one, never guessed at.
 
 import { isRecord } from "../../provider-transport/index.ts";
-import type { AutomationStudioLlmDecisionFromToolCallResult, AutomationStudioLlmDecisionToolCall, AutomationStudioLlmDecisionTools } from "./types.ts";
+import type { AutomationStudioLlmDecisionFromToolCallResult, AutomationStudioLlmDecisionTool, AutomationStudioLlmDecisionToolCall, AutomationStudioLlmDecisionTools } from "./types.ts";
+
+/** Whether the tool's own `input` property expects a JSON object that does not declare a `summary` field. */
+function toolInnerInputShape(tool: AutomationStudioLlmDecisionTool): { expectsObject: boolean; declaresSummary: boolean } {
+  const properties = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : undefined;
+  const inputSchema = properties && isRecord(properties.input) ? properties.input : undefined;
+  if (!inputSchema) return { expectsObject: false, declaresSummary: false };
+  const innerProperties = isRecord(inputSchema.properties) ? inputSchema.properties : undefined;
+  return {
+    expectsObject: inputSchema.type === "object" || innerProperties !== undefined,
+    declaresSummary: innerProperties !== undefined && Object.hasOwn(innerProperties, "summary")
+  };
+}
+
+/** Parses a stringified JSON object when a model serialized a tool's nested `input` object as text. */
+function parseObjectString(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}
 
 /** The wrapper `call` stands for (header), or why it stands for none. */
 export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioLlmDecisionTools, call: AutomationStudioLlmDecisionToolCall): AutomationStudioLlmDecisionFromToolCallResult {
@@ -18,5 +44,16 @@ export function automationStudioLlmDecisionFromToolCall(offer: AutomationStudioL
   const decision: Record<string, unknown> = { kind: tool.variant.kind };
   if (tool.variant.toolId !== undefined) decision.toolId = tool.variant.toolId;
   for (const [key, value] of Object.entries(call.input)) if (key !== "summary" && key !== "kind" && key !== "toolId") decision[key] = value;
-  return { ok: true, response: { kind: offer.wrapperKind, ...(call.input.summary !== undefined ? { summary: call.input.summary } : {}), decision } };
+  let summary = call.input.summary;
+  const innerShape = toolInnerInputShape(tool);
+  if (innerShape.expectsObject) {
+    const parsed = parseObjectString(decision.input);
+    if (parsed !== undefined) decision.input = parsed;
+    if (summary === undefined && !innerShape.declaresSummary && isRecord(decision.input) && typeof decision.input.summary === "string") {
+      summary = decision.input.summary;
+      const { summary: _lifted, ...rest } = decision.input;
+      decision.input = rest;
+    }
+  }
+  return { ok: true, response: { kind: offer.wrapperKind, ...(summary !== undefined ? { summary } : {}), decision } };
 }

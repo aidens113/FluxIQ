@@ -102,6 +102,41 @@ describe("a tool call read back", () => {
     expect(automationStudioLlmDecisionFromToolCall(offer, { name: "web_find", input: {} })).toEqual({ ok: false, reason: "unknown_tool" });
     expect(automationStudioLlmDecisionFromToolCall(offer, { name: "complete", input: [] })).toEqual({ ok: false, reason: "input_not_object" });
   });
+
+  it("lifts a misplaced string summary from a tool call's nested input and parses a JSON-stringified input object", () => {
+    const offer = automationStudioLlmDecisionTools(outputSchema())!;
+    const lifted = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        callId: "step.osrs.1",
+        input: { node: "web.click", parameters: { target: { handle: "t527" } }, summary: "Open OSRS accounts." }
+      }
+    });
+    expect(lifted).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Open OSRS accounts.",
+        decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.1", input: { node: "web.click", parameters: { target: { handle: "t527" } } } }
+      }
+    });
+
+    const parsed = automationStudioLlmDecisionFromToolCall(offer, {
+      name: "core_run_node",
+      input: {
+        callId: "step.osrs.2",
+        input: JSON.stringify({ node: "web.click", parameters: {}, summary: "Stringified input." })
+      }
+    });
+    expect(parsed).toEqual({
+      ok: true,
+      response: {
+        kind: "evidence_tool_decision",
+        summary: "Stringified input.",
+        decision: { kind: "tool_call", toolId: "core.run_node", callId: "step.osrs.2", input: { node: "web.click", parameters: {} } }
+      }
+    });
+  });
 });
 
 describe("a tool name", () => {
