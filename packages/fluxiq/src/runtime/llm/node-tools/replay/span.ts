@@ -557,10 +557,11 @@ export async function automationStudioFlowDraftReplaySpanRun(input: AutomationSt
     return noMore ? "no_more" : failed ? "failed" : ended ? "ended" : "passed";
   };
   if (plan.kind === "list") {
+    const mutatingActions = plan.members.filter((member) => member.effect === "mutate").map((member) => member.actionId);
     for (const [at, row] of plan.rows.entries()) {
       count = at + 1;
       // A row that already took its act sends nothing: its pass is left out and counted (`./forward.ts`).
-      if (input.forward?.rowDone(row)) {
+      if (input.forward?.rowDone(row, mutatingActions.length > 0 ? mutatingActions : undefined)) {
         skipped += 1;
         continue;
       }

@@ -368,13 +368,24 @@ export class AutomationStudioAttemptActRecord {
     if (changed) void this.changed();
   }
 
-  /** Whether this row already took a lasting act (never by position or handle), in any shape it reached the record in (header). */
-  rowDone(given: JsonObject): boolean {
+  /** Whether this row already took its act (never by position or handle), in any shape it reached the record in (header). When `actions` are given for a forward repeat, a row is also done if every action in `actions` already changed state on this row, even when non-lasting. */
+  rowDone(given: JsonObject, actions?: readonly string[]): boolean {
     const row = this.targets.row(given);
     const identity = automationStudioAttemptActRowIdentity(row);
-    if (identity === undefined || !this.entries.some((entry) => stands(entry) && entry.rows.length > 0)) return false;
+    if (identity === undefined) return false;
     const same = new Set(this.ties.sameAs(row));
-    const done = this.entries.some((entry) => stands(entry) && entry.rows.some((held) => same.has(held)) && !this.namesAnotherRow(entry, [identity]));
+    const matchesRow = (entry: AutomationStudioAttemptActEntry): boolean =>
+      entry.rows.some((held) => same.has(held)) && !this.namesAnotherRow(entry, [identity]);
+    let done = this.entries.some((entry) => stands(entry) && entry.rows.length > 0 && matchesRow(entry));
+    if (!done && actions && actions.length > 0) {
+      const uniqueActions = [...new Set(actions)];
+      done = uniqueActions.every((actionId) => this.entries.some((entry) =>
+        (stands(entry) || (entry.undeclared === true && entry.changedState === true && (entry.state === "landed" || entry.state === "may_have_landed")))
+        && entry.rows.length > 0
+        && entry.actions.includes(actionId)
+        && matchesRow(entry)
+      ));
+    }
     if (done) this.leftOut.passedOver(identity);
     return done;
   }

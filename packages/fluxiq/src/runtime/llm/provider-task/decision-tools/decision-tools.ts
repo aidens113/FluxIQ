@@ -98,7 +98,7 @@ function variantTool(variant: unknown, summary: unknown, taken: Set<string>): Au
     description: descriptionOf(which, variant.description, flat !== undefined),
     inputSchema,
     variant: which,
-    ...(flat ? { flattenedInputKeys: flat.keys } : {})
+    ...(flat ? { flattenedInputKeys: flat.keys, flattenedInputHasRequired: flat.required.length > 0 } : {})
   };
 }
 

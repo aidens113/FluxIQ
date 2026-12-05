@@ -60,8 +60,8 @@ export type AutomationStudioFlowDraftReplayForward = {
   started?(): number;
   /** Only a successful un-aborted walk issues this receipt; the result owner still verifies actual coverage and occurrences. */
   completed?(receipt: { from: number; to: number; callIds: readonly string[]; readSince: number }): JsonObject | undefined;
-  /** This row already took its lasting act: the pass is excluded, nothing is sent for it. */
-  rowDone(row: JsonObject): boolean;
+  /** This row already took its act: the pass is excluded, nothing is sent for it. `actions` names the repeat body's mutating actions so a non-lasting row action that already changed state on this row is not repeated. */
+  rowDone(row: JsonObject, actions?: readonly string[]): boolean;
   /** This step's own lasting act already landed: it is checked, never sent again. */
   stepDone(step: AutomationStudioFlowDraftStep): boolean;
   /** This call's answer says the record refused it as already done, or as maybe done: it did nothing, and that is not its failing. Absent, no answer says so. */
