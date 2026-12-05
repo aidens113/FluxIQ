@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioRunDatasets } from "../../datasets/index.ts";
 import type { AutomationStudioFlowPaths } from "../../paths/index.ts";
 import { judgeReply } from "../../../tests/service-bootstrap/tests/fixtures.ts";
@@ -49,7 +50,7 @@ describe("one answer-first attempt", () => {
       ]
     }, cleanups);
     const answer = answerOf(attempt);
-    expect(answer.attempt).toMatchObject({ status: "achieved", path: "explore", flowId: attempt.flowId, budget: { usd: 5 } });
+    expect(answer.attempt).toMatchObject({ status: "achieved", path: "explore", flowId: attempt.flowId, budget: { usd: FLUXNODE_DEFAULT_BUDGET_USD } });
     expect(answer.attempt.endedAtMs).toBeGreaterThanOrEqual(answer.attempt.startedAtMs);
     expect(answer.result).toMatchObject({ kind: "rows", label: "confirmed", timesChecked: 1, source: "exploration" });
     expect(answer.result?.rows?.totalRows).toBe(3);
@@ -137,7 +138,7 @@ describe("one answer-first attempt", () => {
       taskProcessing: { process: {} },
       instruction: "List every loan on my library account.",
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 },
-      resolver: { maxTotalEstimatedCostUsd: 0.1 },
+      budgetUsd: 0.1,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }),
       // It reads, then never completes; the purse ends it.
       keepLooking: true,

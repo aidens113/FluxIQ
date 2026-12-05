@@ -344,7 +344,7 @@ describe("an attempt stuck in a loop", () => {
         Object.defineProperty(service.conversations, "available", { value: false });
       },
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.02 },
-      resolver: { maxTotalEstimatedCostUsd: 0.8 },
+      budgetUsd: 0.8,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       keepLooking: true,
       fault: failing,

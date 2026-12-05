@@ -42,8 +42,8 @@ export type LaterAttemptOptions = {
   /** The judge's replies in order, and past their end a yes. A function reads the judge's request, for a judge that weighs what it is shown. */
   judge?: readonly unknown[];
   permittedConsequences?: AutomationStudioActionConsequence[];
-  /** The purse this attempt opens with. */
-  maxTotalEstimatedCostUsd?: number;
+  /** The attempt's budget, as a FluxNode's caller gives it (`budgetUsd`): the purse it opens with. Absent, the one default. */
+  budgetUsd?: number;
   /** What one model call is priced at, for an attempt whose purse should end it. */
   costUsd?: number;
   /** Past the script's end the model keeps looking, for a purse to end it. */
@@ -63,7 +63,7 @@ export type LaterAttemptsRestart = { dataDir: string; projectId: string; target:
 export async function laterAttempts(cleanups: (() => Promise<void>)[], options: { bindSelectedModel?: boolean; fault?: FakeLibraryFault; titles?: readonly string[]; restart?: LaterAttemptsRestart; describe?: NonNullable<AutomationStudioLlmEvidenceRuntimeBinding["describeCall"]>; domain?: (binding: AutomationStudioLlmEvidenceRuntimeBinding) => Partial<AutomationStudioLlmEvidenceRuntimeBinding> } = {}) {
   const dataDir = options.restart?.dataDir ?? await mkdtemp(path.join(os.tmpdir(), "fluxiq-later-attempts-"));
   const target = options.restart?.target ?? libraryTarget(options.titles);
-  const current: { script: readonly Decision[]; judge: unknown[]; decided: number; keepLooking: boolean; stop?: () => void; costUsd?: number | undefined; resolver: { maxTotalEstimatedCostUsd?: number; timeoutMs?: number } } = { script: [], judge: [], decided: 0, keepLooking: false, resolver: {} };
+  const current: { script: readonly Decision[]; judge: unknown[]; decided: number; keepLooking: boolean; stop?: () => void; costUsd?: number | undefined; resolver: { timeoutMs?: number } } = { script: [], judge: [], decided: 0, keepLooking: false, resolver: {} };
   const requests: AutomationStudioLlmTaskRequest[] = [];
   let resolved = 0;
   const resolvedModels: (string | undefined)[] = [];
@@ -126,7 +126,7 @@ export async function laterAttempts(cleanups: (() => Promise<void>)[], options: 
       schemaVersion: "0.1", instructionId: "instruction.task", title: "The task", body: given.instruction ?? TASK,
       scope: { kind: "flow", projectId: project.id, flowId }, priority: 100, status: "active", requirement: "required", tags: ["generation"], createdAt: now, updatedAt: now
     });
-    Object.assign(current, { script: given.script ?? [], judge: [...(given.judge ?? [])], decided: 0, keepLooking: given.keepLooking === true, costUsd: given.costUsd, resolver: { ...given.resolver, ...(given.maxTotalEstimatedCostUsd === undefined ? {} : { maxTotalEstimatedCostUsd: given.maxTotalEstimatedCostUsd }) } });
+    Object.assign(current, { script: given.script ?? [], judge: [...(given.judge ?? [])], decided: 0, keepLooking: given.keepLooking === true, costUsd: given.costUsd, resolver: { ...given.resolver } });
     let ranOut = false;
     current.stop = () => {
       ranOut = true;
@@ -138,7 +138,7 @@ export async function laterAttempts(cleanups: (() => Promise<void>)[], options: 
     const generate = async (startLocation = given.startLocation) => await service.generateFlowBootstrapAdaptation({
       projectId: project.id, flowId, caller: caller(), evidenceGuided: true, authoringMode: "answer-first",
       permittedConsequences: given.permittedConsequences ?? [], ...(given.taskActs ? { taskActs: given.taskActs } : {}), ...(given.taskProcessing === undefined ? {} : { taskProcessing: given.taskProcessing }), ...(startLocation ? { startLocation } : {}), ...(given.humanness === undefined ? {} : { humanness: given.humanness })
-    });
+    }, given.budgetUsd === undefined ? undefined : { budgetUsd: given.budgetUsd });
     let pressed: string | undefined;
     const answered = given.runAgain ? await (async () => {
       const taskId = taskIds.get(given.instruction ?? TASK);

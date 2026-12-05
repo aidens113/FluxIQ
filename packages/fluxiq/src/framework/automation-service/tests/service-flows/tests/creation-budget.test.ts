@@ -10,6 +10,7 @@ import "../../../index.ts";
 import "../../../service/flow-bootstrap-commands/index.ts";
 import "../../../../../runtime/loop-limits/index.ts";
 import "../../../../../runtime/llm/build-purse/index.ts";
+import "../../../../../runtime/answer-first/attempt-purse/index.ts";
 
 async function runtime(value: string | undefined, scope = "test") {
   vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", scope);
@@ -20,10 +21,12 @@ async function runtime(value: string | undefined, scope = "test") {
   const creation = await import("../../../service/flow-bootstrap-commands/index.ts");
   const purse = await import("../../../../../runtime/llm/build-purse/index.ts");
   const model = await import("../../../../../flows/authoring/model/index.ts");
+  const attempt = await import("../../../../../runtime/answer-first/attempt-purse/index.ts");
   return {
     AutomationStudioService: publicRuntime.AutomationStudioService,
     createAutomationStudioSessionKeyProviderResolver: publicRuntime.createAutomationStudioSessionKeyProviderResolver,
-    automationStudioLlmRunCostCeilingUsd: publicRuntime.automationStudioLlmRunCostCeilingUsd,
+    automationStudioAnswerFirstBudgetUsd: attempt.automationStudioAnswerFirstBudgetUsd,
+    automationStudioAnswerFirstExplicitLimitUsd: attempt.automationStudioAnswerFirstExplicitLimitUsd,
     automationStudioFlowBootstrapEvidenceLoopLimits: limits.automationStudioFlowBootstrapEvidenceLoopLimits,
     automationStudioFlowBootstrapCreationPurse: creation.automationStudioFlowBootstrapCreationPurse,
     automationStudioLlmCurrentFlowPurse: purse.automationStudioLlmCurrentFlowPurse,
@@ -72,9 +75,12 @@ async function assertBudget(loaded: Runtime, service: Service, flow: AutomationS
     fetchImpl: providerCall
   });
   const resolution = resolve({ projectId: flow.projectId, flowId: flow.flowId, caller: { actorUserId: "user.test", actorSessionId: "session.test" }, ...(flow.metadata ? { metadata: flow.metadata } : {}) })!;
-  expect(resolution).toMatchObject({ maxEstimatedCostUsd: expected, maxTotalEstimatedCostUsd: expected });
-  const policy = flow.metadata?.adaptationPolicySettings as { maxEstimatedCostUsdPerRun: number };
-  const limits = loaded.automationStudioFlowBootstrapEvidenceLoopLimits(resolution, loaded.automationStudioLlmRunCostCeilingUsd(policy.maxEstimatedCostUsdPerRun));
+  // The model setup names no money (t1146); the run's purse is its budget, held lower only by a chosen Flow limit and the Lab's ceiling.
+  expect(resolution).not.toHaveProperty("maxEstimatedCostUsd");
+  expect(resolution).not.toHaveProperty("maxTotalEstimatedCostUsd");
+  const purseUsd = loaded.automationStudioAnswerFirstBudgetUsd({ flowSetting: loaded.automationStudioAnswerFirstExplicitLimitUsd(flow.metadata) });
+  expect(purseUsd).toBe(expected);
+  const limits = loaded.automationStudioFlowBootstrapEvidenceLoopLimits(resolution, purseUsd);
   expect(limits.loop.budget.maxCostUsd).toBe(expected);
 
   // The actual service's persisted store carries earlier calls into both the
@@ -89,7 +95,7 @@ async function assertBudget(loaded: Runtime, service: Service, flow: AutomationS
   await creation.run(async () => {
     const wholeFlow = loaded.automationStudioLlmCurrentFlowPurse();
     if (process.env.FLUXIQ_LLM_RUN_COST_CEILING_SCOPE === "test") {
-      expect(wholeFlow?.ceilingUsd).toBe(loaded.automationStudioLlmRunCostCeilingUsd());
+      expect(wholeFlow?.ceilingUsd).toBe(loaded.model.resolveAutomationStudioLlmTestRunCostCeilingUsd());
       expect(wholeFlow?.spentUsd()).toBe(carriedUsd);
     } else expect(wholeFlow).toBeUndefined();
     const held = creation.purse.hold({ projectedCostUsd: expected - carriedUsd, estimatedInputTokens: 100, maxOutputTokens: 10 });
@@ -102,12 +108,12 @@ async function assertBudget(loaded: Runtime, service: Service, flow: AutomationS
 }
 
 describe("public service fresh Flow budget propagation", () => {
-  it("carries the scoped five-dollar allowance from actual public creation to the resolved build purse", async () => {
+  it("gives a fresh Flow the one $0.25 default under a scoped five-dollar ceiling, which only holds a purse lower", async () => {
     const loaded = await runtime("5");
     const { flow, service } = await createFlow(loaded);
     expect(flow.metadata?.adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: 5, allowRuntimeRecovery: true });
     expect(loaded.model.defaultAutomationStudioFlowSettingsMetadata().adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: 0.25 });
-    await assertBudget(loaded, service, flow, 5, 0.19);
+    await assertBudget(loaded, service, flow, 0.25, 0.19);
   });
 
   it.each([[undefined, 0.1], ["0.05", 0.05]] as const)("uses the isolated default or explicit lower host ceiling %s", async (value, expected) => {
@@ -124,12 +130,12 @@ describe("public service fresh Flow budget propagation", () => {
     await assertBudget(loaded, service, flow, 0.25);
   });
 
-  it("preserves explicitly saved lower policies, including the ordinary default's exact value", async () => {
+  it("holds a purse to a Flow limit a person chose, and only to one they chose", async () => {
     const loaded = await runtime("5");
     const { flow, service } = await createFlow(loaded);
     for (const lower of [0.25, 0.05]) {
       const configured = structuredClone(flow);
-      (configured.metadata!.adaptationPolicySettings as { maxEstimatedCostUsdPerRun: number }).maxEstimatedCostUsdPerRun = lower;
+      Object.assign(configured.metadata!.adaptationPolicySettings as Record<string, unknown>, { maxEstimatedCostUsdPerRun: lower, maxEstimatedCostUsdPerRunChosen: true });
       await service.saveFlow({ projectId: flow.projectId, flow: configured });
       const saved = await service.getFlow(flow.projectId, flow.flowId);
       await assertBudget(loaded, service, saved, lower);

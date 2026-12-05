@@ -22,7 +22,7 @@ describe("a stuck attempt with nobody to ask", () => {
       taskProcessing: { process: {} },
       judge: [judgedNo("Not it.")],
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.02 },
-      resolver: { maxTotalEstimatedCostUsd: 0.4 },
+      budgetUsd: 0.4,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       before: (service) => {
         noWaiting()(service);

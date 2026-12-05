@@ -109,7 +109,7 @@ export async function createHarness(flowMaxCostUsd: number, dataDir: string, ser
   const service = new AutomationStudioService({
     dataDir,
     seedFixture: false,
-    llmProviderResolver: (async () => ({ provider, tokenLimits: { ...defaults.tokenLimits }, timeoutMs: defaults.timeoutMs, maxEstimatedCostUsd: defaults.maxEstimatedCostUsd, maxTotalEstimatedCostUsd: defaults.maxTotalEstimatedCostUsd })),
+    llmProviderResolver: (async () => ({ provider, tokenLimits: { ...defaults.tokenLimits }, timeoutMs: defaults.timeoutMs })),
     llmEvidenceRuntime: {
       domainId: DOMAIN,
       deniedEvidenceKeys: ["selector"],

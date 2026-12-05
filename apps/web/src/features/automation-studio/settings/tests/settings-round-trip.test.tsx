@@ -145,21 +145,19 @@ describe("Flow settings round trip", () => {
     }
   });
 
-  // The user's rule (2026-10-01): a run -- a build, or a recovery -- costs at
-  // most $0.10 unless FLUXIQ_LLM_RUN_COST_CEILING_USD sets another ceiling.
-  // Core holds every build and recovery to that ceiling whatever a Flow stores,
-  // so a form defaulting above it described a limit that does not exist. Pinned
-  // to Core's source, as the permission defaults below are, because Core's only
-  // public export of the constant also carries the server runtime.
+  // The user's rule (2026-12-04): "THE NEW LIMIT IS $0.25 per task", one default
+  // in the settings registry (FLUXNODE_DEFAULT_BUDGET_USD) that a new Flow
+  // stores (t1146). Pinned to the source, as the permission defaults below are,
+  // because the web app does not import the contracts package.
   it("defaults a Flow's adaptation cost per run independently of test runtime limits", () => {
-    const coreSource = (file: string) => readFileSync(new URL(`../../../../../../../packages/fluxiq/src/flows/authoring/${file}`, import.meta.url), "utf8");
-    const ceiling = coreSource("model/run-cost-ceiling/run-cost-ceiling-env.ts").match(/AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD = ([0-9.]+);/)?.[1];
-    const flows = coreSource("model/flows.ts");
+    const packageSource = (file: string) => readFileSync(new URL(`../../../../../../../packages/${file}`, import.meta.url), "utf8");
+    const ceiling = packageSource("contracts/src/settings/registry/option-values/default-budget-usd.ts").match(/FLUXNODE_DEFAULT_BUDGET_USD = ([0-9.]+);/)?.[1];
+    const flows = packageSource("fluxiq/src/flows/authoring/model/flows.ts");
     const draft = flowSettingsDraftFromFlow(flowOf());
     expect(draft.maxAdaptationCostUsdPerRun).toBe("0.25");
     expect(Number(draft.maxAdaptationCostUsdPerRun)).toBe(Number(ceiling));
-    // A new Flow's stored default is the ceiling itself, not a copy of it.
-    expect(flows).toContain("maxEstimatedCostUsdPerRun: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD");
+    // A new Flow's stored default is the one default itself, not a copy of it.
+    expect(flows).toContain("maxEstimatedCostUsdPerRun: FLUXNODE_DEFAULT_BUDGET_USD");
     expect(flowLimitsInterfaceErrors(draft).filter((error) => error.startsWith("Adaptation cost per run"))).toEqual([]);
     expect((buildFlowSettingsSavePayload(flowOf(), draft).metadata as any).adaptationPolicySettings.maxEstimatedCostUsdPerRun).toBe(0.25);
   });

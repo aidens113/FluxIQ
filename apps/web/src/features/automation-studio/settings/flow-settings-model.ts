@@ -605,11 +605,11 @@ const FLOW_ADAPTATION_POLICY_DEFAULTS = {
   requireApprovalForDestructiveChanges: false,
   requireApprovalForExternalSideEffects: false,
   maxInterventionsPerRun: 3,
-  // Core's default run cost ceiling (AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD,
-  // $0.10 unless FLUXIQ_LLM_RUN_COST_CEILING_USD sets it): a build or recovery
-  // never spends more whatever is stored here, so the form offers that and lets
-  // a person lower it. A literal because Core's only public export holding it
-  // also carries the server runtime; tests/settings-round-trip.test.tsx pins it.
+  // The one default budget, $0.25 per task (FLUXNODE_DEFAULT_BUDGET_USD in the
+  // settings registry; user, 2026-12-04): a new Flow stores it, and only a limit
+  // a person chooses here lowers a run's purse (t1146). A literal because the
+  // web app does not import the contracts package;
+  // tests/settings-round-trip.test.tsx pins it to the registry's source.
   maxEstimatedCostUsdPerRun: 0.25
 } as const;
 

@@ -47,8 +47,11 @@ type AutomationStudioLlmBuildPurseCostRefusal = {
   closed?: true;
 };
 
-/** A request's worst case by the provider's own price, or `undefined` where it does not price (`./projected-cost.ts`). */
-export type AutomationStudioLlmBuildPursePrice = (inputTokens: number, outputTokens: number) => number | undefined;
+/**
+ * A request's worst case by the provider's own price, or `undefined` where it does not price (`./projected-cost.ts`);
+ * given `cacheHitInputTokens`, the price of such a request its provider's cache serves that much of.
+ */
+export type AutomationStudioLlmBuildPursePrice = (inputTokens: number, outputTokens: number, cacheHitInputTokens?: number) => number | undefined;
 
 /** One call the purse is asked to hold. */
 export type AutomationStudioLlmBuildPurseCall = {

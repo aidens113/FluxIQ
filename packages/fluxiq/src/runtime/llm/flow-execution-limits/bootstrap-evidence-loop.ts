@@ -7,9 +7,9 @@
 // (`run-mubs2sme-75efe4a4`, `run-mubri4yg-10d01258`). The standing decision is
 // that a build iterates while it makes progress and stops on a bound that
 // means something. So the loop is handed the run's own bounds as its `budget`
-// -- the resolver's token budget and the run's cost ceiling (the run cost
-// ceiling, $0.10 by default, lowered by the resolver's total or the Flow's configured
-// `maxEstimatedCostUsdPerRun` and never raised by either) -- and works out from what it has actually spent how many
+// -- the resolver's token budget and the run's purse (its budget, held lower only by a
+// Flow's chosen limit and the Lab's test ceiling: `../../answer-first/attempt-purse/budget-usd.ts`;
+// the model setup names no money, t1146) -- and works out from what it has actually spent how many
 // decisions it has left, tells the model so on every decision, and offers its
 // last one only completion (`runtime/llm/loop-budget.ts`).
 //
@@ -35,7 +35,7 @@
 // `budgetBound: "cost"`.
 //
 // This module does arithmetic only. It reads the harness's
-// token constants and the run cost ceiling.
+// token constants, and is handed the run's purse.
 //
 // There is no byte limit on evidence here any more. `maxEvidenceContextBytes`
 // (24,000, `AUTOMATION_STUDIO_EVIDENCE_CONTEXT_BYTES`) held what one decision
@@ -46,31 +46,25 @@
 
 import { resolveAutomationStudioLlmTokenLimits, type AutomationStudioLlmTokenLimits } from "../harness/index.ts";
 import type { AutomationStudioLlmEvidenceLoopBudget } from "../loop-budget.ts";
-import { automationStudioLlmRunCostCeilingUsd } from "./run-cost-ceiling.ts";
 
 export type AutomationStudioFlowBootstrapEvidenceLoopLimits = {
   /** Handed to the evidence loop as they are. */
   loop: {
     minToolCalls: number;
-    /** The bounds that decide: the run's token budget and cost ceiling; no deadline (header). */
+    /** The bounds that decide: the run's token budget and its purse; no deadline (header). */
     budget: AutomationStudioLlmEvidenceLoopBudget;
   };
 };
 
 /**
- * The loop limits and budget for one evidence-guided bootstrap.
- *
- * `flowMaxEstimatedCostUsdPerRun` is the Flow's configured spend limit
- * (`adaptationPolicySettings.maxEstimatedCostUsdPerRun`). The build's total is
- * the run cost ceiling (`AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD`, $0.10 by default), lowered by that limit and by the resolver's own
- * total where either is a positive number, and never raised by them.
+ * The loop limits and budget for one evidence-guided bootstrap: the resolution's token budget, and
+ * `purseUsd`, the run's purse in dollars, as the loop's cost bound. Nothing here lowers or raises it.
  */
 export function automationStudioFlowBootstrapEvidenceLoopLimits(resolution: {
-  maxTotalEstimatedCostUsd?: number | undefined;
   maxTotalTokensPerRun?: number | undefined;
   tokenLimits?: Partial<AutomationStudioLlmTokenLimits> | undefined;
-}, flowMaxEstimatedCostUsdPerRun?: number): AutomationStudioFlowBootstrapEvidenceLoopLimits {
-  const maxCostUsd = automationStudioLlmRunCostCeilingUsd(resolution.maxTotalEstimatedCostUsd, flowMaxEstimatedCostUsdPerRun);
+}, purseUsd: number): AutomationStudioFlowBootstrapEvidenceLoopLimits {
+  const maxCostUsd = purseUsd;
   // The most one decision may use, set aside before each call.
   const tokens = resolveAutomationStudioLlmTokenLimits(resolution.tokenLimits).limits;
   const budget: AutomationStudioLlmEvidenceLoopBudget = {

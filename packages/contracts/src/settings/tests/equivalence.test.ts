@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeHumanness, resolveHumanness, type HumannessSources } from "../../humanness/index.ts";
 import { SETTINGS_REGISTRY, resolveSettings, settingsPurseUsd, type SettingsLayers } from "../index.ts";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "../registry/option-values/index.ts";
 
 /** Where each humanness source sits in the layers: the run option at the run layer, the task's and the Flow's in the project layer's scopes, the request's starting value at the client layer, the person's in the workspace layer's person scope. */
 function humannessLayers(sources: HumannessSources): SettingsLayers {
@@ -34,13 +35,13 @@ const HUMANNESS_CASES: HumannessSources[] = [
 ];
 
 /**
- * `automationStudioAnswerFirstBudgetUsd` as it stands: the caller's budget or the $5 default,
+ * `automationStudioAnswerFirstBudgetUsd` as it stands: the caller's budget or the one default,
  * held lower by the Lab's test ceiling and a Flow's chosen limit. Copied here because the
  * contracts never import Core's runtime; its `amount` filter (a negative or non-finite value is
  * no budget) is now a refusal where the value enters, so the table holds valid amounts only.
  */
 function budgetUsdToday(input: { callerUsd?: number; lab?: number; flowSetting?: number }): number {
-  const limits: number[] = [input.callerUsd ?? 5];
+  const limits: number[] = [input.callerUsd ?? FLUXNODE_DEFAULT_BUDGET_USD];
   if (input.lab !== undefined) limits.push(input.lab);
   if (input.flowSetting !== undefined) limits.push(input.flowSetting);
   return Math.min(...limits);

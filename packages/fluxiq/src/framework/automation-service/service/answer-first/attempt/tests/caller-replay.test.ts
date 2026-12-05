@@ -145,7 +145,7 @@ describe("a person's press in the panel goes on under the options the attempt ke
 
   it("Carry on goes on under the attempt's own options: its judge stays off, so no judge is asked", async () => {
     const { lane, options } = await drivenLane({ taskKey: KEY, judge: "off" });
-    const first = await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: [readLoans()] });
+    const first = await lane.attempt({ instruction: LIST, taskProcessing: { process: {} }, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: [readLoans()] });
     expect(first.answer.attempt.status).toBe("budget_out");
 
     options.now = undefined;

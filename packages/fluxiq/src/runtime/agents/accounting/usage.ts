@@ -26,6 +26,13 @@ export type AutomationStudioLlmEvidenceLoopAccounting = {
    * nothing to say about. The loop always writes it.
    */
   cacheHitInputTokens?: number;
+  /**
+   * How much of `inputTokens` the provider wrote to its cache, where it said:
+   * with `cacheHitInputTokens`, what the next decision finds cached, which the
+   * count of decisions left prices it from (`../../llm/loop-budget.ts`, t1146).
+   * Optional for the same reason.
+   */
+  cacheWriteInputTokens?: number;
   outputTokens: number;
   totalTokens: number;
   estimatedCostUsd: number;
@@ -47,7 +54,7 @@ export type AutomationStudioLlmEvidenceLoopAccounting = {
 
 /** A loop's accounting before it has spent anything. */
 export function automationStudioLlmEvidenceLoopEmptyAccounting(): AutomationStudioLlmEvidenceLoopAccounting {
-  return { iterations: 0, toolCalls: 0, evidenceBytes: 0, inputTokens: 0, cacheHitInputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 };
+  return { iterations: 0, toolCalls: 0, evidenceBytes: 0, inputTokens: 0, cacheHitInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 };
 }
 
 /** One decision's usage added in, or nothing when the provider reported none. */
@@ -55,6 +62,7 @@ export function automationStudioLlmEvidenceLoopAddUsage(accounting: AutomationSt
   if (!usage) return;
   accounting.inputTokens += usage.inputTokens ?? 0;
   accounting.cacheHitInputTokens = (accounting.cacheHitInputTokens ?? 0) + (usage.cacheHitInputTokens ?? 0);
+  accounting.cacheWriteInputTokens = (accounting.cacheWriteInputTokens ?? 0) + (usage.cacheWriteInputTokens ?? 0);
   accounting.outputTokens += usage.outputTokens ?? 0;
   accounting.totalTokens += usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
   accounting.estimatedCostUsd += usage.estimatedCostUsd ?? 0;

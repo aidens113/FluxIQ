@@ -765,8 +765,8 @@ export function automationStudioLlmEvidenceValidTools(tools: AutomationStudioLlm
  */
 function validUsage(value: unknown): boolean {
   if (value === undefined) return true;
-  if (!isRecord(value) || !exactKeys(value, ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "estimatedCostUsd"])) return false;
-  return [value.inputTokens, value.outputTokens, value.totalTokens, value.cacheHitInputTokens, value.cacheMissInputTokens].every((item) => item === undefined || (Number.isSafeInteger(item) && (item as number) >= 0))
+  if (!isRecord(value) || !exactKeys(value, ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens", "estimatedCostUsd"])) return false;
+  return [value.inputTokens, value.outputTokens, value.totalTokens, value.cacheHitInputTokens, value.cacheMissInputTokens, value.cacheWriteInputTokens].every((item) => item === undefined || (Number.isSafeInteger(item) && (item as number) >= 0))
     && (value.estimatedCostUsd === undefined || (typeof value.estimatedCostUsd === "number" && Number.isFinite(value.estimatedCostUsd) && value.estimatedCostUsd >= 0));
 }
 

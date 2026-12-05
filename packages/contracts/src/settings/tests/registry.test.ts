@@ -93,10 +93,10 @@ describe("the settings registry", () => {
     }
   });
 
-  it("keeps today's defaults: retries 3, budget $5, judge and mode auto, both offline switches on, 20 s per model call, the person waits 10 minutes, ask when asked", () => {
+  it("keeps today's defaults: retries 3, budget $0.25 per task, judge and mode auto, both offline switches on, 20 s per model call, the person waits 10 minutes, ask when asked", () => {
     const value = (key: string): unknown => byKey.get(key)?.default;
     expect(value("retries")).toBe(3);
-    expect(value("budgetUsd")).toBe(5);
+    expect(value("budgetUsd")).toBe(0.25);
     expect(value("judge")).toBe("auto");
     expect(value("mode")).toBe("auto");
     expect(value("recordings")).toBe(true);

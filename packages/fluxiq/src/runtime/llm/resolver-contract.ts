@@ -1,7 +1,10 @@
 // The contract between Automation Studio and the host's LLM provider
 // resolver: what a run asks the resolver for, and the provider and default
 // limits it gets back. Nothing here authorizes spending: the resolver hands
-// back a provider on the caller's own key, and the run's budget bounds it.
+// back a provider on the caller's own key, and the run's purse bounds it. A
+// resolution names no money: a run's purse is its budget, held lower only by a
+// Flow's chosen limit and the Lab's test ceiling
+// (`../answer-first/attempt-purse/budget-usd.ts`), never by its model setup.
 import type { JsonObject } from "../../core/index.ts";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmTokenLimits } from "./harness/index.ts";
 import type { AutomationStudioLlmModelCaller } from "./model-caller.ts";
@@ -11,8 +14,6 @@ export type AutomationStudioLlmProviderResolution = {
   tokenLimits?: Partial<AutomationStudioLlmTokenLimits>;
   /** The whole run's token budget, when the resolver sets one. It caps the run however many calls it may make. */
   maxTotalTokensPerRun?: number;
-  maxEstimatedCostUsd?: number;
-  maxTotalEstimatedCostUsd?: number;
   timeoutMs?: number;
 };
 

@@ -2677,10 +2677,6 @@
       }
     },
     "packages/fluxiq/src/flows/authoring/model/run-cost-ceiling/run-cost-ceiling-env.ts": {
-      "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD": {
-        "class": "rule",
-        "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
-      },
       "AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD": {
         "class": "rule",
         "reason": "per-Flow cost purse in dollars (user, 2026-10-12: Lab tests $0.25 per Flow, configurable); billed spend, not a count or a cut of data"
@@ -4892,12 +4888,6 @@
         "reason": "A heuristic that looks at the last three words before a clause when reading the asked count; a window of text, nothing is kept or dropped."
       }
     },
-    "packages/fluxiq/src/runtime/answer-first/attempt-purse/default-budget.ts": {
-      "AUTOMATION_STUDIO_ANSWER_FIRST_DEFAULT_BUDGET_USD": {
-        "class": "rule",
-        "reason": "user: \"Claude live tests default to $5 per build (user, 2026-10-30)\"; the purse is an allowed ender of a task"
-      }
-    },
     "packages/fluxiq/src/runtime/attempt-withholding.ts": {
       "MAXIMUM_WITHHOLDING_DEPTH": {
         "class": "safety",
@@ -6282,10 +6272,6 @@
       "AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD": {
         "class": "safety",
         "reason": "absolute $10 ceiling on a configured per-run estimated cost; an abuse guard on a setting"
-      },
-      "AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD": {
-        "class": "threshold",
-        "reason": "fallback per-call cost reservation, used only when a Flow stores its own per-call cost and the resolver names none (the lower of the two, resolution-within-flow-settings.ts); it \"refuses nothing\": the run's purse (llm_budget.run_cost_limit) is what ends spending"
       }
     },
     "packages/fluxiq/src/runtime/models/providers/anthropic/cache-content.ts": {

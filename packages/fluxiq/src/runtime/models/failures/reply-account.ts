@@ -91,7 +91,7 @@ const FINISH_REASON = /^[a-z0-9_.:-]{1,40}$/i;
 /** A path of keys and places, and a rule in the schema's words: what `misses` may hold, whatever built it. */
 const MISS_PATH = /^[\w$.[\]?-]{1,200}$/u;
 const MISS_RULE = /^(?:must|is|does|fits) [\w ,"'.:-]{1,200}$/u;
-const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const;
+const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens"] as const;
 
 /**
  * The account, bounded: every member checked against its shape and anything
