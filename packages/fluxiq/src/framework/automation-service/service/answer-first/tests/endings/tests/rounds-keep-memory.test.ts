@@ -108,7 +108,7 @@ describe("a carried-on attempt's first round", () => {
 
   it("starts with what the earlier segment read and pressed, and no page view", async () => {
     const lane = await laterAttempts(cleanups, { titles: TITLES });
-    const first = await lane.attempt({ ...PERMITTED, costUsd: 0.04, maxTotalEstimatedCostUsd: 0.09, keepLooking: true, script: [readLoans(), press("Atlas of Rivers"), press("Birds of the Coast")] });
+    const first = await lane.attempt({ ...PERMITTED, costUsd: 0.04, budgetUsd: 0.09, keepLooking: true, script: [readLoans(), press("Atlas of Rivers"), press("Birds of the Coast")] });
     const pressed = await automationStudioAnswerFirstCarryOn(lane.service, lane.stores, { projectId: lane.projectId, attemptId: first.answer.attempt.attemptId, addUsd: 0.4 }, () => lane.attempt({ ...PERMITTED, costUsd: 0.04, script: [press("Clockmaking"), press("Dune Walks"), complete("All renewed.")] }));
     if (!pressed.ok) throw new Error(`refused: ${pressed.refused}`);
     const second = await pressed.finished;

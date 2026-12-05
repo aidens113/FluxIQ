@@ -42,9 +42,10 @@ export const realProviderSpec = (over: Partial<FluxNodeSpecInput> = {}): FluxNod
 
 /**
  * Runs one FluxNode to its end through the real provider adapter. `transport` answers each request the adapter sends (a `Response`, as `fetch`
- * does). `prepare` may change the lending library before the run. The run's events are returned with the library, for what the test asserts.
+ * does). `prepare` may change the lending library before the run, and `withService` the service before the FluxNode service is built over
+ * it (as a person's panel would, between runs). The run's events are returned with the library, for what the test asserts.
  */
-export async function runThroughRealProvider(transport: (request: WireRequest) => Response | Promise<Response>, spec: FluxNodeSpecInput = realProviderSpec(), prepare?: (library: ReturnType<typeof fakeLibrary>) => void) {
+export async function runThroughRealProvider(transport: (request: WireRequest) => Response | Promise<Response>, spec: FluxNodeSpecInput = realProviderSpec(), prepare?: (library: ReturnType<typeof fakeLibrary>) => void, withService?: (service: AutomationStudioService) => void) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-real-provider-"));
   const library = fakeLibrary();
   prepare?.(library);
@@ -56,6 +57,7 @@ export async function runThroughRealProvider(transport: (request: WireRequest) =
   const service = new AutomationStudioService({ dataDir, llmEvidenceRuntime: fakeLibraryBinding(library), llmProviderResolver: (input) => resolve(input) });
   service.bindNativeNodeRuntime(fakeLibraryNodes());
   automationStudioAnswerFirstAttemptPorts(service).sleep = async () => undefined;
+  withService?.(service);
   const nodes = createFluxNodeService({ service, domainId: "library", modelCaller: modelCaller(), startLocationOf: () => undefined, personWaitMs: 60_000 });
   try {
     const parsed = parseFluxNodeRunRequest({ spec, inputs: { title: "Atlas" } });

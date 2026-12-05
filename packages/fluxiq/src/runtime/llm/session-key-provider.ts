@@ -17,21 +17,30 @@
 // call's metadata or the host's `flowSecretKeyId` lookup; otherwise the
 // caller's own newest DeepSeek key.
 //
-// The limits returned are defaults for one call and one run, not checks: the
-// run's own budget enforces them. Ordinary runs default to $0.25; the Flow's
-// explicit adaptation policy supplies its total when configured. An isolated
-// test runtime alone applies the environment ceiling to every such total.
+// **It names no money (t1146).** What it returns sizes one call (its model's
+// window, the reply reserve, the silence timeout). A run's money has one
+// source, the run's own purse: its budget, held lower only by a Flow's chosen
+// limit and the Lab's test ceiling (`../answer-first/attempt-purse/budget-usd.ts`).
+// It once handed back the run cost ceiling ($0.25) as the run's total and each
+// call's worst case, and the attempt took the lower of that and its budget, so
+// a FluxNode run with $5 was cut at $0.25 and wrapped up after one decision.
+// Every caller of this setup (a decision, the judge, a repair, a check) spends
+// from the purse of the run it serves, which holds each call's worst case
+// against what that purse has left (`./build-purse/`).
+//
+// The provider, window, reply reserve and timeout are Core's model setup for
+// one model on one key (`./keyed-provider-resolution.ts`), which a host holding
+// a key itself uses as well; this resolver adds only whose key it is.
 
 import { releaseAutomationStudioSessionProviderKey, type AutomationStudioSessionKeyPorts } from "../models/secrets/index.ts";
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, AUTOMATION_STUDIO_ANTHROPIC_MODEL_LIMITS, automationStudioLlmModelProvider, automationStudioLlmProviderDefaultModel, assertAutomationStudioLlmModelBinding, isAutomationStudioAnthropicModel } from "./models/index.ts";
+import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, automationStudioLlmModelProvider, automationStudioLlmProviderDefaultModel, assertAutomationStudioLlmModelBinding } from "./models/index.ts";
 import type { JsonObject } from "../../core/index.ts";
 // Read at module evaluation, so from the leaf that imports no value rather than
 // through the barrel, where an import cycle could leave them undefined.
-import { AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS, AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS } from "../models/limits/index.ts";
+import { AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS } from "../models/limits/index.ts";
 import { AUTOMATION_STUDIO_LLM_DEFAULT_REPLY_TOKENS, type AutomationStudioLlmProvider, type AutomationStudioLlmTokenLimits } from "./harness/index.ts";
-import { createAutomationStudioDeepSeekProvider, createAutomationStudioAnthropicProvider } from "./provider-factories.ts";
+import { automationStudioKeyedProviderResolution } from "./keyed-provider-resolution.ts";
 import { AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS } from "./provider-contract.ts";
-import { AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD, automationStudioLlmRunCostCeilingUsdIn } from "./flow-execution-limits/index.ts";
 import type { AutomationStudioLlmProviderResolution, AutomationStudioLlmProviderResolverInput } from "./resolver-contract.ts";
 
 /** What one call reserves for the model's reply: the harness's own reply reserve, so the two cannot drift. */
@@ -58,18 +67,14 @@ function automationStudioSessionKeyProviderTokenLimits(window: number): Automati
  */
 export const AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS = Object.freeze({
   tokenLimits: automationStudioSessionKeyProviderTokenLimits(AUTOMATION_STUDIO_DEEPSEEK_MAX_CONTEXT_TOKENS),
-  timeoutMs: AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS,
-  /** One call's worst case: never more than the whole run may spend. */
-  maxEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD,
-  /** The run's total: the run cost ceiling, which a Flow's own setting may only lower. */
-  maxTotalEstimatedCostUsd: AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD
+  timeoutMs: AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS
 });
 
 /**
  * A provider resolver for the host: `undefined` when the call is made for
  * nobody (an unattended run takes its key from its standing result-check
- * authorization instead), otherwise a DeepSeek provider on the caller's own
- * key with the defaults above. `flowSecretKeyId` is
+ * authorization instead), otherwise a provider on the caller's own key with
+ * the call defaults above and no money of its own (header). `flowSecretKeyId` is
  * the host's lookup of a Flow's `llmSecretKeyId`, for calls whose metadata
  * does not carry it.
  */
@@ -79,8 +84,6 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
   fetchImpl?: typeof fetch;
   /** `false` keeps an evidence decision on its JSON-text transport instead of one native tool call (D12, t1038); a test whose scripted endpoint answers in JSON text says so here. */
   decisionTools?: boolean;
-  /** The environment the isolated-test cost ceiling is read from; the process's own when omitted. A test names one here instead of reloading every module. */
-  env?: Readonly<Record<string, string | undefined>>;
   flowSecretKeyId?: (scope: { projectId: string; flowId: string }) => Promise<string | undefined> | string | undefined;
 }): (input: AutomationStudioLlmProviderResolverInput) => AutomationStudioLlmProviderResolution | undefined {
   if (typeof options.ports.createUseAuthorization !== "function") throw new Error("Model key ports must provide createUseAuthorization: a connected client uses the configured key through its authenticated principal, with no unlock step.");
@@ -95,12 +98,11 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
     assertAutomationStudioLlmModelBinding(selectedProvider, selectedModel);
     const providerId = selectedProvider as "anthropic" | "deepseek" | undefined ?? automationStudioLlmModelProvider(selectedModel ?? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL)!;
     const model = selectedModel ?? automationStudioLlmProviderDefaultModel(providerId);
-    const factory = providerId === "anthropic" ? createAutomationStudioAnthropicProvider : createAutomationStudioDeepSeekProvider;
     // The adapter reports any failed secret resolution as `llm.provider_secret_unavailable`;
     // an unavailable saved key is remembered per request so the call fails with its own error instead.
     const locked = new Map<string, Error>();
-    const adapter = factory({
-      secretReference: { kind: "secret_reference", id: `secret:session-${providerId}-key` },
+    // Core's own setup for this model (`./keyed-provider-resolution.ts`), on the key released per call below.
+    const resolution = automationStudioKeyedProviderResolution({
       model,
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.decisionTools === undefined ? {} : { decisionTools: options.decisionTools }),
@@ -125,6 +127,7 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
         return secret;
       }
     });
+    const adapter = resolution.provider;
     const provider: AutomationStudioLlmProvider = {
       ...adapter,
       runTask: async (request, execution) => {
@@ -137,17 +140,7 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
         }
       }
     };
-    const defaults = AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS;
-    const policy = input.metadata?.adaptationPolicySettings;
-    const policyCost = policy && typeof policy === "object" && !Array.isArray(policy) ? policy.maxEstimatedCostUsdPerRun : undefined;
-    const totalCostUsd = automationStudioLlmRunCostCeilingUsdIn(options.env, policyCost);
-    return {
-      provider,
-      tokenLimits: { ...automationStudioSessionKeyProviderTokenLimits((isAutomationStudioAnthropicModel(model) ? AUTOMATION_STUDIO_ANTHROPIC_MODEL_LIMITS[model] : AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS[model as keyof typeof AUTOMATION_STUDIO_DEEPSEEK_MODEL_LIMITS]).contextTokens) },
-      timeoutMs: defaults.timeoutMs,
-      maxEstimatedCostUsd: totalCostUsd,
-      maxTotalEstimatedCostUsd: totalCostUsd
-    };
+    return { ...resolution, provider };
   };
 }
 

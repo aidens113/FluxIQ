@@ -50,7 +50,11 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
     },
     // Cache writes can cost more than a cold input; hold the all-write case,
     // then charge the actual read/write split. Output is the harness reserve.
-    estimateCostUsd: ({ inputTokens, outputTokens }) => estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, 0, model, inputTokens),
+    // Given what its cache serves, the price of a call that reads that much and writes nothing (`estimateCostUsd`'s
+    // contract): what the count of decisions left prices coming decisions at, never what a call is held at.
+    estimateCostUsd: ({ inputTokens, outputTokens, cacheHitInputTokens }) => cacheHitInputTokens === undefined
+      ? estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, 0, model, inputTokens)
+      : estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, Math.min(cacheHitInputTokens, inputTokens), model),
     runTask: async (request, execution) => {
       for (;;) {
         // A judge marked as continuing is held to the window by what is sent (t1089): the request it was built as carries

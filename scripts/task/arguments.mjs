@@ -11,7 +11,7 @@ const GLOBAL_FLAGS = ["dry-run"];
 // token; `flags` stand alone.
 const COMMANDS = {
   start: { flags: [], values: ["id", "from"], usage: "pnpm task start <slug> [--id t<NNN>] [--from BRANCH]" },
-  finish: { flags: ["skip-checks"], values: [], usage: "pnpm task finish <id> [title words...] [--skip-checks]" },
+  finish: { flags: ["skip-checks", "full-check"], values: [], usage: "pnpm task finish <id> [title words...] [--skip-checks] [--full-check]" },
   abandon: { flags: ["force"], values: [], usage: "pnpm task abandon <id> [--force]" },
   list: { flags: [], values: [], usage: "pnpm task list" }
 };

@@ -22,7 +22,7 @@ const REASON = "The rows came back in the wrong order.";
 /** Every decision costs what a late decision of that run cost, against that run's purse. */
 const largeContext = {
   usage: { inputTokens: 65_000, outputTokens: 900, totalTokens: 65_900, estimatedCostUsd: CALL_USD },
-  resolver: { maxTotalEstimatedCostUsd: PURSE_USD },
+  budgetUsd: PURSE_USD,
   wrapProvider: (provider: AutomationStudioLlmProvider): AutomationStudioLlmProvider => ({ ...provider, estimateCostUsd: () => CALL_USD })
 };
 const read = (callId = "read") => runNode(callId, READ_LOANS, {}, [], { add: true });
@@ -43,7 +43,7 @@ describe("three refused completions in a row", () => {
       taskProcessing: { process: {} },
       before: noWaiting(),
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.02 },
-      resolver: { maxTotalEstimatedCostUsd: 0.5 },
+      budgetUsd: 0.5,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       judge: [judgedNo(REASON)],
       keepLooking: true,
@@ -80,7 +80,7 @@ describe("three refused completions in a row", () => {
         Object.defineProperty(service.conversations, "available", { value: false });
       },
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.02 },
-      resolver: { maxTotalEstimatedCostUsd: 0.5 },
+      budgetUsd: 0.5,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.02 }),
       judge: [judgedNo(REASON)],
       keepLooking: true,
@@ -211,7 +211,7 @@ describe("the old ending", () => {
       library,
       before: noWaiting(),
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.04 },
-      resolver: { maxTotalEstimatedCostUsd: 0.5 },
+      budgetUsd: 0.5,
       wrapProvider: (provider) => ({ ...provider, estimateCostUsd: () => 0.04 }),
       judge: Array.from({ length: 60 }, () => judgedNo(REASON)),
       keepLooking: true,

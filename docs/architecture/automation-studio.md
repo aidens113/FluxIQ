@@ -501,8 +501,12 @@ prompt tier applies to the whole prompt. Estimates reserve an all-write input
 case; charges use the provider's reported split, including unsuccessful paid
 replies. A stream interrupted before its final usage delta leaves the bill
 unknown, preserving Core's conservative reservation; its initial output count
-is never treated as the completed bill. Product spending defaults remain unchanged; an isolated Lab's explicit
-`FLUXIQ_LLM_RUN_COST_CEILING_USD=5` is honored and clamps Flow settings as usual.
+is never treated as the completed bill. A run's money is its own purse, never the model setup's (t1146); an
+isolated Lab's explicit `FLUXIQ_LLM_RUN_COST_CEILING_USD` (under `FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`) lowers it.
+Usage carries `cacheWriteInputTokens` beside the read/miss split, and the
+estimate prices a call its cache serves part of (`cacheHitInputTokens`) at the
+cache-read rate: the count of decisions left prices coming decisions that way,
+while the purse still holds each call at the all-write worst case.
 Rates and API details were checked on 2026-10-30 against Anthropic's
 [models](https://platform.claude.com/docs/en/models/overview),
 [Messages](https://platform.claude.com/docs/en/api/messages/create),
@@ -561,8 +565,10 @@ budgets. The Flow setting `adaptationPolicySettings.maxEstimatedCostUsdPerRun`
 estimated-cost ceiling for recoveries; otherwise the resolution's default
 total applies. A build is different: one purse per Flow creation, across every
 build of it until a Flow is proposed or a build ends not doable, is its only
-cost authority, at `FLUXIQ_LLM_RUN_COST_CEILING_USD` ($0.10 by default), which
-`maxEstimatedCostUsdPerRun` may lower and nothing may raise
+cost authority, at the run's budget (`budgetUsd`, $0.25 per task by default from
+the settings registry's one `FLUXNODE_DEFAULT_BUDGET_USD`; user, 2026-12-04),
+which only a Flow limit a person chose and the Lab's scoped test ceiling lower.
+The model setup names no money of its own (t1146)
 ([One purse per Flow creation](automation-studio/llm-flow-bootstrap.md#one-purse-per-flow-creation)).
 [Iterating adaptations and their bounds](#iterating-adaptations-and-their-bounds)
 lists the guards.
@@ -2742,10 +2748,12 @@ Evidence-guided Flow Bootstrap follows the same model. No count of its
 decisions or tool calls ends its loop (t1056). No decision has a cost share: each is held
 at its own worst case against the Flow creation's one purse
 ([One purse per Flow creation](automation-studio/llm-flow-bootstrap.md#one-purse-per-flow-creation)),
-whose ceiling is `FLUXIQ_LLM_RUN_COST_CEILING_USD` ($0.10 by default), lowered
-by `maxEstimatedCostUsdPerRun` when that is smaller. The loop's count of
-decisions left only informs the model and drives the wrap-up; the purse
-refusing a call is the only cost ending.
+whose ceiling is the run's budget ($0.25 per task by default), lowered only by
+a Flow limit a person chose and the Lab's scoped test ceiling (t1146). The
+loop's count of decisions left only informs the model and drives the wrap-up:
+it reserves the next decision at its worst case and counts the rest at what a
+decision costs given what the provider's cache holds (`loop-budget.ts`); the
+purse refusing a call is the only cost ending.
 The loop stops a repeated request or a repeated observation with no change in
 between. An unusable decision, or a completed plan that Core refuses, spends
 that decision and the loop asks again. Three such decisions in a row, or fewer

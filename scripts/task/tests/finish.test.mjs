@@ -190,3 +190,14 @@ test("a branch dev does not contain is refused, not force-deleted", async () => 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("finish runs the narrow check unless --full-check asks for Core's whole pnpm check", async (t) => {
+  for (const fullCheck of [false, true]) {
+    const { root, task } = await repositoryWithTask();
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const asked = [];
+    const result = await finishTask({ repositoryRoot: root, id: task.id, fullCheck, note: quiet, check: async (_root, options) => { asked.push(options); }, contractTests: contractRunner().runner });
+    assert.deepEqual(asked, [{ full: fullCheck }]);
+    assert.equal(result.validation.command, fullCheck ? "pnpm check" : "node scripts/structure-audit.mjs && node scripts/typecheck-changed.mjs");
+  }
+});

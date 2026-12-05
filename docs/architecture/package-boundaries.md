@@ -205,6 +205,36 @@ commercial contract templates remain separate owner-controlled release work.
 
 ## Migration Notes
 
+### Next minor (unreleased): one purse for a run, $0.25 per task by default (`fluxiq`, `@fluxiq/contracts`)
+
+A run's money has one source: its budget (`budgetUsd`, else the settings
+registry's one default, `FLUXNODE_DEFAULT_BUDGET_USD`, now $0.25 per task; user,
+2026-12-04), lowered only by a Flow limit a person chose and the Lab's scoped
+test ceiling. The model setup no longer names money (t1146). Read this if a host
+binds its own provider resolver, reads a resolution's cost fields, or imports a
+constant below.
+
+**Removed.** `AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_DEFAULT_USD`,
+`AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_USD`, `automationStudioLlmRunCostCeilingUsd`
+and `automationStudioLlmRunCostCeilingUsdIn`, `automationStudioLlmResolutionWithinFlowSettings`,
+`AUTOMATION_STUDIO_LLM_DEFAULT_MAX_ESTIMATED_COST_USD`,
+`AUTOMATION_STUDIO_ANSWER_FIRST_DEFAULT_BUDGET_USD` (use `FLUXNODE_DEFAULT_BUDGET_USD`),
+the `maxEstimatedCostUsd` and `maxTotalEstimatedCostUsd` members of
+`AutomationStudioLlmProviderResolution`, and the session-key resolver's `env` option.
+`automationStudioFlowBootstrapEvidenceLoopLimits` takes the run's purse in dollars
+as its second argument.
+
+**Added.** `automationStudioKeyedProviderResolution({ model, resolveSecret })`:
+Core's model setup for one model on one key, the same one the session-key
+resolver gives a person's calls, for a host that holds a key itself.
+`AutomationStudioLlmUsageSummary.cacheWriteInputTokens` (Anthropic reports it),
+and `estimateCostUsd({ inputTokens, outputTokens, cacheHitInputTokens })` prices a
+call its cache serves part of at the cache-read rate: the count of decisions left
+prices coming decisions so, and the purse still holds each call at its worst case.
+
+**Changed.** `FLUXNODE_DEFAULT_BUDGET_USD` is 0.25 (was 5). A Flow's stored
+`maxEstimatedCostUsdPerRun` lowers a run's purse only when marked chosen.
+
 ### Next minor (unreleased): FluxNodes are the only door into the build and run engine (`fluxiq`, `@fluxiq/contracts`)
 
 User, 2026-11-30: "FLUXNODES ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD ... there is NO alternative

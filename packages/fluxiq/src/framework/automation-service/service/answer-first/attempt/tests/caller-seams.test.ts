@@ -3,6 +3,7 @@
 // a scripted model and the lending library's stub target (`../../tests/fake-library.ts`). The call
 // carries neither `authoringMode` nor `evidenceGuided`: the caller's options alone ask for answer-first.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import { checkAutomationStudioTaskAttemptResult } from "@fluxiq/contracts/automation";
 import type { JsonObject } from "../../../../../../core/index.ts";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmProviderResolverInput } from "../../../../../../runtime/llm/index.ts";
@@ -114,26 +115,25 @@ describe("the judge's mode, through the service", () => {
 });
 
 describe("a caller's budget and model", () => {
-  // Each call is priced at $1.20, so five decisions and a judge cost $7.20: more than the $5 default.
-  const pricey = { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 1.2 };
-  const resolver = { maxEstimatedCostUsd: 2 };
+  // Each call is priced at $0.10, so five decisions and a judge cost $0.60: more than the one default, $0.25 per task.
+  const pricey = { inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostUsd: 0.1 };
   const fiveDecisions = [1, 2, 3, 4].map((page) => runNode(`read.${page}`, READ_LOANS, { page }, [], page === 1 ? { add: true } : {})).concat([complete("Listed.")]);
-  const priced = (provider: AutomationStudioLlmProvider): AutomationStudioLlmProvider => ({ ...provider, estimateCostUsd: () => 1.2 });
+  const priced = (provider: AutomationStudioLlmProvider): AutomationStudioLlmProvider => ({ ...provider, estimateCostUsd: () => 0.1 });
 
-  it("a raised budget is honoured: the purse opens at it and the attempt spends past $5 to its result", async () => {
-    const attempt = await scriptedAttempt({ instruction: LIST, taskProcessing: { process: {} }, usage: pricey, resolver, wrapProvider: priced, script: fiveDecisions, before: (service) => drivenBy(service, () => ({ budgetUsd: 12 })) }, cleanups);
+  it("a raised budget is honoured: the purse opens at it and the attempt spends past $0.25 to its result", async () => {
+    const attempt = await scriptedAttempt({ instruction: LIST, taskProcessing: { process: {} }, usage: pricey, wrapProvider: priced, script: fiveDecisions, before: (service) => drivenBy(service, () => ({ budgetUsd: 12 })) }, cleanups);
     const answer = answered(attempt);
     expect(answer.attempt.budget.usd).toBe(12);
     expect(answer.attempt.status).toBe("achieved");
-    expect(answer.attempt.spend.usd).toBeGreaterThan(5);
+    expect(answer.attempt.spend.usd).toBeGreaterThan(FLUXNODE_DEFAULT_BUDGET_USD);
   });
 
-  it("without it, the same attempt is held to $5 and ends budget_out, as the chat's does", async () => {
-    const attempt = await scriptedAttempt({ instruction: LIST, taskProcessing: { process: {} }, usage: pricey, resolver, wrapProvider: priced, script: fiveDecisions }, cleanups);
+  it("without it, the same attempt is held to the one default, $0.25, and ends budget_out, as the chat's does", async () => {
+    const attempt = await scriptedAttempt({ instruction: LIST, taskProcessing: { process: {} }, usage: pricey, wrapProvider: priced, script: fiveDecisions }, cleanups);
     const answer = answered(attempt);
-    expect(answer.attempt.budget.usd).toBe(5);
+    expect(answer.attempt.budget.usd).toBe(FLUXNODE_DEFAULT_BUDGET_USD);
     expect(answer.attempt.status).toBe("budget_out");
-    expect(answer.attempt.spend.usd).toBeLessThanOrEqual(5);
+    expect(answer.attempt.spend.usd).toBeLessThanOrEqual(FLUXNODE_DEFAULT_BUDGET_USD);
   });
 
   it("the model is the caller's for its attempt, and the Flow's otherwise", async () => {

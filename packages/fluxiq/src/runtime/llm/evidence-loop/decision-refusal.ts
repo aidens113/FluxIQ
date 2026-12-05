@@ -26,7 +26,7 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_AMEND_NOT_OFFERED_CODE = "llm_eviden
 /** A reply that parsed and was not a decision of any accepted shape. */
 export const AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_SHAPE_INVALID_CODE = "llm_evidence_loop.decision_shape_invalid";
 
-const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens"] as const;
+const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cacheHitInputTokens", "cacheMissInputTokens", "cacheWriteInputTokens"] as const;
 
 /**
  * Why a reply that was read cannot be acted on, and what it cost where the loop

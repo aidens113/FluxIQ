@@ -38,15 +38,16 @@ export function automationStudioLlmBuildPursePriced(provider: Pick<ModelProvider
       }
       if (typeof own === "number" && Number.isFinite(own) && own > 0) return own;
       const observed = observedUsd();
-      return Math.max(defaultModelCostUsd(usage.inputTokens, usage.outputTokens), Number.isFinite(observed) && observed > 0 ? observed : 0);
+      return Math.max(defaultModelCostUsd(usage.inputTokens, usage.outputTokens, usage.cacheHitInputTokens), Number.isFinite(observed) && observed > 0 ? observed : 0);
     }
   };
 }
 
-function defaultModelCostUsd(inputTokens: number, outputTokens: number): number {
+function defaultModelCostUsd(inputTokens: number, outputTokens: number, cacheHitInputTokens = 0): number {
   const input = Math.max(0, Math.trunc(inputTokens));
   const output = Math.max(0, Math.trunc(outputTokens));
+  const hit = Math.min(input, Math.max(0, Math.trunc(cacheHitInputTokens)));
   const model = AUTOMATION_STUDIO_LLM_DEFAULT_MODEL;
-  if (isAutomationStudioAnthropicModel(model)) return estimateAutomationStudioAnthropicCostUsd(input, output, 0, model);
-  return estimateAutomationStudioDeepSeekCostUsd(input, output, 0, isAutomationStudioDeepSeekModel(model) ? model : AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL);
+  if (isAutomationStudioAnthropicModel(model)) return estimateAutomationStudioAnthropicCostUsd(input, output, hit, model);
+  return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, isAutomationStudioDeepSeekModel(model) ? model : AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL);
 }

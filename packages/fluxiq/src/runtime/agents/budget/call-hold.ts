@@ -68,7 +68,7 @@ function holdOn(purse: AutomationStudioLlmBuildPurse, input: HoldInput): ReturnT
     maxOutputTokens: input.maxOutputTokens,
     ...(input.judge ? { judge: true } : {}),
     // The provider's price, so the purse can size the judging reserve before a judge has been priced.
-    price: (inputTokens, outputTokens) => automationStudioLlmProjectedCallCostUsd(provider, inputTokens, outputTokens),
+    price: (inputTokens, outputTokens, cacheHitInputTokens) => automationStudioLlmProjectedCallCostUsd(provider, inputTokens, outputTokens, cacheHitInputTokens),
     // Where another model judges, the reserve is priced at that one's.
     ...(judgePricing && judgePricing !== provider ? { judgePrice: (inputTokens: number, outputTokens: number) => automationStudioLlmProjectedCallCostUsd(judgePricing, inputTokens, outputTokens) } : {})
   });

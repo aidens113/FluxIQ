@@ -231,8 +231,10 @@ export type ScriptedAttemptOptions = {
   taskProcessing?: AutomationStudioFlowTaskProcessing;
   /** Replaces the scripted provider's call, for a test of a provider that is silent or refuses. */
   wrapProvider?: (provider: AutomationStudioLlmProvider, requests: AutomationStudioLlmTaskRequest[]) => AutomationStudioLlmProvider;
-  /** The resolver's extras: a total, or a per-call limit. */
-  resolver?: { maxTotalEstimatedCostUsd?: number; maxEstimatedCostUsd?: number; timeoutMs?: number; tokenLimits?: { maxInputTokens: number; maxOutputTokens: number; maxTotalTokens: number } };
+  /** The resolver's extras: its call sizing. A resolver names no money (t1146). */
+  resolver?: { timeoutMs?: number; tokenLimits?: { maxInputTokens: number; maxOutputTokens: number; maxTotalTokens: number } };
+  /** The attempt's budget, as a FluxNode's caller gives it (`budgetUsd`): the purse it opens with. Absent, the one default. */
+  budgetUsd?: number;
   over?: Partial<AutomationStudioServiceOptions>;
   /** Called with the service before the attempt, to set ports (`../attempt/ports.ts`). */
   before?: (service: AutomationStudioService, project: { projectId: string; flowId: string }) => void | Promise<void>;
@@ -309,7 +311,7 @@ export async function scriptedAttempt(options: ScriptedAttemptOptions, cleanups:
     permittedConsequences: options.permittedConsequences ?? [],
     ...(options.taskActs ? { taskActs: options.taskActs } : {}),
     ...(Object.hasOwn(options, "taskProcessing") ? { taskProcessing: options.taskProcessing } : {})
-  });
+  }, options.budgetUsd === undefined ? undefined : { budgetUsd: options.budgetUsd });
   clearTimeout(guard);
   stopListening();
   return { service, dataDir, library, requests, answered, said, projectId: project.id, flowId: flow.flowId, scriptRanOut: ran.out, hung: ran.hung };
