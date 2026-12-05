@@ -156,7 +156,7 @@ import type {
   AutomationStudioAttemptActPlaceNote,
   AutomationStudioAttemptActRecordData
 } from "./contracts.ts";
-import { automationStudioAttemptActRowSaysOnlyControl, automationStudioAttemptActId, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
+import { automationStudioAttemptActId, automationStudioAttemptActRowIdentity } from "./identity/index.ts";
 import { automationStudioLlmStepLogNote } from "../../llm/step-log/index.ts";
 import { parseAutomationStudioAttemptActRecordData } from "./record-data.ts";
 import { AutomationStudioAttemptActRecordWrites as RecordWrites } from "./writes.ts";
@@ -168,18 +168,14 @@ import { automationStudioAttemptActControlName } from "./control-name.ts";
 import { automationStudioAttemptActScreenedWords } from "./words.ts";
 import { AutomationStudioAttemptActCalls } from "./call-acts.ts";
 import { AutomationStudioAttemptActKnownTargets, type AutomationStudioAttemptActTargets } from "./targets/index.ts";
+import { AutomationStudioAttemptActLookup as ActLookup, type AutomationStudioAttemptActIdentity as Identity } from "./lookup.ts";
 
 /** What a fresh round is told about the record, in words that teach nothing about any site. */
 const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. Check the page for one that may have landed: if its effect is there, it is done. A first try at it again is refused and says to check, and only a call that reads the page after that lets it go.";
 
-/** `rows` are every row this call answers to, in every shape; `named` are those it says it is on itself (its row's own digest, the rows that printed its handle, or the row whose own node its target is), which an act made by this call is named by. */
-type TargetKeys = ReturnType<AutomationStudioAttemptActKnownTargets["keysOf"]>;
-type Identity = TargetKeys & { actionId: string; rows: string[]; named: string[] };
 type ForRun = { actionId: string; parameters: JsonObject; row?: JsonObject | undefined; steps?: readonly string[] | undefined; counted?: boolean };
 /** A lasting call on the record and not yet answered: its entry, and what that entry was before, where it was there. */
 type Begun = { entry: AutomationStudioAttemptActEntry; before?: AutomationStudioAttemptActEntry };
-/** What a call's `foreseen` says, read: the frozen form's keys, the rows its words fit (`named`, as found, and `namedSame`, in every shape acted on), and those of the page in hand. */
-type Foreseen = { actionId: string; frozen: TargetKeys | undefined; named: string[]; namedSame: ReadonlySet<string>; onPage: ReadonlySet<string> };
 
 export class AutomationStudioAttemptActRecord {
   private readonly entries: AutomationStudioAttemptActEntry[];
@@ -204,6 +200,8 @@ export class AutomationStudioAttemptActRecord {
   readonly calls = new AutomationStudioAttemptActCalls({ entries: () => this.entries, changed: () => void this.changed(), keysOf: (actionId, parameters) => this.targets.keysOf(actionId, parameters) });
   /** Which nodes of an environment the acts are on (`./targets/known-targets.ts`). */
   readonly targets: AutomationStudioAttemptActKnownTargets;
+  /** How a call's identity, foreseen form and matching acts are read (`./lookup.ts`). */
+  private readonly lookup: ActLookup;
 
   constructor(options: { seed?: AutomationStudioAttemptActRecordData; persist?: (data: AutomationStudioAttemptActRecordData) => Promise<void>; now?: () => number; asked?: (call: AutomationStudioAttemptActCall) => number | undefined; targets?: AutomationStudioAttemptActTargets } = {}) {
     const seed = options.seed === undefined ? undefined : parseAutomationStudioAttemptActRecordData(options.seed);
@@ -215,11 +213,12 @@ export class AutomationStudioAttemptActRecord {
     this.now = options.now ?? Date.now;
     this.asked = options.asked;
     this.targets = new AutomationStudioAttemptActKnownTargets(options.targets, () => this.entries);
+    this.lookup = new ActLookup({ entries: () => this.entries, targets: this.targets, ties: this.ties, place: () => this.place });
   }
 
   /** Whether this call may be dispatched (header). `look_first` is the refusal itself: the caller says it and sends nothing, and only then does a look open the act. */
   admit(call: AutomationStudioAttemptActCall): AutomationStudioAttemptActAdmission {
-    const identity = this.identityOf(call.actionId, call.parameters, call.row);
+    const identity = this.lookup.identityOf(call.actionId, call.parameters, call.row);
     const matching = this.sameActs(call, identity).filter(refusable);
     const landed = matching.find((entry) => entry.state === "landed" && !hasRoom(entry, identity));
     if (landed) {
@@ -231,7 +230,7 @@ export class AutomationStudioAttemptActRecord {
       this.leftOut.refused(this.heldRows(call, identity, unanswered));
       return { kind: "look_first", act: this.shown(unanswered), unknown: true };
     }
-    const close = this.targets.others.of(call, { classes: declaredClasses(call), forms: [...(identity.forms ?? []), ...(this.foreseenOf(call)?.frozen?.forms ?? [])], rows: this.pressedRows(call, identity), path: this.place?.path }).filter((entry) => refusable(entry) && !matching.includes(entry));
+    const close = this.targets.others.of(call, { classes: declaredClasses(call), forms: [...(identity.forms ?? []), ...(this.lookup.foreseenOf(call)?.frozen?.forms ?? [])], rows: this.lookup.pressedRows(call, identity), path: this.place?.path }).filter((entry) => refusable(entry) && !matching.includes(entry));
     const blind = [...matching, ...close].filter((entry) => entry.state === "may_have_landed" && !entry.lookedSince);
     for (const entry of blind) this.refusedFor.add(entry);
     if (blind[0]) this.leftOut.refused(this.heldRows(call, identity, blind[0]));
@@ -262,9 +261,9 @@ export class AutomationStudioAttemptActRecord {
    */
   async begun(call: AutomationStudioAttemptActCall, words: { what?: string | undefined; where?: string | undefined } = {}): Promise<AutomationStudioAttemptActBegun> {
     if (!declaresLasting(call)) return "not_lasting";
-    const called = this.identityOf(call.actionId, call.parameters, call.row);
+    const called = this.lookup.identityOf(call.actionId, call.parameters, call.row);
     if (call.row !== undefined) this.noteActedRow(call.row);
-    const frozen = this.foreseenForm(call);
+    const frozen = this.lookup.foreseenForm(call);
     const known = this.sameActs(call, called)[0];
     if (known) {
       this.open.set(call, { entry: known, before: structuredClone(known) });
@@ -296,16 +295,16 @@ export class AutomationStudioAttemptActRecord {
     const begun = this.rolledBack(call);
     const lasting = declaresLasting(call);
     const uncertain = outcome.uncertain === true;
-    const called = this.identityOf(call.actionId, call.parameters, call.row);
+    const called = this.lookup.identityOf(call.actionId, call.parameters, call.row);
     if (!outcome.effectApplied && !uncertain) {
       if (lasting) this.touchUnsettled(called);
       if (begun) void this.changed();
       return undefined;
     }
     if (call.row !== undefined) this.noteActedRow(call.row);
-    const ran = outcome.ranWith?.parameters ? this.identityOf(outcome.ranWith.actionId ?? call.actionId, outcome.ranWith.parameters, call.row) : undefined;
+    const ran = outcome.ranWith?.parameters ? this.lookup.identityOf(outcome.ranWith.actionId ?? call.actionId, outcome.ranWith.parameters, call.row) : undefined;
     // It answers to the place and fingerprint it was foreseen in too: what the press ran with may hold more than the look it came from did, and the next press may come from such a look.
-    const foreseenForm = this.foreseenForm(call);
+    const foreseenForm = this.lookup.foreseenForm(call);
     const frozen = ran ? { ...ran, keys: [...ran.keys, ...(foreseenForm?.placeKeys ?? [])], forms: [...(ran.forms ?? []), ...(foreseenForm?.forms ?? [])] } : foreseenForm;
     const state = lasting && !uncertain ? "landed" : "may_have_landed";
     const known = this.sameActs(call, called).find((entry) => lasting || entry.undeclared);
@@ -382,16 +381,16 @@ export class AutomationStudioAttemptActRecord {
 
   /** Whether a step's non-row lasting act already landed. A may-have-landed one counts: a step so held is checked, never sent again. */
   stepDone(call: Pick<AutomationStudioAttemptActCall, "actionId" | "parameters" | "row">): boolean {
-    const identity = this.identityOf(call.actionId, call.parameters, call.row);
-    const found = this.entries.find((entry) => matches(entry, identity) && stands(entry) && !(entry.state === "landed" && hasRoom(entry, identity)));
+    const identity = this.lookup.identityOf(call.actionId, call.parameters, call.row);
+    const found = this.entries.find((entry) => this.lookup.matches(entry, identity) && stands(entry) && !(entry.state === "landed" && hasRoom(entry, identity)));
     if (found) this.leftOut.refused(found.rows);
     return found !== undefined;
   }
 
   /** The act a real run must not do again (`SVC/answer-first/run-acts/`), read by the Flow node's own action, parameters, row and step names. `counted`: one whose count has room may run (header). */
   carried(call: ForRun): AutomationStudioAttemptAct | undefined {
-    const identity = this.identityOf(call.actionId, call.parameters, call.row);
-    const found = carriedMatches(this.entries, call, identity)[0];
+    const identity = this.lookup.identityOf(call.actionId, call.parameters, call.row);
+    const found = carriedMatches(this.entries, call, identity, this.lookup)[0];
     if (found) for (const row of identity.rows.slice(0, 1)) this.leftOut.passedOver(row);
     if (found && identity.rows.length === 0) this.leftOut.refused(found.rows);
     return found ? this.shown(found) : undefined;
@@ -407,7 +406,7 @@ export class AutomationStudioAttemptActRecord {
    * goes on as this attempt's own plain press, settled by its answer as any is. A later attempt holds it again.
    */
   carriedHold(call: ForRun): { act: AutomationStudioAttemptAct; toALook: boolean; letGo(): void } | undefined {
-    const found = carriedMatches(this.entries, call, this.identityOf(call.actionId, call.parameters, call.row));
+    const found = carriedMatches(this.entries, call, this.lookup.identityOf(call.actionId, call.parameters, call.row), this.lookup);
     if (!found[0]) return undefined;
     const letGo = () => {
       const held = found.filter(heldToALook);
@@ -486,23 +485,6 @@ export class AutomationStudioAttemptActRecord {
     await this.writes.flushed();
   }
 
-  private identityOf(actionId: string, parameters: JsonObject, given: JsonObject | undefined): Identity {
-    const target = this.targets.keysOf(actionId, parameters);
-    const row = this.targets.row(given);
-    // A row that says only what its control says tells no row from another, and an act on it names none (`./same-row.ts`, header, 3).
-    const ownRow = row === undefined || automationStudioAttemptActRowSaysOnlyControl(row, target.controls) ? undefined : automationStudioAttemptActRowIdentity(row);
-    if (ownRow !== undefined) return { ...target, actionId, named: [ownRow], rows: this.ties.sameAs(row!) };
-    const printed = target.handle !== undefined ? this.ties.ofHandle(target.handle) : [];
-    // The row whose own node the target is names the row; the call still answers to its keys (header, "The row a target's own node is in").
-    const named = printed.length > 0 ? printed : this.targets.rowsOf(target.forms);
-    return { ...target, actionId, named, rows: [...new Set([...printed, ...this.ties.sameAsPrinted(printed, this.actedRows())])] };
-  }
-
-  /** Every row an act is on, the only rows another shape of a row can be done by. */
-  private actedRows(): Set<string> {
-    return new Set(this.entries.flatMap((entry) => entry.rows));
-  }
-
   /** Holds the row an act is on, so the same row in another shape is known. It is no read: a read's list is what `./same-row.ts` reads a difference by. */
   private noteActedRow(given: JsonObject): void {
     const row = this.targets.row(given);
@@ -534,19 +516,14 @@ export class AutomationStudioAttemptActRecord {
 
   /** Every act this call is the same act as, by its own identity and by what the domain says it would be (header). */
   private sameActs(call: AutomationStudioAttemptActCall, identity: Identity): AutomationStudioAttemptActEntry[] {
-    const foreseen = this.foreseenOf(call);
-    const own = this.entries.filter((entry) => matches(entry, identity));
-    const found = foreseen ? [...new Set([...own, ...this.entries.filter((entry) => matchesForeseen(entry, foreseen, this.place?.path))])] : own;
-    const pressed = this.pressedRows(call, identity);
+    const foreseen = this.lookup.foreseenOf(call);
+    const own = this.entries.filter((entry) => this.lookup.matches(entry, identity));
+    const found = foreseen ? [...new Set([...own, ...this.entries.filter((entry) => this.lookup.matchesForeseen(entry, foreseen))])] : own;
+    const pressed = this.lookup.pressedRows(call, identity);
     const itsKeys = identity.rows.length > 0 || call.row !== undefined ? [] : [...identity.keys, ...(foreseen?.frozen?.keys ?? []), ...(foreseen?.frozen?.placeKeys ?? [])];
     // Two nodes of an environment may share a key its weights alone tell apart, so such a key is no press of the act's own control.
     const isItsOwn = (entry: AutomationStudioAttemptActEntry) => itsKeys.some((key) => entry.keys.includes(key) && !entry.targets?.some((form) => form.key === key));
     return found.filter((entry) => !this.targets.standsApart(call, entry) && (isItsOwn(entry) || !this.namesAnotherRow(entry, pressed)));
-  }
-
-  /** The rows a call is on, as far as it says: its own, a handle's a read printed, or those its foreseen words fit. */
-  private pressedRows(call: AutomationStudioAttemptActCall, identity: Identity): string[] {
-    return identity.named.length > 0 ? identity.named : this.foreseenOf(call)?.named ?? [];
   }
 
   /** Whether the act's own answer says it was on one row, and this press is on another known to be another (header). */
@@ -559,7 +536,7 @@ export class AutomationStudioAttemptActRecord {
 
   /** Whether several rows fit this call and it may not be the one done, as far as anything says (header). */
   private rowsUnclear(call: AutomationStudioAttemptActCall, identity: Identity, entry: AutomationStudioAttemptActEntry): boolean {
-    const pressed = this.pressedRows(call, identity);
+    const pressed = this.lookup.pressedRows(call, identity);
     if (pressed.length === 0) return false;
     if (pressed.length > 1 || this.leftOut.isSeveral(pressed[0]!)) return true;
     const said = entry.actedOnWords ? this.ties.ofWords(entry.actedOnWords) : [];
@@ -569,28 +546,8 @@ export class AutomationStudioAttemptActRecord {
 
   /** The rows a refused call left out: those it says it is on, else those the act it is refused for is on. */
   private heldRows(call: AutomationStudioAttemptActCall, identity: Identity, entry: AutomationStudioAttemptActEntry): readonly string[] {
-    const pressed = this.pressedRows(call, identity);
+    const pressed = this.lookup.pressedRows(call, identity);
     return pressed.length > 0 ? pressed : entry.rows;
-  }
-
-  /** A call's `foreseen`, read; none for a call that carries its row. Its words name rows only where no row's own node is its target (header). */
-  private foreseenOf(call: AutomationStudioAttemptActCall): Foreseen | undefined {
-    if (!call.foreseen || call.row !== undefined) return undefined;
-    const { words, parameters } = call.foreseen;
-    const frozen = parameters ? this.targets.keysOf(call.actionId, parameters) : undefined;
-    const byNode = this.targets.rowsOfCall(call.actionId, call.parameters, frozen?.forms);
-    // Asked whatever names the row: the item is read once, before the call is sent (`./targets/known-targets.ts`).
-    const item = this.targets.itemOf(call);
-    const sentence = [words, frozen?.says, item].filter(Boolean).join(" ");
-    const named = byNode.length > 0 ? byNode : sentence ? this.ties.ofControlWords(RowTies.wordsOf(sentence)) : [];
-    const acted = this.actedRows();
-    const inShapes = (rows: readonly string[]) => new Set([...rows, ...this.ties.sameAsHeld(rows, acted)]);
-    return { actionId: call.actionId, frozen, named, namedSame: inShapes(named), onPage: named.length > 0 ? new Set<string>() : inShapes(this.place?.rows ?? []) };
-  }
-
-  /** The frozen form a call is foreseen to run with, as an act will answer to it. */
-  private foreseenForm(call: AutomationStudioAttemptActCall): Identity | undefined {
-    return call.foreseen?.parameters ? this.identityOf(call.actionId, call.foreseen.parameters, call.row) : undefined;
   }
 
   /** The control an act pressed, in its own word, kept for as long as it was not said before. */
@@ -602,7 +559,7 @@ export class AutomationStudioAttemptActRecord {
 
   /** A declared call that answered it did nothing: what it may have done stands, and only a new look lets it try again. */
   private touchUnsettled(identity: Identity): void {
-    const open = this.entries.filter((entry) => matches(entry, identity) && entry.state === "may_have_landed" && entry.lookedSince);
+    const open = this.entries.filter((entry) => this.lookup.matches(entry, identity) && entry.state === "may_have_landed" && entry.lookedSince);
     for (const entry of open) entry.lookedSince = false;
     if (open.length > 0) void this.changed();
   }
@@ -637,7 +594,7 @@ export class AutomationStudioAttemptActRecord {
     const classes = declaredClasses(call);
     const actedOnWords = outcome.actedOn === undefined ? undefined : RowTies.wordsOf(outcome.actedOn);
     const said = actedOnWords ? this.ties.ofWords(actedOnWords) : [];
-    const named = said.length > 0 ? said : this.foreseenOf(call)?.named ?? [];
+    const named = said.length > 0 ? said : this.lookup.foreseenOf(call)?.named ?? [];
     const forms = [...(frozen?.forms ?? []), ...(called.forms ?? [])];
     const byNode = this.targets.rowsOf(forms);
     const rows = called.rows.length > 0 ? called.rows : byNode.length > 0 ? byNode : named.length > 0 ? named : this.place?.rows ?? [];
@@ -741,10 +698,10 @@ function refusable(entry: AutomationStudioAttemptActEntry): boolean {
 }
 
 /** Every standing act a real run's call is the same act as, by its identity or a step name, in the record's order; one whose count has room is left out where the run counts (header). */
-function carriedMatches(entries: readonly AutomationStudioAttemptActEntry[], call: ForRun, identity: Identity): AutomationStudioAttemptActEntry[] {
+function carriedMatches(entries: readonly AutomationStudioAttemptActEntry[], call: ForRun, identity: Identity, lookup: ActLookup): AutomationStudioAttemptActEntry[] {
   const steps = new Set(call.steps ?? []);
   const room = (entry: AutomationStudioAttemptActEntry) => call.counted === true && entry.state === "landed" && hasRoom(entry, identity);
-  return entries.filter((entry) => stands(entry) && !room(entry) && (matches(entry, identity) || ((entry.steps ?? []).some((step) => steps.has(step)) && sameStepAct(entry, identity))));
+  return entries.filter((entry) => stands(entry) && !room(entry) && (lookup.matches(entry, identity) || ((entry.steps ?? []).some((step) => steps.has(step)) && sameStepAct(entry, identity))));
 }
 
 /**
@@ -767,36 +724,6 @@ function heldToALook(entry: AutomationStudioAttemptActEntry): boolean {
 /** Whether an entry holds an act that happened or may have, and that a refusal may rest on. */
 function stands(entry: AutomationStudioAttemptActEntry): boolean {
   return refusable(entry) && (entry.state === "landed" || entry.state === "may_have_landed");
-}
-
-/** Whether an identity is this entry's act (header). */
-function matches(entry: AutomationStudioAttemptActEntry, identity: Identity): boolean {
-  const sameKey = identity.keys.some((key) => entry.keys.includes(key));
-  if (identity.rows.length === 0) return sameKey;
-  if (entry.rows.length === 0) return identity.handleKeys.some((key) => entry.handleKeys.includes(key));
-  if (!identity.rows.some((row) => entry.rows.includes(row)) || !entry.actions.includes(identity.actionId)) return false;
-  if (sameKey) return true;
-  // One press by hand and in a loop can run under different selectors, so a form that says nothing of its control is not two. Two fingerprints whose keys differ and that share no words are.
-  // Where both say words, the words decide. Where only one does, the other is a thinner form of a control and may be this one, so it is held the same: a kind
-  // word both shared ("button") was all that once held it so (`./tests/kind-is-no-control-word.test.ts`). Two that say none, both fingerprinted, are two (t869).
-  if (entry.controls && identity.controls) return identity.controls.some((words) => entry.controls!.includes(words));
-  if (entry.controls || identity.controls) return true;
-  return !(entry.fingerprinted === true && identity.fingerprinted === true);
-}
-
-/** Whether what a call is foreseen to be is this entry's act (header). */
-function matchesForeseen(entry: AutomationStudioAttemptActEntry, foreseen: Foreseen, path: string | undefined): boolean {
-  const { frozen } = foreseen;
-  const onAKey = frozen !== undefined && frozen.keys.some((key) => entry.keys.includes(key));
-  const sameWords = frozen?.controls !== undefined && entry.controls !== undefined && frozen.controls.some((words) => entry.controls!.includes(words));
-  if (entry.actions.includes(foreseen.actionId)) {
-    if (entry.rows.some((row) => foreseen.namedSame.has(row)) && (onAKey || sameWords || !entry.controls || !frozen?.controls)) return true;
-    if (entry.rows.some((row) => foreseen.onPage.has(row)) && (onAKey || sameWords)) return true;
-  }
-  if (!frozen || (entry.placePath !== undefined && path !== undefined && entry.placePath !== path)) return false;
-  // Tied to another row than this act's, it is not this act, whatever address they share.
-  if (entry.rows.length > 0 && (foreseen.namedSame.size > 0 || foreseen.onPage.size > 0)) return false;
-  return (entry.rows.length === 0 ? [...frozen.keys, ...frozen.placeKeys] : frozen.wholeKeys).some((key) => entry.keys.includes(key));
 }
 
 /** An entry as the contract's act, with nothing it does not name. */
