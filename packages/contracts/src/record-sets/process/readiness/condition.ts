@@ -27,6 +27,12 @@ export function automationStudioRecordConditionReading(condition: AutomationStud
     const equal = entries.map((entry) => read({ field: condition.field, equals: entry }, typeof entry === "number" ? "number" : "text"));
     readings.push(equal.some((reading) => reading.holds) ? { holds: true } : equal.find((reading) => reading.reason !== undefined) ?? { holds: false });
   }
+  if (condition.notEquals !== undefined) {
+    const entries: AutomationStudioRecordConditionValue[] = Array.isArray(condition.notEquals) ? condition.notEquals : [condition.notEquals];
+    const unequal = entries.map((entry) => read({ field: condition.field, notEquals: entry }, typeof entry === "number" ? "number" : "text"));
+    const knownFalse = unequal.find((reading) => !reading.holds && reading.reason === undefined);
+    readings.push(knownFalse ?? unequal.find((reading) => reading.reason !== undefined) ?? { holds: true });
+  }
   if (!readings.length) return { holds: automationStudioRecordConditionHolds(condition, cell, now) };
   // A known false comparison settles the conjunction even when another reading is unknown.
   if (readings.some((reading) => !reading.holds && reading.reason === undefined)) return { holds: condition.not === true };

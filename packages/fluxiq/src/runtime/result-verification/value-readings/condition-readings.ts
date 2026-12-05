@@ -48,7 +48,9 @@ export function automationStudioResultConditionReadings(input: {
 }): string[] {
   const { condition, column } = input;
   const dated = automationStudioRecordConditionComparesDates(condition);
-  const numeric = (!dated && BOUNDS.some((key) => condition[key] !== undefined)) || anyOf(condition.equals).some((entry) => typeof entry === "number");
+  const numeric = (!dated && BOUNDS.some((key) => condition[key] !== undefined))
+    || anyOf(condition.equals).some((entry) => typeof entry === "number")
+    || anyOf(condition.notEquals).some((entry) => typeof entry === "number");
   const text = condition.matches !== undefined || condition.contains !== undefined || condition.startsWith !== undefined || condition.endsWith !== undefined;
   if (!numeric && !text && !dated) return [];
   const now = input.now ?? Date.now();

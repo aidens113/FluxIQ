@@ -299,8 +299,9 @@ export type AutomationStudioFlowBootstrapContext = {
 };
 
 /**
- * Every node of a catalog by id and what it does, by category
- * (`./catalog-names.ts`): `{ "<category>": ["<id>: <description>", ...] }`.
+ * Every node of a catalog by id (with its declared parameter names when it takes
+ * any) and what it does, by category (`./catalog-names.ts`):
+ * `{ "<category>": ["<id>(<params>): <description>" | "<id>: <description>", ...] }`.
  */
 export type AutomationStudioFlowBootstrapCatalogNames = Record<string, string[]>;
 

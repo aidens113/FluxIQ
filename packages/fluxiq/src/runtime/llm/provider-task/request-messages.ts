@@ -230,7 +230,7 @@ function providerEvidenceFlowBootstrap(
  * `./tests/request-body.test.ts`.
  */
 const AUTOMATION_STUDIO_NODE_CATALOG_NOTE =
-  "nodeCatalog lists every node by id and what it does, by category. A node you run or ask core.describe_nodes about is described once, under describedNodes: on the result of the call that first did, or the first entry if earlier. Ask before a first run only for its parameters; never ask twice.";
+  "nodeCatalog lists every node by id(params) and what it does, by category. Run it or ask core.describe_nodes once to see full parameter schemas under describedNodes on that call or the first entry. Ask only when parameter shapes or values are unclear; never ask twice.";
 
 /**
  * What `startLocation` means, said once.

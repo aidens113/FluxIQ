@@ -29,7 +29,8 @@ export function automationStudioAnswerFirstResultCoverage(read: AutomationStudio
     const numbered = automationStudioAnswerFirstResultNumberedPlace(page.place);
     return numbered ? [numbered] : [];
   });
-  const first = numbers.length ? (numbers.some((place) => place.value === 0 || (place.name === "page" && place.value === 1)) ? "read" : "not read") : "unknown";
+  const complete = pages.some((page) => page.completeCoverage === true);
+  const first = numbers.length ? (numbers.some((place) => place.value === 0 || (place.name === "page" && place.value === 1)) ? "read" : "not read") : complete ? "read" : "unknown";
   const lastPage = pages[pages.length - 1];
   const last = lastPage ? { place: places[places.length - 1]!, paging: lastPage.paging } : undefined;
   return { places, first, last };

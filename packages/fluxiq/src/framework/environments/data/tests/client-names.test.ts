@@ -86,7 +86,7 @@ describe("a bare list's undeclared keys", () => {
     const reading = readEnvironmentData(environment, environmentNodeRules(environment), [{ text: "Harbour tour", seats: 4, margin: "kept-1" }]);
     if (reading.status !== "rows") throw new Error("no rows");
     const said = environmentDataAnswer({ environment, data: reading.data, runData: new EnvironmentRunData(), scope: SCOPE });
-    expect(said.evidence.data).toMatchObject({ columns: ["text", "seats"], rows: [["Harbour tour", 4]], columnsCapturedButNotShown: 1 });
+    expect(said.evidence.data).toMatchObject({ columns: [{ name: "text", type: "string" }, { name: "seats", type: "number" }], rows: [["Harbour tour", 4]], columnsCapturedButNotShown: 1 });
     expect(JSON.stringify([said, environmentRecordOutput("kiosk.read", reading.data)])).not.toMatch(/margin|kept-1/u);
     expect(reading.data.rows[0]).toMatchObject({ not_shown: { attributes: { margin: "kept-1" } } });
   });

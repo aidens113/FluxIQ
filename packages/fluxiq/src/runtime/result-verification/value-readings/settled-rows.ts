@@ -245,7 +245,7 @@ export function automationStudioResultStoredValueAgainst(condition: AutomationSt
 
 /** Whether the condition compares text and nothing else: a text relation, or an `equals` of text only, with no bound and no presence test. */
 function textOnly(condition: AutomationStudioRecordCondition): boolean {
-  if (BOUNDS.some((key) => condition[key] !== undefined) || condition.is !== undefined) return false;
+  if (BOUNDS.some((key) => condition[key] !== undefined) || condition.is !== undefined || condition.notEquals !== undefined) return false;
   const equals = condition.equals === undefined ? [] : Array.isArray(condition.equals) ? condition.equals : [condition.equals];
   if (equals.some((entry) => typeof entry !== "string")) return false;
   return equals.length > 0 || TEXTS.some((key) => condition[key] !== undefined);
@@ -253,7 +253,7 @@ function textOnly(condition: AutomationStudioRecordCondition): boolean {
 
 /** Whether the condition compares a number and nothing else: a bound or a numeric `equals`, no text test and no presence test. */
 function numericOnly(condition: AutomationStudioRecordCondition): boolean {
-  if (TEXTS.some((key) => condition[key] !== undefined) || condition.is !== undefined) return false;
+  if (TEXTS.some((key) => condition[key] !== undefined) || condition.is !== undefined || condition.notEquals !== undefined) return false;
   const equals = condition.equals === undefined ? [] : Array.isArray(condition.equals) ? condition.equals : [condition.equals];
   if (equals.some((entry) => typeof entry !== "number")) return false;
   return equals.length > 0 || BOUNDS.some((key) => condition[key] !== undefined);
@@ -266,6 +266,6 @@ function numericOnly(condition: AutomationStudioRecordCondition): boolean {
  * account; `undefined` for any condition that compares.
  */
 function presenceKept(condition: AutomationStudioRecordCondition): "present" | "absent" | undefined {
-  if (BOUNDS.some((key) => condition[key] !== undefined) || TEXTS.some((key) => condition[key] !== undefined) || condition.equals !== undefined) return undefined;
+  if (BOUNDS.some((key) => condition[key] !== undefined) || TEXTS.some((key) => condition[key] !== undefined) || condition.equals !== undefined || condition.notEquals !== undefined) return undefined;
   return (condition.is !== "absent") !== (condition.not === true) ? "present" : "absent";
 }

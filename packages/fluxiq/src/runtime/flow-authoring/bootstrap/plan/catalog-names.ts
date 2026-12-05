@@ -12,13 +12,24 @@
 // (`../../llm/deepseek/request-body.ts`).
 import type { AutomationStudioFlowBootstrapCatalogEntry, AutomationStudioFlowBootstrapCatalogNames } from "./contracts.ts";
 
-/** `{ "<category>": ["<id>: <description>", ...] }` for every entry of a catalog. */
+export type AutomationStudioFlowBootstrapCatalogNameEntry = Pick<
+  AutomationStudioFlowBootstrapCatalogEntry,
+  "id" | "category" | "description"
+> & {
+  parameters?: readonly Pick<AutomationStudioFlowBootstrapCatalogEntry["parameters"][number], "id" | "required">[];
+};
+
+/** `{ "<category>": ["<id>(<params>): <description>" | "<id>: <description>", ...] }` for every entry of a catalog. */
 export function automationStudioFlowBootstrapCatalogNames(
-  catalog: readonly Pick<AutomationStudioFlowBootstrapCatalogEntry, "id" | "category" | "description">[]
+  catalog: readonly AutomationStudioFlowBootstrapCatalogNameEntry[]
 ): AutomationStudioFlowBootstrapCatalogNames {
   const names: AutomationStudioFlowBootstrapCatalogNames = {};
   for (const entry of [...catalog].sort((left, right) => left.id.localeCompare(right.id))) {
-    const line = `${entry.id}: ${entry.description.replace(/\s+/gu, " ").trim()}`;
+    const params = (entry.parameters ?? [])
+      .map((parameter) => (parameter.required ? parameter.id : `${parameter.id}?`))
+      .join(", ");
+    const head = params ? `${entry.id}(${params})` : entry.id;
+    const line = `${head}: ${entry.description.replace(/\s+/gu, " ").trim()}`;
     (names[entry.category] ??= []).push(line);
   }
   return names;

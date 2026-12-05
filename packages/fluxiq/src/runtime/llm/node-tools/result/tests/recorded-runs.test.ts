@@ -25,10 +25,11 @@
 // The fixtures are the rows as the runs' own step logs recorded them; the
 // expected rows are the scenarios' own expected datasets, copied once.
 import { readFileSync } from "node:fs";
-import type { AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { parseAutomationStudioRecordProcessing, processAutomationStudioRecordRows, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY, automationStudioFlowDraftResultProcessingFor } from "../../../../flow-authoring/draft/index.ts";
+import { MODEL_VIEW_PREVIEW_ROWS } from "../../../../model-presentation/index.ts";
 import { automationStudioLlmSetResultProcessing } from "../answer.ts";
 
 type Recorded = { run: string; rows?: JsonObject[]; pages?: JsonObject[][]; expected: JsonObject[] };
@@ -42,17 +43,29 @@ function schemaOf(rows: readonly JsonObject[]): AutomationStudioRecordSchema {
   return { schemaVersion: "0.1", fields: ids.map((id) => ({ id, label: id, valueType: "string" })) };
 }
 
-/** One call of the tool over the recorded rows, as a loop would make it; the declaration it holds and the rows it answers. */
+/** One call of the tool over the recorded rows, as a loop would make it; the declaration it holds, the full dataset it makes, and the compact preview it answers. */
 function setOver(rows: readonly JsonObject[], process: JsonObject) {
+  const schema = schemaOf(rows);
+  const now = Date.UTC(2026, 10, 20);
   const call = automationStudioLlmSetResultProcessing({
     value: { process },
     held: undefined,
-    rowsOf: () => ({ datasetId: "result", schema: schemaOf(rows), rows }),
-    now: Date.UTC(2026, 10, 20)
+    rowsOf: () => ({ datasetId: "result", schema, rows }),
+    now
   });
   const evidence = call.answer.evidence as JsonObject;
   expect(evidence.ok).toBe(true);
-  return { held: call.held, evidence, kept: evidence.rows as JsonObject[] };
+  const declared = call.held?.[AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY];
+  const parsed = parseAutomationStudioRecordProcessing(declared, schema);
+  if (!parsed.ok) throw new Error(`Expected valid held declaration: ${parsed.issues.join(", ")}`);
+  const full = processAutomationStudioRecordRows({
+    rows: rows.map((values) => ({ values, nodeId: "result", batchKey: "result" })),
+    schema,
+    process: parsed.processing,
+    now
+  });
+  expect(evidence.rows).toEqual(full.rows.slice(0, MODEL_VIEW_PREVIEW_ROWS));
+  return { held: call.held, evidence, kept: full.rows as JsonObject[] };
 }
 
 describe("result processing over rows live runs collected (t970)", () => {

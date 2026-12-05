@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../../core/index.ts";
 import { AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID } from "../../../../../../runtime/llm/index.ts";
+import { MODEL_VIEW_PREVIEW_LEFT_OUT, MODEL_VIEW_PREVIEW_ROWS } from "../../../../../../runtime/model-presentation/index.ts";
 import { automationStudioFlowLessJudgedSummary, type AutomationStudioFlowLessSummary, type AutomationStudioResultTrailStep } from "../../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstCompletionCheck } from "../../completion/index.ts";
 import { resultPipeline } from "../../result-feed/tests/pipeline.ts";
@@ -107,5 +108,48 @@ describe("core.set_result_processing in an attempt", () => {
     const fresh = resultPipeline("List every piece of garden furniture, leaving out covers and anything featured, with columns title and price.");
     await fresh.read({ source: "s1", value: written[0]!.input, rows: PAGE });
     expect(fresh.feed.rows().totalRows).toBe(3);
+  });
+
+  it("returns a compact preview in amend while keeping 100% of rows and leftOutOnlyByThis for dataset and judge", async () => {
+    const schema = {
+      schemaVersion: "0.1" as const,
+      fields: [
+        { id: "account", label: "Account", valueType: "string" as const },
+        { id: "owing", label: "Owing", valueType: "number" as const },
+        { id: "paused", label: "Paused", valueType: "boolean" as const }
+      ]
+    };
+    const manyRows: JsonObject[] = [
+      ...Array.from({ length: 78 }, (_, index) => ({ account: `Acc ${index}`, owing: 100 + index, paused: false })),
+      ...Array.from({ length: 120 }, (_, index) => ({ account: `Paused ${index}`, owing: 10 + index, paused: true }))
+    ];
+    const { automaticFeed } = await import("../../result-feed/tests/automatic-support.ts");
+    const auto = automaticFeed({ where: [{ field: "paused", equals: true }], columns: ["account", "owing"] });
+    auto.read("c1", manyRows, schema);
+    const run = { result: auto.feed, trail: [] };
+    const answer = automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "amend.1",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { where: [{ field: "paused", equals: false }], columns: ["account", "owing"] }, why: "Filter for unpaused accounts using boolean equals false." }
+    });
+    const evidence = answer.evidence as JsonObject & {
+      rows: JsonObject[];
+      filters: Array<{ leftOut: number; leftOutOnlyByThis: string[]; leftOutOnlyByThisNotShown?: number }>;
+    };
+    expect(evidence.ok).toBe(true);
+    expect(evidence.kept).toBe(78);
+    expect(evidence.leftOut).toBe(120);
+    expect(evidence.shown).toBe(MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.rowsNotShown).toBe(78 - MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.rows).toHaveLength(MODEL_VIEW_PREVIEW_ROWS);
+    expect(evidence.columnTypes).toEqual([
+      { name: "account", label: "Account", type: "string" },
+      { name: "owing", label: "Owing", type: "number" }
+    ]);
+    expect(evidence.filters[0]!.leftOutOnlyByThis).toHaveLength(MODEL_VIEW_PREVIEW_LEFT_OUT);
+    expect(evidence.filters[0]!.leftOutOnlyByThisNotShown).toBe(120 - MODEL_VIEW_PREVIEW_LEFT_OUT);
+    // 100% of rows and judge leftOutOnlyByThis stay intact!
+    expect(auto.feed.rows().rows).toHaveLength(78);
+    expect(auto.feed.evidence().processing!.filters[0]!.leftOutOnlyByThis).toHaveLength(120);
   });
 });

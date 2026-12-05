@@ -26,7 +26,7 @@
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
 
 /** A negated text test, as Core words it: the subject, the relation, and its text or list of texts. */
-const NEGATED_TEXT = /^.+? not (?:contains|startsWith|endsWith|matches|equals) (.+)$/su;
+const NEGATED_TEXT = /^.+? not (?:contains|startsWith|endsWith|matches|equals|notEquals) (.+)$/su;
 /** A test for a value's absence, as Core words it: what it tests, less what its read found. */
 const ABSENCE = /^(.+?)(?: \(read .*\))? (?:is absent|not is present)\b/su;
 const NOT_ABSENT = / not is absent\b/u;

@@ -134,4 +134,10 @@ describe("an evidence decision sent to DeepSeek as tools", () => {
     expect(automationStudioDeepSeekDecisionTools(judge)).toBeUndefined();
     expect(buildAutomationStudioDeepSeekRequestBody(judge, "deepseek-flash", automationStudioDeepSeekDecisionTools(judge))).toContain("\"response_format\":{\"type\":\"json_object\"}");
   });
+
+  it("defaults omitted result.summary from top-level summary on a complete tool call", async () => {
+    const { provider } = adapter([() => reply([call("complete", { summary: "Collected every item.", result: {} })])]);
+    const result = await provider.runTask(decider()) as { response: unknown };
+    expect(result.response).toEqual({ kind: "evidence_tool_decision", summary: "Collected every item.", decision: { kind: "complete", result: { summary: "Collected every item." } } });
+  });
 });
