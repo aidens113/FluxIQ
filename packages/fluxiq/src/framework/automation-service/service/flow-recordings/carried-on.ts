@@ -14,9 +14,10 @@
 // does not hold what it did, and neither Core nor the Flow could tell a run that did it from one that did not.
 // Where the attempt goes on to send that act again and is answered, the recording holds it after all; until
 // then it is `cut`. What the gateway recorded for it when its wait ran out, where the client never said what became
-// of it, is no answer: it holds only that nothing is known, which the domain reads as an answer that timed out
-// (`client-gateway/trace-state/recorded-calls.ts`, "A lost answer has an answer too", t1142). A client that came
-// back and said, its own kept answer or that it never had the command, did answer.
+// of it, or what a client came back and said was interrupted or unknown, holds no settled outcome (`lost` in
+// `domain.readAnswer`), so it is unanswered here too (`client-gateway/trace-state/recorded-calls.ts`,
+// "A lost answer has an answer too", t1142). A client that came back and said, its own kept answer or that it
+// never had the command, did answer.
 
 import { clientGatewayTraceStateRecordedCalls, type ClientGatewayTraceOperation, type ClientGatewayTraceStateDomain } from "../../../../client-gateway/index.ts";
 import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings } from "./offline-input.ts";
@@ -97,7 +98,7 @@ async function unansweredActs(kept: AutomationStudioFlowRecording, domain: Clien
     const acts = calls.filter((call) => domain.labelCall(call.operation) === "act");
     // The last of a key decides: one sent again and answered is held after all, and one answered before it was sent again is not.
     const last = new Map(acts.map((call) => [keyOf(call.operation, domain), call]));
-    return [...last].filter(([, call]) => call.answer === null || domain.readAnswer(call.answer, call).timedOut).map(([key]) => key);
+    return [...last].filter(([, call]) => call.answer === null || domain.readAnswer(call.answer, call).lost).map(([key]) => key);
   } catch {
     return "unreadable";
   }

@@ -56,7 +56,7 @@ describe("a recording whose client left and came back", () => {
     expect(twice.report.verdict.verdict).not.toBe("pass");
   });
 
-  it("tells a Flow what the run was told of a lost act nobody could vouch for, never that it was done", async () => {
+  it("stops covering a run at a lost act nobody could vouch for, never answering as a failure of the Flow", async () => {
     const trace = await recordedReconnect("lost-unknown", paymentScreen(), async (kiosk) => {
       const told = await kiosk.lost(PAY, async () => {
         kiosk.leave();
@@ -66,8 +66,9 @@ describe("a recording whose client left and came back", () => {
     });
     const { results, report } = await runOnRecording(trace, [pay], { waitMs: 60 });
     expect(results[0]!.status).not.toBe("succeeded");
-    expect(report.gaps).toEqual([]);
-    expect(report.matchedOperations).toEqual([expect.objectContaining({ actionType: "kiosk.pay", kind: "act" })]);
+    expect(report.gaps).toEqual([expect.objectContaining({ actionType: "kiosk.pay", reason: "act_answer_lost", cause: "state_rule", wentOn: false })]);
+    expect(report.verdict).toMatchObject({ verdict: "inconclusive" });
+    expect(report.matchedOperations).toEqual([]);
     expect(report.end.used).toEqual([]);
   });
 

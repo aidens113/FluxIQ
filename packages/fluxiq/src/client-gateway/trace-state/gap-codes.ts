@@ -28,7 +28,10 @@
 // - `wait_shorter_than_recorded`: the recorded answer came later than this command waits;
 // - `client_view_not_recorded`: the client left and came back there, and the recording holds
 //   nothing of what it showed when the next command went to it. What it showed before it left
-//   says nothing of that, so the recording does not cover the run from there.
+//   says nothing of that, so the recording does not cover the run from there;
+// - `act_answer_lost`: a recorded act's answer was lost (`interrupted`, `unknown`, or `timed_out`),
+//   so the recording does not hold whether the act landed or did nothing and stops covering the
+//   run from there.
 export const CLIENT_GATEWAY_TRACE_STATE_GAP_CODES = Object.freeze([
   "missing_transition",
   "argument_mismatch",
@@ -43,5 +46,6 @@ export const CLIENT_GATEWAY_TRACE_STATE_GAP_CODES = Object.freeze([
   "act_out_of_order",
   "wait_longer_than_recorded",
   "wait_shorter_than_recorded",
-  "client_view_not_recorded"
+  "client_view_not_recorded",
+  "act_answer_lost"
 ] as const);

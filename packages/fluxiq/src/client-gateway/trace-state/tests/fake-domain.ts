@@ -18,10 +18,11 @@ export const fakeDomain: ClientGatewayTraceStateDomain = {
     return waitMs ?? null;
   },
   readAnswer: (answer) => ({
-    outcome: answer === null || answer.status === "failed" ? "failed" : answer.status === "unchanged" ? "no_effect" : "succeeded",
+    outcome: answer === null || answer.status === "failed" || answer.status === "interrupted" || answer.status === "unknown" || answer.status === "timed_out" ? "failed" : answer.status === "unchanged" ? "no_effect" : "succeeded",
     position: typeof answer?.at === "string" ? answer.at : null,
     rows: Array.isArray(answer?.rows) ? (answer.rows as readonly string[]) : null,
-    timedOut: answer?.timedOut === true
+    timedOut: answer?.timedOut === true,
+    lost: answer?.lost === true || answer?.status === "interrupted" || answer?.status === "unknown" || answer?.status === "timed_out"
   }),
   isOneTimeLayerAct: (operation, readBefore) => (operation.compared.parameters as { readonly part?: string } | null)?.part === "cover" && readBefore !== null,
   handleScope: () => (operation) => operation,

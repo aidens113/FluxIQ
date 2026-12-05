@@ -42,6 +42,21 @@ describe("an act the recording holds no landed answer for", () => {
     expect(walker([recorded(0, "press", {}, failed("a"), { redacted: true })]).answer(operation("press"))).toMatchObject({ status: "gap", code: "redacted_input" });
   });
 
+  it("is never told it failed by a call whose answer was lost, even when the wait differs, and stops there", () => {
+    for (const status of ["interrupted", "unknown", "timed_out"] as const) {
+      const walk = walker([recorded(0, "press", { waitMs: 500 }, { status, at: "a" }, { latencyMs: 500 })]);
+      expect(walk.answer(operation("press", { waitMs: 600 }))).toMatchObject({ status: "gap", code: "act_answer_lost", refusedEntry: 0 });
+      expect(walk.hasLeftRecording).toBe(true);
+      expect(walk.answer(operation("scan"))).toMatchObject({ status: "gap", code: "after_unrecorded_act" });
+    }
+  });
+
+  it("takes a later succeeded retry when the earlier recorded attempt of that act lost its answer", () => {
+    const walk = walker(calls(["scan", {}, ok("a")], ["press", {}, { status: "interrupted", at: "a" }], ["press", {}, ok("b")]));
+    expect(walk.answer(operation("press"))).toMatchObject({ status: "answered", rule: "act", entry: 2 });
+    expect(walk.hasLeftRecording).toBe(false);
+  });
+
   it("is a gap where the refusal came after this command would have stopped waiting", () => {
     const walk = walker([recorded(0, "press", { waitMs: 500 }, failed("a"), { latencyMs: 400 })]);
     expect(walk.answer(operation("press", { waitMs: 100 }))).toMatchObject({ status: "gap", code: "wait_shorter_than_recorded" });

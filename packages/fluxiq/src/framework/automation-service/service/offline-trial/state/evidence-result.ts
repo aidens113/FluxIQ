@@ -7,8 +7,9 @@
 // - no gap, an assertion violated, or a run that stopped: `fail` under `assertion_failure`,
 //   which is repair feedback on recorded support;
 // - any gap: `inconclusive`, each gap missing evidence under its own reason, scope `segment`;
-// - a client that left and came back where the recording holds nothing of what it showed:
-//   `client_view_not_recorded`, and the gaps after it are not told apart (`./covered-gaps.ts`);
+// - a recording that stopped covering the run at an unseen reconnect (`client_view_not_recorded`)
+//   or a recorded act whose answer was lost (`act_answer_lost`): the gaps after it are not told
+//   apart (`./covered-gaps.ts`);
 // - a run that never ran, or whose commands never reached the recording: `inconclusive`
 //   (`missing_transition`, at no operation), as for any offline trial. Nothing was tried
 //   against the recording, so what stopped it is not a failure the recording shows.

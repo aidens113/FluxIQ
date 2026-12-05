@@ -15,19 +15,27 @@ const AT = { projectId: "project.going-on", flowId: "flow.going-on" };
 const ITEMS = {
   labelCall: () => "act",
   canonicalKey: (operation: ClientGatewayTraceOperation) => (operation.compared.parameters as { item: string }).item,
-  readAnswer: (answer: { status?: unknown } | null) => ({ outcome: "succeeded", position: null, rows: null, timedOut: answer?.status === "timed_out" })
+  readAnswer: (answer: { status?: unknown; payload?: { status?: unknown } } | null) => ({
+    outcome: "succeeded",
+    position: null,
+    rows: null,
+    timedOut: answer?.status === "timed_out",
+    lost: answer?.status === "timed_out" || answer?.status === "interrupted" || answer?.status === "unknown" || answer?.payload?.status === "interrupted"
+  })
 } as unknown as ClientGatewayTraceStateDomain;
 
 /** What the gateway records in place of an answer that never came, its client not there to say what became of the command. */
-function waitRanOut(answer: ClientGatewayTraceEvent): ClientGatewayTraceEvent {
+function lostAnswer(answer: ClientGatewayTraceEvent, kind: "wait_ran_out" | "interrupted" | "unknown"): ClientGatewayTraceEvent {
   const commandId = answer.correlation.commandId;
   expect(commandId).toEqual(expect.any(String));
+  if (kind === "interrupted") return { ...answer, payload: { encoding: "text", text: JSON.stringify({ payload: { commandId, status: "unknown", error: "environment_client.interrupted", payload: { status: "interrupted", effect: "unknown" } } }) } };
+  if (kind === "unknown") return { ...answer, payload: { encoding: "text", text: JSON.stringify({ payload: { commandId, status: "unknown", payload: {} } }) } };
   const result = { commandId, status: "timed_out", message: "Client action timed out after 1ms." };
   return { ...answer, kind: "synthesized", messageType: "server.execute_action", payload: { encoding: "json", value: { outcome: "answer_never_came", reconcileState: null, waitMs: 1, result } } };
 }
 
 /** The recording of an attempt that sent an act for each of `items`, in order; the answer to those at `unanswered` never came, and `lost` is what stands in its place. */
-async function recorded(items: readonly string[], unanswered: readonly number[], lost: "nothing" | "wait_ran_out" = "nothing"): Promise<AutomationStudioFlowRecording> {
+async function recorded(items: readonly string[], unanswered: readonly number[], lost: "nothing" | "wait_ran_out" | "interrupted" | "unknown" = "nothing"): Promise<AutomationStudioFlowRecording> {
   const recordings = new AutomationStudioGatewayTraceAttemptRecordings();
   let recording: AutomationStudioFlowRecording | undefined;
   let whole: Awaited<ReturnType<typeof AutomationStudioFlowRecordingTraces.traceOf>>;
@@ -47,7 +55,7 @@ async function recorded(items: readonly string[], unanswered: readonly number[],
     if (event.kind !== "inbound" || event.messageType !== "client.action_result") return [event];
     answer += 1;
     if (!unanswered.includes(answer)) return [event];
-    return lost === "nothing" ? [] : [waitRanOut(event)];
+    return lost === "nothing" ? [] : [lostAnswer(event, lost)];
   });
   expect(answer).toBe(items.length - 1);
   const store = { readEventRange: async () => held } as unknown as typeof source.store;
@@ -83,9 +91,9 @@ describe("an act sent more than once before the wait", () => {
   });
 });
 
-describe("an act whose wait ran out before the wait for a person", () => {
-  it("is not held by what the gateway recorded in place of its answer, until it is sent once more", async () => {
-    const { lacks, sending } = await goingOn(await recorded(["bolt", "nut"], [1], "wait_ran_out"));
+describe("an act whose wait ran out or whose answer was lost before the wait for a person", () => {
+  it.each(["wait_ran_out", "interrupted", "unknown"] as const)("is not held when recorded as %s, until it is sent once more", async (lost) => {
+    const { lacks, sending } = await goingOn(await recorded(["bolt", "nut"], [1], lost));
     expect(lacks([])).toBe(true);
     expect(lacks(sending("bolt"))).toBe(true);
     expect(lacks(sending("nut"))).toBe(false);

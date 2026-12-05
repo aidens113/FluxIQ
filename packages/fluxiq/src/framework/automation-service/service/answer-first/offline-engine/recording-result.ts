@@ -36,8 +36,15 @@ const ASSERTION_WORDS: Readonly<Record<string, string>> = Object.freeze({
   "recording.run_finished": "the run stopped before the Flow's end"
 });
 
-/** The client came back where the recording does not hold what it showed (`client_view_not_recorded`). */
-const CAME_BACK_UNSEEN = "the client left and came back there, and the recording does not hold what it showed then";
+/** Why a coverage-stopping gap puts the run beyond what the recording holds. */
+const UNCOVERED_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  client_view_not_recorded: "the client left and came back there, and the recording does not hold what it showed then",
+  act_answer_lost: "the client lost its answer to this step when it ran in this recording, so the recording does not hold whether it took effect"
+});
+
+function uncoveredWords(reason: string): string {
+  return UNCOVERED_WORDS[reason] ?? `this recording stopped covering the run there (${reason})`;
+}
 
 const NOT_REACHED = "The run did not reach this step on this recording.";
 
@@ -76,7 +83,7 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
     const rowsOut = rowsAt.get(step.position);
     const common = { step: step.position, ...(step.label ? { label: step.label } : {}), ...(rowsOut === undefined ? {} : { rowsOut }) };
     if (gaps?.length) return { ...common, status: "failed", why: sentence(gaps) };
-    if (step.ran === "failed" && uncovered !== undefined) return { ...common, status: "not_covered", why: sentence([CAME_BACK_UNSEEN]) };
+    if (step.ran === "failed" && uncovered !== undefined) return { ...common, status: "not_covered", why: sentence([uncoveredWords(uncovered.reason)]) };
     if (step.ran === "failed") return { ...common, status: "failed", why: step.happened ?? "The step failed on this recording." };
     if (step.ran === "passed") return { ...common, status: "passed" };
     return { ...common, status: "not_covered", why: step.happened ?? NOT_REACHED };
@@ -86,7 +93,7 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
   const violated = evidence.assertionsChecked.filter((assertion) => assertion.outcome === "violated").map((assertion) => ASSERTION_WORDS[assertion.id] ?? assertion.id);
   if (covered.length > 0) return { ...input.base, status: "failed", why: sentence(["the Flow sent what this recording holds no answer for", ...loose]), steps };
   if (evidence.verdict === "fail") return { ...input.base, status: "failed", why: sentence(violated.length ? violated : ["the Flow did not fit this recording"]), steps };
-  if (uncovered !== undefined) return { ...input.base, status: "not_covered", why: sentence([CAME_BACK_UNSEEN]), steps };
+  if (uncovered !== undefined) return { ...input.base, status: "not_covered", why: sentence([uncoveredWords(uncovered.reason)]), steps };
   return { ...input.base, status: "not_covered", why: sentence([`this recording cannot vouch for the Flow (${evidence.reasonCodes.join(", ") || "no reason given"})`]), steps };
 }
 

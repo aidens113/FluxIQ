@@ -28,9 +28,9 @@ describe("an environment's half of the state engine", () => {
 
   it("places an answer by the view it carries, and reads a read's data as rows", () => {
     const view = paymentScreen();
-    expect(domain.readAnswer({ commandId: "c1", status: "succeeded", payload: { view } })).toEqual({ outcome: "succeeded", position: environmentViewDigest(view), rows: null, timedOut: false });
+    expect(domain.readAnswer({ commandId: "c1", status: "succeeded", payload: { view } })).toEqual({ outcome: "succeeded", position: environmentViewDigest(view), rows: null, timedOut: false, lost: false });
     expect(domain.readAnswer({ commandId: "c2", status: "succeeded", payload: { data: [{ title: "Night ferry", price: 18 }, { price: 9, title: "Harbour tour" }] } })).toEqual({
-      outcome: "succeeded", position: null, rows: ['{"price":18,"title":"Night ferry"}', '{"price":9,"title":"Harbour tour"}'], timedOut: false
+      outcome: "succeeded", position: null, rows: ['{"price":18,"title":"Night ferry"}', '{"price":9,"title":"Harbour tour"}'], timedOut: false, lost: false
     });
     const typed = { columns: [{ key: "title" }, { key: "price" }], rows: [{ title: "Night ferry", price: 18 }, { price: 9, title: "Harbour tour" }], coverage: { complete: true } };
     expect(domain.readAnswer({ commandId: "c2", status: "succeeded", payload: { data: typed } }).rows).toEqual(['{"price":18,"title":"Night ferry"}', '{"price":9,"title":"Harbour tour"}']);
@@ -38,8 +38,12 @@ describe("an environment's half of the state engine", () => {
     const { rows: _rows, ...streamed } = typed;
     expect(domain.readAnswer({ commandId: "c2", status: "succeeded", payload: { data: { ...streamed, recordsCapture: { version: 1, captureId: "c", datasetId: "d" } } } }).rows).toBeNull();
     expect(domain.readAnswer({ commandId: "c2", status: "succeeded", payload: { data: { total: 4 } } }).rows).toEqual(['{"total":4}']);
-    expect(domain.readAnswer({ commandId: "c3", status: "timed_out", payload: {} })).toMatchObject({ outcome: "failed", timedOut: true });
-    expect(domain.readAnswer(null)).toEqual({ outcome: "failed", position: null, rows: null, timedOut: false });
+    expect(domain.readAnswer({ commandId: "c3", status: "timed_out", payload: {} })).toMatchObject({ outcome: "failed", timedOut: true, lost: true });
+    expect(domain.readAnswer({ commandId: "c4", status: "interrupted", payload: {} })).toMatchObject({ outcome: "failed", timedOut: false, lost: true });
+    expect(domain.readAnswer({ commandId: "c5", status: "unknown", payload: {} })).toMatchObject({ outcome: "failed", timedOut: false, lost: true });
+    expect(domain.readAnswer({ commandId: "c6", status: "failed", payload: { status: "interrupted" } })).toMatchObject({ outcome: "failed", timedOut: false, lost: true });
+    expect(domain.readAnswer({ commandId: "c7", status: "failed", payload: {} })).toMatchObject({ outcome: "failed", timedOut: false, lost: false });
+    expect(domain.readAnswer(null)).toEqual({ outcome: "failed", position: null, rows: null, timedOut: false, lost: false });
   });
 
   it("tells a read the recording cannot answer that nothing was read, and never tells an act it landed", () => {

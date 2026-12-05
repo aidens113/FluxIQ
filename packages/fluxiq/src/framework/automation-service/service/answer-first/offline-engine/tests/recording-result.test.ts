@@ -36,8 +36,21 @@ describe("a recording whose client came back where it holds nothing of what it s
     expect(result.steps[1]!.why).toBe(result.why);
   });
 
+  it("is not covered where an act lost its answer in this recording, and neither is what came after", () => {
+    const result = answered([gap(2, "act_answer_lost"), gap(2, "after_unrecorded_act")]);
+    expect(result).toMatchObject({ status: "not_covered", why: "The client lost its answer to this step when it ran in this recording, so the recording does not hold whether it took effect." });
+    expect(result.steps.map((step) => step.status)).toEqual(["passed", "not_covered", "not_covered"]);
+    expect(result.steps[1]!.why).toBe(result.why);
+  });
+
   it("is a failure where the run had already left it, on the step that did", () => {
     const result = answered([gap(1, "missing_transition"), gap(2, "client_view_not_recorded")]);
+    expect(result).toMatchObject({ status: "failed" });
+    expect(result.steps.map((step) => step.status)).toEqual(["failed", "not_covered", "not_covered"]);
+  });
+
+  it("is a failure when missing_transition precedes act_answer_lost too", () => {
+    const result = answered([gap(1, "missing_transition"), gap(2, "act_answer_lost")]);
     expect(result).toMatchObject({ status: "failed" });
     expect(result.steps.map((step) => step.status)).toEqual(["failed", "not_covered", "not_covered"]);
   });

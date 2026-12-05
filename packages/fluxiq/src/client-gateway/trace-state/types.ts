@@ -23,6 +23,8 @@ export type ClientGatewayTraceStateAnswerReading = {
   readonly rows: readonly string[] | null;
   /** Whether the call gave up waiting: a longer wait might have answered otherwise (rule 7). */
   readonly timedOut: boolean;
+  /** Whether the answer held no settled outcome (`interrupted`, `unknown`, or `timed_out`). */
+  readonly lost: boolean;
 };
 
 /** One normalisation a domain's canonical key applies, named so a report can say what was made equal and why. */

@@ -73,7 +73,7 @@ function draftStep(request, callId) {
  * happened to show (they change as the Flow runs, and the offline engine would find the result read from other rows).
  */
 function dropLook(request, lookId, name) {
-  const made = () => draftOf(request).find((each) => each.callId === lookId || each.callId?.startsWith(`${lookId}.`));
+  const made = () => draftOf(request).find((each) => each.disposition !== "dropped" && (each.callId === lookId || each.callId?.startsWith(`${lookId}.`)));
   return edit(
     name,
     () => amend({ step: made().step, change: "drop" }),
@@ -170,11 +170,11 @@ const receiptEach = defineFluxNode({
 /** What Core answers a call it will not make because the act is held done or may be done: the careless model counts it done. */
 const HELD_DONE = new Set(["attempt.act_already_done", "attempt.act_effect_unknown"]);
 
-/** Whether a call under `prefix` was answered after the read `readId`. */
+/** Whether a call under `prefix` (or a repeat refusal of it) was answered after the read `readId`. */
 function madeSince(request, readId, prefix) {
   const answers = answersOf(request);
   const read = answers.findIndex((answer) => answer.callId === readId);
-  return read >= 0 && answers.slice(read + 1).some((answer) => answer.callId?.startsWith(prefix));
+  return read >= 0 && answers.slice(read + 1).some((answer) => answer.callId?.startsWith(prefix) || answer.code === "llm_evidence_loop.repeat_refused");
 }
 
 /** A device that was not ready says nothing was done and that the act can be made again. */

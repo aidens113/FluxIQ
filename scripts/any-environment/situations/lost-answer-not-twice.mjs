@@ -15,9 +15,6 @@
 
 import { until } from "../worlds/orders/around-runs.mjs";
 
-/** The state engine reads a recorded act whose answer was lost as one that failed, not as where the recording stops covering the run (t1142d report, Open questions). */
-const LOST_IN_RECORDING = { task: "offline lost answer", why: "The run's Flow holds the refund (t1142), and its outputs list it as one that may have landed, so its completion passes; then the offline check fails the Flow on the run's own recording. That recording holds the refund's lost answer (the client that came back said it was interrupted), and Core's state engine serves it as the act's recorded failure rather than as where the recording stops covering the run, so the Flow is repaired, the refund is refused as unknown, and the run stops." };
-
 export default {
   about: "a refund is made and its answer is lost, once by the client ending and once by its connection closing, and it is in the ledger once each time",
   world: "orders",
@@ -59,7 +56,7 @@ export default {
 
     // While the task is explored: the model's own call is the one whose answer never comes.
     await stage.client.exitAfterNextAct();
-    await run(1, { label: "1 explored, answer lost", during: clientEnds, expect: { status: "achieved", path: "explored", calls: undefined }, pendingOn: LOST_IN_RECORDING });
+    await run(1, { label: "1 explored, answer lost", during: clientEnds, expect: { status: "achieved", path: "explored", calls: undefined } });
     await once("1 made once", amounts[0]);
 
     // Run 1 saved its Flow with the refund whose answer was lost as one of its steps (t1142), so this run replays it.
@@ -76,7 +73,7 @@ export default {
 
     // While the Flow is replayed: the answer is truly lost.
     await stage.client.exitAfterNextAct();
-    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: LOST_IN_RECORDING });
+    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined } });
     await once("5 made once", amounts[4]);
 
     await run(6, { label: "6 replay" });

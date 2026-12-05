@@ -41,6 +41,9 @@
 // 8. Where the client came back and the recording does not hold what it showed (`unseen`),
 //    nothing the run sends is compared with what it showed before it left: what the recording
 //    would answer only from there is gap `client_view_not_recorded`, whatever else it differs in.
+// 9. An act whose recorded answer was lost (`interrupted`, `unknown`, or `timed_out`) gives
+//    no certainty whether it landed or did nothing: the run leaves the recording with gap
+//    `act_answer_lost`, never `act_recorded_failure`.
 
 import type { ClientGatewayTraceOperation } from "../trace-matcher/index.ts";
 import { ClientGatewayTraceStateDoneActs } from "./done-acts.ts";
@@ -360,6 +363,7 @@ function answerGap(entry: ClientGatewayTraceStateEntry, waitMs: number | null, d
   if (entry.call.unseen === true) return "client_view_not_recorded";
   if (entry.call.redacted) return "redacted_input";
   if (entry.call.answer === null) return "incomplete_capture";
+  if (entry.kind === "act" && entry.reading.lost) return "act_answer_lost";
   if (waitMs === null) return null;
   const answeredAfter = entry.call.latencyMs;
   if (answeredAfter === null) return null;
