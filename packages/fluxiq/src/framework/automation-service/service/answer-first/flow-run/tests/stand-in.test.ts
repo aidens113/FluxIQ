@@ -57,6 +57,15 @@ describe("the step a saved Flow broke at", () => {
     expect(inTheFlow(run.steps).map(([id]) => id)).toEqual(["d1", "d2", "d5", "d6", "d4"]);
   });
 
+  it("leaves the Flow with the saved steps after it that were done by hand again in order, each standing in for one", async () => {
+    // From the page the run left, by hand: the renamed control pressed, then the fine paid, as the Flow would have.
+    const run = attempt([...saved(), step(5, "d5", RENEW, { control: "Extend card" }), step(6, "d6", PAY, { control: "Pay" })]);
+    expect(automationStudioAnswerFirstStandIn(run)).toBe(true);
+    expect(inTheFlow(run.steps).map(([id]) => id)).toEqual(["d1", "d2", "d5", "d6"]);
+    expect(run.steps.find((each) => each.id === "d6")).toMatchObject({ position: 4, standsFor: "d4" });
+    expect(run.steps.filter((each) => each.replacedBy !== undefined).map((each) => [each.id, each.replacedBy])).toEqual([["d3", "d5"], ["d4", "d6"]]);
+  });
+
   it("stays where nothing done by hand stands in for it: another node, a step only looked at, or a step left out of the Flow", async () => {
     for (const other of [step(5, "d5", PAY, { control: "Pay now" }), step(5, "d5", RENEW, { control: "Extend card" }, { disposition: "taken" }), step(5, "d5", RENEW, { control: "Extend card" }, { effectApplied: false, proposes: false })]) {
       const run = attempt([...saved(), other]);

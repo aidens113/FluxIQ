@@ -21,7 +21,7 @@
 // t1036). Should the draft stop changing with every call, it can move into
 // the head, and must then leave the moving list, or nothing after it is cached.
 //
-// The draft is measured as it goes out (`../evidence-loop/draft-shown.ts`),
+// The draft is measured as it goes out (`../evidence-loop/draft/shown.ts`),
 // so a run's record says what the model was shown of its own draft.
 
 import type { JsonValue } from "../../../core/index.ts";

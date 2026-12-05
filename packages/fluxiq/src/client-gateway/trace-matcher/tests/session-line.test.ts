@@ -9,8 +9,9 @@ import type { OpenTrace } from "../../tests/trace-tap-support.ts";
 import { recordReconnecting, type ReconnectingClient } from "./reconnecting-episode.ts";
 import { PROTOCOL } from "./trial-gateway.ts";
 
-const PRESS = { actionType: "example.press", parameters: { key: "one" } };
-const AGAIN = { actionType: "example.press", parameters: { key: "two" } };
+// Every command says whether it can make a change that lasts (`ClientGatewayActionCommand.lasting`); these presses cannot.
+const PRESS = { actionType: "example.press", parameters: { key: "one" }, lasting: false };
+const AGAIN = { actionType: "example.press", parameters: { key: "two" }, lasting: false };
 const HERE = { state: { at: "here" } };
 const THERE = { state: { at: "there" } };
 

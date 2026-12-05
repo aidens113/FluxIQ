@@ -15,6 +15,9 @@
 
 import { until } from "../worlds/orders/around-runs.mjs";
 
+/** The state engine reads a recorded act whose answer was lost as one that failed, not as where the recording stops covering the run (t1142d report, Open questions). */
+const LOST_IN_RECORDING = { task: "offline lost answer", why: "The run's Flow holds the refund (t1142), and its outputs list it as one that may have landed, so its completion passes; then the offline check fails the Flow on the run's own recording. That recording holds the refund's lost answer (the client that came back said it was interrupted), and Core's state engine serves it as the act's recorded failure rather than as where the recording stops covering the run, so the Flow is repaired, the refund is refused as unknown, and the run stops." };
+
 export default {
   about: "a refund is made and its answer is lost, once by the client ending and once by its connection closing, and it is in the ledger once each time",
   world: "orders",
@@ -56,11 +59,11 @@ export default {
 
     // While the task is explored: the model's own call is the one whose answer never comes.
     await stage.client.exitAfterNextAct();
-    await run(1, { label: "1 explored, answer lost", during: clientEnds, expect: { status: "achieved", path: "explored", calls: undefined }, pendingOn: { task: "t1134 round 3", why: "An unanswered refund is not a step of the draft, so after the settling read the Flow has no step and Core turns the completion down (answer_first.check_no: the draft has no read step yet). Made once and settled by reading is held; finishing is the unbuilt part." } });
+    await run(1, { label: "1 explored, answer lost", during: clientEnds, expect: { status: "achieved", path: "explored", calls: undefined }, pendingOn: LOST_IN_RECORDING });
     await once("1 made once", amounts[0]);
 
-    // Run 1 saved no Flow (above), so this run explores again; its recording across the sessions the client came back as is read as one client's (t1142).
-    await run(2, { label: "2 replay", pendingOn: { task: "t1134 round 3", why: "Run 1 ended without a Flow (the draft has no step for an unanswered refund that was settled by reading), so this run explores again rather than replaying; its refund is made once and right." } });
+    // Run 1 saved its Flow with the refund whose answer was lost as one of its steps (t1142), so this run replays it.
+    await run(2, { label: "2 replay" });
     await once("2 made once", amounts[1]);
 
     // While the Flow is replayed: the answer is held back and leaves when the client connects again.
@@ -73,7 +76,7 @@ export default {
 
     // While the Flow is replayed: the answer is truly lost.
     await stage.client.exitAfterNextAct();
-    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: { task: "t1134 round 3", why: "The replay whose answer was lost made its refund once and settled it by reading; as in run 1, Core then turns the completion down (answer_first.check_no: the draft has no read step yet), so the run ends stopped." } });
+    await run(5, { label: "5 replay, answer lost", during: clientEnds, expect: { status: "achieved", path: undefined, calls: undefined }, pendingOn: LOST_IN_RECORDING });
     await once("5 made once", amounts[4]);
 
     await run(6, { label: "6 replay" });

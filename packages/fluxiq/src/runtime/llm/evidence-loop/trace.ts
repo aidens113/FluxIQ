@@ -26,8 +26,7 @@ import type { AutomationStudioLlmEvidenceRowTransition } from "../decision-handl
 import type { AutomationStudioLlmUsageSummary } from "../harness/index.ts";
 import type { AutomationStudioLlmEvidenceLoopAnswerability } from "./answerability.ts";
 import type { AutomationStudioLlmEvidenceRestoredStep } from "./completion-check.ts";
-import type { AutomationStudioLlmEvidenceLoopDraftChange } from "./draft-change.ts";
-import type { AutomationStudioLlmEvidenceLoopDraftShown } from "./draft-shown.ts";
+import type { AutomationStudioLlmEvidenceLoopDraftChange, AutomationStudioLlmEvidenceLoopDraftShown } from "./draft/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID, type AutomationStudioLlmEvidenceLoopProgress } from "../evidence-progress/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_AMENDMENT_FEEDBACK_TOOL_ID } from "../draft-amendment-feedback/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID } from "../repeat-guard/index.ts";
@@ -114,7 +113,7 @@ export type AutomationStudioLlmEvidenceLoopTrace = {
   }>;
   /**
    * What this decision was shown of the draft, and what showing it cost
-   * (`./draft-shown.ts`).
+   * (`./draft/shown.ts`).
    *
    * Absent means the decision was shown no draft, which after t157 has exactly
    * one cause: the build had taken no action a Flow could be made of yet. It
@@ -161,7 +160,7 @@ export type AutomationStudioLlmEvidenceLoopTrace = {
 export type AutomationStudioLlmEvidenceLoopTraceRecorder = {
   /**
    * What this iteration's decision was shown of the draft, stamped onto every
-   * row the iteration records (`./draft-shown.ts`).
+   * row the iteration records (`./draft/shown.ts`).
    *
    * Here for the same reason the moment below is: a row that says what the model
    * was looking at is a property of the loop rather than a rule someone has to

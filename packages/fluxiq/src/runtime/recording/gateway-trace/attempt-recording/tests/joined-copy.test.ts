@@ -60,7 +60,8 @@ describe("two traces of one attempt, joined", () => {
     const later = await changed(second, (event) => (event.session === undefined ? event : { ...event, session: "session-2" }));
     const admission = await admitted(await automationStudioGatewayTraceJoinedCopy({ earlier, later, asTraceId: "recording.joined" }));
     expect(admission.refusal).toBeNull();
-    expect(admission.sessionRef).toBe("session-1");
+    // The client carried on is the one line of one session: the later session takes the earlier one's name.
+    expect(admission.sessions).toEqual(["session-1"]);
     expect(admission.operations).toHaveLength(2);
   });
 

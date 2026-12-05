@@ -8,9 +8,16 @@
 // The answer is pure: no judge decides it. The caller's `ports.judge` is asked, as the
 // runner asks it, and the result does not read its verdict; hand it one that calls no model
 // (`AutomationStudioOfflineCandidateTrialInput["ports"]`). Wired into no live path.
+//
+// **A recording holds each secret input as a binding to it**, never its value
+// (`runtime/recording/gateway-trace/secret-inputs/`). The trial reads a memory-only copy in which
+// each binding holds the value the run it runs in gives that input, so the Flow's sends are held to
+// what that run would send, whatever the recording's own run typed. The stored trace is only read.
 
 import { ClientGatewayTraceStateEngine, type ClientGatewayTraceMatcherSessionView, type ClientGatewayTraceStateDomain, type ClientGatewayTraceStateEngineReport, type ClientGatewayTraceStateRecordedCall, type ClientGatewayTraceStateReceipt } from "../../../../../client-gateway/index.ts";
 import type { AutomationStudioTrialEvidenceResult } from "../../../../../flows/authoring/model/index.ts";
+import { automationStudioGatewayTraceSecretInputsBound } from "../../../../../runtime/recording/gateway-trace/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioTrialExecutedSteps, runAutomationStudioCandidateTrial, type AutomationStudioCandidateTrialOutcome } from "../../candidate-trial/index.ts";
 import type { AutomationStudioGraphExecutionTrace } from "../../../executor/index.ts";
 import { runAutomationStudioDetachedCandidate } from "../../../../../runtime/flow-authoring/bootstrap/verification/index.ts";
@@ -48,9 +55,11 @@ export type AutomationStudioOfflineStateTrialRan = {
 
 export type AutomationStudioOfflineStateTrialOutcome = AutomationStudioOfflineTrialRefusal | AutomationStudioOfflineStateTrialRan;
 
-export async function runAutomationStudioOfflineStateTrial(input: AutomationStudioOfflineStateTrialInput): Promise<AutomationStudioOfflineStateTrialOutcome> {
+export async function runAutomationStudioOfflineStateTrial(given: AutomationStudioOfflineStateTrialInput): Promise<AutomationStudioOfflineStateTrialOutcome> {
+  given.request.signal.throwIfAborted();
+  // The recording with this run's secret values in its bindings (header): what every reader of it below reads.
+  const input: AutomationStudioOfflineStateTrialInput = { ...given, source: { ...given.source, ...(await automationStudioGatewayTraceSecretInputsBound(given.source, automationStudioRunSecrets())) } };
   const { request, ports, source, gateway, domain } = input;
-  request.signal.throwIfAborted();
   let executed: AutomationStudioGraphExecutionTrace | undefined;
   const execute: typeof runAutomationStudioDetachedCandidate = async (run) => {
     const result = await (ports.execute ?? runAutomationStudioDetachedCandidate)(run);

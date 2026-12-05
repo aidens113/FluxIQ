@@ -14,6 +14,8 @@
 //   same FluxNode spec waits for the first; runs of other Flows go at once.
 // - **Whose it is.** A person reads, lists and resumes only their own runs (`./callers/`).
 // - **Listing** is newest first, a page at a time; the cursor is the last run of the page.
+// - **A program is told what is written.** Each write, once done, tells its run how many events it holds
+//   (`persist`), and a program reading the run's events is told only those (`./events/event-stream.ts`).
 // - **Closing is not a Stop.** The service closes with Core, and nobody asked its runs to stop: each attempt stops where
 //   it stands and is kept, as a closing Core keeps it (`interruptAttempts`), before any run hears of it, and every run is
 //   then interrupted (`FluxNodeRun.interrupt`), so each one waits for a person with its resume handle, as a run Core was
@@ -196,9 +198,15 @@ export class FluxNodeRunRegistry {
     return { runs: page.map((run) => run.summary()), ...(more && page.length ? { nextCursor: page[page.length - 1]!.runId } : {}) };
   }
 
-  /** Writes the run's record. A write that fails is reported when the service closes; the run goes on. */
+  /**
+   * Writes the run's record, and once it is written tells the run how many of its events are on it, which is what its
+   * readers are told (`FluxNodeRun.keptEventsAfter`). A write that fails is reported when the service closes; the run goes
+   * on, and its readers hear those events once a later write holds them.
+   */
   private persist(held: Held): void {
-    const saved = this.store.save(fluxNodeRunRecordOf(held.run, held.kept));
+    const record = fluxNodeRunRecordOf(held.run, held.kept);
+    // Its readers are told once it is written; a failed write goes to the one report below, and they wait for a later one.
+    const saved = this.store.save(record).then(() => held.run.recorded(record.events.length));
     this.saving.add(saved);
     void saved.catch((error: unknown) => this.finalizationFailed(error)).finally(() => this.saving.delete(saved));
   }

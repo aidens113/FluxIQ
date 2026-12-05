@@ -94,6 +94,22 @@ export function answersOf(request) {
   });
 }
 
+/**
+ * The view a call answered with, as the request carries it. Core shows each view once, in its current view, and leaves
+ * a reference to it in the call's own answer (`runtime/llm/decision-context/current-view.ts`), so a call's view is
+ * there only while it is the newest of its group; otherwise this is `""`, as a model would find it.
+ */
+export function viewAnsweredBy(request, answer) {
+  const view = answer?.value?.view;
+  if (typeof view === "string") return view;
+  const reference = view?.["core.view_reference"];
+  if (!reference) return "";
+  const evidence = request?.context?.evidenceLoop?.evidence ?? [];
+  const groups = evidence.find((entry) => entry.toolId === "core.current_view")?.value?.groups ?? [];
+  const shown = groups.find((group) => group.callId === reference.callId && group.group === reference.group)?.value?.view;
+  return typeof shown === "string" ? shown : "";
+}
+
 /** The draft Core is keeping of the Flow, as the request shows it: its steps, in order. */
 export function draftOf(request) {
   const evidence = request?.context?.evidenceLoop?.evidence ?? [];

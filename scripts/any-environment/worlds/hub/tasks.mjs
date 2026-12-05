@@ -158,7 +158,8 @@ export default [
     simulate(request) {
       return follow(request, [
         step("declare", (callId) => noData(callId, "The task switches a boost and waits; it asks for no data.")),
-        step("on", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: true }, ["modify_existing"])),
+        // Where an engine stopped under the run may have left the boost switched on, its effect shows on the hub.
+        step("on", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: true }, ["modify_existing"]), readTheHub, (view) => /"Water tank boost" value="on"/u.test(view)),
         step("wait", (callId) => runNode(callId, "hub.wait_until", { target: idOf(request, '"Water tank temperature"'), atLeast: TANK_AT_LEAST })),
         step("off", (callId) => runNode(callId, "hub.switch", { target: idOf(request, '"Water tank boost"'), on: false }, ["modify_existing"]), readTheHub)
       ], `The tank reached ${TANK_AT_LEAST} and its boost is off again.`);

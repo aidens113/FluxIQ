@@ -87,6 +87,8 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     recordings: counted,
     // A copy of its own, closed, for every run: the engine never reads a trace still being written. A recording holds
     // each secret input as a binding to it, so the copy is given this run's values: the Flow sends what this run would.
+    // The trial gives them back itself (`../../offline-trial/state/run.ts`); they are given here too because the
+    // environment's acts read the view the recording began in from this same copy (`world` below).
     sourceOf: async (recording) => {
       const copy = await AutomationStudioFlowRecordingTraces.traceOf(recording, { asTraceId: recording.recordingId, into: new ClientGatewayTraceMemoryStore() });
       return copy === undefined ? { why: "This recording carries no trace the offline engine can read." } : await automationStudioGatewayTraceSecretInputsBound(copy, automationStudioRunSecrets());

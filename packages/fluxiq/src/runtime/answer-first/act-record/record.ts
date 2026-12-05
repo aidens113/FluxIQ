@@ -164,8 +164,8 @@ import { automationStudioAttemptActScreenedWords } from "./words.ts";
 import { AutomationStudioAttemptActCalls } from "./call-acts.ts";
 import { AutomationStudioAttemptActKnownTargets, type AutomationStudioAttemptActTargets } from "./targets/index.ts";
 
-/** What a fresh round is told about the record, in words that teach nothing about any site. */
-const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. Check the page for one that may have landed: if its effect is there, it is done. A first try at it again is refused and says to check, and only a call that reads the page after that lets it go.";
+/** What a fresh round is told about the record, in words that teach nothing about any site and name no environment's kind of place. */
+const MODEL_RULE = "These acts already happened in this task or may have. Never repeat one: count what landed as done and carry on with what is left. For one that may have landed, read where its effect would show: if its effect is there, it is done. A first try at it again is refused and says to read, and only a call that reads after that lets it go.";
 
 /** `rows` are every row this call answers to, in every shape; `named` are those it says it is on itself (its row's own digest, or the rows that printed its handle), which an act made by this call is named by. */
 type TargetKeys = ReturnType<AutomationStudioAttemptActKnownTargets["keysOf"]>;

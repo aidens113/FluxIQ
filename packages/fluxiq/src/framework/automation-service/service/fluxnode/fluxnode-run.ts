@@ -21,6 +21,13 @@
 // **The attempt it works on** (`attemptId`) is noted once that attempt's row is on the record, and written to its record
 // at once, so a Core killed under it reads the run back as that attempt cut off, and its resume carries the same attempt
 // on (`./run-store/restore.ts`, `./target-of.ts`).
+//
+// **A reader is told only what is on the record** (`keptEventsAfter`): an event reaches a program once the record that
+// holds it is written (`recorded`, `./run-registry.ts`). So a Core killed under the run reads back every event any
+// program was told, and numbers the ending it tells then after all of them: a program that followed the run hears
+// how it ended, however far it had read. Before, an event was told as it was made and its record written after, saves
+// combined, so a run read back after a kill could number its ending below what a program had read, and the program,
+// which skips what it has read, never heard it.
 
 import { fluxNodeAnswerFitsEvent, type FluxNodeCost, type FluxNodeOverrides, type FluxNodeEventAnswer, type FluxNodeOptions, type FluxNodeRunContext as FluxNodeRunRequestContext, type FluxNodeRunEvent, type FluxNodeRunResult, type FluxNodeRunStateBody, type FluxNodeRunSummary } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
@@ -74,7 +81,10 @@ export class FluxNodeRun {
   readonly inputsWithheld: boolean;
   private readonly inputNames: readonly string[];
   private told: FluxNodeRunEvent[] = [];
+  /** How many of its events the written record holds (header). */
+  private onRecord = 0;
   private readonly listeners = new Set<() => void>();
+  private readonly readers = new Set<() => void>();
   private readonly waits = new Map<string, Wait>();
   private readonly onStop: (() => void)[] = [];
   private stopped: { reason?: string | undefined; byPerson: boolean; byClose?: true | undefined } | undefined;
@@ -254,6 +264,8 @@ export class FluxNodeRun {
    */
   restore(told: readonly FluxNodeRunEvent[], result: FluxNodeRunResult | undefined, budgetUsd: number | undefined): void {
     this.told = told.map((event) => structuredClone(event));
+    // Read back from its record, so on it.
+    this.onRecord = this.told.length;
     this.budgetUsd = budgetUsd;
     if (result) {
       this.ended = structuredClone(result);
@@ -263,6 +275,25 @@ export class FluxNodeRun {
 
   eventsAfter(seq: number): FluxNodeRunEvent[] {
     return this.told.slice(Math.max(0, seq));
+  }
+
+  /** The events after `seq` that the written record holds: what a reader is told (header). */
+  keptEventsAfter(seq: number): FluxNodeRunEvent[] {
+    return this.told.slice(Math.max(0, seq), this.onRecord);
+  }
+
+  /** The record holding its first `count` events is written (`./run-registry.ts`): every reader is woken once more are kept. */
+  recorded(count: number): void {
+    const kept = Math.min(count, this.told.length);
+    if (kept <= this.onRecord) return;
+    this.onRecord = kept;
+    for (const reader of [...this.readers]) reader();
+  }
+
+  /** Called each time more of its events are on the record; the answer removes it. */
+  listenKept(reader: () => void): () => void {
+    this.readers.add(reader);
+    return () => this.readers.delete(reader);
   }
 
   /** Called on every new event, and once more when it ends; the answer removes it. */

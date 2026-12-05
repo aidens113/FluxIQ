@@ -13,7 +13,10 @@
 // **One seam cannot be joined.** An act that was sent and whose answer never came before the wait: the recording
 // does not hold what it did, and neither Core nor the Flow could tell a run that did it from one that did not.
 // Where the attempt goes on to send that act again and is answered, the recording holds it after all; until
-// then it is `cut`.
+// then it is `cut`. What the gateway recorded for it when its wait ran out, where the client never said what became
+// of it, is no answer: it holds only that nothing is known, which the domain reads as an answer that timed out
+// (`client-gateway/trace-state/recorded-calls.ts`, "A lost answer has an answer too", t1142). A client that came
+// back and said, its own kept answer or that it never had the command, did answer.
 
 import { clientGatewayTraceStateRecordedCalls, type ClientGatewayTraceOperation, type ClientGatewayTraceStateDomain } from "../../../../client-gateway/index.ts";
 import type { AutomationStudioFlowRecording, AutomationStudioFlowRecordings } from "./offline-input.ts";
@@ -83,7 +86,7 @@ function sentToClient(step: unknown): boolean {
 /** The acts with no answer, by key, or why they cannot be said: the recording already lacks something, or its trace cannot be read. */
 type Unanswered = readonly string[] | "cut" | "unreadable";
 
-/** The acts the kept recording sent that no answer came to. */
+/** The acts the kept recording sent that no answer came to, or only one that says nothing is known of them (header). */
 async function unansweredActs(kept: AutomationStudioFlowRecording, domain: ClientGatewayTraceStateDomain | undefined): Promise<Unanswered> {
   // With no half of the state engine nothing reads the recording, and nothing says which calls are acts.
   if (domain === undefined) return [];
@@ -94,7 +97,7 @@ async function unansweredActs(kept: AutomationStudioFlowRecording, domain: Clien
     const acts = calls.filter((call) => domain.labelCall(call.operation) === "act");
     // The last of a key decides: one sent again and answered is held after all, and one answered before it was sent again is not.
     const last = new Map(acts.map((call) => [keyOf(call.operation, domain), call]));
-    return [...last].filter(([, call]) => call.answer === null).map(([key]) => key);
+    return [...last].filter(([, call]) => call.answer === null || domain.readAnswer(call.answer, call).timedOut).map(([key]) => key);
   } catch {
     return "unreadable";
   }
