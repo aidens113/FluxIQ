@@ -93,7 +93,7 @@ import { automationStudioAnswerFirstFlowRunPersonCheckPort } from "./person-chec
 import { automationStudioAnswerFirstFlowRunStoppedNote } from "./stopped-note.ts";
 import { automationStudioAnswerFirstFlowRunStopSeen } from "./stop-observed.ts";
 import { hasUnvisitedAutomationStudioNodes } from "../../../../../engine/automation/graph-navigation/index.ts";
-import { automationStudioLlmStepLogNote } from "../../../../../runtime/llm/index.ts";
+import { automationStudioLlmStepLogNote, runWithAutomationStudioEvidenceBuildScope } from "../../../../../runtime/llm/index.ts";
 import { AUTOMATION_STUDIO_RECORDED_EFFECT_UNSEEN_FAILURE } from "../../../../../engine/automation/node-execution/index.ts";
 import type { AutomationStudioHostRuntimeBoundary } from "../../../../../runtime/automation-host/index.ts";
 import type { AutomationStudioAnswerFirstFlowRunEngine, AutomationStudioAnswerFirstFlowRunPorts } from "./ports.ts";
@@ -184,16 +184,19 @@ async function run(ports: AutomationStudioAnswerFirstFlowRunPorts, assembly: Ass
   const options = scope ? scope.gated(own) : own;
   let executed: Awaited<ReturnType<typeof runAutomationStudioDetachedCandidate>> | undefined;
   try {
-    executed = await runWithAutomationStudioDomainReadings(engine.domainReadings ?? {}, () => runAutomationStudioDetachedCandidate({
-      identity,
-      candidate: { revision: 1, digest, baseDependencyDigest, buildPlan },
-      parentFlow,
-      currentIdentity: async () => ({ ...identity, baseDependencyDigest: await engine.currentBaseDigest() }),
-      registry: input.registry, resolution: input.resolution, snapshots, deprecatedPublicationIds,
-      sourceInstructionIds: [...input.instructionIds], runId, start, options, selected: pages.selected,
-      ...(fromNodeKey !== undefined ? { fromNodeKey } : {}),
-      ...(input.size ? { size: input.size } : {})
-    }));
+    executed = await runWithAutomationStudioEvidenceBuildScope(
+      { projectId: input.projectId, flowId: input.flowId, buildId: `${runId}.flow-run` },
+      () => runWithAutomationStudioDomainReadings(engine.domainReadings ?? {}, () => runAutomationStudioDetachedCandidate({
+        identity,
+        candidate: { revision: 1, digest, baseDependencyDigest, buildPlan },
+        parentFlow,
+        currentIdentity: async () => ({ ...identity, baseDependencyDigest: await engine.currentBaseDigest() }),
+        registry: input.registry, resolution: input.resolution, snapshots, deprecatedPublicationIds,
+        sourceInstructionIds: [...input.instructionIds], runId, start, options, selected: pages.selected,
+        ...(fromNodeKey !== undefined ? { fromNodeKey } : {}),
+        ...(input.size ? { size: input.size } : {})
+      }))
+    );
   } finally {
     // Only the session that saw the real trace answers for it; a run with no trace never reached its entry's use.
     const session = opened.session;

@@ -176,18 +176,21 @@ describe("a judge continuing a decider sent as tools", () => {
     expect(judged.messages[1]!.content).not.toContain("result_json");
   });
 
-  it("refuses a judge's reply that calls a decision tool or returns plain prose, while accepting a complete JSON diagnosis verdict (t1065)", async () => {
+  it("refuses a judge's reply that calls a decision tool or returns plain prose, while accepting a raw or fenced JSON diagnosis verdict (t1065)", async () => {
     const { provider } = adapter([
       () => toolUseStreamReply([decisionCall(DECISION)]),
       () => toolUseStreamReply([decisionCall(DECISION)]),
       () => streamReply("The shelf lists it, no JSON here."),
-      () => streamReply(JSON.stringify(VERDICT))
+      () => streamReply(JSON.stringify(VERDICT)),
+      () => streamReply(`\`\`\`json\n${JSON.stringify(VERDICT)}\n\`\`\``)
     ]);
     await provider.runTask(decider());
     expect(await failureOf(provider.runTask(judge()))).toMatchObject({ code: "llm.provider_output_invalid", reply: { case: "tool_call_not_answer" }, paid: { outputTokens: 30 } });
     expect(await failureOf(provider.runTask(judge()))).toMatchObject({ code: "llm.provider_output_invalid", reply: { case: "tool_call_missing" } });
     const textVerdict = await provider.runTask(judge()) as { response: unknown };
     expect(textVerdict.response).toMatchObject({ kind: "diagnosis", diagnosis: { answersRequest: "yes" } });
+    const fencedVerdict = await provider.runTask(judge()) as { response: unknown };
+    expect(fencedVerdict.response).toMatchObject({ kind: "diagnosis", diagnosis: { answersRequest: "yes" } });
   });
 
   // t1065: the purse holds each call at the provider's measure. A continuation was measured as the judge's own request,

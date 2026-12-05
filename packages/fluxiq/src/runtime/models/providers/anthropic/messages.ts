@@ -183,7 +183,7 @@ export async function automationStudioAnthropicMessage<T>(input: AutomationStudi
     };
     // A tool where text was the answer, or no single offered call where one was: paid, and said which.
     input.replyArrived?.(envelope.content as Array<Record<string, unknown>>);
-    const trimmedText = text.trim();
+    const trimmedText = unwrapJsonFence(text.trim());
     const jsonTextFallback = toolAnswer && calls.length === 0 && input.acceptJsonTextFallback === true && trimmedText.startsWith("{") && trimmedText.endsWith("}");
     if (!toolAnswer && calls.length) throw unusable("tool_call_unexpected", text.length);
     if (toolAnswer && calls.length === 0 && !jsonTextFallback) throw unusable("tool_call_missing", text.length);
@@ -197,7 +197,7 @@ export async function automationStudioAnthropicMessage<T>(input: AutomationStudi
     const said = call ? JSON.stringify(call.input ?? null) : text;
     let answer: T;
     try {
-      answer = call && input.readToolCall ? input.readToolCall({ name: call.name as string, input: call.input }, paid) : input.readAnswer(text, paid);
+      answer = call && input.readToolCall ? input.readToolCall({ name: call.name as string, input: call.input }, paid) : input.readAnswer(jsonTextFallback ? trimmedText : text, paid);
     } catch (error) {
       // An answer Core cannot read is the one a person most needs to see, so its raw reply is kept,
       // through the step log's own screen, once it has passed the credential check above. It is
@@ -246,4 +246,10 @@ const NOT_SENT: AutomationStudioLlmProviderFailureProvenance = Object.freeze({ p
 function signalFailure(signal: AbortSignal | undefined, timedOut: boolean): AutomationStudioLlmProviderError {
   const timeout = timedOut || automationStudioLlmSignalTimedOut(signal);
   return new AutomationStudioLlmProviderError(timeout ? "llm.provider_timeout" : "llm.provider_aborted", timeout ? "Anthropic went silent for longer than the request allows." : "Anthropic request was cancelled.", timeout);
+}
+
+/** Strips a single optional markdown JSON code fence around a trimmed reply so fenced `{...}` verdicts validate identically to raw ones. */
+function unwrapJsonFence(trimmed: string): string {
+  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(trimmed);
+  return match ? match[1]!.trim() : trimmed;
 }
