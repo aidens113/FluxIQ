@@ -482,9 +482,15 @@ repository's `.env.local` or explicitly supplied environment. Do not run live
 tests on Sonnet or Opus; experimenting with thinking/effort levels on Haiku is
 allowed. Never expose or commit the value, or silently fall back to DeepSeek.
 Preserve scenarios and acceptance checks, and record the exact model, thinking
-level, verdict, calls, billed cost and runtime for comparison. Provider-free
-tests remain provider-free; existing supervision and paid-launch requirements
-still apply.
+level, verdict, calls, billed cost and runtime for comparison. **Audit what the
+model saw on every live run (user, 2026-12-05):** "when live testing its VERY
+important taht you audit exactly what the model would have seen when trying to
+complete a task so we can figure out any holes in the harness that make it hard
+for model to perform well". After every live run, inspect the exact requests,
+prompts, offered tools, views, and error/result payloads the model actually
+received at each decision so harness, framing, or missing-context holes are
+surfaced and fixed at the root. Provider-free tests remain provider-free; existing
+supervision and paid-launch requirements still apply.
 **$0.25 per task (user, 2026-12-04):** "THE NEW LIMIT IS $0.25 per task", and
 "caching and all this other stuff needs to work as part of fluxiq CORE. The user
 shouldnt have to worry about any of this." A live task gets $0.25 in all; one that
