@@ -99,4 +99,44 @@ describe("the reads the decider is shown", () => {
     const records = [read("r1", { rows: shelf("First", 1) }), read("r2", { rows: shelf("Second", 1) })];
     expect(groupsOf(records).filter((group) => group.holder === "read")).toEqual([{ group: "holder:read", callId: "r2", holder: "read", value: { extracted: shelf("Second", 1) } }]);
   });
+
+  it("does not duplicate views in tool:core.recall_result:restored when that exact callId is already live in current_view", () => {
+    const rows = shelf("Account", 3);
+    const records: AutomationStudioLlmEvidenceEntry[] = [
+      read("step.read.3", { listKey: BOOKS, url: "https://site.test/list", rows }),
+      {
+        callId: "recall.1",
+        toolId: "core.recall_result",
+        value: { recalled: "step.read.3", restored: { page: "page after step.read.3", read: { extracted: rows } } }
+      }
+    ];
+    const groups = groupsOf(records);
+    const restoredGroup = groups.find((group) => group.group === "tool:core.recall_result:restored");
+    expect(restoredGroup).toEqual({
+      group: "tool:core.recall_result:restored",
+      callId: "recall.1",
+      value: { restored: { alreadyInCurrentView: true, callId: "step.read.3" } }
+    });
+  });
+
+  it("keeps recalled views that were replaced by a later call while omitting ones still live", () => {
+    const rows = shelf("Account", 2);
+    const records: AutomationStudioLlmEvidenceEntry[] = [
+      read("step.read.1", { listKey: BOOKS, url: "https://site.test/list", rows }),
+      act("step.click.2"),
+      {
+        callId: "recall.2",
+        toolId: "core.recall_result",
+        value: { recalled: "step.read.1", restored: { page: "page after step.read.1", read: { extracted: rows } } }
+      }
+    ];
+    const groups = groupsOf(records);
+    const restoredGroup = groups.find((group) => group.group === "tool:core.recall_result:restored");
+    // `top` moved to step.click.2 so page is kept, while holder:read still holds step.read.1 so read.extracted is deduplicated.
+    expect(restoredGroup).toEqual({
+      group: "tool:core.recall_result:restored",
+      callId: "recall.2",
+      value: { restored: { page: "page after step.read.1" } }
+    });
+  });
 });

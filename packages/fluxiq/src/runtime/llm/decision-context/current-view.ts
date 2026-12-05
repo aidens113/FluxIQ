@@ -43,7 +43,7 @@ export function automationStudioLlmEvidenceCurrentView(
   const groups: ViewGroup[] = declared.map((group) => ({ ...group, group: group.holder === undefined ? "top" : `holder:${group.holder}` }));
   if (groups.length) groups.push({ members: ["restored"], toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID, group: `tool:${AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID}:restored` });
   /** Each shown group's latest view by its name, in the order the group first appeared, with the declared group it is one of. */
-  const latest = new Map<string, { declared: ViewGroup; entry: JsonObject }>();
+  const latest = new Map<string, { declared: ViewGroup; entry: JsonObject; recalledCallId?: string }>();
   const history = records.map(({ callId, toolId, value }) => {
     const replacements = new Map<string, Map<string, JsonValue>>();
     const present: Array<{ group: ViewGroup; name: string; payload: JsonObject }> = [];
@@ -70,16 +70,71 @@ export function automationStudioLlmEvidenceCurrentView(
     if (toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID && isObject(value) && Object.hasOwn(value, "restored")) {
       nested.set("", new Map([["restored", { "core.view_reference": { callId, group: `tool:${toolId}:restored` } }]]));
     }
+    const recalledCallId = toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID && isObject(value) && typeof value.recalled === "string" ? value.recalled : undefined;
     for (const { group, name, payload } of present) {
       const shown = group.group === "top" ? project(payload, nested) : payload;
-      latest.set(name, { declared: group, entry: { group: name, callId, ...(group.holder === undefined ? {} : { holder: group.holder }), value: shown } });
+      latest.set(name, {
+        declared: group,
+        entry: { group: name, callId, ...(group.holder === undefined ? {} : { holder: group.holder }), value: shown },
+        ...(recalledCallId !== undefined && group.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID ? { recalledCallId } : {})
+      });
     }
     return { callId, toolId, value: project(value, replacements) };
   });
   if (!latest.size) return { history };
   const toolId = "core.current_view";
-  const shown = groups.flatMap((group) => [...latest.values()].filter((held) => held.declared === group).map((held) => held.entry));
+  const shown = groups.flatMap((group) => [...latest.values()]
+    .filter((held) => held.declared === group)
+    .map((held) => deduplicatedRecallEntry(held, latest)));
   return { history, currentView: { callId: toolId, toolId, value: { groups: shown } } };
+}
+
+/**
+ * Strips recalled views that are already live in `core.current_view` for the exact same `callId`,
+ * so recalling the current view never duplicates a large page/read payload into the uncached tail.
+ */
+function deduplicatedRecallEntry(
+  held: { declared: ViewGroup; entry: JsonObject; recalledCallId?: string },
+  latest: ReadonlyMap<string, { declared: ViewGroup; entry: JsonObject; recalledCallId?: string }>
+): JsonObject {
+  if (held.recalledCallId === undefined || held.declared.toolId !== AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) return held.entry;
+  const recalledId = held.recalledCallId;
+  const entryValue = isObject(held.entry.value) ? held.entry.value : undefined;
+  const restored = entryValue && isObject(entryValue.restored) ? entryValue.restored : undefined;
+  if (!restored) return held.entry;
+  const liveTopKeys = new Set<string>();
+  const liveHeldKeys = new Map<string, Set<string>>();
+  for (const other of latest.values()) {
+    if (other.declared.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) continue;
+    if (other.entry.callId !== recalledId || !isObject(other.entry.value)) continue;
+    if (other.declared.holder === undefined) {
+      for (const key of Object.keys(other.entry.value)) liveTopKeys.add(key);
+    } else {
+      const set = liveHeldKeys.get(other.declared.holder) ?? new Set<string>();
+      for (const key of Object.keys(other.entry.value)) set.add(key);
+      liveHeldKeys.set(other.declared.holder, set);
+    }
+  }
+  if (!liveTopKeys.size && !liveHeldKeys.size) return held.entry;
+  const trimmed: JsonObject = {};
+  for (const [key, member] of Object.entries(restored)) {
+    if (liveTopKeys.has(key)) continue;
+    const heldKeys = liveHeldKeys.get(key);
+    if (heldKeys && isObject(member)) {
+      const remaining: JsonObject = {};
+      for (const [subKey, subVal] of Object.entries(member)) if (!heldKeys.has(subKey)) remaining[subKey] = subVal;
+      if (Object.keys(remaining).length) trimmed[key] = remaining;
+      continue;
+    }
+    trimmed[key] = member;
+  }
+  return {
+    ...held.entry,
+    value: {
+      ...entryValue,
+      restored: Object.keys(trimmed).length ? trimmed : { alreadyInCurrentView: true, callId: recalledId }
+    }
+  };
 }
 
 /**
