@@ -101,7 +101,7 @@ export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmE
     ...(decision.act !== undefined ? { act: decision.act } : {}), ...(decision.input.undoes !== undefined ? { undo: true } : {}), ...(automationStudioLlmLoopRowBound(decision.input) ? { rowBound: true } : {}),
     // A replay of the Flow's own steps, from whichever step: whether it changed the result or reached the end (t973).
     ...automationStudioLlmEvidenceReplayFacts(decision.toolId, decision.input, answer, refused),
-    exempt: notCounted || execution.personNeeded === true || (execution.ownRetestBound === true && execution.effectApplied) || automationStudioLlmEvidenceRetriesLater(execution)
+    exempt: notCounted || execution.personNeeded === true || (execution.ownRetestBound === true && execution.effectApplied) || automationStudioLlmEvidenceRetriesLater(execution, { consecutiveUnchangedViewNotSettled: context.repeats.viewNotSettledStreak?.() })
       || automationStudioLlmEvidenceCallWritten({ input: decision.input, refused, resultCode: execution.resultCode })
   };
   const state = stateBefore ?? context.repeats.state();

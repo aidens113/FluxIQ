@@ -1,6 +1,6 @@
 export * from "./contracts.ts";
 export * from "./service.ts";
-export { clientGatewayActionResultIsLost } from "./service/index.ts";
+export { COMMAND_ANSWER_MARGIN_MS, clientGatewayActionResultIsLost, resolveClientGatewayConfig } from "./service/index.ts";
 export type { ClientGatewayCredentialCustody, ClientGatewayCredentialHolder } from "./service/index.ts";
 export * from "./testing/index.ts";
 export * from "./trace/index.ts";

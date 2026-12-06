@@ -92,7 +92,7 @@ import { automationStudioResultVerificationDeadlineMs, automationStudioResultVer
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
 import { AUTOMATION_STUDIO_RESULT_CITATION_RULE, automationStudioResultRecordsYesRefuted } from "../cited-yes/index.ts";
 import { automationStudioResultSummaryWithRowHandles } from "../request-rows/index.ts";
-import { AUTOMATION_STUDIO_RESULT_VERDICT_CODES, automationStudioResultVerdict } from "../verdict/index.ts";
+import { AUTOMATION_STUDIO_RESULT_VERDICT_CODES, automationStudioResultVerdict, automationStudioResultVerifyDiagnosisDefects } from "../verdict/index.ts";
 import { automationStudioFlowLessScreenedWords } from "./screened-words.ts";
 import { automationStudioFlowLessJudgedSummary } from "./judged-summary.ts";
 import { automationStudioFlowLessAskedMissingRefuted } from "./asked-missing-refuted.ts";
@@ -366,10 +366,15 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
         refutedKind: "asked_missing"
       };
     }
+    const verifiedDefects = automationStudioResultVerifyDiagnosisDefects(response.diagnosis, sent);
     const existingJudgement = verdict.repair?.judgement;
-    const filteredDefects = existingJudgement?.defects?.filter((defect) => defect.kind !== "asked_missing"
-      || missingCheck.remainingDefects.some((kept) => (kept as { row?: unknown }).row === defect.row && (kept as { value?: unknown }).value === defect.value));
-    const effectiveRepair = missingCheck.refuted.length > 0 && verdict.repair
+    const filteredDefects = existingJudgement?.defects?.filter((defect) =>
+      verifiedDefects.defects.some((kept) => {
+        const entry = kept as { kind?: unknown; row?: unknown; value?: unknown };
+        return entry.kind === defect.kind && entry.row === defect.row && entry.value === defect.value;
+      })
+    );
+    const effectiveRepair = (missingCheck.refuted.length > 0 || verifiedDefects.dropped.length > 0) && verdict.repair
       ? {
           ...verdict.repair,
           ...(existingJudgement ? {
@@ -380,9 +385,12 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
           } : {})
         }
       : verdict.repair;
+    const verifiedDiagnosis = verifiedDefects.dropped.length > 0 && response.diagnosis
+      ? { ...response.diagnosis, defects: verifiedDefects.defects as Exclude<NonNullable<typeof response.diagnosis>["defects"], undefined> }
+      : response.diagnosis;
     const said = readingWords(effectiveRepair?.judgement);
     // A no that names no contradiction is read as the unknown its question asks for (header, `./named-contradiction.ts`, t1072).
-    if (!automationStudioFlowLessNoNamesContradiction(response.diagnosis)) return { judgement: { verdict: "unsure", reason: said ? `${NAMED_NOTHING} What it said: ${said}` : NAMED_NOTHING, checkedWhat: meantToCheck(summary) } };
+    if (!automationStudioFlowLessNoNamesContradiction(verifiedDiagnosis)) return { judgement: { verdict: "unsure", reason: said ? `${NAMED_NOTHING} What it said: ${said}` : NAMED_NOTHING, checkedWhat: meantToCheck(summary) } };
     // What it found wrong goes on to the model beside its words (`./judged-no-found.ts`, t1011).
     const found = automationStudioFlowLessJudgedNoFound(effectiveRepair);
     return { judgement: { verdict: "no", reason: said ?? "It was judged not to be what was asked for.", checkedWhat: failed(summary, said), ...(found ? { found } : {}) } };
@@ -396,18 +404,43 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   }
   // A yes Core held for its own reason says that reason, never only that the check could not tell (t1032).
   if (response.diagnosis?.answersRequest === "yes") return { judgement: { verdict: "unsure", reason: automationStudioFlowLessHeldYesReason(verdict.reason, read), checkedWhat: meantToCheck(summary) } };
-  if (
-    response.diagnosis?.answersRequest === "no"
-    && Array.isArray(response.diagnosis.defects)
-    && response.diagnosis.defects.length === 0
-    && response.diagnosis.explorationNeeded === false
-    && response.diagnosis.patchNeeded === false
-  ) {
-    return {
-      judgement: { verdict: "unsure", reason: "The check returned answersRequest: \"no\" while listing zero defects and needing neither exploration nor patch, which is contradictory.", checkedWhat: meantToCheck(summary) },
-      refuted: ['Your previous response returned answersRequest: "no" with defects: [], explorationNeeded: false, and patchNeeded: false.'],
-      refutedKind: "contradictory_no"
-    };
+  if (response.diagnosis?.answersRequest === "no" && Array.isArray(response.diagnosis.defects) && !response.diagnosis.explorationNeeded && !response.diagnosis.patchNeeded) {
+    const missingCheck = automationStudioFlowLessAskedMissingRefuted(sent, response.diagnosis);
+    if (missingCheck.allDefectsRefuted) {
+      return {
+        judgement: {
+          verdict: "unsure",
+          reason: "The check cited rows as missing that are already present in the stored result rows, so no confirmed defect remains.",
+          checkedWhat: meantToCheck(summary)
+        },
+        refuted: missingCheck.refuted,
+        refutedKind: "asked_missing"
+      };
+    }
+    const verifiedDefects = automationStudioResultVerifyDiagnosisDefects(response.diagnosis, sent);
+    if (verifiedDefects.defects.length === 0 && (verifiedDefects.dropped.length > 0 || (response.diagnosis.explorationNeeded === false && response.diagnosis.patchNeeded === false))) {
+      const refuted = verifiedDefects.dropped.length > 0
+        ? verifiedDefects.dropped.map(({ defect, reason }) => {
+            const row = String((defect as { row?: unknown }).row ?? "row");
+            return reason === "not_in_kept_rows"
+              ? `The row "${row}" cited as kept is not in the kept result rows.`
+              : reason === "where_absent_verified"
+                ? `The row "${row}" has no excluded marker on its kept preview.`
+                : `The row "${row}" is already present in the stored result rows.`;
+          })
+        : ['Your previous response returned answersRequest: "no" with defects: [], explorationNeeded: false, and patchNeeded: false.'];
+      return {
+        judgement: {
+          verdict: "unsure",
+          reason: verifiedDefects.dropped.length > 0
+            ? "Every cited defect was disproven against the kept result rows and previews, so no confirmed defect remains."
+            : "The check returned answersRequest: \"no\" while listing zero defects and needing neither exploration nor patch, which is contradictory.",
+          checkedWhat: meantToCheck(summary)
+        },
+        refuted,
+        refutedKind: "contradictory_no"
+      };
+    }
   }
   return { judgement: { verdict: "unsure", reason: readingWords(verdict.unsureReading) ?? "The check could not tell whether this is what was asked for.", checkedWhat: meantToCheck(summary) } };
 }

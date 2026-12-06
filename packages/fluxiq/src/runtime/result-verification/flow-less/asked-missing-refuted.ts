@@ -3,10 +3,10 @@ import { MODEL_VIEW_ALLOWANCE_TOKENS, MODEL_VIEW_LEFT_OUT_SAID_TOKENS, modelView
 import {
   automationStudioResultCitedSummaryContext,
   automationStudioResultResolveCitationColumnMatch,
-  type CitedStoredRowContext,
   type CitedSummaryInput
 } from "../cited-yes/index.ts";
-import { AutomationStudioRequestRowHandle, AutomationStudioRequestRowId, automationStudioRequestRowValuesAgree } from "../request-rows/index.ts";
+import { AutomationStudioRequestRowHandle, AutomationStudioRequestRowId } from "../request-rows/index.ts";
+import { automationStudioResultMatchKeptRow } from "../verdict/index.ts";
 
 const fold = AutomationStudioRequestRowHandle.fold;
 
@@ -19,57 +19,19 @@ function cleanRowText(text: string): string {
   return AutomationStudioRequestRowId.unsaid(text).replace(/^["“'‘]+|["”'’]+$/gu, "").trim();
 }
 
-function matchRows(
-  rowText: string,
-  colText: string,
-  valText: string,
-  contexts: readonly CitedStoredRowContext[]
-): CitedStoredRowContext[] {
-  const cleaned = cleanRowText(rowText);
-  const normRow = fold(cleaned);
-  const direct = normRow ? contexts.filter((ctx) => fold(ctx.row.label) === normRow) : [];
-  if (direct.length) return direct;
-
-  const readHandle = normRow ? AutomationStudioRequestRowHandle.read(normRow) : undefined;
-  if (readHandle) {
-    const sharing = contexts.filter((ctx) => fold(ctx.row.label) === fold(readHandle.label));
-    const atRank = sharing.length > 1 ? sharing[readHandle.rank - 1] : undefined;
-    if (atRank) return [atRank];
-  }
-
-  if (normRow) {
-    const qualified = contexts.filter((ctx) => {
-      const labelFold = fold(ctx.row.label);
-      if (!labelFold || !normRow.startsWith(labelFold)) return false;
-      const tail = normRow.slice(labelFold.length).trim();
-      if (tail.length > 0 && !/^[([,:;\-—]|^(?:at|with|by)\b/u.test(tail)) return false;
-      return automationStudioRequestRowValuesAgree(cleaned, Object.values(ctx.row.cells));
-    });
-    if (qualified.length) return qualified;
-  }
-
-  const cleanedVal = cleanRowText(valText);
-  const normVal = fold(cleanedVal);
-  if (normVal.length >= 6) {
-    const byValue = contexts.filter((ctx) => {
-      if (fold(ctx.row.label) === normVal) {
-        return !cleaned || automationStudioRequestRowValuesAgree(cleaned, Object.values(ctx.row.cells));
-      }
-      if (colText) {
-        return automationStudioResultResolveCitationColumnMatch(ctx, colText, cleanedVal) === "matched"
-          && (!cleaned || automationStudioRequestRowValuesAgree(cleaned, Object.values(ctx.row.cells)));
-      }
-      return false;
-    });
-    if (byValue.length) return byValue;
-  }
-
-  return [];
+function explicitKeptRowsOf(summary: CitedSummaryInput): Record<string, unknown>[] {
+  const processing = summary.resultEvidence && typeof summary.resultEvidence === "object" && !Array.isArray(summary.resultEvidence)
+    ? (summary.resultEvidence as Record<string, unknown>).processing
+    : undefined;
+  const raw = processing && typeof processing === "object" && !Array.isArray(processing)
+    ? (processing as Record<string, unknown>).keptRows
+    : undefined;
+  return Array.isArray(raw) ? raw.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null && !Array.isArray(row)) : [];
 }
 
 /**
- * Cross-checks `asked_missing` defects against `recordSets` answer rows so a check
- * that claims rows are missing when those exact rows are already held in `recordSets`
+ * Cross-checks `asked_missing` defects against `recordSets` answer rows and `processing.keptRows` so a check
+ * that claims rows are missing when those exact rows are already held in the kept result
  * can be refuted and re-verified instead of falsely failing a complete result.
  */
 export function automationStudioFlowLessAskedMissingRefuted(
@@ -85,7 +47,8 @@ export function automationStudioFlowLessAskedMissingRefuted(
     return { refuted: [], remainingDefects: [...defects], allDefectsRefuted: false };
   }
   const { contexts } = automationStudioResultCitedSummaryContext(summary);
-  if (!contexts.length) {
+  const explicitKeptRows = explicitKeptRowsOf(summary);
+  if (!contexts.length && !explicitKeptRows.length) {
     return { refuted: [], remainingDefects: [...defects], allDefectsRefuted: false };
   }
   const refuted: string[] = [];
@@ -102,11 +65,15 @@ export function automationStudioFlowLessAskedMissingRefuted(
     const rowText = typeof entry.row === "string" ? entry.row : "";
     const colText = typeof entry.column === "string" ? entry.column.trim() : "";
     const valText = typeof entry.value === "string" ? entry.value : "";
-    const matched = matchRows(rowText, colText, valText, contexts);
+    const matched = automationStudioResultMatchKeptRow(rowText, colText, valText, contexts, explicitKeptRows as import("../../../core/index.ts").JsonObject[]);
     const valueDiffersFromRow = valText.trim().length > 0 && fold(cleanRowText(valText)) !== fold(cleanRowText(rowText));
     const confirmed = colText && valueDiffersFromRow
-      ? matched.some((ctx) => automationStudioResultResolveCitationColumnMatch(ctx, colText, valText) === "matched")
-      : matched.length > 0;
+      ? matched.contexts.some((ctx) => automationStudioResultResolveCitationColumnMatch(ctx, colText, valText) === "matched")
+        || matched.keptObjects.some((kept) => {
+          const cell = kept[colText];
+          return cell !== undefined && fold(String(cell)) === fold(cleanRowText(valText));
+        })
+      : matched.keptObjects.length > 0;
 
     if (confirmed) {
       const display = rowText.trim() || valText.trim();

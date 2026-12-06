@@ -13,6 +13,7 @@
 // address is another address) read the same rows: the later page stands and the earlier step's page of that address
 // leaves the answer. A place the pager named on both sides must agree; a step's own pages follow the place rule above.
 import { automationStudioAnswerFirstResultPlacePage } from "./place-order.ts";
+import { automationStudioAnswerFirstResultIsRecordSeriesPage } from "./record-series.ts";
 import { automationStudioAnswerFirstResultStepHolder, automationStudioAnswerFirstResultWithStep } from "./holder.ts";
 import { automationStudioAnswerFirstResultStepSet } from "./step-set.ts";
 import type { AutomationStudioAnswerFirstResultLedger, AutomationStudioAnswerFirstResultPage, AutomationStudioAnswerFirstResultRead, AutomationStudioAnswerFirstResultStep, AutomationStudioAnswerFirstResultStepRef } from "./types.ts";
@@ -60,13 +61,16 @@ function sameBasePath(one: string, other: string): boolean {
   return pathOf(one) === pathOf(other);
 }
 
-/** The ledger with every other step's page of the same list at the same address left out (header, t1074). */
+/** The ledger with every other step's page of the same list at the same address (or same `place` for a cross-page record series) left out (header, t1074). */
 function superseded(ledger: AutomationStudioAnswerFirstResultLedger, holder: AutomationStudioAnswerFirstResultStep, page: AutomationStudioAnswerFirstResultPage, resetPriorSlices?: boolean): AutomationStudioAnswerFirstResultLedger {
   const listKey = holder.reads.listKey;
-  if (listKey === undefined || page.where === undefined) return ledger;
+  if (listKey === undefined) return ledger;
+  const recordSeries = automationStudioAnswerFirstResultIsRecordSeriesPage(listKey, page, holder.reads.fields);
+  if (!recordSeries && page.where === undefined) return ledger;
   const firstSlice = page.place === "page=1" || page.place === "offset=0" || page.place === "_pgn=1" || page.place === "pgn=1";
   const dropAllAtScope = resetPriorSlices === true && firstSlice;
-  const same = (other: AutomationStudioAnswerFirstResultPage): boolean =>
-    other.where === page.where && (dropAllAtScope || other.place === undefined || page.place === undefined || other.place === page.place);
+  const same = (other: AutomationStudioAnswerFirstResultPage): boolean => recordSeries
+    ? other.place !== undefined && other.place === page.place
+    : other.where === page.where && (dropAllAtScope || other.place === undefined || page.place === undefined || other.place === page.place);
   return { ...ledger, steps: ledger.steps.map((each) => (each.id === holder.id || each.reads.listKey !== listKey || !each.pages.some(same) ? each : { ...each, pages: each.pages.filter((other) => !same(other)) })) };
 }

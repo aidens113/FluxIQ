@@ -8,6 +8,7 @@ import { callFailureWords } from "./call-failure-words.ts";
 import { AUTOMATION_STUDIO_RESULT_VERDICT_CODES } from "./codes.ts";
 import { failed } from "./failed.ts";
 import { automationStudioResultVerdictFromDiagnosis } from "./from-diagnosis.ts";
+import { automationStudioResultVerifyDiagnosisDefects } from "./verify-defects.ts";
 import { heldYesReason } from "./held-yes-reason.ts";
 import { keptLine } from "./kept/index.ts";
 import { keptNumberLine } from "./kept/index.ts";
@@ -39,7 +40,8 @@ export function automationStudioResultVerdict(input: AutomationStudioResultVerdi
       ...(input.failureCode ? { failureCode: input.failureCode } : {})
     };
   }
-  const verdict = automationStudioResultVerdictFromDiagnosis(input.diagnosis);
+  const defectSummary = input.citationSummary ?? input.summary;
+  const verdict = automationStudioResultVerdictFromDiagnosis(input.diagnosis, defectSummary);
   // Rows a text condition left out though it kept their number on another row: Core's to see, whatever was judged (t478).
   const keptNumber = automationStudioResultLeftOutStatingAKeptNumber(input.summary);
   if (verdict === "answers") {
@@ -112,6 +114,9 @@ export function automationStudioResultVerdict(input: AutomationStudioResultVerdi
     };
   }
   if (verdict === "does_not_answer") {
+    const listedDefects = input.diagnosis?.defects === undefined
+      ? undefined
+      : automationStudioResultVerifyDiagnosisDefects(input.diagnosis, defectSummary).defects;
     return failed(verdict, "model", codes.doesNotAnswer, "The result was judged not to answer the request the Flow was built for.", observation, withDefects(automationStudioResultRepairDirective({
       summary: input.summary,
       judgement: {
@@ -129,7 +134,7 @@ export function automationStudioResultVerdict(input: AutomationStudioResultVerdi
       checked: automationStudioResultCheckedRows(input.summary, replyText(input)),
       // Core's own finding beside the judgement's: the repair has the rows whoever saw them.
       leftOutKeptNumber: keptNumber
-    }), input.diagnosis?.defects));
+    }), listedDefects));
   }
   const silent = input.basis === "model_silent" || input.diagnosis?.answersRequest === undefined;
   if (silent) return failed(verdict, "model_silent", codes.silent, "The verification call answered without saying whether the result answers the request, so nothing confirmed it.", observation);

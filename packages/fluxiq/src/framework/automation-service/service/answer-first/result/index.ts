@@ -21,6 +21,7 @@ export * from "./page-set.ts";
 export * from "./place-label.ts";
 export * from "./place-order.ts";
 export * from "./port.ts";
+export * from "./record-series.ts";
 export * from "./statement-words.ts";
 export * from "./step-set.ts";
 export * from "./take.ts";

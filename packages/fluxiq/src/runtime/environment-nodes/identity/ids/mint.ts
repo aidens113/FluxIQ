@@ -11,7 +11,7 @@ const SHORTEST = 4;
  * again, so minting never fails. Without `key` nobody can work an id out from
  * the attribute values it was made from.
  */
-export function mintEnvironmentNodeId(parts: readonly string[], used: ReadonlySet<string>, key: Uint8Array): string {
+export function mintEnvironmentNodeId(parts: readonly string[], used: { has(id: string): boolean }, key: Uint8Array): string {
   for (let salt = 0; ; salt += 1) {
     const digest = environmentNodeKeyDigest(salt === 0 ? parts : [...parts, `~${String(salt)}`], key);
     for (let length = SHORTEST; length <= digest.length; length += 1) {

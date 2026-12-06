@@ -1,6 +1,7 @@
 import { environmentNodeKeyDigest, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNodeRules } from "../rules/index.ts";
 import { pairEnvironmentNodes, type EnvironmentNodeKeyed } from "./continuity.ts";
+import { environmentNodesContradict } from "./contradiction.ts";
 import { environmentNodeKeyParts } from "./key-parts.ts";
 import { mintEnvironmentNodeId } from "./mint.ts";
 import { environmentNodeEvidence } from "./node-evidence.ts";
@@ -31,8 +32,7 @@ export class EnvironmentNodeIds {
   readonly #key: Uint8Array;
   #previous: Assigned[] = [];
   #current = new Map<string, EnvironmentNode>();
-  readonly #retired = new Set<string>();
-  readonly #used = new Set<string>();
+  readonly #retired = new Map<string, Assigned>();
 
   constructor(rules: EnvironmentNodeRules, key: Uint8Array) {
     this.rules = rules;
@@ -50,16 +50,34 @@ export class EnvironmentNodeIds {
       return { node, key, ...environmentNodeEvidence(this.rules, node), parts: occurrence === 0 ? parts : [...parts, `#${String(occurrence)}`] };
     });
     const pairs = pairEnvironmentNodes(this.rules, keyed, this.#previous);
+    // Retiring unpaired prior nodes before minting keeps their retired IDs blocked from any contradicting replacement in the next view,
+    // while scoping short-prefix disambiguation to live nodes in the current view preserves identical hashes on SPA revisits.
+    const liveUsed = new Set<string>();
+    for (const entry of keyed) {
+      const paired = pairs.get(entry);
+      if (paired) liveUsed.add(paired.id);
+    }
+    for (const gone of this.#previous) {
+      if (!liveUsed.has(gone.id)) this.#retired.set(gone.id, gone);
+    }
     const ids = new Map<EnvironmentNode, string>();
     const next: Assigned[] = [];
     const current = new Map<string, EnvironmentNode>();
     for (const entry of keyed) {
-      const id = pairs.get(entry)?.id ?? this.#mint(entry.parts);
+      let id = pairs.get(entry)?.id;
+      if (id === undefined) {
+        id = mintEnvironmentNodeId(
+          entry.parts,
+          { has: (candidate) => liveUsed.has(candidate) || this.#conflictsWithRetired(candidate, entry) },
+          this.#key
+        );
+        liveUsed.add(id);
+      }
       ids.set(entry.node, id);
       current.set(id, entry.node);
+      this.#retired.delete(id);
       next.push({ key: entry.key, prepared: entry.prepared, unscored: entry.unscored, id });
     }
-    for (const gone of this.#previous) if (!current.has(gone.id)) this.#retired.add(gone.id);
     this.#previous = next;
     this.#current = current;
     return ids;
@@ -72,9 +90,9 @@ export class EnvironmentNodeIds {
     return this.#retired.has(id) ? { status: "retired" } : { status: "unknown" };
   }
 
-  #mint(parts: readonly string[]): string {
-    const id = mintEnvironmentNodeId(parts, this.#used, this.#key);
-    this.#used.add(id);
-    return id;
+  #conflictsWithRetired(id: string, entry: EnvironmentNodeKeyed): boolean {
+    const earlier = this.#retired.get(id);
+    if (!earlier) return false;
+    return earlier.key !== entry.key || environmentNodesContradict(entry, earlier);
   }
 }
