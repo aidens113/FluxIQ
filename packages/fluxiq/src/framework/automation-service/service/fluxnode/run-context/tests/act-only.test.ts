@@ -66,19 +66,25 @@ describe("a FluxNode that returns nothing", () => {
   });
 });
 
-describe("a FluxNode that may want data is still made to declare", () => {
+describe("a FluxNode with undeclared outputs lets the confirming judge accept a landed act with no reads, while a question with no act still requires a declaration", () => {
   const listed = "Buy one Night ferry ticket, press Done, and tell me every ticket the kiosk sells.";
   it.each<[string, Partial<FluxNodeSpecInput>]>([
-    // Core reads no word of the goal: only the declared outputs and the scope decide.
+    // r2-f: undeclared outputs with a landed act and no reads bypasses missing-declaration and asks the confirming judge.
     ["no outputs declared, though its scope grants the act and its words name no rows", { goal: listed }],
     ["outputs any value fits", { goal: listed, outputs: {} }],
-    ["outputs an object of whatever it finds fits", { goal: listed, outputs: { type: "object" } }],
-    ["nothing back and no lasting act granted, so only a question is left", { goal: "Say which tickets the kiosk sells.", outputs: NOTHING_BACK, scope: { acts: [] } }]
+    ["outputs an object of whatever it finds fits", { goal: listed, outputs: { type: "object" } }]
   ])("%s", async (_what, over) => {
     const kiosk = await lane();
-    const acts = over.scope ? [] : [open(), pay, done];
-    // It completes once; with the declaration missing that is refused, and the script then runs out and the run is stopped.
-    const run = await kiosk.run({ spec: kioskSpec(over) }, { script: [...acts, answered("It sells the Night ferry ticket.")] });
+    const run = await kiosk.run({ spec: kioskSpec(over) }, { script: [open(), pay, done, answered("Bought one Night ferry ticket.")] });
+
+    expect(run.result.status).toBe("achieved");
+    expect(run.judgeCalls).toHaveLength(1);
+    expect(told(run.decisions, MISSING)).toBe(0);
+  });
+
+  it("nothing back and no lasting act granted, so only a question is left", async () => {
+    const kiosk = await lane();
+    const run = await kiosk.run({ spec: kioskSpec({ goal: "Say which tickets the kiosk sells.", outputs: NOTHING_BACK, scope: { acts: [] } }) }, { script: [answered("It sells the Night ferry ticket.")] });
 
     expect(run.result.status).toBe("stopped");
     expect(run.judgeCalls).toEqual([]);
