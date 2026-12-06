@@ -82,9 +82,10 @@ const NOT_JUDGED = Object.freeze({ verdict: "not_judged" as const, why: "the off
 /** The world for one engine run over `input`'s Flow (header). Close it when the run ends, however it ends. */
 export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioAnswerFirstOfflineWorldInput): AutomationStudioAnswerFirstOfflineWorld {
   const { collaborators, projectId, flowId } = input;
+  const captureReader = collaborators.runDatasets().datasetCaptureReader(projectId);
   const gateway = new ClientGatewayService({
     channelScope: AutomationStudioChannelScope.gatewaySource,
-    datasetCaptures: { owner: () => undefined, open: async () => { throw new Error("capture.storage_failed"); }, recorded: (captureId) => collaborators.runDatasets().datasetCaptureReader(projectId).getReceipt(captureId) }
+    datasetCaptures: { owner: () => undefined, open: async () => { throw new Error("capture.storage_failed"); }, recorded: (captureId) => captureReader.getReceipt(captureId) }
   });
   const runtimeService = new RuntimeService();
   runtimeService.registerTransport(new ClientGatewayRuntimeTransport({ gateway }));
@@ -108,6 +109,7 @@ export function automationStudioAnswerFirstOfflineWorld(input: AutomationStudioA
         const safeInputs = AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(input.inputs);
         const options = automationStudioRunGraphOptions({
           signal, io: executor.io, nativeNodeRuntime: executor.nativeNodeRuntime, runtimeService, authorizedDomainIds: [],
+          datasetCaptureReader: captureReader,
           ...(safeInputs === undefined ? {} : { inputs: safeInputs }),
           onRecordBatch: (batch) => {
             kept.push(batch);

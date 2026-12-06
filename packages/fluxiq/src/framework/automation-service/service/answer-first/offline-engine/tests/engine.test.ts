@@ -128,4 +128,21 @@ describe("the offline engine on two recordings", () => {
     expect(report.recordings.map((each) => [each.status, each.why])).toEqual([["not_run", "This recording carries no trace the offline engine can read."], ["not_run", "This recording carries no trace the offline engine can read."]]);
     expect(report).toMatchObject({ notRun: 2, verdict: "inconclusive" });
   });
+
+  it("hands the project's datasetCaptureReader to the offline graph options so recorded captures verify cleanly", async () => {
+    fixture = await twoRecordings();
+    const input = engineInputOf(fixture.ready, fixture, 1);
+    const source = await input.sourceOf(fixture.recordings.ready);
+    if ("why" in source) throw new Error(source.why);
+    const world = input.world(source, fixture.recordings.ready);
+    try {
+      const ports = world.ports({ rowsByNode: new Map() });
+      const options = ports.graphOptions({ runId: "offline.capture-reader", signal: new AbortController().signal });
+      expect(options.datasetCaptureReader).toBeDefined();
+      expect(typeof options.datasetCaptureReader?.getReceipt).toBe("function");
+      expect(typeof options.datasetCaptureReader?.chunks).toBe("function");
+    } finally {
+      await world.close();
+    }
+  });
 });
