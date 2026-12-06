@@ -21,6 +21,12 @@ describe("fluxNodeAttemptRequest", () => {
     expect(request).toMatchObject({ permittedConsequences: [], humanness: 40, interpretationCostUsd: 0.01, interpretationCalls: 1, taskProcessing: { process: { columns: ["title"] } } });
   });
 
+  it("reads client humanness as context.humanness ?? clientSettings.startingHumanness", () => {
+    expect(fluxNodeAttemptRequest({ goal: "Renew my card.", scope: { acts: [] } }, { clientSettings: { startingHumanness: 35 } }).humanness).toBe(35);
+    expect(fluxNodeAttemptRequest({ goal: "Renew my card.", scope: { acts: [] } }, { clientSettings: { startingHumanness: 33.6 } }).humanness).toBe(34);
+    expect(fluxNodeAttemptRequest({ goal: "Renew my card.", scope: { acts: [] } }, { humanness: 0, clientSettings: { startingHumanness: 35 } }).humanness).toBe(0);
+  });
+
   describe("the action-only declaration of a FluxNode that returns nothing", () => {
     const nothingBack = { ...scope, outputs: { type: "object" as const, properties: {}, additionalProperties: false } };
 

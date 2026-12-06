@@ -3,7 +3,8 @@
 // and the attempt's `simulation` slot; the settings are those the attempt resolved, under the run's layers.
 
 import type { AutomationStudioTaskAttemptSimulation } from "@fluxiq/contracts/automation";
-import type { FluxNodeRunOffline } from "@fluxiq/contracts/fluxnode";
+import type { FluxNodeRunOffline, FluxNodeRunSettings } from "@fluxiq/contracts/fluxnode";
+import type { ResolvedSettings } from "@fluxiq/contracts/settings";
 import type { AutomationStudioOfflineSettingsResolved } from "../../flow-recordings/index.ts";
 import type { FluxNodeOfflineRows } from "./offline-rows.ts";
 
@@ -11,6 +12,16 @@ const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 const VERDICT_WORDS: Readonly<Record<AutomationStudioTaskAttemptSimulation["verdict"], string>> = Object.freeze({
   passed: "Every recording passed.", failed: "Some recordings failed.", inconclusive: "The recordings could not decide it.", not_run: "Not run."
 });
+
+/** Derives the run's `offline.settings` pair from resolved or recorded provenance settings with unchanged shape. */
+export function fluxNodeOfflineSettingsOf(settings: ResolvedSettings | FluxNodeRunSettings): AutomationStudioOfflineSettingsResolved {
+  const recordings = settings["recordings"];
+  const offlineEngine = settings["offlineEngine"];
+  return {
+    recordings: { value: typeof recordings?.value === "boolean" ? recordings.value : true, setBy: recordings?.setBy ?? "default" },
+    offlineEngine: { value: typeof offlineEngine?.value === "boolean" ? offlineEngine.value : true, setBy: offlineEngine?.setBy ?? "default" }
+  };
+}
 
 export function fluxNodeOfflineResult(input: { simulation: AutomationStudioTaskAttemptSimulation | undefined; rows: Pick<FluxNodeOfflineRows, "outcome" | "note"> | undefined; settings: AutomationStudioOfflineSettingsResolved; started: boolean }): FluxNodeRunOffline {
   const outcome = input.rows?.outcome;

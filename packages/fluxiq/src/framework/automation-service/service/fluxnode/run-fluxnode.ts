@@ -55,29 +55,33 @@
 // interpreting it cost and its data processing. A person's run is paid by that person (`run.payer`), and it
 // runs in the environment it was admitted to (`runtimeOf`, `./runtime-view/`), on every call.
 
-import { fillFluxNodeGoal, fluxNodeSecretInputs, resolveFluxNodeOptions, resolveFluxNodeOverrides, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_MIN_RETRIES, fillFluxNodeGoal, fluxNodeJudgeDigest, fluxNodeOverridesDigest, fluxNodeSecretInputs, type FluxNodeResolvedOverrides, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import type { JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioRuntimeView } from "../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
 import { runWithAutomationStudioRunSecrets } from "../../../../runtime/run-secrets/index.ts";
+import { runWithAutomationStudioRunSettings } from "../../../../runtime/run-settings/index.ts";
 import { ClientGatewayRuntimeTransport } from "../../../../runtime/index.ts";
+import { SettingsCallerFrame, resolveSettingsForRun } from "../../../settings/index.ts";
 import { AutomationStudioHeldRunAllowance } from "../../run-control/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
+import { automationStudioAnswerFirstTaskKey } from "../answer-first/task-key/index.ts";
 import type { AutomationStudioAnswerFirstSetupNeeded } from "../answer-first/setup/index.ts";
 import type { AutomationStudioGenerateFlowBootstrapAdaptationAnswered } from "../flow-bootstrap-commands/index.ts";
 import { fluxNodeActScope } from "./act-scope/index.ts";
+import { fluxNodeCallerKey } from "./caller-key.ts";
 import { fluxNodeCallerOptions } from "./caller-options.ts";
 import { fluxNodeCheckBridge, fluxNodePersonSink, fluxNodeStepEvents, type FluxNodeCheckBridge } from "./events/index.ts";
 import type { FluxNodeRun } from "./fluxnode-run.ts";
 import type { FluxNodeHomes } from "./homes/index.ts";
 import type { FluxNodeRegisteredSpec } from "./owner-flows.ts";
-import { AutomationStudioOfflineSettingsCallerLayers, automationStudioOfflineSettingsFor } from "../offline-settings/index.ts";
 import { automationStudioAnswerFirstConnectOfAnswer } from "../answer-first/client-to-connect/index.ts";
 import { AutomationStudioTaskAttemptPlace, automationStudioServiceTaskAttemptsOf } from "../answer-first/attempt-in-flight/index.ts";
-import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers, type FluxNodeOfflineRows } from "./offline/index.ts";
+import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsOf, type FluxNodeOfflineRows } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
-import { fluxNodeRunOverridesFrame } from "./overrides-frame.ts";
+import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView, fluxNodeRunOverridesFrame, fluxNodeRunSettingsProvenance } from "./overrides-frame.ts";
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
@@ -146,21 +150,41 @@ export async function runFluxNode(context: FluxNodeRunContext, run: FluxNodeRun,
   }
 }
 
+const EMPTY_OVERRIDES: FluxNodeResolvedOverrides = { prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {} };
+
 async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registered: FluxNodeRegisteredSpec, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { spec } = registered;
   const inputs = run.carried.inputs;
   const asked = run.carried.context;
   const secrets = fluxNodeSecretInputs(spec.inputs, inputs);
-  const options = resolveFluxNodeOptions(spec.options, run.carried.options);
+  const goal = fillFluxNodeGoal(spec.goal, fluxNodeSecretGoalInputs(inputs, secrets.names));
+  if (!goal.ok) throw new Error(`fluxnode.goal_unfilled: ${goal.issues.map((issue) => issue.code).join(", ")}`);
+  const start = context.startLocationOf(spec);
+  const taskId = automationStudioAnswerFirstTaskKey({
+    instructionText: goal.value,
+    startLocation: start,
+    ...(asked?.taskIdentity === "words" ? {} : { callerKey: run.carried.taskKey ?? fluxNodeCallerKey({ name: spec.name, specHash: registered.specHash }) })
+  });
+  const callerLayers = fluxNodeCallerSettingsLayers({ context: asked, spec, run: run.carried });
+  const resolvedSettings = await SettingsCallerFrame.within(
+    callerLayers,
+    async () => await resolveSettingsForRun(context.service, {
+      projectId: registered.projectId,
+      flowId: registered.flowId,
+      taskId,
+      ...(run.owner.principal === "person" ? { personId: run.owner.actorUserId } : {})
+    })
+  );
+  const { options, rawRetries, overrides: resolvedOverrides, hasOverrides } = fluxNodeResolvedSettingsView(resolvedSettings, { specOverrides: spec.overrides, runOverrides: run.carried.overrides });
   run.budgetUsd = options.budgetUsd;
-  const resolved = await resolveFluxNodeOverrides(spec.overrides, run.carried.overrides);
-  const hasOverrides = spec.overrides !== undefined || run.carried.overrides !== undefined;
-  run.overridesDigest = hasOverrides ? resolved.digest : undefined;
-  const frame = fluxNodeRunOverridesFrame(resolved.overrides, options.retries, run.overridesDigest);
+  const digest = await fluxNodeOverridesDigest(resolvedOverrides);
+  const judgeDigest = await fluxNodeJudgeDigest(resolvedOverrides);
+  run.overridesDigest = hasOverrides ? digest : undefined;
+  const frame = fluxNodeRunOverridesFrame(resolvedOverrides, options.retries, run.overridesDigest);
   // A Flow last judged on other criteria is judged again, since an exact replay is otherwise taken without the judge.
-  const judgeChanged = (context.judgedWith?.(registered.flowId) ?? (await resolveFluxNodeOverrides(undefined, undefined)).judgeDigest) !== resolved.judgeDigest;
+  const judgeChanged = (context.judgedWith?.(registered.flowId) ?? (await fluxNodeJudgeDigest(EMPTY_OVERRIDES))) !== judgeDigest;
   const bridge = spec.outputs !== undefined || spec.hasCheck ? fluxNodeCheckBridge(run, spec, inputs) : undefined;
-  const personAsk = fluxNodePersonSink(run, resolved.overrides.deadlines.personWaitMs ?? context.personWaitMs, context.now);
+  const personAsk = fluxNodePersonSink(run, resolvedOverrides.deadlines.personWaitMs ?? context.personWaitMs, context.now);
   const pinned = await context.pins?.begin(registered, options.mode, run.runId);
   // The Flow the attempt works in: the FluxNode's own, or beside it while it is pinned.
   const on: FluxNodeRegisteredSpec = pinned ? { ...registered, flowId: pinned.flowId } : registered;
@@ -172,13 +196,19 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   });
   // A words-keyed run gives the attempt no key; the binding's marker stays (`./caller-key.ts`).
   run.carried.taskKey = callerOptions.taskKey ?? run.carried.taskKey;
-  // The offline settings the run brings (client, spec, run), set around the engine call and read back for the result.
-  const layers = fluxNodeOfflineSettingsLayers({ context: asked, spec: spec.options, run: run.carried.options });
-  const settings = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => await automationStudioOfflineSettingsFor(context.service, on.projectId));
+  const applied: Record<string, { value?: JsonValue; why: string }> = {};
+  if (rawRetries < FLUXNODE_MIN_RETRIES) applied["retries"] = { value: options.retries, why: `Retries are at least ${FLUXNODE_MIN_RETRIES}.` };
+  if (callerOptions.judge !== undefined && callerOptions.judge !== options.judge) {
+    applied["judge"] = {
+      value: callerOptions.judge,
+      why: judgeChanged && options.judge !== "off" ? "Judge criteria changed since the last judged run." : "Declared outputs have no check function, so auto runs the judge."
+    };
+  }
+  const runSettings = fluxNodeRunSettingsProvenance(resolvedSettings, applied);
+  run.settings = runSettings;
+  const settings = fluxNodeOfflineSettingsOf(runSettings);
   // The clients the run may act in: the one it names, and only a person's own (`runtime/client-gateway-transport.ts`).
   const acting = { ...(asked?.clientSessionId === undefined ? {} : { sessionId: asked.clientSessionId }), ...(run.owner.principal === "person" ? { operatorUserId: run.owner.actorUserId } : {}) };
-  const goal = fillFluxNodeGoal(spec.goal, fluxNodeSecretGoalInputs(inputs, secrets.names));
-  if (!goal.ok) throw new Error(`fluxnode.goal_unfilled: ${goal.issues.map((issue) => issue.code).join(", ")}`);
   const attempt = { over: false };
   const stopListening = fluxNodeStepEvents(run);
   const stopSessions = fluxNodeSessionRuns(run, on);
@@ -194,7 +224,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const allowance = context.heldAllowanceMs === undefined ? undefined : new AutomationStudioHeldRunAllowance(context.heldAllowanceMs, () => { parked = true; });
   try {
     if (!run.stopRequested) {
-      await runWithAutomationStudioRunSecrets(secrets.values, async () => await runWithAutomationStudioRunOverrides(frame, async () => {
+      await SettingsCallerFrame.within(callerLayers, async () => await runWithAutomationStudioRunSettings(resolvedSettings, async () => await runWithAutomationStudioRunSecrets(secrets.values, async () => await runWithAutomationStudioRunOverrides(frame, async () => {
         await context.flows.instruct(on, goal.value, asked?.evidence?.recordingIds);
         if (asked?.conversationId !== undefined && !(await fluxNodeNoteConversation(context.service, on.projectId, asked.conversationId, on.flowId))) {
           run.tell({ type: "step", flowId: on.flowId, stepId: "fluxnode.conversation", label: "Core could not note this run on its chat thread, so the thread may not show it. The run goes on.", state: "failed" });
@@ -202,7 +232,6 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
         if (run.stopRequested) return;
         // Core closing stops the attempt itself, and keeps it (header); only a Stop cancels it.
         run.whenStopped(() => { if (!run.interruptedByClose) cancelUntilLanded(context.service, on, attempt); });
-        const start = context.startLocationOf(spec);
         const call = async () => await context.service.generateFlowBootstrapAdaptation({
           projectId: on.projectId, flowId: on.flowId, caller: run.payer ?? context.modelCaller, authoringMode: "answer-first",
           ...fluxNodeAttemptRequest(spec, asked), ...(start === undefined ? {} : { startLocation: start })
@@ -210,7 +239,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
         const engine = async () => await AutomationStudioTaskAttemptPlace.withClosing(context.closing, async () => await AutomationStudioAnswerFirstOpenedAttempt.within(opened, async () => await AutomationStudioHeldRunAllowance.within(allowance, call)));
         let generated: Awaited<ReturnType<typeof engine>>;
         try {
-          generated = await AutomationStudioOfflineSettingsCallerLayers.within(layers, async () => (Object.keys(acting).length ? await ClientGatewayRuntimeTransport.actingFor(acting, engine) : await engine()));
+          generated = Object.keys(acting).length ? await ClientGatewayRuntimeTransport.actingFor(acting, engine) : await engine();
         } catch (error) {
           // The Flow has recordings and the offline engine could not run it on them: the run fails with that cause,
           // after its attempt's answer was stored (header). Any other throw is Core failing, which the caller ends.
@@ -232,7 +261,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
         if (answered?.attempt.runId !== undefined) run.segmentRunId = answered.attempt.runId;
         // A setup step travels under the result type (`../answer-first/setup/setup-needed.ts`); read by its status, without loading the attempt from here.
         setup = (generated as { status?: unknown }).status === "setup_needed" ? generated as unknown as AutomationStudioAnswerFirstSetupNeeded : undefined;
-      }));
+      }))));
     }
   } finally {
     attempt.over = true;
@@ -241,7 +270,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
     offline.stop();
     if (timer !== undefined) clearTimeout(timer);
   }
-  if (engineFailed) return await offlineEngineFailed({ attemptId: opened.attemptId, context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest: resolved.judgeDigest });
+  if (engineFailed) return await offlineEngineFailed({ attemptId: opened.attemptId, context, run, registered, on, spec, inputs, bridge, resumeHandle, offline, settings, pinned, mode: options.mode, judgeDigest });
   // A carry-on whose attempt never opened again is handed back and told as it stood (header); any other attempt without an answer is read where it was kept.
   const unopened = answered || !(setup || run.stopRequested) ? undefined : await carriedOnUnopened(on);
   const kept = answered || unopened ? undefined : await fluxNodeKeptAttempt(context.service, on, opened.attemptId ?? run.carriesAttemptId);
@@ -252,7 +281,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || worked }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
-  return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest: resolved.judgeDigest };
+  return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest };
 }
 
 /**

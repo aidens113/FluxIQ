@@ -17,14 +17,16 @@
 // it kept, which the start then checks as a new run's (`./create-fluxnode-service.ts`). Without them it is refused in the
 // words it waits with, and stays waiting. A run that still holds its secret inputs takes none.
 
-import { FLUXNODE_PIPELINE_OVERRIDES_MESSAGE, fillFluxNodeGoal, resolveFluxNodeOptions, type FluxNodeRunRequest, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_PIPELINE_OVERRIDES_MESSAGE, fillFluxNodeGoal, type FluxNodeRunRequest, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
+import { SettingsCallerFrame, resolveSettingsForRun } from "../../../settings/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import type { FluxNodeRun, FluxNodeRunCarried } from "./fluxnode-run.ts";
 import { FluxNodeBoundFlowRefused } from "./bound-flow/index.ts";
 import { fluxNodeOfFlow, type FluxNodeOfFlowSource } from "./by-flow/index.ts";
 import type { FluxNodeCaller, FluxNodeServiceRefusal } from "./fluxnode-service.ts";
 import type { FluxNodeHomes } from "./homes/index.ts";
+import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView } from "./overrides-frame.ts";
 import { isRegisteredPipeline, type FluxNodeRegistered } from "./pipeline/index.ts";
 import { fluxNodeKnownFlow } from "./run-context/index.ts";
 import type { FluxNodeRunRegistry } from "./run-registry.ts";
@@ -106,7 +108,7 @@ async function resumed(given: FluxNodeTargetSource, caller: FluxNodeCaller, requ
   if (!again) return { refusal: { code: "unknown_run", message: "That run's FluxNode is no longer registered here, so it cannot be continued." } };
   // The same inputs, key, options, overrides and context; a correlation id given now ties this run in, else the first one's.
   const first = held.run.carried;
-  const options = request.addBudgetUsd === undefined ? first.options : raised(again, first, request.addBudgetUsd);
+  const options = request.addBudgetUsd === undefined ? first.options : await raised(given, held.run, again, first, request.addBudgetUsd);
   if (options === "too_much") return { refusal: { code: "invalid_request", message: `A run's budget cannot go above ${MOST_BUDGET_USD} US dollars.` } };
   // The attempt it goes on with: a pipeline's map steps are runs of their own, and a run that never reached its attempt names none.
   const attemptId = isRegisteredPipeline(again) ? undefined : held.run.result?.attemptId;
@@ -132,7 +134,17 @@ function givenAgain(run: FluxNodeRun, secretInputs: JsonObject | undefined): { i
 }
 
 /** The first run's options with its budget raised by `add`, or `too_much` past the contract's ceiling. */
-function raised(registered: FluxNodeRegistered, first: FluxNodeRunCarried, add: number): FluxNodeRunCarried["options"] | "too_much" {
-  const budgetUsd = resolveFluxNodeOptions(isRegisteredPipeline(registered) ? undefined : registered.spec.options, first.options).budgetUsd + add;
+async function raised(given: FluxNodeTargetSource, run: FluxNodeRun, registered: FluxNodeRegistered, first: FluxNodeRunCarried, add: number): Promise<FluxNodeRunCarried["options"] | "too_much"> {
+  let base = run.budgetUsd ?? (typeof run.settings?.["budgetUsd"]?.value === "number" ? run.settings["budgetUsd"].value : undefined);
+  if (base === undefined) {
+    const callerLayers = fluxNodeCallerSettingsLayers({ context: first.context, spec: isRegisteredPipeline(registered) ? undefined : registered.spec, run: first });
+    const resolved = await SettingsCallerFrame.within(callerLayers, async () => await resolveSettingsForRun(given.service, {
+      projectId: run.target.projectId,
+      flowId: run.target.flowId,
+      ...(run.owner.principal === "person" ? { personId: run.owner.actorUserId } : {})
+    }));
+    base = fluxNodeResolvedSettingsView(resolved).options.budgetUsd ?? FLUXNODE_DEFAULT_BUDGET_USD;
+  }
+  const budgetUsd = base + add;
   return budgetUsd > MOST_BUDGET_USD ? "too_much" : { ...(first.options ?? {}), budgetUsd };
 }

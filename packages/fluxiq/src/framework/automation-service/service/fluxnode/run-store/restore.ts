@@ -34,7 +34,7 @@ export function fluxNodeRunRestored(record: FluxNodeRunRecord, resumeHandle: str
   const result = asRead(record);
   // Noted before it is restored as ended, so the record written again keeps it.
   if (typeof record.attemptId === "string" && ID.test(record.attemptId)) run.attemptKept(record.attemptId);
-  run.restore(record.events.map((event) => asTold(event, result)), result, record.budgetUsd);
+  run.restore(record.events.map((event) => asTold(event, result)), result, record.budgetUsd, record.settings);
   run.segmentRunId = typeof record.segmentRunId === "string" ? record.segmentRunId : undefined;
   if (!record.result) run.end(interrupted(record, resumeHandle, now()));
   return run;
@@ -70,6 +70,7 @@ function interrupted(record: FluxNodeRunRecord, resumeHandle: string, at: number
     verdict: { label: "unverified" }, path: "explored", cost: { calls: 0, tokens: 0, usd: 0 },
     timings: { startedAt: record.startedAt, endedAt, durationMs: endedAt - record.startedAt }, projectId: target.projectId,
     ...(typeof record.attemptId === "string" && ID.test(record.attemptId) ? { attemptId: record.attemptId } : {}),
-    ...(record.carried.correlationId === undefined ? {} : { correlationId: record.carried.correlationId })
+    ...(record.carried.correlationId === undefined ? {} : { correlationId: record.carried.correlationId }),
+    ...(record.settings === undefined ? {} : { settings: structuredClone(record.settings) })
   });
 }
