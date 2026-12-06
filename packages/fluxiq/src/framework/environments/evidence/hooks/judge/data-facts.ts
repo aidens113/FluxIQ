@@ -13,8 +13,22 @@ export function environmentDataFacts(data: JsonValue): JsonValue {
   if (!isObject(data) || typeof data.captured !== "number" || !Array.isArray(data.rows)) return data;
   const said: JsonObject = {};
   for (const name of ["captured", "coverage", "columns", "asked", "namesReadAsOtherColumns"] as const) if (data[name] !== undefined) said[name] = data[name];
+  if (data.captured === 1 && isSmallScalarRows(data.rows)) said.rows = data.rows;
   if (isObject(data.leftOutByConditions) && data.leftOutByConditions.total !== undefined) said.leftOutByConditions = data.leftOutByConditions.total;
   return said;
+}
+
+function isSmallScalarRows(rows: readonly JsonValue[]): boolean {
+  if (rows.length !== 1) return false;
+  const row = rows[0];
+  const isSmallCell = (cell: JsonValue | undefined): boolean =>
+    cell === null || typeof cell === "number" || typeof cell === "boolean" || (typeof cell === "string" && cell.length <= 200);
+  if (Array.isArray(row)) return row.length >= 1 && row.length <= 2 && row.every(isSmallCell);
+  if (isObject(row)) {
+    const entries = Object.entries(row);
+    return entries.length >= 1 && entries.length <= 2 && entries.every(([, cell]) => isSmallCell(cell));
+  }
+  return false;
 }
 
 function isObject(value: JsonValue | undefined): value is JsonObject {

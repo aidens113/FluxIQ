@@ -217,7 +217,7 @@ async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonO
   });
   if (offlineUnchanged !== undefined) return offlineUnchanged;
   // The declaration the completion carries is applied first, as the tool would apply it (`../result-processing/completion.ts`).
-  const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing);
+  const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing, result);
   if (declared && finishWithBest !== true) {
     const { state } = run.completion;
     const sameEvidence = declaredRefusals.get(run) === evidenceKey;

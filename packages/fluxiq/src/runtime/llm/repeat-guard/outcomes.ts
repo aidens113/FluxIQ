@@ -450,6 +450,15 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   const unshown = new Map<string, string>();
   // Failures that named a precondition, by key, with what they named: lifted on every page once a call meets it (header, t587).
   const awaiting = new Map<string, AutomationStudioLlmEvidencePrecondition[]>();
+  // Failures where an action moved the view (`afterViewDigest !== beforeViewDigest`, e.g. a mid-action overlay appeared), keyed with the before-view digest so an intervening dismissal restoring that digest clears them.
+  const failedWithViewChange = new Map<string, string>();
+  const clearChangedFailures = (restoredState: string): void => {
+    for (const [at, on] of failedWithViewChange) {
+      if (on !== restoredState) continue;
+      failedWithViewChange.delete(at);
+      outcomes.delete(at);
+    }
+  };
   // Lifts every failure a call that ran meets; answers whether it lifted one whose meeting changed the build's state.
   const met = (call: AutomationStudioLlmEvidenceCallOutcome): boolean => {
     let changedState = false;
@@ -547,17 +556,24 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       // A refusal that invites its resend, the first under this key: no failure, so the identical call runs once more (header, t650).
       if (call.refused && resends.admits(at, call.answer)) {
         outcomes.delete(at);
+        failedWithViewChange.delete(at);
         unshown.delete(at);
         awaiting.delete(at);
         return;
       }
-      if (!call.refused) showed(state);
+      if (!call.refused) {
+        showed(state);
+        if (call.stateAfter !== undefined) clearChangedFailures(call.stateAfter);
+      }
       const sameResult = !viewAdvance && !failed && !changedNothing && call.stateAfter !== undefined && endedOn.get(at) === call.stateAfter;
       if (!failed && !changedNothing && call.stateAfter !== undefined) endedOn.set(at, call.stateAfter);
       if ((!failed && !changedNothing && !sameResult) || retryLater || (call.ownRetestBound === true && call.effectApplied)) {
         outcomes.delete(at);
+        failedWithViewChange.delete(at);
         return;
       }
+      if (failed && call.stateAfter !== undefined && call.stateAfter !== state) failedWithViewChange.set(at, state);
+      else failedWithViewChange.delete(at);
       const handleUnshown = failed && (HANDLE_UNSHOWN.test(call.resultReason ?? "") || (call.refused && namesUnshownHandle(call.answer)));
       if (handleUnshown) unshown.set(at, state);
       else unshown.delete(at);
@@ -615,6 +631,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     clearTool(toolId) {
       const prefix = `${toolId}\u0000`;
       for (const entryKey of outcomes.keys()) if (entryKey.startsWith(prefix)) outcomes.delete(entryKey);
+      for (const entryKey of failedWithViewChange.keys()) if (entryKey.startsWith(prefix)) failedWithViewChange.delete(entryKey);
       for (const entryKey of endedOn.keys()) if (entryKey.startsWith(prefix)) endedOn.delete(entryKey);
       for (const entryKey of awaiting.keys()) if (entryKey.startsWith(prefix)) awaiting.delete(entryKey);
       for (const entryKey of unshown.keys()) if (entryKey.startsWith(prefix)) unshown.delete(entryKey);

@@ -103,8 +103,8 @@ export type ClientGatewayTraceStateSaid = { readonly from: "update" | "answer"; 
 /** What a client showed at one moment, as the domain reads it: where that is, as an opaque string, and the domain's own state, which Core hands back and never reads. */
 export type ClientGatewayTraceStateSight = { readonly position: string; readonly state: unknown };
 
-/** A command with what the run showed when it was sent; `null` when nothing says. */
-export type ClientGatewayTraceStateCommand = { readonly operation: ClientGatewayTraceOperation; readonly sight: ClientGatewayTraceStateSight | null };
+/** A command with what the run showed when it was sent; `null` when nothing says. `optional` marks an optional interruption-dismissal step whose argument mismatch does not poison subsequent absolute place transitions. */
+export type ClientGatewayTraceStateCommand = { readonly operation: ClientGatewayTraceOperation; readonly sight: ClientGatewayTraceStateSight | null; readonly optional?: boolean | undefined };
 
 /** What a recorded answer would stand between: the command's own sight, and the recorded call it answered. */
 export type ClientGatewayTraceStateBetween = { readonly sight: ClientGatewayTraceStateSight | null; readonly recorded: ClientGatewayTraceStateRecordedCall };

@@ -25,12 +25,13 @@ export function automationStudioAnswerFirstAmendProcessing(result: AutomationStu
     ...(evidence?.filters ? { filters: evidence.filters } : {}),
     ...(allPartsCaptured ? { completeCoverage: true } : {})
   });
+  const setEvidence = bound === undefined ? undefined : withFeedbackBindings(JSON.parse(JSON.stringify(bound)) as JsonObject, result.columnAliases?.() ?? []);
   return automationStudioAnswerFirstWithRowFilterNote({
     kind: "llm_evidence_tool_execution", effectApplied: false,
     resultCode: readiness.state === "missing-evidence" ? readiness.code : "result_processing.set",
     evidence: {
       ok: readiness.state !== "missing-evidence", changed: amended.changed,
-      ...(bound === undefined ? {} : { set: JSON.parse(JSON.stringify(bound)) as JsonObject }),
+      ...(setEvidence === undefined ? {} : { set: setEvidence }),
       ...(evidence === undefined ? {} : { read: evidence.collected, leftOut: evidence.leftOut, repeats: evidence.repeats, cut: evidence.cut, kept: evidence.kept, filters: preview.filters ?? [] }),
       ...(readiness.state === "missing-evidence" ? { code: readiness.code, said: readiness.reason } : {}),
       // Where the rows hold the request's columns, when the framework placed any under other keys (t1074).
@@ -43,4 +44,19 @@ export function automationStudioAnswerFirstAmendProcessing(result: AutomationStu
       rows: preview.rows,
     }
   }, value);
+}
+
+function withFeedbackBindings(bound: JsonObject, aliases: readonly { asked: string; field: string }[]): JsonObject {
+  const declaration = bound.declaration;
+  if (!declaration || typeof declaration !== "object" || Array.isArray(declaration)) return bound;
+  const rawBindings = (declaration as JsonObject).bindings;
+  if (!rawBindings || typeof rawBindings !== "object" || Array.isArray(rawBindings)) return bound;
+  const bindings: JsonObject = {};
+  for (const [written, target] of Object.entries(rawBindings as JsonObject)) {
+    bindings[written] = typeof target === "string" && written !== target ? `${written} <- ${target}` : target;
+  }
+  for (const { asked, field } of aliases) {
+    if (asked !== field) bindings[asked] = `${asked} <- ${field}`;
+  }
+  return { ...bound, declaration: { ...(declaration as JsonObject), bindings } };
 }

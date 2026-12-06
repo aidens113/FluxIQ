@@ -116,7 +116,10 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
     if (steer) steered.add(key);
     seen.add(key);
     try {
-      await input.repair({ offlineCheck: { said: REPAIR_SAID, result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars), ...(steer ? { repeated: STEER_SAID } : {}) } });
+      const outcome = await input.repair({ offlineCheck: { said: REPAIR_SAID, result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars), ...(steer ? { repeated: STEER_SAID } : {}) } });
+      if (outcome && typeof outcome === "object" && (outcome as { unchangedStop?: boolean }).unchangedStop === true) {
+        return said({ simulation, report }, "The same Flow kept failing the same way with no draft change, so the offline repair stopped. The result stands as it was found.");
+      }
     } catch (error) {
       if (!input.stopped()) throw error;
     }

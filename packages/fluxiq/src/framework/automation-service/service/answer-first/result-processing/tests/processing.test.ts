@@ -198,6 +198,7 @@ describe("core.set_result_processing in an attempt", () => {
     const f = automationStudioAnswerFirstResultFeed({
       instructionText: goal,
       readRowsKey: "read.extracted",
+      processingReferenceTimeMs: Date.UTC(2030, 0, 10, 12),
       processing: automationStudioAnswerFirstTaskProcessing({ instructionText: goal, declared: {}, kept: undefined, legacy: false })!
     });
     const value = { node: "commands.find", parameters: { read: { fields: { code: ".code" } } } };
@@ -216,5 +217,77 @@ describe("core.set_result_processing in an attempt", () => {
     });
     expect(refusal).toBeUndefined();
     expect(f.readiness()).toEqual({ state: "not-applicable" });
+  });
+
+  it("allows complete with process: null for non-tabular word-answer requests even after exploratory scalar read processing was set (MDN/YouTube Wave 8)", async () => {
+    const { automaticFeed } = await import("../../result-feed/tests/automatic-support.ts");
+    const auto = automaticFeed({});
+    auto.read("r1", [{ value: "reduce(callbackFn, initialValue)" }], { schemaVersion: "0.1", fields: [{ id: "value", label: "Value", valueType: "string" }] });
+    const run = { result: auto.feed, trail: [] };
+    automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "set.1",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: {}, why: "Read syntax row." }
+    });
+    expect(auto.feed.readiness()).toEqual({ state: "ready" });
+
+    const refusal = automationStudioAnswerFirstApplyCompletionProcessing(
+      run,
+      "complete.prose",
+      { process: null, why: "Prose explanation with no requested table." },
+      { answer: "Takes callbackFn and initialValue and returns the final accumulated value." }
+    );
+    expect(refusal).toBeUndefined();
+    expect(auto.feed.readiness()).toEqual({ state: "not-applicable" });
+  });
+
+  it("keeps already-valid set_result_processing on tabular tasks when complete omits or nulls process to retain it", async () => {
+    const { automaticFeed } = await import("../../result-feed/tests/automatic-support.ts");
+    const auto = automaticFeed({ columns: ["title"] });
+    auto.read("r1", [{ id: "1", title: "Alpha", price: "$5", promoted: false, date: "2030-01-01" }]);
+    const run = { result: auto.feed, trail: [] };
+    const set = automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "set.tab",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { columns: ["title", "price"], where: [{ field: "promoted", equals: false }] }, why: "Filter and show asked columns." }
+    });
+    expect(set.resultCode).toBe("result_processing.set");
+
+    expect(automationStudioAnswerFirstApplyCompletionProcessing(run, "complete.omit", { why: "Keep active processing." })).toBeUndefined();
+    expect(automationStudioAnswerFirstApplyCompletionProcessing(run, "complete.null", { process: null, why: "Already configured." })).toBeUndefined();
+    expect(auto.feed.readiness()).toEqual({ state: "ready" });
+    expect(auto.feed.boundProcessing()).toMatchObject({ columns: ["title", "price"], where: [{ field: "promoted", equals: false }] });
+  });
+
+  it("shows output-alias mappings (name <- h3) clearly in set.declaration.bindings feedback without mutating stored schema bindings (Company Website Wave 8)", async () => {
+    const goal = "List each engineer, with columns name and role.";
+    const f = automationStudioAnswerFirstResultFeed({
+      instructionText: goal,
+      readRowsKey: "read.extracted",
+      processingReferenceTimeMs: Date.UTC(2030, 0, 10, 12),
+      processing: automationStudioAnswerFirstTaskProcessing({ instructionText: goal, declared: {}, kept: undefined, legacy: false })!
+    });
+    const schema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "h3", label: "h3 (name)", valueType: "string" },
+        { id: "p_1", label: "p_1 (role)", valueType: "string" }
+      ]
+    };
+    const rows = [{ h3: "Tomasz", p_1: "Technical Director" }];
+    const value = { node: "env.read_list", parameters: { read: { fields: { h3: ".h3", p_1: ".p" } } } };
+    f.expect({ kind: "add", position: 1, intermediate: false });
+    f.called({ callId: "r1", toolId: "core.run_node", value }, { kind: "llm_evidence_tool_execution", effectApplied: false, evidence: { read: { extracted: rows, listKey: "team" } } }, { rows, schema, datasetId: "d1", invalidCount: 0, truncated: false });
+    f.draft([{ id: "r1", callId: "r1", position: 1, iteration: 1, disposition: "kept", proposes: true, effect: "observe", input: value, toolId: "core.run_node", actionId: "env.read_list" } as AutomationStudioFlowDraftStep]);
+    const run = { result: f, trail: [] };
+    const answer = automationStudioAnswerFirstResultProcessingCall(run, {
+      callId: "set.alias",
+      toolId: AUTOMATION_STUDIO_LLM_SET_RESULT_PROCESSING_TOOL_ID,
+      value: { process: { columns: ["h3", "p_1"] }, why: "Select name and role columns." }
+    });
+    const bindings = ((answer.evidence as JsonObject).set as { declaration?: { bindings?: Record<string, string> } }).declaration?.bindings;
+    expect(bindings).toMatchObject({ h3: "h3", p_1: "p_1", name: "name <- h3", role: "role <- p_1" });
+    // Stored/bound declaration keeps strict field IDs:
+    expect(f.boundProcessing()?.declaration?.bindings).toEqual({ h3: "h3", p_1: "p_1" });
   });
 });

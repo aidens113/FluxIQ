@@ -21,6 +21,10 @@ export function automationStudioFlowDraftMarkDeadEnds(
   let index = 0;
   while (index < ordered.length) {
     const step = ordered[index]!;
+    if (isInitialEntryStep(step) && ordered.slice(index + 1).some((later) => later.disposition === "kept")) {
+      index += 1;
+      continue;
+    }
     // A detour starts where a press left the state it found. A press that left it as it was -- opening a form the
     // digest does not see, typing into a field -- went nowhere to come back from: taken for a detour, the opening and
     // the note a form's lasting press then sent were left out (t1037 phase 2, the library card's note).
@@ -37,6 +41,10 @@ export function automationStudioFlowDraftMarkDeadEnds(
     }
     index = returned + 1;
   }
+}
+
+function isInitialEntryStep(step: AutomationStudioFlowDraftStep): boolean {
+  return step.callId === "initial.core.run_node" || step.callId?.startsWith("initial.") === true;
 }
 
 /** The position in `ordered`, after `from`, of the last step whose state after is `state`; -1 when none. */

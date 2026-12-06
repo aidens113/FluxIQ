@@ -143,6 +143,26 @@ describe("the offline engine after the draft", () => {
     expect(notes.at(-1)).toMatch(/kept failing the same way/u);
   });
 
+  it("stops immediately without re-running offline check when repair returns unchangedStop after no draft edit", async () => {
+    let checks = 0;
+    const seenRepairs: JsonObject[] = [];
+    const { result, notes } = await staged({
+      check: async () => {
+        checks += 1;
+        return ran(recording("recording.two", "failed", 2));
+      },
+      repair: async (note) => {
+        seenRepairs.push(note);
+        return { unchangedStop: true };
+      },
+      draftKey: () => "the same draft"
+    });
+    expect(checks).toBe(1);
+    expect(seenRepairs).toHaveLength(1);
+    expect(result.simulation).toEqual({ verdict: "failed", flags: 1 });
+    expect(notes.at(-1)).toMatch(/no draft change/u);
+  });
+
   it("checks but never repairs a budget-out or a spent purse, and neither checks nor repairs again after a Stop during the repair", async () => {
     let checked = 0;
     const failing = async () => {

@@ -4,6 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answer-first/act-record/index.ts";
+import { automationStudioAnswerFirstResultFeed } from "../../result-feed/index.ts";
+import { automationStudioAnswerFirstTaskProcessing } from "../../result-processing/index.ts";
 import { automationStudioAnswerFirstRoundNote } from "../round-note.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../state.ts";
 
@@ -195,5 +197,25 @@ describe("failing step identity in core.attempt_note", () => {
       keptRows: 9
     });
     expect(JSON.stringify(note?.resultProcessing)).not.toMatch(/\b(page|site|browser|click|url)\b/iu);
+  });
+
+  it("drops stale rowsKept.handles after feed.clearRowHandles() on round reset", () => {
+    const feed = automationStudioAnswerFirstResultFeed({
+      instructionText: "List items.",
+      readRowsKey: "read.extracted",
+      processing: automationStudioAnswerFirstTaskProcessing({ instructionText: "List items.", declared: {}, kept: undefined, legacy: false })!
+    });
+    feed.expect({ kind: "add", position: 1, intermediate: false });
+    feed.called(
+      { callId: "r1", toolId: "core.run_node", value: { node: "example.read" } },
+      { kind: "llm_evidence_tool_execution", effectApplied: false, evidence: { data: { run: "rows-1" }, read: { extracted: [{ name: "Alpha" }], listKey: "items" } } },
+      { rows: [{ name: "Alpha" }], schema: { schemaVersion: "0.1", fields: [{ id: "name", label: "Name", valueType: "string" }] }, datasetId: "d1", invalidCount: 0, truncated: false }
+    );
+    expect(feed.rowHandles?.()).toEqual(["rows-1"]);
+    feed.clearRowHandles?.();
+    expect(feed.rowHandles?.()).toEqual([]);
+    const run = { ...runThatFailed(undefined), result: feed } as unknown as AutomationStudioAnswerFirstAttemptRun;
+    const note = automationStudioAnswerFirstRoundNote(run, undefined);
+    expect((note?.rowsKept as { handles?: unknown })?.handles).toBe("none");
   });
 });

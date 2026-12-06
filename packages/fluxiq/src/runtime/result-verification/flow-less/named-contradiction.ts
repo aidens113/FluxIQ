@@ -23,6 +23,7 @@ const NAMING_KINDS: ReadonlySet<string> = new Set(["kept_not_asked", "asked_miss
 /** Whether a reply's no names a contradiction (header); `true` for anything but a no. */
 export function automationStudioFlowLessNoNamesContradiction(diagnosis: AutomationStudioLlmDiagnosisFields | undefined): boolean {
   if (diagnosis?.answersRequest !== "no") return true;
+  if (Array.isArray(diagnosis.defects) && diagnosis.defects.length === 0 && diagnosis.explorationNeeded === false && diagnosis.patchNeeded === false) return false;
   if (said(diagnosis.observed)) return true;
   const checked = list(diagnosis.checked).flatMap((entry) => cell(entry) ?? []);
   return list(diagnosis.defects).some((defect) => {

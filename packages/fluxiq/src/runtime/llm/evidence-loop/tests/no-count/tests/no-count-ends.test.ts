@@ -100,9 +100,11 @@ describe("a loop with no loop signal", () => {
     expect(steers.length).toBeGreaterThan(0);
     expect(steers[0]).toMatchObject({ code: "llm_evidence_loop.loop_steered", pattern: "no_progress" });
     expect(steers.some((steer) => steer.decide !== undefined)).toBe(true);
-    // The decision is offered to a loop with no loop signal too, without asking a person nobody can reach.
-    const offered = ((decide.mock.calls as unknown as Array<[{ tools: ReadonlyArray<{ toolId: string }> }]>)[0]![0]).tools.map((tool) => tool.toolId);
-    expect(offered).toContain(AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID);
+    // The decision is offered once a loop check is waiting, without asking a person nobody can reach.
+    const call0Offered = ((decide.mock.calls as unknown as Array<[{ tools: ReadonlyArray<{ toolId: string }> }]>)[0]![0]).tools.map((tool) => tool.toolId);
+    expect(call0Offered).not.toContain(AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID);
+    const waitingCall = (decide.mock.calls as unknown as Array<[{ tools: ReadonlyArray<{ toolId: string }>; evidence: ReadonlyArray<{ toolId: string }> }]>).find((call) => call[0].evidence.some((entry) => entry.toolId === "core.loop_check"));
+    expect(waitingCall?.[0].tools.map((tool) => tool.toolId)).toContain(AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID);
     const ask = steers.find((steer) => steer.decide !== undefined)!.decide as JsonObject;
     expect(String(ask.instruction)).toContain("No person can be asked from here");
     expect(ask.offered).not.toContain("ask_person");

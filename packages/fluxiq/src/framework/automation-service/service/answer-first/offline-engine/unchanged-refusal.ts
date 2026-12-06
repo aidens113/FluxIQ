@@ -8,9 +8,8 @@ type CheckResult = Awaited<ReturnType<AutomationStudioAnswerFirstAttemptRun["com
 type Say = Parameters<typeof automationStudioAnswerFirstCompletionRefusedAgain>[0]["say"];
 
 /**
- * Refuses `complete` immediately before running the judge when `offlineFailedDraft`
- * holds a signature that still matches the current draft, unless `finishWithBest`
- * is explicitly set. Repeats climb the standard refusal ladder via `declaredRefusals`.
+ * Refuses `complete` (including `finish_with_best`) immediately before running the judge when `offlineFailedDraft`
+ * holds a signature that still matches the current draft. Repeats climb the standard refusal ladder via `declaredRefusals`.
  */
 export function automationStudioAnswerFirstOfflineFailedUnchanged(input: {
   run: Pick<AutomationStudioAnswerFirstAttemptRun, "steps" | "offlineFailedDraft" | "completion" | "decidedAt" | "tried" | "loopsCaught" | "refusalEndedRound" | "askPerson" | "stuck">;
@@ -21,8 +20,8 @@ export function automationStudioAnswerFirstOfflineFailedUnchanged(input: {
   sentAgain: (issueCodes: readonly string[]) => string;
   say: Say;
 }): CheckResult | undefined {
-  const { run, evidenceKey, declaredRefusals, finishWithBest, resultHolds, sentAgain, say } = input;
-  if (finishWithBest === true || run.offlineFailedDraft === undefined) return undefined;
+  const { run, evidenceKey, declaredRefusals, resultHolds, sentAgain, say } = input;
+  if (run.offlineFailedDraft === undefined) return undefined;
   if (automationStudioFlowDraftFlowSignature(run.steps) !== run.offlineFailedDraft.signature) return undefined;
 
   const code = "answer_first.offline_failed_unchanged";

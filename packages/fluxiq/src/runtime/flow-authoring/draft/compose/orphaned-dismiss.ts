@@ -31,6 +31,7 @@ function isOrphanCandidate(
   step: AutomationStudioFlowDraftStep,
   framework: ReadonlySet<AutomationStudioFlowDraftStep>
 ): boolean {
+  if (step.callId === "initial.core.run_node" || step.callId?.startsWith("initial.") === true) return false;
   if (!framework.has(step) || step.disposition !== "kept" || step.effect !== "mutate") return false;
   if ((step.acts?.length ?? 0) > 0 || step.toggle !== undefined || step.written === true || step.tookOffer === true) return false;
   const consequences = step.ranWith && "consequences" in step.ranWith ? step.ranWith.consequences : step.input.consequences;

@@ -141,7 +141,7 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       }, renames);
       return { readiness, processing: effectiveProcess, account: evaluated.account, summary, renames, storedRows };
     },
-    amend(process: JsonValue, why: string | undefined, schema: AutomationStudioRecordSchema | undefined, naming?: AutomationStudioAnswerFirstNaming): { ok: true; changed: boolean } | { ok: false; reason: string } {
+    amend(process: JsonValue, why: string | undefined, schema: AutomationStudioRecordSchema | undefined, naming?: AutomationStudioAnswerFirstNaming, options?: { allowClearToActionOnly?: boolean | undefined }): { ok: true; changed: boolean } | { ok: false; reason: string } {
       if (declaration === undefined) return { ok: false, reason: "This is a legacy task; use its existing processing tool." };
       if (process === null) {
         if (requiresData) return { ok: false, reason: "An explicit records/data-output requirement cannot be replaced by action-only N/A." };
@@ -149,7 +149,19 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
           readiness = { state: "not-applicable" };
           return { ok: true, changed: false };
         }
-        if (declaration.task.process !== undefined) return { ok: false, reason: "Action-only N/A cannot erase an existing data declaration, including invalid or unresolved criteria. Repair its evidence or binding explicitly." };
+        if (declaration.task.process !== undefined) {
+          if (options?.allowClearToActionOnly === true) {
+            if (!Number.isSafeInteger(declaration.revision + 1)) return { ok: false, reason: "The processing revision is invalid; repair its provenance." };
+            declaration = { ...declaration, revision: declaration.revision + 1, task: null };
+            cached = undefined;
+            bound = undefined;
+            stored = undefined;
+            named = undefined;
+            readiness = { state: "not-applicable" };
+            return { ok: true, changed: true };
+          }
+          return { ok: false, reason: "Action-only N/A cannot erase an existing data declaration, including invalid or unresolved criteria. Repair its evidence or binding explicitly." };
+        }
         if (!why?.trim()) return { ok: false, reason: "The first action-only declaration needs why explaining the requested goal has no data answer." };
         if (!Number.isSafeInteger(declaration.revision + 1)) return { ok: false, reason: "The processing revision is invalid; repair its provenance." };
         declaration = { ...declaration, revision: declaration.revision + 1, task: null };

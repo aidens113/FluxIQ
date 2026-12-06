@@ -375,4 +375,17 @@ describe("orphaned dismissal after a failed trigger (Bigbox Wave 5)", () => {
     });
     expect(words(withConsequences)).toEqual(["did_not_work", "in", "in"]);
   });
+
+  it("never prunes initial.core.run_node as dead_end when later kept steps depend on that entry place (Company Website Wave 8)", () => {
+    const steps: Step[] = [
+      step(1, { callId: "initial.core.run_node", input: { to: "/start" }, stateBefore: "S0", stateAfter: "S1" }),
+      step(2, { input: { target: "Accept" }, effectApplied: false, stateBefore: "S1", stateAfter: "S2" }),
+      step(3, { input: { target: "Close" }, interruption: true, stateBefore: "S2", stateAfter: "S0" }),
+      step(4, { input: { target: "Go deeper" }, stateBefore: "S0", stateAfter: "S3" }),
+      read(5, { reads: "L", stateBefore: "S3", stateAfter: "S3" })
+    ];
+    const composed = automationStudioFlowDraftCompose({ steps });
+    expect(composed[0]!.disposition).toBe("kept");
+    expect(words(composed)).toEqual(["in", "did_not_work", "dead_end", "in", "in"]);
+  });
 });

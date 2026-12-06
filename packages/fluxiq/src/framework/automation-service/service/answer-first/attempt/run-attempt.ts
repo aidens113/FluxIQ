@@ -315,13 +315,20 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
     },
     // A turn that ended on what would end the next one the same way has said so (`./rounds.ts`).
     repair: async (note) => {
-      if (run.repairEnded) return undefined;
+      if (run.repairEnded) return { unchangedStop: true };
+      const draftBefore = automationStudioFlowDraftFlowSignature(run.steps);
       run.offlineFailedDraft = {
-        signature: automationStudioFlowDraftFlowSignature(run.steps),
+        signature: draftBefore,
         failingSummary: offlineFailureSummary(note)
       };
       try {
-        return await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note));
+        run.result.clearRowHandles?.();
+        const ending = await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note));
+        if (automationStudioFlowDraftFlowSignature(run.steps) === draftBefore) {
+          run.repairEnded = true;
+          return { unchangedStop: true };
+        }
+        return ending;
       } finally {
         run.offlineFailedDraft = undefined;
       }
