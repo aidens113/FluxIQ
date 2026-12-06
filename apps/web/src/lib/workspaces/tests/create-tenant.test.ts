@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fluxiqLayoutV3Paths, initializeFluxIQLayoutV3, type FluxIQ } from "fluxiq";
+import { bindServerSettings, fluxiqLayoutV3Paths, initializeFluxIQLayoutV3, parseServerSettingsFile, type FluxIQ } from "fluxiq";
 import { HeldKeys } from "fluxiq/secret-keys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTenantFluxIQ } from "../create-tenant";
@@ -11,6 +11,7 @@ vi.mock("../initialize-storage", () => ({ initializeFluxIQWebStorage: ready }));
 const roots: string[] = [];
 beforeEach(() => { ready.mockReset(); });
 afterEach(async () => {
+  bindServerSettings({});
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -87,5 +88,12 @@ describe("existing-only tenant construction", () => {
     expect(await createTenantFluxIQ({ ...f.input, existingOnly: false })).toBe(f.fluxiq);
     expect((await stat(f.rootDir)).isDirectory()).toBe(true);
     expect(f.beforeOpen).not.toHaveBeenCalled();
+  });
+
+  it("refuses shared storage paths from the settings file layer over default and ignores legacy FLUXIQ_DATA_DIR", async () => {
+    const f = await fixture();
+    expect(await createTenantFluxIQ({ ...f.input, env: { FLUXIQ_DATA_DIR: "../shared" } })).toBe(f.fluxiq);
+    const shared = parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { storage: { dataDir: "../shared" } } } }), "fluxiq.settings.json").layer;
+    await expect(createTenantFluxIQ({ ...f.input, serverSettings: shared })).rejects.toThrow("workspaces.shared_storage_refused");
   });
 });

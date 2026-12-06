@@ -16,7 +16,7 @@ import { POST as dismissPairing } from "../client-gateway/dismiss-pairing/route"
 import { POST as firstProject } from "../client-gateway/first-project/route";
 import { GET as gatewaySnapshot } from "../client-gateway/snapshot/route";
 import { GET as panelChanges } from "../panel/changes/route";
-import { GET as getOfflineSettings, POST as setOfflineSettings } from "../panel/offline-settings/route";
+import { GET as getSettings, PUT as setSettings } from "../panel/settings/route";
 import { GET as fluxNodeGet, POST as fluxNodePost } from "../fluxnode/v1/[...path]/route";
 import { PUT as putTraceArtifact } from "../client-gateway/trace-artifacts/[sha256]/route";
 import { GET as inspectIo } from "../framework/io/route";
@@ -145,8 +145,11 @@ export const APP_ROUTE_CALLS: Readonly<Record<string, RouteCall>> = {
   "GET /api/fluxnode/v1/[...path] (runEvidence)": (caller) => fluxNodeGet(routeRequest(caller, "/api/fluxnode/v1/runs/run_1/evidence")),
   "POST /api/fluxnode/v1/[...path] (flowImport)": fluxNodeWrite("/flows/import", { flow: FLUXNODE_EXPORT }),
   "POST /api/fluxnode/v1/[...path] (flowExport)": (caller, target) => fluxNodePost(routeRequest(caller, "/api/fluxnode/v1/flows/export", { method: "POST", json: { flowId: "flow-1", home: { projectId: target.projectId } }, headers: { "sec-fetch-site": "same-origin" } })),
-  "GET /api/panel/offline-settings": (caller, target) => getOfflineSettings(routeRequest(caller, `/api/panel/offline-settings?projectId=${target.projectId}`)),
-  "POST /api/panel/offline-settings (workspace)": (caller) => setOfflineSettings(routeRequest(caller, "/api/panel/offline-settings", { method: "POST", json: { scope: "workspace", offlineEngine: false } })),
-  "POST /api/panel/offline-settings (project)": (caller, target) => setOfflineSettings(routeRequest(caller, "/api/panel/offline-settings", { method: "POST", json: { scope: "project", projectId: target.projectId, recordings: false } }))
+  "GET /api/panel/settings (behaviour)": (caller, target) => getSettings(routeRequest(caller, `/api/panel/settings?kind=behaviour&projectId=${target.projectId}`)),
+  "GET /api/panel/settings (access)": (caller, target) => getSettings(routeRequest(caller, `/api/panel/settings?kind=access&projectId=${target.projectId}`)),
+  "PUT /api/panel/settings (behaviour-workspace)": (caller) => setSettings(routeRequest(caller, "/api/panel/settings", { method: "PUT", json: { scope: "workspace", values: { offlineEngine: false } } })),
+  "PUT /api/panel/settings (behaviour-project)": (caller, target) => setSettings(routeRequest(caller, "/api/panel/settings", { method: "PUT", json: { scope: "project", projectId: target.projectId, values: { recordings: false } } })),
+  "PUT /api/panel/settings (access-workspace)": (caller) => setSettings(routeRequest(caller, "/api/panel/settings", { method: "PUT", json: { scope: "workspace", values: { "permissions.askAtStart": "always" } } })),
+  "PUT /api/panel/settings (access-project)": (caller, target) => setSettings(routeRequest(caller, "/api/panel/settings", { method: "PUT", json: { scope: "project", projectId: target.projectId, values: { "permissions.askAtStart": "always" } } }))
 };
 

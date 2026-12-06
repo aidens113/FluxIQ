@@ -71,6 +71,7 @@ export class AutomationStudioAnswerFirstAttemptStore {
 
   /** Writes this attempt, in its place if it is there already and at the end if not. */
   async save(projectId: string, flowId: string, record: AutomationStudioAnswerFirstAttemptRecord, options?: { sourceOwner?: object | undefined }): Promise<void> {
+    if (record.fluxNodeRunId !== undefined && (typeof record.fluxNodeRunId !== "string" || record.fluxNodeRunId.trim().length === 0)) throw new Error("Invalid FluxNode run id.");
     if (record.processingReferenceTimeMs !== undefined && (!Number.isSafeInteger(record.processingReferenceTimeMs) || record.processingReferenceTimeMs < 0)) throw new Error("Invalid processing reference time.");
     if (record.processing !== undefined && !readAutomationStudioAnswerFirstProcessingDeclaration(record.processing)) throw new Error("Invalid processing declaration.");
     if (record.resultEvidence !== undefined && !readAutomationStudioAnswerFirstResultEvidence(record.resultEvidence)) throw new Error("Invalid result page provenance.");
@@ -252,7 +253,8 @@ function withLatestCheckpoint(previous: AutomationStudioAnswerFirstAttemptRecord
 
 function readRecord(value: unknown): AutomationStudioAnswerFirstAttemptRecord | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const held = value as { attempt?: unknown; result?: unknown; tried?: unknown; steps?: unknown; candidateId?: unknown; draftKept?: unknown; replay?: unknown; provenWhole?: unknown; processingReferenceTimeMs?: unknown; processing?: unknown; resultEvidence?: unknown; publications?: unknown; judgeEvidence?: unknown; judgeEvidenceIssue?: unknown };
+  const held = value as { attempt?: unknown; fluxNodeRunId?: unknown; result?: unknown; tried?: unknown; steps?: unknown; candidateId?: unknown; draftKept?: unknown; replay?: unknown; provenWhole?: unknown; processingReferenceTimeMs?: unknown; processing?: unknown; resultEvidence?: unknown; publications?: unknown; judgeEvidence?: unknown; judgeEvidenceIssue?: unknown };
+  if (held.fluxNodeRunId !== undefined && (typeof held.fluxNodeRunId !== "string" || held.fluxNodeRunId.trim().length === 0)) return undefined;
   if (held.processingReferenceTimeMs !== undefined && (!Number.isSafeInteger(held.processingReferenceTimeMs) || (held.processingReferenceTimeMs as number) < 0)) return undefined;
   const processing = held.processing === undefined ? undefined : readAutomationStudioAnswerFirstProcessingDeclaration(held.processing);
   if (held.processing !== undefined && processing === undefined) return undefined;
@@ -272,6 +274,7 @@ function readRecord(value: unknown): AutomationStudioAnswerFirstAttemptRecord | 
   if (held.provenWhole !== undefined && typeof held.provenWhole !== "boolean") return undefined;
   return {
     attempt: attempt.attempt,
+    ...(typeof held.fluxNodeRunId === "string" ? { fluxNodeRunId: held.fluxNodeRunId } : {}),
     ...(held.processingReferenceTimeMs === undefined ? {} : { processingReferenceTimeMs: held.processingReferenceTimeMs as number }),
     ...(processing === undefined ? {} : { processing }),
     ...(resultEvidence === undefined ? {} : { resultEvidence }),

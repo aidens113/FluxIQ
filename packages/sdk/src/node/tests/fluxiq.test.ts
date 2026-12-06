@@ -1,5 +1,6 @@
 // The Node entry's `FluxIQ.connect`: a server credential used as given, a signing api-key proven by the key
 // exchange and never sent, and the Node conveniences (environment, chain) still resolving the server and key.
+import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import { afterEach, describe, expect, it } from "vitest";
 import { SdkError } from "../../errors/index.ts";
 import { generateKeyPair } from "../../keys/index.ts";
@@ -59,10 +60,27 @@ describe("FluxIQ.connect (Node)", () => {
 
   it("still finds the key through the chain and proves it", async () => {
     keyed = await startKeyedEngine({ scenario: checkedListingsScenario() });
-    const fluxiq = await FluxIQ.connect({ env: { FLUXIQ_ENDPOINT: keyed.engine.url, FLUXIQ_KEY: keyed.privateKeyPem }, cwd: process.cwd(), settings: { offlineEngine: false } });
+    const fluxiq = await FluxIQ.connect({ env: { FLUXIQ_ENDPOINT: keyed.engine.url, FLUXIQ_KEY: keyed.privateKeyPem }, cwd: process.cwd(), settings: { offlineEngine: false, budgetUsd: 0.5, deadlines: { llmCallMs: 25_000 }, startingHumanness: 20 } });
     await fluxiq.run(listingsNode(), { query: "lens hood", country: "UK", count: 3 });
     const start = keyed.engine.requests.find((request) => request.method === "POST" && request.path === "/api/fluxnode/v1/runs");
     expect(start?.bearer).toBe(true);
-    expect((start?.body as { context?: unknown }).context).toEqual({ clientSettings: { offlineEngine: false } });
+    expect((start?.body as { context?: unknown }).context).toEqual({ clientSettings: { offlineEngine: false, budgetUsd: 0.5, deadlines: { llmCallMs: 25_000 }, startingHumanness: 20 } });
+  });
+
+  it("refuses an access-only setting at connect time with a clear message", async () => {
+    const recorder = recordingFetch();
+    const error = await FluxIQ.connect({
+      credential: { type: "paired-client", token: "pair_9" },
+      env: { FLUXIQ_ENDPOINT: "https://fluxiq.example.org" },
+      cwd: process.cwd(),
+      fetch: recorder.fetch,
+      settings: { permissions: { askAtStart: "always" } } as unknown as FluxIQClientSettings
+    }).catch((caught: unknown) => caught);
+    expect(recorder.calls).toEqual([]);
+    expect(error).toBeInstanceOf(SdkError);
+    expect((error as SdkError).code).toBe("connection");
+    expect((error as SdkError).message).toContain("permissions.askAtStart");
+    expect((error as SdkError).message.toLowerCase()).toContain("client");
+    expect((error as SdkError).message).toMatch(/server's settings file or the panel/u);
   });
 });

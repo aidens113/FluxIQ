@@ -6,6 +6,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { automationStudioServerSettings, bindAutomationStudioServerSettings } from "../../../../../../runtime/run-settings/index.ts";
 import { automationStudioAnswerFirstFlowRun } from "../index.ts";
 import { flowRunFixture, LOANS_OUTPUT, savedStep } from "../../tests/fake-library-engine.ts";
 import { READ_LOANS, RENEW_LOAN } from "../../tests/fake-library.ts";
@@ -21,11 +22,10 @@ const SECRET = "the card number 4111";
 
 async function stepLog(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "fluxiq-stopped-note-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  const before = automationStudioServerSettings();
+  bindAutomationStudioServerSettings({ values: { ...before?.values, "server.llmStepLogDir": directory }, from: "stopped-note.test" });
   cleanups.push(async () => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindAutomationStudioServerSettings(before);
     await rm(directory, { recursive: true, force: true });
   });
   return directory;

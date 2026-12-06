@@ -1,5 +1,5 @@
 import type { AutomationStudioConversationCaller, AutomationStudioConversationModel } from "../../conversations/index.ts";
-import { AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "../models/index.ts";
+import { automationStudioLlmProviderDefaultModel, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "../models/index.ts";
 import { AUTOMATION_STUDIO_LLM_MAX_TIMEOUT_MS, AutomationStudioLlmProviderError } from "../provider-contract.ts";
 import { AUTOMATION_STUDIO_LLM_DEFAULT_MAX_RESPONSE_BYTES, AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_RESPONSE_BYTES } from "../provider-transport/index.ts";
 import { automationStudioAnthropicMessageBody } from "./request.ts";
@@ -15,7 +15,7 @@ export type AutomationStudioAnthropicPanelCommandOptions = {
 };
 
 export function createAutomationStudioAnthropicPanelCommandModel(options: AutomationStudioAnthropicPanelCommandOptions): AutomationStudioConversationModel {
-  const model = options.model ?? AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL;
+  const model = options.model ?? (automationStudioLlmProviderDefaultModel("anthropic") as AutomationStudioAnthropicModel);
   if (!isAutomationStudioAnthropicModel(model)) throw new AutomationStudioLlmProviderError("llm.provider_model_unsupported", "Unsupported Anthropic panel-command model.");
   const maxResponseBytes = options.maxResponseBytes ?? AUTOMATION_STUDIO_LLM_DEFAULT_MAX_RESPONSE_BYTES;
   if (!Number.isInteger(maxResponseBytes) || maxResponseBytes <= 0 || maxResponseBytes > AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_RESPONSE_BYTES) throw new AutomationStudioLlmProviderError("llm.provider_response_limit_invalid", "Anthropic response-byte limit is invalid.");

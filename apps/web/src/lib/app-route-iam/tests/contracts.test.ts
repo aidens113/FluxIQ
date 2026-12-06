@@ -163,18 +163,22 @@ describe("the app route IAM table", () => {
     expect(APP_ROUTE_IAM_CONTRACTS.filter((contract) => "api-key" in contract.callers).every((contract) => contract.path === "/api/fluxnode/v1/[...path]")).toBe(true);
   });
 
-  it("decides the panel's offline settings for a panel caller only, a project's on that project", () => {
-    expect(appRouteIamContract("GET", "/api/panel/offline-settings").resource.of({ projectId: "p" })).toEqual({ kind: "project", projectId: "p" });
-    expect(appRouteIamContract("GET", "/api/panel/offline-settings").resource.of({})).toEqual({ kind: "workspace" });
-    expect(appRouteIamContract("POST", "/api/panel/offline-settings", "workspace")).toMatchObject({ callers: { panel: "programs.write" }, action: "studio:SetWorkspaceOfflineSettings" });
-    const project = appRouteIamContract("POST", "/api/panel/offline-settings", "project");
-    expect([project.callers, project.resource.of({ projectId: "p" })]).toEqual([{ panel: "flows.write" }, { kind: "project", projectId: "p" }]);
+  it("decides the panel's settings for a panel caller only, with separate actions for behaviour and access", () => {
+    expect(appRouteIamContract("GET", "/api/panel/settings", "behaviour").resource.of({ projectId: "p" })).toEqual({ kind: "project", projectId: "p" });
+    expect(appRouteIamContract("GET", "/api/panel/settings", "behaviour").resource.of({})).toEqual({ kind: "workspace" });
+    expect(appRouteIamContract("GET", "/api/panel/settings", "access")).toMatchObject({ callers: { panel: "identity.manage" }, action: "iam:GetAccessSettings" });
+    expect(appRouteIamContract("PUT", "/api/panel/settings", "behaviour-workspace")).toMatchObject({ callers: { panel: "programs.write" }, action: "studio:SetWorkspaceSettings" });
+    const behaviourProject = appRouteIamContract("PUT", "/api/panel/settings", "behaviour-project");
+    expect([behaviourProject.callers, behaviourProject.resource.of({ projectId: "p" })]).toEqual([{ panel: "flows.write" }, { kind: "project", projectId: "p" }]);
+    expect(appRouteIamContract("PUT", "/api/panel/settings", "access-workspace")).toMatchObject({ callers: { panel: "identity.manage" }, action: "iam:SetWorkspaceAccessSettings" });
+    const accessProject = appRouteIamContract("PUT", "/api/panel/settings", "access-project");
+    expect([accessProject.callers, accessProject.resource.of({ projectId: "p" })]).toEqual([{ panel: "identity.manage" }, { kind: "project", projectId: "p" }]);
   });
 
   it("decides each app route the IAM catalog registers by the action the catalog names for it, variant and all", () => {
     expect(IAM_APP_ROUTE_ACTIONS.length).toBeGreaterThan(0);
     for (const registered of IAM_APP_ROUTE_ACTIONS) {
-      const contract = appRouteIamContract(registered.method as "GET" | "POST" | "DELETE", registered.path, registered.variant);
+      const contract = appRouteIamContract(registered.method as "GET" | "POST" | "PUT" | "DELETE", registered.path, registered.variant);
       expect([registered.method, registered.path, registered.variant, contract.action]).toEqual([registered.method, registered.path, registered.variant, registered.action]);
       // A catalog route the read-only policy grants is one every caller of the route reads with `programs.read`.
       if (registered.permission !== undefined) expect([registered.action, Object.values(contract.callers)]).toEqual([registered.action, Object.values(contract.callers).map(() => registered.permission)]);

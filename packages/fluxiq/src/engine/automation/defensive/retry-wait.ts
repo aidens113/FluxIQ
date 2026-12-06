@@ -1,4 +1,4 @@
-import { automationStudioRunOverrides } from "../../../runtime/run-overrides/index.ts";
+import { automationStudioExplicitSetting, automationStudioSetting } from "../../../runtime/run-settings/index.ts";
 
 /**
  * The longest one wait between two attempts of the same node.
@@ -36,10 +36,10 @@ const ALLOWANCES_SIZED_FOR_RETRIES = 3;
  * no policy.
  */
 export function automationStudioNodeRetryWaitAllowanceMs(maxAttempts?: number): number {
-  const frame = automationStudioRunOverrides();
-  const given = usable(frame?.retryWaits?.perNodeMs);
+  const given = usable(automationStudioSetting<number>("retryWaits.perNodeMs"));
   if (given !== undefined) return given;
-  const attempts = maxAttempts ?? frame?.nodeAttempts;
+  const configuredRetries = automationStudioExplicitSetting<number>("retries");
+  const attempts = maxAttempts ?? (typeof configuredRetries === "number" && Number.isFinite(configuredRetries) ? configuredRetries + 1 : undefined);
   const retries = typeof attempts === "number" && Number.isFinite(attempts) ? Math.floor(attempts) - 1 : 0;
   return retries > ALLOWANCES_SIZED_FOR_RETRIES ? (AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS * retries) / ALLOWANCES_SIZED_FOR_RETRIES : AUTOMATION_STUDIO_MAX_NODE_RETRY_WAIT_MS;
 }
@@ -58,7 +58,7 @@ export function automationStudioNodeRetryWaitAllowanceMs(maxAttempts?: number): 
  * attempt, or the wait before it, away.
  */
 export function automationStudioRunRetryWaitAllowanceMs(): number | undefined {
-  return usable(automationStudioRunOverrides()?.retryWaits?.perRunMs);
+  return usable(automationStudioSetting<number>("retryWaits.perRunMs"));
 }
 
 /** What one wait costs, and whether a bound shortened it. */
@@ -99,7 +99,7 @@ export function automationStudioBoundedRetryWaitMs(input: {
   const asked = Math.max(finite(input.backoffMs), finite(input.hintedWaitMs));
   const held = Math.min(asked, AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS);
   const nodeRemaining = Math.max(0, automationStudioNodeRetryWaitAllowanceMs(input.maxAttempts) - finite(input.nodeWaitedMs));
-  if (usable(automationStudioRunOverrides()?.retryWaits?.perNodeMs) !== undefined) {
+  if (usable(automationStudioSetting<number>("retryWaits.perNodeMs")) !== undefined) {
     const retriesLeft = input.maxAttempts === undefined ? 1 : Math.max(1, input.maxAttempts - Math.max(1, finite(input.attemptsMade)));
     return within(asked, Math.min(held, Math.ceil(nodeRemaining / retriesLeft)), input);
   }

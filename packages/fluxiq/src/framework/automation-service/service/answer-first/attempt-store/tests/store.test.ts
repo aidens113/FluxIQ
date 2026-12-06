@@ -106,4 +106,15 @@ describe("the attempt store", () => {
     expect(existsSync(path.join(dir, `${name}.unreadable`))).toBe(true);
     expect((await store.list("project.1", "flow.1")).map((each) => each.attempt.attemptId)).toEqual(["attempt.2"]);
   });
+
+  it("keeps fluxNodeRunId across saves and rejects invalid linkage values", async () => {
+    const { store, dir, flows } = await onDisk();
+    await store.save("project.1", "flow.1", { ...record("attempt.1"), fluxNodeRunId: "fnr-link-1" });
+    const again = new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS);
+    expect((await again.get("project.1", "flow.1", "attempt.1"))?.fluxNodeRunId).toBe("fnr-link-1");
+    await expect(store.save("project.1", "flow.1", { ...record("attempt.2"), fluxNodeRunId: "   " })).rejects.toThrow("Invalid FluxNode run id.");
+    const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
+    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), fluxNodeRunId: 42 }] }));
+    await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
+  });
 });

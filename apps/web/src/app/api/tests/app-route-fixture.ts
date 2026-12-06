@@ -128,6 +128,14 @@ const fluxiq = {
       setWorkspace: async (values: unknown) => values,
       setProject: async (_projectId: string, values: unknown) => values,
       resolvedFor: async () => ({ recordings: { value: true, setBy: "default" }, offlineEngine: { value: true, setBy: "default" } })
+    },
+    settings: {
+      server: () => ({}),
+      workspace: async () => ({}),
+      project: async () => ({}),
+      setWorkspace: async (values: unknown) => values,
+      setProject: async (_projectId: string, values: unknown) => values,
+      resolvedFor: async () => ({})
     }
   },
   paths: {},

@@ -8,21 +8,19 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindServerSettings, parseServerSettingsFile } from "../../../../platform/server-settings/index.ts";
 import { runAutomationStudioLlmEvidenceLoop } from "../../index.ts";
 import { automationStudioLlmStepLogAnswer } from "../index.ts";
 
 let directory: string;
-let saved: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-answer-feedback-"));
-  saved = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  bindServerSettings(parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { llmStepLogDir: directory } } }), "fluxiq.settings.json").layer);
 });
 
 afterEach(() => {
-  if (saved === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  else process.env.FLUXIQ_LLM_STEP_LOG_DIR = saved;
+  bindServerSettings({});
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -91,7 +89,7 @@ describe("an answer folder for a decision Core refused", () => {
   });
 
   it("is written for a call answered from memory, and not for a decision call the provider never answered", () => {
-    const env = { FLUXIQ_LLM_STEP_LOG_DIR: directory };
+    const env = {};
     automationStudioLlmStepLogAnswer({ iteration: 4, decision: "tool_call", toolId: "core.run_node", resultCode: "llm_evidence_loop.already_answered" }, env, undefined,
       () => [{ callId: "core.request_check.4", toolId: "core.request_check", value: { code: "llm_evidence_loop.already_answered", answeredByCallId: "c2" } }]);
     automationStudioLlmStepLogAnswer({ iteration: 5, decision: "unusable", resultCode: "llm.provider_timeout" }, env);

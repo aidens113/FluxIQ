@@ -1,9 +1,10 @@
 // The person sink's wait under a run's personWaitMs (W3, t899): a developer's value governs over the
 // expiry an ask carries (Core's default); with none given, the nearer deadline still wins.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioAsk } from "../../../../../../runtime/automation-parking/index.ts";
 import { AutomationStudioLlmModelPacing } from "../../../../../../runtime/models/retry/index.ts";
 import { runWithAutomationStudioRunOverrides } from "../../../../../../runtime/run-overrides/index.ts";
+import { bindAutomationStudioServerSettings } from "../../../../../../runtime/run-settings/index.ts";
 import { AutomationStudioHeldRunAllowance } from "../../../../run-control/index.ts";
 import { FluxNodeRun } from "../../fluxnode-run.ts";
 import { fluxNodePersonSink } from "../person-sink.ts";
@@ -15,8 +16,15 @@ function setup(waitMs: number) {
   return { run, sink: fluxNodePersonSink(run, waitMs, () => 1_000) };
 }
 const waitUntilOf = (run: FluxNodeRun) => (run.eventsAfter(0).find((event) => event.type === "person_needed") as { waitUntil: number } | undefined)?.waitUntil;
+afterEach(() => bindAutomationStudioServerSettings({}));
 
 describe("the person sink's wait", () => {
+  it("reads deadlines.personWaitMs from the file/server settings layer", async () => {
+    bindAutomationStudioServerSettings({ values: { "deadlines.personWaitMs": 45 }, from: "fluxiq.settings.json" });
+    const { run, sink } = setup(600_000);
+    await sink.answer!(ASK, { expiresAtMs: 1_010 });
+    expect(waitUntilOf(run)).toBe(1_045);
+  });
   it("holds to the nearer deadline without a frame, as before", async () => {
     const { run, sink } = setup(600_000);
     await sink.answer!(ASK, { expiresAtMs: 1_030 });

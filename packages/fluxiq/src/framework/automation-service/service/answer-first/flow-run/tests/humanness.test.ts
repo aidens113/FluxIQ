@@ -5,6 +5,7 @@
 // real engine is handed, and as its waits, since above 0 the run holds still before each step's
 // first arrival (`engine/automation/pacing/`).
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindAutomationStudioServerSettings } from "../../../../../../runtime/run-settings/index.ts";
 import type { AutomationStudioGraphExecutionOptions } from "../../../../executor/index.ts";
 import { automationStudioAnswerFirstFlowRun } from "../index.ts";
 import { flowRunFixture, renewEveryLoan, type FlowRunFixture, type FlowRunFixtureOptions } from "../../tests/fake-library-engine.ts";
@@ -25,7 +26,10 @@ vi.mock("../../../../../../runtime/flow-authoring/bootstrap/verification/index.t
 });
 
 const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
+afterEach(async () => {
+  bindAutomationStudioServerSettings({});
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
 
 type Levels = Pick<FlowRunFixtureOptions, "humanness" | "callerHumanness" | "taskHumanness" | "flowHumanness">;
 
@@ -100,5 +104,14 @@ describe("the run's humanness by precedence", () => {
     const flow = await waits({ flowHumanness: 0, humanness: 70 });
     expect(flow.options.humanness).toBe(0);
     expect(flow.delays).toEqual(none.delays);
+  });
+
+  it("reads humanness and startingHumanness from the file/server settings layer without overriding stored Flow or task levels", async () => {
+    bindAutomationStudioServerSettings({ values: { startingHumanness: 35 }, from: "fluxiq.settings.json" });
+    expect((await waits({})).options.humanness).toBe(35);
+    expect((await waits({ humanness: 70 })).options.humanness).toBe(70);
+    bindAutomationStudioServerSettings({ values: { humanness: 55 }, from: "fluxiq.settings.json" });
+    expect((await waits({})).options.humanness).toBe(55);
+    expect((await waits({ flowHumanness: 20 })).options.humanness).toBe(20);
   });
 });

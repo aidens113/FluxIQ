@@ -1,18 +1,21 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { bindServerSettings } from "fluxiq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeFluxIQWebRuntime, getFluxIQWorkspaces, initializeFluxIQWebRuntime, isCurrentFluxIQPrimary } from "../../fluxiq";
 import "../../../server/provisioning-listener";
 
 vi.mock("../../../server/owner-claim", () => ({ prepareOwnerClaim: async () => ({ claimed: false, codeFile: "/unused-test-claim" }) }));
-const state = globalThis as typeof globalThis & { __fluxiqWebRuntime?: unknown; __fluxiqWebHostModule?: unknown };
+const state = globalThis as typeof globalThis & { __fluxiqWebRuntime?: unknown; __fluxiqWebHostModule?: unknown; __fluxiqWebSettingsFile?: unknown };
 const roots: string[] = [];
 
 afterEach(async () => {
   await closeFluxIQWebRuntime();
+  bindServerSettings({});
   delete state.__fluxiqWebRuntime;
   delete state.__fluxiqWebHostModule;
+  delete state.__fluxiqWebSettingsFile;
   vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -20,13 +23,23 @@ afterEach(async () => {
 function configure() {
   const root = mkdtempSync(path.join(os.tmpdir(), "fluxiq-existing-composition-"));
   roots.push(root);
+  const settingsFile = path.join(root, "fluxiq.settings.json");
+  writeFileSync(settingsFile, JSON.stringify({
+    version: 1,
+    settings: {
+      server: {
+        profile: "service",
+        publicOrigin: "https://panel.example.test",
+        modelProvidersEnabled: false,
+        gateway: { enabled: false }
+      }
+    }
+  }));
   vi.stubEnv("FLUXIQ_IMPORTER_ROOT", root);
-  vi.stubEnv("FLUXIQ_PROFILE", "service");
-  vi.stubEnv("FLUXIQ_PUBLIC_ORIGIN", "https://panel.example.test");
-  vi.stubEnv("FLUXIQ_CLIENT_GATEWAY_ENABLED", "false");
-  vi.stubEnv("FLUXIQ_MODEL_PROVIDERS_ENABLED", "false");
-  for (const key of ["FLUXIQ_PROVISIONING_LISTEN", "FLUXIQ_PROVISIONING_TOKEN_FILE", "FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN", "FLUXIQ_WORKSPACE_ID"]) vi.stubEnv(key, "");
+  vi.stubEnv("FLUXIQ_SETTINGS_FILE", settingsFile);
+  for (const key of ["FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN"]) vi.stubEnv(key, "");
   delete state.__fluxiqWebRuntime;
+  delete state.__fluxiqWebSettingsFile;
 }
 
 describe("existing-only tenant runtime composition", () => {

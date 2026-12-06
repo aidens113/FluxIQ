@@ -1,5 +1,5 @@
 import { normalizeHumanness } from "@fluxiq/contracts/runtime";
-import { automationStudioRunOverrides } from "../../../runtime/run-overrides/index.ts";
+import { automationStudioSetting } from "../../../runtime/run-settings/index.ts";
 import type { AutomationStudioGraphExecutionOptions } from "../index.ts";
 import { automationStudioHumanPauseMs } from "./human-pause.ts";
 
@@ -22,7 +22,7 @@ function actsThroughClient(definitionId: string): boolean {
  * caller awaits nothing, so the run is today's path exactly.
  */
 export function automationStudioArrivalPauseMs(options: Pick<AutomationStudioGraphExecutionOptions, "humanness" | "humannessSeed">, node: { id: string; definitionId: string }, ordinal: number): number {
-  const minStepGapMs = automationStudioRunOverrides()?.pace?.minStepGapMs;
+  const minStepGapMs = automationStudioSetting<number>("pace.minStepGapMs");
   if (normalizeHumanness(options.humanness) <= 0 && minStepGapMs === undefined) return 0;
   if (!actsThroughClient(node.definitionId)) return 0;
   return automationStudioHumanPauseMs(options.humanness, options.humannessSeed ?? 0, node.id, ordinal, minStepGapMs);

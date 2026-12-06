@@ -24,7 +24,7 @@ import type { AutomationStudioAsk, AutomationStudioAskAnswer } from "../../../..
 import { AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION } from "../../../../../runtime/automation-parking/index.ts";
 import type { AutomationStudioAnswerFirstPersonAskSink } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioLlmModelWait, automationStudioLlmModelWaitMs } from "../../../../../runtime/models/retry/index.ts";
-import { automationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
+import { automationStudioExplicitSetting } from "../../../../../runtime/run-settings/index.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
 import { FluxNodeUnansweredWait } from "../hosts/index.ts";
 
@@ -44,9 +44,11 @@ export function fluxNodePersonSink(run: FluxNodeRun, waitMs: number, now: () => 
       if (wait.standing !== undefined && byProgramAt !== undefined) await automationStudioLlmModelWait(automationStudioLlmModelWaitMs(wait.standing - 1) - (now() - byProgramAt), wait.signal);
       const putAt = now();
       byProgramAt = undefined;
-      // A developer's `personWaitMs` governs over an expiry an ask carries of its own; with none given, the nearer wins. A person-only check and an attempt's permission question carry none (t1131 finding 16), so for them the program's time is all there is. Either way the run pauses for the person; no ask is skipped.
-      const given = automationStudioRunOverrides()?.deadlines?.personWaitMs !== undefined;
-      const programs = given ? putAt + waitMs : Math.min(putAt + waitMs, wait.expiresAtMs ?? Number.POSITIVE_INFINITY);
+      // An explicit `deadlines.personWaitMs` (from the file/server, panel, client, FluxNode or run layer) governs over an expiry an ask carries of its own; with none given, the nearer wins. A person-only check and an attempt's permission question carry none (t1131 finding 16), so for them the program's time is all there is. Either way the run pauses for the person; no ask is skipped.
+      const explicitWaitMs = automationStudioExplicitSetting<number>("deadlines.personWaitMs");
+      const effectiveWaitMs = typeof explicitWaitMs === "number" && Number.isFinite(explicitWaitMs) ? explicitWaitMs : waitMs;
+      const given = explicitWaitMs !== undefined;
+      const programs = given ? putAt + effectiveWaitMs : Math.min(putAt + effectiveWaitMs, wait.expiresAtMs ?? Number.POSITIVE_INFINITY);
       const allowed = left ? from + left.ms : Number.POSITIVE_INFINITY;
       const until = Math.min(programs, allowed);
       let by: "person" | "program" | undefined;

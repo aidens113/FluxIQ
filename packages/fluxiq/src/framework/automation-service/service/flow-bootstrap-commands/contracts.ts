@@ -189,6 +189,8 @@ export type AutomationStudioGenerateFlowBootstrapAdaptationAnswered = {
  * or a Stop, and none of them adds a way to end in failure.
  */
 export type AutomationStudioAnswerFirstCallerOptions = {
+  /** The FluxNode run whose attempt this is, when started by the FluxNode service (`../fluxnode/`). Kept on the attempt's record (`../answer-first/attempt-store/`). */
+  fluxNodeRunId?: string;
   /** The task's key in place of the digest of its words and site, so other words for one task find what it kept (a FluxNode's name and spec hash). 1 to 512 characters. */
   taskKey?: string;
   /**
@@ -248,7 +250,7 @@ export type AutomationStudioAnswerFirstCallerOptions = {
  * runs as the kept mode says with no check (`auto` judges, `off` takes the result unverified), and no
  * `personAsk`, so a question goes to the Flow's conversation, where the person who pressed is.
  */
-export type AutomationStudioAnswerFirstKeptCallerOptions = Pick<AutomationStudioAnswerFirstCallerOptions, "taskKey" | "actScope" | "model" | "budgetUsd" | "judge" | "scope" | "inputs" | "runOverrides" | "humanness" | "requiresDataOutput">;
+export type AutomationStudioAnswerFirstKeptCallerOptions = Pick<AutomationStudioAnswerFirstCallerOptions, "fluxNodeRunId" | "taskKey" | "actScope" | "model" | "budgetUsd" | "judge" | "scope" | "inputs" | "runOverrides" | "humanness" | "requiresDataOutput">;
 
 /**
  * The caller's check of what the attempt got: Core's own summary of it (rows from reads, acts from

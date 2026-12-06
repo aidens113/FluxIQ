@@ -9,6 +9,8 @@ import type { AutomationStudioAnswerFirstRowSink } from "../rows/index.ts";
 /** One attempt as it is kept beside its Flow (`./store.ts`). */
 export type AutomationStudioAnswerFirstAttemptRecord = {
   attempt: AutomationStudioTaskAttempt;
+  /** The FluxNode run driving this attempt, when started by the FluxNode service. */
+  fluxNodeRunId?: string;
   /** One immutable reference anchored to the logical attempt's first actual session start, independent of resumed segment timing. */
   processingReferenceTimeMs?: number;
   /** The declaration as this segment last kept it, including any explicit evidenced amendment. */

@@ -1,6 +1,6 @@
 {
   "name": "fluxiq",
-  "version": "0.84.8",
+  "version": "0.88.0",
   "description": "Domain-neutral FluxIQ framework runtime for Node.js.",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -214,6 +214,10 @@
     "./secret-keys": {
       "types": "./dist/programs/secret-keys/index.d.ts",
       "import": "./dist/programs/secret-keys/index.js"
+    },
+    "./settings": {
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js"
     },
     "./ui": {
       "types": "./dist/ui/index.d.ts",

@@ -5,18 +5,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmStepLogSpans, automationStudioLlmStepLogTool } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 let directory: string;
+let settingsEnv: { FLUXIQ_SETTINGS_FILE: string };
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-span-step-"));
+  settingsEnv = stepLogSettingsEnv(directory);
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => settingsEnv;
 const execution = { kind: "llm_evidence_tool_execution" as const, evidence: { ok: true }, effectApplied: true, resultCode: "web.action.succeeded" };
 
 function meta(folder: string): Record<string, unknown> {

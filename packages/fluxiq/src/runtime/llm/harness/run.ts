@@ -11,7 +11,7 @@ import { automationStudioLlmProviderFailureCharge, automationStudioLlmProviderTh
 import { AUTOMATION_STUDIO_LLM_BUILD_CALL_RESERVES, automationStudioLlmBuildPurseObservedCost, AutomationStudioLlmCallAdmission, automationStudioLlmProjectedCallCostUsd } from "../build-purse/index.ts";
 import { automationStudioLlmStepLogNote } from "../step-log/index.ts";
 import { automationStudioLoopStageTransition } from "../stages/index.ts";
-import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
+import { automationStudioExplicitSetting, automationStudioSetting } from "../../run-settings/index.ts";
 import type { AutomationStudioLlmDiagnostic } from "../../models/limits/index.ts";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmUsageSummary } from "./provider.ts";
 import { interventionFromLlmResult } from "./intervention.ts";
@@ -33,8 +33,8 @@ export async function runAutomationStudioLlmHarness(input: AutomationStudioLlmHa
   const expectedOutput = input.expectedOutput ?? expectedOutputForTask(input.taskKind);
   const requestId = validRequestIdentity(input.requestId) ? input.requestId : `llm.${input.taskKind}.${randomUUID()}`;
   const idempotencyKey = validRequestIdentity(input.idempotencyKey) ? input.idempotencyKey : requestId;
-  // How long the model service may be silent (`../../models/retry/call.ts`). A run's own (W3 overrides frame, bounded 1-45 s by the contract) wins over what the caller passed: answer-first passes the provider's timeout explicitly. The 45 s maximum below still refuses anything above it.
-  const timeoutMs = automationStudioRunOverrides()?.deadlines?.llmCallMs ?? input.timeoutMs ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
+  // How long the model service may be silent (`../../models/retry/call.ts`). An explicit setting (file/server/panel/client/FluxNode/run, bounded 1-45 s by the contract) wins over what the caller passed; Core's default stands when neither sets one. The 45 s maximum below still refuses anything above it.
+  const timeoutMs = automationStudioExplicitSetting<number>("deadlines.llmCallMs") ?? input.timeoutMs ?? automationStudioSetting<number>("deadlines.llmCallMs") ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
   // A call that names no worst case of its own is held below at its priced worst case, under only the server's bound
   // on one request: never at a constant share of a purse (t1146). The run's purse holds it against what it has left.
   const maxEstimatedCostUsd = input.maxEstimatedCostUsd ?? AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_ESTIMATED_COST_USD;

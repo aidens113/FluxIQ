@@ -29,7 +29,7 @@
 // combined, so a run read back after a kill could number its ending below what a program had read, and the program,
 // which skips what it has read, never heard it.
 
-import { fluxNodeAnswerFitsEvent, type FluxNodeCost, type FluxNodeOverrides, type FluxNodeEventAnswer, type FluxNodeOptions, type FluxNodeRunContext as FluxNodeRunRequestContext, type FluxNodeRunEvent, type FluxNodeRunResult, type FluxNodeRunStateBody, type FluxNodeRunSummary } from "@fluxiq/contracts/fluxnode";
+import { fluxNodeAnswerFitsEvent, type FluxNodeCost, type FluxNodeOverrides, type FluxNodeEventAnswer, type FluxNodeOptions, type FluxNodeRunContext as FluxNodeRunRequestContext, type FluxNodeRunEvent, type FluxNodeRunResult, type FluxNodeRunSettings, type FluxNodeRunStateBody, type FluxNodeRunSummary } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
 import type { FluxNodeRunOwner } from "./callers/index.ts";
@@ -95,6 +95,8 @@ export class FluxNodeRun {
   budgetUsd: number | undefined;
   /** The digest of the run's resolved overrides, once known and only when it had any, for its result. */
   overridesDigest: string | undefined;
+  /** The run's resolved settings with provenance, once known, kept on its record and result. */
+  settings: FluxNodeRunSettings | undefined;
   /** The runtime sessions its attempt ran under, newest last: where a person's take over is held (`./run-control/`). */
   readonly sessionRunIds: string[] = [];
   /**
@@ -262,11 +264,12 @@ export class FluxNodeRun {
    * Puts back what a stored run had told and how it ended (`./run-store/`): no reader is woken and nothing is told
    * again. A run that never ended (Core stopped under it) is ended by its reader afterwards, with `end`.
    */
-  restore(told: readonly FluxNodeRunEvent[], result: FluxNodeRunResult | undefined, budgetUsd: number | undefined): void {
+  restore(told: readonly FluxNodeRunEvent[], result: FluxNodeRunResult | undefined, budgetUsd: number | undefined, settings?: FluxNodeRunSettings | undefined): void {
     this.told = told.map((event) => structuredClone(event));
     // Read back from its record, so on it.
     this.onRecord = this.told.length;
     this.budgetUsd = budgetUsd;
+    this.settings = settings === undefined ? undefined : structuredClone(settings);
     if (result) {
       this.ended = structuredClone(result);
       this.spent = { ...result.cost };

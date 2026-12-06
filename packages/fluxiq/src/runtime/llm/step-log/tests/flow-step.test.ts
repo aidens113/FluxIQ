@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmStepLogFlowStep, automationStudioLlmStepLogSpans, automationStudioLlmStepLogTool } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 let directory: string;
 
@@ -14,10 +15,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => stepLogSettingsEnv(directory);
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
 
 describe("a flow step", () => {

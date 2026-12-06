@@ -15,7 +15,7 @@ import {
 } from "../io/index.ts";
 import { buildProgramDirectory, createGlobalProgramRuntime, registerHostDocumentationGenerators, type HeldKeys, type GlobalProgramRuntime, type GlobalProgramRuntimeOptions, type ProgramDirectory, type ProgramApiIamOptions } from "../programs/index.ts";
 import { programStateConnections } from "./persistence/program-state/state-connections.ts";
-import type { ServerSettingsFile } from "../platform/server-settings/index.ts";
+import { activeServerSettings, serverSetting, type ServerSettingsFile, type ServerSettingsLayer } from "../platform/server-settings/index.ts";
 import { AutomationStudioRuntimeBundles } from "../runtime/automation-runtimes/index.ts";
 import { AutomationStudioIoRecorder, type AutomationStudioNativeNodeRuntime, type AutomationStudioReusableLlmContextHostConfiguration } from "./automation-service/public/index.ts";
 import { initializeFluxIQStorage, inspectFluxIQStorage, type FluxIQStorageInspection } from "./storage-layout.ts";
@@ -25,7 +25,30 @@ export * from "./storage-layout.ts";
 export * from "./layout-v3/index.ts";
 export * from "./storage-migration.ts";
 export * from "./uncommitted-v2-adoption.ts";
-export { loadNamedServerSettings, loadServerSettingsFile, ServerSettingsFileError, serverSettingsFileNamed, serverSettingsStartLine, type ServerSettingsFile, type ServerSettingsFileNamed } from "../platform/server-settings/index.ts";
+export {
+  SettingsBinding,
+  SettingsPanelStore,
+  resolveSettingsForRun,
+  type SettingsBound,
+  type SettingsChange
+} from "./settings/index.ts";
+export {
+  activeServerSettings,
+  bindServerSettings,
+  boundServerSettings,
+  isServerSettingsLayer,
+  loadNamedServerSettings,
+  loadServerSettingsFile,
+  parseServerSettingsFile,
+  resolveServerSettings,
+  serverSetting,
+  ServerSettingsFileError,
+  serverSettingsFileNamed,
+  serverSettingsStartLine,
+  type ServerSettingsFile,
+  type ServerSettingsFileNamed,
+  type ServerSettingsLayer
+} from "../platform/server-settings/index.ts";
 
 export type FluxIQHostPaths = {
   root: string;
@@ -127,26 +150,8 @@ export type FluxIQCloseOptions = { mode?: "shutdown" | "evict" };
 export type FluxIQEnvironment = Partial<Record<FluxIQEnvironmentKey, string | undefined>>;
 
 export type FluxIQEnvironmentKey =
-  | "FLUXIQ_ROOT"
-  | "FLUXIQ_DIR"
   | "FLUXIQ_DOMAIN_ID"
-  | "FLUXIQ_HOST_DOMAIN"
-  | "FLUXIQ_DATA_DIR"
-  | "FLUXIQ_DATABASES_DIR"
-  | "FLUXIQ_INPUTS_DIR"
-  | "FLUXIQ_OUTPUTS_DIR"
-  | "FLUXIQ_STREAMS_DIR"
-  | "FLUXIQ_DOMAINS_DIR"
-  | "FLUXIQ_DOMAIN_PROGRAMS_DIR"
-  | "FLUXIQ_DOMAIN_INPUTS_DIR"
-  | "FLUXIQ_DOMAIN_OUTPUTS_DIR"
-  | "FLUXIQ_DOMAIN_CONFIGS_DIR"
-  | "FLUXIQ_DOMAIN_DATA_DIR"
-  | "FLUXIQ_DOMAIN_DATABASES_DIR"
-  | "FLUXIQ_RECORDINGS_DIR"
-  | "FLUXIQ_POLICIES_DIR"
-  | "FLUXIQ_LOGS_DIR"
-  | "FLUXIQ_TEMP_DIR";
+  | "FLUXIQ_HOST_DOMAIN";
 
 export type FluxIQConfigFile = {
   version: 1 | 2;
@@ -180,14 +185,15 @@ export class FluxIQ {
       loadFluxIQEnv(envLoadOptions(cwd, options.envFiles));
     }
     const env = process.env as FluxIQEnvironment;
-    const root = path.resolve(options.rootDir ?? cleanEnv(env.FLUXIQ_ROOT) ?? process.cwd());
+    const serverLayer = options.settingsFile?.layer ?? activeServerSettings(process.env);
+    const root = path.resolve(options.rootDir ?? storageSetting(serverLayer, "rootDir") ?? process.cwd());
     if ((options.loadEnv ?? true) && root !== cwd) {
       loadFluxIQEnv(envLoadOptions(root, options.envFiles));
     }
-    const fluxiqDir = options.fluxiqDir ?? cleanEnv(env.FLUXIQ_DIR) ?? DEFAULT_FLUXIQ_DIR;
+    const fluxiqDir = options.fluxiqDir ?? storageSetting(serverLayer, "fluxiqDir") ?? DEFAULT_FLUXIQ_DIR;
     const fluxiq = resolveInside(root, fluxiqDir);
     const activeDomainId = activeHostDomainId(options, env);
-    const externalOverrides = configuredStorageOverrides(options, env);
+    const externalOverrides = configuredStorageOverrides(options, serverLayer);
     this.storage = inspectFluxIQStorage({ fluxiqRoot: fluxiq, activeDomainId, externalOverrides });
     const useV2 = this.storage.layout === "fresh" || this.storage.layout === "v2" || this.storage.layout === "uncommitted_v2";
     const domainRoot = activeDomainId
@@ -202,22 +208,22 @@ export class FluxIQ {
       domainId: activeDomainId,
       domainRoot,
       config: resolveInside(root, useV2 ? path.join(fluxiqDir, "config.json") : path.join(baseDir, "config")),
-      data: resolveInside(root, options.dataDir ?? cleanEnv(env.FLUXIQ_DATA_DIR) ?? (useV2 ? fluxiqDir : path.join(baseDir, "data"))),
-      databases: resolveInside(root, options.databasesDir ?? cleanEnv(env.FLUXIQ_DATABASES_DIR) ?? (useV2 ? fluxiqDir : path.join(baseDir, "databases"))),
-      inputs: resolveInside(root, options.inputsDir ?? cleanEnv(env.FLUXIQ_INPUTS_DIR) ?? (useV2 && domainRoot ? path.join(path.relative(root, domainRoot), "data", "inputs") : path.join(baseDir, "inputs"))),
-      outputs: resolveInside(root, options.outputsDir ?? cleanEnv(env.FLUXIQ_OUTPUTS_DIR) ?? (useV2 && domainRoot ? path.join(path.relative(root, domainRoot), "data", "outputs") : path.join(baseDir, "outputs"))),
-      streams: resolveInside(root, options.streamsDir ?? cleanEnv(env.FLUXIQ_STREAMS_DIR) ?? (useV2 ? path.join(fluxiqDir, "cache", "streams") : path.join(baseDir, "streams"))),
-      domains: resolveInside(root, options.domainsDir ?? cleanEnv(env.FLUXIQ_DOMAINS_DIR) ?? path.join(fluxiqDir, "domains")),
-      domainPrograms: resolveInside(root, options.domainProgramsDir ?? cleanEnv(env.FLUXIQ_DOMAIN_PROGRAMS_DIR) ?? path.join(domainSourceRoot, "programs")),
-      domainInputs: resolveInside(root, options.domainInputsDir ?? cleanEnv(env.FLUXIQ_DOMAIN_INPUTS_DIR) ?? path.join(domainSourceRoot, "inputs")),
-      domainOutputs: resolveInside(root, options.domainOutputsDir ?? cleanEnv(env.FLUXIQ_DOMAIN_OUTPUTS_DIR) ?? path.join(domainSourceRoot, "outputs")),
-      domainConfigs: resolveInside(root, options.domainConfigsDir ?? cleanEnv(env.FLUXIQ_DOMAIN_CONFIGS_DIR) ?? (domainRoot ? path.join(path.relative(root, domainRoot), "config") : path.join(fluxiqDir, "domains"))),
-      domainData: resolveInside(root, options.domainDataDir ?? cleanEnv(env.FLUXIQ_DOMAIN_DATA_DIR) ?? (domainRoot ? path.join(path.relative(root, domainRoot), "data") : path.join(fluxiqDir, "domains"))),
-      domainDatabases: resolveInside(root, options.domainDatabasesDir ?? cleanEnv(env.FLUXIQ_DOMAIN_DATABASES_DIR) ?? (domainRoot ?? path.join(fluxiqDir, "domains"))),
-      recordings: resolveInside(root, options.recordingsDir ?? cleanEnv(env.FLUXIQ_RECORDINGS_DIR) ?? (useV2 ? path.join(fluxiqDir, "artifacts", "automation-studio") : path.join(baseDir, "recordings"))),
-      policies: resolveInside(root, options.policiesDir ?? cleanEnv(env.FLUXIQ_POLICIES_DIR) ?? (useV2 ? path.join(fluxiqDir, "artifacts", "automation-studio") : path.join(baseDir, "policies"))),
-      logs: resolveInside(root, options.logsDir ?? cleanEnv(env.FLUXIQ_LOGS_DIR) ?? path.join(fluxiqDir, "logs")),
-      temp: resolveInside(root, options.tempDir ?? cleanEnv(env.FLUXIQ_TEMP_DIR) ?? path.join(fluxiqDir, "tmp")),
+      data: resolveInside(root, options.dataDir ?? storageSetting(serverLayer, "dataDir") ?? (useV2 ? fluxiqDir : path.join(baseDir, "data"))),
+      databases: resolveInside(root, options.databasesDir ?? storageSetting(serverLayer, "databasesDir") ?? (useV2 ? fluxiqDir : path.join(baseDir, "databases"))),
+      inputs: resolveInside(root, options.inputsDir ?? storageSetting(serverLayer, "inputsDir") ?? (useV2 && domainRoot ? path.join(path.relative(root, domainRoot), "data", "inputs") : path.join(baseDir, "inputs"))),
+      outputs: resolveInside(root, options.outputsDir ?? storageSetting(serverLayer, "outputsDir") ?? (useV2 && domainRoot ? path.join(path.relative(root, domainRoot), "data", "outputs") : path.join(baseDir, "outputs"))),
+      streams: resolveInside(root, options.streamsDir ?? storageSetting(serverLayer, "streamsDir") ?? (useV2 ? path.join(fluxiqDir, "cache", "streams") : path.join(baseDir, "streams"))),
+      domains: resolveInside(root, options.domainsDir ?? storageSetting(serverLayer, "domainsDir") ?? path.join(fluxiqDir, "domains")),
+      domainPrograms: resolveInside(root, options.domainProgramsDir ?? storageSetting(serverLayer, "domainProgramsDir") ?? path.join(domainSourceRoot, "programs")),
+      domainInputs: resolveInside(root, options.domainInputsDir ?? storageSetting(serverLayer, "domainInputsDir") ?? path.join(domainSourceRoot, "inputs")),
+      domainOutputs: resolveInside(root, options.domainOutputsDir ?? storageSetting(serverLayer, "domainOutputsDir") ?? path.join(domainSourceRoot, "outputs")),
+      domainConfigs: resolveInside(root, options.domainConfigsDir ?? storageSetting(serverLayer, "domainConfigsDir") ?? (domainRoot ? path.join(path.relative(root, domainRoot), "config") : path.join(fluxiqDir, "domains"))),
+      domainData: resolveInside(root, options.domainDataDir ?? storageSetting(serverLayer, "domainDataDir") ?? (domainRoot ? path.join(path.relative(root, domainRoot), "data") : path.join(fluxiqDir, "domains"))),
+      domainDatabases: resolveInside(root, options.domainDatabasesDir ?? storageSetting(serverLayer, "domainDatabasesDir") ?? (domainRoot ?? path.join(fluxiqDir, "domains"))),
+      recordings: resolveInside(root, options.recordingsDir ?? storageSetting(serverLayer, "recordingsDir") ?? (useV2 ? path.join(fluxiqDir, "artifacts", "automation-studio") : path.join(baseDir, "recordings"))),
+      policies: resolveInside(root, options.policiesDir ?? storageSetting(serverLayer, "policiesDir") ?? (useV2 ? path.join(fluxiqDir, "artifacts", "automation-studio") : path.join(baseDir, "policies"))),
+      logs: resolveInside(root, options.logsDir ?? storageSetting(serverLayer, "logsDir") ?? path.join(fluxiqDir, "logs")),
+      temp: resolveInside(root, options.tempDir ?? storageSetting(serverLayer, "tempDir") ?? path.join(fluxiqDir, "tmp")),
       artifacts: resolveInside(root, path.join(fluxiqDir, "artifacts")),
       cache: resolveInside(root, path.join(fluxiqDir, "cache"))
     };
@@ -518,14 +524,18 @@ function cleanEnv(value: string | undefined): string | undefined {
   return clean ? clean : undefined;
 }
 
-function configuredStorageOverrides(options: FluxIQOptions, env: FluxIQEnvironment): string[] {
+function storageSetting(serverLayer: ServerSettingsLayer, name: string): string | undefined {
+  return cleanEnv(serverSetting<string>(`server.storage.${name}`, serverLayer));
+}
+
+function configuredStorageOverrides(options: FluxIQOptions, serverLayer: ServerSettingsLayer): string[] {
   const values = [
-    options.dataDir ?? cleanEnv(env.FLUXIQ_DATA_DIR),
-    options.databasesDir ?? cleanEnv(env.FLUXIQ_DATABASES_DIR),
-    options.recordingsDir ?? cleanEnv(env.FLUXIQ_RECORDINGS_DIR),
-    options.policiesDir ?? cleanEnv(env.FLUXIQ_POLICIES_DIR),
-    options.logsDir ?? cleanEnv(env.FLUXIQ_LOGS_DIR),
-    options.tempDir ?? cleanEnv(env.FLUXIQ_TEMP_DIR)
+    options.dataDir ?? storageSetting(serverLayer, "dataDir"),
+    options.databasesDir ?? storageSetting(serverLayer, "databasesDir"),
+    options.recordingsDir ?? storageSetting(serverLayer, "recordingsDir"),
+    options.policiesDir ?? storageSetting(serverLayer, "policiesDir"),
+    options.logsDir ?? storageSetting(serverLayer, "logsDir"),
+    options.tempDir ?? storageSetting(serverLayer, "tempDir")
   ];
   return values.filter((value): value is string => Boolean(value));
 }

@@ -66,6 +66,7 @@ vi.mock("fluxiq/platform", async (importOriginal) => {
   };
 });
 
+import { bindServerSettings } from "fluxiq";
 import { closePlatformServices, getPlatformServices } from "../platform-services";
 import { getEnvironmentStore } from "../../environments";
 
@@ -78,12 +79,11 @@ beforeEach(async () => {
   runtime.closed = 0;
   runtime.pools = [];
   runtime.commerceClosed = [];
-  vi.stubEnv("FLUXIQ_PROFILE", "service");
-  vi.stubEnv("FLUXIQ_PUBLIC_ORIGIN", "https://app.example.test");
-  vi.stubEnv("FLUXIQ_EMAIL_SENDER", "");
+  bindServerSettings({ values: { "server.profile": "service", "server.publicOrigin": "https://app.example.test" }, from: "fluxiq.settings.json" });
 });
 
 afterEach(async () => {
+  bindServerSettings({});
   vi.unstubAllEnvs();
   await rm(runtime.root, { recursive: true, force: true });
 });

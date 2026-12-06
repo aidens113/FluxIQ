@@ -1,18 +1,35 @@
-// The client settings a connection carries, checked once when it connects.
+// The client settings a connection carries, checked once when it connects (settings plan, E6).
 
-import { fluxIQClientSettingsSchema, type FluxIQClientSettings } from "@fluxiq/contracts/connection";
+import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
+import type { FluxNodeIssue } from "@fluxiq/contracts/fluxnode";
+import { checkSettingsAtLayer, nestSettingsValues, settingLayersInWords, SETTINGS_REGISTRY, type SettingsIssue } from "@fluxiq/contracts/settings";
 import { SdkError } from "../errors/index.ts";
 
-/** `settings` when it is valid and says something, `undefined` when absent or empty. Invalid settings are an `SdkError`. */
+const CLIENT_LAYER_NAME = settingLayersInWords(["client"]);
+
+function issuePointer(path: readonly (string | number)[]): string {
+  return path.length === 0 ? "" : `/${path.map((segment) => String(segment).replaceAll("~", "~0").replaceAll("/", "~1")).join("/")}`;
+}
+
+function formatClientIssue(issue: SettingsIssue): string {
+  const detail =
+    issue.code === "settings.not_at_layer" && !issue.message.includes(CLIENT_LAYER_NAME)
+      ? `${issue.message} ${CLIENT_LAYER_NAME[0]!.toUpperCase()}${CLIENT_LAYER_NAME.slice(1)} cannot set it.`
+      : issue.message;
+  return issue.path.length === 0 ? detail : `settings.${issue.path.join(".")}: ${detail}`;
+}
+
+/** `settings` when it is valid and says something, `undefined` when absent or empty. Invalid or access-only settings are an `SdkError`. */
 export function checkedClientSettings(settings: unknown): FluxIQClientSettings | undefined {
   if (settings === undefined) return undefined;
-  const parsed = fluxIQClientSettingsSchema.safeParse(settings);
-  if (!parsed.success) {
-    const where = parsed.error.issues.map((issue) => `${issue.path.join(".") || "(settings)"}: ${issue.message}`).join("; ");
-    throw new SdkError("connection", `The settings are not valid: ${where}`, { hint: "Settings take recordings and offlineEngine, each true or false." });
+  const checked = checkSettingsAtLayer({ registry: SETTINGS_REGISTRY, layer: "client", values: settings });
+  if (checked.issues.length > 0) {
+    const where = checked.issues.map(formatClientIssue).join("; ");
+    const issues: FluxNodeIssue[] = checked.issues.map((issue) => ({ path: issuePointer(issue.path), code: issue.code, message: issue.message }));
+    throw new SdkError("connection", `Client settings are not valid: ${where}`, {
+      issues,
+      hint: "Client settings accept behaviour settings in the registry's nested shape (such as retries, judge, budgetUsd, recordings, offlineEngine, deadlines, prompts)."
+    });
   }
-  const checked: FluxIQClientSettings = {};
-  if (parsed.data.recordings !== undefined) checked.recordings = parsed.data.recordings;
-  if (parsed.data.offlineEngine !== undefined) checked.offlineEngine = parsed.data.offlineEngine;
-  return Object.keys(checked).length === 0 ? undefined : checked;
+  return Object.keys(checked.values).length === 0 ? undefined : (nestSettingsValues(checked.values) as FluxIQClientSettings);
 }

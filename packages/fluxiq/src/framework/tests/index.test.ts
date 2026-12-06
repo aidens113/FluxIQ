@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComponentRegistry } from "../../components/index.ts";
 import { createEnvelope } from "../../io/index.ts";
 import { AutomationStudioNativeNodeRuntime, type AutomationStudioImporterSdkManifest, type AutomationStudioNodeDefinition } from "../automation-service/public/index.ts";
-import { FluxIQ } from "../index.ts";
+import { bindServerSettings, FluxIQ, parseServerSettingsFile } from "../index.ts";
 
 const ENV_KEYS = [
   "FLUXIQ_ROOT",
@@ -41,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  bindServerSettings({});
   for (const key of ENV_KEYS) {
     const value = savedEnv.get(key);
     if (value === undefined) {
@@ -141,30 +142,44 @@ describe("FluxIQ", () => {
     }
   });
 
-  it("uses environment variables for root and storage paths", async () => {
+  it("uses the server settings file layer for root and storage paths and ignores legacy storage env vars", async () => {
     const root = await tempRoot();
     try {
-      await writeFile(path.join(root, ".env"), "FLUXIQ_DIR=.framework\nFLUXIQ_DATA_DIR=var/data\nFLUXIQ_DOMAIN_PROGRAMS_DIR=domain-programs\n", "utf8");
+      await writeFile(path.join(root, ".env"), "FLUXIQ_DIR=.ignored\nFLUXIQ_DATA_DIR=ignored/data\n", "utf8");
+      const settingsFile = parseServerSettingsFile(JSON.stringify({
+        version: 1,
+        settings: { server: { storage: { rootDir: root, fluxiqDir: ".framework", dataDir: "var/data", domainProgramsDir: "domain-programs" } } }
+      }), path.join(root, "fluxiq.settings.json"));
 
-      const fluxiq = FluxIQ.create({ rootDir: root });
-
-      expect(fluxiq.paths.fluxiq).toBe(path.join(root, ".framework"));
-      expect(fluxiq.paths.config).toBe(path.join(root, ".framework", "config.json"));
-      expect(fluxiq.paths.data).toBe(path.join(root, "var", "data"));
-      expect(fluxiq.paths.domainPrograms).toBe(path.join(root, "domain-programs"));
+      const fluxiq = FluxIQ.create({ settingsFile });
+      try {
+        expect(fluxiq.paths.root).toBe(root);
+        expect(fluxiq.paths.fluxiq).toBe(path.join(root, ".framework"));
+        expect(fluxiq.paths.config).toBe(path.join(root, ".framework", "config.json"));
+        expect(fluxiq.paths.data).toBe(path.join(root, "var", "data"));
+        expect(fluxiq.paths.domainPrograms).toBe(path.join(root, "domain-programs"));
+      } finally {
+        await fluxiq.close();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
-  it("lets explicit options override environment variables", async () => {
+  it("lets explicit options override the server settings file layer", async () => {
     const root = await tempRoot();
     try {
-      await writeFile(path.join(root, ".env"), "FLUXIQ_DATA_DIR=from-env\n", "utf8");
+      const settingsFile = parseServerSettingsFile(JSON.stringify({
+        version: 1,
+        settings: { server: { storage: { dataDir: "from-settings" } } }
+      }), path.join(root, "fluxiq.settings.json"));
 
-      const fluxiq = FluxIQ.create({ rootDir: root, dataDir: "from-options" });
-
-      expect(fluxiq.paths.data).toBe(path.join(root, "from-options"));
+      const fluxiq = FluxIQ.create({ rootDir: root, dataDir: "from-options", settingsFile });
+      try {
+        expect(fluxiq.paths.data).toBe(path.join(root, "from-options"));
+      } finally {
+        await fluxiq.close();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

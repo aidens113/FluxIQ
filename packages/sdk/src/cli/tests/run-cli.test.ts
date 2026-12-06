@@ -65,6 +65,50 @@ describe("fluxiq runs / inspect", () => {
     expect(JSON.parse(output).runs).toHaveLength(1);
   });
 
+  it("prints recorded run settings provenance in inspect and runs --settings", async () => {
+    const runId = await runOnce();
+    const recorded = engine!.runs.get(runId)!;
+    recorded.result = {
+      ...recorded.result!,
+      settings: {
+        budgetUsd: { value: 0.25, setBy: "default" },
+        "deadlines.llmCallMs": { value: 30_000, setBy: "server", from: "fluxiq.settings.json" },
+        humanness: { value: 40, setBy: "client", via: "startingHumanness" },
+        model: { setBy: "default", applied: { value: "claude-haiku-5-5", why: "kept by task" } },
+        prompts: { value: { digest: "a".repeat(64) }, setBy: "fluxnode", entries: { "explorer.role.task": { setBy: "fluxnode" } } }
+      }
+    };
+
+    expect(await runCli(["inspect", runId], io())).toBe(0);
+    expect(output).toContain("  settings:\n");
+    expect(output).toContain("    budgetUsd: 0.25 (default)\n");
+    expect(output).toContain("    deadlines.llmCallMs: 30000 (server: fluxiq.settings.json)\n");
+    expect(output).toContain("    humanness: 40 (client; via startingHumanness)\n");
+    expect(output).toContain('    model: (derived) (default) -> applied "claude-haiku-5-5" (kept by task)\n');
+    expect(output).toContain(`    prompts: {"digest":"${"a".repeat(64)}"} (fluxnode; explorer.role.task: fluxnode)\n`);
+
+    output = "";
+    expect(await runCli(["runs"], io())).toBe(0);
+    expect(output).not.toContain("  settings:\n");
+
+    output = "";
+    expect(await runCli(["runs", "--settings"], io())).toBe(0);
+    expect(output).toContain(runId);
+    expect(output).toContain("  settings:\n");
+    expect(output).toContain("    budgetUsd: 0.25 (default)\n");
+    expect(output).toContain("    deadlines.llmCallMs: 30000 (server: fluxiq.settings.json)\n");
+
+    output = "";
+    expect(await runCli(["runs", "--settings", "--json"], io())).toBe(0);
+    const parsedRuns = JSON.parse(output);
+    expect(parsedRuns.runs[0].settings.budgetUsd).toEqual({ value: 0.25, setBy: "default" });
+    expect(parsedRuns.runs[0].settings["deadlines.llmCallMs"]).toEqual({ value: 30_000, setBy: "server", from: "fluxiq.settings.json" });
+
+    output = "";
+    expect(await runCli(["inspect", runId, "--json"], io())).toBe(0);
+    expect(JSON.parse(output).result.settings.humanness).toEqual({ value: 40, setBy: "client", via: "startingHumanness" });
+  });
+
   it("says what is wrong with a command line", async () => {
     expect(await runCli(["inspect"], io())).toBe(2);
     expect(errors).toContain("Name the run");

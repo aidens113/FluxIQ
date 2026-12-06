@@ -11,7 +11,7 @@ import { parseAutomationStudioPermittedConsequences } from "../../../../../runti
 import { automationStudioAnswerFirstRunOverridesRead } from "./run-overrides-read.ts";
 import type { AutomationStudioAnswerFirstCallerOptions, AutomationStudioAnswerFirstCallerScope, AutomationStudioAnswerFirstPersonAskSink } from "../../flow-bootstrap-commands/index.ts";
 
-const FIELDS: ReadonlySet<string> = new Set(["taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "runOverrides", "requiresDataOutput"]);
+const FIELDS: ReadonlySet<string> = new Set(["fluxNodeRunId", "taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "runOverrides", "requiresDataOutput"]);
 const SCOPE_FIELDS: ReadonlySet<string> = new Set(["permittedConsequences", "sites"]);
 const JUDGE_MODES: ReadonlySet<unknown> = new Set(["auto", "always", "off"]);
 const MOST_KEY_CHARS = 512;
@@ -26,7 +26,11 @@ export function automationStudioAnswerFirstCallerOptionsRead(given: unknown): Au
     if (options.requiresDataOutput !== true) throw new Error("Answer-first requiresDataOutput is a positive true-only restriction.");
     read.requiresDataOutput = true;
   }
-  const { taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, runOverrides } = options;
+  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, runOverrides } = options;
+  if (fluxNodeRunId !== undefined) {
+    if (typeof fluxNodeRunId !== "string" || fluxNodeRunId.trim().length === 0 || fluxNodeRunId.length > MOST_KEY_CHARS) throw new Error(`Answer-first caller fluxNodeRunId must be 1 to ${MOST_KEY_CHARS} characters, not blank.`);
+    read.fluxNodeRunId = fluxNodeRunId;
+  }
   if (taskKey !== undefined) {
     if (typeof taskKey !== "string" || taskKey.trim().length === 0 || taskKey.length > MOST_KEY_CHARS) throw new Error(`Answer-first caller taskKey must be 1 to ${MOST_KEY_CHARS} characters, not blank.`);
     read.taskKey = taskKey;

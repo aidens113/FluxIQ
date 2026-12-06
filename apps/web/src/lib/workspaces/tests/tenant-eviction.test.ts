@@ -177,13 +177,15 @@ describe("the workspace manager over real tenant instances", () => {
     expect([...custody.values()].every((heldKeys) => heldKeys.sessionCount() === 0)).toBe(true);
   }, 180_000);
 
-  it("refuses a storage setting in the environment that every tenant would share", async () => {
+  it("refuses a storage setting in the server settings layer that every tenant would share", async () => {
     const dataRoot = mkdtempSync(path.join(os.tmpdir(), "fluxiq-workspaces-shared-"));
     roots.push(dataRoot);
     const instantiate = vi.fn((options: FluxIQOptions) => FluxIQ.create(options));
     const { HeldKeys } = await import("fluxiq/secret-keys");
+    const { parseServerSettingsFile } = await import("fluxiq");
     for (const value of [path.join(dataRoot, "shared"), "../shared"]) {
-      await expect(createTenantFluxIQ({ workspaceId: "ws-a", heldKeys: new HeldKeys(), dataRoot, instantiate, env: { FLUXIQ_DATA_DIR: value } }))
+      const serverSettings = parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { storage: { dataDir: value } } } }), "fluxiq.settings.json").layer;
+      await expect(createTenantFluxIQ({ workspaceId: "ws-a", heldKeys: new HeldKeys(), dataRoot, instantiate, env: {}, serverSettings }))
         .rejects.toThrow("workspaces.shared_storage_refused");
     }
     await expect(createTenantFluxIQ({ workspaceId: "../escape", heldKeys: new HeldKeys(), dataRoot, instantiate, env: {} })).rejects.toThrow("storage.workspace_id_invalid");

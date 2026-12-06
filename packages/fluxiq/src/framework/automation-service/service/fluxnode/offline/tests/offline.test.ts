@@ -4,7 +4,7 @@ import type { ClientGatewayActivityOffline } from "@fluxiq/contracts/client-gate
 import { fluxNodeRunOfflineSchema } from "@fluxiq/contracts/fluxnode";
 import { describe, expect, it } from "vitest";
 import { emitAutomationStudioActivity, runWithAutomationStudioActivity } from "../../../../../../runtime/activity/index.ts";
-import { fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers } from "../index.ts";
+import { fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsLayers, fluxNodeOfflineSettingsOf } from "../index.ts";
 
 const settings = { recordings: { value: true, setBy: "default" as const }, offlineEngine: { value: false, setBy: "run" as const } };
 
@@ -12,6 +12,18 @@ describe("a FluxNode run's offline block", () => {
   it("brings only the layers that say something, each only its two settings", () => {
     expect(fluxNodeOfflineSettingsLayers({ context: { clientSettings: { recordings: false } }, spec: { budgetUsd: 2 }, run: { offlineEngine: false, judge: "off" } })).toEqual({ client: { recordings: false }, run: { offlineEngine: false } });
     expect(fluxNodeOfflineSettingsLayers({ context: undefined, spec: undefined, run: undefined })).toEqual({});
+  });
+
+  it("derives the offline settings pair from recorded or resolved provenance with unchanged shape", () => {
+    const derived = fluxNodeOfflineSettingsOf({
+      recordings: { value: false, setBy: "server", from: "fluxiq.settings.json" },
+      offlineEngine: { value: true, setBy: "project", from: "project:p1" },
+      budgetUsd: { value: 1, setBy: "client" }
+    });
+    expect(derived).toEqual({ recordings: { value: false, setBy: "server" }, offlineEngine: { value: true, setBy: "project" } });
+    expect(Object.keys(derived.recordings)).toEqual(["value", "setBy"]);
+    expect(Object.keys(derived.offlineEngine)).toEqual(["value", "setBy"]);
+    expect(fluxNodeOfflineSettingsOf({})).toEqual({ recordings: { value: true, setBy: "default" }, offlineEngine: { value: true, setBy: "default" } });
   });
 
   it("says what the last pass after the draft found, with the settings and who set them", () => {

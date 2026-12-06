@@ -2,7 +2,7 @@
 // a call's own retries (`./decision.ts`), a decision or a check that got no
 // answer, replies that could not be used, and a round that got none of them.
 
-import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
+import { automationStudioExplicitSetting } from "../../run-settings/index.ts";
 import { AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS } from "./limits.ts";
 
 /**
@@ -14,9 +14,8 @@ import { AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS } from "./limits.ts";
  */
 export function automationStudioLlmModelWaitMs(earlier: number, jitter?: number): number {
   const limits = AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS;
-  const given = automationStudioRunOverrides()?.deadlines?.modelSilence;
-  const baseMs = given?.baseMs ?? limits.baseWaitMs;
-  const longestMs = Math.max(baseMs, given?.capMs ?? limits.longestWaitMs);
+  const baseMs = automationStudioExplicitSetting<number>("deadlines.modelSilence.baseMs") ?? limits.baseWaitMs;
+  const longestMs = Math.max(baseMs, automationStudioExplicitSetting<number>("deadlines.modelSilence.capMs") ?? limits.longestWaitMs);
   const count = Number.isFinite(earlier) && earlier > 0 ? Math.floor(earlier) : 0;
   // `2 ** count` overflows to Infinity for a large count, and the smaller of that and the longest is the longest.
   const scheduledMs = Math.min(longestMs, baseMs * 2 ** count);
@@ -30,7 +29,7 @@ export function automationStudioLlmModelWaitMs(earlier: number, jitter?: number)
  * one. A provider that asks for longer than this is not slept on (`./decision.ts`).
  */
 export function automationStudioLlmModelLongestWaitMs(): number {
-  return Math.max(AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS.longestWaitMs, automationStudioRunOverrides()?.deadlines?.modelSilence?.capMs ?? 0);
+  return Math.max(AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS.longestWaitMs, automationStudioExplicitSetting<number>("deadlines.modelSilence.capMs") ?? 0);
 }
 
 /** A draw held to [0, 1]; nothing, or nonsense, is no spread. */

@@ -7,18 +7,22 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmEvidenceLoopTraceRecorder, type AutomationStudioLlmEvidenceLoopTrace } from "../../evidence-loop/index.ts";
 import { AUTOMATION_STUDIO_LLM_STEP_LOG_ANSWER_REWRITE, automationStudioLlmStepLogAnswer, automationStudioLlmStepLogScope } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 let directory: string;
+let settingsEnv: { FLUXIQ_SETTINGS_FILE: string };
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-answer-step-"));
+  settingsEnv = stepLogSettingsEnv(directory);
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => settingsEnv;
 
 function json(file: string): unknown {
   return JSON.parse(readFileSync(file, "utf8"));

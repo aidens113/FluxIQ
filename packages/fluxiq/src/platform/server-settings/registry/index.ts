@@ -3,4 +3,4 @@
 export { SERVER_SETTINGS_REGISTRY } from "./server-registry.ts";
 export { SERVER_FILE_REGISTRY } from "./file-registry.ts";
 export { SERVER_FILE_SETTINGS } from "./file-settings.ts";
-export { serverGatewayTraceSetting } from "./entries/index.ts";
+export * from "./entries/index.ts";

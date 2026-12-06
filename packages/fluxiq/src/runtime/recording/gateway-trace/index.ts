@@ -5,10 +5,8 @@
 // secrets out of stored traces, the copy that gives a run's secret inputs back
 // to the run reading a trace, and the switch that turns tracing on.
 export { AUTOMATION_STUDIO_GATEWAY_TRACE_CONTROL } from "./control-vocabulary.ts";
-export { AUTOMATION_STUDIO_CLIENT_GATEWAY_TRACE_ENV } from "./environment.ts";
 export { AutomationStudioGatewayTraceEpisodes } from "./episodes.ts";
 export { AutomationStudioGatewayTraceInstallation } from "./installation.ts";
-export { automationStudioClientGatewayTraceEnabled } from "./from-environment.ts";
 export type { AutomationStudioGatewayTraceOpenEpisode } from "./open-episode.ts";
 export { screenAutomationStudioGatewayTracePayload } from "./payload-screen.ts";
 export type { AutomationStudioGatewayTraceRegistry } from "./registry.ts";

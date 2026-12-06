@@ -147,6 +147,20 @@ describe("a run's record", () => {
     const run = new FluxNodeRun("fnr-11", target("p1"), { inputs: { rows: "from a dataset" } }, "/events", () => 10, ["hunter22"]);
     expect(fluxNodeRunRecordOf(run, { pipeline: true })).toMatchObject({ secretsWithheld: false, carried: { inputs: { rows: "from a dataset" } } });
   });
+
+  it("keeps recorded settings provenance across snapshot and restore, including interrupted runs", () => {
+    const run = new FluxNodeRun("fnr-13", target("p1"), { inputs: {} }, "/events", () => 10);
+    run.settings = {
+      retries: { value: 2, setBy: "run", applied: { value: 3, why: "Retries are at least 3." } },
+      budgetUsd: { value: 1, setBy: "server", from: "fluxiq.settings.json" }
+    };
+    const record = fluxNodeRunRecordOf(run, { pipeline: false });
+    expect(record.settings).toEqual(run.settings);
+    const interrupted = fluxNodeRunRestored(record, "resume.fnr-0000000013", () => 50);
+    expect(interrupted.settings).toEqual(run.settings);
+    expect(interrupted.result?.settings).toEqual(run.settings);
+    expect(parseFluxNodeRunResult(interrupted.result).ok).toBe(true);
+  });
 });
 
 describe("run stores", () => {

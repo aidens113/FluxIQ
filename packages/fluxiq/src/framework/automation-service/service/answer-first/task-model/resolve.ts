@@ -1,8 +1,7 @@
 // The model belongs to task identity, not one attempt or one role. Only its public id is persisted.
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED } from "../../../../../runtime/models/catalog/index.ts";
 import type { AutomationStudioLlmProvider } from "../../../../../runtime/llm/harness/index.ts";
 import type { AutomationStudioLlmProviderResolution, AutomationStudioLlmProviderResolverInput } from "../../../../../runtime/llm/index.ts";
-import { automationStudioLlmRoleRoutedResolution } from "../../../../../runtime/llm/role-routing/index.ts";
+import { automationStudioLlmRoleRoutedResolution, automationStudioLlmStartingModelId } from "../../../../../runtime/llm/role-routing/index.ts";
 import { automationStudioAnswerFirstTaskWords } from "../attempt/index.ts";
 import { automationStudioAnswerFirstCarryOnScope } from "../carry-on/index.ts";
 import { automationStudioAnswerFirstRunAgainScope } from "../run-again/index.ts";
@@ -48,8 +47,7 @@ export async function automationStudioAnswerFirstModelResolution<Result extends 
   const kept = read.ok ? read.value : undefined;
   // Only an original explicit caller choice is safe historical evidence. Later calls may have escalated.
   const original = kept?.attempts.find((attempt) => attempt.ordinal === 1)?.caller?.model;
-  const defaultModel = AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED ? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL
-    : input.request.providerId === "deepseek" ? "deepseek-flash" : "claude-haiku-5-5";
+  const defaultModel = automationStudioLlmStartingModelId(input.request.providerId);
   const selected = kept?.startingModel ?? original ?? (kept?.attempts.length ? defaultModel : undefined);
   if (selected !== undefined && !validModel(selected)) throw new Error("The task starting model is invalid.");
   const resolve = async (model: string) => {

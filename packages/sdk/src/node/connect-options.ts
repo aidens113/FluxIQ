@@ -11,7 +11,8 @@ import type { FluxIQConnectOptions } from "../connection/index.ts";
  * - `apiKey`: the private key itself (PEM text, or `fxkey1.<base64url>`). Prefer `keyFile`, a profile or the environment;
  * - `keyFile`: a private key file;
  * - `profile`: a profile of `~/.fluxiq/credentials`;
- * - `settings`: client settings sent with every run;
+ * - `settings`: every client-settable behaviour setting in the registry's nested shape (`FluxIQClientSettings`),
+ *   sent with every run as `context.clientSettings`; access-only and server-only settings are refused at connect time;
  * - `fetch`: for tests and proxies, the fetch to use;
  * - `env`, `cwd`: for tests, the environment and working directory the chain reads.
  */

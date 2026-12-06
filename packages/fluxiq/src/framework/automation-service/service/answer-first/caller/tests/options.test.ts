@@ -8,7 +8,8 @@ describe("a caller's options", () => {
     expect(read({})).toEqual({});
     const check = () => true;
     const sink = { raised: () => undefined };
-    expect(read({ taskKey: "market.cheapest-listings:3f2a", model: "claude-haiku-5-5", budgetUsd: 12, judge: "off", check, personAsk: sink })).toEqual({ taskKey: "market.cheapest-listings:3f2a", model: "claude-haiku-5-5", budgetUsd: 12, judge: "off", check, personAsk: sink });
+    expect(read({ taskKey: "market.cheapest-listings:3f2a", fluxNodeRunId: "fnr-1", model: "claude-haiku-5-5", budgetUsd: 12, judge: "off", check, personAsk: sink })).toEqual({ taskKey: "market.cheapest-listings:3f2a", fluxNodeRunId: "fnr-1", model: "claude-haiku-5-5", budgetUsd: 12, judge: "off", check, personAsk: sink });
+    expect(read(JSON.parse(JSON.stringify(automationStudioAnswerFirstKeptCallerOptions({ fluxNodeRunId: "fnr-1", taskKey: "t" })))).fluxNodeRunId).toBe("fnr-1");
     expect(read({ budgetUsd: 0 }).budgetUsd).toBe(0);
   });
 
@@ -39,6 +40,7 @@ describe("a caller's options", () => {
   it("refuses what is wrong, naming it", () => {
     expect(() => read(null)).toThrow(/object/u);
     expect(() => read({ budget: 5 })).toThrow(/"budget"/u);
+    expect(() => read({ fluxNodeRunId: "  " })).toThrow(/fluxNodeRunId/u);
     expect(() => read({ taskKey: "  " })).toThrow(/taskKey/u);
     expect(() => read({ taskKey: "k".repeat(513) })).toThrow(/taskKey/u);
     expect(() => read({ model: "has spaces" })).toThrow(/model/u);

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioFlowArtifact } from "../../../../../flows/authoring/model/index.ts";
+import { bindAutomationStudioServerSettings } from "../../../../../runtime/run-settings/index.ts";
 // Startup-scoped modules are collected before timed cases reload their warmed
 // graph for each isolated host environment, as the session-key tests do.
 import "../../../index.ts";
@@ -12,10 +13,8 @@ import "../../../../../runtime/loop-limits/index.ts";
 import "../../../../../runtime/llm/build-purse/index.ts";
 import "../../../../../runtime/answer-first/attempt-purse/index.ts";
 
-async function runtime(value: string | undefined, scope = "test") {
-  vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", scope);
-  vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", value);
-  vi.resetModules();
+async function runtime(ceilingUsd: number | undefined) {
+  bindAutomationStudioServerSettings(ceilingUsd === undefined ? {} : { values: { budgetCeilingUsd: ceilingUsd }, from: "fluxiq.settings.json" });
   const publicRuntime = await import("../../../index.ts");
   const limits = await import("../../../../../runtime/llm/index.ts");
   const creation = await import("../../../service/flow-bootstrap-commands/index.ts");
@@ -48,8 +47,8 @@ afterEach(async () => {
     await rm(resolved, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
   roots.clear();
+  bindAutomationStudioServerSettings({});
   vi.unstubAllEnvs();
-  vi.resetModules();
 });
 
 async function createFlow(loaded: Runtime) {
@@ -109,30 +108,32 @@ async function assertBudget(loaded: Runtime, service: Service, flow: AutomationS
 }
 
 describe("public service fresh Flow budget propagation", () => {
-  it("gives a fresh Flow the one $0.25 default under a scoped five-dollar ceiling, which only holds a purse lower", async () => {
-    const loaded = await runtime("5");
+  it("gives a fresh Flow the one $0.25 default under a five-dollar budgetCeilingUsd, which only holds a purse lower", async () => {
+    const loaded = await runtime(5);
     const { flow, service } = await createFlow(loaded);
     expect(flow.metadata?.adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: 5, allowRuntimeRecovery: true });
     expect(loaded.model.defaultAutomationStudioFlowSettingsMetadata().adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: 0.25 });
     await assertBudget(loaded, service, flow, 0.25, 0.19);
   });
 
-  it.each([[undefined, 0.25], ["0.05", 0.05]] as const)("uses the one default budget when unset, or an explicit lower host ceiling %s", async (value, expected) => {
+  it.each([[undefined, 0.25], [0.05, 0.05]] as const)("uses the one default budget when unset, or an explicit lower host ceiling %s", async (value, expected) => {
     const loaded = await runtime(value);
     const { flow, service } = await createFlow(loaded);
     expect(flow.metadata?.adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: expected });
     await assertBudget(loaded, service, flow, expected);
   });
 
-  it.each(["5", "bad"])("keeps ordinary public creation independent of the unscoped knob %s", async value => {
-    const loaded = await runtime(value, "");
+  it("ignores legacy cost ceiling environment variables", async () => {
+    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", "test");
+    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", "0.05");
+    const loaded = await runtime(undefined);
     const { flow, service } = await createFlow(loaded);
     expect(flow.metadata?.adaptationPolicySettings).toMatchObject({ maxEstimatedCostUsdPerRun: 0.25 });
     await assertBudget(loaded, service, flow, 0.25);
   });
 
   it("holds a purse to a Flow limit a person chose, and only to one they chose", async () => {
-    const loaded = await runtime("5");
+    const loaded = await runtime(5);
     const { flow, service } = await createFlow(loaded);
     for (const lower of [0.25, 0.05]) {
       const configured = structuredClone(flow);
@@ -145,7 +146,7 @@ describe("public service fresh Flow budget propagation", () => {
   });
 
   it("retains the public caller identity and overridden saveFlow facade", async () => {
-    const loaded = await runtime("5");
+    const loaded = await runtime(5);
     const { flow, service } = await createFlow(loaded);
     const save = vi.spyOn(service, "saveFlow");
     save.mockClear();

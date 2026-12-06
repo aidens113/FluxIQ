@@ -12,6 +12,7 @@ export function fluxNodeRunRecordOf(run: FluxNodeRun, kept: { pipeline: boolean;
     ...(kept.home === undefined ? {} : { home: kept.home }),
     carried, secretsWithheld: withheld, startedAt: run.startedAt, eventsPath: run.eventsPath,
     ...(run.budgetUsd === undefined ? {} : { budgetUsd: run.budgetUsd }),
+    ...(run.settings === undefined ? {} : { settings: structuredClone(run.settings) }),
     ...(kept.idempotency === undefined ? {} : { idempotency: { ...kept.idempotency } }),
     ...(run.segmentRunId === undefined ? {} : { segmentRunId: run.segmentRunId }),
     ...(run.attemptId === undefined ? {} : { attemptId: run.attemptId }),

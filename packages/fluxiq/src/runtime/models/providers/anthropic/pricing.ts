@@ -1,4 +1,4 @@
-import { AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "../../catalog/index.ts";
+import { automationStudioLlmProviderDefaultModel, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "../../catalog/index.ts";
 import type { AutomationStudioLlmUsageSummary } from "../../contracts/index.ts";
 import { estimateAutomationStudioLlmTokensFromUtf8Bytes } from "../../limits/index.ts";
 import { isRecord } from "../../transport/index.ts";
@@ -15,7 +15,7 @@ const RATES = {
   "claude-haiku-5-5": { input: 0.1, output: 0.5, hit: 0.01 }
 } as const;
 
-export function estimateAutomationStudioAnthropicCostUsd(inputTokens: number, outputTokens: number, cacheHitInputTokens = 0, model: AutomationStudioAnthropicModel = AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL, cacheWriteInputTokens = 0, cacheWrite1hInputTokens = 0): number {
+export function estimateAutomationStudioAnthropicCostUsd(inputTokens: number, outputTokens: number, cacheHitInputTokens = 0, model: AutomationStudioAnthropicModel = automationStudioLlmProviderDefaultModel("anthropic") as AutomationStudioAnthropicModel, cacheWriteInputTokens = 0, cacheWrite1hInputTokens = 0): number {
   if (!isAutomationStudioAnthropicModel(model)
     || ![inputTokens, outputTokens, cacheHitInputTokens, cacheWriteInputTokens, cacheWrite1hInputTokens].every(count)
     || cacheHitInputTokens + cacheWriteInputTokens > inputTokens || cacheWrite1hInputTokens > cacheWriteInputTokens) throw new RangeError("Invalid Anthropic billing counts or model.");

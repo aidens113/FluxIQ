@@ -97,6 +97,12 @@ describe("FluxIQ.connect (browser-safe)", () => {
     expect(node.message).toMatch(/apiKey/u);
     expect(node.hint).toMatch(/Node conveniences/u);
     expect((await refusal({ settings: { recordings: "no" } })).code).toBe("connection");
+    const access = await refusal({ settings: { permissions: { askAtStart: "always" } } });
+    expect(access.code).toBe("connection");
+    expect(access.message).toContain("permissions.askAtStart");
+    expect(access.message.toLowerCase()).toContain("client");
+    expect(access.message).toMatch(/server's settings file or the panel/u);
+    expect(access.issues[0]?.code).toBe("settings.not_at_layer");
   });
 });
 
@@ -231,9 +237,9 @@ describe("FluxIQ routes", () => {
   });
 
   it("runs a node end to end, carrying the settings on its start", async () => {
-    const { fluxiq, calls } = await connected({ recordings: false });
+    const { fluxiq, calls } = await connected({ recordings: false, budgetUsd: 0.5, deadlines: { llmCallMs: 25_000 }, startingHumanness: 20 });
     const run = await fluxiq.run(listingsNode(), { query: "lens hood", country: "UK", count: 0 });
     expect(run.status).toBe("achieved");
-    expect((calls[0]?.body as { context?: unknown }).context).toEqual({ clientSettings: { recordings: false } });
+    expect((calls[0]?.body as { context?: unknown }).context).toEqual({ clientSettings: { recordings: false, budgetUsd: 0.5, deadlines: { llmCallMs: 25_000 }, startingHumanness: 20 } });
   });
 });

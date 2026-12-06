@@ -13,9 +13,12 @@
 // **What the sinks stored is kept as the run's work ends**, whatever its ending: withheld by every value the run met,
 // and only then written where it stays (`./datasets.ts`). A dataset that could not be kept then fails the run, with why.
 
-import { resolveFluxNodeOptions, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_MIN_RETRIES, type FluxNodeVerdict } from "@fluxiq/contracts/fluxnode";
+import { runWithAutomationStudioRunSettings } from "../../../../../runtime/run-settings/index.ts";
+import { SettingsCallerFrame, resolveSettingsForRun } from "../../../../settings/index.ts";
 import { PipelineError, PipelineRejectedError, compilePipeline, runCompiledPipelineFlow, type PipelineRunContext, type PipelineRunOutcome } from "../../pipelines/index.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
+import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView, fluxNodeRunSettingsProvenance } from "../overrides-frame.ts";
 import type { FluxNodeRunOutcome } from "../run-fluxnode.ts";
 import { fluxNodePipelineSourceOf, fluxNodeExecutionTargets } from "../act-scope/index.ts";
 import { fluxNodeFlowCaller } from "./fluxnode-flow-caller.ts";
@@ -35,8 +38,18 @@ const MOST_WORDS = 4000;
 
 export async function runFluxNodePipeline(context: FluxNodePipelineContext, run: FluxNodeRun, registered: FluxNodeRegisteredPipeline, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { pipeline } = registered;
-  const options = resolveFluxNodeOptions(undefined, run.carried.options);
+  const callerLayers = fluxNodeCallerSettingsLayers({ run: run.carried });
+  const resolvedSettings = await SettingsCallerFrame.within(callerLayers, async () => await resolveSettingsForRun(context.service, {
+    projectId: registered.projectId,
+    flowId: registered.flowId,
+    ...(run.owner.principal === "person" ? { personId: run.owner.actorUserId } : {})
+  }));
+  const { options, rawRetries } = fluxNodeResolvedSettingsView(resolvedSettings);
   run.budgetUsd = options.budgetUsd;
+  run.settings = fluxNodeRunSettingsProvenance(
+    resolvedSettings,
+    rawRetries < FLUXNODE_MIN_RETRIES ? { retries: { value: options.retries, why: `Retries are at least ${FLUXNODE_MIN_RETRIES}.` } } : {}
+  );
   const spend = new PipelineSpend();
   const targets = await fluxNodeExecutionTargets(registered, context.flows, run.carried.targets);
   if ("problem" in targets) throw targets.problem;
@@ -52,9 +65,10 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
     state: await fluxNodePipelineStateWithoutSecrets(context.state, pipeline, targets.flows), sdk: pipelineSdkPort(run), now: context.now,
     ...(context.fetch === undefined ? {} : { fetch: context.fetch }), ...(context.writeFile === undefined ? {} : { writeFile: context.writeFile })
   };
-  const finished = (fields: Omit<PipelineResultInput, "run" | "registered" | "path" | "cost" | "resumeHandle" | "endedAt">): FluxNodeRunOutcome => ({
-    result: fluxNodePipelineResult({ run, registered, path: spend.path, cost: spend.total, resumeHandle, endedAt: context.now(), ...fields })
-  });
+  const finished = (fields: Omit<PipelineResultInput, "run" | "registered" | "path" | "cost" | "resumeHandle" | "endedAt">): FluxNodeRunOutcome => {
+    const result = fluxNodePipelineResult({ run, registered, path: spend.path, cost: spend.total, resumeHandle, endedAt: context.now(), ...fields });
+    return { result: run.settings === undefined ? result : { ...result, settings: structuredClone(run.settings) } };
+  };
   const couldNotGoOn = (error: PipelineError): FluxNodeRunOutcome => {
     run.tell({ type: "step", flowId: registered.flowId, stepId: (error.stepId ?? "pipeline").replace(/[^A-Za-z0-9._:-]/gu, "_").slice(0, 128), label: `The pipeline could not go on: ${error.message}`.replace(NO_CONTROL, " ").slice(0, 200), state: "failed" });
     const refuted: FluxNodeVerdict | undefined = error instanceof PipelineRejectedError ? { label: "refuted", by: "type", reason: error.message.replace(NO_CONTROL, " ").slice(0, MOST_WORDS) } : undefined;
@@ -65,7 +79,13 @@ export async function runFluxNodePipeline(context: FluxNodePipelineContext, run:
   const ran = async (): Promise<FluxNodeRunOutcome> => {
     try {
       if (run.stopRequested) return stopped();
-      const outcome: PipelineRunOutcome = await secrets.within(() => runCompiledPipelineFlow(compilePipeline(pipeline), { runId: run.runId, flowId: registered.flowId, projectId: registered.projectId, pipeline: registered.name, inputs: run.carried.inputs, ports, signal: abort.signal }));
+      const outcome: PipelineRunOutcome = await SettingsCallerFrame.within(
+        callerLayers,
+        async () => await runWithAutomationStudioRunSettings(
+          resolvedSettings,
+          async () => await secrets.within(() => runCompiledPipelineFlow(compilePipeline(pipeline), { runId: run.runId, flowId: registered.flowId, projectId: registered.projectId, pipeline: registered.name, inputs: run.carried.inputs, ports, signal: abort.signal }))
+        )
+      );
       const verdict: FluxNodeVerdict = pipeline.outputs === undefined ? { label: "unverified" } : { label: "confirmed", by: "type" };
       return finished({ status: "achieved", records: outcome.records, datasets: outcome.datasets, verdict });
     } catch (error) {
