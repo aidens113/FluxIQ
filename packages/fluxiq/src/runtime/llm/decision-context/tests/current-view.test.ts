@@ -139,4 +139,42 @@ describe("the reads the decider is shown", () => {
       value: { restored: { page: "page after step.read.1" } }
     });
   });
+
+  it("deduplicates recalled views across different callIds when live view content only differs in capture source id", () => {
+    const captureText = (sourceId: string) => [
+      "VIEW TOP",
+      "KEY https://list.test/front",
+      "HEADLINE Shelf Index",
+      `SOURCE "${sourceId}" [0-200 of 200]`,
+      "ROW 1 Item One",
+      "ROW 2 Item Two"
+    ].join("\n");
+    const keys = ["pageView", "judgeState", "read.extracted"];
+    const oldSource = "view.4f5f1ffe2c71671b0c884c69260ac71b";
+    const liveSource = "view.7ac5e54c3bb3eb5a71f53ed1bd596855";
+    const oldView = { key: "https://list.test/front", text: captureText(oldSource), preview: "Shelf Index", source: oldSource };
+    const liveView = { key: "https://list.test/front", text: captureText(liveSource), preview: "Shelf Index", source: liveSource };
+    const records: AutomationStudioLlmEvidenceEntry[] = [
+      { callId: "read.front.8", toolId: "core.run_node", value: { pageView: liveView, judgeState: { seen: 1, empty: 0 } } },
+      { callId: "recall.front.5", toolId: "core.recall_result", value: { recalled: "read.front.5", restored: { pageView: oldView, judgeState: { seen: 1, empty: 0 } } } }
+    ];
+    const groups = ((automationStudioLlmEvidenceCurrentView(records, keys).currentView?.value as { groups?: Group[] } | undefined)?.groups ?? []);
+    expect(groups.find((group) => group.group === "tool:core.recall_result:restored")).toEqual({
+      group: "tool:core.recall_result:restored",
+      callId: "recall.front.5",
+      value: { restored: { alreadyInCurrentView: true, callId: "read.front.5" } }
+    });
+
+    // When the recalled view actually had different visible content, keep it intact despite matching key/preview.
+    const changedOldView = { ...oldView, text: captureText(oldSource).replace("ROW 1 Item One", "ROW 1 Earlier Item") };
+    const keptGroups = ((automationStudioLlmEvidenceCurrentView([
+      records[0]!,
+      { callId: "recall.front.5b", toolId: "core.recall_result", value: { recalled: "read.front.4", restored: { pageView: changedOldView, judgeState: { seen: 1, empty: 0 } } } }
+    ], keys).currentView?.value as { groups?: Group[] } | undefined)?.groups ?? []);
+    expect(keptGroups.find((group) => group.group === "tool:core.recall_result:restored")).toEqual({
+      group: "tool:core.recall_result:restored",
+      callId: "recall.front.5b",
+      value: { restored: { pageView: changedOldView } }
+    });
+  });
 });

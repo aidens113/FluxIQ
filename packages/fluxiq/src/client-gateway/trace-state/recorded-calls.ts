@@ -26,6 +26,9 @@ import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import type { ClientGatewayTraceEvent } from "../trace/index.ts";
 import type { ClientGatewayTraceStateShown } from "./shown.ts";
 import type { ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateSight } from "./types.ts";
+import { clientGatewayTraceStateReadableInboundEvent } from "./incidental-redaction.ts";
+
+const INCIDENTAL_OUTBOUND_PATH = /^\/payload\/metadata(?:\/|$)/u;
 
 export type ClientGatewayTraceStateRecordedCalls = {
   readonly calls: readonly ClientGatewayTraceStateRecordedCall[];
@@ -52,7 +55,7 @@ export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGate
       const commandId = isRecord(payload) ? payload.commandId : undefined;
       const metadata = isRecord(payload) ? payload.metadata : undefined;
       const callId = isRecord(metadata) && typeof metadata.callId === "string" ? metadata.callId : null;
-      const call: Mutable = { ordinal: calls.length, sequence: event.sequence, operation, callId, answer: null, latencyMs: null, redacted: event.redactions.length > 0, issuedAt: event.time.logicalMs, ...(shown === undefined ? {} : { before: sights.get(event.session) ?? null, after: null }) };
+      const call: Mutable = { ordinal: calls.length, sequence: event.sequence, operation, callId, answer: null, latencyMs: null, redacted: event.redactions.some((redaction) => !INCIDENTAL_OUTBOUND_PATH.test(redaction.path)), issuedAt: event.time.logicalMs, ...(shown === undefined ? {} : { before: sights.get(event.session) ?? null, after: null }) };
       if (shown !== undefined && event.session !== undefined && cameBackOn.includes(event.session) && !sights.has(event.session)) call.unseen = true;
       const last = lastOf.get(clientOf(event.session));
       if (last?.after !== undefined) last.after = sights.get(event.session) ?? null;
@@ -71,7 +74,9 @@ export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGate
       continue;
     }
     if (event.kind !== "inbound" || event.messageType !== "client.action_result") continue;
-    const read = readClientGatewayTraceInboundText(event);
+    const rawRead = readClientGatewayTraceInboundText(event);
+    const incidental = "gap" in rawRead ? clientGatewayTraceStateReadableInboundEvent(event) : undefined;
+    const read = "gap" in rawRead ? incidental ?? rawRead : rawRead;
     if ("gap" in read) {
       const held = event.correlation.commandId === null ? undefined : byCommand.get(event.correlation.commandId);
       if (held) held.redacted = true;
@@ -83,7 +88,7 @@ export function clientGatewayTraceStateRecordedCalls(events: readonly ClientGate
     if (call === undefined || call.answer !== null) continue;
     call.answer = payload;
     call.latencyMs = event.time.logicalMs - call.issuedAt;
-    if (event.redactions.length > 0) call.redacted = true;
+    if (event.redactions.length > 0 && incidental === undefined) call.redacted = true;
   }
   const endOn = sessions.at(-1);
   for (const [client, last] of lastOf) if (last.after !== undefined) last.after = sights.get(client !== undefined && client === firstSession ? endOn : client) ?? null;

@@ -60,6 +60,7 @@ import { ClientGatewayTraceStateShown } from "./shown.ts";
 import { clientGatewayTraceStateUnplacedFields } from "./unplaced.ts";
 import { clientGatewayTraceStateVerdict } from "./verdict.ts";
 import { ClientGatewayTraceStateWalker } from "./walker.ts";
+import { clientGatewayTraceStateReadableInboundEvent } from "./incidental-redaction.ts";
 
 type JsonRecord = { readonly [key: string]: unknown };
 
@@ -308,12 +309,39 @@ export class ClientGatewayTraceStateEngine implements ClientGatewaySocket {
     if (located === undefined) return this.answerGap({ ...command, wentOn: false, reason: "incomplete_capture", cause: "unreadable_answer", fields: [], recordedSequence: entry.call.sequence });
     const recorded = located.operation;
     const own = this.ownAnswers.get(recorded.commandId) ?? [];
-    const deliveries = this.deliveriesFor(located, own);
-    const unreadable = answer.computed === null ? this.feed.unreadable(deliveries) : this.feed.unreadable(deliveries.filter((delivery) => !own.includes(delivery)));
+    const candidateDeliveries = this.deliveriesFor(located, own);
+    const incidental = new Map<number, string>();
+    const deliveries: ClientGatewayTraceMatcherDelivery[] = [];
+    for (const delivery of candidateDeliveries) {
+      if (delivery.kind !== "input") {
+        deliveries.push(delivery);
+        continue;
+      }
+      if (answer.computed !== null && own.includes(delivery)) {
+        deliveries.push(delivery);
+        continue;
+      }
+      const rawRead = readClientGatewayTraceInboundText(delivery.event);
+      if (!("gap" in rawRead)) {
+        deliveries.push(delivery);
+        continue;
+      }
+      const readable = clientGatewayTraceStateReadableInboundEvent(delivery.event);
+      if (readable !== undefined) {
+        incidental.set(delivery.event.sequence, readable.text);
+        deliveries.push(delivery);
+        continue;
+      }
+      if (own.includes(delivery)) deliveries.push(delivery);
+    }
+    const needChecking = deliveries.filter((delivery) => !incidental.has(delivery.event.sequence) && (answer.computed === null || !own.includes(delivery)));
+    const unreadable = this.feed.unreadable(needChecking);
     if (unreadable !== undefined) return this.answerGap({ ...command, wentOn: false, reason: unreadable, cause: "unreadable_answer", fields: [], recordedSequence: recorded.sequence });
+    const computed = answer.computed === null ? undefined : computedAnswerText(answer.computed, own, recorded.commandId);
+    const replacements = computed || incidental.size > 0 ? new Map([...incidental, ...(computed ?? [])]) : undefined;
     this.feed.translate(recorded.commandId, commandId);
     this.answered.push({ ...command, kind: entry.kind, recordedCommandId: recorded.commandId, recordedSequence: recorded.sequence, answeredFrom: answer.computed === null ? "recorded" : "computed", mayBeGoneNextTime: answer.mayBeGoneNextTime });
-    await this.feed.deliver(deliveries, recorded.logicalMs, command, answer.computed === null ? undefined : computedAnswerText(answer.computed, own, recorded.commandId));
+    await this.feed.deliver(deliveries, recorded.logicalMs, command, replacements);
   }
 
   /** What is fed for one recorded command: its own answer, and on its first use what arrived on its own after it. */
@@ -359,7 +387,7 @@ function callIdOf(payload: JsonRecord): string | null {
 function computedAnswerText(computed: ClientGatewayTraceStateComputedRead, own: readonly ClientGatewayTraceMatcherDelivery[], recordedCommandId: string): ReadonlyMap<number, string> | undefined {
   const result = own.find((delivery) => delivery.kind === "input" && delivery.event.messageType === ACTION_RESULT);
   if (result === undefined) return undefined;
-  const read = readClientGatewayTraceInboundText(result.event);
+  const read = readInboundEvent(result.event);
   if ("gap" in read) return undefined;
   return new Map([[result.event.sequence, jsonText({ ...parseRecord(read.text), payload: { ...computed.answer, commandId: recordedCommandId } })]]);
 }
@@ -381,10 +409,15 @@ function answeredCommand(delivery: ClientGatewayTraceMatcherDelivery): string | 
   const { event } = delivery;
   if (delivery.kind === "deadline") return event.correlation.commandId ?? undefined;
   if (delivery.kind !== "input" || (event.messageType !== ACTION_RESULT && event.messageType !== RECONCILE_RESULT)) return undefined;
-  const read = readClientGatewayTraceInboundText(event);
+  const read = readInboundEvent(event);
   if ("gap" in read) return event.correlation.commandId ?? WITHHELD_COMMAND;
   const payload = parseRecord(read.text)?.payload;
   return isRecord(payload) && typeof payload.commandId === "string" ? payload.commandId : WITHHELD_COMMAND;
+}
+
+function readInboundEvent(event: ClientGatewayTraceEvent) {
+  const read = readClientGatewayTraceInboundText(event);
+  return "gap" in read ? clientGatewayTraceStateReadableInboundEvent(event) ?? read : read;
 }
 
 function parseRecord(text: string): JsonRecord | undefined {

@@ -12,6 +12,7 @@ import { automationStudioLlmAttemptKey } from "../role-routing/index.ts";
 import { estimateAutomationStudioAnthropicCostUsd } from "./pricing.ts";
 import { estimateAutomationStudioLlmTokensFromUtf8Bytes } from "../../models/limits/index.ts";
 import { automationStudioAnthropicTaskAnswer } from "./task-answer.ts";
+import { automationStudioAnthropicCacheTailView } from "./tail-cache.ts";
 
 export type AutomationStudioAnthropicProviderOptions = {
   secretReference: AutomationStudioLlmSecretReference;
@@ -45,7 +46,8 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
     // harness prices the purse's hold on this measure, so each ask, the in-conversation re-asks included, is held at the
     // size it is sent at (t1065: a continuation was held at its standalone size, a fraction of what it sends).
     measureInput: (request) => {
-      const { estimatedInputTokens, estimatedInputBytes } = continued(request, automationStudioAnthropicRequest(request, model, { decisionTools }), model, deciders, judges, true);
+      const prepared = automationStudioAnthropicRequest(request, model, { decisionTools });
+      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared) : prepared, model, deciders, judges, true);
       return { estimatedInputTokens, estimatedInputBytes };
     },
     // Cache writes can cost more than a cold input; hold the all-write case,
@@ -210,7 +212,8 @@ function strictToolDemoted(error: unknown, prepared: AutomationStudioAnthropicPr
 function prepare(request: AutomationStudioLlmTaskRequest, model: AutomationStudioAnthropicModel, decisionTools: boolean, sized = true): AutomationStudioAnthropicPreparedRequest {
   try {
     validateAutomationStudioLlmTaskRequest(request);
-    const prepared = automationStudioAnthropicRequest(request, model, { decisionTools });
+    const base = automationStudioAnthropicRequest(request, model, { decisionTools });
+    const prepared = request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(base) : base;
     if (sized) withinWindow(request, prepared, model);
     return prepared;
   } catch (error) {

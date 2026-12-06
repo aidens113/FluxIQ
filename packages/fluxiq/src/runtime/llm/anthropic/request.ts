@@ -42,7 +42,7 @@ export function automationStudioAnthropicRequest(request: AutomationStudioLlmTas
   const messages = [{ role: "user" as const, content }];
   // The check's answer tool goes last, after the decision tools, in every decision sent as tools (t1065): a judge that
   // continues this conversation answers by calling it, and the tool list it sends is then this one, byte for byte.
-  const strictOffer = decisionTools ? [...decisionTools.tools, { ...AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL, inputSchema: automationStudioAnthropicJudgeAnswerSchema(request) }] : undefined;
+  const strictOffer = decisionTools ? [...decisionTools.tools, { ...AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL, description: `${AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL.description} Keep only kind, diagnosis, confidence, and summary at top level; place answersRequest, defects, checked, answerRecords, expected, observed, changed, stillAchievable, deterministicRecoveryPossible, explorationNeeded, and patchNeeded inside diagnosis.`, inputSchema: automationStudioAnthropicJudgeAnswerSchema(request) }] : undefined;
   const wire = strictOffer
     ? automationStudioAnthropicMessageBody({ model, system: system!.content, messages, tools: automationStudioAnthropicDecisionToolsWire(strictOffer) })
     : automationStudioAnthropicMessageBody({ model, system: system!.content, messages, format });
