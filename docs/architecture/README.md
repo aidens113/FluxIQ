@@ -133,6 +133,8 @@ Global program internals use the layout described in
 - [Pure Data Processing](pure-data-processing.md): pure processing kernels over complete data
   - [Model Presentation](model-presentation.md): token-bounded views of complete processed JSON,
     with authority-bound handles and resumable cursors; computation and storage stay complete
+- [Settings](settings.md) — unified registry, seven-layer resolver, self-host
+  `fluxiq.settings.json`, runtime delivery, run provenance and access IAM
 - [Humanness](humanness.md) — the 0-100 setting: what each level changes, level 0 as
   today's path, the safety lines, seeds and replay
 - [Platform: The IAM Engine](platform.md) — inert IAM evaluator, store, audit,

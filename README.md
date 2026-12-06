@@ -319,6 +319,39 @@ A check is your own test of the result, like the `check` in step 6. It runs in y
 the result, or a reason to send the run back to try again. With no check, a model judges the result instead. See
 [judging results](docs/fluxnodes/guides/judging-results.md).
 
+## Settings
+
+Every FluxIQ setting is declared in one registry and resolves through seven layers, lowest first: Core's default, the
+server's `fluxiq.settings.json` file, the panel's workspace, the panel's project, the client
+(`FluxIQ.connect({ settings })`), the FluxNode (`defineFluxNode({ options, overrides })`), and the single run
+(`fluxiq.run(..., { overrides })`). Overrides change behaviour, never permissions: access settings can only be set by
+Core's default, the server file, or the panel, never by a client, FluxNode or run.
+
+Self-hosters set global values in a JSON file passed explicitly with `--settings` or `FLUXIQ_SETTINGS_FILE` (FluxIQ
+never searches directories for a settings file, and changes apply on restart):
+
+```json
+{
+  "$schema": "https://getfluxiq.com/schemas/fluxiq.settings.json",
+  "version": 1,
+  "settings": {
+    "budgetUsd": 1,
+    "judge": "always",
+    "deadlines": { "llmCallMs": 30000 },
+    "permissions": { "askAtStart": "always" },
+    "server": { "publicOrigin": "https://fluxiq.example.org", "signup": "off" }
+  }
+}
+```
+
+```bash
+npx fluxiq dev --settings ./fluxiq.settings.json
+```
+
+Every completed run records its effective values and which layer set each one on `run.settings` (and in
+`npx fluxiq inspect <runId>` or `npx fluxiq runs --settings`). See the [settings guide](docs/fluxnodes/guides/settings.md)
+for all layers, access rules and schema details.
+
 ## Connecting to a server
 
 `FluxIQ.connect` reaches any server the same way: an address and a credential. With neither, it is the engine on your
@@ -408,6 +441,7 @@ parameters that do not fit.
 ## Where to go next
 
 - [Defining an environment](docs/fluxnodes/guides/defining-an-environment.md): every field, and a longer example.
+- [Settings](docs/fluxnodes/guides/settings.md): the seven layers, `fluxiq.settings.json`, run provenance and access rules.
 - [FluxNodes](docs/fluxnodes/README.md): every guide, example and reference.
 - [All documentation](docs/README.md).
 

@@ -50,9 +50,10 @@ The first run of a FluxNode explores, and exploring calls a model.
   in the data directory under a per-key data key, which the host's own protection key wraps. A connected client uses
   the configured key straight away: there is no unlock step, and revoking the client or removing its access (IAM) is
   what stops it.
-- **Which model.** `FLUXIQ_LLM_DEFAULT_MODEL` names the default model, for either provider, in the environment of
-  `fluxiq dev`. It is a model name, never a key. Without it the engine uses its own default model. A FluxNode can name
-  another with its `model` option.
+- **Which model.** Set `settings.model` in `fluxiq.settings.json` (passed with `--settings` or `FLUXIQ_SETTINGS_FILE`)
+  or in the panel to change the default model for either provider; see [settings](guides/settings.md). It is a model
+  name, never a key. Without it the engine uses the key's provider default. A client, FluxNode (`options.model`) or run
+  can also override it.
 - **If it is missing.** A missing key is a setup step, never a lock. The run ends `waiting_for_person` with
   `waitingReason: "setup"`, says in `waitingFor` "No model is available for this. Add a model key in FluxIQ's settings,
   then ask again.", and its resume handle carries it on once the key is added. A key stored before host protection (a
@@ -152,6 +153,7 @@ environment variables, and `fluxiq <command> --help` prints one command's part.
 Every part of how a FluxNode works is yours to change, down to the prompts Core sends the model. Core keeps a short
 list of safety words and gates out of reach.
 
+- Every layer, `fluxiq.settings.json`, run provenance, and access boundaries: [settings](guides/settings.md).
 - Retries, judge, budget, model, mode, timeout and humanness: [options](reference/options.md).
 - Prompts, judge criteria, tool descriptions, models, deadlines, waits and pace: [overrides](reference/overrides.md).
 - What can never be changed: [safety](guides/safety.md).
@@ -160,6 +162,7 @@ list of safety words and gates out of reach.
 
 Guides
 
+- [Settings](guides/settings.md): the seven layers, `fluxiq.settings.json`, run provenance, and access permissions.
 - [Defining an environment](guides/defining-an-environment.md): every field, the client, and tests with no device.
 - [Replay and offline building](guides/replay-and-offline-building.md)
 - [Safety](guides/safety.md)
