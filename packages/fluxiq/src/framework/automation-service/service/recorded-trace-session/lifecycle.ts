@@ -1,6 +1,7 @@
 // Shared recorded client lifecycle; caller-specific phase and reevaluation policy stays with each entry.
 import type { ClientGatewayTraceMatcherClock, ClientGatewayTraceMatcherSessionView } from "../../../../client-gateway/index.ts";
 import { AutomationStudioVirtualClock, createAutomationStudioScopedRunEnvironment, type AutomationStudioRunEnvironment } from "../../environment/index.ts";
+import { ClientGatewayRuntimeTransport } from "../../../../runtime/index.ts";
 import { AutomationStudioGatewayTraceReplaySources } from "../../../../runtime/recording/gateway-trace/index.ts";
 import { AUTOMATION_STUDIO_RECORDED_TRACE_READER_CONTRACTS, type AutomationStudioRecordedTraceClient, type AutomationStudioRecordedTraceSessionInput } from "./contracts.ts";
 import type { AutomationStudioOfflineTrialNormalization, AutomationStudioOfflineTrialRefusal } from "../offline-trial/index.ts";
@@ -29,7 +30,10 @@ export async function automationStudioRecordedTraceLifecycle<Result, Report>(
   let trial: Result;
   try {
     await matcher.deliverOpening();
-    trial = await AutomationStudioGatewayTraceReplaySources.run([source.traceId], () => environment.within(() => run(environment)));
+    trial = await ClientGatewayRuntimeTransport.actingFor(
+      { sessionId: session.sessionId },
+      () => AutomationStudioGatewayTraceReplaySources.run([source.traceId], () => environment.within(() => run(environment)))
+    );
   } finally {
     try { await matcher.settled(); } finally { gateway.disconnect(session.sessionId, "recorded_trace_session.ended"); }
   }

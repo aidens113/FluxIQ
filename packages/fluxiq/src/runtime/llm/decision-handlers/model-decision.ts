@@ -41,7 +41,13 @@ import { emitAutomationStudioActivity } from "../../activity/index.ts";
 import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEvidenceLoopResult } from "../evidence-loop/index.ts";
 import { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID, automationStudioLlmLoopDecisionRead, type AutomationStudioLlmLoopDecision, type AutomationStudioLlmLoopDecisionOptions } from "../loop-decision/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/supersede.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_SIGNAL_CODES, type AutomationStudioLlmLoopFinding, type AutomationStudioLlmLoopSignal } from "../repeat-guard/index.ts";
+import {
+  AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID,
+  AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_SIGNAL_CODES,
+  AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID,
+  type AutomationStudioLlmLoopFinding,
+  type AutomationStudioLlmLoopSignal,
+} from "../repeat-guard/index.ts";
 import { automationStudioLlmStepLogEvent } from "../step-log/index.ts";
 import { automationStudioLlmEvidenceLoopDecisionOptions } from "./decision-options.ts";
 import { automationStudioLlmEvidenceLoopRaise } from "./loop-signal.ts";
@@ -149,8 +155,12 @@ function answered(context: AutomationStudioLlmEvidenceDecisionHandlerContext, it
 /** On the attempt's record, in a step folder and in the chat. */
 function recorded(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, decision: AutomationStudioLlmLoopDecision, about: AutomationStudioLlmLoopFinding | undefined, options: AutomationStudioLlmLoopDecisionOptions): void {
   context.loops.record.decided({ decision: decision.decision, ...(about ? { pattern: about.pattern, repeats: about.repeats } : {}) });
-  // The steer asked for this decision; once it is made, its "decide first" no longer holds (header).
-  automationStudioLlmDecisionContextSupersede(context.evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID);
+  // The steer asked for this decision; once it is made, its "decide first" and prior repeat-check no longer hold (header).
+  automationStudioLlmDecisionContextSupersede(
+    context.evidence,
+    AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID,
+    AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID,
+  );
   const words = wordsOf(decision);
   const text = `FluxIQ noticed it was repeating itself and decided ${CHAT[decision.decision]}${words ? `: ${words}` : "."}`;
   emitAutomationStudioActivity({ phase: "thinking", label: "Decided how to go on", detail: { kind: "thought", title: "Decided how to go on", text, status: "succeeded" } });

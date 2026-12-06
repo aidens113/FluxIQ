@@ -17,3 +17,4 @@ export { AUTOMATION_STUDIO_ANSWER_FIRST_ON_RECORD_WORDS } from "./on-record.ts";
 export { automationStudioAnswerFirstWholeRunYes } from "./whole-run.ts";
 // What the replay came to, kept on the attempt's row and written to the step files (t897).
 export { automationStudioAnswerFirstReplayKept, automationStudioAnswerFirstReplayVerdictOf } from "./replay-verdict.ts";
+export { automationStudioAnswerFirstUnboundInputs, type AutomationStudioAnswerFirstUnboundInputsTarget } from "./unbound-inputs.ts";
