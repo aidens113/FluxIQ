@@ -18,10 +18,12 @@ import type { AutomationStudioAnswerFirstResultEvent } from "../result/index.ts"
 /** A key longer than this is not one: the same bound a read's `listKey` and a move's are held to. */
 const MAX_LIST_KEY_LENGTH = 200;
 
+export type AutomationStudioAnswerFirstListPagerEvent = Extract<AutomationStudioAnswerFirstResultEvent, { kind: "pager" }>;
+
 /** The `pager` events an answer's evidence declares; none where it declares none that is well formed. */
-export function automationStudioAnswerFirstListPagerEvents(evidence: JsonValue | undefined): AutomationStudioAnswerFirstResultEvent[] {
+export function automationStudioAnswerFirstListPagerEvents(evidence: JsonValue | undefined): AutomationStudioAnswerFirstListPagerEvent[] {
   if (!isObject(evidence) || !Array.isArray(evidence.listPaging)) return [];
-  return evidence.listPaging.flatMap((entry): AutomationStudioAnswerFirstResultEvent[] => {
+  return evidence.listPaging.flatMap((entry): AutomationStudioAnswerFirstListPagerEvent[] => {
     if (!isObject(entry)) return [];
     const { listKey, pages } = entry;
     if (typeof listKey !== "string" || listKey === "" || listKey.length > MAX_LIST_KEY_LENGTH || typeof pages !== "boolean") return [];

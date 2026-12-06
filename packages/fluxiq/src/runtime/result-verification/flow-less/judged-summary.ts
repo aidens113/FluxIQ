@@ -54,7 +54,7 @@ export function automationStudioFlowLessJudgedSummary(summary: AutomationStudioF
   const looked = lookedShown(summary.looked ?? []);
   const readPages = automationStudioFlowLessReadPagesShown(summary, words, deniedEvidenceKeys);
   // The declared result's own pages, coverage, working reads and looks (`../result-evidence/`, t905): the final data's provenance, screened value by value.
-  const resultEvidence = summary.resultEvidence ? automationStudioResultEvidenceScreen(summary.resultEvidence, deniedEvidenceKeys) : undefined;
+  const resultEvidence = summary.resultEvidence ? withScreenedPagePreviews(automationStudioResultEvidenceScreen(summary.resultEvidence, deniedEvidenceKeys), readPages.pages) : undefined;
   // Everything the attempt did, each step with what the site answered, screened member by member (`../run-trail/`, t963).
   const trail = automationStudioResultRunTrail(summary.trail, deniedEvidenceKeys);
   const withheld = (rows?.withheld ?? false) || ended.withheld || before.withheld || after.withheld || answer.withheld || acts.some((act) => act.what.withheld || act.where.withheld) || looked.withheld || readPages.withheld || resultEvidence?.withheld === true || trail.withheld;
@@ -192,4 +192,46 @@ function screenedSet(rows: NonNullable<AutomationStudioFlowLessSummary["rows"]>,
   };
   const named = sendable.filter((column) => column.label !== column.id);
   return { set, ...(named.length ? { columnLabels: Object.fromEntries(named.map((column) => [column.id, column.label])) } : {}), withheld };
+}
+
+function withScreenedPagePreviews(
+  screened: { value: JsonObject; withheld: boolean },
+  readPages: readonly { where?: string; place?: string; kept: number; keptRows?: string[] }[]
+): { value: JsonObject; withheld: boolean } {
+  const pages = Array.isArray(screened.value.pages) ? screened.value.pages : undefined;
+  if (!pages?.length || !readPages.length) return screened;
+  const used = new Set<number>();
+  let changed = false;
+  const enriched = pages.map((raw, pageIndex) => {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+    const page = raw as JsonObject;
+    const preview = page.sourcePreview;
+    if (typeof preview !== "object" || preview === null || Array.isArray(preview) || (preview as JsonObject).requiresInspection !== true) return raw;
+    if (!Array.isArray(page.rows) || page.rows.length > 0 || typeof page.kept !== "number" || page.kept <= 0) return raw;
+    const matchIndex = findMatchingReadPage(readPages, used, page, pageIndex);
+    const keptRows = matchIndex >= 0 ? readPages[matchIndex]?.keptRows : undefined;
+    if (!keptRows?.length) return raw;
+    if (matchIndex >= 0) used.add(matchIndex);
+    changed = true;
+    return {
+      ...page,
+      rowPreviews: keptRows.map((label, index) => ({ index: index + 1, label }))
+    };
+  });
+  return changed ? { value: { ...screened.value, pages: enriched }, withheld: screened.withheld } : screened;
+}
+
+function findMatchingReadPage(
+  readPages: readonly { where?: string; place?: string; kept: number; keptRows?: string[] }[],
+  used: ReadonlySet<number>,
+  page: JsonObject,
+  pageIndex: number
+): number {
+  const sameWhereAndPlace = readPages.findIndex((read, index) => !used.has(index) && read.keptRows?.length && read.place === page.place && read.where === page.where && read.kept === page.kept);
+  if (sameWhereAndPlace >= 0) return sameWhereAndPlace;
+  const samePlace = readPages.findIndex((read, index) => !used.has(index) && read.keptRows?.length && read.place !== undefined && read.place === page.place && read.kept === page.kept);
+  if (samePlace >= 0) return samePlace;
+  const atIndex = readPages[pageIndex];
+  if (!used.has(pageIndex) && atIndex?.keptRows?.length && atIndex.kept === page.kept) return pageIndex;
+  return readPages.findIndex((read, index) => !used.has(index) && read.keptRows?.length && read.kept === page.kept);
 }

@@ -69,4 +69,77 @@ describe("an engine that cannot run on the Flow's recordings", () => {
     const kept = await recordings.list(run.result.projectId!, run.result.flowId!);
     expect(kept.map((recording) => [recording.attemptId, recording.route, recording.way])).toEqual([[run.result.attemptId, "explore", "whole"]]);
   });
+
+  it("never leaves attempt.status as achieved or marks recording way: whole when offline proof fails with missing_artifact (Wave 7 YouTube)", async () => {
+    const { ClientGatewayTraceMemoryStore, ClientGatewayTraceRecorder, CLIENT_GATEWAY_PROTOCOL_VERSION, CLIENT_GATEWAY_TRACE_CAPTURE_BOUNDARY_VERSION, CLIENT_GATEWAY_TRACE_SCHEMA_VERSION, CLIENT_GATEWAY_TRACE_TAP_STREAMS } = await import("../../../../../../client-gateway/index.ts");
+    const { CLIENT_GATEWAY_TRACE_TAP_SCHEMAS } = await import("../../../../../../client-gateway/service/trace-tap/index.ts");
+    const { automationStudioGatewayTraceClosedCopy } = await import("../../../../../../runtime/recording/gateway-trace/attempt-recording/index.ts");
+    const { AutomationStudioFlowRecordingTraces } = await import("../../../flow-recordings/index.ts");
+    const store = new ClientGatewayTraceMemoryStore();
+    const traceId = "recording.corrupt-missing-artifact";
+    const recorder = new ClientGatewayTraceRecorder({
+      traceId,
+      episodeId: "ep.corrupt",
+      activity: "exploration",
+      origin: { kind: "live" },
+      contractVersions: {
+        "client-gateway.protocol": CLIENT_GATEWAY_PROTOCOL_VERSION,
+        "client-gateway.trace-schema": String(CLIENT_GATEWAY_TRACE_SCHEMA_VERSION),
+        "client-gateway.trace-capture-boundary": String(CLIENT_GATEWAY_TRACE_CAPTURE_BOUNDARY_VERSION)
+      },
+      capabilities: {},
+      context: { schema: { name: "automation-studio.test-context", version: "1" }, value: {} },
+      streams: [CLIENT_GATEWAY_TRACE_TAP_STREAMS.gateway, CLIENT_GATEWAY_TRACE_TAP_STREAMS.artifact]
+    }, { store, now: () => 1_700_000_000_100, maxBufferedEvents: 100, maxBufferedArtifactBytes: 1_000_000 });
+    recorder.record({
+      stream: CLIENT_GATEWAY_TRACE_TAP_STREAMS.gateway,
+      kind: "inbound",
+      messageType: "client.action_result",
+      source: { id: "msg-missing", sequence: null, timestamp: null },
+      correlation: { commandId: "cmd-missing", recordingId: null, causationEventId: null, owner: null, observationRevision: null, baseRevision: null },
+      payloadSchema: CLIENT_GATEWAY_TRACE_TAP_SCHEMAS.envelope,
+      payload: { encoding: "text", text: "{}" },
+      artifactIds: [],
+      referencedDigests: ["31901245ca745fc00c71f705fa5fa8fb2752c6a1df9f8c57d099908d02507da9"],
+      redactions: []
+    });
+    await recorder.close({ terminationReason: "completed", terminationDetail: null });
+    const corrupt = AutomationStudioFlowRecordingTraces.attach({
+      recordingId: "recording.corrupt",
+      attemptId: "attempt.corrupt",
+      at: 1,
+      route: "explore",
+      place: "start",
+      way: "whole",
+      operations: []
+    }, async (options) => {
+      const targetTraceId = options?.asTraceId ?? traceId;
+      const copied = await automationStudioGatewayTraceClosedCopy({
+        store,
+        traceId,
+        asTraceId: targetTraceId,
+        ...(options?.into === undefined ? {} : { into: options.into }),
+        now: () => 1_700_000_000_200
+      });
+      return { store: copied, traceId: targetTraceId };
+    });
+
+    const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
+    const recordings = automationStudioFlowRecordingsOf(lane.fluxiq.programs.automationStudio);
+    const listSpy = vi.spyOn(recordings, "list").mockResolvedValue([corrupt]);
+    const run = await lane.run({ spec: kioskSpec() }, { script: [
+      { kind: "tool_call", callId: "declare", toolId: "core.set_result_processing", input: { process: null, why: "The task buys a ticket and asks for no data." } },
+      (request) => kioskAction("open", "tap", { target: shownId(request, "Night ferry") }),
+      (request) => kioskAction("pay", "pay", { target: shownId(request, "Pay"), amount: 18 }, ["move_money"]),
+      (request) => kioskAction("done", "tap", { target: shownId(request, "Done") }),
+      kioskComplete("Bought one Night ferry ticket.")
+    ] });
+    listSpy.mockRestore();
+    expect(run.result).toMatchObject({ endingCode: "offline_engine_failed" });
+    const owned = lane.fluxiq.programs.automationStudio as unknown as { projectPaths: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["paths"]; flowPaths: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["flows"]; projects: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["projects"] };
+    const stored = await automationStudioAnswerFirstAttemptStoreOf(lane.fluxiq.programs.automationStudio, { paths: owned.projectPaths, flows: owned.flowPaths, projects: owned.projects }).latest(run.result.projectId!, run.result.flowId!);
+    expect(stored?.attempt.status).not.toBe("achieved");
+    const kept = await recordings.list(run.result.projectId!, run.result.flowId!);
+    expect(kept.map((recording) => recording.way)).not.toContain("whole");
+  });
 });

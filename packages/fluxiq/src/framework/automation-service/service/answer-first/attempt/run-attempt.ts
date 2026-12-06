@@ -215,8 +215,8 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
   run.simulation = offline.simulation;
   stopIfClosing(run);
-  // An attempt whose final offline check ran and failed did not finish with a proven draft, so never end achieved.
-  const offlineProofFailed = offline.failure === undefined && offline.simulation?.verdict === "failed" && !stoppedByStop(run);
+  // An attempt whose final offline check failed on the Flow or refused its own recording did not finish with a proven draft, so never end achieved.
+  const offlineProofFailed = ((offline.failure === undefined && offline.simulation?.verdict === "failed") || offline.refusedRecording === true) && !stoppedByStop(run);
   const endingAfterOffline = stoppedByStop(run)
     ? "stopped_by_person"
     : offlineProofFailed && (ending === "achieved" || ending === "taken_unverified")

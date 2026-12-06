@@ -39,6 +39,12 @@ export function automationStudioAnswerFirstResultApply(ledger: AutomationStudioA
       return automationStudioAnswerFirstResultTake(ledger, event.source, event.step);
     case "pager":
       return { ...ledger, pagers: { ...ledger.pagers, [event.listKey]: event.pages } };
+    case "where_link": {
+      if (event.from === event.to) return ledger;
+      const links = ledger.whereLinks ?? [];
+      if (links.some((link) => (link.from === event.from && link.to === event.to) || (link.from === event.to && link.to === event.from))) return ledger;
+      return { ...ledger, whereLinks: [...links, { from: event.from, to: event.to }] };
+    }
   }
 }
 

@@ -38,7 +38,7 @@ export type AutomationStudioFlowLessReadPagesShown = { pages: ShownPage[]; withh
 
 /** The reads of a result made of rows, each as one entry; none for a result with no rows or no read that said where. */
 export function automationStudioFlowLessReadPagesShown(
-  summary: Pick<AutomationStudioFlowLessSummary, "rows" | "readPages">,
+  summary: Pick<AutomationStudioFlowLessSummary, "rows" | "readPages" | "resultEvidence">,
   screen: (text: string) => { text: string; withheld: boolean },
   deniedKeys: readonly string[]
 ): AutomationStudioFlowLessReadPagesShown {
@@ -53,9 +53,12 @@ export function automationStudioFlowLessReadPagesShown(
     withheld = true;
   };
   const labelColumn = summary.rows?.columns[0]?.id;
-  const keptByLabel = keptLabelTest(reads.flatMap((read) => read.rows ?? []), labelColumn);
-  const shown = reads.map((read): ShownPage => {
-    const keptRows = read.rows && labelColumn !== undefined ? labels(read.rows, labelColumn, deniedKeys, onWithheld) : undefined;
+  const evidencePages = summary.resultEvidence?.pages ?? [];
+  const labelColumns = reads.map((read, index) => resolvedLabelColumn(read, labelColumn, evidencePages[index]));
+  const keptByLabel = keptLabelTest(reads.flatMap((read) => read.rows ?? []), labelColumn, labelColumns);
+  const shown = reads.map((read, index): ShownPage => {
+    const column = labelColumns[index];
+    const keptRows = read.rows && column !== undefined ? labels(read.rows, column, deniedKeys, onWithheld) : undefined;
     const leftOut = read.leftOut ? leftOutShown(read.leftOut, deniedKeys, line, onWithheld, keptByLabel) : undefined;
     return {
       ...(read.where ? { where: line(read.where) } : {}),
@@ -69,6 +72,24 @@ export function automationStudioFlowLessReadPagesShown(
 }
 
 /** Each kept row by its label, its value in the result's first column, screened as a left-out row's label is. */
+function resolvedLabelColumn(
+  read: NonNullable<AutomationStudioFlowLessSummary["readPages"]>[number],
+  labelColumn: string | undefined,
+  evidencePage: { fields?: JsonObject } | undefined
+): string | undefined {
+  const rows = read.rows;
+  if (!rows?.length) return labelColumn;
+  const hasCell = (key: string): boolean => rows.some((row) => typeof row[key] === "string" || typeof row[key] === "number");
+  if (labelColumn !== undefined && hasCell(labelColumn)) return labelColumn;
+  if (labelColumn !== undefined && evidencePage?.fields && isRecord(evidencePage.fields)) {
+    const mapped = evidencePage.fields[labelColumn];
+    if (typeof mapped === "string" && hasCell(mapped)) return mapped;
+  }
+  const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  return keys.find((key) => rows.some((row) => typeof row[key] === "string" && row[key].trim().length > 0))
+    ?? keys.find((key) => hasCell(key));
+}
+
 function labels(rows: readonly JsonObject[], column: string, deniedKeys: readonly string[], onWithheld: () => void): string[] | undefined {
   const cells = rows.flatMap((row): JsonObject[] => {
     const value = row[column];
@@ -101,14 +122,21 @@ function leftOutShown(leftOut: AutomationStudioFlowLessReadLeftOut, deniedKeys: 
  * Whether a left-out row's label is the label of a row some read kept (header): its first cell's value, trimmed, equal to a
  * kept row's value in that same column, or in the result's label column where the kept rows have no such column.
  */
-function keptLabelTest(kept: readonly JsonObject[], labelColumn: string | undefined): (row: JsonObject) => boolean {
+function keptLabelTest(kept: readonly JsonObject[], labelColumn: string | undefined, extraColumns: readonly (string | undefined)[] = []): (row: JsonObject) => boolean {
+  const fallbackColumns = [...new Set([labelColumn, ...extraColumns].filter((column): column is string => column !== undefined))];
   return (row) => {
     const [cell] = Object.entries(row);
     const label = cell && typeof cell[1] === "string" ? cell[1].trim() : "";
     if (!cell || !label) return false;
     return kept.some((held) => {
-      const value = Object.hasOwn(held, cell[0]) ? held[cell[0]] : labelColumn === undefined ? undefined : held[labelColumn];
-      return (typeof value === "string" || typeof value === "number") && String(value).trim() === label;
+      if (Object.hasOwn(held, cell[0])) {
+        const direct = held[cell[0]];
+        return (typeof direct === "string" || typeof direct === "number") && String(direct).trim() === label;
+      }
+      return fallbackColumns.some((column) => {
+        const value = held[column];
+        return (typeof value === "string" || typeof value === "number") && String(value).trim() === label;
+      });
     });
   };
 }

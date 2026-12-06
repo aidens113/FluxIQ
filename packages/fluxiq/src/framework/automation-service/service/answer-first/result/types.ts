@@ -71,7 +71,9 @@ export type AutomationStudioAnswerFirstResultEvent =
   /** The draft now holds the look `source` as this step (`./take.ts`). */
   | { kind: "take"; source: string; step: AutomationStudioAnswerFirstResultStepRef }
   /** What the domain declared of the list `listKey` from the site's structure: whether it shows a way to another page (t1032). */
-  | { kind: "pager"; listKey: string; pages: boolean };
+  | { kind: "pager"; listKey: string; pages: boolean }
+  /** Two slice addresses connected by an explicit pagination move so multi-slice outputs stay grouped when query flags change. */
+  | { kind: "where_link"; from: string; to: string };
 
 /** One page of a step version, as last read at its place. */
 export type AutomationStudioAnswerFirstResultPage = {
@@ -136,6 +138,8 @@ export type AutomationStudioAnswerFirstResultLedger = {
    * structure (`../result-feed/list-pager.ts`), the latest declaration of each. Absent, or a list not in it: not said.
    */
   pagers?: Readonly<Record<string, boolean>>;
+  /** Bidirectional address continuity pairs established across pagination moves. */
+  whereLinks?: readonly { readonly from: string; readonly to: string }[];
 };
 
 /** What a step version has read of its list, as facts (`./coverage.ts`). Never "complete": the judge decides. */

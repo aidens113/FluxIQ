@@ -80,11 +80,20 @@ export function automationStudioResultEvidenceScreen(bundle: AutomationStudioRes
           });
         } else fields = Object.entries(page);
         if (sourceBacked && (automationStudioDatasetCaptureData.stageOf(page) !== "processed" || rowsDescriptor && !("value" in rowsDescriptor))) {
-          const stage = automationStudioDatasetCaptureData.stageOf(page) === "read" ? "read" : "unknown";
-          const kept: unknown = Object.getOwnPropertyDescriptor(page, "kept")?.value;
+          const existingStage: unknown = Object.getOwnPropertyDescriptor(page, "sourceStage")?.value;
+          const existingPreview: unknown = Object.getOwnPropertyDescriptor(page, "sourcePreview")?.value;
           const rows: unknown = rowsDescriptor?.value;
           const length: unknown = Array.isArray(rows) ? Object.getOwnPropertyDescriptor(rows, "length")?.value : undefined;
-          const count = typeof length === "number" && Number.isSafeInteger(length) ? length : typeof kept === "number" && Number.isSafeInteger(kept) && kept >= 0 ? kept : null;
+          const alreadyScreenedRead = length === 0
+            && existingStage === "read"
+            && existingPreview !== null
+            && typeof existingPreview === "object"
+            && Object.getOwnPropertyDescriptor(existingPreview, "requiresInspection")?.value === true;
+          const stage = automationStudioDatasetCaptureData.stageOf(page) === "read" || alreadyScreenedRead ? "read" : "unknown";
+          const kept: unknown = Object.getOwnPropertyDescriptor(page, "kept")?.value;
+          const count = typeof length === "number" && Number.isSafeInteger(length) && length > 0 ? length
+            : typeof kept === "number" && Number.isSafeInteger(kept) && kept >= 0 ? kept
+              : typeof length === "number" && Number.isSafeInteger(length) ? length : null;
           fields = fields.filter(([key]) => key !== "rows" && key !== "sourceStage" && key !== "sourcePreview");
           fields.push(["rows", []], ["sourceStage", stage], ["sourcePreview", { totalCount: count, shownCount: 0, omittedCount: count, requiresInspection: true, stage }]);
           if (count !== 0) withheld = true;

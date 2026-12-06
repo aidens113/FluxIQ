@@ -159,4 +159,70 @@ describe("an environment call's retries", () => {
     expect((await kiosk.replay("kiosk.tap", { target: savedOn(kiosk.context, "Amount") })).resultCode).toBe("core.replay.replayed");
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
+
+  it("fires refreshEnvironmentUnsettledView at most once per call with a bounded timeout and stops early if store settles (Wave 7 Wikipedia)", async () => {
+    const { defineEnvironment, environmentNodeId } = await import("@fluxiq/contracts/environment-nodes");
+    const { z } = await import("@fluxiq/sdk");
+    const { environmentNodeRules } = await import("../../../../../runtime/environment-nodes/index.ts");
+    const { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID } = await import("../../../../../runtime/llm/index.ts");
+    const { createEnvironmentDispatcher } = await import("../../../dispatch/index.ts");
+    const { environmentNames } = await import("../../../names/index.ts");
+    const { fakeKioskClient } = await import("../../../tests/fake-client.ts");
+    const { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions } = await import("../../index.ts");
+    const { EnvironmentViewStore } = await import("../../../views/index.ts");
+
+    const env = defineEnvironment({
+      id: "wiki",
+      title: "Wiki",
+      runtime: "kiosk",
+      attributes: { role: { weight: 10, showToModel: true }, text: { weight: 20, showToModel: true, modelFormat: "quoted" } },
+      identity: { idFrom: ["role", "text"] },
+      actions: {
+        tap: { description: "Tap control.", params: z.object({ target: environmentNodeId() }) },
+        wait_for_text: { description: "Wait for text.", params: z.object({ text: z.string().min(1) }) }
+      },
+      guidance: { instructions: "Use the box." }
+    });
+    const unsettledView = { settled: false, nodes: [{ ref: "r-btn", attributes: { role: "button", text: "Search" }, actions: ["tap"] }] };
+    const settledView = { settled: true, nodes: unsettledView.nodes };
+    const client = fakeKioskClient("wiki");
+    const probes: Array<{ actionType: string; timeoutMs?: number | undefined }> = [];
+    client.execute = async (_sessionId, command) => {
+      probes.push({ actionType: command.actionType, timeoutMs: command.timeoutMs });
+      if (command.actionType === "wiki.wait_for_text") {
+        // Store settles right after probe dispatches, so refresh resolves immediately without waiting for timeout.
+        setTimeout(() => client.sendView(settledView), 20);
+        return await new Promise(() => undefined);
+      }
+      return done();
+    };
+    const names = environmentNames(env);
+    const rules = environmentNodeRules(env);
+    const store = new EnvironmentViewStore(env, names, client);
+    store.listen();
+    const views = new EnvironmentRunViews(rules);
+    const runtime = environmentEvidenceRuntime(
+      { environment: env, names, rules, store, port: client, views, dispatch: createEnvironmentDispatcher({ environment: env, rules, names, store, port: client }) },
+      environmentSystemInstructions(env)
+    );
+    client.sendView(unsettledView);
+    const rendered = views.present({ projectId: "p.wiki2", flowId: "f.wiki2" }, unsettledView).text;
+    const targetId = /\[(n[a-z0-9]+)\].*"Search"/u.exec(rendered)?.[1];
+    expect(targetId).toBeDefined();
+    const startedAt = Date.now();
+    const out = await runtime.executeTool({
+      projectId: "p.wiki2",
+      flowId: "f.wiki2",
+      callId: "call.tap.once",
+      toolId: AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
+      value: { node: "wiki.tap", parameters: { target: targetId! }, consequences: [] },
+      permission: async () => ({ permitted: true }),
+      admitAct: async () => ({ admitted: true })
+    }) as { resultCode: string; effectApplied?: boolean };
+    expect(out.resultCode).toBe("wiki.tap.done");
+    expect(out.effectApplied).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(probes.filter((p) => p.actionType === "wiki.wait_for_text")).toHaveLength(1);
+    expect(probes[0]!.timeoutMs).toBe(3_250);
+  }, SLOW);
 });

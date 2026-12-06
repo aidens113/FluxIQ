@@ -71,7 +71,7 @@ import type { AutomationStudioAnswerFirstResultReadiness } from "./readiness.ts"
 import { automationStudioAnswerFirstResultSourceState } from "./source-state.ts";
 import { automationStudioAnswerFirstResultReplacements } from "./replacements.ts";
 import { readAutomationStudioAnswerFirstResultEvidence } from "./read-evidence.ts";
-import { automationStudioAnswerFirstListMoveOf, automationStudioAnswerFirstListMovePaging } from "./list-move.ts";
+import { automationStudioAnswerFirstListContinuation, automationStudioAnswerFirstListMoveOf, automationStudioAnswerFirstListMovePaging } from "./list-move.ts";
 import { automationStudioAnswerFirstListPagerEvents } from "./list-pager.ts";
 import { automationStudioAnswerFirstReadPlaces } from "./place-of.ts";
 import { automationStudioAnswerFirstLeftReads } from "./left-reads.ts";
@@ -187,10 +187,30 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
   let account: ProcessedAccount | undefined;
   let intent: AutomationStudioAnswerFirstResultIntent | undefined;
   let nonPagingMutated = false;
+  const continuation = automationStudioAnswerFirstListContinuation();
   /** The latest pass's read, for the forward run's report of it (`passed`). */
   let pass: { read?: AutomationStudioAnswerFirstResultRead; call?: AutomationStudioAnswerFirstRowCall } | undefined;
   const said: string[] = [];
   const told = (line: string | undefined): void => { if (line) said.push(line); };
+
+  const groupColumns = (group: readonly ReturnType<typeof port.outputGroup>[number][]): ReadonlySet<string> => {
+    const fieldKeys = group.flatMap((step) => Object.keys(step.reads.fields));
+    if (fieldKeys.length > 0) return new Set(fieldKeys);
+    const schemaFields = group.flatMap((step) => step.pages.flatMap((page) => schemas.get(page.source)?.fields.filter((f) => f.handling !== "exclude").map((f) => f.id) ?? []));
+    if (schemaFields.length > 0) return new Set(schemaFields);
+    return new Set(group.flatMap((step) => step.pages.flatMap((page) => page.kept.flatMap((row) => Object.keys(row)))));
+  };
+  const readColumns = (read: AutomationStudioAnswerFirstResultRead, schema?: AutomationStudioRecordSchema): ReadonlySet<string> => {
+    const fieldKeys = Object.keys(read.version.fields);
+    if (fieldKeys.length > 0) return new Set(fieldKeys);
+    if (schema?.fields.length) return new Set(schema.fields.filter((f) => f.handling !== "exclude").map((f) => f.id));
+    return new Set(read.kept.flatMap((row) => Object.keys(row)));
+  };
+  const latestGroupWhere = (group: readonly ReturnType<typeof port.outputGroup>[number][]): string | undefined => {
+    let latest: { seq: number; where?: string | undefined } | undefined;
+    for (const step of group) for (const page of step.pages) if (latest === undefined || page.seq > latest.seq) latest = page;
+    return latest?.where;
+  };
 
   const idOf = (step: AutomationStudioFlowDraftStep): string => {
     const chain = step.standsFor ?? step.id ?? `p${step.position}`;
@@ -479,10 +499,24 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       if (!read) {
         // A move of a list on its own page settles that list's paging (`./list-move.ts`), and a list the domain found says
         // whether it shows a pager at all (`./list-pager.ts`); any other call that read nothing changes nothing.
-        const move = automationStudioAnswerFirstListMoveOf(answer.evidence);
-        if (move?.verdict === "moved") places.moved(move.listKey);
-        else if (!move && answer.effectApplied === true && answer.draft?.effect !== "observe") nonPagingMutated = true;
-        const paging = [...(move ? automationStudioAnswerFirstListMovePaging(port.ledger(), move) : []), ...automationStudioAnswerFirstListPagerEvents(answer.evidence)];
+        const rawMove = automationStudioAnswerFirstListMoveOf(answer.evidence);
+        let move = rawMove;
+        if (rawMove?.verdict === "moved") {
+          const group = port.outputGroup();
+          const canonicalKey = continuation.moved(rawMove.listKey, group, nonPagingMutated, groupColumns(group), latestGroupWhere(group));
+          move = { ...rawMove, listKey: canonicalKey };
+          places.moved(move.listKey);
+        } else if (rawMove) {
+          move = { ...rawMove, listKey: continuation.canonical(rawMove.listKey) ?? rawMove.listKey };
+        } else if (answer.effectApplied === true && answer.draft?.effect !== "observe") {
+          nonPagingMutated = true;
+          continuation.clearPending();
+        }
+        const pagers = automationStudioAnswerFirstListPagerEvents(answer.evidence).map((event) => ({
+          ...event,
+          listKey: continuation.canonical(event.listKey) ?? event.listKey
+        }));
+        const paging = [...(move ? automationStudioAnswerFirstListMovePaging(port.ledger(), move) : []), ...pagers];
         return paging.length ? record(paging, before) : undefined;
       }
       const now = intent;
@@ -490,20 +524,32 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       const appliesToDraft = now?.kind === "rerun" || (now?.kind === "add" && !now.intermediate);
       const resetPriorSlices = appliesToDraft && nonPagingMutated;
       if (appliesToDraft) nonPagingMutated = false;
-      const scopedRead = resetPriorSlices ? { ...read, resetPriorSlices: true } : read;
+      const requiredColumns = [...(port.ledger().contract.sure ? port.ledger().contract.columns : []), ...(stage.processing()?.columns ?? [])];
+      const continued = continuation.resolveRead(
+        read.version.listKey,
+        read.where,
+        readColumns(read, storedRows?.schema),
+        read.kept.length,
+        now?.kind === "add" && !now.intermediate && !resetPriorSlices,
+        requiredColumns
+      );
+      if (appliesToDraft) continuation.clearPending();
+      const effectiveRead = continued.listKey === read.version.listKey ? read : { ...read, version: { ...read.version, ...(continued.listKey === undefined ? {} : { listKey: continued.listKey }) } };
+      const whereLinks: AutomationStudioAnswerFirstResultEvent[] = continued.whereLink ? [{ kind: "where_link", from: continued.whereLink.from, to: continued.whereLink.to }] : [];
+      const scopedRead = resetPriorSlices ? { ...effectiveRead, resetPriorSlices: true } : effectiveRead;
       if (now?.kind === "rerun") {
         workingOnlySteps.delete(idOf(now.step));
         if (now.step.callId !== undefined) workingOnlySteps.delete(now.step.callId);
-        refreshed(idOf(now.step), read);
+        refreshed(idOf(now.step), effectiveRead);
       }
       if (now?.kind === "add") {
-        if (isIncompatibleFollowUp(now, call, read)) {
+        if (isIncompatibleFollowUp(now, call, effectiveRead)) {
           workingOnlySteps.add(call.callId);
-          told(`Incompatible read ${call.callId}${read.version.listKey ? ` (${read.version.listKey})` : ""} did not match prior result shape; preserved prior accumulated rows and kept this read as working only.`);
-          return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: true }, call.value), read: places.spotted(read, call.callId) }], before, call);
+          told(`Incompatible read ${call.callId}${effectiveRead.version.listKey ? ` (${effectiveRead.version.listKey})` : ""} did not match prior result shape; preserved prior accumulated rows and kept this read as working only.`);
+          return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: true }, call.value), read: places.spotted(effectiveRead, call.callId) }], before, call);
         }
         declare(call.callId, call.value);
-        const line = record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(scopedRead, call.callId) }], before, call);
+        const line = record([...whereLinks, { kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(scopedRead, call.callId) }], before, call);
         const afterOutput = port.outputGroup().at(-1);
         const outputReset = beforeOutput !== undefined && (afterOutput === undefined || afterOutput.id !== beforeOutput.id || afterOutput.version !== beforeOutput.version);
         if (outputReset && stage.active()) {
@@ -514,8 +560,8 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
         return line;
       }
       if (now?.kind === "rerun") declare(idOf(now.step), call.value);
-      if (now?.kind === "rerun") return record([{ kind: "page", step: refOf(now.step), read: places.spotted(scopedRead, idOf(now.step)) }], before, call);
-      return record([{ kind: "look", read }], before);
+      if (now?.kind === "rerun") return record([...whereLinks, { kind: "page", step: refOf(now.step), read: places.spotted(scopedRead, idOf(now.step)) }], before, call);
+      return record([{ kind: "look", read: effectiveRead }], before);
     },
     passed(step, steps, answer) {
       const held = pass;
