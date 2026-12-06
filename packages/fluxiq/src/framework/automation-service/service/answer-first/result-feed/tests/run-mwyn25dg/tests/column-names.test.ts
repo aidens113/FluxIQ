@@ -91,4 +91,32 @@ describe("the data stage names fields by evidence (t1074)", () => {
     expect(after.summary?.rows.map((row) => (row as Record<string, JsonValue>).title)).toEqual(["Hub A"]);
     expect(after.summary?.columns.map((column) => column.id)).toEqual(["title", "store", "price", "rating"]);
   });
+
+  it("auto-binds positional _price suffix and parenthesized (price) field labels when unheld by exact id/label match (Wave 6 Auction)", () => {
+    const schema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "div_2_a_div_span", label: "div:2 > a > div > span", valueType: "string" },
+        { id: "2_3_1_price", label: "div:2 > div:3 > span:1 (price)", valueType: "string" },
+        { id: "2_3_2", label: "div:2 > div:3 > span:2", valueType: "string" }
+      ]
+    };
+    const stage = automationStudioAnswerFirstDataStage(
+      declaration({ where: [{ field: "price", matches: "^£" }], columns: ["div_2_a_div_span", "price"] } as unknown as JsonObject),
+      NOW
+    );
+    const result = stage.evaluate({
+      schema,
+      rows: collected([
+        { div_2_a_div_span: "Camera A", "2_3_1_price": "£64.00", "2_3_2": null },
+        { div_2_a_div_span: "Camera B", "2_3_1_price": "USD 210.00", "2_3_2": "approx. £156.72" }
+      ], ["div_2_a_div_span", "2_3_1_price", "2_3_2"]),
+      columns: [],
+      askedColumns: ["title", "price"]
+    });
+    expect(result.readiness).toEqual({ state: "ready" });
+    expect(result.processing?.where?.[0]?.field).toBe("2_3_1_price");
+    expect(result.summary?.rows).toEqual([{ title: "Camera A", price: "£64.00", "2_3_2": null }]);
+    expect(stage.naming()?.text).toContain("price is 2_3_1_price");
+  });
 });

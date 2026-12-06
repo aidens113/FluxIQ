@@ -304,4 +304,17 @@ describe("a result read carried from an earlier attempt that has read nothing he
     expect(header).toContain("step 6");
     expect(header).toContain("has read no part yet");
   });
+
+  it("keeps a multi-row multi-column dataset intact when an incidental 1-row scalar read arrives without recordOutput (Wave 6 Bigbox/Social)", async () => {
+    const p = resultPipeline("List the auctions and give columns title and price.");
+    const value = p.input();
+    await p.read({ source: "read4", value, position: 14, listKey: K3_LIST, place: "page=1", rows: K3_PAGE_ONE, extra: { url: K3_WHERE } });
+    expect(p.feed.rows().totalRows).toBe(26);
+
+    const scalarCall = { node: "web-automation.read", parameters: { target: { text: "Accept all" } } } as unknown as JsonObject;
+    await p.read({ source: "scalar5", value: scalarCall, position: 15, place: "part=2", rows: [{ value: "Accept all" }] });
+    expect(p.feed.rows().totalRows).toBe(26);
+    expect(p.feed.rows().columns.map((c) => c.id)).toEqual(["title", "price"]);
+    expect(p.feed.evidence().working.some((entry) => "source" in entry && entry.source === "scalar5")).toBe(true);
+  });
 });

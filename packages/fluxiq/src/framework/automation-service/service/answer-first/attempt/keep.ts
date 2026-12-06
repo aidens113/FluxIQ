@@ -71,6 +71,7 @@ export function automationStudioAnswerFirstResultAs(run: AutomationStudioAnswerF
     ...(rowsOf(run, rows) ? { rows: rowsOf(run, rows)! } : {}),
     acts: run.record.acts(),
     ...(state.answerText !== undefined ? { answerText: state.answerText } : {}),
+    ...(state.proseAnswer ? { proseAnswer: true } : {}),
     ...(state.checkedWhat !== undefined ? { checkedWhat: state.checkedWhat } : {}),
     ...(missingWhat !== undefined ? { missingWhat } : {}),
     // Not added: the same row left out again in a later segment is one row. The larger is what is known at the least.

@@ -2,7 +2,9 @@ import type { AutomationStudioLlmDiagnosisFields } from "../../llm/index.ts";
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
 import { automationStudioResultAskedTableLacks } from "../asked-words/index.ts";
 import { automationStudioResultReadWorkingSets } from "../read-account/index.ts";
+import { type CitedSummaryInput } from "./summary-context.ts";
 import { automationStudioResultYesSaysUnjudged } from "./unjudged-words.ts";
+import { automationStudioResultYesCitations } from "./yes-citations.ts";
 
 /** Where a yes over no rows sends the attempt: to where the site now shows what was asked, and how an honest empty answer is said. */
 const FIND_THEM = "Where the request asks for records, find where the site now shows them and read them into the result; a yes over no rows says the site shows none (answerRecords asked true, siteShows 0).";
@@ -56,7 +58,7 @@ export function automationStudioResultRecordsYesRefuted(
   if (held === 0 && cited) said.push(`The yes cites ${rows(cited)}, but the result holds none. ${FIND_THEM}`);
   if (records === undefined && !prose) said.push(held > 0 ? `The yes does not say in answerRecords whether the request asks for records, nor how many the site shows as its answer, though the result holds ${rows(held)}.` : `The result holds no rows, and the yes does not say in answerRecords whether the request asks for records. ${FIND_THEM}`);
   if (records?.asked && records.siteShows === undefined && !prose) said.push(`The yes says the request asks for records but not how many the site shows as its answer, so they cannot be compared with the ${rows(held)} the result holds.${held === 0 ? ` ${FIND_THEM}` : ""}`);
-  if (records?.asked && records.siteShows !== undefined && records.siteShows !== held && !(prose && records.siteShows === 0)) {
+  if (records?.asked && records.siteShows !== undefined && records.siteShows !== held && !(prose && records.siteShows === 0) && !matchesSourceCaptureWithValidCitations(summary, diagnosis, held, cited, records.siteShows)) {
     said.push(`The judgement counts ${records.siteShows} ${records.siteShows === 1 ? "record" : "records"} the site shows as the answer, but the result holds ${rows(held)}. The answer is the list the request names, as the site shows it: read that list itself and hold exactly the records of it the request asks for.`);
   }
   if (automationStudioResultYesSaysUnjudged({ observed: diagnosis?.observed, changed: diagnosis?.changed, summaryText })) {
@@ -83,6 +85,33 @@ function askedTable(summary: Pick<AutomationStudioRunResultSummary, "reads" | "r
 export function automationStudioResultHeldRowCount(summary: Pick<AutomationStudioRunResultSummary, "reads" | "recordSets">): number {
   const working = automationStudioResultReadWorkingSets(summary);
   return summary.recordSets.filter((set) => !working.has(set.datasetId)).reduce((sum, set) => sum + (Number.isSafeInteger(set.recordCount) && set.recordCount > 0 ? set.recordCount : 0), 0);
+}
+
+/**
+ * Accept `answerRecords.siteShows` equal to a verified unfiltered source capture total (e.g. collected/itemsSeen)
+ * only when filtered rows exist, at least one kept row is cited, and every citation in `checked` holds.
+ */
+function matchesSourceCaptureWithValidCitations(
+  summary: Pick<AutomationStudioRunResultSummary, "reads" | "recordSets">,
+  diagnosis: Pick<AutomationStudioLlmDiagnosisFields, "checked"> | undefined,
+  held: number,
+  cited: number,
+  siteShows: number
+): boolean {
+  if (held <= 0 || cited <= 0) return false;
+  const working = automationStudioResultReadWorkingSets(summary);
+  const answerSets = summary.recordSets.filter((set) => !working.has(set.datasetId));
+  const totals = new Set<number>();
+  if (answerSets.some((set) => typeof set.processing?.collected === "number")) {
+    totals.add(answerSets.reduce((sum, set) => sum + (typeof set.processing?.collected === "number" ? set.processing.collected : set.recordCount), 0));
+  }
+  const answerReads = (summary.reads ?? []).filter((read) => read.workingRows === undefined);
+  if (answerReads.some((read) => typeof read.itemsSeen === "number")) {
+    totals.add(answerReads.reduce((sum, read) => sum + (typeof read.itemsSeen === "number" ? read.itemsSeen : read.kept), 0));
+  }
+  if (!totals.has(siteShows)) return false;
+  const check = automationStudioResultYesCitations(summary as CitedSummaryInput, diagnosis?.checked);
+  return check !== undefined && check.refuted.length === 0;
 }
 
 function rows(count: number): string {

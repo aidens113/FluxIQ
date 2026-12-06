@@ -50,10 +50,34 @@ function handlesStartingThe(text: string, rows: ReadonlyArray<{ label: string }>
   return rows.flatMap((row, at) => handles[at] !== undefined && fold(row.label).length > 0 && start.startsWith(fold(row.label)) ? [handles[at]!] : []);
 }
 
+/** Whether `text` matches a non-numeric phrase cleanly at Unicode letter/digit boundaries strictly inside `container`. */
+function containsCleanPhrase(container: string, phrase: string): boolean {
+  if (phrase.length < 6 || /^[\d.,\s%$£€+-]+$/u.test(phrase) || container.length <= phrase.length) return false;
+  let from = 0;
+  while (from <= container.length - phrase.length) {
+    const idx = container.indexOf(phrase, from);
+    if (idx === -1) return false;
+    const beforeOk = idx === 0 || /[^\p{L}\p{N}]/u.test(container[idx - 1]!);
+    const afterIdx = idx + phrase.length;
+    const afterOk = afterIdx === container.length || /[^\p{L}\p{N}]/u.test(container[afterIdx]!);
+    if (beforeOk && afterOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
+/** Match a clean substring row label unambiguously when no exact label, handle, shared-handle prefix, or position matches. */
+function byCleanSubstring<T extends { label: string }>(text: string, rows: readonly T[]): T[] {
+  const matched = rows.filter((row) => containsCleanPhrase(fold(row.label), text));
+  if (!matched.length) return [];
+  const distinctLabels = new Set(matched.map((row) => fold(row.label)));
+  return distinctLabels.size === 1 ? matched : [];
+}
+
 /**
  * Core's sentence for one cited cell it cannot find among the stored rows
  * (`./index.ts`), or nothing where it finds it: a stored row by its label (or
- * the id Core gave it, its handle where rows share a label, or its position among the stored rows where no label is that), holding the column, holding that value under the
+ * the id Core gave it, its handle where rows share a label, its position among the stored rows, or an unambiguous clean substring of its label where none of those apply), holding the column, holding that value under the
  * comparison the located defects use. Never the stored cell itself.
  */
 export function automationStudioResultCitationRefuted(
@@ -64,11 +88,13 @@ export function automationStudioResultCitationRefuted(
   const text = fold(AutomationStudioRequestRowId.unsaid(cited.row).replace(/^["“'‘]+|["”'’]+$/gu, ""));
   const candidates = rows.map((row, index) => ({ label: row.label, cells: row.cells, ctx: contexts?.[index] }));
   const byLabel = candidates.filter((entry) => fold(entry.label) === text);
-  // A label always wins; only a cited row no label names may be a handle (rank among the rows sharing a label), then a position (1-based, in the order the rows are held).
+  // A label always wins; only a cited row no label names may be a handle (rank among the rows sharing a label), then a position, then an unambiguous substring.
   const byHandle = byLabel.length ? [] : handled(text, candidates);
-  const named = byLabel.length ? byLabel : byHandle.length ? byHandle : positioned(text, candidates);
+  const byPos = byLabel.length || byHandle.length ? [] : positioned(text, candidates);
+  const handles = byLabel.length || byHandle.length || byPos.length ? [] : handlesStartingThe(text, rows);
+  const bySub = byLabel.length || byHandle.length || byPos.length || handles.length > 0 ? [] : byCleanSubstring(text, candidates);
+  const named = byLabel.length ? byLabel : byHandle.length ? byHandle : byPos.length ? byPos : bySub;
   if (!named.length) {
-    const handles = handlesStartingThe(text, rows);
     const hint = handles.length ? ` Rows that share a label are cited by that label and their rank among them (${handlesSaid(handles)}), or by the label as written.` : "";
     return `The cited row "${said(cited.row, 2)}" is no row the result holds.${hint}`;
   }
@@ -87,6 +113,10 @@ export function automationStudioResultCitationRefuted(
   const held = named.filter((row) => Object.keys(row.cells).some((key) => bare(key) === column));
   if (!held.length) return `The result stores no column "${said(cited.column, 2)}" for the cited row "${said(cited.row, 2)}".`;
   const value = fold(cited.value);
-  const holds = held.some((row) => Object.entries(row.cells).some(([key, cell]) => bare(key) === column && fold(cell) === value));
+  const holds = held.some((row) => Object.entries(row.cells).some(([key, cell]) => {
+    if (bare(key) !== column) return false;
+    const cellFold = fold(cell);
+    return cellFold === value || ((value.includes(" ") || value.length >= 10) && containsCleanPhrase(cellFold, value));
+  }));
   return holds ? undefined : `The result's cell "${said(cited.column, 3)}" of the cited row "${said(cited.row, 3)}" does not hold the value cited, "${said(cited.value, 3)}".`;
 }

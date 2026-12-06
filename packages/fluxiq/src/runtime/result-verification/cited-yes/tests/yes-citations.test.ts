@@ -148,4 +148,55 @@ describe("automationStudioResultYesCitations", () => {
     expect(wrongValue?.refuted).toHaveLength(1);
     expect(wrongValue?.refuted[0]).toContain("does not hold the value cited");
   });
+
+  it("matches clean row/cell title substrings and composite column slugs without allowing wrong numeric partials (Wave 6 YouTube)", () => {
+    const ytSummary = {
+      schemaVersion: "automation-studio.run-result-summary.v1",
+      totalRecordCount: 2,
+      totalRefusedCount: 0,
+      totalRowsMissingRequired: 0,
+      recordSetCount: 1,
+      recordSets: [{
+        datasetId: "result",
+        recordCount: 2,
+        refusedCount: 0,
+        missingRequiredColumns: [],
+        truncated: false,
+        columns: [
+          "title-and-badge_style-scope_ytd-video-renderer_aria-label",
+          "2_ytd-channel-name_long-byline_style-scope_ytd-video-renderer_style-scope_ytd-channel-name"
+        ],
+        sampleRows: [
+          {
+            "title-and-badge_style-scope_ytd-video-renderer_aria-label": "TypeScript Tutorial for Beginners 1 hour, 4 minutes",
+            "2_ytd-channel-name_long-byline_style-scope_ytd-video-renderer_style-scope_ytd-channel-name": "Programming with Mosh"
+          },
+          {
+            "title-and-badge_style-scope_ytd-video-renderer_aria-label": "TypeScript Crash Course 21 minutes",
+            "2_ytd-channel-name_long-byline_style-scope_ytd-video-renderer_style-scope_ytd-channel-name": "Traversy Media"
+          }
+        ]
+      }],
+      flowShape: [{ nodeId: "n1", definitionId: "extract" }],
+      withheld: false
+    } as unknown as AutomationStudioRunResultSummary;
+
+    const cleanSub = automationStudioResultYesCitations(ytSummary, [
+      { row: "TypeScript Tutorial for Beginners", column: "title", value: "TypeScript Tutorial for Beginners" },
+      { row: "TypeScript Tutorial for Beginners", column: "channel", value: "Programming with Mosh" }
+    ]);
+    expect(cleanSub).toEqual({ cited: 2, refuted: [] });
+
+    const wrongChannel = automationStudioResultYesCitations(ytSummary, [
+      { row: "TypeScript Tutorial for Beginners", column: "channel", value: "Traversy Media" }
+    ]);
+    expect(wrongChannel?.refuted).toHaveLength(1);
+    expect(wrongChannel?.refuted[0]).toContain("does not hold the value cited");
+
+    // Numeric partial substrings must never match cleanly against longer text.
+    const numericTrap = automationStudioResultYesCitations(ytSummary, [
+      { row: "TypeScript Tutorial for Beginners", column: "title", value: "4" }
+    ]);
+    expect(numericTrap?.refuted).toHaveLength(1);
+  });
 });

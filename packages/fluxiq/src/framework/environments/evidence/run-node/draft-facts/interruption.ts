@@ -30,11 +30,13 @@ export function environmentDismissedInterruption(input: {
   const afterRefs = new Set(environmentShownNodes(views.after).map((node) => node.ref));
   if (afterRefs.has(target.ref)) return undefined;
   const coveringTargets = coveringTargetRefs(beforeShown);
+  const beforeCovering = beforeShown.filter((node) => isCoveringNode(node, coveringTargets));
   const lineage = nodeLineage(views.before.nodes, target.ref) ?? [target];
   const dismissedLayers = lineage.filter((node) => isCoveringNode(node, coveringTargets));
   const hadCoveringContext = typeof views.before.context?.covering === "string" && views.before.context.covering.length > 0;
   const clearedCoveringContext = hadCoveringContext && views.after.context?.covering === undefined;
   if (dismissedLayers.length > 0 && dismissedLayers.every((layer) => !afterRefs.has(layer.ref))) return true;
+  if (hadCoveringContext && beforeCovering.some((node) => !afterRefs.has(node.ref) && (coveringTargets.has(node.ref) || (typeof node.attributes.covers === "number" && node.attributes.covers > 0)))) return true;
   if (clearedCoveringContext && (coveringTargets.size === 0 || [...coveringTargets].some((ref) => !afterRefs.has(ref)))) return true;
   return undefined;
 }
@@ -53,7 +55,8 @@ function coveringTargetRefs(nodes: readonly EnvironmentNode[]): Set<string> {
 function isCoveringNode(node: EnvironmentNode, coveringTargets: ReadonlySet<string>): boolean {
   if (coveringTargets.has(node.ref)) return true;
   const covers = node.attributes.covers;
-  return typeof covers === "number" && covers > 0;
+  if (typeof covers === "number" && covers > 0) return true;
+  return node.attributes.modal === true || node.attributes.role === "dialog" || node.attributes.role === "alertdialog";
 }
 
 function nodeLineage(nodes: readonly EnvironmentNode[], targetRef: string): EnvironmentNode[] | undefined {

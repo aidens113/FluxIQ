@@ -215,8 +215,15 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
   run.simulation = offline.simulation;
   stopIfClosing(run);
+  // An attempt whose final offline check ran and failed did not finish with a proven draft, so never end achieved.
+  const offlineProofFailed = offline.failure === undefined && offline.simulation?.verdict === "failed" && !stoppedByStop(run);
+  const endingAfterOffline = stoppedByStop(run)
+    ? "stopped_by_person"
+    : offlineProofFailed && (ending === "achieved" || ending === "taken_unverified")
+      ? markOfflineProofFailed(run)
+      : ending;
   // A Stop heard while the offline engine or a repair ran (header).
-  const answer = await automationStudioAnswerFirstFinish(run, stoppedByStop(run) ? "stopped_by_person" : ending);
+  const answer = await automationStudioAnswerFirstFinish(run, endingAfterOffline);
   // How it ended, for its recording should it throw from here.
   input.recording?.identify(() => answer.attempt);
   automationStudioAnswerFirstHoldAnswer(input.request, answer);
@@ -227,6 +234,15 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
 
 /** What stops a saved Flow's run at its permission question when nobody answered it; never shown. */
 const PERMISSION_UNANSWERED = "answer_first.permission_unanswered";
+
+/** Marks an attempt whose final offline check ran and failed as budget_out with unconfirmed result rather than achieved. */
+function markOfflineProofFailed(run: AutomationStudioAnswerFirstAttemptRun): "budget_out" {
+  run.completion.state.achieved = false;
+  run.completion.state.confirmedBy = undefined;
+  run.completion.state.takenUnverified = undefined;
+  run.finishWithBestReason ??= "The Flow failed its offline check after this result, so the task did not end achieved.";
+  return "budget_out";
+}
 
 /** A Stop, and not a closing service (header). */
 function stoppedByStop(run: AutomationStudioAnswerFirstAttemptRun): boolean {

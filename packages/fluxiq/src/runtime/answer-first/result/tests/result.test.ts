@@ -221,4 +221,27 @@ describe("rows the record held as already done", () => {
   it("go through the contract's parser with the rest", () => {
     expect(parseAutomationStudioTaskResult(automationStudioAnswerFirstResult({ ...unverified, skippedAsDone: 3 })).ok).toBe(true);
   });
+
+  it("picks plain_answer when confirmed with proseAnswer true even if an incidental 1-row scalar read is present (Wave 6 MDN)", () => {
+    const scalar = rows({ totalRows: 1, columns: [{ id: "value", label: "value" }], previewRows: [{ value: "reduce(callbackFn)" }] });
+    const res = automationStudioAnswerFirstResult({
+      ...confirmed,
+      rows: scalar,
+      answerText: "Syntax: reduce(callbackFn, initialValue). Returns the accumulated value.",
+      proseAnswer: true
+    });
+    expect(res.kind).toBe("plain_answer");
+    expect(res.label).toBe("confirmed");
+    expect(res.answerText).toEqual({ text: "Syntax: reduce(callbackFn, initialValue). Returns the accumulated value.", author: "model" });
+    expect(parseAutomationStudioTaskResult(res).ok).toBe(true);
+
+    // When offline proof fails and downgrades label to unverified, budget_out contract kinds (rows/partial) are preserved.
+    const downgraded = automationStudioAnswerFirstResult({
+      ...unverified,
+      rows: scalar,
+      answerText: "Syntax: reduce(callbackFn, initialValue).",
+      proseAnswer: true
+    });
+    expect(downgraded.kind).toBe("rows");
+  });
 });

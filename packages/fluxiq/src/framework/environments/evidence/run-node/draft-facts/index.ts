@@ -3,4 +3,5 @@
 export * from "./acted-on-item.ts";
 export * from "./facts.ts";
 export * from "./interruption.ts";
+export * from "./moved.ts";
 export * from "./shown-nodes.ts";

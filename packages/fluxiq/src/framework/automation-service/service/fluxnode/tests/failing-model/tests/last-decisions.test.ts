@@ -195,55 +195,63 @@ describe("a judge that fails in its run's last decisions", () => {
 });
 
 describe("a model that fails repairing a Flow whose result is held, its run's last decisions", () => {
-  it.each(PERMANENT)("t1131 finding 5: in the last decisions, a repair is asked for once on %s, the person is told, and the result stands", async (_name, code, status, words) => {
+  it.each(PERMANENT)("t1131 finding 5: in the last decisions, a repair is asked for once on %s, the person is told, and offline failure prevents achieved", async (_name, code, status, words) => {
     offlineFails();
     const { clock, ran, said } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing: (clock) => providerFailing(clock, code, status) });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status: "budget_out" });
     expect(clock.askedAt).toHaveLength(1);
     expect(clock.waits).toEqual([]);
     expect(said).toMatch(/The Flow was not repaired/u);
     expect(said).toMatch(words);
   });
 
-  it("t1131 finding 5: in the last decisions, a repair that throws the same thing is asked for 5 times, the person is told what was thrown, and the result stands", async () => {
+  it("t1131 finding 5: in the last decisions, a repair that throws the same thing is asked for 5 times, the person is told what was thrown, and offline failure prevents achieved", async () => {
     offlineFails();
     const { clock, ran, said } = await run(TEN_MINUTES_MS, { processing: true, budgetUsd: 1, script: REACHED, failing: (clock) => scriptDone(clock) });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status: "budget_out" });
     expect(clock.askedAt).toHaveLength(5);
     expect(clock.waits).toEqual([1_000, 2_000, 4_000, 8_000]);
     expect(said).toMatch(/the scripted model was asked for more than its script/u);
   });
 
-  it("t1131 finding 5: in the last decisions, an account with nothing left is asked once for a repair, and the result stands", async () => {
+  it("t1131 finding 5: in the last decisions, an account with nothing left is asked once for a repair, and offline failure prevents achieved", async () => {
     offlineFails();
     const { clock, ran, said } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing: (clock) => providerFailing(clock, "llm.provider_balance_exhausted", 402) });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status: "budget_out" });
     expect(clock.askedAt).toHaveLength(1);
     expect(said).toMatch(/no balance left/u);
   });
 
-  it("t1131 finding 5: in the last decisions, a repair whose request is never sent is the same draft failing the same way, and loop detection ends it", async () => {
+  it("t1131 finding 5: in the last decisions, a repair whose request is never sent is the same draft failing the same way, and offline failure prevents achieved", async () => {
     offlineFails();
     const { clock, ran, said } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing: (clock) => providerFailing(clock, "llm.provider_request_construction_failed") });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status: "budget_out" });
     expect(clock.askedAt.length).toBeLessThanOrEqual(2);
     expect(ran.events.map((event) => JSON.stringify(event)).join("\n")).toMatch(/kept failing the same way/u);
     expect(said).not.toMatch(/llm\.|provider_request/u);
   });
 
-  it.each(PAID)("t1131 finding 5: in the last decisions, a repair by a model that %s ends on the budget, and the result stands", async (_name, failing) => {
+  it.each(PAID)("t1131 finding 5: in the last decisions, a repair by a model that %s ends on the budget and does not claim achieved on failed offline proof", async (_name, failing) => {
     offlineFails();
     const { clock, ran } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing });
-    expect(ran.result).toMatchObject({ status: "achieved" });
+    expect(ran.result).toMatchObject({ status: "budget_out" });
     expect(clock.askedAt.length).toBeLessThanOrEqual(4);
   });
 
   // A Stop that finds the held result's Flow still being repaired ends the run stopped, the result as confirmed as it was (t1138,
-  // `../../stopped/tests/offline-engine.test.ts`); a repair that unreadable replies end before the Stop leaves it achieved.
-  it.each([...FREE.map(([name, failing]) => [name, failing, "stopped"] as const), ["sends free replies that cannot be read", unreadable, "achieved"] as const])("t1131 finding 5: in the last decisions, a repair by a model that %s keeps the schedule's pace from turn to turn, and a Stop leaves the result", async (_name, failing, status) => {
+  // `../../stopped/tests/offline-engine.test.ts`); when failed offline proof ends without a Stop, it does not claim achieved.
+  it.each(FREE)("t1131 finding 5: in the last decisions, a repair by a model that %s keeps the schedule's pace from turn to turn, and a Stop leaves the result", async (_name, failing) => {
     offlineFails();
     const { clock, ran } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing });
-    expect(ran.result).toMatchObject({ status, verdict: { label: "confirmed" } });
+    expect(ran.result).toMatchObject({ status: "stopped", verdict: { label: "confirmed" } });
+    expect(clock.askedAt.length).toBeLessThanOrEqual(16);
+    expectNeverStartedOver(clock.waits);
+  });
+
+  it("does not end achieved when free unreadable replies end a repair while offline proof still fails", async () => {
+    offlineFails();
+    const { clock, ran } = await run(TEN_MINUTES_MS, { processing: true, script: REACHED, failing: unreadable });
+    expect(ran.result).toMatchObject({ status: "budget_out", verdict: { label: "unverified" } });
     expect(clock.askedAt.length).toBeLessThanOrEqual(16);
     expectNeverStartedOver(clock.waits);
   });

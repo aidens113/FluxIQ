@@ -276,13 +276,14 @@ describe("Wave 3 Anthropic prompt cache & judge continuation fixes", () => {
     await expect(first.provider.runTask(makeJudge(false))).rejects.toThrow();
     const retried = await first.provider.runTask(makeJudge(true)) as { response: unknown };
     expect(retried.response).toMatchObject({ kind: "diagnosis" });
+    expect(first.sent[1]!.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
     const retryWire = first.sent[2]!;
     expect(retryWire.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
     const retryMsgText = JSON.stringify(retryWire.messages.at(-1));
     expect(retryMsgText).toContain("core_check_answer");
     expect(retryMsgText).not.toContain("exactly one JSON object of the outputSchema");
 
-    // Case 2: HTTP 400 rejecting forced tool_choice falls back transparently to auto.
+    // Case 2: HTTP 400 rejecting forced tool_choice falls back transparently to auto and persists across retries.
     const second = makeAdapter((_wire, n) =>
       n === 1 ? toolUseStreamReply([decisionCall(DECISION)])
         : n === 2 ? streamReply("Plain prose reply without calling tool")
@@ -293,7 +294,81 @@ describe("Wave 3 Anthropic prompt cache & judge continuation fixes", () => {
     await expect(second.provider.runTask(makeJudge(false))).rejects.toThrow();
     const fallbackResult = await second.provider.runTask(makeJudge(true)) as { response: unknown };
     expect(fallbackResult.response).toMatchObject({ kind: "diagnosis" });
+    expect(second.sent[1]!.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
     expect(second.sent[2]!.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
     expect(second.sent[3]!.tool_choice).toEqual({ type: "auto", disable_parallel_tool_use: true });
+  });
+
+  it("keeps the cached judge block byte-identical across citationsNotMatched retries by appending feedback at the tail", async () => {
+    useFixtureModel("claude-haiku-5-5");
+    const validJudgeCall = () => toolUseStreamReply([{
+      name: "core_check_answer",
+      input: {
+        kind: "diagnosis",
+        summary: "Judged.",
+        diagnosis: { answersRequest: "yes", defects: [], explorationNeeded: false, patchNeeded: false, checked: [], answerRecords: { asked: false } }
+      }
+    }]);
+    const { provider, sent } = makeAdapter((_wire, n) =>
+      n === 1 ? toolUseStreamReply([decisionCall(DECISION)]) : validJudgeCall()
+    );
+    const decider = decisionRequest();
+    decider.metadata = { ...decider.metadata, attemptKey: "attempt.citations.haiku" };
+    decider.deniedEvidenceKeys = [];
+    decider.context.evidenceLoop!.evidence = [{ callId: "step.1", toolId: "core.inspect_values", value: { ok: true } }];
+    await provider.runTask(decider);
+
+    const baseSummary = {
+      schemaVersion: "automation-studio.run-result-summary.v1",
+      question: "List items?",
+      trail: { note: "trail", entries: [] },
+      totalRecordCount: 1,
+      totalRefusedCount: 0,
+      totalRowsMissingRequired: 0,
+      recordSetCount: 1,
+      recordSets: [],
+      flowShape: [],
+      withheld: false
+    };
+    const buildJudge = (citationsNotMatched?: unknown): AutomationStudioLlmTaskRequest => ({
+      ...request({
+        taskKind: "loop_verification",
+        promptVersion: "automation-studio.loop-verification.v3",
+        expectedOutput: "diagnosis",
+        deniedEvidenceKeys: [],
+        metadata: { source: "test", attemptKey: "attempt.citations.haiku", continuesDecider: true }
+      }),
+      context: {
+        ...request({ taskKind: "loop_verification" }).context,
+        taskKind: "loop_verification",
+        promptVersion: "automation-studio.loop-verification.v3",
+        resultSummary: {
+          ...baseSummary,
+          ...(citationsNotMatched ? { citationsNotMatched } : {})
+        } as unknown as NonNullable<AutomationStudioLlmTaskRequest["context"]["resultSummary"]>
+      }
+    });
+
+    await provider.runTask(buildJudge());
+    await provider.runTask(buildJudge({ note: "Cite stored cell.", notMatched: ["bad citation"] }));
+
+    const firstJudgeWire = sent[1]!;
+    const retryJudgeWire = sent[2]!;
+    const deciderBlocks = (sent[0]!.messages[0]!.content as Block[]).length;
+    const firstBlocks = firstJudgeWire.messages[0]!.content as Block[];
+    const retryBlocks = retryJudgeWire.messages[0]!.content as Block[];
+
+    expect(firstJudgeWire.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
+    expect(retryJudgeWire.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
+    expect(firstBlocks).toHaveLength(deciderBlocks + 1);
+    expect(retryBlocks).toHaveLength(deciderBlocks + 2);
+    // The cache-marked judgeBlock (block[deciderBlocks]) is byte-for-byte identical between call 1 and retry.
+    expect(JSON.stringify(retryBlocks.slice(0, deciderBlocks + 1))).toBe(JSON.stringify(firstBlocks));
+    expect(retryBlocks[deciderBlocks]!.text).not.toContain("citationsNotMatched");
+    expect(retryBlocks[deciderBlocks]!.cache_control).toEqual({ type: "ephemeral" });
+    // Retry feedback sits uncached in the appended trailing block.
+    expect(retryBlocks.at(-1)!.cache_control).toBeUndefined();
+    expect(retryBlocks.at(-1)!.text).toContain("citationsNotMatched");
+    expect(retryBlocks.at(-1)!.text).toContain("bad citation");
   });
 });

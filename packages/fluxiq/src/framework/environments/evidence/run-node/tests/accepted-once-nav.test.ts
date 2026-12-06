@@ -117,4 +117,63 @@ describe("accepted_once resend landing after real view change", () => {
     expect(answer.resultCode).not.toBe("environment.target_not_found");
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
+
+  it("accepts replay when post-dispatch target_not_found (Next disappeared on last view) follows a real view transition, while refusing when the view stayed unmoved (Wave 6 Auction)", async () => {
+    // Case A: Synchronous target_not_found failure returned after client already navigated to receiptScreen (last page).
+    const moved = busyKiosk();
+    moved.client.sendView(busyScreen());
+    const target = savedOn(moved.context, "Amount");
+    moved.answers(() => {
+      moved.client.sendView(receiptScreen());
+      return {
+        status: "answered",
+        result: readClientGatewayActionResult({
+          commandId: "cmd.next.last-page",
+          status: "failed",
+          error: "web.target.not_found",
+          failure: { category: "target_not_found", code: "web.target.not_found", retryable: false, effect: "unacted" }
+        }).result
+      };
+    });
+    const accepted = await moved.replay("kiosk.tap", { target });
+    expect(accepted).toMatchObject({ resultCode: "core.replay.replayed", effectApplied: true });
+    expect(moved.client.commands).toHaveLength(1);
+
+    // Case B: Retryable target_not_found whose transitioned view lands right after -> target_ambiguous / missing on retry -> accepted via lateAnswer.
+    const asyncMoved = busyKiosk();
+    asyncMoved.client.sendView(busyScreen());
+    const target2 = savedOn(asyncMoved.context, "Amount");
+    asyncMoved.answers(() => {
+      setTimeout(() => asyncMoved.client.sendView(receiptScreen()), 20);
+      return {
+        status: "answered",
+        result: readClientGatewayActionResult({
+          commandId: "cmd.next.last-page.async",
+          status: "failed",
+          error: "web.target.not_found",
+          failure: { category: "target_not_found", code: "web.target.not_found", retryable: true, effect: "unacted" }
+        }).result
+      };
+    });
+    const asyncAccepted = await asyncMoved.replay("kiosk.tap", { target: target2 });
+    expect(asyncAccepted).toMatchObject({ resultCode: "core.replay.replayed", effectApplied: true });
+    expect(asyncMoved.client.commands).toHaveLength(1);
+
+    // Case C: target_not_found with NO view transition must still fail cleanly.
+    const stuck = busyKiosk();
+    stuck.client.sendView(busyScreen());
+    const target3 = savedOn(stuck.context, "Amount");
+    stuck.answers(() => ({
+      status: "answered",
+      result: readClientGatewayActionResult({
+        commandId: "cmd.next.stuck",
+        status: "failed",
+        error: "web.target.not_found",
+        failure: { category: "target_not_found", code: "web.target.not_found", retryable: false, effect: "unacted" }
+      }).result
+    }));
+    const rejected = await stuck.replay("kiosk.tap", { target: target3 });
+    expect(rejected.resultCode).toBe("core.replay.failed");
+    expect(rejected.effectApplied).toBe(false);
+  }, SLOW);
 });

@@ -171,6 +171,8 @@ export type AutomationStudioAnswerFirstCompletionState = {
   checkedWhat?: string | undefined;
   /** The latest completion's own words; none when it gave none (see where it is set). */
   answerText?: string | undefined;
+  /** True when the latest completion answered a prose-only question without declared tabular outputs. */
+  proseAnswer?: true | undefined;
   /** The model's notes for the next attempt at this task, screened; never given to the judge. */
   notes?: { worked?: string; failed?: string; quirks?: string } | undefined;
   /** The no or unsure that stands: the last one, or the earlier one whose evidence came back (header); its digest, its words and, on a judge's no, what it found wrong (header). */
@@ -303,6 +305,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       const allowFinishWithBestBypass = options?.finishWithBest === true && (answerText !== undefined || rows.totalRows > 0 || acts.length > 0 || statesHeld > 0);
       if (!allowFinishWithBestBypass && readiness?.state === "missing-evidence" && !undeclaredActOnly) {
         state.achieved = false;
+        state.proseAnswer = undefined;
         state.takenUnverified = undefined;
         state.onRecord = undefined;
         state.confirmedBy = undefined;
@@ -311,6 +314,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       if (!allowFinishWithBestBypass && empty !== undefined) return unreadyRefuse(EMPTY_RESULT, empty);
       if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return unreadyRefuse(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
       const proseAnswer = answerText !== undefined && readiness?.state === "not-applicable" && !input.resultEvidence?.()?.answerContract?.columns?.length;
+      state.proseAnswer = proseAnswer ? true : undefined;
       const summary = await summaryOf(input, rows, acts, answerText, proseAnswer);
       const { answerText: _omitted, ...evidenceSummary } = summary;
       const digest = automationStudioAnswerFirstDecidingDigest({ summary, shown: input.shown, draft: input.draft?.() });

@@ -37,6 +37,40 @@ function cellString(value: unknown): string {
   return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
+const NUMERIC_ONLY = /^[\d.,\s%$£€+-]+$/u;
+
+function cleanSubstringMatches(cellFold: string, expectedFolded: string): boolean {
+  if (NUMERIC_ONLY.test(expectedFolded) || cellFold.length <= expectedFolded.length) return false;
+  if (!(expectedFolded.length >= 10 || (expectedFolded.length >= 6 && /\s/u.test(expectedFolded)))) return false;
+  let from = 0;
+  while (from <= cellFold.length - expectedFolded.length) {
+    const idx = cellFold.indexOf(expectedFolded, from);
+    if (idx === -1) return false;
+    const beforeOk = idx === 0 || /[^\p{L}\p{N}]/u.test(cellFold[idx - 1]!);
+    const afterIdx = idx + expectedFolded.length;
+    const afterOk = afterIdx === cellFold.length || /[^\p{L}\p{N}]/u.test(cellFold[afterIdx]!);
+    if (beforeOk && afterOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
+function cellValueMatches(cell: string, expectedFolded: string): boolean {
+  const cellFold = fold(cell);
+  return cellFold === expectedFolded || cleanSubstringMatches(cellFold, expectedFolded);
+}
+
+function compositeSlugContainsColumn(key: string, citedColumn: string): boolean {
+  const citedTokens = strippedStem(citedColumn);
+  if (!citedTokens.length || citedTokens.some((token) => token.length < 2)) return false;
+  const candidateTokens = stemWords(key);
+  if (candidateTokens.length < 3 || citedTokens.length >= candidateTokens.length) return false;
+  for (let start = 0; start <= candidateTokens.length - citedTokens.length; start += 1) {
+    if (citedTokens.every((token, offset) => candidateTokens[start + offset] === token)) return true;
+  }
+  return false;
+}
+
 function deriveValueMatches(
   rawRow: Record<string, JsonValue | undefined>,
   deriveSpecs: readonly DeriveSpec[],
@@ -48,7 +82,7 @@ function deriveValueMatches(
     if (spec.from !== fromOrId && spec.id !== fromOrId) continue;
     const derived = automationStudioRecordDerivedValue(rawRow as Record<string, JsonValue>, spec, referenceNow);
     const text = cellString(derived);
-    if (text && fold(text) === expectedFolded) return true;
+    if (text && cellValueMatches(text, expectedFolded)) return true;
   }
   return false;
 }
@@ -65,7 +99,7 @@ function unitSuffixedValueMatches(cell: string, citedValue: string, citedColumn:
 
 /**
  * Matches a cited column + value against stored cells, derived columns, kept processed rows,
- * column labels, read field renames, bindings, and unit-bearing structural cells.
+ * column labels, read field renames, bindings, composite slug tokens, and unit-bearing structural cells.
  */
 export function automationStudioResultResolveCitationColumnMatch(
   ctx: CitedStoredRowContext,
@@ -79,7 +113,7 @@ export function automationStudioResultResolveCitationColumnMatch(
   const directKeys = Object.keys(row.cells).filter((key) => bareColumnName(key) === colBare);
   if (directKeys.length) {
     for (const key of directKeys) {
-      if (fold(row.cells[key]!) === expected) return "matched";
+      if (cellValueMatches(row.cells[key]!, expected)) return "matched";
       if (deriveValueMatches(rawRow, deriveSpecs, key, expected, referenceNow)) return "matched";
     }
     return "wrong_value";
@@ -92,7 +126,7 @@ export function automationStudioResultResolveCitationColumnMatch(
       sawCandidateColumn = true;
       for (const [key, cell] of keptMatches) {
         const text = cellString(cell);
-        if (text && fold(text) === expected) return "matched";
+        if (text && cellValueMatches(text, expected)) return "matched";
         if (deriveValueMatches(rawRow, deriveSpecs, key, expected, referenceNow)) return "matched";
       }
     }
@@ -105,8 +139,8 @@ export function automationStudioResultResolveCitationColumnMatch(
     sawCandidateColumn = true;
     const derived = automationStudioRecordDerivedValue(rawRow as Record<string, JsonValue>, spec, referenceNow);
     const derivedText = cellString(derived);
-    if (derivedText && fold(derivedText) === expected) return "matched";
-    if (rawFrom !== undefined && fold(rawFrom) === expected) return "matched";
+    if (derivedText && cellValueMatches(derivedText, expected)) return "matched";
+    if (rawFrom !== undefined && cellValueMatches(rawFrom, expected)) return "matched";
   }
 
   const aliasTargets = new Set<string>();
@@ -120,8 +154,16 @@ export function automationStudioResultResolveCitationColumnMatch(
     if (!matchedKey) continue;
     sawCandidateColumn = true;
     const cell = row.cells[matchedKey]!;
-    if (fold(cell) === expected) return "matched";
+    if (cellValueMatches(cell, expected)) return "matched";
     if (deriveValueMatches(rawRow, deriveSpecs, matchedKey, expected, referenceNow)) return "matched";
+    if (unitSuffixedValueMatches(cell, citedValue, citedColumn)) return "matched";
+  }
+
+  for (const [key, cell] of Object.entries(row.cells)) {
+    if (!compositeSlugContainsColumn(key, citedColumn)) continue;
+    sawCandidateColumn = true;
+    if (cellValueMatches(cell, expected)) return "matched";
+    if (deriveValueMatches(rawRow, deriveSpecs, key, expected, referenceNow)) return "matched";
     if (unitSuffixedValueMatches(cell, citedValue, citedColumn)) return "matched";
   }
 
