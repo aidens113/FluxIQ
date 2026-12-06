@@ -9,8 +9,9 @@ export const HELP_TEXT = `fluxiq: the FluxIQ command line
   fluxiq init                          Create ~/.fluxiq with an owner key pair (nothing is written into the project)
   fluxiq dev [flags]                   Start the local engine (needs the engine package, \`fluxiq\`)
   fluxiq storage <step> [flags]        Inspect, set up, migrate or roll back a data directory's storage (needs the engine package)
-  fluxiq runs [--name n] [--state s]   List runs, newest first
-  fluxiq inspect <runId> [--events]    Show one run: state, result, and with --events its events
+  fluxiq runs [--name n] [--state s] [--settings]
+                                       List runs, newest first, and with --settings each run's recorded settings
+  fluxiq inspect <runId> [--events]    Show one run: state, result, settings, and with --events its events
   fluxiq pin <name> [--proposal id] [--out file]
                                        Pin a FluxNode's learned Flow (or adopt a held proposal) and write it to fluxiq/pinned/<name>.flow.json
   fluxiq learn <module> --samples f    Run a FluxNode over sample inputs before deployment

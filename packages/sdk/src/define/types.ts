@@ -1,7 +1,7 @@
 // The types of a FluxNode as the SDK declares it and hands it to `run`.
 
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import type { FluxNodeSpec, FluxNodeSpecInput } from "@fluxiq/contracts/fluxnode";
+import type { FluxNodeOptions, FluxNodeSpec, FluxNodeSpecInput } from "@fluxiq/contracts/fluxnode";
 import type { z, ZodTypeAny } from "zod";
 import type { TypeSchemaInput } from "../schema/index.ts";
 import type { FluxNodeOverridesInput } from "./overrides-input.ts";
@@ -23,7 +23,8 @@ export type FluxNodeCheck<I extends TypeSchemaInput | undefined, O extends TypeS
 
 /**
  * What `defineFluxNode` takes: the spec's fields, with `inputs` and `outputs` as zod
- * schemas or raw JSON Schema, the check as a function, and `uses` as FluxNodes or names.
+ * schemas or raw JSON Schema, the check as a function, `options` and `overrides` for any
+ * FluxNode-settable behaviour setting in the registry, and `uses` as FluxNodes or names.
  */
 export type FluxNodeDefinition<I extends TypeSchemaInput | undefined, O extends TypeSchemaInput | undefined> = {
   name: string;
@@ -34,7 +35,7 @@ export type FluxNodeDefinition<I extends TypeSchemaInput | undefined, O extends 
   outputs?: O;
   scope: FluxNodeSpecInput["scope"];
   check?: FluxNodeCheck<I, O>;
-  options?: FluxNodeSpecInput["options"];
+  options?: FluxNodeOptions;
   overrides?: FluxNodeOverridesInput;
   uses?: Array<string | { readonly name: string }>;
 };

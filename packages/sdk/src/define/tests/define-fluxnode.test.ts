@@ -1,3 +1,5 @@
+import type { FluxNodeOptions } from "@fluxiq/contracts/fluxnode";
+import { nestSettingsValues, SETTINGS_BEHAVIOUR_REGISTRY } from "@fluxiq/contracts/settings";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SdkError } from "../../errors/index.ts";
@@ -66,5 +68,65 @@ describe("defineFluxNode overrides", () => {
     const node = defineFluxNode({ ...base, overrides: { prompts: { "explorer.role.task": { mode: "append", text: "Prefer the header." } }, judgeCriteria: ["Not empty."] } });
     expect(node.spec.overrides).toEqual({ prompts: { "explorer.role.task": { mode: "append", text: "Prefer the header." } }, judgeCriteria: ["Not empty."] });
     expect(() => defineFluxNode({ ...base, overrides: { prompts: { "core.output_rules": { mode: "replace", text: "x" } } } })).toThrow(SdkError);
+  });
+
+  it("accepts every FluxNode-settable behaviour setting in options and overrides and refuses access keys", () => {
+    const sample: Readonly<Record<string, unknown>> = {
+      retries: 5,
+      judge: "always",
+      budgetUsd: 0.75,
+      budgetCeilingUsd: 0.5,
+      model: "claude-haiku-5-5",
+      mode: "explore",
+      timeoutMs: 45_000,
+      humanness: 30,
+      recordings: false,
+      offlineEngine: true,
+      prompts: { "explorer.role.task": { mode: "append", text: "Prefer concise rows." } },
+      judgeCriteria: ["Not empty."],
+      tools: { "core.run_flow": { mode: "append", text: "Keep steps narrow." } },
+      "models.explore": "claude-haiku-5-5",
+      "models.judge": "claude-haiku-5-5",
+      "models.repair": "claude-haiku-5-5",
+      "deadlines.llmCallMs": 25_000,
+      "deadlines.judgeMs": 45_000,
+      "deadlines.personWaitMs": 90_000,
+      "deadlines.modelSilence.baseMs": 4_000,
+      "deadlines.modelSilence.capMs": 30_000,
+      "retryWaits.backoffMs": [200, 800],
+      "retryWaits.perNodeMs": 40_000,
+      "retryWaits.perRunMs": 180_000,
+      "pace.minStepGapMs": 250
+    };
+    const flatOptions: Record<string, unknown> = {};
+    const flatOverrides: Record<string, unknown> = {};
+    for (const entry of SETTINGS_BEHAVIOUR_REGISTRY.filter((item) => item.layers.includes("fluxnode"))) {
+      expect(sample).toHaveProperty([entry.key]);
+      if (entry.carrier === "options") flatOptions[entry.key] = sample[entry.key];
+      else if (entry.carrier === "overrides") flatOverrides[entry.key] = sample[entry.key];
+    }
+    const expectedOptions = nestSettingsValues(flatOptions);
+    const expectedOverrides = nestSettingsValues(flatOverrides);
+    const node = defineFluxNode({
+      name: "records.all-settings",
+      runtime: "records",
+      goal: "Read all records.",
+      start: "records://inbox",
+      scope: { acts: [] },
+      options: expectedOptions,
+      overrides: expectedOverrides
+    });
+    expect(node.spec.options).toEqual(expectedOptions);
+    expect(node.spec.overrides).toEqual(expectedOverrides);
+    expect(() =>
+      defineFluxNode({
+        name: "records.bad-access",
+        runtime: "records",
+        goal: "Read all records.",
+        start: "records://inbox",
+        scope: { acts: [] },
+        options: { permissions: { askAtStart: "always" } } as unknown as FluxNodeOptions
+      })
+    ).toThrow(SdkError);
   });
 });

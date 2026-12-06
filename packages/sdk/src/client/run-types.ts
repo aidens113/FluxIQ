@@ -16,9 +16,11 @@ export type TransformFunction = (records: JsonObject[]) => JsonObject[] | Promis
 
 /**
  * - `signal`: aborting it stops the run, which then ends `stopped` with what it has;
- * - `overrides`: this run's options (`retries`, `judge`, `budgetUsd`, `model`, `mode`, `timeoutMs`; `retries` stays at least 3)
- *   and FluxNode overrides (`prompts`, `judgeCriteria`, `tools`, `models`, `deadlines`, `retryWaits`, `pace`), each replacing
- *   the declared one. The SDK sends the first group as `options`, the second as `overrides`. Not offered on a resume;
+ * - `overrides`: any run-settable behaviour setting in the registry, written in one nested object — both
+ *   `options`-carrier settings (`retries`, `judge`, `budgetUsd`, `budgetCeilingUsd`, `model`, `mode`, `timeoutMs`,
+ *   `humanness`, `recordings`, `offlineEngine`; `retries` stays at least 3) and `overrides`-carrier settings
+ *   (`prompts`, `judgeCriteria`, `tools`, `models`, `deadlines`, `retryWaits`, `pace`). The SDK splits them by
+ *   each setting's `carrier` and refuses access-only settings before any request. Not offered on a resume;
  * - `onPersonNeeded`: answers a person-only moment; without it the run ends `waiting_for_person`
  *   with a resume handle;
  * - `onEvent`: sees every event, for progress;
