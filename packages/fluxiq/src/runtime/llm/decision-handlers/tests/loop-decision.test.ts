@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
+import { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID, automationStudioLlmLoopDecisionTool } from "../../loop-decision/index.ts";
 import { runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput } from "../../index.ts";
 import { automationStudioLlmLoopAttemptRecord, type AutomationStudioLlmLoopSignal } from "../../repeat-guard/index.ts";
 
@@ -186,6 +187,31 @@ describe("each decision is carried out and recorded", () => {
     expect(noteAt(decide, 3, "core.loop_decision")).toMatchObject({ ok: false, code: "core.loop_decision.invalid" });
     expect(String(noteAt(decide, 3, "core.loop_decision")?.instruction)).toContain("continue needs why");
     expect(record.data().decisions).toBeUndefined();
+  });
+
+  it("breaks an infinite spin on repeated core.loop_decision.invalid (e.g. ask_person missing why) via refusalRun and loop detection", async () => {
+    const decide = vi.fn();
+    decide.mockResolvedValueOnce(press(1)).mockResolvedValueOnce(press(2));
+    for (let index = 3; index <= 12; index += 1) {
+      decide.mockResolvedValueOnce(decided(index, { decision: "ask_person", question: "Please finish the check." }));
+    }
+    const { ran, signals } = run(decide);
+    await expect(ran).rejects.toBe(stalledError);
+    expect(decide.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(signals.some((signal) => signal.kind === "change_approach")).toBe(true);
+    expect(noteAt(decide, 4, "core.refusal_run")).toMatchObject({ code: "llm_evidence_loop.refused_in_a_row", inARow: 2 });
+  });
+
+  it("describes why, question, approach, and result clearly on the core.loop_decision tool schema", () => {
+    const tool = automationStudioLlmLoopDecisionTool();
+    const schema = tool.inputSchema as { properties: Record<string, { description?: string }> };
+    expect(schema.properties.why?.description).toContain("ask_person");
+    expect(schema.properties.why?.description).toContain("impossible");
+    expect(schema.properties.question?.description).toContain("ask_person");
+    expect(schema.properties.approach?.description).toContain("change_approach");
+    expect(schema.properties.result).toEqual({ type: "object" });
+    expect(tool.description).toContain("finish_with_best");
+    expect(AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID).toBe("core.loop_decision");
   });
 });
 

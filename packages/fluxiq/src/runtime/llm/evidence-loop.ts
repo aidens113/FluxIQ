@@ -22,7 +22,7 @@ import {
   automationStudioLlmEvidenceHandleAmendment, automationStudioLlmEvidenceSettleHeldAmendments,
   automationStudioLlmEvidenceHandleAnsweredRequest, automationStudioLlmEvidenceLoopCaught, automationStudioLlmEvidenceLoopCheck, automationStudioLlmEvidenceLoopOverdue, automationStudioLlmEvidenceLoopRaise, automationStudioLlmEvidenceLoopRan,
   automationStudioLlmEvidenceHandleRefusedRepeat, automationStudioLlmEvidenceRefusedCallRun, automationStudioLlmEvidenceRerunChangedNothing, automationStudioLlmEvidenceSearchingWithoutActing,
-  automationStudioLlmEvidenceHandleCompletion, automationStudioLlmEvidenceHandleLoopDecision, automationStudioLlmEvidenceStallNow, AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID,
+  automationStudioLlmEvidenceHandleCompletion, automationStudioLlmEvidenceHandleLoopDecision, automationStudioLlmEvidenceRefusedOfAKind, automationStudioLlmEvidenceStallNow, AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID,
   automationStudioLlmEvidenceHandleFailedCall,
   automationStudioLlmEvidenceReaskOutcome,
   automationStudioLlmEvidenceShowVerifiedRepeat,
@@ -732,7 +732,11 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       decision = next.decision;
     }
     if (decision.toolId === AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID) { // The model's decision about a caught repeat, carried out (`./decision-handlers/model-decision.ts`).
-      const ended = await automationStudioLlmEvidenceHandleLoopDecision(handling, iteration, decision, { complete: async (result) => await automationStudioLlmEvidenceHandleCompletion(handling, iteration, { kind: "complete", result }), stall: (code) => automationStudioLlmEvidenceStallNow(handling, code) });
+      const ended = await automationStudioLlmEvidenceHandleLoopDecision(handling, iteration, decision, {
+        complete: async (result) => await automationStudioLlmEvidenceHandleCompletion(handling, iteration, { kind: "complete", result }),
+        stall: (code) => automationStudioLlmEvidenceStallNow(handling, code),
+        refusedOfAKind: (kind, issueCode) => automationStudioLlmEvidenceRefusedOfAKind(handling, iteration, kind, issueCode)
+      });
       return ended ? { kind: "complete", result: ended } : { kind: "continue" };
     }
     const admitted = admission(decision, { eligibleToolIds, offered, withholds: wrapUp.withholds }, { rerunning });

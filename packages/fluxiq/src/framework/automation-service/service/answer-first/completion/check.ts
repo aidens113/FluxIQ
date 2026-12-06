@@ -112,7 +112,7 @@ import { AutomationStudioLlmProviderError } from "../../../../../runtime/models/
 import { AutomationStudioLlmModelPacing, automationStudioLlmModelWait, automationStudioLlmModelWaitMs } from "../../../../../runtime/models/retry/index.ts";
 import { automationStudioAnswerFirstRefusedRequest } from "../../../../../runtime/answer-first/keep-going/index.ts";
 import { flowBootstrapHarnessFailure } from "../../../../../runtime/flow-authoring/bootstrap/generation-failure/index.ts";
-import { automationStudioFlowLessScreenedWords, type AutomationStudioFlowLessFound, type AutomationStudioFlowLessJudgement, type AutomationStudioFlowLessSummary, type AutomationStudioResultEndView, type AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
+import { automationStudioFlowLessJsonDigest, automationStudioFlowLessScreenedWords, type AutomationStudioFlowLessFound, type AutomationStudioFlowLessJudgement, type AutomationStudioFlowLessSummary, type AutomationStudioResultEndView, type AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioAnswerFirstCallerCheck } from "../../flow-bootstrap-commands/index.ts";
 import type { AutomationStudioAnswerFirstRowsSummary } from "../rows/index.ts";
 import { automationStudioAnswerFirstScreenedNote } from "../task-memory/index.ts";
@@ -232,11 +232,18 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   const state: AutomationStudioAnswerFirstCompletionState = { achieved: false, timesChecked: input.seed?.timesChecked ?? 0, refusedAgain: 0, purseRefused: false };
   // Checks in a row that came back with no answer (header).
   let notJudgedInARow = 0;
-  // Every refusal of this attempt, by its evidence's digest (header).
+  // Every refusal of this attempt, by its full digest (including answerText) and by its evidence-only digest once an answerText was refused.
   const refusals = new Map<string, NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>>();
-  const refuse = (refusal: NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>): void => {
+  const answeredRefusals = new Map<string, NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>>();
+  const unreadyRefusals = new Map<string, { reason: string; digest: string }>();
+  const refuse = (
+    refusal: NonNullable<AutomationStudioAnswerFirstCompletionState["refused"]>,
+    evidenceDigest?: string,
+    hasAnswer = false
+  ): void => {
     state.refused = refusal;
     refusals.set(refusal.digest, refusal);
+    if (hasAnswer && evidenceDigest !== undefined) answeredRefusals.set(evidenceDigest, refusal);
   };
   return {
     state,
@@ -267,6 +274,28 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       const asksRows = !undeclaredActOnly && (readiness?.state === "ready" || readiness?.state === "missing-evidence");
       const readyData = readiness?.state === "ready" && rows.datasetId !== undefined;
       state.statesAlone = statesHeld > 0 && acts.length === 0 && rows.totalRows === 0 && answerText === undefined && !readyData ? true : undefined;
+      // Which columns the request names that the rows the check reads lack, and how the asked table becomes the result (header, t1032).
+      const columns = automationStudioAnswerFirstResultColumnsWords(input.instructions, rows);
+      const unreadyRefuse = (code: string, reason: string) => {
+        const key = automationStudioFlowLessJsonDigest({
+          code,
+          reason,
+          totalRows: rows.totalRows,
+          datasetId: rows.datasetId ?? null,
+          acts: acts.map((each) => [each.id, each.state]),
+          draft: input.draft?.() ?? null,
+          processing: input.resultEvidence?.() ?? null
+        });
+        const prior = unreadyRefusals.get(key);
+        if (prior) {
+          state.refused = { verdict: "no", digest: key, reason: prior.reason };
+          state.refusedAgain += 1;
+          return { ok: false as const, issueCodes: [SAME, code], feedback: { code: SAME, instruction: WORDS.sameEvidence("no", prior.reason, false, columns) } };
+        }
+        unreadyRefusals.set(key, { reason, digest: key });
+        state.refusedAgain = 0;
+        return refused(code, reason);
+      };
       // Rows a look kept are not the result: the model is told which, and the one call that makes one a draft step (lane t905, D1).
       // A result whose own pages kept no row is refused for that first: no data declaration can be applied without a page,
       // so its processing refusal ("no retained schema") would name a consequence and hide the take (t993).
@@ -276,15 +305,15 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
         state.takenUnverified = undefined;
         state.onRecord = undefined;
         state.confirmedBy = undefined;
-        return empty !== undefined ? refused(EMPTY_RESULT, empty) : refused(readiness.code, readiness.reason);
+        return empty !== undefined ? unreadyRefuse(EMPTY_RESULT, empty) : unreadyRefuse(readiness.code, readiness.reason);
       }
-      if (empty !== undefined) return refused(EMPTY_RESULT, empty);
-      if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return refused(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
+      if (empty !== undefined) return unreadyRefuse(EMPTY_RESULT, empty);
+      if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return unreadyRefuse(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
       const summary = await summaryOf(input, rows, acts, answerText);
+      const { answerText: _omitted, ...evidenceSummary } = summary;
       const digest = automationStudioAnswerFirstDecidingDigest({ summary, shown: input.shown, draft: input.draft?.() });
-      // Which columns the request names that the rows the check reads lack, and how the asked table becomes the result (header, t1032).
-      const columns = automationStudioAnswerFirstResultColumnsWords(input.instructions, rows);
-      const earlier = refusals.get(digest);
+      const evidenceDigest = automationStudioAnswerFirstDecidingDigest({ summary: evidenceSummary, shown: input.shown, draft: input.draft?.() });
+      const earlier = refusals.get(digest) ?? (answerText !== undefined ? answeredRefusals.get(evidenceDigest) : undefined);
       if (earlier) {
         state.refused = earlier;
         state.refusedAgain += 1;
@@ -297,7 +326,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
         state.timesChecked += 1;
         state.checkedWhat = BY_CALLER_CHECK;
         if (!checked.pass) {
-          refuse({ verdict: "no", digest, reason: checked.reason });
+          refuse({ verdict: "no", digest, reason: checked.reason }, evidenceDigest, answerText !== undefined);
           input.say("Not there yet", "The check did not pass this yet, so I am carrying on.");
           return refused(CHECKED_NO, WORDS.judged(checked.reason, false, columns));
         }
@@ -338,7 +367,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       const notTable = automationStudioAnswerFirstNotAskedTable(input.instructions, rows);
       if (notTable) {
         const reason = WORDS.notAskedTable(notTable.asked, notTable.lacking, columns);
-        refuse({ verdict: "no", digest, reason });
+        refuse({ verdict: "no", digest, reason }, evidenceDigest, answerText !== undefined);
         input.say("Not there yet", "What I hold is not yet the table you asked for, so I am carrying on.");
         return refused(NOT_ASKED_TABLE, reason);
       }
@@ -373,7 +402,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       }
       // What a no found wrong goes back with its words, and with them again if the same evidence comes back (header, t1011).
       const found = judged.verdict === "no" ? judged.found : undefined;
-      refuse({ verdict: judged.verdict, digest, reason: judged.reason, ...(found ? { found } : {}) });
+      refuse({ verdict: judged.verdict, digest, reason: judged.reason, ...(found ? { found } : {}) }, evidenceDigest, answerText !== undefined);
       input.say(judged.verdict === "no" ? "Not there yet" : "Could not confirm it yet", "The check did not confirm this yet, so I am carrying on.");
       return refused(judged.verdict === "no" ? JUDGED_NO : JUDGED_UNSURE, WORDS.judged(judged.reason, found !== undefined, columns), found);
     }

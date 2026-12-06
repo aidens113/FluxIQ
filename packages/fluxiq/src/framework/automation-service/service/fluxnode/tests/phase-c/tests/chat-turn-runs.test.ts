@@ -16,7 +16,7 @@
 import type { FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { automationStudioConversationStartRun, type AutomationStudioConversationCommandFluxNodes } from "../../../../../../../runtime/conversations/fluxnodes/index.ts";
-import { complete } from "../../../../answer-first/tests/fake-library.ts";
+import { LOOK_TOOL, complete, toolCall } from "../../../../answer-first/tests/fake-library.ts";
 import type { FluxNodeCaller } from "../../../index.ts";
 import { findLoans, fluxNodeLane, person, type FluxNodeLane } from "../../library-lane.ts";
 
@@ -119,5 +119,38 @@ describe("a chat turn as a FluxNode run", () => {
     // Measured: the repair's two decisions and one judge call.
     expect(repaired.calls).toEqual({ all: 3, decisions: 2, judge: 1, reading: 0 });
     expect(repaired.offline).toEqual([expect.objectContaining({ type: "offline", phase: "ended", scope: "after_draft", note: NO_STATE_HALF })]);
+  });
+
+  it("persists a user-visible turn immediately in conversations when a chat run pauses for person_needed and resumes on Continue", async () => {
+    const blocked = { blocked: true };
+    const lane = await fluxNodeLane(cleanups, {
+      personWaitMs: 60_000,
+      fault: (call) => (call.toolId === "library.look" && blocked.blocked
+        ? { kind: "llm_evidence_tool_execution", evidence: { ok: false, code: "needs_person" }, effectApplied: false, personNeeded: true, draft: { actionId: call.toolId, input: {}, effect: "observe", proposes: false } }
+        : undefined)
+    });
+    const project = await lane.service.createProject({ name: "Ana's chat", domainId: "library" });
+    const thread = await lane.service.conversations.openConversation({ projectId: project.id, subject: { kind: "project", id: project.id }, title: "Check" });
+    lane.arm({ script: [toolCall("look.1", LOOK_TOOL, {}), findLoans("Atlas"), complete("Found the loans.")] });
+
+    const started = await automationStudioConversationStartRun(chatPort(lane, ANA), { projectId: project.id, conversationId: thread.conversationId, runtime: "library", taskProcessing: PROCESSING }, { words: WORDS, startLocation: START }, "chat.turn.person.1");
+    if (!("run" in started)) throw new Error(started.problem);
+
+    let askId = "";
+    await vi.waitFor(async () => {
+      const read = await lane.service.conversations.getConversation({ projectId: project.id, conversationId: thread.conversationId });
+      const askTurn = read?.turns.find((each) => each.author === "automation" && each.ask !== null);
+      expect(askTurn?.text).toContain("complete the check");
+      expect(askTurn?.ask).toMatchObject({ kind: "choice", status: "pending", control: { kind: "person_check" } });
+      askId = askTurn!.ask!.askId;
+    }, { timeout: 10_000, interval: 25 });
+
+    blocked.blocked = false;
+    await lane.service.conversations.answerAsk({ projectId: project.id, askId, kind: "choice", value: "person_done", actorId: "user.ana" });
+
+    await vi.waitFor(async () => {
+      const state = await lane.fluxNodes.get(ANA, started.run.runId);
+      expect(state.ok && state.value.result?.status).toBe("achieved");
+    }, { timeout: 15_000, interval: 25 });
   });
 });

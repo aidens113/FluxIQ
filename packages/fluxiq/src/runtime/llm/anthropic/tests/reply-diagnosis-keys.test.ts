@@ -95,4 +95,42 @@ describe("continuation judge core_check_answer diagnosis key normalization", () 
     };
     expect(automationStudioAnthropicReplyDiagnosisKeys(unknownTopLevel, schema)).toBe(unknownTopLevel);
   });
+
+  it("accepts fenced JSON end_turn fallback judge reply with null optional fields such as answerRecords.siteShows: null", async () => {
+    const fencedReply = [
+      "```json",
+      JSON.stringify({
+        kind: "diagnosis",
+        diagnosis: {
+          answersRequest: "no",
+          defects: [{ kind: "other", row: "all rows", step: "result_processing", value: "unfiltered rows returned", requestWords: "filtered" }],
+          checked: [],
+          answerRecords: { asked: true, siteShows: null }
+        },
+        summary: "Unfiltered rows returned."
+      }, null, 2),
+      "```"
+    ].join("\n");
+    const fetchImpl = vi.fn()
+      .mockImplementationOnce(async () => toolUseStreamReply([decisionCall(DECISION)]))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({
+        id: "msg_fenced",
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-5-5",
+        content: [{ type: "text", text: fencedReply }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 100, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+      }), { status: 200, headers: { "content-type": "application/json" } }));
+    const provider = createAutomationStudioAnthropicProvider({
+      secretReference: { kind: "secret_reference", id: "secret:claude" },
+      resolveSecret: async () => "dummy-provider-key",
+      fetchImpl: fetchImpl as unknown as typeof fetch
+    });
+
+    await provider.runTask(decider());
+    const result = await provider.runTask(judge()) as { response: { kind: string; diagnosis: { answerRecords: { asked: boolean; siteShows?: number } } } };
+    expect(result.response.kind).toBe("diagnosis");
+    expect(result.response.diagnosis.answerRecords).toEqual({ asked: true });
+  });
 });

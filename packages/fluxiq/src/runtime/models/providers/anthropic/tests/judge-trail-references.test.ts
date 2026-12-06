@@ -39,4 +39,17 @@ describe("a judge continuation and the trail's references to a page view", () =>
     ])));
     expect(entries.map((entry) => entry.found)).toEqual([{ page: PAGE }, { page: { sameAs: "c5" } }]);
   });
+
+  it("restores nested references (such as found.evidence.state) pointing to a left-out holder on the first kept reference", () => {
+    const state = { page: PAGE };
+    const entries = entriesOf(automationStudioAnthropicJudgeContinuation(prefix, "judge", judgeUser([
+      { n: 1, callId: "c1", found: { evidence: { act: "one", state } } },
+      { n: 2, callId: "c2", found: { evidence: { act: "two", state: { sameAs: "c1" } } } },
+      { n: 3, callId: "c3", found: { evidence: { act: "three", state: { sameAs: "c1" } } } }
+    ])));
+    expect(entries.map((entry) => entry.found)).toEqual([
+      { evidence: { act: "two", state } },
+      { evidence: { act: "three", state: { sameAs: "c2" } } }
+    ]);
+  });
 });

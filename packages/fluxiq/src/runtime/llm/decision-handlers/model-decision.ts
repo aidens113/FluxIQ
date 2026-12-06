@@ -55,10 +55,11 @@ import type { AutomationStudioLlmEvidenceDecisionHandlerContext, AutomationStudi
 
 export { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID } from "../loop-decision/index.ts";
 
-/** What ends a round, handed in by the loop: a completion as the completion handler takes it, and the stall now. */
+/** What ends a round, handed in by the loop: a completion as the completion handler takes it, the stall now, and refusal-run tracking. */
 export type AutomationStudioLlmEvidenceModelDecisionSteps = {
   complete(result: JsonObject): Promise<Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }>>;
   stall(issueCode: string): AutomationStudioLlmEvidenceLoopResult;
+  refusedOfAKind?(kind: string, issueCode: string): AutomationStudioLlmEvidenceLoopResult | undefined;
 };
 
 type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>;
@@ -92,26 +93,36 @@ const BEST_REFUSED = "Your best result was not accepted: core.completion_check s
 /** What `continue` is told about an exact repeat: the guard still refuses it until something changes. */
 const CONTINUE_EXACT = "The same call on the same unchanged view is still refused, because it already failed or changed nothing here. Make it again once something on the view has changed, or decide again.";
 
+/** Refusal-run kind shared by rejected `core.loop_decision` calls so invalid/not-offered spins climb loop detection instead of looping forever. */
+const LOOP_DECISION_REFUSED_KIND = "core.loop_decision refused";
+
 /** Carries out a `core.loop_decision` call. Answers how the loop ends, or nothing where it goes on. */
 export async function automationStudioLlmEvidenceHandleLoopDecision(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, call: ToolCall, steps: AutomationStudioLlmEvidenceModelDecisionSteps): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> {
   context.counters.unusableInARow = 0;
   const read = automationStudioLlmLoopDecisionRead(call.input);
-  if ("issue" in read) return answered(context, iteration, call, { ok: false, code: CODES.invalid, instruction: `${read.issue} Call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again with one decision.` });
+  if ("issue" in read) {
+    answered(context, iteration, call, { ok: false, code: CODES.invalid, instruction: `${read.issue} Call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again with one decision.` });
+    return steps.refusedOfAKind?.(LOOP_DECISION_REFUSED_KIND, CODES.invalid);
+  }
   // The repeat the model was told of: the watch's, or a completion refused again, which never passes the watch.
   const standing = context.loops.standing();
   const about = standing ?? context.loops.record.lastNoted;
   if (!context.loops.record.awaitingDecision && (read.decision === "change_approach" || read.decision === "continue")) {
-    return answered(context, iteration, call, {
+    answered(context, iteration, call, {
       ok: false,
       code: CODES.notRequested,
       instruction: `No repeat check is waiting for ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID}. Do not call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again; take your next concrete action, amend the draft, or complete.`
     });
+    return steps.refusedOfAKind?.(LOOP_DECISION_REFUSED_KIND, CODES.notRequested);
   }
   // What was on offer when the model was asked, before this decision changes it.
   const options = automationStudioLlmEvidenceLoopDecisionOptions(context);
   if (read.decision === "ask_person") {
     // A last resort (t969, restored by t1000): refused, with what is on offer, until the attempt changed approach and the repeat came back.
-    if (options.askPerson !== "offered") return answered(context, iteration, call, { ok: false, code: CODES.notYet, offered: [...options.offered], instruction: `${NOT_YET[options.askPerson]} Give it a solid effort first: call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again with one of: ${options.offered.join(", ")}.` });
+    if (options.askPerson !== "offered") {
+      answered(context, iteration, call, { ok: false, code: CODES.notYet, offered: [...options.offered], instruction: `${NOT_YET[options.askPerson]} Give it a solid effort first: call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again with one of: ${options.offered.join(", ")}.` });
+      return steps.refusedOfAKind?.(LOOP_DECISION_REFUSED_KIND, CODES.notYet);
+    }
     return asked(context, iteration, call, read.question, read.why, about, steps, options);
   }
   recorded(context, iteration, read, about, options);

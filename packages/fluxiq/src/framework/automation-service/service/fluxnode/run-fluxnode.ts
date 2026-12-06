@@ -184,10 +184,13 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   // A Flow last judged on other criteria is judged again, since an exact replay is otherwise taken without the judge.
   const judgeChanged = (context.judgedWith?.(registered.flowId) ?? (await fluxNodeJudgeDigest(EMPTY_OVERRIDES))) !== judgeDigest;
   const bridge = spec.outputs !== undefined || spec.hasCheck ? fluxNodeCheckBridge(run, spec, inputs) : undefined;
-  const personAsk = fluxNodePersonSink(run, resolvedOverrides.deadlines.personWaitMs ?? context.personWaitMs, context.now);
   const pinned = await context.pins?.begin(registered, options.mode, run.runId);
   // The Flow the attempt works in: the FluxNode's own, or beside it while it is pinned.
   const on: FluxNodeRegisteredSpec = pinned ? { ...registered, flowId: pinned.flowId } : registered;
+  const conversation = asked?.conversationId !== undefined && context.service.conversations.available
+    ? { conversations: context.service.conversations, projectId: on.projectId, flowId: on.flowId, conversationId: asked.conversationId }
+    : undefined;
+  const personAsk = fluxNodePersonSink(run, resolvedOverrides.deadlines.personWaitMs ?? context.personWaitMs, context.now, conversation);
   const actScope = run.carried.actScope ?? fluxNodeActScope({ runId: run.runId });
   const runtime = context.runtimeOf?.(spec);
   const callerOptions = fluxNodeCallerOptions({

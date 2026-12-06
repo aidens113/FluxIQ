@@ -146,14 +146,18 @@ describe("a judge marked as continuing the decider", () => {
     }
   });
 
-  it("asked again in the decider's conversation with no reply held keeps them, as before (t1067)", async () => {
+  it("asked again in the decider's conversation with no reply held also leaves pageViews out because prefix holds them", async () => {
     const { provider, sent } = toolsDecider();
+    const bigPages = { note: "The page text of each view named here.", endView: { text: "Seed Tray, 24 Cells. ".repeat(3_000) } };
+    const again = judge({ again: true });
+    (again.context.resultSummary as unknown as Record<string, unknown>).pageViews = bigPages;
     const reasons = await continuations(async () => {
       await provider.runTask(decider());
-      await provider.runTask(judge({ again: true })).catch(() => undefined);
+      await provider.runTask(again).catch(() => undefined);
     });
     expect(reasons).toEqual([{ used: true, reason: "continues_the_decider_again" }]);
-    expect(judgeMessage(sent[1]!).context.resultSummary.pageViews).toEqual(PAGE_VIEWS);
+    expect(judgeMessage(sent[1]!).context.resultSummary).not.toHaveProperty("pageViews");
+    expect(JSON.stringify(sent[1]!)).not.toContain("Seed Tray, 24 Cells.");
   });
 
   it("is held to the window by what is sent: a continuation is not refused for the size of the views it leaves out", async () => {
@@ -169,5 +173,16 @@ describe("a judge marked as continuing the decider", () => {
     // The same request sent on its own is refused by size, nothing trimmed.
     const { provider: alone } = jsonTextDecider();
     await expect(alone.runTask(big)).rejects.toMatchObject({ code: "llm.provider_input_budget_exceeded" });
+  });
+
+  it("drops pageViews when asked again in the decider's conversation without needing a held reply", async () => {
+    const { provider, sent } = toolsDecider();
+    const again = judge({ again: true });
+    (again.context.resultSummary as unknown as Record<string, unknown>).pageViews = { note: "The page text of each view named here.", endView: { text: "Seed Tray, 24 Cells. ".repeat(3_000) } };
+    await provider.runTask(decider());
+    await provider.runTask(again).catch(() => undefined);
+    expect(sent[1]!.messages).toHaveLength(2);
+    expect(judgeMessage(sent[1]!).context.resultSummary).not.toHaveProperty("pageViews");
+    expect(JSON.stringify(sent[1]!)).not.toContain("Seed Tray, 24 Cells.");
   });
 });

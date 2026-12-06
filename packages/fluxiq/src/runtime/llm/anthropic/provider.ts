@@ -124,8 +124,8 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
  *
  * **The pages go with the judge's own request (t1089).** Every judge's message carries the page views its result rests on
  * (`resultSummary.pageViews`), and this is the one place that decides whether it continues: every fallback to its own
- * request (`own(...)`) sends the request as built, the views included, and a continuation leaves them out of its message
- * (`../../models/providers/anthropic/continuation.ts`), save one asked again with no reply held, which keeps them (t1067).
+ * request (`own(...)`) sends the request as built, the views included, and every continuation (whether first ask or
+ * `continues_the_decider_again`) leaves them out because `prefix.blocks` already holds them (`../../models/providers/anthropic/continuation.ts`).
  */
 /** The attempts whose latest decider request a model's adapter holds, the oldest dropped first. */
 const DECIDERS_HELD = 8;
@@ -164,9 +164,9 @@ function continued(request: AutomationStudioLlmTaskRequest, prepared: Automation
   const [system, user] = automationStudioLlmTaskMessages(request);
   // The reply that could not be read, answered in its conversation; with none held (it never arrived), the judging again from the decider.
   const answered = again && open ? automationStudioAnthropicJudgeCallAnswered(open, user!.content) : undefined;
-  // Its page views are left out where it continues: it reads the pages in the decider's conversation (t1089). Every
-  // `own(...)` above and below sends the request as it was built, the views included.
-  const wire = answered ?? automationStudioAnthropicJudgeContinuation(prefix, system!.content, user!.content, { pages: again });
+  // Its page views are left out wherever it continues `prefix` (`continues_the_decider` or `continues_the_decider_again`):
+  // it reads the pages in the decider's conversation above (t1089). Every `own(...)` sends the views as built.
+  const wire = answered ?? automationStudioAnthropicJudgeContinuation(prefix, system!.content, user!.content);
   const body = JSON.stringify(wire);
   const estimatedInputBytes = Buffer.byteLength(JSON.stringify({ tools: wire.tools, tool_choice: wire.tool_choice, system: wire.system, messages: wire.messages, output_config: wire.output_config }), "utf8");
   const estimatedInputTokens = estimateAutomationStudioLlmTokensFromUtf8Bytes(estimatedInputBytes) + 16;
@@ -234,8 +234,9 @@ function withinWindow(request: AutomationStudioLlmTaskRequest, prepared: Automat
 
 function parseAnswer(text: string, usage: AutomationStudioLlmUsageSummary, request: AutomationStudioLlmTaskRequest, jsonText: boolean): AutomationStudioLlmStructuredResponse {
   // A reply that cannot be read says which case it was; the loop asks again with that.
-  const structured = automationStudioAnthropicReadReply(text, jsonText, "end_turn", usage);
+  const raw = automationStudioAnthropicReadReply(text, jsonText, "end_turn", usage);
   if (usage.inputTokens! > request.tokenLimits.maxInputTokens || usage.totalTokens! > request.tokenLimits.maxTotalTokens) throw automationStudioAnthropicPaidFailure("llm.provider_usage_limit_exceeded", usage);
+  const structured = request.context.evidenceLoop ? raw : automationStudioAnthropicAnswerNullsAbsent(raw, automationStudioLlmTaskOutputSchema(request));
   return automationStudioAnthropicTaskAnswer(structured, request, usage, text.length);
 }
 

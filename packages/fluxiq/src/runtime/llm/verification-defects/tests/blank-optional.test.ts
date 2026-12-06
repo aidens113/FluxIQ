@@ -38,4 +38,14 @@ describe("a defect's optional text written blank", () => {
     const result = parseAutomationStudioLlmProviderResult(no([ROW, { ...ROW, column: "", value: "x" }]), "diagnosis", undefined, undefined, true);
     expect(result.diagnostics.map((one) => one.code)).toContain("llm_output.verification_defects_required");
   });
+
+  it("lets kind \"other\" carry a value without a column for whole-result or processing defects", () => {
+    const other = { kind: "other", row: "all rows", step: "result_processing", value: "no filter condition declared; unfiltered rows kept", requestWords: "29 or fewer" };
+    const read = automationStudioLlmWellFormedVerificationDefects([other]);
+    expect(read.dropped).toEqual([]);
+    expect(read.kept).toEqual([other]);
+    const result = parseAutomationStudioLlmProviderResult(no([other]), "diagnosis", undefined, undefined, true);
+    expect(result.diagnostics.filter((one) => one.severity === "error")).toEqual([]);
+    expect((result.response as { diagnosis: { defects: unknown[] } }).diagnosis.defects).toEqual([other]);
+  });
 });

@@ -22,17 +22,31 @@
 
 import type { AutomationStudioAsk, AutomationStudioAskAnswer } from "../../../../../runtime/automation-parking/index.ts";
 import { AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION, AUTOMATION_STUDIO_PERSON_NEEDED_STOP_OPTION } from "../../../../../runtime/automation-parking/index.ts";
+import type { AutomationStudioConversationAskInput, AutomationStudioConversations } from "../../../../../runtime/conversations/index.ts";
 import type { AutomationStudioAnswerFirstPersonAskSink } from "../../flow-bootstrap-commands/index.ts";
 import { automationStudioLlmModelWait, automationStudioLlmModelWaitMs } from "../../../../../runtime/models/retry/index.ts";
 import { automationStudioExplicitSetting } from "../../../../../runtime/run-settings/index.ts";
 import type { FluxNodeRun } from "../fluxnode-run.ts";
 import { FluxNodeUnansweredWait } from "../hosts/index.ts";
 
+/** Where a FluxNode run started from a chat thread mirrors its `person_needed` asks so the thread shows why work paused. */
+export type FluxNodePersonConversation = {
+  conversations: Pick<AutomationStudioConversations, "appendAutomationTurn" | "onAskSettled" | "getAsk" | "expireAsk">;
+  projectId: string;
+  flowId: string;
+  conversationId: string;
+};
+
 const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 const MOST_REASON = 4000;
 const ANSWERED_BY = "fluxnode.program";
 
-export function fluxNodePersonSink(run: FluxNodeRun, waitMs: number, now: () => number): AutomationStudioAnswerFirstPersonAskSink {
+export function fluxNodePersonSink(
+  run: FluxNodeRun,
+  waitMs: number,
+  now: () => number,
+  conversation?: FluxNodePersonConversation
+): AutomationStudioAnswerFirstPersonAskSink {
   /** The latest question a program answered: when it was put. Nothing where a person answered it, or nobody did. */
   let byProgramAt: number | undefined;
   const unanswered = new FluxNodeUnansweredWait();
@@ -52,10 +66,23 @@ export function fluxNodePersonSink(run: FluxNodeRun, waitMs: number, now: () => 
       const allowed = left ? from + left.ms : Number.POSITIVE_INFINITY;
       const until = Math.min(programs, allowed);
       let by: "person" | "program" | undefined;
-      const said = until <= putAt && allowed <= putAt ? undefined : await run.waitFor({ type: "person_needed", eventId: run.nextEventId(), need: needOf(ask), reason: reasonOf(ask), waitUntil: Math.floor(until) }, until, (byPerson) => {
-        by = byPerson ? "person" : "program";
-        byProgramAt = byPerson ? undefined : putAt;
-      });
+      const eventId = run.nextEventId();
+      const exhausted = until <= putAt && allowed <= putAt;
+      const shouldWait = !exhausted && wait.signal?.aborted !== true && !run.stopRequested && run.result === undefined;
+      let said: Awaited<ReturnType<FluxNodeRun["waitFor"]>> | undefined;
+      if (shouldWait) {
+        const waiting = run.waitFor({ type: "person_needed", eventId, need: needOf(ask), reason: reasonOf(ask), waitUntil: Math.floor(until) }, until, (byPerson) => {
+          by = byPerson ? "person" : "program";
+          byProgramAt = byPerson ? undefined : putAt;
+        });
+        const posting = openConversationAsk(conversation, run, eventId, ask);
+        try {
+          said = await waiting;
+        } finally {
+          const posted = await posting;
+          await posted?.close();
+        }
+      }
       if (left) unanswered.waited(now() - from, by);
       if (left && by === undefined && allowed <= until && !run.stopRequested && run.result === undefined && wait.signal?.aborted !== true) left.host.over();
       if (said?.type !== "person_answer") return undefined;
@@ -86,4 +113,99 @@ function answerTo(ask: AutomationStudioAsk, outcome: "done" | "declined", note: 
 
 function isPersonOnlyCheck(ask: AutomationStudioAsk): boolean {
   return (ask.options ?? []).some((option) => option.id === AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION);
+}
+
+/** Persists the ask in the originating chat thread and bridges any UI answer back into `run.answer`, closing stale asks cleanly on exit. */
+async function openConversationAsk(
+  conversation: FluxNodePersonConversation | undefined,
+  run: FluxNodeRun,
+  eventId: string,
+  ask: AutomationStudioAsk
+): Promise<{ close(): Promise<void> } | undefined> {
+  if (!conversation || run.result !== undefined || run.stopRequested) return undefined;
+  const askId = ask.permissionRequest ? ask.askId : `${run.runId}:${eventId}`;
+  const askInput: AutomationStudioConversationAskInput = {
+    askId,
+    kind: ask.kind,
+    parks: ask.parks ?? true,
+    timeoutMs: null,
+    onTimeout: null,
+    options: ask.options ? ask.options.map((option) => ({ ...option })) : null,
+    routes: ask.routes ? { ...ask.routes } : null,
+    ...(ask.consequences ? { consequences: [...ask.consequences] } : {}),
+    ...(ask.missing ? { missing: [...ask.missing] } : {}),
+    ...(ask.control ? { control: { ...ask.control } } : {}),
+    ...(ask.permissionRequest ? { permissionRequest: ask.permissionRequest } : {})
+  };
+  let posted = false;
+  try {
+    await conversation.conversations.appendAutomationTurn({
+      projectId: conversation.projectId,
+      conversationId: conversation.conversationId,
+      text: reasonOf(ask),
+      ask: askInput,
+      attachment: null
+    });
+    posted = true;
+  } catch {
+    run.tell({ type: "step", flowId: conversation.flowId, stepId: "fluxnode.conversation", label: "Core could not post this question to its chat thread, so the run waits here without a chat turn.", state: "failed" });
+  }
+  if (!posted) return undefined;
+  let resolvedByChat = false;
+  let checking = false;
+  let checkAgain = false;
+  const check = async (): Promise<void> => {
+    if (resolvedByChat || run.result !== undefined) return;
+    if (checking) {
+      checkAgain = true;
+      return;
+    }
+    checking = true;
+    try {
+      do {
+        checkAgain = false;
+        const stored = await conversation.conversations.getAsk({ projectId: conversation.projectId, askId });
+        if (!stored || stored.status === "pending") continue;
+        resolvedByChat = true;
+        if (stored.status !== "answered" || !stored.answer) break;
+        const mapped = mapConversationAnswer(ask, stored.answer.kind, stored.answer.value);
+        run.answer({ type: "person_answer", eventId, outcome: mapped.outcome, ...(mapped.note ? { note: mapped.note } : {}) }, true);
+        break;
+      } while (checkAgain && !resolvedByChat && run.result === undefined);
+    } catch {
+      /* best-effort: transient chat poll failure leaves the run waiting on person_needed */
+    } finally {
+      checking = false;
+    }
+  };
+  const stopListening = conversation.conversations.onAskSettled(askId, () => { void check(); });
+  void check();
+  return {
+    close: async () => {
+      stopListening();
+      if (!resolvedByChat) {
+        try {
+          await conversation.conversations.expireAsk({ projectId: conversation.projectId, askId });
+        } catch {
+          /* best-effort: run already answered externally or timed out cleanly */
+        }
+      }
+    }
+  };
+}
+
+function mapConversationAnswer(
+  ask: AutomationStudioAsk,
+  kind: "choice" | "grant" | "deny" | "text",
+  value: string | null
+): { outcome: "done" | "declined"; note?: string } {
+  if (kind === "deny") return { outcome: "declined" };
+  if (kind === "grant") return { outcome: "done" };
+  if (kind === "text") {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    return { outcome: "done", ...(trimmed ? { note: trimmed } : {}) };
+  }
+  if (isPersonOnlyCheck(ask)) return { outcome: value === AUTOMATION_STUDIO_PERSON_NEEDED_DONE_OPTION ? "done" : "declined" };
+  const firstId = ask.options?.[0]?.id;
+  return { outcome: firstId !== undefined && value === firstId ? "done" : "declined" };
 }

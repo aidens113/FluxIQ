@@ -15,17 +15,24 @@ import { automationStudioLlmProviderReplyAccount, automationStudioLlmReplyUnread
 /** The harness's namespace for a reply that arrived and did not pass Core's checks. */
 const OUTPUT_FINDING = "llm_output.";
 
+/** A bounded schema path on Core's own `llm_output.*` checks: schema keys and indices only, never reply text. */
+const SAFE_PATH = /^[A-Za-z0-9_.[\]]{1,120}$/u;
+
 /**
  * What could not be read of a failed call's reply, as a clause, where every error it ended with says its reply arrived
  * and could not be read; nothing for any other failure.
  */
-export function automationStudioResultUnreadableReplySaid(diagnostics: readonly { severity: string; code: string; metadata?: unknown }[]): string | undefined {
+export function automationStudioResultUnreadableReplySaid(diagnostics: readonly { severity: string; code: string; path?: unknown; message?: unknown; metadata?: unknown }[]): string | undefined {
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   if (errors.length === 0) return undefined;
   const provider = errors.filter((diagnostic) => !diagnostic.code.startsWith(OUTPUT_FINDING)).map((diagnostic) => diagnostic.code);
   if (provider.length > 0 && !automationStudioLlmReplyUnreadable(provider)) return undefined;
-  // A reply Core's checks refused was JSON that did not fit the answer asked for.
-  if (provider.length === 0) return automationStudioLlmUnreadableReplySaid({ case: "content_off_shape" });
+  // A reply Core's checks refused was JSON that did not fit the answer asked for; include Core's safe path and check message when present.
+  if (provider.length === 0) {
+    const said = automationStudioLlmUnreadableReplySaid({ case: "content_off_shape" });
+    const { shown, leftOut } = modelViewFirst(errors.map(outputDetail).filter((detail): detail is string => detail !== undefined));
+    return shown.length === 0 ? said : `${said}: ${shown.join("; ")}${leftOut ? `; and ${leftOut} more places` : ""}`;
+  }
   const reply = errors.map((diagnostic) => providerReply(diagnostic.metadata)).find((account) => account !== undefined);
   const said = automationStudioLlmUnreadableReplySaid({ case: reply?.case, issueCodes: provider });
   // Where the reply parts from the schema, by path and rule (t1000): "it did not fit" alone left the next reply nothing to
@@ -33,6 +40,13 @@ export function automationStudioResultUnreadableReplySaid(diagnostics: readonly 
   // carries only schema keys and schema rules, bounded where it was read (`automationStudioLlmProviderReplyAccount`).
   const { shown, leftOut } = modelViewFirst((reply?.misses ?? []).map((miss) => `${miss.path} ${miss.rule}`));
   return shown.length === 0 ? said : `${said}: ${shown.join("; ")}${leftOut ? `; and ${leftOut} more places` : ""}`;
+}
+
+function outputDetail(diagnostic: { path?: unknown; message?: unknown }): string | undefined {
+  const path = typeof diagnostic.path === "string" && SAFE_PATH.test(diagnostic.path) ? diagnostic.path : undefined;
+  const message = typeof diagnostic.message === "string" && diagnostic.message.trim() ? diagnostic.message.trim() : undefined;
+  if (!path && !message) return undefined;
+  return [path, message].filter(Boolean).join(": ");
 }
 
 /** The reply account the harness carries on a provider failure's diagnostic (`../../llm/harness/run.ts`, `providerReply`). */
