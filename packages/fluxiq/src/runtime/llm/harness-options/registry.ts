@@ -25,7 +25,6 @@ import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts"
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import { automationStudioLlmEvidenceIsOpeningCallId, automationStudioLlmEvidenceOpeningCallScope } from "../evidence-loop/index.ts";
 import { automationStudioLlmEvidenceRecallBinding, automationStudioLlmEvidenceRecallStore, type AutomationStudioLlmEvidenceRecallStore } from "../evidence-recall/index.ts";
-import { automationStudioLlmPageChannelBinding, type AutomationStudioLlmPageChannel, type AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import { builtinAutomationStudioHarnessOptions } from "./builtin.ts";
 import { automationStudioCoreMoveRunning } from "./core-move.ts";
 import { automationStudioShownCoreLookRunning } from "./shown-core-look.ts";
@@ -114,11 +113,6 @@ export type AutomationStudioHarnessOptionLoopBinding = {
    * (`../context-window.ts`).
    */
   observedStateKeys?: readonly string[];
-  /**
-   * Deprecated compatibility declaration. Its member joins observedStateKeys
-   * and receives the same whole current-view projection as other view members.
-   */
-  pageChannel?: AutomationStudioLlmPageChannel;
   validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
   /**
    * The results `core.recall_result` answers from (`../evidence-recall/store.ts`):
@@ -134,8 +128,6 @@ export class AutomationStudioHarnessOptionRegistry {
   private readonly domains = new Set<string>();
   /** Each bundle's declared view keys, by the ids of the options it registered. */
   private readonly observedStateKeysByOption = new Map<string, readonly string[]>();
-  /** The bound domain's page channel (`./binding.ts`), set once beside its bundle. */
-  private pageChannel: AutomationStudioLlmPageChannelDeclaration | undefined;
   private actionContinuation: AutomationStudioLlmActionContinuation | undefined;
 
   /** Seeded with Core's own options for the given host, so a domain always
@@ -180,18 +172,6 @@ export class AutomationStudioHarnessOptionRegistry {
       if (observed?.length) this.observedStateKeysByOption.set(option.toolId, [...observed]);
     }
     if (domainId !== undefined) this.domains.add(domainId);
-    return this;
-  }
-
-  /**
-   * The bound domain's page channel (page-diff D1, D5): its member and budget
-   * reach every loop binding this registry makes, and its full capture is
-   * offered there as `core.full_page`. One per registry, as one domain binds one.
-   */
-  declarePageChannel(declared: AutomationStudioLlmPageChannelDeclaration | undefined): this {
-    if (!declared) return this;
-    if (this.pageChannel) throw new Error("Automation Studio view channel is already declared. Build a new host runtime instead of declaring twice.");
-    this.pageChannel = declared;
     return this;
   }
 
@@ -278,11 +258,9 @@ export class AutomationStudioHarnessOptionRegistry {
     // key means "a view of the target" only in results of the bundle that said so.
     const observedStateKeys = [...new Set(tools.flatMap((tool) => this.observedStateKeysByOption.get(tool.toolId) ?? []))];
     const scopeOf = evidenceBuildScopes(context);
-    // The page channel, when the domain declared one (`../view-channel/binding.ts`): its member and
-    // budget for the window, and `core.full_page`, whose capture runs in the same build scope as every call.
     // A held view (`holder.member`) is replaced in what a decision is shown, so
     // the binding offers `core.recall_result` to give it back (`../evidence-recall/`).
-    return automationStudioLlmPageChannelBinding(automationStudioLlmEvidenceRecallBinding<AutomationStudioHarnessOptionLoopBinding>({
+    return automationStudioLlmEvidenceRecallBinding<AutomationStudioHarnessOptionLoopBinding>({
       tools,
       recall,
       ...(this.actionContinuation ? { validateActionContinuation: this.actionContinuation } : {}),
@@ -299,7 +277,7 @@ export class AutomationStudioHarnessOptionRegistry {
         ...(permission !== undefined ? { permission } : {}),
         ...(admitAct !== undefined ? { admitAct } : {})
       }, resolution))
-    }, recall), this.pageChannel, context);
+    }, recall);
   }
 }
 

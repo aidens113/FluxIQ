@@ -14,13 +14,12 @@ import { automationStudioActivityPersonWords } from "./person-words.ts";
 // `run-musp39u8-9ac026ab`, moments 6, 33 and 35: "extraction.4", "extract_list",
 // "the search step (step 7)" beside the panel's own "Step 5 of 5").
 /**
- * A handle, with quotes around it: an element's (`t12`, `d7`, `e3`), a numbered one (`extraction.4`, `explored.2:…`), or an
+ * A handle, with quotes around it: a numbered one (`extraction.4`, `explored.2:…`), or an
  * environment node's id as Core mints it (`n` and four or more base32 characters,
  * `../../environment-nodes/identity/ids/mint.ts`), in the brackets a view line prints it in (`[nq3vx]`), or bare when it
  * holds a digit: a bare id of letters alone (`nabcd`) cannot be told from a word ("notes", "never"), so it is left.
- * The web's `[tde]N` spelling goes at the phase 2 cutover, when the web prints environment ids.
  */
-const HANDLE = /[`'"]?(?:\b(?:[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6}|n(?=[a-z]*[2-7])[a-z2-7]{4,52})\b|\[n[a-z2-7]{4,52}\])[`'"]?/gu;
+const HANDLE = /[`'"]?(?:\b(?:[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|n(?=[a-z]*[2-7])[a-z2-7]{4,52})\b|\[n[a-z2-7]{4,52}\])[`'"]?/gu;
 /** A namespaced node or tool id (`web.output.dom-extract`, `core.run_node`, `builtin.control.merge`). */
 const NODE_ID = /\b(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]/gu;
 /**
@@ -42,9 +41,9 @@ const STEP_REF = /\s*\(\s*steps?\s+\d+(?:\s*(?:,|and|to|-)\s*\d+)*\s*\)/giu;
 const EMPTY_PARENS = /\s*\(\s*[,;]?\s*\)/gu;
 /**
  * One id, handle or snake_case name, whole: what an aside of ids is made of ("(web.output.dom-extract_list)"), an
- * environment node's id read as `HANDLE` reads it. The web's `[tde]N` spelling goes at the phase 2 cutover.
+ * environment node's id read as `HANDLE` reads it.
  */
-const ID_WORD = /^(?:(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]|[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|[tde]\d{1,6}|n(?=[a-z]*[2-7])[a-z2-7]{4,52}|\[n[a-z2-7]{4,52}\]|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/u;
+const ID_WORD = /^(?:(?:web|core|builtin|domain)\.[a-z0-9_.-]*[a-z0-9]|[a-z]+\.\d+(?::[A-Za-z0-9_.:-]+)?|n(?=[a-z]*[2-7])[a-z2-7]{4,52}|\[n[a-z2-7]{4,52}\]|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/u;
 
 /** Whether `word`, quotes aside, is an id, a handle, a snake_case name or a dotted failure code. */
 function isIdWord(word: string): boolean {
@@ -97,10 +96,7 @@ function onlyCodes(text: string): boolean {
   return words.every((word) => CODE_WORD.test(word)) && words.some((word) => /[_.]/u.test(word));
 }
 
-/**
- * An act id the model names ("a1", "act a1.colour", and a page handle such as
- * "t985", which has the same shape): a lower-case letter, then digits.
- */
+/** An act id the model names ("a1", "act a1.colour"): a lower-case letter, then digits. */
 const ACT_ID = /\b(?:acts?\s+)?[a-z]\d+(?:\.[\w-]+)?\b/u;
 /**
  * The draft's own mechanics, which a person cannot act on: acts, the draft,

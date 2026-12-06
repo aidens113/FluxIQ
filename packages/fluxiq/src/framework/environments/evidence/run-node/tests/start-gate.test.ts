@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
-import { automationStudioLlmWithinRun } from "../../../../../runtime/llm/index.ts";
+import { automationStudioLlmWithinRun, runWithAutomationStudioEvidenceBuildScope } from "../../../../../runtime/llm/index.ts";
 import { lockerEnvironment, lockers, lockerScreen } from "./parcel-lockers.ts";
 
 const START = "main";
@@ -71,6 +71,41 @@ describe("a build told its start", () => {
     await automationStudioLlmWithinRun(async () => {
       expect((await run("go", { screen: START }, { replay: "step", consequences: [] }, START)).resultCode).toBe("core.replay.replayed");
       expect((await run("press", { target: idOf(await look(), '"Release"') }, { consequences: [] }, START)).resultCode).toBe("lockers.press.done");
+    });
+  });
+
+  it("refuses an unsettled screen after start as not settled, never as not at start; before start it still asks for start", async () => {
+    const { client, look, idOf, run } = setup();
+    client.sendView(lockerScreen());
+    await automationStudioLlmWithinRun(async () => {
+      const release = idOf(await look(), '"Release"');
+      client.sendView({ ...lockerScreen(), settled: false });
+      const beforeStart = await run("press", { target: release }, { consequences: [] }, START);
+      expect(beforeStart).toMatchObject({ resultCode: WAITS, effectApplied: false });
+      expect(client.commands).toEqual([]);
+
+      client.sendView(lockerScreen());
+      expect((await run("go", { screen: START }, {}, START)).resultCode).toBe("lockers.go.done");
+      client.commands.length = 0;
+
+      client.sendView({ ...lockerScreen(), settled: false });
+      const afterStart = await run("press", { target: release }, { consequences: [] }, START);
+      expect(afterStart).toMatchObject({ resultCode: "environment.view_not_settled", effectApplied: false });
+      expect(JSON.stringify(afterStart.evidence)).not.toContain(WAITS);
+      expect(client.commands).toEqual([]);
+    });
+  }, 20_000);
+
+  it("lets Core's own move pass without waiting for a step to reach start", async () => {
+    const { client, look, idOf, run } = setup();
+    client.sendView(lockerScreen());
+    await automationStudioLlmWithinRun(async () => {
+      const release = idOf(await look(), '"Release"');
+      const answer = await runWithAutomationStudioEvidenceBuildScope(
+        { projectId: "project.lockers", flowId: "flow.lockers", buildId: "build.1", move: "core" },
+        () => run("press", { target: release }, { consequences: [] }, START)
+      );
+      expect(answer.resultCode).toBe("lockers.press.done");
     });
   });
 });

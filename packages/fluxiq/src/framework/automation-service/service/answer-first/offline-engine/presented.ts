@@ -1,6 +1,6 @@
 // What the model is shown of an engine run (t1114, I-7): every recording and every step while it
 // fits the current view's budget, Core's own: the characters one delivery of the view carries
-// (`AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS`, or the domain's own `pageChannel.budgetChars`;
+// (`AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS`, or a caller-provided cap;
 // `runtime/llm/view-channel/`). Characters, as that budget is, so the cut is the same whichever
 // model reads it. Past it, what passed is folded into step numbers first, then what no recording
 // covers, and last the steps of recordings with nothing to fix; a failure is always shown whole,

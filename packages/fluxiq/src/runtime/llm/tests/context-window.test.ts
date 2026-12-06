@@ -14,7 +14,6 @@ import { automationStudioLlmEvidenceContextWindow, type AutomationStudioLlmEvide
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID } from "../evidence-recall/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID, AutomationStudioLlmDecisionContextRecorder, automationStudioLlmDecisionContextEntry, automationStudioLlmDecisionContextShown } from "../decision-context/index.ts";
 import { automationStudioLlmEvidenceEntryMoves } from "../evidence-moves/index.ts";
-import { AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID } from "../view-channel/index.ts";
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
 const page = (callId: string, size: number, toolId = "inspect"): AutomationStudioLlmEvidenceEntry =>
@@ -379,7 +378,7 @@ describe("immutable view history from its first appearance", () => {
   });
 });
 
-describe("legacy channel migration to the whole current view", () => {
+describe("declared view keys and the whole current view", () => {
   const view = (key: string, text: string) => ({ key, lines: [{ key: "record", text }] });
   it("carries one whole latest target view alongside every retained read batch", () => {
     const log = [
@@ -387,8 +386,8 @@ describe("legacy channel migration to the whole current view", () => {
       entry("b", { pageView: view("second", "latest"), read: { rows: [{ name: "two" }], listKey: "records", place: "2", location: "opaque:second" } })
     ];
     const keys = ["pageView", "read.rows"];
-    const first = automationStudioLlmEvidenceContextWindow(log.slice(0, 1), keys, { member: "pageView", budgetChars: 1 });
-    const window = automationStudioLlmEvidenceContextWindow(log, keys, { member: "pageView", budgetChars: 1 });
+    const first = automationStudioLlmEvidenceContextWindow(log.slice(0, 1), keys);
+    const window = automationStudioLlmEvidenceContextWindow(log, keys);
     expect(window[0]).toEqual(first[0]);
     expect(window.map(({ toolId }) => toolId)).toEqual(["core.run_node", "core.run_node", "core.current_view"]);
     expect(groups(window).filter((group) => group.holder === "read")).toHaveLength(2);
@@ -399,7 +398,7 @@ describe("legacy channel migration to the whole current view", () => {
   });
   it("puts the whole current view after immutable results and before changing decision tails", () => {
     const evidence = [entry("c1", { pageView: view("target", "complete text") })];
-    const { shown } = automationStudioLlmDecisionContextShown({ evidence, records: [], observedStateKeys: [], pageChannel: { member: "pageView", budgetChars: 1 }, budgetEntry: entry("budget", { left: 1 }, "core.budget") });
+    const { shown } = automationStudioLlmDecisionContextShown({ evidence, records: [], observedStateKeys: ["pageView"], budgetEntry: entry("budget", { left: 1 }, "core.budget") });
     expect(shown.map(({ toolId }) => toolId)).toEqual(["core.run_node", "core.current_view", "core.budget"]);
     expect(automationStudioLlmEvidenceEntryMoves(shown[1]!)).toBe(true);
     expect(JSON.stringify(shown[1])).toContain("complete text");

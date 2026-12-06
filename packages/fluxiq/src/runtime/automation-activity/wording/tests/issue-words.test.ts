@@ -102,10 +102,10 @@ describe("a refused step named in the model's own words", () => {
   });
 
   it("holds a long step's words to a bound and leaves out a handle, and says nothing of them unless asked", () => {
-    const long = `click t857 then ${"read every request on the page ".repeat(6)}`;
+    const long = `click [nq3vx] then ${"read every request on the page ".repeat(6)}`;
     const said = automationStudioActivityIssueWords([{ code: "bootstrap.missing_parameter", line: 3, step: long }], false, true).reasons[0]!;
     expect(said).toMatch(/^the step '.+…' is missing a setting it needs$/u);
-    expect(said).not.toContain("t857");
+    expect(said).not.toContain("nq3vx");
     expect(said.length).toBeLessThan(140);
     expect(automationStudioActivityIssueWords([{ code: "bootstrap.missing_parameter", line: 3, step: KEEP }]).reasons).toEqual(["a step is missing a setting it needs"]);
   });

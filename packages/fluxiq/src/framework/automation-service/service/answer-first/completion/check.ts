@@ -201,6 +201,10 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   emptyResult?: (() => string | undefined) | undefined;
   /** Declared data tasks must have a current processed answer before any success path. Action-only tasks explicitly report N/A. */
   processingReadiness?: (() => AutomationStudioAnswerFirstResultReadiness | Promise<AutomationStudioAnswerFirstResultReadiness>) | undefined;
+  /** Whether any read ran and answered during this attempt; prevents the undeclared action-only shortcut. */
+  readsRan?: (() => boolean) | undefined;
+  /** Promote an undeclared task declaration to `task: null` once confirmed by the judge. */
+  acceptActionOnly?: (() => void) | undefined;
   endView(): Promise<AutomationStudioResultEndView | undefined>;
   witnesses(): { before?: JsonObject; after?: JsonObject };
   /** What the attempt's looks found after the first lasting act, oldest first (header). Absent, none. */
@@ -252,16 +256,22 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       const nothingDone = acts.length === 0 && statesHeld === 0;
       state.held = { rows, acts: acts.length };
       const readiness = await input.processingReadiness?.();
+      const undeclaredActOnly = readiness?.state === "missing-evidence"
+        && readiness.undeclared === true
+        && !input.readsRan?.()
+        && rows.totalRows === 0
+        && acts.some((act) => act.state === "landed")
+        && input.confirm?.judge !== "off";
       // A ready declared empty dataset has real source/schema evidence and explicitly permits zero rows. Its normal caller/judge check still decides task success.
       // Whether the task asks for rows is its declaration (`core.set_result_processing`), never the words of the request (t1144).
-      const asksRows = readiness?.state === "ready" || readiness?.state === "missing-evidence";
+      const asksRows = !undeclaredActOnly && (readiness?.state === "ready" || readiness?.state === "missing-evidence");
       const readyData = readiness?.state === "ready" && rows.datasetId !== undefined;
       state.statesAlone = statesHeld > 0 && acts.length === 0 && rows.totalRows === 0 && answerText === undefined && !readyData ? true : undefined;
       // Rows a look kept are not the result: the model is told which, and the one call that makes one a draft step (lane t905, D1).
       // A result whose own pages kept no row is refused for that first: no data declaration can be applied without a page,
       // so its processing refusal ("no retained schema") would name a consequence and hide the take (t993).
       const empty = !readyData && rows.totalRows === 0 && (asksRows || (nothingDone && answerText === undefined)) ? input.emptyResult?.() : undefined;
-      if (readiness?.state === "missing-evidence") {
+      if (readiness?.state === "missing-evidence" && !undeclaredActOnly) {
         state.achieved = false;
         state.takenUnverified = undefined;
         state.onRecord = undefined;
@@ -291,7 +301,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
           input.say("Not there yet", "The check did not pass this yet, so I am carrying on.");
           return refused(CHECKED_NO, WORDS.judged(checked.reason, false, columns));
         }
-        if (confirm.judge !== "always") {
+        if (confirm.judge !== "always" && !undeclaredActOnly) {
           state.achieved = true;
           state.confirmedBy = "check";
           state.refused = undefined;
@@ -306,7 +316,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       }
       // A replay that ran exactly as its judged whole run did is that result again (`./replay-stands.ts`).
       const replay = input.replay?.();
-      if (replay) {
+      if (replay && !undeclaredActOnly) {
         const shape = automationStudioAnswerFirstReadShapeOf(rows);
         const read = automationStudioAnswerFirstReplayStands(replay, { shape, judge: confirm?.judge, askedAgain: input.askedAgain === true });
         if (read.stands) {
@@ -354,6 +364,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       state.timesChecked += 1;
       state.checkedWhat = judged.checkedWhat;
       if (judged.verdict === "yes") {
+        if (undeclaredActOnly) input.acceptActionOnly?.();
         state.achieved = true;
         state.refused = undefined;
         if (confirm) state.confirmedBy = "judge";

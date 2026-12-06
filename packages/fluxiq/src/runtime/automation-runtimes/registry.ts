@@ -19,7 +19,7 @@ export class AutomationStudioRuntimeBundles {
   }
   register(bundle: AutomationStudioRuntimeBundle): void {
     const nodesIdentity = bundle.nodesIdentity == null ? bundle.nodesIdentity : screenTrustedModuleIdentity(bundle.nodesIdentity);
-    const snapshot = Object.freeze({ runtime: bundle.runtime, domainId: bundle.domainId, evidence: bundle.evidence, host: bundle.host, nodes: bundle.nodes, nodesIdentity, environment: bundle.environment });
+    const snapshot = Object.freeze({ runtime: bundle.runtime, domainId: bundle.domainId, evidence: bundle.evidence, host: bundle.host, nodes: bundle.nodes, nodesIdentity, environment: bundle.environment, latestView: bundle.latestView });
     validateAutomationStudioRuntimeBundles(this.#fallbackState, [...this.#bundles, snapshot]);
     const view = this.#view(snapshot);
     bindTrustedModuleIdentity(view, nodesIdentity);

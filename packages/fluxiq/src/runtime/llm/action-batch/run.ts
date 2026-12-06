@@ -97,7 +97,7 @@ export async function automationStudioLlmActionBatchRun(input: {
 
 /** A newly returned declared observation is required; an older retained view cannot certify a new action. */
 function currentObservation(ctx: AutomationStudioLlmEvidenceDecisionHandlerContext, viewGroups: AutomationStudioLlmActionBatchControls["viewGroups"], since = 0): AutomationStudioLlmEvidenceEntry | undefined {
-  const keys = [...(ctx.input.observedStateKeys ?? []), ...(ctx.input.pageChannel ? [ctx.input.pageChannel.member] : [])];
+  const keys = [...(ctx.input.observedStateKeys ?? [])];
   const groups = viewGroups(keys);
   for (let index = ctx.evidence.length - 1; index >= since; index -= 1) {
     const entry = ctx.evidence[index]!;

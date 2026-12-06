@@ -90,7 +90,6 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     // And the offline engine, which acts on nothing (`../offline-engine/`, t1114).
     tools: automationStudioAnswerFirstOfflineTools(automationStudioAnswerFirstResultProcessingTools(options.tools), input.offline),
     observedStateKeys: options.observedStateKeys,
-    pageChannel: options.pageChannel,
     validateActionContinuation: options.validateActionContinuation,
     actionContinuationScope: { projectId: input.projectId, flowId: input.flowId },
     ...(binding.readRowsKey ? { readRowsKey: binding.readRowsKey } : {}),
