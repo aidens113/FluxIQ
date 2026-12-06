@@ -26,6 +26,13 @@ export * from "./layout-v3/index.ts";
 export * from "./storage-migration.ts";
 export * from "./uncommitted-v2-adoption.ts";
 export {
+  SettingsBinding,
+  SettingsPanelStore,
+  resolveSettingsForRun,
+  type SettingsBound,
+  type SettingsChange
+} from "./settings/index.ts";
+export {
   activeServerSettings,
   bindServerSettings,
   boundServerSettings,

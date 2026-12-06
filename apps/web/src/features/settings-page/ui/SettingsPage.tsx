@@ -8,7 +8,7 @@ import { AiKeysSection } from "./AiKeysSection";
 import { ApiKeysSection } from "../api-keys";
 import { AppearanceSection } from "../appearance";
 import { StartingHumannessSection } from "../humanness";
-import { OfflineSettingsSection } from "../offline";
+import { EngineSettingsSection } from "../engine-settings";
 import { AllowanceSection } from "./AllowanceSection";
 import type { EngineTool } from "../model";
 import { AssistantModelSection } from "./AssistantModelSection";
@@ -45,7 +45,7 @@ export function SettingsPage(props: { engineTools?: readonly EngineTool[]; mayCh
         <p>Connecting and approving browsers and apps is under <a href="/security/devices">Security, Devices and apps</a>.</p>
       </section>
       <StartingHumannessSection port={port} />
-      <OfflineSettingsSection projectId={context.projectId} />
+      <EngineSettingsSection projectId={context.projectId} />
       <AppearanceSection />
       <EngineToolsSection {...(props.engineTools ? { tools: props.engineTools } : {})} />
     </div>

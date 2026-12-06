@@ -4,7 +4,7 @@
 // The expectations are today's checks written out by hand, not derived from
 // the IAM table, so a table entry that drifts from today fails here.
 
-import { GlobalProgramApiRegistry } from "fluxiq";
+import { bindServerSettings, GlobalProgramApiRegistry } from "fluxiq";
 import { IAM_USER_ACCESS } from "fluxiq/platform";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,10 +99,13 @@ const TODAY: Readonly<Record<string, Row>> = {
   "GET /api/fluxnode/v1/[...path] (runEvidence)": ["allowed", "allowed", "allowed", "allowed"],
   "POST /api/fluxnode/v1/[...path] (flowImport)": fluxNodeNeeds("flows.write"),
   "POST /api/fluxnode/v1/[...path] (flowExport)": fluxNodeNeeds("flows.write"),
-  // Panel offline settings (t1114 I-7): configuration belongs to the panel caller only.
-  "GET /api/panel/offline-settings": SELECTED_PANEL_READ,
-  "POST /api/panel/offline-settings (workspace)": selectedNeeds("programs.write"),
-  "POST /api/panel/offline-settings (project)": selectedNeeds("flows.write")
+  // Panel unified settings (settings plan, E7): configuration belongs to the panel caller only, with separate behaviour & access actions.
+  "GET /api/panel/settings (behaviour)": SELECTED_PANEL_READ,
+  "GET /api/panel/settings (access)": selectedNeeds("identity.manage"),
+  "PUT /api/panel/settings (behaviour-workspace)": selectedNeeds("programs.write"),
+  "PUT /api/panel/settings (behaviour-project)": selectedNeeds("flows.write"),
+  "PUT /api/panel/settings (access-workspace)": selectedNeeds("identity.manage"),
+  "PUT /api/panel/settings (access-project)": selectedNeeds("identity.manage")
 };
 
 const PEOPLE_AND_ACTIVITY = APP_ROUTE_IAM_CONTRACTS.filter((contract) => contract.path.startsWith("/api/accounts/") || contract.path === "/api/security/audit").map(key);
@@ -119,11 +122,15 @@ async function observed(response: Response): Promise<Expected> {
 beforeEach(() => {
   fixture.registry = new GlobalProgramApiRegistry();
   fixture.tenancy = "single";
+  bindServerSettings({ values: { "server.profile": "local", "server.publicOrigin": "https://app.example.test" } });
   vi.stubEnv("FLUXIQ_PROFILE", "local");
   vi.stubEnv("FLUXIQ_PUBLIC_ORIGIN", "https://app.example.test");
   vi.stubEnv("FLUXIQ_INSTANCE_ID", "synthetic-matrix-instance");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  bindServerSettings({});
+  vi.unstubAllEnvs();
+});
 
 describe("app route IAM parity on the local profile", () => {
   it("has a call and today's expectation for every route in the IAM table, and nothing else", () => {
@@ -153,6 +160,7 @@ describe("app route IAM parity on the local profile", () => {
 
   it("decides a self-hosted registry exactly as a local one", async () => {
     fixture.registry = new GlobalProgramApiRegistry({ iam: { profile: "self-hosted" } });
+    bindServerSettings({ values: { "server.profile": "self-hosted", "server.publicOrigin": "https://app.example.test" } });
     vi.stubEnv("FLUXIQ_PROFILE", "self-hosted");
     for (const contract of APP_ROUTE_IAM_CONTRACTS) {
       const name = key(contract);
@@ -167,6 +175,7 @@ describe("new self-service route rows on service", () => {
   const routes = ["POST /api/connect/authorize", "GET /api/keys", "POST /api/keys", "DELETE /api/keys"];
   function service(allow: boolean) {
     fixture.tenancy = "multi";
+    bindServerSettings({ values: { "server.profile": "service", "server.publicOrigin": "https://app.example.test" } });
     vi.stubEnv("FLUXIQ_PROFILE", "service");
     fixture.registry = new GlobalProgramApiRegistry({ iam: { profile: "service", workspaceId: "workspace-main", source: {
       resolvePolicySet: async () => ({ identity: allow ? [IAM_USER_ACCESS] : [], guardrails: [], sessions: [], boundary: null }),

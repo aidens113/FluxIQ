@@ -93,5 +93,62 @@ export const IAM_APP_ROUTE_ACTIONS: readonly IamRouteRegistration[] = Object.fre
     accessLevel: "Write",
     destructive: true,
     description: "Deletes one of the workspace's dedicated browser environments, its browser profile and its client's trust."
+  },
+  {
+    action: "studio:GetSettings",
+    method: "GET",
+    path: "/api/panel/settings",
+    variant: "behaviour",
+    permission: "programs.read",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Reads the workspace's and project's behaviour settings and where each effective value comes from."
+  },
+  {
+    action: "iam:GetAccessSettings",
+    method: "GET",
+    path: "/api/panel/settings",
+    variant: "access",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Reads the workspace's and project's access settings and read-only server settings."
+  },
+  {
+    action: "studio:SetWorkspaceSettings",
+    method: "PUT",
+    path: "/api/panel/settings",
+    variant: "behaviour-workspace",
+    permission: "programs.write",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Sets or clears behaviour settings for the workspace."
+  },
+  {
+    action: "studio:SetProjectSettings",
+    method: "PUT",
+    path: "/api/panel/settings",
+    variant: "behaviour-project",
+    permission: "flows.write",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Sets or clears behaviour settings for one project."
+  },
+  {
+    action: "iam:SetWorkspaceAccessSettings",
+    method: "PUT",
+    path: "/api/panel/settings",
+    variant: "access-workspace",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Sets or clears access settings for the workspace."
+  },
+  {
+    action: "iam:SetProjectAccessSettings",
+    method: "PUT",
+    path: "/api/panel/settings",
+    variant: "access-project",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Sets or clears access settings for one project."
   }
 ] satisfies IamRouteRegistration[]);
