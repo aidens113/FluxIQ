@@ -173,7 +173,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const targets = resolveEnvironmentCallTargets(context, scope, action, call, params, view);
     if (!targets.ok) {
       const targetCode = targets.refusal.resultCode ?? "";
-      if (dispatched !== undefined && (targetCode === "environment.node.changed" || targetCode === "environment.node.gone")) {
+      if (dispatched !== undefined && (targetCode === "environment.node.changed" || targetCode === "environment.node.gone" || targetCode === "environment.target_not_found" || targetCode === "environment.action_not_offered")) {
         const lateDispatched = lateAnswer(dispatched, sessionId, view);
         if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && !lateDispatched.came.effectUnknown) return lateDispatched;
       }
@@ -233,7 +233,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     if (result.view !== undefined) store.accept(sessionId, result.view);
     seen.push(store.latest(sessionId), outcome.result.payload, result.view);
     const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome, result });
-    dispatched = reading.did === "nothing" ? undefined : sent;
+    dispatched = reading.did === "nothing" && (sent.act.lasting || action.returns === "data") ? undefined : sent;
     return await answered({ ...sent, answer: outcome.result, result, did: reading.did }, reading, outcome.result, result, actionCall);
   }
 

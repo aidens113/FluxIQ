@@ -184,6 +184,7 @@ export async function runAutomationStudioFlowDraftPart(input: AutomationStudioFl
 
 /** One look at the page, and what of its answer is the view (see the header); `read: false` for a look that was refused or could not be read. */
 async function pageAsItStands(input: AutomationStudioFlowDraftPartRunInput, look: NonNullable<AutomationStudioFlowDraftPartRunInput["look"]>): Promise<{ read: boolean; view?: JsonObject; after?: string }> {
+  if (look.toolId === "core.run_node" && typeof look.input.node !== "string") return { read: false };
   const members = automationStudioLlmEvidenceViewGroups(look.observedStateKeys).find((group) => group.holder === undefined)?.members ?? [];
   try {
     // Core's own look, whose answer the model is shown: marked so, as Core marks its own moves (t1147).

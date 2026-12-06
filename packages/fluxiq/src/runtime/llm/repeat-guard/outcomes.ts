@@ -388,6 +388,10 @@ export type AutomationStudioLlmEvidenceCallOutcome = {
   checked?: boolean | undefined;
   /** A rerun whose place could not be reached (`../node-tools/step-place.ts`): its input never reached the target, so it is no attempt of it (see the header). */
   unrun?: boolean | undefined;
+  /** Normalized non-empty lines currently visible in the view, used to avoid flagging growing advances as unchanged. */
+  viewLines?: readonly string[] | undefined;
+  /** True only when the call explicitly declared lasting consequences in its input/declaration. */
+  explicitLasting?: boolean | undefined;
 };
 
 /** The loop's record of what its calls did. */
@@ -468,6 +472,8 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   const searching = automationStudioLlmEvidenceSearchStreak();
   // Keys whose refusal invited its resend, each admitted once (header, t650).
   const resends = automationStudioLlmEvidenceResendAdmission();
+  const seenViewLines = new Set<string>();
+  let lastViewLineCount: number | undefined;
   let latest: string | undefined;
   let refusedInARow = 0;
   let lastRefused = Number.NEGATIVE_INFINITY;
@@ -492,12 +498,22 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     recorded(call) {
       const state = call.stateBefore ?? latest;
       if (call.stateAfter !== undefined) latest = call.stateAfter;
+      const incomingLines = call.viewLines ?? [];
+      const unseenLines = !call.refused && call.effectApplied ? incomingLines.filter((line) => !seenViewLines.has(line)).length : 0;
+      const viewGrew = !call.refused && call.effectApplied && incomingLines.length > 0 && lastViewLineCount !== undefined
+        && (unseenLines >= 2 || (incomingLines.length > lastViewLineCount && unseenLines >= 1));
+      const firstViewAdvance = !call.refused && call.effectApplied && !call.proposes && incomingLines.length > 0 && lastViewLineCount === undefined;
+      const viewAdvance = (viewGrew || firstViewAdvance) && call.explicitLasting !== true;
+      if (!call.refused && incomingLines.length > 0) {
+        for (const line of incomingLines) seenViewLines.add(line);
+        lastViewLineCount = incomingLines.length;
+      }
       const look = call.effect === "observe" && !call.proposes;
       // A look seen to leave the page as it found it is one more look in a row; anything else -- a look whose page was not seen
       // included, since nothing says it did not move -- ends the run (`./searching.ts`). A refused look looked at nothing and
       // leaves the run as it was: it is a failed call, refused unrun if sent again here (header, `run-mv5uu9g1-9d80deea`).
       const counted = !(look && call.refused);
-      if (counted && look && state !== undefined && call.stateAfter === state) searching.looked({ callId: call.callId, toolId: call.toolId, input: call.input });
+      if (counted && look && !viewAdvance && state !== undefined && call.stateAfter === state) searching.looked({ callId: call.callId, toolId: call.toolId, input: call.input });
       else if (counted) searching.acted();
       // A check ran nothing: no outcome of its input to record (run `run-mux74k5q-1c3c2127`, C3).
       // Nor did a rerun whose place could not be reached: its input never reached the target (run `run-mwc60eal-4c9fdf6f`).
@@ -524,7 +540,8 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       const runsDraft = options.draftOf?.(call.toolId) !== undefined;
       const failed = call.refused || (call.effect === "mutate" && !call.effectApplied && !runsDraft);
       // A call that met a precondition changed the build's state, whatever its page digest says (header, t587).
-      const changedNothing = !call.effectApplied || (!metPrecondition && call.stateAfter !== undefined && call.stateAfter === state);
+      // Likewise, a non-lasting advance action that added unseen lines to the view moved the viewport forward.
+      const changedNothing = !viewAdvance && (!call.effectApplied || (!metPrecondition && call.stateAfter !== undefined && call.stateAfter === state));
       const retryLater = automationStudioLlmEvidenceRetriesLater(call);
       const at = key(call.toolId, call.input, state);
       // A refusal that invites its resend, the first under this key: no failure, so the identical call runs once more (header, t650).
@@ -535,7 +552,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
         return;
       }
       if (!call.refused) showed(state);
-      const sameResult = !failed && !changedNothing && call.stateAfter !== undefined && endedOn.get(at) === call.stateAfter;
+      const sameResult = !viewAdvance && !failed && !changedNothing && call.stateAfter !== undefined && endedOn.get(at) === call.stateAfter;
       if (!failed && !changedNothing && call.stateAfter !== undefined) endedOn.set(at, call.stateAfter);
       if ((!failed && !changedNothing && !sameResult) || retryLater || (call.ownRetestBound === true && call.effectApplied)) {
         outcomes.delete(at);

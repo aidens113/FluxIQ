@@ -1,7 +1,7 @@
 import type { AutomationStudioLlmVerificationChecked } from "../../llm/index.ts";
 import type { AutomationStudioResultVerification, AutomationStudioRunResultSummary } from "../contracts/index.ts";
 import { automationStudioResultCitationRefuted } from "./citation-refuted.ts";
-import { automationStudioResultCitedStoredCells } from "./stored-cells.ts";
+import { automationStudioResultCitedSummaryContext, type CitedSummaryInput } from "./summary-context.ts";
 
 /**
  * What a yes cited it checked, and which citations Core's record of the result
@@ -13,14 +13,14 @@ import { automationStudioResultCitedStoredCells } from "./stored-cells.ts";
  * shown, so none of its citations is refuted.
  */
 export function automationStudioResultYesCitations(
-  summary: Pick<AutomationStudioRunResultSummary, "reads" | "recordSets">,
+  summary: CitedSummaryInput,
   checked: readonly AutomationStudioLlmVerificationChecked[] | undefined
 ): NonNullable<AutomationStudioResultVerification["yesCitations"]> | undefined {
   if (!checked?.length) return undefined;
-  const { rows, complete } = automationStudioResultCitedStoredCells(summary);
+  const { rows, complete, contexts } = automationStudioResultCitedSummaryContext(summary);
   const refuted: string[] = [];
   for (const cited of checked) {
-    const sentence = automationStudioResultCitationRefuted(cited, rows);
+    const sentence = automationStudioResultCitationRefuted(cited, rows, contexts);
     if (sentence === undefined) continue;
     // A row beyond the rows Core was shown is unfound, not refuted.
     if (!complete && sentence.includes("is no row the result holds")) continue;

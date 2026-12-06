@@ -14,3 +14,4 @@ export { automationStudioAnswerFirstOfflineExecutor } from "./executor.ts";
 export { AutomationStudioAnswerFirstOfflineModelCall } from "./model-call.ts";
 export { automationStudioAnswerFirstOfflineZeroCalls } from "./zero-calls.ts";
 export { AutomationStudioAnswerFirstOfflineEngineFailed } from "./failed.ts";
+export { automationStudioAnswerFirstOfflineFailedUnchanged } from "./unchanged-refusal.ts";

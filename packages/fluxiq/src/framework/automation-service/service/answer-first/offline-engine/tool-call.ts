@@ -26,7 +26,7 @@ import { automationStudioAnswerFirstOfflineCheck } from "./check.ts";
 import type { AutomationStudioAnswerFirstOfflineRange } from "./contracts.ts";
 import { automationStudioAnswerFirstOfflinePresented } from "./presented.ts";
 
-type Run = Parameters<typeof automationStudioAnswerFirstOfflineCheck>[0] & Pick<AutomationStudioAnswerFirstAttemptRun, "trail" | "completion">;
+type Run = Parameters<typeof automationStudioAnswerFirstOfflineCheck>[0] & Pick<AutomationStudioAnswerFirstAttemptRun, "trail" | "completion" | "offlineFailedDraft">;
 
 export async function automationStudioAnswerFirstOfflineToolCall(run: Run, call: { callId: string; toolId: string; value: JsonObject }): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
   const answer = await answered(run, call.value);
@@ -52,6 +52,7 @@ async function answered(run: Run, value: JsonObject): Promise<AutomationStudioLl
     automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "tool", note, ...(checked.kind === "failed" ? { failed: true } : {}) });
     return refused(run, offline, checked.kind === "nothing" ? "offline_engine.nothing_to_run" : "offline_engine.cannot_run", note);
   }
+  if (!range && checked.report.verdict === "passed") run.offlineFailedDraft = undefined;
   automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "tool", report: checked.report });
   return { kind: "llm_evidence_tool_execution", evidence: { ok: true, ...automationStudioAnswerFirstOfflinePresented(checked.report, checked.viewChars) }, effectApplied: false, stateDigests: await stateOf(run, offline) };
 }
@@ -71,6 +72,7 @@ async function replaced(run: Run, offline: AutomationStudioAnswerFirstOfflineInp
   if (newer.at < old.at) return refused(run, offline, "offline_engine.not_newer", "A recording can only be replaced by a newer one.");
   const before = await stateOf(run, offline);
   await offline.recordings.replace(projectId, flowId, old.recordingId, newer.recordingId, replace.why.trim());
+  run.offlineFailedDraft = undefined;
   const after = await stateOf(run, offline);
   return { kind: "llm_evidence_tool_execution", evidence: { ok: true, replaced: { old: old.recordingId, new: newer.recordingId }, said: `Recording ${old.recordingId} was deleted, and why is kept beside the Flow.` }, effectApplied: false, stateDigests: { before: before.before, after: after.after } };
 }

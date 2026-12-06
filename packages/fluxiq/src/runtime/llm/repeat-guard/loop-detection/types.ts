@@ -50,6 +50,10 @@ export type AutomationStudioLlmLoopCall = {
   placeAfter?: string | undefined;
   /** The call states it does something lasting: it declared a consequence, or it says it does an act of the instruction. */
   lasting?: boolean | undefined;
+  /** The call itself declared lasting consequences (`declaresLasting(consequences)`), distinct from an act claim alone. */
+  explicitLasting?: boolean | undefined;
+  /** Digests of non-empty normalized view lines observed after the call, used to detect progressive view growth (`scroll` / load more). */
+  viewLines?: readonly string[] | undefined;
   /** The act of the instruction the decision names: what the caller's `askedRepeats` is asked by. */
   act?: string | undefined;
   /** The call undoes an act of this build (`undoes`): what it undid may be done again. */

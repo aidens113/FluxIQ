@@ -31,6 +31,7 @@ import { automationStudioFlowDraftResultProcessingFor, type AutomationStudioFlow
 import type { AutomationStudioFlowBootstrapIssue, AutomationStudioFlowBootstrapPlan } from "../../plan/index.ts";
 import { authoringWarning } from "../issue.ts";
 import { isJsonObject } from "../values.ts";
+import { lowerDerivedColumnsForContract } from "./derived-columns.ts";
 
 /** The plan with the draft's result processing written onto each record output it applies to, and a warning for each it could not be. */
 export function automationStudioFlowBootstrapPlanWithResultProcessing(
@@ -79,7 +80,8 @@ function withProcessing(output: JsonObject & { schema: JsonObject }, declared: A
   const schema = extra.length ? { ...output.schema, fields: [...fields, ...extra.map((id) => ({ id, label: id, valueType: "string" }))] } : output.schema;
   const columns = declared.columns ?? (Array.isArray(own.columns) ? undefined : extra.length ? stored : undefined);
   const merged: JsonObject = { ...own, ...(declared as unknown as JsonObject), ...(columns ? { columns } : {}) };
-  const parsed = parseAutomationStudioRecordProcessing(merged, schema as unknown as AutomationStudioRecordSchema);
+  const lowered = lowerDerivedColumnsForContract(merged);
+  const parsed = parseAutomationStudioRecordProcessing(lowered.process, schema as unknown as AutomationStudioRecordSchema);
   if (!parsed.ok) return undefined;
   return { ...output, schema, process: parsed.processing as unknown as JsonObject };
 }

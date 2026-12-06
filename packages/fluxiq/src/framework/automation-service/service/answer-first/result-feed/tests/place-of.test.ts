@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../../../core/index.ts";
 import type { AutomationStudioRecordBatch } from "../../../../../../engine/automation/contracts.ts";
+import { automationStudioAnswerFirstAddressSplit } from "../../rows/index.ts";
 import { resultPipeline } from "./pipeline.ts";
 
 const LIST = "list.catalogue";
@@ -79,5 +80,53 @@ describe("a saved Flow's run", () => {
     for (let run = 1; run <= 2; run += 1) p.feed.batches([{ batch: batch("reader.attempt.1", 3), step }, { batch: batch("reader.attempt.2", 3, 3), step }]);
     expect(places(p)).toEqual(["unplaced read 1", "unplaced read 2"]);
     expect(p.feed.slot()).toContain("6 rows over 2 parts");
+  });
+});
+
+describe("filter and pgn slice clearing (Wave 5 Bigbox & Auction)", () => {
+  it("extracts _pgn slices cleanly and clears stale later slices when filter mutation restarts page=1 at same or changed route URL", async () => {
+    expect(automationStudioAnswerFirstAddressSplit("https://shop.example/search?q=tv&_pgn=2")).toEqual({
+      view: "https://shop.example/search?q=tv",
+      place: "_pgn=2"
+    });
+    const p = resultPipeline();
+    const sameUrl = "https://shop.example/search?q=tv";
+
+    const readAt = async (source: string, count: number, from: number, place: string, url: string, kind: "add" | "rerun", position = 1) => {
+      const value = p.input();
+      const call = { callId: source, toolId: "core.run_node", value };
+      const answer = {
+        kind: "llm_evidence_tool_execution" as const,
+        effectApplied: false,
+        routeState: { context: { url } },
+        evidence: { read: { extracted: rows(count, from), listKey: LIST, place } }
+      };
+      const saved = await p.sink.fromCall(call, answer);
+      p.feed.expect(kind === "rerun" ? { kind: "rerun", step: p.step("s1", value, position) } : { kind: "add", position, intermediate: false });
+      p.feed.called(call, answer, saved);
+    };
+
+    await readAt("read.1", 4, 0, "_pgn=1", `${sameUrl}&_pgn=1`, "add", 1);
+    await readAt("read.2", 4, 4, "_pgn=2", `${sameUrl}&_pgn=2`, "rerun", 1);
+    await readAt("read.3", 4, 8, "_pgn=3", `${sameUrl}&_pgn=3`, "rerun", 1);
+    expect(places(p)).toEqual(["_pgn=1", "_pgn=2", "_pgn=3"]);
+    expect(p.feed.rows().totalRows).toBe(12);
+
+    // Non-paging filter mutation on the same URL, then fresh read of first slice: stale later slices must vanish.
+    p.feed.called(
+      { callId: "filter.1", toolId: "core.run_node", value: { node: "example.press", parameters: { target: "4K filter" } } },
+      { kind: "llm_evidence_tool_execution", effectApplied: true, draft: { actionId: "example.press", effect: "mutate", proposes: true }, evidence: { ok: true } },
+      undefined
+    );
+    await readAt("read.4", 2, 100, "_pgn=1", `${sameUrl}&_pgn=1`, "rerun", 1);
+    expect(places(p)).toEqual(["_pgn=1"]);
+    expect(p.feed.rows().totalRows).toBe(2);
+
+    // Restore two slices, then different URL filter query (?cat=led) also drops stale slices from old URL scope.
+    await readAt("read.5", 2, 102, "_pgn=2", `${sameUrl}&_pgn=2`, "rerun", 1);
+    expect(places(p)).toEqual(["_pgn=1", "_pgn=2"]);
+    await readAt("read.6", 3, 200, "_pgn=1", "https://shop.example/search?q=tv&cat=led&_pgn=1", "rerun", 1);
+    expect(places(p)).toEqual(["_pgn=1"]);
+    expect(p.feed.rows().totalRows).toBe(3);
   });
 });

@@ -189,7 +189,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
       return typeof ref === "string" ? [ref] : [];
     }));
     const sent: Sent = { kind: "sent", act: { sessionId, before: view, targets: resolved.nodes, lasting: consequences.length > 0 }, refs, outcome };
-    dispatched = outcome.did === undefined || outcome.did === "nothing" ? undefined : sent;
+    dispatched = outcome.did === undefined || (outcome.did === "nothing" && (sent.act.lasting || action!.returns === "data")) ? undefined : sent;
     return await answered(sent);
   }
 

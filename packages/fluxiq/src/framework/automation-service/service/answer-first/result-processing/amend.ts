@@ -15,7 +15,7 @@ export function automationStudioAnswerFirstAmendProcessing(result: AutomationStu
   const bound = result.boundProcessing();
   const evidence = result.evidence().processing;
   const collected = result.collected();
-  const typeById = new Map((collected?.schema.fields ?? []).map((field) => [field.id, field.valueType]));
+  const typeById = new Map([...(collected?.schema.fields ?? []), ...(rows.schema?.fields ?? [])].map((field) => [field.id, field.valueType]));
   const projected = rows.rows.map((row) => Object.fromEntries(rows.columns.filter(({ id }) => Object.hasOwn(row, id)).map(({ id }) => [id, row[id]!])));
   const group = result.port.outputGroup();
   const allPartsCaptured = readiness.state !== "missing-evidence" && group.length > 0 && group.every((step) => step.pages.length > 0 && step.pages.every((page) => page.completeCoverage === true));

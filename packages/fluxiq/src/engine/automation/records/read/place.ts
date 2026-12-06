@@ -11,7 +11,7 @@ import type { JsonValue } from "../../../../core/index.ts";
 import { automationStudioRecordReadHolders } from "./holders.ts";
 
 /** One or more `name=value` parts joined by `&`: names are words, values are tokens a pager says, and nothing else rides on it. */
-const PLACE_PATTERN = /^[a-z][a-z0-9_-]{0,31}=[A-Za-z0-9_.~-]{1,128}(?:&[a-z][a-z0-9_-]{0,31}=[A-Za-z0-9_.~-]{1,128}){0,3}$/u;
+const PLACE_PATTERN = /^[a-z_][a-z0-9_-]{0,31}=[A-Za-z0-9_.~-]{1,128}(?:&[a-z_][a-z0-9_-]{0,31}=[A-Za-z0-9_.~-]{1,128}){0,3}$/u;
 
 export function automationStudioRecordReadPlace(answer: JsonValue | undefined, recordsPath: readonly string[]): string | undefined {
   for (const holder of automationStudioRecordReadHolders(answer, recordsPath)) {

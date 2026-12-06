@@ -95,4 +95,26 @@ describe("accepted_once resend landing after real view change", () => {
     expect(answer.evidence).toMatchObject({ code: "environment.target_not_found" });
     expect(kiosk.client.commands).toHaveLength(0);
   }, SLOW);
+
+  it("resolves live run via lateAnswer when an earlier dispatched attempt moved onto the last view where the control disappeared (Auction 0090)", async () => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const amount = idOn(await kiosk.open(), '"Amount"');
+    kiosk.answers(() => {
+      setTimeout(() => kiosk.client.sendView(receiptScreen()), 20);
+      return {
+        status: "answered",
+        result: readClientGatewayActionResult({
+          commandId: "cmd.last-page.1",
+          status: "failed",
+          failure: { category: "unexpected_state", code: "kiosk.navigating", retryable: true, effect: "ambiguous" }
+        }).result
+      };
+    });
+    const answer = await kiosk.run("kiosk.tap", { target: amount });
+    expect(answer.effectApplied).toBe(true);
+    expect(answer.resultCode).not.toBe("environment.node.gone");
+    expect(answer.resultCode).not.toBe("environment.target_not_found");
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
 });

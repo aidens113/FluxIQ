@@ -96,6 +96,8 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   pacing: AutomationStudioLlmModelPacing;
   /** A repair turn ended on what would end every turn after it the same way, and it was said: no other turn asks (`./rounds.ts`). */
   repairEnded?: boolean | undefined;
+  /** Draft flow signature whose offline check last failed before entering repair, plus failing step summary (`../offline-engine/after-draft.ts`, `./round.ts`). */
+  offlineFailedDraft?: { signature: string; failingSummary: string } | undefined;
   /** Silences of the model service in a row (`../../../../../runtime/answer-first/keep-going/backoff.ts`). */
   backoffs: number;
   /** Time spent waiting on a person or a silent service, which a round's own clock leaves out. */

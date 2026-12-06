@@ -95,6 +95,7 @@ import { automationStudioResultSummaryWithRowHandles } from "../request-rows/ind
 import { AUTOMATION_STUDIO_RESULT_VERDICT_CODES, automationStudioResultVerdict } from "../verdict/index.ts";
 import { automationStudioFlowLessScreenedWords } from "./screened-words.ts";
 import { automationStudioFlowLessJudgedSummary } from "./judged-summary.ts";
+import { automationStudioFlowLessAskedMissingRefuted } from "./asked-missing-refuted.ts";
 import { automationStudioFlowLessJudgedNoFound } from "./judged-no-found.ts";
 import { automationStudioFlowLessNoNamesContradiction } from "./named-contradiction.ts";
 import { automationStudioFlowLessHeldYesReason } from "./held-yes.ts";
@@ -243,7 +244,7 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
         form += 1;
         continue;
       }
-      const got = reading(bounded.value, read, input.summary);
+      const got = reading(bounded.value, read, input.summary, sent);
       // Past its deadline while the reply came in: what came is all there is (header, t1131).
       if (deadline.past() && (got.unread !== undefined || got.silent || got.refuted)) return got.refuted ? got.judgement : ended(input.signal, got.judgement, read);
       // Unreadable: asked again with the note, on the same model (header, t979).
@@ -262,10 +263,12 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       unreadable.readable();
       pace.read();
       if (!got.refuted) return got.judgement;
-      const key = [...got.refuted].sort().join("|");
+      const key = `${got.refutedKind ?? "citation"}:${[...got.refuted].sort().join("|")}`;
       if (tried.has(key)) return got.judgement;
       tried.add(key);
-      sentNow = automationStudioFlowLessCitationNotice(sent, got.refuted);
+      sentNow = got.refutedKind === "asked_missing"
+        ? automationStudioFlowLessAskedMissingNotice(sent, got.refuted)
+        : automationStudioFlowLessCitationNotice(sent, got.refuted);
       forms = formsOf(sentNow);
       form = formFor(sentNow, forms);
     }
@@ -289,7 +292,7 @@ function refusedForSize(result: AutomationStudioLlmTaskResult): boolean {
  * A judgement, and where it is an unsure for citations Core refuted, Core's sentences for them (the re-ask's grounds);
  * where the reply arrived and could not be read, what could not be read (`unread`, header, t979); where none arrived and one may yet, `silent` (t1131).
  */
-type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; unread?: string; silent?: true };
+type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; refutedKind?: "citation" | "asked_missing"; unread?: string; silent?: true };
 
 /** A check asked again after an unreadable reply, said in the run's step log: Core's words only, never the reply. */
 function automationStudioFlowLessUnreadableNoted(step: AutomationStudioResultUnreadableStep, said: string): void {
@@ -301,7 +304,7 @@ function automationStudioFlowLessUnreadableNoted(step: AutomationStudioResultUnr
   automationStudioLlmStepLogNote(`The judge's reply could not be read (${said}), ${how}.`);
 }
 
-function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRunResultSummary, summary: AutomationStudioFlowLessSummary): Reading {
+function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRunResultSummary, summary: AutomationStudioFlowLessSummary, sent: AutomationStudioRunResultSummary): Reading {
   const response = result.ok && result.response?.kind === "diagnosis" ? result.response : undefined;
   if (!response) {
     const error = result.diagnostics.find((diagnostic) => diagnostic.severity === "error");
@@ -329,6 +332,7 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   const proseAnswer = summary.proseAnswer === true && !askedColumns?.length;
   const verdict = automationStudioResultVerdict({
     summary: read,
+    citationSummary: sent,
     ...(response.diagnosis ? { diagnosis: response.diagnosis } : {}),
     ...(response.summary && !cut ? { summaryText: response.summary } : {}),
     basis: "model",
@@ -348,19 +352,45 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
     return { judgement: { verdict: "yes", reason: "It was judged to be what was asked for.", checkedWhat: checked(summary) } };
   }
   if (verdict.verdict === "does_not_answer") {
-    const said = readingWords(verdict.repair?.judgement);
+    const missingCheck = automationStudioFlowLessAskedMissingRefuted(sent, response.diagnosis);
+    if (missingCheck.allDefectsRefuted) {
+      return {
+        judgement: {
+          verdict: "unsure",
+          reason: "The check cited rows as missing that are already present in the stored result rows, so no confirmed defect remains.",
+          checkedWhat: meantToCheck(summary)
+        },
+        refuted: missingCheck.refuted,
+        refutedKind: "asked_missing"
+      };
+    }
+    const existingJudgement = verdict.repair?.judgement;
+    const filteredDefects = existingJudgement?.defects?.filter((defect) => defect.kind !== "asked_missing"
+      || missingCheck.remainingDefects.some((kept) => (kept as { row?: unknown }).row === defect.row && (kept as { value?: unknown }).value === defect.value));
+    const effectiveRepair = missingCheck.refuted.length > 0 && verdict.repair
+      ? {
+          ...verdict.repair,
+          ...(existingJudgement ? {
+            judgement: {
+              ...existingJudgement,
+              ...(filteredDefects === undefined ? {} : { defects: filteredDefects })
+            }
+          } : {})
+        }
+      : verdict.repair;
+    const said = readingWords(effectiveRepair?.judgement);
     // A no that names no contradiction is read as the unknown its question asks for (header, `./named-contradiction.ts`, t1072).
     if (!automationStudioFlowLessNoNamesContradiction(response.diagnosis)) return { judgement: { verdict: "unsure", reason: said ? `${NAMED_NOTHING} What it said: ${said}` : NAMED_NOTHING, checkedWhat: meantToCheck(summary) } };
     // What it found wrong goes on to the model beside its words (`./judged-no-found.ts`, t1011).
-    const found = automationStudioFlowLessJudgedNoFound(verdict.repair);
+    const found = automationStudioFlowLessJudgedNoFound(effectiveRepair);
     return { judgement: { verdict: "no", reason: said ?? "It was judged not to be what was asked for.", checkedWhat: failed(summary, said), ...(found ? { found } : {}) } };
   }
   if (verdict.code === AUTOMATION_STUDIO_RESULT_VERDICT_CODES.yesCitationRefuted) {
     const refuted = verdict.yesCitations?.refuted ?? [];
     // Core's own sentences on the rows held carry counts and Core's words only, so they may lead the reason (t875); a cited cell's words never do.
-    const onRows = automationStudioResultRecordsYesRefuted(read, response.diagnosis, response.summary && !cut ? response.summary : undefined, askedColumns);
+    const onRows = automationStudioResultRecordsYesRefuted(sent, response.diagnosis, response.summary && !cut ? response.summary : undefined, askedColumns);
     const reason = onRows.length ? `The check said yes, but it does not stand on the rows the result holds, so it stands unconfirmed. ${onRows.join(" ")}` : "The check said yes, but a value it cited is not in the rows that were read, so it stands unconfirmed.";
-    return { judgement: { verdict: "unsure", reason, checkedWhat: meantToCheck(summary) }, ...(refuted.length ? { refuted } : {}) };
+    return { judgement: { verdict: "unsure", reason, checkedWhat: meantToCheck(summary) }, ...(refuted.length ? { refuted, refutedKind: "citation" as const } : {}) };
   }
   // A yes Core held for its own reason says that reason, never only that the check could not tell (t1032).
   if (response.diagnosis?.answersRequest === "yes") return { judgement: { verdict: "unsure", reason: automationStudioFlowLessHeldYesReason(verdict.reason, read), checkedWhat: meantToCheck(summary) } };
@@ -390,6 +420,11 @@ function automationStudioFlowLessCitationNotice(sent: AutomationStudioRunResultS
   const sentences = refuted.map((sentence) => automationStudioFlowLessScreenedWords(sentence).text ?? WITHHELD_SENTENCE);
   const said = Object.hasOwn(sent, "validCitation");
   return { ...sent, citationsNotMatched: { note: "Core could not confirm your last yes on the stored rows: each line of notMatched says why. Judge again on the rows themselves, citing only cells the stored rows hold.", notMatched: sentences, ...(said ? {} : { validCitation: AUTOMATION_STUDIO_RESULT_CITATION_RULE }), onRows: RECORDS_RULE } } as unknown as AutomationStudioRunResultSummary;
+}
+
+function automationStudioFlowLessAskedMissingNotice(sent: AutomationStudioRunResultSummary, refuted: readonly string[]): AutomationStudioRunResultSummary {
+  const sentences = refuted.map((sentence) => automationStudioFlowLessScreenedWords(sentence).text ?? WITHHELD_SENTENCE);
+  return { ...sent, askedMissingNotVerified: { note: "Core found that the rows cited as asked_missing are already present in the stored result rows (recordSets). Verify each row in recordSets and keptRows before answering: do not report rows already held in recordSets as asked_missing.", alreadyInResult: sentences, onRows: RECORDS_RULE } } as unknown as AutomationStudioRunResultSummary;
 }
 
 /**

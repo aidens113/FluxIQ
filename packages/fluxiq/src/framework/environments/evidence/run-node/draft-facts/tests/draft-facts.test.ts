@@ -130,3 +130,48 @@ describe("what a step keeps of what a call did", () => {
     expect(statement("press", "r-release", options(18), options(18)).chosen).toHaveLength(18);
   });
 });
+
+describe("dismissing a covering layer (interruption)", () => {
+  it("marks interruption: true when pressing a covering layer control clears the overlay with no new lasting lines", () => {
+    const dismiss = lockerNode("r-dismiss", { kind: "button", label: "No thanks" }, ["press"]);
+    const overlay = lockerNode("r-overlay", { kind: "panel", label: "Promo", covers: 1 }, [], { children: [dismiss] });
+    const baseBefore = lockerScreen({ extra: [overlay] });
+    baseBefore.nodes[0] = { ...baseBefore.nodes[0]!, attributes: { ...baseBefore.nodes[0]!.attributes, coveredBy: "r-overlay" } };
+    const before = { ...baseBefore, context: { ...baseBefore.context, covering: "r-overlay" } };
+    const after = lockerScreen();
+
+    const fact = environmentNodeStatement({
+      call: { actionName: "press", node: "lockers.press", params: { target: "n-dismiss" }, declared: [] },
+      action: environment.actions.press!,
+      shownParams: { target: "n-dismiss" },
+      savedParams: {},
+      consequences: [],
+      views: { before, after },
+      environment,
+      nodes: { target: dismiss },
+      data: { reads: "never" }
+    });
+    expect(fact.interruption).toBe(true);
+    expect(fact.changed).toEqual([{ words: "Promo", how: "went" }]);
+  });
+
+  it("does not mark interruption when the action has lasting consequences", () => {
+    const dismiss = lockerNode("r-dismiss", { kind: "button", label: "Confirm" }, ["press"]);
+    const overlay = lockerNode("r-overlay", { kind: "panel", label: "Modal", covers: 1 }, [], { children: [dismiss] });
+    const before = { ...lockerScreen({ extra: [overlay] }), context: { covering: "r-overlay" } };
+    const after = lockerScreen();
+
+    const fact = environmentNodeStatement({
+      call: { actionName: "press", node: "lockers.press", params: { target: "n-dismiss" }, declared: ["modify_existing"] },
+      action: environment.actions.press!,
+      shownParams: { target: "n-dismiss" },
+      savedParams: {},
+      consequences: ["modify_existing"],
+      views: { before, after },
+      environment,
+      nodes: { target: dismiss },
+      data: { reads: "never" }
+    });
+    expect(fact.interruption).toBeUndefined();
+  });
+});

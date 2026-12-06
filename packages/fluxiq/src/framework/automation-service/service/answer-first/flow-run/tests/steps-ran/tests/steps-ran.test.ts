@@ -66,4 +66,61 @@ describe("what a run left", () => {
     const outcome = automationStudioAnswerFirstFlowRunStepsRan({ buildPlan: plan(["s1"]), locator: locator(["s1"]), saved: [], ended: { reachedEnd: true } });
     expect(outcome).toEqual({ kind: "ran", reachedEnd: true, steps: [{ position: 1, ran: "not_reached" }] });
   });
+
+  it("includes failing step label, actionId, and target on both steps and failing summary", () => {
+    const trace = {
+      status: "failed",
+      startedAt: 1,
+      finishedAt: 2,
+      attempts: [
+        { attemptId: "a1", nodeId: "n1", definitionId: "library.search", startedAt: 1, finishedAt: 2, status: "succeeded", route: "success", inputs: {}, outputs: {}, effects: [] },
+        {
+          attemptId: "a2",
+          nodeId: "n2",
+          definitionId: "library.press",
+          startedAt: 2,
+          finishedAt: 2,
+          status: "failed",
+          route: "failed",
+          inputs: {},
+          outputs: {},
+          effects: [],
+          failure: { category: "target_not_found", code: "executor.target.gone", retryable: false, stage: "execution" }
+        }
+      ],
+      values: {},
+      effects: []
+    } as unknown as NonNullable<Parameters<typeof automationStudioAnswerFirstFlowRunStepsRan>[0]["ended"]["trace"]>;
+    const graph = {
+      ...createBlankAutomationStudioFlowArtifact({ flowId: "flow.failing", projectId: "project", name: "Failing", now: 1 }),
+      nodes: [
+        { id: "n1", definitionId: "library.search", metadata: { bootstrapSymbolicKey: "s1" } },
+        { id: "n2", definitionId: "library.press", metadata: { bootstrapSymbolicKey: "s2" } }
+      ],
+      edges: []
+    };
+    const saved = [
+      { position: 1, iteration: 1, actionId: "library.search", effect: "mutate", disposition: "kept", proposes: true, input: { node: "library.search", parameters: { target: "Search box" } } },
+      { position: 2, iteration: 2, actionId: "library.press", effect: "mutate", disposition: "kept", proposes: true, words: { target: "Read more" }, input: { node: "library.press", parameters: { target: "n9" } } }
+    ] as unknown as Parameters<typeof automationStudioAnswerFirstFlowRunStepsRan>[0]["saved"];
+    const outcome = automationStudioAnswerFirstFlowRunStepsRan({
+      buildPlan: plan(["s1", "s2"]),
+      locator: locator(["s1", "s2"]),
+      saved,
+      ended: { reachedEnd: false, code: "candidate.execution_incomplete", trace, graph }
+    });
+    expect(outcome.failing).toMatchObject({
+      position: 2,
+      actionId: "library.press",
+      target: "n9: Read more",
+      label: "library.press (n9: Read more)"
+    });
+    expect(outcome.steps[1]).toMatchObject({
+      position: 2,
+      ran: "failed",
+      actionId: "library.press",
+      target: "n9: Read more",
+      label: "library.press (n9: Read more)"
+    });
+  });
 });

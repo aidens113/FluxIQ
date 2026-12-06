@@ -165,4 +165,35 @@ describe("a yes on a records request stands on the rows held (t875)", () => {
     expect(judged).toMatchObject({ verdict: "yes" });
     expect(seen).toHaveLength(1);
   });
+
+  it("re-asks once when asked_missing cites a row/value literally held in the stored rows, and accepts corrected yes", async () => {
+    const { provider, seen } = scriptedInOrder([
+      {
+        answersRequest: "no",
+        observed: "Morning Canticle is missing.",
+        defects: [{ kind: "asked_missing", row: "Morning Canticle", column: "composer", value: "Hale", requestWords: "List every piece on my borrowed shelf." }]
+      },
+      { answersRequest: "yes", checked: CITED, answerRecords: { asked: true, siteShows: 3 } }
+    ]);
+    const judged = await judge(provider);
+    expect(judged).toMatchObject({ verdict: "yes" });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.context.resultSummary).toHaveProperty("askedMissingNotVerified");
+    expect(JSON.stringify(seen[1]?.context.resultSummary)).toContain("Morning Canticle");
+  });
+
+  it("refuses a hallucinated asked_missing no on re-ask and falls back to unsure instead of rejecting stored answers", async () => {
+    const { provider, seen } = scriptedInOrder([
+      {
+        answersRequest: "no",
+        observed: "Morning Canticle is missing.",
+        defects: [{ kind: "asked_missing", row: "Morning Canticle", column: "composer", value: "Hale", requestWords: "List every piece on my borrowed shelf." }]
+      }
+    ]);
+    const judged = await judge(provider);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.context.resultSummary).toHaveProperty("askedMissingNotVerified");
+    expect(judged.verdict).toBe("unsure");
+    expect(judged.reason).toContain("already present in the stored result rows");
+  });
 });

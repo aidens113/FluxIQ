@@ -25,6 +25,12 @@ import { automationStudioRecordProcessingRefusalText, parseAutomationStudioRecor
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import { modelViewResultPreview } from "../../../model-presentation/index.ts";
 import {
+  derivedColumnValueType,
+  lowerDerivedColumnsForContract,
+  projectDerivedColumnRows,
+  resolveRequestedDerivedColumns
+} from "../../../flow-authoring/bootstrap/authoring/result-processing/index.ts";
+import {
   AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY,
   automationStudioFlowDraftWithResultProcessing,
   type AutomationStudioFlowDraftResultProcessing
@@ -61,36 +67,47 @@ export function automationStudioLlmSetResultProcessing(input: {
       answer: answered({ held: true, dataset: key, said: "No read has stored a row in this list yet: the processing is held as written, and is applied to its rows once they are read." })
     };
   }
-  const parsed = parseAutomationStudioRecordProcessing(input.value.process, read.schema);
+  const now = input.now ?? Date.now();
+  const lowered = lowerDerivedColumnsForContract(input.value.process);
+  const parsed = parseAutomationStudioRecordProcessing(lowered.process, read.schema);
   if (!parsed.ok) {
     const columns = read.schema.fields.filter((field) => field.handling !== "exclude").map((field) => field.id);
     // Each refused part with its field, operator and why (t1070), then what the list holds.
     return { held: input.held, answer: refused("result_processing.invalid", parsed.issues, `The processing was not set, and the result keeps the processing it had. ${automationStudioRecordProcessingRefusalText(parsed)} The columns this list holds are: ${columns.join(", ")}.`) };
   }
+  const effectiveColumns = resolveRequestedDerivedColumns(lowered.requestedColumns, parsed.processing, read.schema);
   const made = processAutomationStudioRecordRows({
     rows: read.rows.map((values) => ({ values, nodeId: read.datasetId, batchKey: read.datasetId })),
     schema: read.schema,
     process: parsed.processing,
-    now: input.now ?? Date.now()
+    now
   });
   const account = made.account;
   const fieldById = new Map(read.schema.fields.filter((field) => field.handling !== "exclude").map((field) => [field.id, field]));
-  const answerColumns = (parsed.processing.columns ?? [...fieldById.keys()]).map((id) => {
+  const deriveById = new Map((parsed.processing.derive ?? []).map((entry) => [entry.id, entry] as const));
+  const shownColumns = [...(effectiveColumns ?? parsed.processing.columns ?? [...fieldById.keys()])];
+  const answerColumns = shownColumns.map((id) => {
     const field = fieldById.get(id);
-    return { id, ...(field ? { label: field.label, type: field.valueType } : {}) };
+    if (field) return { id, label: field.label, type: field.valueType };
+    const derived = deriveById.get(id);
+    return derived ? { id, label: id, type: derivedColumnValueType(derived) } : { id };
   });
+  const projectedRows = effectiveColumns
+    ? projectDerivedColumnRows({ rows: made.rows as JsonObject[], retainedRows: made.retainedRows, derive: parsed.processing.derive, columns: shownColumns, now })
+    : made.rows as JsonObject[];
   const preview = modelViewResultPreview({
-    rows: made.rows as JsonObject[],
+    rows: projectedRows,
     columns: answerColumns,
     ...(account.conditions?.length ? { conditions: account.conditions.map((condition) => ({ condition: condition.condition, leftOut: condition.rejected, leftOutOnlyByThis: condition.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
     ...(account.filters?.length ? { filters: account.filters.map((filter) => ({ condition: filter.condition, leftOut: filter.rejected, leftOutOnlyByThis: filter.leftOutOnlyByThis.map((row) => row.label) })) } : {}),
     ...(read.completeCoverage ? { completeCoverage: true } : {})
   });
+  const effectiveProcessing: AutomationStudioRecordProcessing = effectiveColumns ? { ...parsed.processing, columns: [...effectiveColumns] } : parsed.processing;
   return {
-    held: automationStudioFlowDraftWithResultProcessing(input.held, key, parsed.processing),
+    held: automationStudioFlowDraftWithResultProcessing(input.held, key, effectiveProcessing),
     answer: answered({
       dataset: key,
-      set: parsed.processing as unknown as JsonValue,
+      set: effectiveProcessing as unknown as JsonValue,
       read: account.collected,
       leftOut: account.filteredOut,
       repeats: account.duplicates,

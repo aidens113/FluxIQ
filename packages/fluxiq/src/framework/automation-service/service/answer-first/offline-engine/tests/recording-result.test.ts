@@ -58,4 +58,41 @@ describe("a recording whose client came back where it holds nothing of what it s
   it("is a failure for any other gap, as before", () => {
     expect(answered([gap(2, "missing_transition")])).toMatchObject({ status: "failed" });
   });
+
+  it("passes when an absent optional interruption step was skipped with target_absent alongside missing_transition, while preserving step label/actionId/target", () => {
+    const keys = ["one", "two", "three"];
+    const graph = { nodes: keys.map((key) => ({ id: `node.${key}`, metadata: { bootstrapSymbolicKey: key } })), edges: [] };
+    const attempt = (key: string, skipped?: { reason: string; code: string; notDone?: true }) => ({
+      nodeId: `node.${key}`, definitionId: key === "two" ? "example.click" : "example.press",
+      status: "succeeded" as const, route: skipped ? "skipped" as const : "success" as const,
+      outputs: { outputId: "example.press" }, ...(skipped ? { skipped } : {})
+    });
+    const result = automationStudioAnswerFirstOfflineRecordingResult({
+      base: { recordingId: "recording.1", place: "kiosk", route: "explore", at: 1, current: true, steps: [] },
+      outcome: {
+        trial: { record: { execution: "succeeded", code: "succeeded" } },
+        stepGaps: [],
+        evidence: { verdict: "pass", reasonCodes: [], assertionsChecked: [] }
+      } as unknown as AutomationStudioOfflineStateTrialRan,
+      seen: {
+        executed: {
+          graph,
+          trace: { attempts: [attempt("one"), attempt("two", { reason: "target_absent", code: "executor.state.absent" }), attempt("three")] }
+        },
+        rowsByNode: new Map()
+      } as unknown as Input["seen"],
+      assembly: {
+        buildPlan: { plan: { subflows: [{ nodes: keys.map((key) => ({ key })) }] } },
+        locator: { nodes: Object.fromEntries(keys.map((_key, index) => [`0.${index}`, { draftStep: index + 1 }])) }
+      } as unknown as Input["assembly"],
+      steps: [
+        { id: "one", position: 1, actionId: "example.press", input: { parameters: { target: "Start" } } },
+        { id: "two", position: 2, actionId: "example.click", interruption: true, input: { parameters: { target: "No thanks" } } },
+        { id: "three", position: 3, actionId: "example.press", input: { parameters: { target: "Finish" } } }
+      ] as unknown as Input["steps"]
+    });
+    expect(result.status).toBe("passed");
+    expect(result.steps.map((s) => s.status)).toEqual(["passed", "passed", "passed"]);
+    expect(result.steps[1]).toMatchObject({ step: 2, status: "passed", actionId: "example.click", target: "No thanks" });
+  });
 });

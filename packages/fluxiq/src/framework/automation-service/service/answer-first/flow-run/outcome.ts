@@ -7,6 +7,8 @@ export type AutomationStudioAnswerFirstFlowRunStep = {
   /** The step's position in the saved draft: what the model and the attempt's row call it. */
   position: number;
   label?: string;
+  actionId?: string;
+  target?: string;
   ran: "passed" | "failed" | "skipped" | "not_reached";
   happened?: string;
   /**
@@ -53,5 +55,5 @@ export type AutomationStudioAnswerFirstFlowRunOutcome =
     /** Every step of the Flow, by position. A step left out of the plan is absent. */
     steps: AutomationStudioAnswerFirstFlowRunStep[];
     /** Where it stopped, whenever it did not reach the end. */
-    failing?: { position: number; label?: string; happened: string; code?: string; pageNow?: { page?: string } };
+    failing?: { position: number; label?: string; actionId?: string; target?: string; happened: string; code?: string; pageNow?: { page?: string } };
   };

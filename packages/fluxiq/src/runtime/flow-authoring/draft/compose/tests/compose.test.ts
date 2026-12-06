@@ -332,3 +332,47 @@ describe("amend_draft result sibling preservation", () => {
     expect(words(byDataset)).toEqual(["(kept)", "in", "not_the_result"]);
   });
 });
+
+describe("orphaned dismissal after a failed trigger (Bigbox Wave 5)", () => {
+  it("prunes a non-lasting interruption dismissal whose preceding failed trigger left state S0 -> S1 -> S0, and settles cleanly", () => {
+    const steps: Step[] = [
+      step(1, { input: { target: "next" }, effectApplied: false, stateBefore: "S0", stateAfter: "S1" }),
+      step(2, { input: { target: "No thanks" }, interruption: true, effectApplied: true, stateBefore: "S1", stateAfter: "S0" }),
+      read(3, { reads: "L", stateBefore: "S0", stateAfter: "S0" })
+    ];
+    const once = automationStudioFlowDraftCompose({ steps });
+    expect(words(once)).toEqual(["did_not_work", "dead_end", "in"]);
+    expect(once[1]!.disposition).toBe("taken");
+    expect(automationStudioFlowDraftCompose({ steps: once })).toEqual(once);
+  });
+
+  it("keeps the interruption dismissal when the preceding step succeeded or when the dismissal has lasting consequences", () => {
+    const succeededBefore = automationStudioFlowDraftCompose({
+      steps: [
+        step(1, { effectApplied: true, stateBefore: "S0", stateAfter: "S1" }),
+        read(2, { reads: "L1", stateBefore: "S1", stateAfter: "S1" }),
+        step(3, { input: { target: "No thanks" }, interruption: true, stateBefore: "S1", stateAfter: "S2" }),
+        read(4, { reads: "L1", stateBefore: "S2", stateAfter: "S2" })
+      ]
+    });
+    expect(words(succeededBefore)).toEqual(["in", "in", "in", "in"]);
+
+    const nonLasting = automationStudioFlowDraftCompose({
+      steps: [
+        step(1, { effectApplied: false, stateBefore: "S0", stateAfter: "S1" }),
+        step(2, { input: { target: "Dismiss" }, interruption: true, stateBefore: "S1", stateAfter: "S0" }),
+        read(3, { reads: "L" })
+      ]
+    });
+    expect(words(nonLasting)).toEqual(["did_not_work", "dead_end", "in"]);
+
+    const withConsequences = automationStudioFlowDraftCompose({
+      steps: [
+        step(1, { effectApplied: false, stateBefore: "S0", stateAfter: "S1" }),
+        step(2, { input: { target: "Accept", consequences: ["modify_existing"] }, interruption: true, stateBefore: "S1", stateAfter: "S0" }),
+        read(3, { reads: "L" })
+      ]
+    });
+    expect(words(withConsequences)).toEqual(["did_not_work", "in", "in"]);
+  });
+});

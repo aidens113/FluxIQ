@@ -35,7 +35,9 @@
 // the site now shows what was asked.
 export { AUTOMATION_STUDIO_RESULT_CITATION_RULE } from "./citation-rule.ts";
 export { automationStudioResultCitationRefuted } from "./citation-refuted.ts";
+export { automationStudioResultResolveCitationColumnMatch } from "./column-aliases.ts";
 export { automationStudioResultHeldRowCount, automationStudioResultRecordsYesRefuted } from "./records-yes.ts";
 export { automationStudioResultYesSaysUnjudged } from "./unjudged-words.ts";
 export { automationStudioResultCitedStoredCells } from "./stored-cells.ts";
+export { automationStudioResultCitedSummaryContext, type CitedStoredRowContext, type CitedSummaryContext, type CitedSummaryInput } from "./summary-context.ts";
 export { automationStudioResultYesCitations } from "./yes-citations.ts";

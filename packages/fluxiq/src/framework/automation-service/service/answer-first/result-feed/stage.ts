@@ -1,5 +1,6 @@
 import { automationStudioRecordProcessingRefusalText, processAutomationStudioRecordRows, type AutomationStudioRecordCollectedRow, type AutomationStudioRecordProcessing, type AutomationStudioRecordProcessingAccount, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
+import { derivedColumnValueType, lowerDerivedColumnsForContract, projectDerivedColumnRows, resolveRequestedDerivedColumns } from "../../../../../runtime/flow-authoring/bootstrap/authoring/result-processing/index.ts";
 import { automationStudioAnswerFirstBoundProcessing, automationStudioAnswerFirstProcessingInputs, type AutomationStudioAnswerFirstProcessingDeclaration } from "../result-processing/index.ts";
 import { stableJson } from "../../stable-json.ts";
 import type { AutomationStudioAnswerFirstRowsSummary } from "../rows/index.ts";
@@ -16,7 +17,7 @@ const MISSING_DECLARATION_REASON = "The task's semantic processing declaration i
 /** One instruction declaration, bound from actual capture schema and applied through the shared evaluator. */
 export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAnswerFirstProcessingDeclaration | undefined, referenceTimeMs: number | null | undefined, requiresData = false, inputs?: Readonly<Record<string, JsonValue>>) {
   let declaration = initial === undefined ? undefined : structuredClone(initial);
-  let cached: { key: string; resolved: ReturnType<typeof automationStudioAnswerFirstProcessingInputs>; result: ReturnType<typeof automationStudioAnswerFirstBoundProcessing> } | undefined;
+  let cached: { key: string; resolved: ReturnType<typeof automationStudioAnswerFirstProcessingInputs>; result: ReturnType<typeof automationStudioAnswerFirstBoundProcessing>; requestedColumns?: readonly string[] | undefined } | undefined;
   let bound: AutomationStudioRecordProcessing | undefined;
   let stored: JsonObject | undefined;
   /** The latest naming of the result's fields, for the tool's answer (`./column-names.ts`). */
@@ -29,7 +30,11 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
   /** A process as written, its explicit inputs resolved, bound to `schema` and stamped with this declaration. */
   const attempt = (raw: JsonValue, schema: AutomationStudioRecordSchema, aliases: Readonly<Record<string, string>>) => {
     const resolved = automationStudioAnswerFirstProcessingInputs(raw, inputs);
-    return { resolved, result: resolved.ok ? automationStudioAnswerFirstBoundProcessing(resolved.resolved, schema, declaration!, aliases) : { ok: false as const, issues: resolved.issues, unresolved: [] } };
+    if (!resolved.ok) return { resolved, result: { ok: false as const, issues: resolved.issues, unresolved: [] }, requestedColumns: undefined };
+    const lowered = lowerDerivedColumnsForContract(resolved.resolved);
+    const result = automationStudioAnswerFirstBoundProcessing(lowered.process, schema, declaration!, aliases);
+    const requestedColumns = result.ok ? resolveRequestedDerivedColumns(lowered.requestedColumns, result.processing, schema, aliases) : undefined;
+    return { resolved, result, requestedColumns };
   };
   // The read's own process with the task's declaration over it, by the rule the legacy path uses (`./merged-processing.ts`).
   // A read's process the contract does not accept shapes nothing (`./feed.ts` header): the declaration alone then binds,
@@ -45,10 +50,10 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       const both = own === undefined ? undefined : attempt(automationStudioAnswerFirstMergedProcessing(own, task) as JsonValue, schema, aliases);
       cached = { key, ...(both?.result.ok ? both : attempt(task, schema, aliases)) };
     }
-    const { resolved, result } = cached;
+    const { resolved, result, requestedColumns } = cached;
     stored = result.ok && resolved.ok ? resolved.stored(JSON.parse(JSON.stringify(result.processing)) as JsonObject) : undefined;
     if (result.ok && stored === undefined) return { ok: false as const, issues: ["The canonical process cannot retain an explicit input value position. Repair the declaration."], unresolved: [] };
-    return result;
+    return result.ok ? { ...result, requestedColumns } : result;
   };
   return {
     declaration: () => declaration === undefined ? undefined : structuredClone(declaration),
@@ -92,9 +97,11 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       // Each refused part and unbound reference says why (t1070, `automationStudioRecordProcessingRefusalText`).
       if (!parsed.ok) return missing("answer_first.processing_binding_missing", said(`${automationStudioRecordProcessingRefusalText(parsed, input.schema)} Bind the written references to actual retained fields; do not drop a requested condition.`));
       const process = parsed.processing;
+      const effectiveColumns = parsed.requestedColumns ? [...parsed.requestedColumns] : process.columns;
+      const effectiveProcess: AutomationStudioRecordProcessing = effectiveColumns ? { ...process, columns: [...effectiveColumns] } : process;
       // The declaration's own columns, bound, place what evidence alone could not (`automationStudioRecordAskedColumns`, order).
-      if (process.columns) named = automationStudioAnswerFirstColumnNames({ schema: input.schema, ...naming, columns: process.columns });
-      bound = process;
+      if (effectiveColumns) named = automationStudioAnswerFirstColumnNames({ schema: input.schema, ...naming, columns: effectiveColumns });
+      bound = effectiveProcess;
       // Rows read by several extractions of one list are the same row on the fields they share (`./shared-fields.ts`,
       // t1091), or on the asked columns where those are among them: the data layer's own dedupe by that key, where none was
       // declared. Only this evaluation uses it: the declaration as bound, saved and shown to the judge stays the model's.
@@ -107,16 +114,32 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       }
       if (evaluated.account.belowMinRows !== undefined) return { ...missing("answer_first.processing_below_min_rows", `The data declaration requires at least ${evaluated.account.belowMinRows} rows, but only ${evaluated.account.kept} qualify. Gather the remaining matching evidence.`), account: evaluated.account };
       readiness = { state: "ready" };
-      const shown = process.columns ?? (input.columns.length ? input.columns : input.schema.fields.filter((field) => field.handling !== "exclude").map((field) => field.id));
+      const shown = effectiveColumns ?? (input.columns.length ? input.columns : input.schema.fields.filter((field) => field.handling !== "exclude").map((field) => field.id));
+      const derivedIds = new Set((process.derive ?? []).map((entry) => entry.id));
+      const deriveById = new Map((process.derive ?? []).map((entry) => [entry.id, entry] as const));
       // The answer shows each placed field under the request's name (`./asked-view.ts`, t1074); the stored rows stay as read.
-      const renames = automationStudioAnswerFirstAskedRenames(named.asked, input.schema);
-      const storedRows = evaluated.retainedRows as JsonObject[];
+      const rawRenames = automationStudioAnswerFirstAskedRenames(named.asked, input.schema);
+      const renames = new Map([...rawRenames].filter(([, to]) => !derivedIds.has(to.id)));
+      const storedRows = parsed.requestedColumns && process.derive?.length
+        ? projectDerivedColumnRows({ rows: evaluated.retainedRows as JsonObject[], retainedRows: evaluated.retainedRows, derive: process.derive, columns: shown, now: referenceTimeMs as number, narrowToColumns: false })
+        : evaluated.retainedRows as JsonObject[];
+      const viewSchema = structuredClone(input.schema);
+      for (const spec of process.derive ?? []) {
+        if (shown.includes(spec.id) && !viewSchema.fields.some((field) => field.id === spec.id)) {
+          viewSchema.fields.push({ id: spec.id, label: spec.id, valueType: derivedColumnValueType(spec) });
+        }
+      }
       const summary = automationStudioAnswerFirstAskedView({
-        schema: structuredClone(input.schema),
+        schema: viewSchema,
         rows: storedRows,
-        columns: shown.flatMap((id) => input.schema!.fields.filter((field) => field.id === id && field.handling !== "exclude").map(({ id, label }) => ({ id, label })))
+        columns: shown.flatMap((id) => {
+          const schemaCols = input.schema!.fields.filter((field) => field.id === id && field.handling !== "exclude").map(({ id, label }) => ({ id, label }));
+          if (schemaCols.length) return schemaCols;
+          const derived = deriveById.get(id);
+          return derived ? [{ id: derived.id, label: derived.id }] : [];
+        })
       }, renames);
-      return { readiness, processing: process, account: evaluated.account, summary, renames, storedRows };
+      return { readiness, processing: effectiveProcess, account: evaluated.account, summary, renames, storedRows };
     },
     amend(process: JsonValue, why: string | undefined, schema: AutomationStudioRecordSchema | undefined, naming?: AutomationStudioAnswerFirstNaming): { ok: true; changed: boolean } | { ok: false; reason: string } {
       if (declaration === undefined) return { ok: false, reason: "This is a legacy task; use its existing processing tool." };
@@ -140,17 +163,21 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       const values = automationStudioAnswerFirstProcessingInputs(process, inputs);
       if (!values.ok) return { ok: false, reason: values.issues.join(" ") };
       const names = naming ? automationStudioAnswerFirstColumnNames({ schema, ...naming }) : undefined;
-      const parsed = automationStudioAnswerFirstBoundProcessing(values.resolved, schema, next, names?.aliases);
+      const lowered = lowerDerivedColumnsForContract(values.resolved);
+      const parsed = automationStudioAnswerFirstBoundProcessing(lowered.process, schema, next, names?.aliases);
       // Run run-mwyg0x66-4d561a42 was refused here fourteen times with only the code (t1070): each part now says why.
       if (!parsed.ok) return { ok: false, reason: [automationStudioRecordProcessingRefusalText(parsed, schema), names?.text].filter(Boolean).join(" ") };
+      const nextRequested = resolveRequestedDerivedColumns(lowered.requestedColumns, parsed.processing, schema, names?.aliases);
       const currentValues = declaration.task === null || declaration.task.process === undefined ? undefined : automationStudioAnswerFirstProcessingInputs(declaration.task.process, inputs);
-      const current = currentValues?.ok ? automationStudioAnswerFirstBoundProcessing(currentValues.resolved, schema, declaration, names?.aliases) : undefined;
-      const withoutStamp = (value: AutomationStudioRecordProcessing) => {
+      const currentLowered = currentValues?.ok ? lowerDerivedColumnsForContract(currentValues.resolved) : undefined;
+      const current = currentLowered ? automationStudioAnswerFirstBoundProcessing(currentLowered.process, schema, declaration, names?.aliases) : undefined;
+      const currentRequested = current?.ok ? resolveRequestedDerivedColumns(currentLowered?.requestedColumns, current.processing, schema, names?.aliases) : undefined;
+      const withoutStamp = (value: AutomationStudioRecordProcessing, requested: readonly string[] | undefined) => {
         const { declaration: _stamp, ...criteria } = value;
-        return criteria;
+        return requested ? { ...criteria, columns: [...requested] } : criteria;
       };
       const bindingPaths = (value: ReturnType<typeof automationStudioAnswerFirstProcessingInputs>) => value.ok ? value.bindings.map(({ path, name }) => ({ path, name })) : [];
-      if (current?.ok && stableJson(withoutStamp(current.processing)) === stableJson(withoutStamp(parsed.processing)) && stableJson(currentValues ? bindingPaths(currentValues) : []) === stableJson(bindingPaths(values))) return { ok: true, changed: false };
+      if (current?.ok && stableJson(withoutStamp(current.processing, currentRequested)) === stableJson(withoutStamp(parsed.processing, nextRequested)) && stableJson(currentValues ? bindingPaths(currentValues) : []) === stableJson(bindingPaths(values))) return { ok: true, changed: false };
       if (!why?.trim()) return { ok: false, reason: "A processing amendment needs why naming the changed source evidence or the person's correction. Existing conditions remain held until an explicit amendment is justified." };
       if (!Number.isSafeInteger(declaration.revision + 1)) return { ok: false, reason: "The processing declaration revision is invalid; repair its provenance." };
       declaration = { ...next, revision: declaration.revision + 1 };

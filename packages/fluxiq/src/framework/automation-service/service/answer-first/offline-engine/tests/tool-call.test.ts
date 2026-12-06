@@ -98,4 +98,13 @@ describe("core.run_offline", () => {
     expect(automationStudioAnswerFirstOfflineTools(tools, { ...on, settings: { ...on.settings, offlineEngine: { value: false, setBy: "run" } } })).toHaveLength(1);
     expect(automationStudioAnswerFirstOfflineTools(tools, undefined)).toHaveLength(1);
   });
+
+  it("clears offlineFailedDraft after replacing a stale recording or passing full-draft core.run_offline", async () => {
+    const { offline } = await savedRecordings();
+    const { run } = runOf(offline);
+    run.offlineFailedDraft = { signature: "sig.failing", failingSummary: "step 4 (example.press)" };
+    const replaced = await automationStudioAnswerFirstOfflineToolCall(run, call({ replace: { old: "recording.ready", new: "recording.late", why: "Stale." } }));
+    expect(replaced.evidence).toMatchObject({ ok: true });
+    expect(run.offlineFailedDraft).toBeUndefined();
+  });
 });

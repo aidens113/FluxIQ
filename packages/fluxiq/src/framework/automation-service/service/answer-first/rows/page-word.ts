@@ -4,7 +4,7 @@
 // these another way simply says nothing here, and the rows alone tell a page from a re-read
 // (`./list-after-read.ts`).
 
-const PLACE_WORDS: ReadonlySet<string> = new Set(["page", "pg", "paged", "pagenumber", "pageindex", "pagenum", "pageno", "nextpage", "offset", "startindex", "skip", "cursor", "after", "scroll", "scrollby"]);
+const PLACE_WORDS: ReadonlySet<string> = new Set(["page", "pg", "pgn", "paged", "pagenumber", "pageindex", "pagenum", "pageno", "nextpage", "offset", "startindex", "skip", "cursor", "after", "scroll", "scrollby"]);
 const SIZE_WORDS: ReadonlySet<string> = new Set(["limit", "pagesize", "perpage"]);
 
 /** What a name says of a list's paging: where in it (`place`), how much of it (`size`), or nothing. */

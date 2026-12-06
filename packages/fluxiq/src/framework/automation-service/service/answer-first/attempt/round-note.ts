@@ -76,12 +76,26 @@ function flowRunTold(run: AutomationStudioAnswerFirstAttemptRun): JsonObject | u
   if (outcome.kind === "permission_declined") return { happened: DECLINED };
   if (outcome.kind === "not_assembled") return { happened: NOT_ASSEMBLED };
   if (outcome.kind === "outside_scope") return { happened: outcome.said };
-  const steps = outcome.steps.map((step) => ({ position: step.position, ran: step.ran, ...(step.happened ? { happened: step.happened } : {}) }));
+  const steps = outcome.steps.map((step) => ({
+    position: step.position,
+    ...(step.label ? { label: step.label } : {}),
+    ...(step.ran === "failed" && step.actionId ? { actionId: step.actionId } : {}),
+    ...(step.ran === "failed" && step.target ? { target: step.target } : {}),
+    ran: step.ran,
+    ...(step.happened ? { happened: step.happened } : {})
+  }));
   if (!outcome.failing) return { steps, happened: WHOLE_NOT_ACCEPTED };
   const { failing } = outcome;
   // A stop on an unseen effect is told the page as it was read at handoff, never as the step left it (`../flow-run/stop-observed.ts`).
   const told = failing.pageNow ? `${STATE_AS_READ}${failing.pageNow.page ? `; it shows ${failing.pageNow.page}` : ""}. Look at it as it is now, fix that step, then run forward. ${RUN_FORWARD}` : WHERE_IT_LEFT;
-  return { steps, stoppedAt: failing.position, happened: `${failing.happened} ${told}` };
+  return {
+    steps,
+    stoppedAt: failing.position,
+    ...(failing.label ? { stoppedLabel: failing.label } : {}),
+    ...(failing.actionId ? { stoppedActionId: failing.actionId } : {}),
+    ...(failing.target ? { stoppedTarget: failing.target } : {}),
+    happened: `${failing.happened} ${told}`
+  };
 }
 
 /**

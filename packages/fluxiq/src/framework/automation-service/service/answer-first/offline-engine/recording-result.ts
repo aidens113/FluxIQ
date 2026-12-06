@@ -78,14 +78,19 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
     const position = positionOf.get(nodeId);
     if (position !== undefined) rowsAt.set(position, (rowsAt.get(position) ?? 0) + rows);
   }
+  const byPosition = new Map(input.steps.map((step) => [step.position, step]));
   const steps = ran.steps.filter((step) => inRange(step.position, input.range)).map((step): AutomationStudioAnswerFirstOfflineStep => {
     const gaps = gapsAt.get(step.position);
     const rowsOut = rowsAt.get(step.position);
-    const common = { step: step.position, ...(step.label ? { label: step.label } : {}), ...(rowsOut === undefined ? {} : { rowsOut }) };
+    const saved = byPosition.get(step.position);
+    const target = step.target ?? stepTarget(saved);
+    const actionId = step.actionId ?? saved?.actionId;
+    const label = step.label ?? (actionId ? (target ? `${actionId} (${target})` : actionId) : undefined);
+    const common = { step: step.position, ...(label ? { label } : {}), ...(actionId ? { actionId } : {}), ...(target ? { target } : {}), ...(rowsOut === undefined ? {} : { rowsOut }) };
     if (gaps?.length) return { ...common, status: "failed", why: sentence(gaps) };
     if (step.ran === "failed" && uncovered !== undefined) return { ...common, status: "not_covered", why: sentence([uncoveredWords(uncovered.reason)]) };
     if (step.ran === "failed") return { ...common, status: "failed", why: step.happened ?? "The step failed on this recording." };
-    if (step.ran === "passed") return { ...common, status: "passed" };
+    if (step.ran === "passed" || (step.ran === "skipped" && step.skipped !== "absent_not_done")) return { ...common, status: "passed" };
     return { ...common, status: "not_covered", why: step.happened ?? NOT_REACHED };
   });
   const { evidence } = outcome;
@@ -130,4 +135,20 @@ function sentence(parts: readonly string[]): string {
   const [first, ...rest] = parts;
   const head = first === undefined ? "" : `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
   return [head, ...rest].join("; ").replace(/\.?$/u, ".");
+}
+
+function stepTarget(step: AutomationStudioFlowDraftStep | undefined): string | undefined {
+  if (!step) return undefined;
+  const words = step.words?.target ?? step.control ?? step.words?.text;
+  const params = step.input?.parameters;
+  const rawParam = params && typeof params === "object" && !Array.isArray(params)
+    ? (params as Record<string, unknown>).target ?? (params as Record<string, unknown>).control ?? (params as Record<string, unknown>).list
+    : undefined;
+  const param = typeof rawParam === "string" && rawParam.trim()
+    ? rawParam.trim()
+    : rawParam && typeof rawParam === "object" && !Array.isArray(rawParam) && typeof (rawParam as Record<string, unknown>).handle === "string"
+      ? String((rawParam as Record<string, unknown>).handle).trim()
+      : undefined;
+  if (words && param && words !== param) return `${param}: ${words}`;
+  return words ?? param;
 }

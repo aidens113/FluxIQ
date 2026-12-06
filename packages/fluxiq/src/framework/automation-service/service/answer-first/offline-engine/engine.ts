@@ -16,7 +16,7 @@ import type { ClientGatewayTraceStateDomain } from "../../../../../client-gatewa
 import { automationStudioActivityStorage } from "../../../../../runtime/activity/index.ts";
 import type { AutomationStudioFlowBuildPlan, AutomationStudioFlowBootstrapIssueLocator } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import type { AutomationStudioFlowCandidate } from "../../../../../runtime/flow-authoring/bootstrap/candidate/index.ts";
-import type { AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioFlowDraftStepAnsweredInterruption, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioFlowRecording } from "../../flow-recordings/index.ts";
 import { runAutomationStudioOfflineStateTrial, type AutomationStudioOfflineTrialSource, type AutomationStudioStateTrialReference } from "../../offline-trial/index.ts";
 import type { AutomationStudioAnswerFirstOfflineRange, AutomationStudioAnswerFirstOfflineRecordingResult, AutomationStudioAnswerFirstOfflineReport } from "./contracts.ts";
@@ -96,6 +96,7 @@ async function oneRecording(input: AutomationStudioAnswerFirstOfflineEngineInput
       domain: input.domain,
       reference: counted.reference,
       asksRows: input.asksRows,
+      excuseAbsentOptionalKeys: optionalInterruptionKeys(input.assembly, input.steps),
       ...(recording.inputs === undefined ? {} : { inputs: recording.inputs }),
       ...(input.fallbackInputs === undefined ? {} : { fallbackInputs: input.fallbackInputs })
     }));
@@ -114,4 +115,24 @@ function said(error: unknown): string {
   if (!(error instanceof Error)) return "unknown fault";
   const words = `${error.name}: ${error.message}`;
   return words.length > 300 ? `${words.slice(0, 297)}...` : words;
+}
+
+function optionalInterruptionKeys(
+  assembly: AutomationStudioAnswerFirstOfflineEngineInput["assembly"],
+  steps: readonly AutomationStudioFlowDraftStep[]
+): Set<string> {
+  const keys = new Set<string>();
+  const interruptionIds = new Set(steps.filter(automationStudioFlowDraftStepAnsweredInterruption).flatMap((step) => (step.id ? [step.id] : [])));
+  const interruptionPositions = new Set(steps.filter(automationStudioFlowDraftStepAnsweredInterruption).map((step) => step.position));
+  for (const [subflowIndex, subflow] of assembly.buildPlan.plan.subflows.entries()) {
+    for (const [nodeIndex, node] of subflow.nodes.entries()) {
+      const place = assembly.locator?.nodes[`${subflowIndex}.${nodeIndex}`];
+      if (!place) continue;
+      if ((place.draftStepId !== undefined && interruptionIds.has(place.draftStepId))
+        || (place.draftStep !== undefined && interruptionPositions.has(place.draftStep))) {
+        keys.add(node.key);
+      }
+    }
+  }
+  return keys;
 }
