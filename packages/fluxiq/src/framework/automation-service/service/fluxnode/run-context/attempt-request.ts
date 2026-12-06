@@ -22,6 +22,7 @@
 // Undeclared outputs prove nothing: they return whatever rows were read, so such a run still declares. The goal's
 // words are never read for it: whether a task asks for data is its outputs' and the model's declaration.
 
+import { normalizeHumanness } from "@fluxiq/contracts/automation";
 import type { FluxNodeRunContext as FluxNodeRunRequestContext, FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import { AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PERMISSION_ASK_TIMEOUT_MS } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
 import { readAutomationStudioFlowTaskProcessing, type AutomationStudioFlowTaskProcessing } from "../../../../../runtime/flow-authoring/draft/index.ts";
@@ -33,11 +34,12 @@ export type FluxNodeAttemptRequest = Pick<AutomationStudioGenerateFlowBootstrapA
 export function fluxNodeAttemptRequest(spec: Pick<FluxNodeSpec, "scope" | "goal" | "outputs">, context: FluxNodeRunRequestContext | undefined): FluxNodeAttemptRequest {
   const classes = fluxNodePermittedConsequences(spec.scope.acts);
   const atStart = context?.confirmActs === "at_start";
+  const humanness = context?.humanness ?? (context?.clientSettings?.startingHumanness === undefined ? undefined : normalizeHumanness(context.clientSettings.startingHumanness));
   const processing = context?.processing === undefined ? actionOnly(spec, context) : readAutomationStudioFlowTaskProcessing(context.processing);
   return {
     permittedConsequences: atStart ? [] : classes,
     ...(atStart ? { taskActs: classes, permissionAskTimeoutMs: AUTOMATION_STUDIO_FLOW_BOOTSTRAP_PERMISSION_ASK_TIMEOUT_MS } : {}),
-    ...(context?.humanness === undefined ? {} : { humanness: context.humanness }),
+    ...(humanness === undefined ? {} : { humanness }),
     ...(context?.interpretationSpend === undefined ? {} : { interpretationCostUsd: context.interpretationSpend.usd, interpretationCalls: context.interpretationSpend.calls }),
     ...(processing === undefined ? {} : { taskProcessing: processing })
   };

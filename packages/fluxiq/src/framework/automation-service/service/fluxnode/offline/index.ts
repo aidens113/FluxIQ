@@ -3,5 +3,5 @@
 export { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeOfflineEngineFailed } from "./engine-failed.ts";
 export { fluxNodeKeptAttempt, type FluxNodeKeptAttempt } from "./kept-attempt.ts";
 export { fluxNodeOfflineRows, type FluxNodeOfflineRows } from "./offline-rows.ts";
-export { fluxNodeOfflineResult } from "./offline-result.ts";
+export { fluxNodeOfflineResult, fluxNodeOfflineSettingsOf } from "./offline-result.ts";
 export { fluxNodeOfflineSettingsLayers } from "./settings-layers.ts";

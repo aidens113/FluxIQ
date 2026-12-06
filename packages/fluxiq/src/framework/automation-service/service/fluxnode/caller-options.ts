@@ -64,6 +64,7 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
   const permittedConsequences = fluxNodePermittedConsequences(spec.scope.acts);
   const actScope = input.actScope ?? fluxNodeActScope({ runId: input.runId });
   return {
+    fluxNodeRunId: input.runId,
     ...(input.words === true ? {} : { taskKey: input.taskKey ?? fluxNodeCallerKey({ name: spec.name, specHash, ...(options.mode === "explore" ? { explore: actScope } : { pinned: input.pinned }) }) }),
     ...(fluxNodeOutputRequiresRows(spec.outputs, input.inputs) ? { requiresDataOutput: true as const } : {}),
     actScope,

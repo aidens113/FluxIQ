@@ -102,7 +102,8 @@ export async function fluxNodeResultOf(input: FluxNodeResultInput): Promise<Flux
     ...(lineage.length ? { lineage } : {}),
     ...datasetsOf(answered),
     ...(run.carried.correlationId === undefined ? {} : { correlationId: run.carried.correlationId }),
-    ...(run.overridesDigest === undefined ? {} : { overridesDigest: run.overridesDigest })
+    ...(run.overridesDigest === undefined ? {} : { overridesDigest: run.overridesDigest }),
+    ...(run.settings === undefined ? {} : { settings: structuredClone(run.settings) })
   };
   return result;
 }

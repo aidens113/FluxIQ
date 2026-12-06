@@ -7,7 +7,7 @@
 // would continue with was never written down. A record written from a run read back says so too, however often it is.
 // Events and the result were already withheld as they were told (`../fluxnode-run.ts`).
 
-import type { FluxNodeRunEvent, FluxNodeRunResult } from "@fluxiq/contracts/fluxnode";
+import type { FluxNodeRunEvent, FluxNodeRunResult, FluxNodeRunSettings } from "@fluxiq/contracts/fluxnode";
 import type { FluxNodeRunOwner } from "../callers/index.ts";
 import type { FluxNodeRunCarried, FluxNodeRunTarget } from "../fluxnode-run.ts";
 
@@ -27,6 +27,8 @@ export type FluxNodeRunRecord = {
   startedAt: number;
   eventsPath: string;
   budgetUsd?: number | undefined;
+  /** Every effective setting of the run with provenance (`../fluxnode-run.ts`). */
+  settings?: FluxNodeRunSettings | undefined;
   /** The idempotency key that started it, in its owner's slot (`../callers/key-slot.ts`), and its request's digest. */
   idempotency?: { slot: string; digest: string } | undefined;
   /** The attempt segment the run ran (`../fluxnode-run.ts`), once its attempt answered: how a carried-on attempt's evidence finds its earlier segments. */

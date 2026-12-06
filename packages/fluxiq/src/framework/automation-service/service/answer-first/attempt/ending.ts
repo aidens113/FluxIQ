@@ -129,6 +129,7 @@ async function storedEnding(run: AutomationStudioAnswerFirstAttemptRun, checked:
     const judgeEvidence = journal.checkpoint(run.trail, run.witnesses.readings(), { ...journal.capability(run.trail, run.input.binding), projectJudgeEvidence: run.input.binding?.projectJudgeEvidence, deniedEvidenceKeys: run.input.binding?.deniedEvidenceKeys, resultEvidence: run.result.sourceProof() });
     const kept = {
       attempt: checked.attempt,
+      ...(run.input.caller?.fluxNodeRunId === undefined ? {} : { fluxNodeRunId: run.input.caller.fluxNodeRunId }),
       publications: run.sink.publicationState(),
       ...(run.processingReferenceTimeMs === undefined ? {} : { processingReferenceTimeMs: run.processingReferenceTimeMs }),
       ...(run.result.processingDeclaration() === undefined ? {} : { processing: run.result.processingDeclaration()!, resultEvidence: run.result.evidence() }),
