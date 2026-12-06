@@ -78,6 +78,8 @@ export type AutomationStudioLlmLoopAttemptRecord = {
   noted(finding: AutomationStudioLlmLoopFinding): void;
   /** The repeat caught last, in this attempt; not kept on its row. */
   readonly lastNoted: AutomationStudioLlmLoopFinding | undefined;
+  /** True after a repeat is noted until a carried-out loop decision answers it. */
+  readonly awaitingDecision: boolean;
   /**
    * A repeat was caught (`noted`) after the latest change of approach, the model's `change_approach` or a fresh
    * approach (`approachChanged`): the loop persists. What `ask_person` waits for (`../../loop-decision/options.ts`).
@@ -95,6 +97,7 @@ export function automationStudioLlmLoopAttemptRecord(seed?: AutomationStudioLlmL
   let approaches = seed?.approaches ?? 0;
   let stoppedOn: AutomationStudioLlmLoopStoppedOn | undefined;
   let lastNoted: AutomationStudioLlmLoopFinding | undefined;
+  let awaitingDecision = false;
   let persisting = false;
   const decisions: AutomationStudioLlmLoopDecided[] = (seed?.decisions ?? []).map((decided) => ({ ...decided }));
   const ladder = options?.ladder ?? automationStudioLlmModelLadder(seed?.ladder);
@@ -120,12 +123,15 @@ export function automationStudioLlmLoopAttemptRecord(seed?: AutomationStudioLlmL
     get approaches() { return approaches; },
     noted(finding) {
       lastNoted = { ...finding, toolIds: [...finding.toolIds], unchanged: [...finding.unchanged] };
+      awaitingDecision = true;
       persisting = true;
     },
     get lastNoted() { return lastNoted; },
+    get awaitingDecision() { return awaitingDecision; },
     get persisting() { return persisting; },
     decided(decided) {
       decisions.push({ ...decided });
+      awaitingDecision = false;
       if (decided.decision === "change_approach") persisting = false;
     },
     stopped(finding) {

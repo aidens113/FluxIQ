@@ -67,6 +67,7 @@ type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_c
 const CODES = Object.freeze({
   carried: "core.loop_decision.carried_out",
   invalid: "core.loop_decision.invalid",
+  notRequested: "core.loop_decision.not_requested",
   notYet: "core.loop_decision.ask_person_not_offered"
 });
 
@@ -97,7 +98,15 @@ export async function automationStudioLlmEvidenceHandleLoopDecision(context: Aut
   const read = automationStudioLlmLoopDecisionRead(call.input);
   if ("issue" in read) return answered(context, iteration, call, { ok: false, code: CODES.invalid, instruction: `${read.issue} Call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again with one decision.` });
   // The repeat the model was told of: the watch's, or a completion refused again, which never passes the watch.
-  const about = context.loops.standing() ?? context.loops.record.lastNoted;
+  const standing = context.loops.standing();
+  const about = standing ?? context.loops.record.lastNoted;
+  if (!context.loops.record.awaitingDecision && (read.decision === "change_approach" || read.decision === "continue")) {
+    return answered(context, iteration, call, {
+      ok: false,
+      code: CODES.notRequested,
+      instruction: `No repeat check is waiting for ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID}. Do not call ${AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID} again; take your next concrete action, amend the draft, or complete.`
+    });
+  }
   // What was on offer when the model was asked, before this decision changes it.
   const options = automationStudioLlmEvidenceLoopDecisionOptions(context);
   if (read.decision === "ask_person") {
