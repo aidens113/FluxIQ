@@ -87,6 +87,9 @@ const REPEAT_REFUSALS = new Set([AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_C
  */
 const ANSWERED_REQUESTS = new Set(["llm_evidence_loop.already_answered", "llm_evidence_loop.already_observed", "llm_evidence_loop.not_offered", "llm_evidence_loop.looked_again_unchanged"]);
 
+/** Refused `core.loop_decision` calls so invalid/unrequested calls leave a visible answer step instead of vanishing from steps/index.md. */
+const LOOP_DECISION_REFUSALS = new Set(["core.loop_decision.invalid", "core.loop_decision.not_requested", "core.loop_decision.ask_person_not_offered"]);
+
 /**
  * Writes Core's answer to a decision that ran no tool as a step of its own:
  * `NNNN-answer-amend_draft/`, `NNNN-answer-unusable/` for a decision Core
@@ -140,7 +143,7 @@ export function automationStudioLlmStepLogAnswer(
   const code = typeof row.resultCode === "string" ? row.resultCode : undefined;
   const refusedDecision = row.decision === "unusable" && !(code !== undefined && automationStudioLlmProviderUnanswered([code]));
   const repeat = !amendment && code !== undefined && REPEAT_REFUSALS.has(code);
-  const refusedCall = repeat || (row.decision === "tool_call" && code !== undefined && ANSWERED_REQUESTS.has(code));
+  const refusedCall = repeat || (row.decision === "tool_call" && code !== undefined && (ANSWERED_REQUESTS.has(code) || LOOP_DECISION_REFUSALS.has(code)));
   const refused = refusedDecision || refusedCall;
   if (!amendment && !refused) return undefined;
   let step: AutomationStudioLlmStepLogAnswerStep | undefined;

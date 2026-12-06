@@ -82,4 +82,21 @@ describe("EnvironmentRunViews", () => {
     expect(views.resolve(SCOPE, current, id, "press")).toMatchObject({ ok: false, code: "environment.node.not_shown" });
     views.release(SCOPE);
   });
+
+  it("preserves identical short node hashes across repeated SPA revisits without growing suffix lengths", () => {
+    const views = new EnvironmentRunViews(SHOP);
+    const searchControl = (ref: string): EnvironmentNode => addButton(ref, "Search crates");
+    const home = (index: number) => view(searchControl(`home-${index}`), addButton(`crate-${index}`, `Crate ${index}`));
+    const details = (index: number) => view(addButton(`back-${index}`, `Details ${index}`));
+
+    const firstShown = views.present(SCOPE, home(0)).text;
+    const firstId = idOf(firstShown, "Search crates");
+    expect(firstId).toHaveLength(5);
+
+    for (let visit = 1; visit <= 4; visit += 1) {
+      views.present(SCOPE, details(visit));
+      const revisited = views.present(SCOPE, home(visit)).text;
+      expect(idOf(revisited, "Search crates")).toBe(firstId);
+    }
+  });
 });

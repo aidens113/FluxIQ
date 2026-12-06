@@ -119,4 +119,5 @@ export { automationStudioResultVerdictFromDiagnosis } from "./from-diagnosis.ts"
 export { automationStudioResultKeptRowsFlagged } from "./kept/index.ts";
 export { automationStudioResultObservation } from "./observation.ts";
 export { automationStudioResultVerdict } from "./result-verdict.ts";
+export { automationStudioResultMatchKeptRow, automationStudioResultVerifyDiagnosisDefects, type AutomationStudioDefectVerificationSummary, type AutomationStudioDroppedDefectReason, type AutomationStudioVerifiedDefectsResult } from "./verify-defects.ts";
 export type { AutomationStudioResultVerdictInput } from "./types.ts";

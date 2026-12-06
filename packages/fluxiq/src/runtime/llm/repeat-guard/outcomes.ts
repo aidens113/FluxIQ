@@ -279,7 +279,7 @@ import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { automationStudioLlmEvidenceCanonicalJson } from "../evidence-loop-decision.ts";
 import { automationStudioLlmEvidenceResendAdmission } from "./resend-admission.ts";
-import { automationStudioLlmEvidenceRetriesLater } from "./retry-later.ts";
+import { automationStudioLlmEvidenceRetriesLater, automationStudioLlmFailureIsViewNotSettled } from "./retry-later.ts";
 import { automationStudioLlmEvidenceSearchStreak, type AutomationStudioLlmEvidenceSearchStreak } from "./searching.ts";
 import { automationStudioLlmEvidenceTimingFree, type AutomationStudioLlmEvidenceTimingOf } from "./timing-free.ts";
 import { automationStudioLlmEvidenceCallWritten } from "./written-call.ts";
@@ -430,6 +430,8 @@ export type AutomationStudioLlmEvidenceRepeatGuard = AutomationStudioLlmEvidence
   amendmentBlocks(signature: string, draft: string): AutomationStudioLlmEvidenceRepeatedOutcome | undefined;
   /** Clears remembered refusals/outcomes for one tool id (for example `core.set_result_processing` after a reset or change of approach). */
   clearTool?(toolId: string): void;
+  /** Consecutive identical `environment.view_not_settled` failures recorded on the current unchanged view digest. */
+  viewNotSettledStreak?(): number;
 };
 
 /**
@@ -486,6 +488,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   let latest: string | undefined;
   let refusedInARow = 0;
   let lastRefused = Number.NEGATIVE_INFINITY;
+  let unsettledStreak: { state: string; count: number } | undefined;
   // What a call is answered against besides its page: the draft a part run runs.
   const against = (toolId: string): string => options.draftOf?.(toolId) ?? "";
   const key = (toolId: string, input: JsonObject, state: string): string => `${toolId}\u0000${state}\u0000${against(toolId)}\u0000${automationStudioLlmEvidenceCanonicalJson(automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).asks)}`;
@@ -497,12 +500,17 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     ...searching,
     seen(state) {
       latest = state;
+      if (unsettledStreak && unsettledStreak.state !== state) unsettledStreak = undefined;
     },
     moved() {
       latest = undefined;
+      unsettledStreak = undefined;
     },
     state() {
       return latest;
+    },
+    viewNotSettledStreak() {
+      return unsettledStreak?.count ?? 0;
     },
     recorded(call) {
       const state = call.stateBefore ?? latest;
@@ -527,6 +535,12 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       // A check ran nothing: no outcome of its input to record (run `run-mux74k5q-1c3c2127`, C3).
       // Nor did a rerun whose place could not be reached: its input never reached the target (run `run-mwc60eal-4c9fdf6f`).
       if (call.checked === true || call.unrun === true) return;
+      const unchangedView = state !== undefined && (call.stateAfter === undefined || call.stateAfter === state);
+      if (unchangedView && automationStudioLlmFailureIsViewNotSettled(call)) {
+        unsettledStreak = unsettledStreak?.state === state ? { state, count: unsettledStreak.count + 1 } : { state, count: 1 };
+      } else {
+        unsettledStreak = undefined;
+      }
       // A call that met a precondition an earlier refusal named lifted it, wherever that refusal was keyed (header, t587).
       const metPrecondition = !call.refused && met(call);
       if (state === undefined) return;
@@ -551,7 +565,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       // A call that met a precondition changed the build's state, whatever its page digest says (header, t587).
       // Likewise, a non-lasting advance action that added unseen lines to the view moved the viewport forward.
       const changedNothing = !viewAdvance && (!call.effectApplied || (!metPrecondition && call.stateAfter !== undefined && call.stateAfter === state));
-      const retryLater = automationStudioLlmEvidenceRetriesLater(call);
+      const retryLater = automationStudioLlmEvidenceRetriesLater(call, { consecutiveUnchangedViewNotSettled: unsettledStreak?.count });
       const at = key(call.toolId, call.input, state);
       // A refusal that invites its resend, the first under this key: no failure, so the identical call runs once more (header, t650).
       if (call.refused && resends.admits(at, call.answer)) {

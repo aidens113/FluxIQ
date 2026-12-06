@@ -138,6 +138,6 @@ export function automationStudioLlmEvidenceRefusedCallRun(
     failure?: AutomationStudioFailureRecord | undefined; personNeeded?: true | undefined;
   }
 ): AutomationStudioLlmEvidenceLoopResult | undefined {
-  const counts = call.refused && !call.effectApplied && (call.effect === "mutate" || call.proposes === true) && !automationStudioLlmEvidenceRetriesLater(call);
+  const counts = call.refused && !call.effectApplied && (call.effect === "mutate" || call.proposes === true) && !automationStudioLlmEvidenceRetriesLater(call, { consecutiveUnchangedViewNotSettled: context.repeats?.viewNotSettledStreak?.() });
   return counts ? automationStudioLlmEvidenceRefusedOfAKind(context, iteration, `call:${call.resultCode ?? "refused"}`, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_REFUSED_CODE) : undefined;
 }

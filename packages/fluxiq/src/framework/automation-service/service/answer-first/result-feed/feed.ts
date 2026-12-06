@@ -54,7 +54,7 @@ import { stableJson } from "../../stable-json.ts";
 import type { AutomationStudioRecordBatch } from "../../../../../engine/automation/contracts.ts";
 import { automationStudioFlowDraftStepId, automationStudioFlowDraftStepIsAction, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
-import type { AutomationStudioFlowLessSummary, AutomationStudioResultEvidenceBundle, AutomationStudioResultEvidencePage, AutomationStudioResultEvidenceProcessing, AutomationStudioResultEvidenceSourceRef } from "../../../../../runtime/result-verification/index.ts";
+import { automationStudioResultHeldColumn, type AutomationStudioFlowLessSummary, type AutomationStudioResultEvidenceBundle, type AutomationStudioResultEvidencePage, type AutomationStudioResultEvidenceProcessing, type AutomationStudioResultEvidenceSourceRef } from "../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstResultCoverage } from "../result/index.ts";
 import { automationStudioAnswerFirstResultPort, automationStudioAnswerFirstResultStepHolder, type AutomationStudioAnswerFirstResultEvent, type AutomationStudioAnswerFirstResultPort, type AutomationStudioAnswerFirstResultRead, type AutomationStudioAnswerFirstResultStepRef } from "../result/index.ts";
 import { automationStudioAnswerFirstProcessedRows, automationStudioAnswerFirstReadSchema, type AutomationStudioAnswerFirstRowCall, type AutomationStudioAnswerFirstRowsStored, type AutomationStudioAnswerFirstRowsSummary } from "../rows/index.ts";
@@ -71,6 +71,7 @@ import type { AutomationStudioAnswerFirstResultReadiness } from "./readiness.ts"
 import { automationStudioAnswerFirstResultSourceState } from "./source-state.ts";
 import { automationStudioAnswerFirstResultReplacements } from "./replacements.ts";
 import { readAutomationStudioAnswerFirstResultEvidence } from "./read-evidence.ts";
+import { automationStudioAnswerFirstIsIncompatibleFollowUp } from "./follow-up-compatibility.ts";
 import { automationStudioAnswerFirstListContinuation, automationStudioAnswerFirstListMoveOf, automationStudioAnswerFirstListMovePaging } from "./list-move.ts";
 import { automationStudioAnswerFirstListPagerEvents } from "./list-pager.ts";
 import { automationStudioAnswerFirstReadPlaces } from "./place-of.ts";
@@ -240,39 +241,16 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     legacyRefusal = undefined;
     stage.clear();
   };
-  const isIncompatibleFollowUp = (now: Extract<AutomationStudioAnswerFirstResultIntent, { kind: "add" }>, call: AutomationStudioAnswerFirstRowCall, read: AutomationStudioAnswerFirstResultRead): boolean => {
-    if (now.intermediate) return false;
-    const priorGroup = port.outputGroup();
-    const priorOutput = priorGroup.at(-1);
-    const priorCaptures = priorGroup.flatMap((step) => step.pages);
-    if (!priorOutput || !priorCaptures.some((entry) => entry.kept.length > 0)) return false;
-    const incomingWrites = withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value).writes;
-    const priorCols = new Set([
-      ...priorGroup.flatMap((step) => Object.keys(step.reads.fields)),
-      ...priorCaptures.flatMap((entry) => entry.kept.flatMap((row) => Object.keys(row)))
-    ]);
-    const incomingCols = new Set([
-      ...Object.keys(read.version.fields),
-      ...read.kept.flatMap((row) => Object.keys(row))
-    ]);
-    if (read.version.listKey === undefined) {
-      if (incomingWrites !== undefined) return false;
-      const priorRowsCount = priorCaptures.reduce((sum, entry) => sum + entry.kept.length, 0);
-      const scalarIncoming = read.kept.length <= 1 && incomingCols.size <= 1;
-      return (priorRowsCount > 1 || priorCols.size > 1) && scalarIncoming;
-    }
-    const sameOutput = (incomingWrites?.datasetId ?? undefined) === (priorOutput.writes?.datasetId ?? undefined);
-    if (!(sameOutput || incomingWrites?.append === true)) return false;
-    if (incomingWrites?.datasetId !== undefined && !incomingWrites.append) return false;
-    if (!priorGroup.some((step) => step.reads.listKey !== undefined)) return false;
-    if (priorGroup.some((step) => step.reads.listKey === read.version.listKey)) return false;
-    const overlap = [...priorCols].some((col) => incomingCols.has(col));
-    const contractCols = port.ledger().contract.sure ? port.ledger().contract.columns : [];
-    const processingCols = stage.processing()?.columns ?? [];
-    const required = [...contractCols, ...processingCols].filter((col) => priorCols.has(col));
-    const missingRequired = required.some((col) => !incomingCols.has(col));
-    return !overlap || missingRequired || read.kept.length === 0;
-  };
+  const isIncompatibleFollowUp = (now: Extract<AutomationStudioAnswerFirstResultIntent, { kind: "add" }>, call: AutomationStudioAnswerFirstRowCall, read: AutomationStudioAnswerFirstResultRead): boolean =>
+    automationStudioAnswerFirstIsIncompatibleFollowUp({
+      intermediate: now.intermediate,
+      priorGroup: port.outputGroup(),
+      incomingWrites: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value).writes,
+      read,
+      schemas,
+      sureContractColumns: port.ledger().contract.sure ? port.ledger().contract.columns : undefined,
+      processingColumns: stage.processing()?.columns
+    });
   const isLook = (source: string | undefined): boolean => source !== undefined && port.ledger().looks.some((look) => look.source === source);
   /**
    * A kept step that reads a list: one the ledger met, one written with a read's columns, a look the draft took, one the
@@ -318,7 +296,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
         return EMPTY;
       }
       // A row repeated whole on two pages is one row, as the store's default processing counts it.
-      const columns = answer.columns.length ? answer.columns : [...new Set(group.flatMap((step) => Object.keys(step.reads.fields)))];
+      const columns = answer.columns.length ? answer.columns : [...groupColumns(group)];
       const schema = retainedSchema();
       // Pages read by several extractions of one list are deduped on the fields they all hold (`./shared-fields.ts`, t1091),
       // unless their schemas declare a primary key, which is the identity they already agree on.
@@ -737,8 +715,13 @@ function processed(rows: readonly JsonObject[], columns: readonly string[], decl
   // column remain two listings; a declared dedupe (including false) and sort run against those full rows too.
   // The kept rows' own values that processing read stay beside the asked columns for the judge (`./kept-key-rows.ts`, t1072).
   const keptRows = made && effectiveProcessing ? automationStudioAnswerFirstKeptKeyRows(made.retainedRows, effectiveProcessing, shown, now) : undefined;
+  const sourceKey = (row: JsonObject, column: string): string | undefined =>
+    Object.hasOwn(row, column) ? column : automationStudioResultHeldColumn(column, Object.keys(row));
   return {
-    rows: shaped.map((row) => Object.fromEntries(shown.filter((column) => Object.hasOwn(row, column)).map((column) => [column, row[column]!]))),
+    rows: shaped.map((row) => Object.fromEntries(shown.flatMap((column) => {
+      const key = sourceKey(row, column);
+      return key === undefined ? [] : [[column, row[key]!]];
+    }))),
     columns: shown.map((id) => ({ id, label: id })),
     ...(made && effectiveProcessing ? { account: { declared: effectiveProcessing, account: made.account, ...(keptRows ? { keptRows } : {}) } } : {})
   };

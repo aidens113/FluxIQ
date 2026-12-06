@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
+import { bindServerSettings } from "../../../../platform/server-settings/index.ts";
 import { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID, automationStudioLlmLoopDecisionTool } from "../../loop-decision/index.ts";
 import { runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput } from "../../index.ts";
 import { automationStudioLlmLoopAttemptRecord, type AutomationStudioLlmLoopSignal } from "../../repeat-guard/index.ts";
@@ -48,13 +49,13 @@ function run(decide: ReturnType<typeof vi.fn>, extra: Partial<AutomationStudioLl
 }
 
 describe("a caught repeat asks the model to decide", () => {
-  it("exposes core.loop_decision only while a loop check is waiting, and the steer names the repeat, how often, and what each came back with", async () => {
-    const decide = script([decided(3, { decision: "continue", why: "waiting for page update" })]);
+  it("keeps core.loop_decision constant in offered tools for prompt-cache stability, refuses when no check is waiting, and names the repeat in the steer", async () => {
+    const decide = script([]);
     await run(decide).ran;
-    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
+    const toolsAt = (index: number) => (decide.mock.calls[index]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId);
+    expect(toolsAt(0)).toContain("core.loop_decision");
     const steer = noteAt(decide, 2, "core.loop_check");
-    expect((decide.mock.calls[2]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
-    expect((decide.mock.calls[3]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
+    expect(toolsAt(2)).toEqual(toolsAt(0));
     expect(steer).toMatchObject({ pattern: "near_repeat", repeats: 2, toolIds: ["press"] });
     expect(String(steer?.instruction)).toContain("same call to press on the same view 2 times");
     expect(String(steer?.instruction)).toContain("your next decision is a call to core.loop_decision");
@@ -64,12 +65,31 @@ describe("a caught repeat asks the model to decide", () => {
     ] });
   });
 
+  it("keeps tools constant after continue and refuses core.loop_decision when no repeat check is pending", async () => {
+    const decide = vi.fn();
+    decide
+      .mockResolvedValueOnce(decided(1, { decision: "continue", why: "testing unrequested call" }))
+      .mockResolvedValueOnce(press(2))
+      .mockResolvedValueOnce(press(3))
+      .mockResolvedValueOnce(decided(4, { decision: "continue", why: "waiting for update" }))
+      .mockResolvedValueOnce(decided(5, { decision: "change_approach", approach: "still unrequested" }))
+      .mockResolvedValue(done);
+    await run(decide).ran;
+    const toolsAt = (index: number) => (decide.mock.calls[index]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId);
+    expect(toolsAt(0)).toContain("core.loop_decision");
+    expect(toolsAt(1)).toEqual(toolsAt(0));
+    expect(toolsAt(3)).toEqual(toolsAt(0));
+    expect(toolsAt(4)).toEqual(toolsAt(0));
+    expect(noteAt(decide, 1, "core.loop_decision")).toMatchObject({ ok: false, code: "core.loop_decision.not_requested" });
+    expect(noteAt(decide, 5, "core.loop_decision")).toMatchObject({ ok: false, code: "core.loop_decision.not_requested" });
+  });
+
   // Every loop is offered its own decision now (t1056): no count ends a loop with no loop signal either, so it is
   // steered and decides how to go on. Only asking the person, which nobody can carry out from there, is left out.
-  it("is offered when caught where nobody can carry an ask_person out, without ask_person", async () => {
+  it("is offered where nobody can carry an ask_person out, without ask_person", async () => {
     const decide = script([]);
     await run(decide, { loopSignal: undefined }).ran.catch(() => undefined);
-    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
+    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
     expect((decide.mock.calls[2]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
     const ask = noteAt(decide, 2, "core.loop_check")?.decide as { offered?: unknown; instruction?: unknown } | undefined;
     expect(ask?.offered).not.toContain("ask_person");
@@ -222,10 +242,10 @@ describe("what the Lab sees of a decision", () => {
   const directory = { path: "" };
   beforeEach(() => {
     directory.path = mkdtempSync(join(tmpdir(), "loop-decision-steps-"));
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory.path;
+    bindServerSettings({ values: { "server.llmStepLogDir": directory.path }, from: "loop-decision.test" });
   });
   afterEach(() => {
-    delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
+    bindServerSettings({ values: {} });
     rmSync(directory.path, { recursive: true, force: true });
   });
 
@@ -236,5 +256,22 @@ describe("what the Lab sees of a decision", () => {
     const meta = JSON.parse(readFileSync(join(directory.path, folders[0]!, "meta.json"), "utf8")) as JsonObject;
     expect(meta).toMatchObject({ kind: "loop_decision", decision: "change_approach", pattern: "near_repeat", repeats: 2, toolIds: ["press"] });
     expect(meta).toMatchObject({ offered: ["continue", "change_approach", "finish_with_best"], askPerson: "after_change_approach", approachesChanged: 0 });
+  });
+
+  it("writes a visible answer step and index row with feedback when ask_person validation rejects missing why (MDN 0060)", async () => {
+    await run(script([decided(3, { decision: "ask_person", question: "What next?" })])).ran;
+    const folders = readdirSync(directory.path).filter((name) => /^\d{4,}-answer-core\.loop_decision$/u.test(name));
+    expect(folders).toHaveLength(1);
+    const result = JSON.parse(readFileSync(join(directory.path, folders[0]!, "result.json"), "utf8")) as {
+      verdict: string;
+      resultCode: string;
+      feedback: Array<{ toolId: string; value: { ok: boolean; code: string; instruction: string } }>;
+    };
+    expect(result.verdict).toBe("refused");
+    expect(result.resultCode).toBe("core.loop_decision.invalid");
+    expect(result.feedback.some((entry) => entry.toolId === "core.loop_decision" && entry.value.code === "core.loop_decision.invalid" && entry.value.instruction.includes("ask_person needs why"))).toBe(true);
+    const index = readFileSync(join(directory.path, "index.md"), "utf8");
+    expect(index).toContain("answer");
+    expect(index).toContain("core.loop_decision");
   });
 });

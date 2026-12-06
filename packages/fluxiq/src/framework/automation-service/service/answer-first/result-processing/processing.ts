@@ -94,7 +94,7 @@ export function automationStudioAnswerFirstResultProcessingCall(
 export function automationStudioAnswerFirstStepsWithResultProcessing(run: Pick<AttemptRun, "result" | "resultProcessing" | "steps">): AutomationStudioFlowDraftStep[] {
   const declared = run.result.processingDeclaration() === undefined ? run.resultProcessing?.[AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY] : run.result.storedProcessing();
   if (!declared) return run.steps;
-  const output = new Set(run.result.port.outputGroup().map((step) => step.id));
+  const output = new Set(run.result.port.outputGroup().flatMap((step) => [step.id, ...step.folded.map((folded) => folded.id)]));
   const schema = declared.declaration === undefined ? undefined : run.result.collected()?.schema;
   return run.steps.map((step) => (output.has(run.result.idOf(step)) ? withResultProcessing(step, declared, schema) : step));
 }

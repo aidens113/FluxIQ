@@ -125,7 +125,7 @@ describe("EnvironmentNodeIds", () => {
     expect(idOf(secondLight, after)).toBe(idOf(firstLight, before));
   });
 
-  it("retires a removed node's id for the rest of the run, and lookup says so", () => {
+  it("retires a removed node's id while absent, and preserves its identical hash cleanly across repeated SPA revisits", () => {
     const run = fresh();
     const nodes = menu();
     const first = run.assign(view(...nodes));
@@ -136,13 +136,16 @@ describe("EnvironmentNodeIds", () => {
     expect(run.lookup(idOf(first, nodes[0] as EnvironmentNode) ?? "")).toEqual({ status: "current", node: nodes[0] });
     expect(run.lookup("nzzzz")).toEqual({ status: "unknown" });
 
-    const back = kioskNode("r2", "button", "Refund", 2, { attributes: { handle: "refund" } });
-    const third = run.assign(view(...remaining, back));
-    const backId = idOf(third, back) ?? "";
-    expect(backId).not.toBe(refundId);
-    expect(backId.startsWith(refundId)).toBe(true);
-    expect(run.lookup(refundId)).toEqual({ status: "retired" });
-    expect(run.lookup(backId)).toEqual({ status: "current", node: back });
+    // Navigating away and back repeatedly must preserve the exact short hash without suffix growth (crates.io / arXiv).
+    for (let visit = 0; visit < 4; visit += 1) {
+      run.assign(view(...remaining));
+      expect(run.lookup(refundId)).toEqual({ status: "retired" });
+      const back = kioskNode(`r2-visit-${String(visit)}`, "button", "Refund", 2, { attributes: { handle: "refund" } });
+      const backMap = run.assign(view(...remaining, back));
+      const backId = idOf(backMap, back) ?? "";
+      expect(backId).toBe(refundId);
+      expect(run.lookup(refundId)).toEqual({ status: "current", node: back });
+    }
   });
 
   it("keeps every id when the view is reordered", () => {

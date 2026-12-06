@@ -2,8 +2,9 @@
 // the client reports, tried again on what it says is for now, and never again on
 // what waiting cannot change.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EnvironmentClientOutcome } from "../../../client/index.ts";
+import { VIEW_REFRESH_PROBE_TIMEOUT_MS, refreshEnvironmentUnsettledView } from "../retries/index.ts";
 import { busyKiosk, busyScreen, done, idOn, reads, savedOn } from "./busy-kiosk.ts";
 
 const SLOW = 20_000;
@@ -223,6 +224,94 @@ describe("an environment call's retries", () => {
     expect(out.effectApplied).toBe(true);
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(probes.filter((p) => p.actionType === "wiki.wait_for_text")).toHaveLength(1);
-    expect(probes[0]!.timeoutMs).toBe(3_250);
+    expect(probes[0]!.timeoutMs).toBe(VIEW_REFRESH_PROBE_TIMEOUT_MS);
   }, SLOW);
+
+  it("waits cleanly for a 4.8s large-document probe without queuing overlapping probes", async () => {
+    const { defineEnvironment, environmentNodeId } = await import("@fluxiq/contracts/environment-nodes");
+    const { z } = await import("@fluxiq/sdk");
+    const { environmentNodeRules } = await import("../../../../../runtime/environment-nodes/index.ts");
+    const { createEnvironmentDispatcher } = await import("../../../dispatch/index.ts");
+    const { environmentNames } = await import("../../../names/index.ts");
+    const { fakeKioskClient } = await import("../../../tests/fake-client.ts");
+    const { EnvironmentRunViews } = await import("../../index.ts");
+    const { EnvironmentViewStore } = await import("../../../views/index.ts");
+
+    const env = defineEnvironment({
+      id: "docview",
+      title: "DocView",
+      runtime: "kiosk",
+      attributes: { role: { weight: 10, showToModel: true }, text: { weight: 20, showToModel: true, modelFormat: "quoted" } },
+      identity: { idFrom: ["role", "text"] },
+      actions: {
+        tap: { description: "Tap control.", params: z.object({ target: environmentNodeId() }) },
+        wait_for_text: { description: "Wait for text.", params: z.object({ text: z.string().min(1) }) }
+      },
+      guidance: { instructions: "Read document." }
+    });
+    const unsettledView = { settled: false, nodes: [{ ref: "r-btn", attributes: { role: "button", text: "Read" }, actions: ["tap"] }] };
+    const settledView = { settled: true, nodes: unsettledView.nodes };
+    const client = fakeKioskClient("docview");
+    let resolveProbe!: (outcome: EnvironmentClientOutcome) => void;
+    const dispatched: Array<{ actionType: string; timeoutMs?: number | undefined }> = [];
+    client.execute = (_sessionId, command) => {
+      dispatched.push({ actionType: command.actionType, timeoutMs: command.timeoutMs });
+      return new Promise<EnvironmentClientOutcome>((resolve) => {
+        resolveProbe = resolve;
+      });
+    };
+    const names = environmentNames(env);
+    const rules = environmentNodeRules(env);
+    const store = new EnvironmentViewStore(env, names, client);
+    store.listen();
+    const views = new EnvironmentRunViews(rules);
+    const context = {
+      environment: env,
+      names,
+      rules,
+      store,
+      port: client,
+      views,
+      dispatch: createEnvironmentDispatcher({ environment: env, rules, names, store, port: client })
+    };
+
+    client.sendView(unsettledView);
+    const sessionId = client.sessions()[0]!.sessionId;
+
+    vi.useFakeTimers();
+    try {
+      const seenA: unknown[] = [];
+      const seenB: unknown[] = [];
+      const abortA = new AbortController();
+
+      // Start first probe; abort caller A early while capture (~4.8s) is still in flight; caller B arrives before completion.
+      const waitA = refreshEnvironmentUnsettledView(context, sessionId, seenA, abortA.signal);
+      await vi.advanceTimersByTimeAsync(1_000);
+      abortA.abort();
+      await waitA;
+
+      const waitB = refreshEnvironmentUnsettledView(context, sessionId, seenB);
+      // Advance past the old 3,250 ms abort cutoff up to 4,800 ms without aborting the capture probe.
+      await vi.advanceTimersByTimeAsync(3_800);
+      expect(dispatched).toHaveLength(1);
+      expect(dispatched[0]!.timeoutMs).toBe(VIEW_REFRESH_PROBE_TIMEOUT_MS);
+
+      resolveProbe({ status: "answered", result: { commandId: "cmd.probe.1", status: "succeeded", payload: { view: settledView } } });
+      await waitB;
+
+      expect(store.latest(sessionId)?.settled).toBe(true);
+      expect(seenB.length).toBeGreaterThan(0);
+
+      // Once the active probe finishes and the view becomes unsettled again, a new probe can be sent cleanly.
+      client.sendView(unsettledView);
+      const seenC: unknown[] = [];
+      const waitC = refreshEnvironmentUnsettledView(context, sessionId, seenC);
+      expect(dispatched).toHaveLength(2);
+      resolveProbe({ status: "answered", result: { commandId: "cmd.probe.2", status: "succeeded", payload: { view: settledView } } });
+      await waitC;
+      expect(store.latest(sessionId)?.settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

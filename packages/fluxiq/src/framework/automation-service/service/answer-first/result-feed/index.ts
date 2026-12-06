@@ -6,6 +6,7 @@
 // into the draft brings back with it (`./returned-pages.ts`, t1085), and the fields reads of one list by several
 // extractions share, which say when two of their rows are one (`./shared-fields.ts`, t1091).
 export * from "./feed.ts";
+export * from "./follow-up-compatibility.ts";
 export * from "./left-reads.ts";
 export * from "./kept-key-rows.ts";
 export * from "./list-move.ts";

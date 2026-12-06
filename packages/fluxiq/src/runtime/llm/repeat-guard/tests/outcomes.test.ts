@@ -354,4 +354,29 @@ describe("what a call did on the page it found", () => {
     guard.recorded(call({ callId: "c3", stateBefore: "s_clean", stateAfter: "s_clean", refused: true, effectApplied: false }));
     expect(guard.blocks("core.run_node", call().input, "s_clean")).toMatchObject({ callId: "c3", outcome: "failed" });
   });
+
+  it("stops exempting >= 3 consecutive identical environment.view_not_settled failures on an unchanged view digest (Wikipedia)", () => {
+    const viewNotSettled: AutomationStudioFailureRecord = { category: "unexpected_state", code: "environment.view_not_settled", retryable: true, effect: "unacted", transient: true };
+    expect(automationStudioLlmEvidenceRetriesLater({ effectApplied: false, failure: viewNotSettled }, { consecutiveUnchangedViewNotSettled: 2 })).toBe(true);
+    expect(automationStudioLlmEvidenceRetriesLater({ effectApplied: false, failure: viewNotSettled }, { consecutiveUnchangedViewNotSettled: 3 })).toBe(false);
+
+    const guard = automationStudioLlmEvidenceRepeatGuard();
+    const unsettled = (callId: string) => call({ callId, stateBefore: "d_wiki", stateAfter: "d_wiki", refused: true, effectApplied: false, resultCode: "environment.view_not_settled", failure: viewNotSettled });
+    guard.recorded(unsettled("c1"));
+    expect(guard.blocks("core.run_node", call().input, "d_wiki")).toBeUndefined();
+    expect(guard.viewNotSettledStreak?.()).toBe(1);
+    guard.recorded(unsettled("c2"));
+    expect(guard.blocks("core.run_node", call().input, "d_wiki")).toBeUndefined();
+    expect(guard.viewNotSettledStreak?.()).toBe(2);
+    guard.recorded(unsettled("c3"));
+    expect(guard.viewNotSettledStreak?.()).toBe(3);
+    expect(guard.blocks("core.run_node", call().input, "d_wiki")).toMatchObject({ callId: "c3", outcome: "failed", resultCode: "environment.view_not_settled" });
+
+    // A changed view digest resets the streak so transient retries work again on the new view.
+    guard.recorded(call({ callId: "c4", stateBefore: "d_wiki", stateAfter: "d_wiki_next", refused: true, effectApplied: false, resultCode: "environment.view_not_settled", failure: viewNotSettled }));
+    expect(guard.viewNotSettledStreak?.()).toBe(0);
+    guard.recorded(call({ callId: "c5", stateBefore: "d_wiki_next", stateAfter: "d_wiki_next", refused: true, effectApplied: false, resultCode: "environment.view_not_settled", failure: viewNotSettled }));
+    expect(guard.viewNotSettledStreak?.()).toBe(1);
+    expect(guard.blocks("core.run_node", call().input, "d_wiki_next")).toBeUndefined();
+  });
 });

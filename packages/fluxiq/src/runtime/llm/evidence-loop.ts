@@ -383,14 +383,10 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // The framework's draft, composed again after the model's edits (`../flow-authoring/draft/amendment/edits/`).
     composeDraft
   };
-  // The offered tool list is fixed across normal turns for prompt-cache stability (t1147, t1153), while `core.loop_decision` is exposed only while a loop check is actively waiting for a decision.
-  const allOffered = tools.filter((tool) => runFlow.offered(tool)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
-  const fixedOffered = () => handling.loops.record.awaitingDecision
-    ? allOffered
-    : allOffered.filter((tool) => tool.toolId !== AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID);
+  // The offered tool list is fixed for the whole loop (t1147, t1153): Anthropic renders tools first in its prompt-cache prefix, so removing or re-adding `core.loop_decision` or an `after_mutation` tool mid-run discards the cache. Handler & admission checks gate calls instead.
+  const fixedOffered = tools.filter((tool) => runFlow.offered(tool)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
   const eligibleNow = () => tools.filter((tool) =>
-    (tool.toolId !== AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID || handling.loops.record.awaitingDecision)
-    && runFlow.offered(tool)
+    runFlow.offered(tool)
     && (!automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools) || observationEpochs.get(tool.toolId) !== counters.attemptEpoch)
   );
   const admission = (decision: { toolId: string; input: JsonObject }, context: { eligibleToolIds: ReadonlySet<string>; offered: readonly AutomationStudioLlmEvidenceTool[]; withholds(toolId: string, value: JsonObject): boolean }, options: { rerunning?: boolean } = {}) => automationStudioLlmEvidenceToolAdmission({
@@ -628,7 +624,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     finalDecision = remaining !== undefined && remaining.decisionsLeft === 1 && canComplete;
     // The wrap-up (`./loop-budget.ts`): the last few decisions offer finishing
     // and amending, so a refused completion still has turns to be answered in.
-    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, tools: fixedOffered() }); const { wrappingUp } = wrapUp;
+    const wrapUp = automationStudioLlmEvidenceLoopWrapUp({ remaining, canComplete, tools: fixedOffered }); const { wrappingUp } = wrapUp;
     const offered = wrapUp.offered;
     const offers = (): AutomationStudioLlmUnusableDecisionOffers => ({ tools: offered.length > 0 && !wrappingUp, complete: canComplete, amend: canAmend }); // A wrap-up's list stays for the head of the request, not to be chosen from.
     // A reply read and still not a decision this iteration offered (`./evidence-loop/decision-refusal.ts`).

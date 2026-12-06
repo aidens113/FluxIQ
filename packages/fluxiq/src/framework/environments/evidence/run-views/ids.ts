@@ -27,6 +27,8 @@ export class EnvironmentRunIds {
   readonly #engineFor = new Map<string, string>();
   /** Every id given out in the run, in this process or the one before it. */
   readonly #given = new Set<string>();
+  /** Ids retired before a host restart whose original node attributes are absent from memory. */
+  readonly #preRestartRetired = new Set<string>();
 
   constructor(rules: EnvironmentNodeRules, key: Uint8Array) {
     this.#rules = rules;
@@ -38,22 +40,47 @@ export class EnvironmentRunIds {
   static resumed(rules: EnvironmentNodeRules, key: Uint8Array, last: { view: EnvironmentView; ids: ReadonlyMap<EnvironmentNode, string> }, given: Iterable<string>): EnvironmentRunIds {
     const run = new EnvironmentRunIds(rules, key);
     for (const id of given) run.#given.add(id);
+    const activeBeforeRestart = new Set<string>();
     for (const [node, engineId] of run.#engine.assign(last.view)) {
       const id = last.ids.get(node);
-      if (id !== undefined) run.#link(engineId, id);
+      if (id !== undefined) {
+        run.#link(engineId, id);
+        activeBeforeRestart.add(id);
+      }
+    }
+    for (const id of run.#given) {
+      if (!activeBeforeRestart.has(id)) run.#preRestartRetired.add(id);
     }
     return run;
   }
 
   /** Gives every node in the view's tree its id for this run. */
   assign(view: EnvironmentView): ReadonlyMap<EnvironmentNode, string> {
+    const assigned = [...this.#engine.assign(view).entries()];
+    const liveIds = new Set<string>();
+    const pending: Array<[EnvironmentNode, string]> = [];
     const ids = new Map<EnvironmentNode, string>();
-    for (const [node, engineId] of this.#engine.assign(view)) {
-      let id = this.#shownFor.get(engineId);
-      if (id === undefined) {
-        id = this.#given.has(engineId) ? mintEnvironmentNodeId(environmentNodeKeyParts(this.#rules, node), this.#given, this.#key) : engineId;
-        this.#link(engineId, id);
+    // Scope disambiguation to live IDs in the current view (plus pre-restart retired IDs whose attributes aren't in memory)
+    // so unmounted identical nodes revisited in a session keep identical short hashes without unbounded suffix growth.
+    for (const [node, engineId] of assigned) {
+      const shown = this.#shownFor.get(engineId);
+      if (shown !== undefined && !liveIds.has(shown)) {
+        liveIds.add(shown);
+        ids.set(node, shown);
+      } else {
+        pending.push([node, engineId]);
       }
+    }
+    for (const [node, engineId] of pending) {
+      const id = liveIds.has(engineId) || this.#preRestartRetired.has(engineId)
+        ? mintEnvironmentNodeId(
+            environmentNodeKeyParts(this.#rules, node),
+            { has: (candidate) => liveIds.has(candidate) || this.#preRestartRetired.has(candidate) },
+            this.#key
+          )
+        : engineId;
+      liveIds.add(id);
+      this.#link(engineId, id);
       ids.set(node, id);
     }
     return ids;

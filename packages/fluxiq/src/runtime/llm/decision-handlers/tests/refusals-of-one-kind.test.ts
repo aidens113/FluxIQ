@@ -149,4 +149,39 @@ describe("decisions refused for one reason, where the caller takes loop detectio
     expect(decide.mock.calls.length).toBeGreaterThan(6);
     expect(steersOf(decide).some((note) => JSON.stringify(note.toolIds) === JSON.stringify(["core.refusal_run"]))).toBe(true);
   });
+
+  it("escalates >= 3 consecutive identical environment.view_not_settled failures on an unchanged view digest instead of looping forever", async () => {
+    const signals: AutomationStudioLlmLoopSignal[] = [];
+    const decide = vi.fn();
+    for (let i = 1; i <= 10; i += 1) {
+      decide.mockResolvedValueOnce({ kind: "tool_call", callId: `act.${i}`, toolId: "press", input: { target: "Extract" } });
+    }
+    decide.mockResolvedValue(complete);
+    const executeTool = vi.fn(async () => ({
+      kind: "llm_evidence_tool_execution",
+      stateDigests: { before: "d_unsettled", after: "d_unsettled" },
+      evidence: { ok: false, code: "environment.view_not_settled" },
+      effectApplied: false,
+      resultCode: "environment.view_not_settled",
+      failure: { category: "unexpected_state", code: "environment.view_not_settled", retryable: true, effect: "unacted", transient: true },
+      draft: { actionId: "kiosk.extract", effect: "mutate", proposes: true }
+    }));
+    const ran = runAutomationStudioLlmEvidenceLoop({
+      tools: [press],
+      decide,
+      executeTool: executeTool as unknown as Parameters<typeof runAutomationStudioLlmEvidenceLoop>[0]["executeTool"],
+      dryRun: false,
+      propagateDecisionErrors: true,
+      unusableDecisions: { stalled: () => stalledError },
+      loopSignal: (signal) => {
+        signals.push(signal);
+        return "end";
+      }
+    });
+    await expect(ran).rejects.toBe(stalledError);
+    // Calls 1 and 2 retry transiently; call 3 stops being exempted and call 4 is blocked unrun + steered onto the loop ladder until escalation.
+    expect(executeTool).toHaveBeenCalledTimes(3);
+    expect(steersOf(decide).length).toBeGreaterThanOrEqual(1);
+    expect(signals.length).toBeGreaterThanOrEqual(1);
+  });
 });

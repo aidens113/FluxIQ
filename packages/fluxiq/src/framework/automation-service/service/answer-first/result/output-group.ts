@@ -39,6 +39,7 @@
 // Only draft read steps take part, so a look never does (D1), and neither does a step marked `purpose: intermediate`.
 // The steps are in draft order, the output step last (it stands last of every result read).
 import { automationStudioAnswerFirstResultOutputStep } from "./output-step.ts";
+import { automationStudioAnswerFirstResultIsRecordSeriesStep } from "./record-series.ts";
 import type { AutomationStudioAnswerFirstResultLedger, AutomationStudioAnswerFirstResultStep } from "./types.ts";
 
 /** The answer's steps in draft order, the output step last; empty where no read step is the result. */
@@ -49,10 +50,13 @@ export function automationStudioAnswerFirstResultOutputGroup(ledger: AutomationS
   const listKey = output.reads.listKey;
   const filled = output.writes?.datasetId;
   const state = latestAddress(output);
-  const sameList = listKey === undefined || state === undefined
+  const recordSeries = automationStudioAnswerFirstResultIsRecordSeriesStep(output);
+  const sameList = listKey === undefined || (!recordSeries && state === undefined)
     ? []
     : ledger.steps.filter((step) => !appended.includes(step) && !step.intermediate && step.reads.listKey === listKey && (filled === undefined || step.writes?.datasetId !== filled)
-      && step.pages.length > 0 && step.pages.every((page) => sameGroupWhere(ledger, page.where, state)));
+      && step.pages.length > 0 && (recordSeries
+        ? automationStudioAnswerFirstResultIsRecordSeriesStep(step)
+        : step.pages.every((page) => sameGroupWhere(ledger, page.where, state!))));
   return [...appended, ...sameList].sort((one, other) => at(one) - at(other));
 }
 
