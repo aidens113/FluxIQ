@@ -13,7 +13,7 @@
 //
 // It is held in a store of its own beside the Flow
 // (`runtime/service/creation-spend.ts`), and deleted when the creation ends --
-// except in a Lab-scoped run (`FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`), where
+// except when a cost ceiling (`budgetCeilingUsd`) is configured, where
 // it is the Flow's whole purse (t438; the user, 2026-10-01: "bring the ceiling
 // down to $0.1 per flow max"): it outlives the creation, the run's repair opens
 // its purse with it and writes its own spend back

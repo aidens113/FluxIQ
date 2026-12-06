@@ -35,7 +35,7 @@ import type {
 import { AutomationStudioLlmProviderError } from "../provider-contract.ts";
 import { automationStudioLlmProviderReplyAccount } from "../../models/failures/index.ts";
 import { AUTOMATION_STUDIO_LLM_DEFAULT_MAX_RESPONSE_BYTES, readAutomationStudioDeepSeekBoundedResponse } from "./bounded-read.ts";
-import { AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL, isAutomationStudioDeepSeekModel, type AutomationStudioDeepSeekModel } from "./models.ts";
+import { isAutomationStudioDeepSeekModel, resolveAutomationStudioDeepSeekModel, type AutomationStudioDeepSeekModel } from "./models.ts";
 import { isRecord } from "../provider-transport/index.ts";
 import { automationStudioDeepSeekCacheHitInputTokens, estimateAutomationStudioDeepSeekCostUsd } from "./pricing.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_CHAT_COMPLETIONS_URL } from "./provider.ts";
@@ -52,7 +52,7 @@ export type AutomationStudioDeepSeekPanelCommandOptions = {
 };
 
 export function createAutomationStudioDeepSeekPanelCommandModel(options: AutomationStudioDeepSeekPanelCommandOptions): AutomationStudioConversationModel {
-  const model = options.model ?? AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL;
+  const model = options.model ?? resolveAutomationStudioDeepSeekModel(undefined);
   if (!isAutomationStudioDeepSeekModel(model)) throw new AutomationStudioLlmProviderError("llm.provider_model_unsupported", `DeepSeek model ${String(model)} is not one Core sends to.`);
   const fetchImpl = options.fetchImpl ?? fetch;
   const maxResponseBytes = options.maxResponseBytes ?? AUTOMATION_STUDIO_LLM_DEFAULT_MAX_RESPONSE_BYTES;

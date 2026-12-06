@@ -51,17 +51,21 @@ describe("session-key provider resolver", () => {
   // t1146: the setup handed back the run cost ceiling ($0.25, or the Lab's) as the run's total and each call's worst
   // case, lowered by the Flow's stored limit, and the attempt took the lower of that and its budget, so a FluxNode run
   // of $5 was cut at $0.25. A run's money is its own purse (`answer-first/attempt-purse/`): the setup names none.
-  it("names no money, whatever the Flow stores and whatever the test scope says", () => {
-    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", "test");
-    vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", "0.1");
-    const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: ports() });
-    const metadata = { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 1, maxEstimatedCostUsdPerRunChosen: true }, llmExecutionSettings: { maxEstimatedCostUsd: 0.05 } };
-    const resolution = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, metadata })!;
-    expect(resolution).not.toHaveProperty("maxTotalEstimatedCostUsd");
-    expect(resolution).not.toHaveProperty("maxEstimatedCostUsd");
-    expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxTotalEstimatedCostUsd");
-    expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxEstimatedCostUsd");
-    expect(metadata.adaptationPolicySettings.maxEstimatedCostUsdPerRun).toBe(1);
+  it("names no money, whatever the Flow stores and whatever budgetCeilingUsd says", async () => {
+    const { bindAutomationStudioServerSettings } = await import("../runtime/run-settings/index.ts");
+    bindAutomationStudioServerSettings({ values: { budgetCeilingUsd: 0.1 }, from: "fluxiq.settings.json" });
+    try {
+      const resolve = createAutomationStudioSessionKeyProviderResolver({ ports: ports() });
+      const metadata = { adaptationPolicySettings: { maxEstimatedCostUsdPerRun: 1, maxEstimatedCostUsdPerRunChosen: true }, llmExecutionSettings: { maxEstimatedCostUsd: 0.05 } };
+      const resolution = resolve({ projectId: "p", flowId: "f", caller: { actorUserId: "u", actorSessionId: "s" }, metadata })!;
+      expect(resolution).not.toHaveProperty("maxTotalEstimatedCostUsd");
+      expect(resolution).not.toHaveProperty("maxEstimatedCostUsd");
+      expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxTotalEstimatedCostUsd");
+      expect(AUTOMATION_STUDIO_SESSION_KEY_PROVIDER_DEFAULTS).not.toHaveProperty("maxEstimatedCostUsd");
+      expect(metadata.adaptationPolicySettings.maxEstimatedCostUsdPerRun).toBe(1);
+    } finally {
+      bindAutomationStudioServerSettings({});
+    }
   });
 
   it("sizes one call to the model's whole context window", () => {

@@ -75,6 +75,7 @@ import { runWithAutomationStudioDomainReadings } from "../../../../../runtime/do
 import type { AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { runAutomationStudioDetachedCandidate, type AutomationStudioCandidateStartReceipt, type AutomationStudioCandidateVerificationIdentity } from "../../../../../runtime/flow-authoring/bootstrap/verification/index.ts";
 import type { AutomationStudioGraphExecutionOptions } from "../../../executor/index.ts";
+import { automationStudioSetting, automationStudioSettingEntry } from "../../../../../runtime/run-settings/index.ts";
 import { automationStudioResultTrailOfAttempts } from "../../../../../runtime/result-verification/index.ts";
 import { automationStudioFlowHumanness } from "../../flow-settings/index.ts";
 import type { AutomationStudioInputUseEntry } from "../../input-basis/index.ts";
@@ -263,7 +264,15 @@ function gatedOptions(ports: AutomationStudioAnswerFirstFlowRunPorts, engine: Au
   const inputs = ports.input.caller?.inputs;
   const caller = inputs ? structuredClone(inputs) : undefined;
   const port = inputUse?.(entryOf(given.inputs, caller));
-  const humanness = resolveHumanness({ runOption: ports.input.caller?.humanness, task: ports.storedHumanness?.task, flow: flowHumanness, startingValue: ports.input.humanness });
+  const settingHumanness = automationStudioSettingEntry("humanness");
+  const directHumanness = settingHumanness !== undefined && settingHumanness.via !== "startingHumanness" && typeof settingHumanness.value === "number" ? settingHumanness.value : undefined;
+  const startingHumanness = automationStudioSetting<number>("startingHumanness");
+  const humanness = resolveHumanness({
+    runOption: ports.input.caller?.humanness,
+    task: ports.storedHumanness?.task,
+    flow: flowHumanness ?? directHumanness,
+    startingValue: ports.input.humanness ?? startingHumanness
+  });
   const own: AutomationStudioGraphExecutionOptions = { ...given, referenceNow, onRecordBatch: async (batch) => {
     const stored = await ports.sink.recordBatch(batch);
     pages.captured(batch);

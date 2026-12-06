@@ -1,6 +1,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
 import { AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY } from "../../../../runtime/answer-first/attempt-purse/index.ts";
+import { automationStudioSetting } from "../../../../runtime/run-settings/index.ts";
 import { jsonObjectFromUnknown } from "../json-values.ts";
 import { finiteNumber } from "../scalar-readings/index.ts";
 
@@ -25,7 +26,9 @@ export function withAutomationStudioCostLimitChoice(merged: JsonObject, current:
   const currentSettings = jsonObjectFromUnknown(current?.adaptationPolicySettings);
   const named = patchSettings?.[AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY];
   const sent = finiteNumber(patchSettings?.maxEstimatedCostUsdPerRun);
-  const stored = finiteNumber(currentSettings?.maxEstimatedCostUsdPerRun) ?? FLUXNODE_DEFAULT_BUDGET_USD;
+  const configuredDefault = automationStudioSetting<number>("budgetUsd");
+  const defaultBudget = typeof configuredDefault === "number" && Number.isFinite(configuredDefault) && configuredDefault >= 0 ? configuredDefault : FLUXNODE_DEFAULT_BUDGET_USD;
+  const stored = finiteNumber(currentSettings?.maxEstimatedCostUsdPerRun) ?? defaultBudget;
   const chosen = typeof named === "boolean" ? named : sent !== undefined && sent !== stored ? true : currentSettings?.[AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY] === true;
   const { [AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY]: _marker, ...rest } = mergedSettings;
   return { ...merged, adaptationPolicySettings: chosen ? { ...rest, [AUTOMATION_STUDIO_COST_LIMIT_CHOSEN_KEY]: true } : rest };

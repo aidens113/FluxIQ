@@ -6,7 +6,7 @@ import type { AutomationStudioGraphExecutionOptions, AutomationStudioNodeAttempt
 import { AUTOMATION_STUDIO_CALL_SUBFLOW_DEFINITION_ID } from "../../components/automation/control-flow/index.ts";
 import { AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS } from "../../components/automation/timing/index.ts";
 import { AUTOMATION_STUDIO_MAX_RETRY_WAIT_MS, automationStudioAttemptFaultIsAbsorbed } from "./defensive/index.ts";
-import { automationStudioRunOverrides } from "../../runtime/run-overrides/index.ts";
+import { automationStudioExplicitSetting } from "../../runtime/run-settings/index.ts";
 
 /**
  * How many times one node may be attempted, and how long the run waits between
@@ -72,12 +72,12 @@ export const AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY: AutomationStudioNodeRe
  * process each read their own.
  */
 export function automationStudioRunNodeRetryPolicy(): AutomationStudioNodeRetryPolicy {
-  const frame = automationStudioRunOverrides();
-  if (!frame) return AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY;
-  const asked = frame.nodeAttempts;
   const fallback = AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY;
-  const maxAttempts = typeof asked === "number" && Number.isFinite(asked) ? Math.min(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, Math.max(fallback.maxAttempts, Math.floor(asked))) : fallback.maxAttempts;
-  const waits = writtenWaits(frame.retryWaits?.backoffMs ?? []);
+  const retries = automationStudioExplicitSetting<number>("retries");
+  const asked = typeof retries === "number" && Number.isFinite(retries) ? retries + 1 : undefined;
+  const maxAttempts = asked !== undefined ? Math.min(AUTOMATION_STUDIO_MAX_DECLARED_NODE_ATTEMPTS, Math.max(fallback.maxAttempts, Math.floor(asked))) : fallback.maxAttempts;
+  const backoff = automationStudioExplicitSetting<readonly number[]>("retryWaits.backoffMs");
+  const waits = writtenWaits(Array.isArray(backoff) ? backoff : []);
   if (maxAttempts === fallback.maxAttempts && !waits.length) return fallback;
   return { maxAttempts, backoffMs: waits.length ? waits : fallback.backoffMs };
 }

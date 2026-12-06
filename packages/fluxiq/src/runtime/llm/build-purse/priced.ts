@@ -1,5 +1,5 @@
 import type { ModelProvider } from "../../models/contracts/index.ts";
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL, isAutomationStudioAnthropicModel, isAutomationStudioDeepSeekModel } from "../../models/catalog/index.ts";
+import { resolveAutomationStudioLlmDefaultModel, automationStudioLlmProviderDefaultModel, isAutomationStudioAnthropicModel, isAutomationStudioDeepSeekModel, type AutomationStudioDeepSeekModel } from "../../models/catalog/index.ts";
 import { estimateAutomationStudioAnthropicCostUsd } from "../../models/providers/anthropic/index.ts";
 import { estimateAutomationStudioDeepSeekCostUsd } from "../../models/providers/deepseek/index.ts";
 
@@ -47,7 +47,7 @@ function defaultModelCostUsd(inputTokens: number, outputTokens: number, cacheHit
   const input = Math.max(0, Math.trunc(inputTokens));
   const output = Math.max(0, Math.trunc(outputTokens));
   const hit = Math.min(input, Math.max(0, Math.trunc(cacheHitInputTokens)));
-  const model = AUTOMATION_STUDIO_LLM_DEFAULT_MODEL;
+  const model = resolveAutomationStudioLlmDefaultModel();
   if (isAutomationStudioAnthropicModel(model)) return estimateAutomationStudioAnthropicCostUsd(input, output, hit, model);
-  return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, isAutomationStudioDeepSeekModel(model) ? model : AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL);
+  return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, isAutomationStudioDeepSeekModel(model) ? model : (automationStudioLlmProviderDefaultModel("deepseek") as AutomationStudioDeepSeekModel));
 }

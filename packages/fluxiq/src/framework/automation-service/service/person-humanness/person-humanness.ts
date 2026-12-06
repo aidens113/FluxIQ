@@ -3,6 +3,7 @@
 // imports: the host binds a reader per service (`bind`, from `programs/_shared/runtime.ts`), keyed
 // by the service object as the trial collaborators are, so the service class gains no member.
 import { resolveHumanness } from "@fluxiq/contracts/automation";
+import { automationStudioSetting } from "../../../../runtime/run-settings/index.ts";
 
 const READERS = new WeakMap<object, (userId: string) => Promise<number | null | undefined> | number | null | undefined>();
 
@@ -25,6 +26,7 @@ export class AutomationStudioPersonHumanness {
   static async startingFor(owner: object, requested: number | undefined, actorUserId: string | undefined): Promise<number | undefined> {
     const read = READERS.get(owner);
     const person = requested === undefined && actorUserId !== undefined && read !== undefined ? await read(actorUserId) : undefined;
-    return resolveHumanness({ startingValue: requested, person });
+    const configuredStarting = automationStudioSetting<number>("startingHumanness");
+    return resolveHumanness({ startingValue: requested, person: person ?? configuredStarting });
   }
 }

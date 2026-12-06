@@ -86,7 +86,7 @@ import { AutomationStudioLlmModelPacing } from "../../models/retry/index.ts";
 import { AUTOMATION_STUDIO_LLM_FLOW_LESS_JUDGE_SOURCE } from "../../llm/verification-checked/index.ts";
 import { automationStudioLlmUnboundedJsonAt } from "../../llm/provider-task/index.ts";
 import { automationStudioWhileThinking, emitAutomationStudioActivityThought } from "../../automation-activity/index.ts";
-import { automationStudioRunOverrides } from "../../run-overrides/index.ts";
+import { automationStudioExplicitSetting, automationStudioSetting } from "../../run-settings/index.ts";
 import { automationStudioResultVerificationDeadlineMs, automationStudioResultVerificationWithinDeadline } from "../deadline.ts";
 import type { AutomationStudioRunResultSummary } from "../contracts/index.ts";
 import { AUTOMATION_STUDIO_RESULT_CITATION_RULE, automationStudioResultRecordsYesRefuted } from "../cited-yes/index.ts";
@@ -169,19 +169,19 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
   // Today's race leaves a call running behind its deadline, and a call waiting on a locked key would then be paid for with nobody to read it. This deadline stops the call, and gives back what a person was waited for.
   const expiry = new AbortController();
   const signal = input.signal ? AbortSignal.any([input.signal, expiry.signal]) : expiry.signal;
-  // The check's deadline: the caller's, else the run's own (`judgeMs`), else today's derivation from the per-call timeout, which a run's `llmCallMs` replaces because the harness will use it for each call.
-  const deadlines = automationStudioRunOverrides()?.deadlines;
-  const callMs = deadlines?.llmCallMs ?? input.timeoutMs;
+  // The check's deadline: the caller's, else the configured `deadlines.judgeMs`, else today's derivation from the per-call timeout, which an explicit `deadlines.llmCallMs` replaces because the harness will use it for each call.
+  const callMs = automationStudioExplicitSetting<number>("deadlines.llmCallMs") ?? input.timeoutMs;
+  const judgeMs = automationStudioSetting<number>("deadlines.judgeMs");
   // How soon it is asked again, and how long it waited for that: no part of the deadline where a Stop can end the wait (header, t1131).
   const pace = automationStudioResultAskPace();
   const heldMs = (): number => (input.personHeldMs?.() ?? 0) + (input.signal ? pace.heldMs() : 0);
   // When the reply being waited for last showed that it was on its way; nothing between calls (header, t1131).
   let heardAt: number | undefined;
-  const silenceMs = callMs ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
+  const silenceMs = callMs ?? automationStudioSetting<number>("deadlines.llmCallMs") ?? AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS;
   const arrivingMs = (): number => (heardAt === undefined ? 0 : Math.max(0, heardAt + silenceMs + ARRIVING_GRACE_MS - performance.now()));
   // Ended as out of time, which is what a call it cuts off is then counted as (`../../models/retry/timeouts-in-a-row.ts`).
   const outOfTime = (): void => expiry.abort(new DOMException("The check reached its deadline.", "TimeoutError"));
-  const deadline = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? deadlines?.judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), heldMs, arrivingMs, outOfTime);
+  const deadline = automationStudioFlowLessJudgeDeadline(input.deadlineMs ?? judgeMs ?? automationStudioResultVerificationDeadlineMs(callMs), heldMs, arrivingMs, outOfTime);
   // A yes whose citations Core refutes is asked again, within this one check and its one deadline, until the refuted citations repeat.
   const tried = new Set<string>();
   let sentNow: AutomationStudioRunResultSummary = sent;

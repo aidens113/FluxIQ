@@ -19,7 +19,7 @@
 // user's words (2026-10-01): "bring the ceiling down to $0.1 per flow max".
 // One purse per Flow: its build, re-authors, repairs and judge all count
 // against it, in billed dollars, with no cap on output. So where the run cost
-// ceiling is Lab-scoped (`FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`) the build's
+// ceiling is configured (`budgetCeilingUsd` in server/run settings) the build's
 // body also runs under the Flow's purse (`../creation-spend.ts`,
 // `withFlowPurse`), which adds every call to the record as it settles; the
 // chat's reading is added to the record when the build opens; and the record

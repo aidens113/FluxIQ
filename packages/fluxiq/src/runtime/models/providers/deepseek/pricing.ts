@@ -11,7 +11,7 @@
 import { AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_TOTAL_TOKENS_PER_REQUEST } from "../../limits/index.ts";
 import {
   AUTOMATION_STUDIO_DEEPSEEK_BUILT_IN_DEFAULT_MODEL,
-  AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
+  automationStudioLlmProviderDefaultModel,
   resolveAutomationStudioDeepSeekModel,
   type AutomationStudioDeepSeekModel
 } from "../../catalog/index.ts";
@@ -117,7 +117,7 @@ export function estimateAutomationStudioDeepSeekCostUsd(
   inputTokens: number,
   outputTokens: number,
   cacheHitInputTokens = 0,
-  model: AutomationStudioDeepSeekModel = AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
+  model: AutomationStudioDeepSeekModel = automationStudioLlmProviderDefaultModel("deepseek") as AutomationStudioDeepSeekModel,
   atMs?: number
 ): number {
   if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(outputTokens) || outputTokens < 0) {

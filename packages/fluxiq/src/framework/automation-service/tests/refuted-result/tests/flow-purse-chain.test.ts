@@ -7,19 +7,20 @@
 // ($0.001, `../../../service/fluxnode/tests/library-lane.ts`). The ceiling is the run's `budgetUsd`, and what the chat's reading
 // already spent is the run's `context.interpretationSpend`, which the attempt folds into the same purse.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindAutomationStudioServerSettings } from "../../../../../runtime/run-settings/index.ts";
+import { SettingsBinding, SettingsPanelStore } from "../../../../settings/index.ts";
 import { LOOK_TOOL, toolCall } from "../../../service/answer-first/tests/fake-library.ts";
 import { fluxNodeHarness } from "../../../service/fluxnode/tests/harness/fluxnode-harness.ts";
 import { findLoansSpec } from "../../../service/fluxnode/tests/library-lane.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 const cleanups: (() => Promise<void>)[] = [];
-// A Lab-scoped run is the one whose calls are added to the Flow's record: the scope and ceiling are the process's, as the Lab sets them.
+// A configured `budgetCeilingUsd` opens the Flow's whole purse, so every call is added to the Flow's record.
 beforeEach(() => {
-  vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_SCOPE", "test");
-  vi.stubEnv("FLUXIQ_LLM_RUN_COST_CEILING_USD", "0.25");
+  bindAutomationStudioServerSettings({ values: { budgetCeilingUsd: 0.25 }, from: "fluxiq.settings.json" });
 });
 afterEach(async () => {
-  vi.unstubAllEnvs();
+  bindAutomationStudioServerSettings({});
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -29,6 +30,7 @@ const lookingAgain = () => Array.from({ length: 40 }, (_, index) => toolCall(`lo
 
 async function runWith(carriedUsd: number) {
   const h = await fluxNodeHarness(cleanups);
+  SettingsBinding.bind(h.service, { server: { values: { budgetCeilingUsd: 0.25 }, from: "fluxiq.settings.json" }, panel: new SettingsPanelStore() });
   const spec = findLoansSpec({ hasCheck: false, outputs: undefined, options: { judge: "off" } });
   const run = await h.start({ spec, inputs: { title: "Atlas" }, options: { budgetUsd: CEILING }, context: { interpretationSpend: { usd: carriedUsd, calls: 1 } } }, { taskProcessing: null, script: lookingAgain() });
   const ended = await run.end;

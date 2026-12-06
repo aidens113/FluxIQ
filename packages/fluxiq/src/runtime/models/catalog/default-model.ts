@@ -1,9 +1,8 @@
+import { automationStudioSetting } from "../../run-settings/read-only/index.ts";
 import { AUTOMATION_STUDIO_ANTHROPIC_BUILT_IN_DEFAULT_MODEL, isAutomationStudioAnthropicModel, type AutomationStudioAnthropicModel } from "./anthropic.ts";
 
-export const AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV = "FLUXIQ_LLM_DEFAULT_MODEL";
 export type AutomationStudioLlmModel = AutomationStudioAnthropicModel | "deepseek-flash" | "deepseek-v4-pro";
 export type AutomationStudioLlmProviderId = "deepseek" | "anthropic";
-type Environment = Readonly<Record<string, string | undefined>>;
 
 export function automationStudioLlmModelProvider(value: unknown): AutomationStudioLlmProviderId | undefined {
   if (isAutomationStudioAnthropicModel(value)) return "anthropic";
@@ -18,28 +17,40 @@ export function automationStudioLlmProviderLabel(value: AutomationStudioLlmProvi
   return value === "anthropic" ? "Anthropic (Claude)" : "DeepSeek";
 }
 
-/** A bad global default fails at startup; a valid default never changes another provider's default. */
-export function resolveAutomationStudioLlmDefaultModel(env: Environment = (globalThis as { process?: { env?: Environment } }).process?.env ?? {}): AutomationStudioLlmModel {
-  const raw = env[AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV]?.trim();
-  if (!raw) return "deepseek-flash";
+/**
+ * The explicitly configured `model` setting from the current run's settings frame or the bound
+ * server layer outside a run, read at call time; `undefined` when unset. Refuses an unknown id.
+ */
+export function automationStudioLlmNamedDefaultModel(configured?: string): AutomationStudioLlmModel | undefined {
+  const raw = (configured ?? automationStudioSetting<string>("model"))?.trim();
+  if (!raw) return undefined;
   if (automationStudioLlmModelProvider(raw)) return raw as AutomationStudioLlmModel;
-  throw new Error(`${AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV} must name a configured DeepSeek or Anthropic (Claude) model; received ${JSON.stringify(raw)}. Unset it to use the default, deepseek-flash.`);
+  throw new Error(`Setting "model" must name a configured DeepSeek or Anthropic (Claude) model; received ${JSON.stringify(raw)}. Unset it to use the default, deepseek-flash.`);
 }
 
-export const AUTOMATION_STUDIO_LLM_DEFAULT_MODEL = resolveAutomationStudioLlmDefaultModel();
+/**
+ * The effective default model at call time: the configured `model` setting when set, else Core's
+ * built-in default `deepseek-flash`. A bad configured model id throws rather than silently falling
+ * back.
+ */
+export function resolveAutomationStudioLlmDefaultModel(configured?: string): AutomationStudioLlmModel {
+  return automationStudioLlmNamedDefaultModel(configured) ?? "deepseek-flash";
+}
+
+/** Built-in default model constant (for static defaults and fixtures; runtime callers read `resolveAutomationStudioLlmDefaultModel()`). */
+export const AUTOMATION_STUDIO_LLM_DEFAULT_MODEL: AutomationStudioLlmModel = "deepseek-flash";
+
+/** Built-in Anthropic default model constant (for static defaults and fixtures; runtime callers read `automationStudioLlmProviderDefaultModel("anthropic")`). */
+export const AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL: AutomationStudioAnthropicModel = AUTOMATION_STUDIO_ANTHROPIC_BUILT_IN_DEFAULT_MODEL;
 
 /**
- * Whether `FLUXIQ_LLM_DEFAULT_MODEL` named the default, as the Lab's `--llm-model` does, rather
- * than Core falling back to its built-in one. Read once when Core loads, as the default is. A run
- * that names no model of its own runs on a named default; with none named, a task on a Claude
- * key starts on the built-in Anthropic default, Haiku (`../../llm/role-routing/starting-model.ts`).
+ * The default model for `provider`, read at call time from the current run or server settings: when
+ * the configured `model` belongs to `provider`, returns it; otherwise returns `provider`'s built-in
+ * default.
  */
-export const AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED: boolean = Boolean((globalThis as { process?: { env?: Environment } }).process?.env?.[AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV]?.trim());
-export const AUTOMATION_STUDIO_ANTHROPIC_DEFAULT_MODEL: AutomationStudioAnthropicModel = isAutomationStudioAnthropicModel(AUTOMATION_STUDIO_LLM_DEFAULT_MODEL)
-  ? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL : AUTOMATION_STUDIO_ANTHROPIC_BUILT_IN_DEFAULT_MODEL;
-
 export function automationStudioLlmProviderDefaultModel(provider: AutomationStudioLlmProviderId): AutomationStudioLlmModel {
-  if (automationStudioLlmModelProvider(AUTOMATION_STUDIO_LLM_DEFAULT_MODEL) === provider) return AUTOMATION_STUDIO_LLM_DEFAULT_MODEL;
+  const configured = resolveAutomationStudioLlmDefaultModel();
+  if (automationStudioLlmModelProvider(configured) === provider) return configured;
   return provider === "anthropic" ? AUTOMATION_STUDIO_ANTHROPIC_BUILT_IN_DEFAULT_MODEL : "deepseek-flash";
 }
 

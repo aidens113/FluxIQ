@@ -7,7 +7,7 @@ export {
   isAutomationStudioDeepSeekModel,
   automationStudioDeepSeekModelRefusal,
   resolveAutomationStudioDeepSeekModel,
-  AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV,
+  automationStudioLlmNamedDefaultModel,
   resolveAutomationStudioLlmDefaultModel,
   AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL
 } from "../../models/catalog/index.ts";

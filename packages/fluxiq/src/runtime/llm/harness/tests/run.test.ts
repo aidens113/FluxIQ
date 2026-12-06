@@ -25,6 +25,7 @@ import { AutomationStudioLlmRunBudgetLedger } from "../../run-budget.ts";
 import type { AutomationStudioLlmProvider } from "../provider.ts";
 import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../activity/index.ts";
 import { runWithAutomationStudioRunOverrides } from "../../../run-overrides/index.ts";
+import { bindAutomationStudioServerSettings } from "../../../run-settings/index.ts";
 import { runAutomationStudioLlmHarness } from "../run.ts";
 import type { AutomationStudioLlmHarnessInput, AutomationStudioLlmTaskRequest, AutomationStudioLlmTaskResult } from "../task-request.ts";
 
@@ -266,7 +267,7 @@ describe("what the harness says about a throw no adapter typed", () => {
   // t1131: a scripted model whose script was done was asked as fast as it threw (t1136).
   it("t1131 finding 12: says a long wait to the person while it stands, with what was thrown, and every wait in the step log", async () => {
     const steps = mkdtempSync(path.join(tmpdir(), "fluxiq-throw-steps-"));
-    vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", steps);
+    bindAutomationStudioServerSettings({ values: { "server.llmStepLogDir": steps }, from: "fluxiq.settings.json" });
     let asked = 0;
     const said: string[] = [];
     const stop = automationStudioActivityHub.subscribe((event) => { said.push(JSON.stringify({ label: event.label, detail: event.detail, status: event.status })); });
@@ -292,7 +293,7 @@ describe("what the harness says about a throw no adapter typed", () => {
       ]);
     } finally {
       stop();
-      vi.unstubAllEnvs();
+      bindAutomationStudioServerSettings({});
       rmSync(steps, { recursive: true, force: true });
     }
     // 1, 2 and 4 seconds are over before they could be read; 8 and 16 are said, and each ends its status.
