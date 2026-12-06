@@ -86,13 +86,16 @@ function sameAct(kept: Step, step: Step): boolean {
     && step.stateBefore !== undefined && kept.stateBefore === step.stateBefore;
 }
 
-/** Rule (b): a read of the same list, with no kept step changing anything between the two. */
+/** Rule (b): a read of the same list, with no kept act or intervening distinct read between the two. */
 function sameRead(ordered: readonly Step[], kept: Step, step: Step): boolean {
   if (kept.effect !== "observe" || step.effect !== "observe" || step.reads === undefined || kept.reads !== step.reads) return false;
   // A step not yet in the list stands after its last step, where the loop appends it.
   const at = ordered.indexOf(step);
   const [from, to] = [ordered.indexOf(kept), at < 0 ? ordered.length : at].sort((a, b) => a - b) as [number, number];
-  return !ordered.slice(from + 1, to).some((between) => between.disposition === "kept" && between.effect === "mutate");
+  return !ordered.slice(from + 1, to).some((between) =>
+    between.disposition === "kept"
+    && (between.effect === "mutate" || (between.effect === "observe" && automationStudioFlowDraftStepIsProposable(between) && between.reads !== kept.reads))
+  );
 }
 
 /** A JSON value written with its keys in order, so two equal values give one text. */

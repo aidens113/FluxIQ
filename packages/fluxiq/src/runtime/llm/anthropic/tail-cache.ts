@@ -7,25 +7,52 @@ const ANTHROPIC_CACHE_BREAKPOINTS = 4;
 const CURRENT_VIEW_TOKEN = "\"toolId\":\"core.current_view\"";
 
 /**
- * Places a leftover ephemeral cache breakpoint on the `core.current_view` block in
- * evidence-loop requests when fewer than Anthropic's four breakpoints are used.
- * Continuation judges (and same-view retries) send the exact decider blocks and then
- * read that view tail from cache instead of paying uncached (or 5x long-context) rates.
+ * Places `core.current_view` directly after the cached `head` block (before growing settled entries)
+ * and marks it ephemeral so unchanged views stay cache-hit across decisions and judge continuations,
+ * without ever exceeding Anthropic's four-breakpoint protocol limit.
  */
-export function automationStudioAnthropicCacheTailView(prepared: AutomationStudioAnthropicPreparedRequest): AutomationStudioAnthropicPreparedRequest {
+export function automationStudioAnthropicCacheTailView(
+  prepared: AutomationStudioAnthropicPreparedRequest,
+  options: { pinView?: boolean; recordPinned?: () => void } = {}
+): AutomationStudioAnthropicPreparedRequest {
   const wire = JSON.parse(prepared.body) as Record<string, unknown>;
   const messages = Array.isArray(wire.messages) ? wire.messages : undefined;
   const first = messages?.[0];
   if (!isRecord(first) || !Array.isArray(first.content)) return prepared;
   const blocks = first.content as Array<Record<string, unknown>>;
-  if (markedBreakpoints(wire) >= ANTHROPIC_CACHE_BREAKPOINTS) return prepared;
+  if (blocks.length < 3) return prepared;
   const viewIndex = blocks.findIndex((block) => typeof block.text === "string" && block.text.includes(CURRENT_VIEW_TOKEN));
-  if (viewIndex < 0) return prepared;
-  const viewBlock = blocks[viewIndex]!;
-  if (viewBlock.cache_control !== undefined || typeof viewBlock.text !== "string") return prepared;
-  const lastUserMark = blocks.map((block) => block.cache_control !== undefined).lastIndexOf(true);
-  if (viewIndex <= lastUserMark) return prepared;
-  const markedBlocks = blocks.map((block, index) => (index === viewIndex ? { ...block, cache_control: { type: "ephemeral" } } : block));
+  if (viewIndex < 1 || viewIndex >= blocks.length - 1) return prepared;
+  const totalMarks = markedBreakpoints(wire);
+  // Preserve cold requests that already fill all 4 slots via >=20 settled entries unless this attempt already pinned `core.current_view`.
+  if (options.pinView !== true && totalMarks >= ANTHROPIC_CACHE_BREAKPOINTS) return prepared;
+  const head = blocks[0]!;
+  const entries = blocks.slice(1, -1);
+  const tail = blocks[blocks.length - 1]!;
+  const viewEntryIndex = viewIndex - 1;
+  const viewBlock = entries[viewEntryIndex]!;
+  if (typeof viewBlock.text !== "string") return prepared;
+
+  const entryMarksBefore = entries.filter((entry) => entry.cache_control !== undefined).length;
+  const outerMarks = totalMarks - entryMarksBefore;
+  const entrySlots = ANTHROPIC_CACHE_BREAKPOINTS - outerMarks;
+  if (entrySlots <= 0) return prepared;
+
+  const lastSettledEntry = entries.map((entry, index) => (index < viewEntryIndex && entry.cache_control !== undefined)).lastIndexOf(true);
+  const movedEntries = [viewBlock, ...entries.filter((_, index) => index !== viewEntryIndex)];
+  const settledIndexAfter = lastSettledEntry >= 0 ? lastSettledEntry + 1 : -1;
+
+  const markedEntries = movedEntries.map((entry, index) => {
+    const raw = typeof entry.text === "string" ? entry.text : "";
+    const stripped = raw.replace(/^,/u, "");
+    const text = index === 0 ? stripped : `,${stripped}`;
+    const { cache_control: _dropped, ...rest } = entry;
+    const mark = index === 0 || (settledIndexAfter > 0 && index === settledIndexAfter && entrySlots >= 2);
+    return { ...rest, text, ...(mark ? { cache_control: { type: "ephemeral" } } : {}) };
+  });
+
+  options.recordPinned?.();
+  const markedBlocks = [head, ...markedEntries, tail];
   const updatedWire: Record<string, unknown> = { ...wire, messages: [{ ...first, content: markedBlocks }, ...messages!.slice(1)] };
   const estimatedInputBytes = Buffer.byteLength(JSON.stringify({
     tools: updatedWire.tools,

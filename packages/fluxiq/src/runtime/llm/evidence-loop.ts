@@ -733,7 +733,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     }
     if (decision.toolId === AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID) { // The model's decision about a caught repeat, carried out (`./decision-handlers/model-decision.ts`).
       const ended = await automationStudioLlmEvidenceHandleLoopDecision(handling, iteration, decision, {
-        complete: async (result) => await automationStudioLlmEvidenceHandleCompletion(handling, iteration, { kind: "complete", result }),
+        complete: async (result, options) => await automationStudioLlmEvidenceHandleCompletion(handling, iteration, { kind: "complete", result }, options),
         stall: (code) => automationStudioLlmEvidenceStallNow(handling, code),
         refusedOfAKind: (kind, issueCode) => automationStudioLlmEvidenceRefusedOfAKind(handling, iteration, kind, issueCode)
       });

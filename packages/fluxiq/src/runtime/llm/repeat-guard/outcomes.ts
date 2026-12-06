@@ -424,6 +424,8 @@ export type AutomationStudioLlmEvidenceRepeatGuard = AutomationStudioLlmEvidence
   }): void;
   /** The earlier outcome that makes this `amend_draft` decision, on the draft whose key is `draft`, a repeat to refuse before any of it runs. */
   amendmentBlocks(signature: string, draft: string): AutomationStudioLlmEvidenceRepeatedOutcome | undefined;
+  /** Clears remembered refusals/outcomes for one tool id (for example `core.set_result_processing` after a reset or change of approach). */
+  clearTool?(toolId: string): void;
 };
 
 /**
@@ -592,6 +594,13 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       refusedInARow = 0;
       lastRefused = Number.NEGATIVE_INFINITY;
       searching.acted();
+    },
+    clearTool(toolId) {
+      const prefix = `${toolId}\u0000`;
+      for (const entryKey of outcomes.keys()) if (entryKey.startsWith(prefix)) outcomes.delete(entryKey);
+      for (const entryKey of endedOn.keys()) if (entryKey.startsWith(prefix)) endedOn.delete(entryKey);
+      for (const entryKey of awaiting.keys()) if (entryKey.startsWith(prefix)) awaiting.delete(entryKey);
+      for (const entryKey of unshown.keys()) if (entryKey.startsWith(prefix)) unshown.delete(entryKey);
     }
   };
 }

@@ -87,6 +87,7 @@ export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmE
   const { decision, answer, execution, returned, effect, refused, stateBefore, stateAfter, notCounted, ranWith, targetWords } = facts;
   const { readRowsKey } = context.input;
   const rows = automationStudioLlmLoopRowDigests(execution, readRowsKey);
+  if (rows && execution.effectApplied) context.repeats.clearTool?.("core.set_result_processing");
   const call: AutomationStudioLlmLoopCall = {
     callId: decision.callId, toolId: decision.toolId, input: decision.input, context: context.contextOf(decision.toolId), stateBefore, stateAfter, effect,
     effectApplied: execution.effectApplied, refused, ...(execution.resultCode ? { resultCode: execution.resultCode } : {}), ...(rows ? { rows } : {}), answer: automationStudioLlmLoopDigest(answer),

@@ -57,6 +57,7 @@
 // duplicated past context cliffs.
 
 import { AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL } from "./judge-answer-tool.ts";
+import { automationStudioAnthropicToolAnswerNote } from "./tool-answer-note.ts";
 
 type TextBlock = { type: "text"; text: string; cache_control?: { type: "ephemeral" } };
 type Message = { role: "user" | "system"; content: string | TextBlock[] };
@@ -148,11 +149,28 @@ function referenceKey(callId: string, group: string): string {
  *
  * `pages`: keep the judge's page views (`resultSummary.pageViews`) in its message; they are left out otherwise (header).
  */
-export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStudioAnthropicDeciderPrefix, judgeSystem: string, judgeUser: string, options: { pages?: boolean } = {}): Record<string, unknown> {
-  const payload = JSON.parse(judgeUser) as { context?: { resultSummary?: { trail?: { entries?: TrailEntry[]; [key: string]: unknown }; pageViews?: unknown } } };
+export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStudioAnthropicDeciderPrefix, judgeSystem: string, judgeUser: string, options: { pages?: boolean; again?: boolean; keepAutoToolChoice?: boolean } = {}): Record<string, unknown> {
+  const payload = JSON.parse(judgeUser) as {
+    context?: {
+      resultSummary?: {
+        trail?: { entries?: TrailEntry[]; [key: string]: unknown };
+        pageViews?: unknown;
+        startView?: unknown;
+        endView?: unknown;
+        witnesses?: unknown;
+        unreadableReply?: unknown;
+      };
+    };
+  };
   const summary = payload.context?.resultSummary;
-  // The page views a judge on its own request is sent, left out where it continues the decider (header, t1089).
-  if (options.pages !== true && summary !== undefined) delete summary.pageViews;
+  // The view captures a judge on its own request is sent, left out where it continues the decider (header, t1089).
+  if (options.pages !== true && summary !== undefined) {
+    delete summary.pageViews;
+    deduplicateStateAgainstPrefix(summary, prefix.blocks);
+  }
+  if (prefix.answerTool === true && summary !== undefined && typeof summary.unreadableReply === "string") {
+    summary.unreadableReply = automationStudioAnthropicToolAnswerNote(summary.unreadableReply);
+  }
   const trail = summary?.trail;
   if (trail && Array.isArray(trail.entries)) {
     const held = new Set(prefix.callIds);
@@ -160,11 +178,23 @@ export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStu
     if (shown.length < trail.entries.length) trail.shownAbove = `${trail.entries.length - shown.length} of the attempt's calls are in its evidence above, each by the callId this trail gives, and are not repeated here.`;
     trail.entries = withLeftOutValuesRestored(trail.entries, shown);
   }
+  const judgeBlock: TextBlock = {
+    type: "text",
+    text: `\n\n${JSON.stringify(payload)}`,
+    ...(countMarks(prefix) < 4 ? { cache_control: { type: "ephemeral" } } : {})
+  };
   const messages: Message[] = [
-    { role: "user", content: [...prefix.blocks, { type: "text", text: `\n\n${JSON.stringify(payload)}` }] },
+    { role: "user", content: [...prefix.blocks, judgeBlock] },
     { role: "system", content: `${prefix.afterTools ? JUDGE_TURN_AFTER_TOOLS : JUDGE_TURN}\n\n${judgeSystem}` }
   ];
-  return { ...prefix.wire, messages };
+  const answer = AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL.name;
+  const disabledThinking = isObject(prefix.wire.thinking) && prefix.wire.thinking.type === "disabled";
+  const tools = Array.isArray(prefix.wire.tools) ? prefix.wire.tools : undefined;
+  const hasAnswerTool = tools?.some((tool) => isObject(tool) && tool.name === answer) === true;
+  const forcedToolChoice = options.again === true && prefix.answerTool === true && disabledThinking && hasAnswerTool && options.keepAutoToolChoice !== true
+    ? { type: "tool", name: answer, disable_parallel_tool_use: true }
+    : undefined;
+  return { ...prefix.wire, ...(forcedToolChoice ? { tool_choice: forcedToolChoice } : {}), messages };
 }
 
 type TrailEntry = { callId?: unknown; n?: unknown; found?: unknown };
@@ -237,4 +267,148 @@ function lookupAtPath(root: Record<string, unknown> | undefined, path: readonly 
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function countMarks(prefix: AutomationStudioAnthropicDeciderPrefix): number {
+  let total = 0;
+  for (const field of [prefix.wire.tools, prefix.wire.system]) {
+    if (!Array.isArray(field)) continue;
+    for (const item of field) if (isObject(item) && item.cache_control !== undefined) total += 1;
+  }
+  for (const block of prefix.blocks) if (block.cache_control !== undefined) total += 1;
+  return total;
+}
+
+const NODE_LINE_ID = /^( *)\[n[a-z2-7]{4,52}\] ?/gmu;
+const COVERED_BY_NODE = /\bcoveredBy \[n[a-z2-7]{4,52}\]/gu;
+const COLLAPSED_SUMMARY_LINE = /^\[run-[a-z0-9-]+\]\s+\d+\s+of\s+\d+\s+similar\b/u;
+
+type PrefixViewText = { normalized: string; lineSet: Set<string> };
+
+function normalizeViewText(text: string): string {
+  return text.replace(NODE_LINE_ID, "$1").replace(COVERED_BY_NODE, "covered").trim();
+}
+
+function viewLinesOf(normalized: string): string[] {
+  return normalized.split(/\r?\n/u).map((line) => line.trim()).filter((line) => line.length > 0 && !COLLAPSED_SUMMARY_LINE.test(line));
+}
+
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    if (value.includes("\n")) out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+    return;
+  }
+  if (isObject(value)) {
+    if (typeof value.view === "string") out.push(value.view);
+    for (const [key, item] of Object.entries(value)) {
+      if (key !== "view") collectStrings(item, out);
+    }
+  }
+}
+
+function prefixViewTexts(blocks: readonly TextBlock[]): PrefixViewText[] {
+  const texts: string[] = [];
+  for (const block of blocks.slice(1)) {
+    try {
+      const entry = JSON.parse(block.text.replace(/^,/u, "")) as { toolId?: unknown; value?: unknown };
+      if (entry.toolId === CURRENT_VIEW && isObject(entry.value) && Array.isArray(entry.value.groups)) {
+        for (const group of entry.value.groups) {
+          if (isObject(group)) collectStrings(group.value, texts);
+        }
+      } else {
+        collectStrings(entry.value, texts);
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return texts.map((text) => {
+    const normalized = normalizeViewText(text);
+    return { normalized, lineSet: new Set(viewLinesOf(normalized)) };
+  });
+}
+
+function matchPrefixView(raw: string, views: readonly PrefixViewText[]): unknown {
+  const normalized = normalizeViewText(raw);
+  const targetLines = viewLinesOf(normalized);
+  if (targetLines.length === 0 && normalized.length === 0) return undefined;
+  let bestMatched = 0;
+  let bestExtra: string[] | undefined;
+  for (const candidate of views) {
+    if (candidate.normalized === normalized) return { sameAs: CURRENT_VIEW };
+    const extra = raw.split(/\r?\n/u).filter((line) => {
+      const clean = normalizeViewText(line);
+      return clean.length > 0 && !COLLAPSED_SUMMARY_LINE.test(clean) && !candidate.lineSet.has(clean);
+    });
+    const matched = targetLines.length - extra.length;
+    if (extra.length === 0 && matched > 0) return { sameAs: CURRENT_VIEW };
+    if (matched > extra.length && matched > bestMatched) {
+      bestMatched = matched;
+      bestExtra = extra;
+    }
+  }
+  if (bestExtra !== undefined) return { sameAs: CURRENT_VIEW, additionalLines: bestExtra };
+  return undefined;
+}
+
+function collapseViewSlot(slot: unknown, views: readonly PrefixViewText[]): boolean {
+  if (!isObject(slot)) return false;
+  if (typeof slot.view === "string") {
+    const replacement = matchPrefixView(slot.view, views);
+    if (replacement !== undefined) {
+      slot.view = replacement;
+      return true;
+    }
+  }
+  if (isObject(slot.evidence)) {
+    if (typeof slot.evidence.view === "string") {
+      const replacement = matchPrefixView(slot.evidence.view, views);
+      if (replacement !== undefined) {
+        slot.evidence.view = replacement;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (typeof slot.evidence === "string") {
+    const replacement = matchPrefixView(slot.evidence, views);
+    if (replacement !== undefined) {
+      slot.evidence = replacement;
+      return true;
+    }
+  }
+  if (isObject(slot.view)) return collapseViewSlot(slot.view, views);
+  return false;
+}
+
+function slotEvidenceSnapshot(slot: unknown): string | undefined {
+  if (!isObject(slot)) return undefined;
+  const inner = isObject(slot.view) ? slot.view : slot;
+  return inner.evidence !== undefined ? JSON.stringify(inner.evidence) : undefined;
+}
+
+function deduplicateStateAgainstPrefix(
+  summary: { startView?: unknown; endView?: unknown; witnesses?: unknown },
+  blocks: readonly TextBlock[]
+): void {
+  const views = prefixViewTexts(blocks);
+  const rawEndSnapshot = slotEvidenceSnapshot(summary.endView);
+  const rawWitnesses = isObject(summary.witnesses) ? summary.witnesses : undefined;
+  const rawAfterSnapshot = rawWitnesses ? slotEvidenceSnapshot(rawWitnesses.after) : undefined;
+  if (views.length > 0) {
+    collapseViewSlot(summary.endView, views);
+    collapseViewSlot(summary.startView, views);
+    if (rawWitnesses) {
+      collapseViewSlot(rawWitnesses.before, views);
+      collapseViewSlot(rawWitnesses.after, views);
+    }
+  }
+  if (rawWitnesses && isObject(rawWitnesses.after) && rawEndSnapshot !== undefined && rawEndSnapshot === rawAfterSnapshot) {
+    const target = isObject(rawWitnesses.after.view) ? rawWitnesses.after.view : rawWitnesses.after;
+    if (isObject(target) && Object.hasOwn(target, "evidence")) target.evidence = { sameAs: "endView" };
+  }
 }

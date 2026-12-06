@@ -12,7 +12,7 @@ import { environmentOtherData, readEnvironmentAnswerData, type EnvironmentAnswer
 import { environmentSameIdentity } from "../../dispatch/index.ts";
 import { environmentRouteState } from "../../host-runtime/index.ts";
 import { environmentActionDeclaration, environmentCallConsequences, environmentCallRefusal, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
-import { environmentActionCommand, environmentCommandParameters, environmentSavedParameters } from "../../targets/index.ts";
+import { environmentActionCommand, environmentAllowsUnsettled, environmentCommandParameters, environmentSavedParameters } from "../../targets/index.ts";
 import { environmentActionReply, environmentClientSession } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
 import { environmentRefusal } from "../refusal.ts";
@@ -118,6 +118,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   let approved: { sessionId: string; nodes: Record<string, EnvironmentNode> } | undefined;
   let admitted = input.admitAct === undefined;
   let idle: Sent | undefined;
+  let dispatched: Sent | undefined;
 
   try {
     const ran = await runEnvironmentCallWithRetries<Came>({
@@ -157,21 +158,28 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const late = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
     if (late !== undefined) return late;
     if (approved !== undefined && approved.sessionId !== sessionId) return refused(environmentRefusal("environment.client_changed", `The ${environment.title} client changed while permission was asked. Nothing was done.`));
-    if (!view.settled) return refusedLazy("environment.view_not_settled", () => {
+    if (!view.settled && !environmentAllowsUnsettled(call.actionName, action)) return refusedLazy("environment.view_not_settled", () => {
       const current = store.latest(sessionId) ?? view;
       const rendering = context.views.present(scope, current);
       return environmentRefusal("environment.view_not_settled", `The ${environment.words.view} has not settled yet. Nothing was done.`, { view: rendering.text, settled: rendering.settled });
     }, () => store.latest(sessionId)?.settled === true);
     const targets = resolveEnvironmentCallTargets(context, scope, action, call, params, view);
-    if (!targets.ok) return refusedLazy(targets.refusal.resultCode ?? "", () => {
-      const current = store.latest(sessionId);
-      if (current === undefined || current === view) return targets.refusal;
-      const latest = resolveEnvironmentCallTargets(context, scope, action, call, params, current);
-      return latest.ok ? targets.refusal : latest.refusal;
-    }, () => {
-      const now = store.latest(sessionId);
-      return now !== undefined && now !== view && now.settled && resolveEnvironmentCallTargets(context, scope, action, call, params, now).ok;
-    });
+    if (!targets.ok) {
+      const targetCode = targets.refusal.resultCode ?? "";
+      if (dispatched !== undefined && (targetCode === "environment.node.changed" || targetCode === "environment.node.gone")) {
+        const lateDispatched = lateAnswer(dispatched, sessionId, view);
+        if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && !lateDispatched.came.effectUnknown) return lateDispatched;
+      }
+      return refusedLazy(targetCode, () => {
+        const current = store.latest(sessionId);
+        if (current === undefined || current === view) return targets.refusal;
+        const latest = resolveEnvironmentCallTargets(context, scope, action, call, params, current);
+        return latest.ok ? targets.refusal : latest.refusal;
+      }, () => {
+        const now = store.latest(sessionId);
+        return now !== undefined && now !== view && (now.settled || environmentAllowsUnsettled(call.actionName, action)) && resolveEnvironmentCallTargets(context, scope, action, call, params, now).ok;
+      });
+    }
     const nodes = targets.nodes;
     for (const [name, node] of Object.entries(approved?.nodes ?? {})) {
       const now = nodes[name];
@@ -209,6 +217,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     secrets.push(...environmentGivenSecrets(action, refs, view));
     const outcome = await port.execute(sessionId, environmentActionCommand(call.node, refs, ref, sent.act.lasting));
     if (outcome.status !== "answered") {
+      dispatched = outcome.status === "refused_unsent" ? undefined : sent;
       const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome });
       if (outcome.status === "unanswered") return lostAnswer({ ...sent, did: reading.did, code: outcome.code, message: `The ${environment.title} client gave no answer.` }, reading);
       return unmade({ ...sent, did: reading.did, code: outcome.code, message: `${call.node} was not sent to the ${environment.title} client. Nothing was done.` }, reading);
@@ -217,6 +226,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     if (result.view !== undefined) store.accept(sessionId, result.view);
     seen.push(store.latest(sessionId), outcome.result.payload, result.view);
     const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome, result });
+    dispatched = reading.did === "nothing" ? undefined : sent;
     return await answered({ ...sent, answer: outcome.result, result, did: reading.did }, reading, outcome.result, result, actionCall);
   }
 
@@ -230,8 +240,8 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
       if (data.status === "unread") return unread(sent, data.code, data.message);
       return { came: { ...sent, data }, ok: true };
     }
-    // A move that names where it goes did what it says wherever it lands, also where it already stood.
-    if (!sent.act.lasting && environment.trace?.viewMove?.(actionCall) === "absolute") return { came: sent, ok: true };
+    // A move that names where it goes did what it says wherever it lands, also where it already stood; a wait that succeeded did what it waited for even on an unsettled or already-ready view.
+    if (!sent.act.lasting && (environment.trace?.viewMove?.(actionCall) === "absolute" || environmentAllowsUnsettled(call.actionName, action))) return { came: sent, ok: true };
     const effect = await environmentActEffect(context, sent.act, input.signal);
     if (effect === "changed") return { came: sent, ok: true };
     if (effect === "unknown") return { came: { ...sent, effectUnknown: true }, ok: true };

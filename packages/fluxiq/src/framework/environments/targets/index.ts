@@ -1,4 +1,5 @@
 export * from "./action-command.ts";
+export * from "./allows-unsettled.ts";
 export * from "./command-parameters.ts";
 export * from "./offered.ts";
 export * from "./resolve-saved.ts";

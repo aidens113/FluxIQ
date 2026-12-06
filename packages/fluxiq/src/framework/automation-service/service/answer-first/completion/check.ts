@@ -189,7 +189,7 @@ export type AutomationStudioAnswerFirstCompletionState = {
 };
 
 export type AutomationStudioAnswerFirstCompletionCheck = {
-  check(result: JsonObject): Promise<AutomationStudioLlmEvidenceCompletionCheck>;
+  check(result: JsonObject, options?: { finishWithBest?: boolean }): Promise<AutomationStudioLlmEvidenceCompletionCheck>;
   state: AutomationStudioAnswerFirstCompletionState;
 };
 
@@ -247,7 +247,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   };
   return {
     state,
-    check: async (result) => {
+    check: async (result, options) => {
       const answerText = typeof result.answer === "string" && result.answer.trim() ? result.answer.trim() : undefined;
       // This completion's own words, or none: a refused completion's answer is never shown as the one a later result
       // was checked with (run-mwa19obz-abd5d558 told the person "could not be finished because a robot check appeared"
@@ -300,14 +300,15 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       // A result whose own pages kept no row is refused for that first: no data declaration can be applied without a page,
       // so its processing refusal ("no retained schema") would name a consequence and hide the take (t993).
       const empty = !readyData && rows.totalRows === 0 && (asksRows || (nothingDone && answerText === undefined)) ? input.emptyResult?.() : undefined;
-      if (readiness?.state === "missing-evidence" && !undeclaredActOnly) {
+      const allowFinishWithBestBypass = options?.finishWithBest === true && (answerText !== undefined || rows.totalRows > 0 || acts.length > 0 || statesHeld > 0);
+      if (!allowFinishWithBestBypass && readiness?.state === "missing-evidence" && !undeclaredActOnly) {
         state.achieved = false;
         state.takenUnverified = undefined;
         state.onRecord = undefined;
         state.confirmedBy = undefined;
         return empty !== undefined ? unreadyRefuse(EMPTY_RESULT, empty) : unreadyRefuse(readiness.code, readiness.reason);
       }
-      if (empty !== undefined) return unreadyRefuse(EMPTY_RESULT, empty);
+      if (!allowFinishWithBestBypass && empty !== undefined) return unreadyRefuse(EMPTY_RESULT, empty);
       if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return unreadyRefuse(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
       const summary = await summaryOf(input, rows, acts, answerText);
       const { answerText: _omitted, ...evidenceSummary } = summary;
@@ -364,7 +365,7 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
         automationStudioLlmStepLogNote(automationStudioAnswerFirstReplayVerdictNote({ stood: false, deviation: read.deviation }));
       }
       // Rows that cannot be the table the request names are refused before a judge is paid for (`./asked-table.ts`, t1034).
-      const notTable = automationStudioAnswerFirstNotAskedTable(input.instructions, rows);
+      const notTable = allowFinishWithBestBypass ? undefined : automationStudioAnswerFirstNotAskedTable(input.instructions, rows);
       if (notTable) {
         const reason = WORDS.notAskedTable(notTable.asked, notTable.lacking, columns);
         refuse({ verdict: "no", digest, reason }, evidenceDigest, answerText !== undefined);

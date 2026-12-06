@@ -57,6 +57,7 @@
 
 import type { JsonObject, JsonValue } from "../../core/index.ts";
 import type { AutomationStudioLlmEvidenceLoopInput, AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../llm/index.ts";
+import { automationStudioLlmStepLogCheckpoint } from "../llm/step-log/index.ts";
 import { runAsAutomationStudioCoreMove } from "../llm/harness-options/core-move.ts";
 import type { AutomationStudioAsk, AutomationStudioAskStage } from "../interaction/index.ts";
 import { automationStudioAskedPersonNeeded, automationStudioPersonNeededAsk, automationStudioPersonNeededAskDraft, type AutomationStudioPersonNeededOutcome } from "../parking/index.ts";
@@ -202,6 +203,7 @@ export function automationStudioPersonNeededToolCalls(input: {
     executeTool: async (call) => {
       const ran = await input.executeTool(call);
       if (!automationStudioToolResultNeedsPerson(ran)) return ran;
+      automationStudioLlmStepLogCheckpoint.write(ran);
       if (ended) end(ended);
       await asked(call);
       const now = await freshLook(call);

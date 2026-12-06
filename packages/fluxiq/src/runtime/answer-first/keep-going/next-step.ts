@@ -6,7 +6,7 @@ import type { JsonObject } from "../../../core/index.ts";
 
 export type AutomationStudioAnswerFirstNext =
   | { kind: "achieved" }
-  | { kind: "budget_out"; why: "purse" | "empty_balance" }
+  | { kind: "budget_out"; why: "purse" | "empty_balance" | "finish_with_best" }
   | { kind: "stopped" }
   /** The model service is silent: wait, which costs nothing, and say so. */
   | { kind: "backoff"; waitMs: number; say: string }

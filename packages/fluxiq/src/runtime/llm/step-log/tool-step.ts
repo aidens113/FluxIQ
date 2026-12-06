@@ -1,4 +1,5 @@
 import { automationStudioLlmEvidenceToolResultInvalidCode } from "../evidence-loop-decision.ts";
+import { automationStudioLlmStepLogCheckpoint } from "./checkpoint.ts";
 import { automationStudioLlmStepLogDirectory } from "./directory.ts";
 import { automationStudioLlmStepLogFieldNames } from "./field-names.ts";
 import { automationStudioLlmStepLogWriter } from "./files.ts";
@@ -38,7 +39,12 @@ export function automationStudioLlmStepLogTool<R extends ToolRequest, O>(run: (r
   if (!directory) return run;
   return async (request) => {
     const step = toolStep(directory, request, pageText);
-    const timed = automationStudioLlmStepLogSpans.collect(() => run(request));
+    let spans: (() => Parameters<typeof automationStudioLlmStepLogSpans.written>[0]) | undefined;
+    const timed = automationStudioLlmStepLogSpans.collect(() => automationStudioLlmStepLogCheckpoint.within(
+      (partial) => step?.(partial, undefined, spans?.() ?? []),
+      () => run(request)
+    ));
+    spans = timed.spans;
     let result: O;
     try {
       result = await timed.done;

@@ -45,7 +45,8 @@ export const AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY = "sentAga
 export async function automationStudioLlmEvidenceHandleCompletion(
   context: AutomationStudioLlmEvidenceDecisionHandlerContext,
   iteration: number,
-  decision: Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "complete" }>
+  decision: Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "complete" }>,
+  options?: { finishWithBest?: boolean }
 ): Promise<Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }>> {
   const { input, limits, trace, accounting, draftSteps, counters, evidence } = context;
   const end = (code: Parameters<typeof failure>[1]): { kind: "end"; result: ReturnType<typeof failure> } => ({ kind: "end", result: failure(draftSteps, code, trace, accounting) });
@@ -63,7 +64,7 @@ export async function automationStudioLlmEvidenceHandleCompletion(
   // The caller's check and the draft's dry run, both asked and answered
   // together (`../evidence-loop/completion-attempt.ts` says why both).
   // The check is told how many decisions remain after this one (t743), so a rule asking for more work holds only where there is room.
-  const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: decision.result, steps: draftSteps, checkCompletion: input.checkCompletion, dryRun: context.dryRun, signal: input.signal, processing: decision.processing, ...turnsAfter(context.decisionsLeft?.()) });
+  const attempt = await automationStudioLlmEvidenceCompletionAttempt({ result: decision.result, steps: draftSteps, checkCompletion: input.checkCompletion, dryRun: context.dryRun, signal: input.signal, processing: decision.processing, ...(options?.finishWithBest ? { finishWithBest: true } : {}), ...turnsAfter(context.decisionsLeft?.()) });
   if (attempt.kind === "threw") {
     if (input.propagateDecisionErrors) throw attempt.error;
     return end("llm_evidence_loop.invalid_decision");

@@ -20,7 +20,11 @@ export function environmentRowsRange(runData: EnvironmentRunData, scope: { proje
   if (!parsed.success) return { ok: false, code: `${CORE_SHOW_MORE_TOOL_ID}.invalid`, message: "Give a run id, a startIndex and an endIndexExclusive." };
   const { run, startIndex, endIndexExclusive } = parsed.data;
   const table = runData.table(scope, run);
-  if (!table) return { ok: false, code: `${CORE_SHOW_MORE_TOOL_ID}.unknown_rows`, message: `This run holds no rows "${run}". Run the read again to read its rows.` };
+  if (!table) {
+    const held = runData.handles(scope);
+    const available = held.length ? held.join(", ") : "none";
+    return { ok: false, code: `${CORE_SHOW_MORE_TOOL_ID}.unknown_rows`, message: `This run holds no rows "${run}". Valid row handles: ${available}. Run the read again if none holds what you need.` };
+  }
   if (startIndex >= endIndexExclusive || endIndexExclusive > table.total) return { ok: false, code: `${CORE_SHOW_MORE_TOOL_ID}.out_of_range`, message: `"${run}" has ${table.total} rows; ask for a range inside 0 to ${table.total}.` };
   const fit = environmentRowsThatFit(table, { startIndex, endIndexExclusive }, allowance, true);
   const end = startIndex + fit.rows.length;

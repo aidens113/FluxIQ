@@ -54,6 +54,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { automationStudioAnswerFirstBackoff, automationStudioAnswerFirstNext, type AutomationStudioAnswerFirstRoundEnd } from "../../../../../runtime/answer-first/keep-going/index.ts";
 import { automationStudioAnswerFirstPreModelStep, type AutomationStudioAnswerFirstPreModelStep } from "../../../../../runtime/answer-first/pre-model/index.ts";
 import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
+import { automationStudioLlmWithinRun } from "../../../../../runtime/llm/index.ts";
 import { parseAutomationStudioFlowBootstrapGenerationError } from "../../../../../runtime/flow-authoring/bootstrap/generation-failure/index.ts";
 import { automationStudioAnswerFirstClientMissing } from "../client-wait/index.ts";
 import { AUTOMATION_STUDIO_ANSWER_FIRST_REFUSED_WORDS, automationStudioAnswerFirstResultHolds } from "../completion/index.ts";
@@ -99,8 +100,8 @@ export async function automationStudioAnswerFirstRounds(run: AutomationStudioAns
     failed: () => automationStudioAnswerFirstSay("Could not reach you", UNREACHED)
   });
   try {
-    // The attempt's, not these rounds': a repair turn's rounds go on from the waits of the ones before (`../../../../../runtime/models/retry/pacing.ts`).
-    return await AutomationStudioLlmModelPacing.within(run.pacing, () => rounds(run, run.pacing, asking, firstNote));
+    // Keep run-scoped data/views alive across rounds until the entire attempt finishes.
+    return await automationStudioLlmWithinRun(() => AutomationStudioLlmModelPacing.within(run.pacing, () => rounds(run, run.pacing, asking, firstNote)));
   } finally {
     await asking.close();
   }
@@ -179,6 +180,11 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: Automa
     automationStudioAnswerFirstSay("Carrying on", next.why);
     // A fresh round is no longer a repair of the step the Flow stopped at (`./path.ts`).
     if (run.path === "run_flow_then_repair") run.path = "run_flow_then_explore";
+    const readiness = run.result.readiness();
+    if (run.result.rows().totalRows === 0 || (readiness.state === "missing-evidence" && readiness.code === "answer_first.processing_binding_missing")) {
+      run.result.clearProcessing?.();
+      run.resultProcessing = undefined;
+    }
     note = automationStudioAnswerFirstRoundNote(run, { ...next.note, ...refusedAgainNote(run), ...(steer ? { loopStopped: steer } : {}) });
   }
 }

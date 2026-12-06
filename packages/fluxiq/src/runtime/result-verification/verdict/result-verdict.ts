@@ -96,15 +96,16 @@ export function automationStudioResultVerdict(input: AutomationStudioResultVerdi
         ...yesCitations
       };
     }
+    const finalReading = { ...answeredReading, ...(advisedChange ? { advice: advisedChange } : {}) };
     return {
       schemaVersion: "automation-studio.result-verification.v1",
       verdict,
       basis: "model",
-      // A yes that also said the Flow needs a change is not a clean pass (header, t515).
+      // A yes that also said a change is needed is not a clean pass (header, t515).
       code: advised ? codes.answersWithChangeAdvised : codes.answers,
       reason: "The result was judged to answer the request.",
       observation,
-      ...(Object.keys(answeredReading).length ? { answeredReading } : {}),
+      ...(Object.keys(finalReading).length ? { answeredReading: finalReading } : {}),
       ...yesCitations
     };
   }
