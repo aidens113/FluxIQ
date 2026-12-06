@@ -26,8 +26,8 @@ const KINDS: readonly unknown[] = SCHEMA.items.properties.kind.enum;
 const KEYS: readonly string[] = Object.keys(SCHEMA.items.properties);
 /** The optional texts of a defect: written blank, each is read as not written. */
 const OPTIONAL_TEXT = ["column", "value", "step"] as const;
-/** The kinds that name an act rather than a row's cell (`./schema.ts`, t766): a value there says what was done, and no column holds it. */
-const ACT_KINDS: ReadonlySet<unknown> = new Set(["act_missing", "act_wrong"]);
+/** Kinds that need not name a single cell (`column`) when giving `value` (`t766` for acts; `other` for whole-result/processing defects). */
+const NO_COLUMN_KINDS: ReadonlySet<unknown> = new Set(["act_missing", "act_wrong", "other"]);
 
 /**
  * The well-formed defects of `value`, in order, and the index of each entry
@@ -51,8 +51,8 @@ function wellFormed(entry: unknown): AutomationStudioLlmVerificationDefect | und
   if (Object.keys(record).some((key) => !KEYS.includes(key))) return undefined;
   if (!KINDS.includes(record.kind) || !hasText(record.row) || !hasText(record.requestWords)) return undefined;
   if (record.column !== undefined && !hasText(record.column)) return undefined;
-  // A value names a stored cell, so it needs its column -- except on an act's defect, which names no cell (header).
-  if (record.value !== undefined && (!hasText(record.value) || (!hasText(record.column) && !ACT_KINDS.has(record.kind)))) return undefined;
+  // A value names a stored cell, so it needs its column -- except on an act's defect or `other`, which need not name a single cell.
+  if (record.value !== undefined && (!hasText(record.value) || (!hasText(record.column) && !NO_COLUMN_KINDS.has(record.kind)))) return undefined;
   if (record.step !== undefined ? !hasText(record.step) : record.kind === "act_wrong") return undefined;
   return {
     kind: record.kind as AutomationStudioLlmVerificationDefect["kind"],

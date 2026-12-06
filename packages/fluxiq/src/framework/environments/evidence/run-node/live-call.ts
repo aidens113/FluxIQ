@@ -157,9 +157,18 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const late = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
     if (late !== undefined) return late;
     if (approved !== undefined && approved.sessionId !== sessionId) return refused(environmentRefusal("environment.client_changed", `The ${environment.title} client changed while permission was asked. Nothing was done.`));
-    if (!view.settled) return refused(environmentRefusal("environment.view_not_settled", `The ${environment.words.view} has not settled yet. Nothing was done.`), () => store.latest(sessionId)?.settled === true);
+    if (!view.settled) return refusedLazy("environment.view_not_settled", () => {
+      const current = store.latest(sessionId) ?? view;
+      const rendering = context.views.present(scope, current);
+      return environmentRefusal("environment.view_not_settled", `The ${environment.words.view} has not settled yet. Nothing was done.`, { view: rendering.text, settled: rendering.settled });
+    }, () => store.latest(sessionId)?.settled === true);
     const targets = resolveEnvironmentCallTargets(context, scope, action, call, params, view);
-    if (!targets.ok) return refused(targets.refusal, () => {
+    if (!targets.ok) return refusedLazy(targets.refusal.resultCode ?? "", () => {
+      const current = store.latest(sessionId);
+      if (current === undefined || current === view) return targets.refusal;
+      const latest = resolveEnvironmentCallTargets(context, scope, action, call, params, current);
+      return latest.ok ? targets.refusal : latest.refusal;
+    }, () => {
       const now = store.latest(sessionId);
       return now !== undefined && now !== view && now.settled && resolveEnvironmentCallTargets(context, scope, action, call, params, now).ok;
     });
@@ -342,8 +351,13 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
 
 /** A refusal made before anything was sent; `ready`, for one that waiting may change. */
 function refused(answer: AutomationStudioLlmEvidenceToolExecutionResult, ready?: () => boolean): EnvironmentCallAttempt<Came> {
-  const failure = environmentNotReadyFailure(answer.resultCode ?? "");
-  return { came: { kind: "refused", answer: () => answer }, ok: false, ...(failure === undefined ? {} : { failure, ...(ready === undefined ? {} : { ready }) }) };
+  return refusedLazy(answer.resultCode ?? "", () => answer, ready);
+}
+
+/** A refusal whose payload (such as the newest view after waits) resolves once the attempt settles. */
+function refusedLazy(code: string, answer: () => AutomationStudioLlmEvidenceToolExecutionResult, ready?: () => boolean): EnvironmentCallAttempt<Came> {
+  const failure = environmentNotReadyFailure(code);
+  return { came: { kind: "refused", answer }, ok: false, ...(failure === undefined ? {} : { failure, ...(ready === undefined ? {} : { ready }) }) };
 }
 
 /** A call that was not done, or not known to be, with the record Core's retry rule reads. */

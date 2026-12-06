@@ -53,8 +53,8 @@
 // sent on its own request after all -- no decider held for its attempt, a continuation past the window, a decider that
 // offered no answer tool -- is sent the request it was built as, pages included, and a judge that continues has them left
 // out of its message here: it reads the pages in the decider's conversation above, the current view's tail included
-// (t1065). A continuation asked again after a reply that never arrived (`continues_the_decider_again`) keeps them, as it
-// did before (`../../../result-verification/unreadable-asks/note.ts`, t1067).
+// (t1065), including when asked again in that conversation (`continues_the_decider_again`), so large page views are never
+// duplicated past context cliffs.
 
 import { AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL } from "./judge-answer-tool.ts";
 
@@ -189,23 +189,50 @@ function withLeftOutValuesRestored(all: readonly TrailEntry[], shown: TrailEntry
   return shown.map((entry) => {
     if (!isObject(entry.found)) return entry;
     const holder = typeof entry.callId === "string" ? entry.callId : `n:${String(entry.n)}`;
-    let changed = false;
-    const found: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(entry.found)) {
-      const target = isObject(value) && Object.keys(value).length === 1 && typeof value.sameAs === "string" ? value.sameAs : undefined;
-      const original = target === undefined ? undefined : leftOut.get(target)?.[name];
-      if (target === undefined || original === undefined) {
-        found[name] = value;
-        continue;
-      }
-      const key = `${name}\u0000${target}`;
+    const restored = restoreObject(entry.found, [], leftOut, holder, movedTo);
+    return restored.changed ? { ...entry, found: restored.value } : entry;
+  });
+}
+
+function restoreObject(
+  object: Record<string, unknown>,
+  path: readonly string[],
+  leftOut: Map<string, Record<string, unknown>>,
+  holder: string,
+  movedTo: Map<string, string>
+): { value: Record<string, unknown>; changed: boolean } {
+  let changed = false;
+  const restored: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(object)) {
+    const memberPath = [...path, name];
+    const target = isObject(value) && Object.keys(value).length === 1 && typeof value.sameAs === "string" ? value.sameAs : undefined;
+    const original = target === undefined ? undefined : lookupAtPath(leftOut.get(target), memberPath);
+    if (target !== undefined && original !== undefined) {
+      const key = `${memberPath.join(".")}\u0000${target}`;
       const moved = movedTo.get(key);
       if (moved === undefined) movedTo.set(key, holder);
-      found[name] = moved === undefined ? original : { sameAs: moved };
+      restored[name] = moved === undefined ? original : { sameAs: moved };
       changed = true;
+      continue;
     }
-    return changed ? { ...entry, found } : entry;
-  });
+    if (isObject(value)) {
+      const nested = restoreObject(value, memberPath, leftOut, holder, movedTo);
+      restored[name] = nested.value;
+      if (nested.changed) changed = true;
+    } else {
+      restored[name] = value;
+    }
+  }
+  return { value: changed ? restored : object, changed };
+}
+
+function lookupAtPath(root: Record<string, unknown> | undefined, path: readonly string[]): unknown {
+  let current: unknown = root;
+  for (const segment of path) {
+    if (!isObject(current) || !Object.hasOwn(current, segment)) return undefined;
+    current = current[segment];
+  }
+  return current;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

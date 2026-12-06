@@ -24,10 +24,26 @@ export function automationStudioLlmLoopDecisionTool(resultSchema?: JsonObject): 
     inputSchema: {
       type: "object",
       properties: {
-        decision: { type: "string", enum: [...AUTOMATION_STUDIO_LLM_LOOP_DECISIONS] },
-        why: { type: "string", maxLength: 500 },
-        approach: { type: "string", maxLength: 500 },
-        question: { type: "string", maxLength: 500 },
+        decision: {
+          type: "string",
+          enum: [...AUTOMATION_STUDIO_LLM_LOOP_DECISIONS],
+          description: "Which loop decision to take: continue, change_approach, ask_person, or finish_with_best."
+        },
+        why: {
+          type: "string",
+          maxLength: 500,
+          description: "Required when decision is continue (why repeating is right here) or ask_person (what is impossible under the person's instructions and why, such as a check or decision only a person can complete)."
+        },
+        approach: {
+          type: "string",
+          maxLength: 500,
+          description: "Required when decision is change_approach: name the different way you will take."
+        },
+        question: {
+          type: "string",
+          maxLength: 500,
+          description: "Required when decision is ask_person: one plain question for the person."
+        },
         result: resultSchema ? structuredClone(resultSchema) : { type: "object" }
       },
       required: ["decision"],

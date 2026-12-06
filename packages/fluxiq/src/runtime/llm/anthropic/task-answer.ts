@@ -27,7 +27,7 @@
 // (`../provider-task/decision-tools/`, `./provider.ts`), and every step above then applies to it unchanged, against the
 // unchanged original schema -- a strict tool's grammar is never the authority either.
 
-import { automationStudioAnthropicPaidFailure, automationStudioAnthropicReplyKeyUp, automationStudioAnthropicReplyOwnWord, automationStudioAnthropicSchemaMisses } from "../../models/providers/anthropic/index.ts";
+import { automationStudioAnthropicAnswerNullsAbsent, automationStudioAnthropicPaidFailure, automationStudioAnthropicReplyKeyUp, automationStudioAnthropicReplyOwnWord, automationStudioAnthropicSchemaMisses } from "../../models/providers/anthropic/index.ts";
 import { automationStudioLlmEvidenceNormalizedDecisionResponse } from "../evidence-loop-decision.ts";
 import type { AutomationStudioLlmStructuredResponse, AutomationStudioLlmTaskRequest, AutomationStudioLlmUsageSummary } from "../harness/index.ts";
 import { automationStudioLlmTaskExpectedOutput, automationStudioLlmTaskOutputSchema } from "../provider-task/index.ts";
@@ -39,7 +39,8 @@ export function automationStudioAnthropicTaskAnswer(structured: unknown, request
   const schema = automationStudioLlmTaskOutputSchema(request);
   const decisionTask = request.taskKind === "evidence_tool_decision";
   const worded = automationStudioAnthropicReplyDiagnosisKeys(automationStudioAnthropicReplyKeyUp(automationStudioAnthropicReplyOwnWord(structured, schema), schema), schema);
-  const answer = (decisionTask ? automationStudioLlmEvidenceNormalizedDecisionResponse(worded, Number.POSITIVE_INFINITY, request.context?.evidenceLoop?.completionSchema) : undefined) ?? worded;
+  const cleaned = !decisionTask && schema ? automationStudioAnthropicAnswerNullsAbsent(worded, schema) : worded;
+  const answer = (decisionTask ? automationStudioLlmEvidenceNormalizedDecisionResponse(cleaned, Number.POSITIVE_INFINITY, request.context?.evidenceLoop?.completionSchema) : undefined) ?? cleaned;
   const lengths = !decisionTask && automationStudioLlmTaskExpectedOutput(request.taskKind) !== "diagnosis";
   const checked = decisionTask ? automationStudioAnthropicDecisionCheck(answer, schema) : { value: answer, schema };
   const misses = automationStudioAnthropicSchemaMisses(checked.value, checked.schema, { lengths });

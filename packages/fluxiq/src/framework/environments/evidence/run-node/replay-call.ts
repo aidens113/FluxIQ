@@ -127,12 +127,18 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     origin ??= { sessionId, view };
     const late = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
     if (late !== undefined) return late;
-    if (!view.settled) return refused("environment.view_not_settled", `The ${environment.words.view} has not settled yet.`, {}, () => store.latest(sessionId)?.settled === true);
+    if (!view.settled) {
+      const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, store.latest(sessionId) ?? view);
+      return refused("environment.view_not_settled", `The ${environment.words.view} has not settled yet.`, { view: rendering.text, settled: rendering.settled }, () => store.latest(sessionId)?.settled === true);
+    }
     const resolved = resolveEnvironmentSavedTargets(rules, name, action!, view, parameters);
-    if (!resolved.ok) return refused(resolved.code, resolved.message, { parameter: resolved.parameter }, () => {
-      const now = store.latest(sessionId);
-      return now !== undefined && now !== view && now.settled && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
-    });
+    if (!resolved.ok) {
+      const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, store.latest(sessionId) ?? view);
+      return refused(resolved.code, resolved.message, { parameter: resolved.parameter, view: rendering.text, settled: rendering.settled }, () => {
+        const now = store.latest(sessionId);
+        return now !== undefined && now !== view && now.settled && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
+      });
+    }
     if (kind === "verify") return { came: { kind: "refused", answer: answer(CODES.verified, { ok: true, node, status: "verified" }) }, ok: true };
     if (unfit !== undefined) return refused(unfit.code, unfit.message);
     const call = { action: name, params: parameters, nodes: resolved.nodes };

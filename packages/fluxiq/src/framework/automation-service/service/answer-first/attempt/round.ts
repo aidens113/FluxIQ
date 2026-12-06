@@ -186,13 +186,56 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
  *
  * A refusal shows the model what the result holds, and one over the same evidence climbs the ladder (`../loop-signal/completion-refused-again.ts`). **A rung that ends the round answers `ok`:** that is the one way a check hands a round back with its rows, since a throw would lose them. Nothing is accepted by it, because only `state.achieved` says a result was, and `refusalEndedRound` has the round read as one that kept repeating itself.
  */
+/** Tracks last refused completion evidence per run so invalid-processing toggles climb the refusal ladder too. */
+const declaredRefusals = new WeakMap<AutomationStudioAnswerFirstAttemptRun, string>();
+
+function completionEvidenceKey(run: AutomationStudioAnswerFirstAttemptRun): string {
+  const rows = run.result.rows();
+  return JSON.stringify({
+    datasetId: rows.datasetId ?? null,
+    totalRows: rows.totalRows,
+    acts: run.record.acts().length,
+    steps: run.steps
+  });
+}
+
 async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject, processing?: JsonObject): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
+  const evidenceKey = completionEvidenceKey(run);
   // The declaration the completion carries is applied first, as the tool would apply it (`../result-processing/completion.ts`).
   const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing);
-  if (declared) return declared;
+  if (declared) {
+    const { state } = run.completion;
+    const sameEvidence = declaredRefusals.get(run) === evidenceKey;
+    if (!sameEvidence) {
+      declaredRefusals.set(run, evidenceKey);
+      return declared;
+    }
+    state.refusedAgain += 1;
+    const rung = automationStudioAnswerFirstCompletionRefusedAgain({
+      times: state.refusedAgain,
+      evidence: state.refused?.digest ?? evidenceKey,
+      iteration: run.decidedAt ?? 0,
+      record: run.tried,
+      caught: run.loopsCaught,
+      say: automationStudioAnswerFirstSay
+    });
+    if (rung === "steered") {
+      return { ...declared, feedback: { ...declared.feedback, resultHolds: resultHolds(run), [AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY]: sentAgain(declared.issueCodes) } };
+    }
+    run.refusalEndedRound = true;
+    if (rung === "ask_person") {
+      run.askPerson = true;
+      run.stuck = { finding: { pattern: "near_repeat", repeats: state.refusedAgain + 1, unchanged: ["rows", "acts"] }, completionRefused: { reason: state.refused?.reason } };
+    }
+    return { ok: true };
+  }
   const answer = await run.completion.check(result);
   const { state } = run.completion;
-  if (answer.ok) return answer;
+  if (answer.ok) {
+    declaredRefusals.delete(run);
+    return answer;
+  }
+  declaredRefusals.set(run, evidenceKey);
   const rung = answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)
     ? automationStudioAnswerFirstCompletionRefusedAgain({ times: state.refusedAgain, evidence: state.refused?.digest ?? "", iteration: run.decidedAt ?? 0, record: run.tried, caught: run.loopsCaught, say: automationStudioAnswerFirstSay })
     : "steered";

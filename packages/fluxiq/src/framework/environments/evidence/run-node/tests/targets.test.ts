@@ -103,7 +103,21 @@ describe("core.run_node on an environment's node", () => {
       expect(result.resultCode).toBe(code);
       expect(result.effectApplied).toBe(false);
       expect(context.client.commands).toEqual([]);
+      expect((result.evidence as JsonObject).view).toEqual(expect.any(String));
+      expect((result.evidence as JsonObject).settled).toBe(true);
     }
+  });
+
+  it("attaches the fresh post-navigation view when refusing with environment.node.gone", async () => {
+    const { context, run, open } = setup();
+    context.client.sendView(payment());
+    const amount = idOf(await open(), '"Amount"');
+    context.client.sendView(receiptScreen());
+    const gone = await run("kiosk.tap", { target: amount });
+    expect(gone.resultCode).toBe("environment.node.gone");
+    expect((gone.evidence as JsonObject).settled).toBe(true);
+    expect(String((gone.evidence as JsonObject).view)).toContain("Receipt");
+    expect(String((gone.evidence as JsonObject).view)).not.toContain('"Amount"');
   });
 
   it("withholds a secret from what the client's answer says, and nothing else", async () => {

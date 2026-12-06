@@ -69,4 +69,16 @@ describe("a trail shows each page view once", () => {
     expect(shown.shownAbove).toContain("in its evidence above, each by the callId");
     expect(shown.note).toContain("the value is exactly the one in that entry.");
   });
+
+  it("deduplicates repeated nested members such as found.evidence.state while preserving distinct outer fields", () => {
+    const sharedState = { title: "Results", sections: Array.from({ length: 10 }, (_, i) => `row-${i}-${"x".repeat(20)}`) };
+    const trail = build([
+      { callId: "c1", did: "core.run_node", found: { ok: true, evidence: { act: "first", state: sharedState } } },
+      { callId: "c2", did: "core.run_node", found: { ok: true, evidence: { act: "second", state: sharedState } } },
+      { callId: "c3", did: "core.run_node", found: { ok: true, evidence: { act: "second", state: sharedState } } }
+    ]);
+    expect(trail.entries[0]!.found).toEqual({ ok: true, evidence: { act: "first", state: sharedState } });
+    expect(trail.entries[1]!.found).toEqual({ ok: true, evidence: { act: "second", state: { sameAs: "c1" } } });
+    expect(trail.entries[2]!.found).toEqual({ ok: true, evidence: { sameAs: "c2" } });
+  });
 });

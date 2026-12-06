@@ -19,6 +19,13 @@ describe("which failed calls had a reply that could not be read", () => {
     expect(automationStudioResultUnreadableReplySaid([error("llm.provider_malformed_response")])).toBe("it could not be read");
     // A reply Core's checks refused was JSON that did not fit the answer asked for.
     expect(automationStudioResultUnreadableReplySaid([error("llm_output.invalid_diagnosis_text")])).toBe("it was JSON, but it did not fit the answer asked for");
+    // When Core's check names the schema path and rule (such as verification_defects_required), include it in the re-ask note.
+    expect(automationStudioResultUnreadableReplySaid([{
+      severity: "error",
+      code: "llm_output.verification_defects_required",
+      path: "response.diagnosis.defects",
+      message: "A current negative verification must list well-formed defects, or an explicit empty list when it finds none."
+    }])).toBe("it was JSON, but it did not fit the answer asked for: response.diagnosis.defects: A current negative verification must list well-formed defects, or an explicit empty list when it finds none.");
     // A warning beside it changes nothing.
     expect(automationStudioResultUnreadableReplySaid([{ severity: "warning", code: "llm.provider_retry_attempted" }, error("llm.provider_output_truncated")])).toBe("it reached the reply length limit and was cut off");
   });

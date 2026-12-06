@@ -2,12 +2,13 @@
 // expiry an ask carries (Core's default); with none given, the nearer deadline still wins.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioAsk } from "../../../../../../runtime/automation-parking/index.ts";
+import type { AutomationStudioConversationAsk, AutomationStudioConversationAutomationTurnRequest, AutomationStudioConversationTurn } from "../../../../../../runtime/conversations/index.ts";
 import { AutomationStudioLlmModelPacing } from "../../../../../../runtime/models/retry/index.ts";
 import { runWithAutomationStudioRunOverrides } from "../../../../../../runtime/run-overrides/index.ts";
 import { bindAutomationStudioServerSettings } from "../../../../../../runtime/run-settings/index.ts";
 import { AutomationStudioHeldRunAllowance } from "../../../../run-control/index.ts";
 import { FluxNodeRun } from "../../fluxnode-run.ts";
-import { fluxNodePersonSink } from "../person-sink.ts";
+import { fluxNodePersonSink, type FluxNodePersonConversation } from "../person-sink.ts";
 
 const ASK = { askId: "ask.1", kind: "choice", text: "Complete the check.", options: [{ id: "done", label: "Continue" }] } as unknown as AutomationStudioAsk;
 
@@ -182,5 +183,98 @@ describe("a question on a host that others wait for", () => {
     expect(await local.sink.answer!(ASK, {})).toBeUndefined();
     expect(waitUntilOf(local.run)).toBe(1_060);
     expect(shared.took.back).toBe(0);
+  });
+});
+
+describe("chat conversation persistence when person_needed waits", () => {
+  type TurnRequest = Pick<AutomationStudioConversationAutomationTurnRequest, "conversationId" | "text" | "ask">;
+  function stubAsk(askId: string, status: AutomationStudioConversationAsk["status"], answer: AutomationStudioConversationAsk["answer"]): AutomationStudioConversationAsk {
+    return {
+      askId,
+      conversationId: "conv.1",
+      turnId: "turn.1",
+      kind: "choice",
+      parks: true,
+      timeoutMs: null,
+      onTimeout: null,
+      options: null,
+      routes: null,
+      consequences: [],
+      missing: [],
+      control: null,
+      permissionRequest: null,
+      status,
+      createdAt: 1_000,
+      answer
+    };
+  }
+  it("posts the person_needed ask turn into the thread immediately and wakes run.answer when the person answers in chat", async () => {
+    const posted: TurnRequest[] = [];
+    const expired: string[] = [];
+    const listeners = new Map<string, Set<() => void>>();
+    let storedStatus: AutomationStudioConversationAsk["status"] = "pending";
+    let storedAnswer: AutomationStudioConversationAsk["answer"] = null;
+    const conversations: FluxNodePersonConversation["conversations"] = {
+      appendAutomationTurn: async (input) => {
+        posted.push({ conversationId: input.conversationId, text: input.text, ask: input.ask });
+        return {} as AutomationStudioConversationTurn;
+      },
+      onAskSettled: (askId, listener) => {
+        const set = listeners.get(askId) ?? new Set<() => void>();
+        set.add(listener);
+        listeners.set(askId, set);
+        return () => {
+          set.delete(listener);
+        };
+      },
+      getAsk: async (input) => stubAsk(input.askId, storedStatus, storedAnswer),
+      expireAsk: async (input) => {
+        expired.push(input.askId);
+        return stubAsk(input.askId, "expired", null);
+      }
+    };
+    const run = new FluxNodeRun("run.chat.1", { name: "n", specHash: "h", projectId: "p", flowId: "f", flowPath: "x" }, { inputs: {} }, "events", () => 1_000);
+    const checkAsk = {
+      askId: "ask.person",
+      kind: "choice",
+      parks: true,
+      text: "FluxIQ needs you: complete the check, then press Continue.",
+      options: [{ id: "person_done", label: "Continue", route: null }, { id: "person_stop", label: "Stop", route: "failed" }]
+    } as unknown as AutomationStudioAsk;
+    const sink = fluxNodePersonSink(run, 60_000, () => 1_000, { conversations, projectId: "p", flowId: "f", conversationId: "conv.1" });
+    const answering = sink.answer!(checkAsk, {});
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.conversationId).toBe("conv.1");
+    expect(posted[0]!.text).toContain("complete the check");
+    expect(posted[0]!.ask!.askId).toBe("run.chat.1:run.chat.1.e1");
+
+    storedStatus = "answered";
+    storedAnswer = { askId: posted[0]!.ask!.askId, answeredAt: 1_001, kind: "choice", value: "person_done", actorId: "user.1" };
+    for (const listener of listeners.get(posted[0]!.ask!.askId) ?? []) listener();
+
+    expect(await answering).toMatchObject({ kind: "choice", value: "person_done" });
+    expect(expired).toEqual([]);
+  });
+
+  it("expires the posted chat ask cleanly when person_needed times out without an answer", async () => {
+    const posted: TurnRequest[] = [];
+    const expired: string[] = [];
+    const conversations: FluxNodePersonConversation["conversations"] = {
+      appendAutomationTurn: async (input) => {
+        posted.push({ conversationId: input.conversationId, text: input.text, ask: input.ask });
+        return {} as AutomationStudioConversationTurn;
+      },
+      onAskSettled: () => () => undefined,
+      getAsk: async (input) => stubAsk(input.askId, "pending", null),
+      expireAsk: async (input) => {
+        expired.push(input.askId);
+        return stubAsk(input.askId, "expired", null);
+      }
+    };
+    const run = new FluxNodeRun("run.chat.2", { name: "n", specHash: "h", projectId: "p", flowId: "f", flowPath: "x" }, { inputs: {} }, "events", () => 1_000);
+    const sink = fluxNodePersonSink(run, 25, () => 1_000, { conversations, projectId: "p", flowId: "f", conversationId: "conv.2" });
+    expect(await sink.answer!(ASK, {})).toBeUndefined();
+    expect(posted).toHaveLength(1);
+    expect(expired).toEqual([posted[0]!.ask!.askId]);
   });
 });

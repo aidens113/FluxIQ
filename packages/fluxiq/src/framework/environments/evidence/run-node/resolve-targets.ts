@@ -21,7 +21,8 @@ export function resolveEnvironmentCallTargets(context: EnvironmentCallContext, s
       continue;
     }
     if (named.code === "environment.node.changed") return { ok: false, refusal: environmentChangedRefusal(context, scope, view, path, value) };
-    return { ok: false, refusal: environmentRefusal(named.code, named.message, { parameter: path }) };
+    const rendering = context.views.present(scope, view);
+    return { ok: false, refusal: environmentRefusal(named.code, named.message, { parameter: path, view: rendering.text, settled: rendering.settled }) };
   }
   return { ok: true, nodes };
 }

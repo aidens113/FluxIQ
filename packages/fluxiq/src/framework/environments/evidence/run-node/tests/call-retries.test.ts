@@ -39,7 +39,7 @@ describe("an environment call's retries", () => {
     const amount = idOn(await kiosk.open(), '"Amount"');
     kiosk.client.sendView(busyScreen({ settled: false }));
     const answer = await kiosk.run("kiosk.tap", { target: amount });
-    expect(answer).toMatchObject({ resultCode: "environment.view_not_settled", effectApplied: false, failure: { transient: true, effect: "unacted", retryable: true } });
+    expect(answer).toMatchObject({ resultCode: "environment.view_not_settled", effectApplied: false, failure: { transient: true, effect: "unacted", retryable: true }, evidence: { settled: false, view: expect.stringContaining('"Amount"') } });
     expect(kiosk.client.commands).toEqual([]);
   }, SLOW);
 
