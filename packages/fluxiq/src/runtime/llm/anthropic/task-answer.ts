@@ -32,12 +32,13 @@ import { automationStudioLlmEvidenceNormalizedDecisionResponse } from "../eviden
 import type { AutomationStudioLlmStructuredResponse, AutomationStudioLlmTaskRequest, AutomationStudioLlmUsageSummary } from "../harness/index.ts";
 import { automationStudioLlmTaskExpectedOutput, automationStudioLlmTaskOutputSchema } from "../provider-task/index.ts";
 import { automationStudioAnthropicDecisionCheck } from "./decision-check.ts";
+import { automationStudioAnthropicReplyDiagnosisKeys } from "./reply-diagnosis-keys.ts";
 
 /** The answer a task's reply gives (header), or the paid failure saying where it does not fit. `contentChars` is how long the reply's text (or tool input) was; `finishReason`, why the reply stopped. */
 export function automationStudioAnthropicTaskAnswer(structured: unknown, request: AutomationStudioLlmTaskRequest, usage: AutomationStudioLlmUsageSummary, contentChars: number, finishReason = "end_turn"): AutomationStudioLlmStructuredResponse {
   const schema = automationStudioLlmTaskOutputSchema(request);
   const decisionTask = request.taskKind === "evidence_tool_decision";
-  const worded = automationStudioAnthropicReplyKeyUp(automationStudioAnthropicReplyOwnWord(structured, schema), schema);
+  const worded = automationStudioAnthropicReplyDiagnosisKeys(automationStudioAnthropicReplyKeyUp(automationStudioAnthropicReplyOwnWord(structured, schema), schema), schema);
   const answer = (decisionTask ? automationStudioLlmEvidenceNormalizedDecisionResponse(worded, Number.POSITIVE_INFINITY, request.context?.evidenceLoop?.completionSchema) : undefined) ?? worded;
   const lengths = !decisionTask && automationStudioLlmTaskExpectedOutput(request.taskKind) !== "diagnosis";
   const checked = decisionTask ? automationStudioAnthropicDecisionCheck(answer, schema) : { value: answer, schema };

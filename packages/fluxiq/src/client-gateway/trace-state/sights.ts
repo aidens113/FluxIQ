@@ -8,6 +8,7 @@ import type { ClientGatewayTraceRecordedPayload } from "../trace-matcher/index.t
 import { readClientGatewayTraceInboundText } from "../trace-replay/index.ts";
 import type { ClientGatewayTraceEvent } from "../trace/index.ts";
 import type { ClientGatewayTraceStateDomain, ClientGatewayTraceStateSaid, ClientGatewayTraceStateSight } from "./types.ts";
+import { clientGatewayTraceStateReadableInboundEvent } from "./incidental-redaction.ts";
 
 /** What `event` says the client shows: a sight, `null` where it changed to something that cannot be read, `undefined` where it says nothing of it. */
 export function clientGatewayTraceStateSightAt(event: ClientGatewayTraceEvent, domain: Pick<ClientGatewayTraceStateDomain, "sightOf">): ClientGatewayTraceStateSight | null | undefined {
@@ -21,7 +22,8 @@ export function clientGatewayTraceStateSightAt(event: ClientGatewayTraceEvent, d
   }
   const from = event.kind !== "inbound" ? undefined : fromOf(event.messageType);
   if (from === undefined) return undefined;
-  const read = readClientGatewayTraceInboundText(event);
+  const rawRead = readClientGatewayTraceInboundText(event);
+  const read = "gap" in rawRead ? clientGatewayTraceStateReadableInboundEvent(event) ?? rawRead : rawRead;
   if ("gap" in read) return from === "update" ? null : undefined;
   const payload = payloadOf(read.text);
   return payload === undefined ? undefined : domain.sightOf({ from, payload });

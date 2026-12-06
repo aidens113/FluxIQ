@@ -90,8 +90,9 @@ export function automationStudioLlmEvidenceCurrentView(
 }
 
 /**
- * Strips recalled views that are already live in `core.current_view` for the exact same `callId`,
- * so recalling the current view never duplicates a large page/read payload into the uncached tail.
+ * Strips recalled views that are already live in `core.current_view` (by exact `callId` or
+ * identical live payload after normalizing per-capture `source` tokens), so recalling a view
+ * never duplicates a large view/read payload into the uncached tail.
  */
 function deduplicatedRecallEntry(
   held: { declared: ViewGroup; entry: JsonObject; recalledCallId?: string },
@@ -104,25 +105,44 @@ function deduplicatedRecallEntry(
   if (!restored) return held.entry;
   const liveTopKeys = new Set<string>();
   const liveHeldKeys = new Map<string, Set<string>>();
+  const liveTopValues = new Map<string, JsonValue[]>();
+  const liveHeldValues = new Map<string, Map<string, JsonValue[]>>();
   for (const other of latest.values()) {
     if (other.declared.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID) continue;
-    if (other.entry.callId !== recalledId || !isObject(other.entry.value)) continue;
+    if (!isObject(other.entry.value)) continue;
+    const sameCall = other.entry.callId === recalledId;
     if (other.declared.holder === undefined) {
-      for (const key of Object.keys(other.entry.value)) liveTopKeys.add(key);
+      for (const [key, val] of Object.entries(other.entry.value)) {
+        if (sameCall) liveTopKeys.add(key);
+        const list = liveTopValues.get(key) ?? [];
+        list.push(val);
+        liveTopValues.set(key, list);
+      }
     } else {
-      const set = liveHeldKeys.get(other.declared.holder) ?? new Set<string>();
-      for (const key of Object.keys(other.entry.value)) set.add(key);
-      liveHeldKeys.set(other.declared.holder, set);
+      const heldSet = sameCall ? (liveHeldKeys.get(other.declared.holder) ?? new Set<string>()) : undefined;
+      const heldMap = liveHeldValues.get(other.declared.holder) ?? new Map<string, JsonValue[]>();
+      for (const [key, val] of Object.entries(other.entry.value)) {
+        if (heldSet) heldSet.add(key);
+        const list = heldMap.get(key) ?? [];
+        list.push(val);
+        heldMap.set(key, list);
+      }
+      if (heldSet) liveHeldKeys.set(other.declared.holder, heldSet);
+      liveHeldValues.set(other.declared.holder, heldMap);
     }
   }
-  if (!liveTopKeys.size && !liveHeldKeys.size) return held.entry;
+  if (!liveTopKeys.size && !liveHeldKeys.size && !liveTopValues.size && !liveHeldValues.size) return held.entry;
   const trimmed: JsonObject = {};
   for (const [key, member] of Object.entries(restored)) {
-    if (liveTopKeys.has(key)) continue;
+    if (liveTopKeys.has(key) || (liveTopValues.get(key)?.some((live) => sameLiveViewValue(member, live)) ?? false)) continue;
     const heldKeys = liveHeldKeys.get(key);
-    if (heldKeys && isObject(member)) {
+    const heldVals = liveHeldValues.get(key);
+    if ((heldKeys || heldVals) && isObject(member)) {
       const remaining: JsonObject = {};
-      for (const [subKey, subVal] of Object.entries(member)) if (!heldKeys.has(subKey)) remaining[subKey] = subVal;
+      for (const [subKey, subVal] of Object.entries(member)) {
+        if (heldKeys?.has(subKey) || (heldVals?.get(subKey)?.some((live) => sameLiveViewValue(subVal, live)) ?? false)) continue;
+        remaining[subKey] = subVal;
+      }
       if (Object.keys(remaining).length) trimmed[key] = remaining;
       continue;
     }
@@ -135,6 +155,31 @@ function deduplicatedRecallEntry(
       restored: Object.keys(trimmed).length ? trimmed : { alreadyInCurrentView: true, callId: recalledId }
     }
   };
+}
+
+function sameLiveViewValue(left: JsonValue, right: JsonValue, leftSource?: string, rightSource?: string): boolean {
+  if (left === right) return true;
+  if (typeof left === "string" && typeof right === "string") {
+    if (leftSource !== undefined && rightSource !== undefined) {
+      return left.replaceAll(leftSource, "<source>") === right.replaceAll(rightSource, "<source>");
+    }
+    return false;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => sameLiveViewValue(item, right[index]!, leftSource, rightSource));
+  }
+  if (isObject(left) && isObject(right)) {
+    const nextLeftSource = sourceToken(left) ?? leftSource;
+    const nextRightSource = sourceToken(right) ?? rightSource;
+    const leftKeys = Object.keys(left);
+    if (leftKeys.length !== Object.keys(right).length) return false;
+    return leftKeys.every((key) => Object.hasOwn(right, key) && sameLiveViewValue(left[key]!, right[key]!, nextLeftSource, nextRightSource));
+  }
+  return false;
+}
+
+function sourceToken(record: JsonObject): string | undefined {
+  return typeof record.source === "string" && record.source.length >= 6 && !/\s/u.test(record.source) ? record.source : undefined;
 }
 
 /**
