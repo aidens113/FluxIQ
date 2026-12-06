@@ -64,6 +64,7 @@ export const IAM_READ_ONLY_ACTIONS: readonly string[] = Object.freeze([
   "studio:GetRunDatasetPage",
   "studio:GetRuntimeBuildIdentity",
   "studio:GetRuntimeSession",
+  "studio:GetSettings",
   "studio:GetStateSnapshot",
   "studio:GetTaskAttempt",
   "studio:GetTaskKnownFlow",

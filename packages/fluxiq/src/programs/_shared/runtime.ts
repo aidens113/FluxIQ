@@ -19,9 +19,9 @@ import { AutomationStudioModelAccessLedger, automationStudioModelAccessState, ch
 import { AutomationStudioChannelScope } from "../../framework/automation-service/environment/index.ts";
 import { AutomationStudioGatewayTraceServicePools, createAutomationStudioGatewayTraceHost } from "../../runtime/recording/gateway-trace/wiring/index.ts";
 import { automationStudioGatewayTraceAttemptRecordings } from "../../runtime/recording/gateway-trace/attempt-recording/index.ts";
-import type { SettingsSourceValues } from "@fluxiq/contracts/settings";
-import { SettingsBinding } from "../../framework/settings/index.ts";
-import { resolveServerSettings } from "../../platform/server-settings/index.ts";
+import { resolveSettings, type ResolvedSettings, type SettingsFlatValues, type SettingsSourceValues } from "@fluxiq/contracts/settings";
+import { SettingsBinding, type SettingsChange } from "../../framework/settings/index.ts";
+import { resolveServerSettings, SERVER_FILE_REGISTRY } from "../../platform/server-settings/index.ts";
 import { bindAutomationStudioServerSettings } from "../../runtime/run-settings/index.ts";
 import { AutomationStudioOfflineSettingsPanelStore, automationStudioOfflineSettingsFor, type AutomationStudioOfflineSettingsChange, type AutomationStudioOfflineSettingValues } from "../../framework/automation-service/service/offline-settings/index.ts";
 import type { AutomationStudioOfflineSettingsResolved } from "../../framework/automation-service/service/flow-recordings/index.ts";
@@ -74,6 +74,8 @@ export type GlobalProgramRuntime = {
   fluxNodes: FluxNodeService;
   /** The panel's layers of the two offline settings (t1114 I-7), and what an attempt in a project resolves them to. */
   offlineSettings: GlobalProgramOfflineSettings;
+  /** The unified settings facade (settings plan, E7): server layer, panel workspace/project layers, and resolved effective values. */
+  settings: GlobalProgramSettings;
   /**
    * Removes what this runtime attached to process-wide or longer-lived state
    * (its activity-hub subscription, and the IAM, identity and catalogue change
@@ -105,6 +107,20 @@ export type GlobalProgramOfflineSettings = {
   setWorkspace(change: AutomationStudioOfflineSettingsChange): Promise<AutomationStudioOfflineSettingValues>;
   setProject(projectId: string, change: AutomationStudioOfflineSettingsChange): Promise<AutomationStudioOfflineSettingValues>;
   resolvedFor(projectId: string): Promise<AutomationStudioOfflineSettingsResolved>;
+};
+
+/**
+ * The unified settings facade for the panel (settings plan, E7): reads the bound server layer,
+ * reads and updates the workspace and project layers in `SettingsPanelStore`, and resolves every
+ * registered setting to its effective value with `setBy` and `from`.
+ */
+export type GlobalProgramSettings = {
+  server(): SettingsSourceValues;
+  workspace(): Promise<SettingsFlatValues>;
+  project(projectId: string): Promise<SettingsFlatValues>;
+  setWorkspace(change: SettingsChange): Promise<SettingsFlatValues>;
+  setProject(projectId: string, change: SettingsChange): Promise<SettingsFlatValues>;
+  resolvedFor(projectId?: string): Promise<ResolvedSettings>;
 };
 
 /**
@@ -412,6 +428,26 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     setProject: (projectId, change) => offlinePanel.setProject(projectId, change),
     resolvedFor: (projectId) => automationStudioOfflineSettingsFor(automationStudio, projectId)
   };
+  const settings: GlobalProgramSettings = {
+    server: () => SettingsBinding.of(automationStudio).server,
+    workspace: () => SettingsBinding.of(automationStudio).panel.workspace(),
+    project: (projectId) => SettingsBinding.of(automationStudio).panel.project(projectId),
+    setWorkspace: (change) => SettingsBinding.of(automationStudio).panel.setWorkspace(change),
+    setProject: (projectId, change) => SettingsBinding.of(automationStudio).panel.setProject(projectId, change),
+    resolvedFor: async (projectId) => {
+      const { server, panel } = SettingsBinding.of(automationStudio);
+      const workspace = await panel.workspace();
+      const project = projectId === undefined ? undefined : await panel.project(projectId);
+      return resolveSettings({
+        registry: SERVER_FILE_REGISTRY,
+        layers: {
+          server,
+          workspace: { values: workspace },
+          ...(project === undefined ? {} : { project: { values: project } })
+        }
+      });
+    }
+  };
   // The process's one FluxNode service (t1114 B5, I-2), beside the Automation Studio it runs on, for the active domain.
   // `runtimes` is the process's own runtime-bundle registry (`fluxiq.runtimeBundles`, I-4), never a new one, and the
   // environment scope is bound from the registered environments (T1). Nothing is read until the first call. The chat's
@@ -567,6 +603,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     modelAccessChanges: modelAccessPush.changes,
     fluxNodes,
     offlineSettings,
+    settings,
     detach: () => {
       stopActivity();
       stopProjectFocus();

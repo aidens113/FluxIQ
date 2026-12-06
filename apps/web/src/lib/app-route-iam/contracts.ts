@@ -57,11 +57,13 @@ import type { AppRouteIamContract, AppRouteResource, AppRouteResourceInput } fro
 //   import of a Flow `flows.write`, the same for every caller. Each is also
 //   in Core's IAM action catalog (`IAM_APP_ROUTE_ACTIONS`), with the
 //   endpoint as its variant, and its reads are in `ReadOnlyAccess`;
-// - the panel's two offline settings (`/api/panel/offline-settings`, t1114 I-7):
+// - the panel's unified settings (`/api/panel/settings`, settings plan E7):
 //   configuration is the panel's (user, 2026-11-27), so a panel caller only.
-//   Reading acts on the project named, else the workspace; the workspace's
-//   pair is set by `programs.write` on the workspace (on `service` only an
-//   administrator), a project's by `flows.write` on that project.
+//   Behaviour and access settings have separate IAM actions: reading behaviour
+//   needs `programs.read` on the project named else the workspace, while
+//   reading access settings needs `identity.manage`. Writing behaviour needs
+//   `programs.write` on the workspace or `flows.write` on a project; writing
+//   access settings needs `identity.manage` on the workspace or project.
 
 const FRAMEWORK_PROGRAM_ID = "framework";
 
@@ -186,7 +188,10 @@ export const APP_ROUTE_IAM_CONTRACTS: readonly AppRouteIamContract[] = Object.fr
   fluxNode("GET", "runEvidence", "studio:GetFluxNodeRunEvidence", "programs.read"),
   fluxNode("POST", "flowImport", "studio:ImportFluxNodeFlow", "flows.write"),
   fluxNode("POST", "flowExport", "studio:ExportFluxNodeFlowById", "flows.write"),
-  { path: "/api/panel/offline-settings", method: "GET", action: "studio:GetOfflineSettings", callers: { panel: "programs.read" }, resource: projectOrWorkspace },
-  { path: "/api/panel/offline-settings", method: "POST", variant: "workspace", action: "studio:SetWorkspaceOfflineSettings", callers: { panel: "programs.write" }, resource: workspace },
-  { path: "/api/panel/offline-settings", method: "POST", variant: "project", action: "studio:SetProjectOfflineSettings", callers: { panel: "flows.write" }, resource: project }
+  { path: "/api/panel/settings", method: "GET", variant: "behaviour", action: "studio:GetSettings", callers: { panel: "programs.read" }, resource: projectOrWorkspace },
+  { path: "/api/panel/settings", method: "GET", variant: "access", action: "iam:GetAccessSettings", callers: { panel: "identity.manage" }, resource: projectOrWorkspace },
+  { path: "/api/panel/settings", method: "PUT", variant: "behaviour-workspace", action: "studio:SetWorkspaceSettings", callers: { panel: "programs.write" }, resource: workspace },
+  { path: "/api/panel/settings", method: "PUT", variant: "behaviour-project", action: "studio:SetProjectSettings", callers: { panel: "flows.write" }, resource: project },
+  { path: "/api/panel/settings", method: "PUT", variant: "access-workspace", action: "iam:SetWorkspaceAccessSettings", callers: { panel: "identity.manage" }, resource: workspace },
+  { path: "/api/panel/settings", method: "PUT", variant: "access-project", action: "iam:SetProjectAccessSettings", callers: { panel: "identity.manage" }, resource: project }
 ] satisfies AppRouteIamContract[]);
