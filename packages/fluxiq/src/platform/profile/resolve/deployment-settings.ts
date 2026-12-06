@@ -1,4 +1,5 @@
 import { isPublicClientGatewayBind } from "@fluxiq/contracts/platform";
+import { activeServerSettings, isServerSettingsLayer, serverSetting, type ServerSettingsLayer } from "../../server-settings/layer/index.ts";
 import type { FluxIQDeploymentSettings } from "../types.ts";
 import { parseIntegerSetting } from "./parse-integer-setting.ts";
 import { resolveGatewayLimits } from "./gateway-limits.ts";
@@ -13,41 +14,42 @@ function isLoopbackHost(host: string): boolean {
   return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
 }
 
-/** Resolves every lane-A deployment setting from the environment; `local` defaults equal today's behaviour. */
-export function resolveFluxIQDeploymentSettings(env: Env): FluxIQDeploymentSettings {
-  const profile = resolveFluxIQProfile(env);
-  const host = env.FLUXIQ_CLIENT_GATEWAY_HOST?.trim() || "127.0.0.1";
-  const port = parseIntegerSetting("FLUXIQ_CLIENT_GATEWAY_PORT", env.FLUXIQ_CLIENT_GATEWAY_PORT, 4777, false) as number;
-  if (port > 65535) throw new Error("FLUXIQ_CLIENT_GATEWAY_PORT must be at most 65535.");
-  const rawPath = env.FLUXIQ_CLIENT_GATEWAY_PATH?.trim() || "/client";
+/** Resolves every lane-A deployment setting from the server settings layer (file over default); `PORT` and `NODE_ENV` stay runtime environment values. */
+export function resolveFluxIQDeploymentSettings(envOrServer?: Env | ServerSettingsLayer, explicitServer?: ServerSettingsLayer): FluxIQDeploymentSettings {
+  const env: Env = envOrServer === undefined || isServerSettingsLayer(envOrServer) ? {} : envOrServer;
+  const server = activeServerSettings(envOrServer, explicitServer);
+  const profile = resolveFluxIQProfile(server);
+  const host = serverSetting<string>("server.gateway.host", server)?.trim() || "127.0.0.1";
+  const port = parseIntegerSetting("server.gateway.port", serverSetting("server.gateway.port", server), 4777, false) as number;
+  if (port > 65535) throw new Error("server.gateway.port must be at most 65535.");
+  const rawPath = serverSetting<string>("server.gateway.path", server)?.trim() || "/client";
   const path = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
   const loopbackBind = isLoopbackHost(host);
-  const publicOrigin = resolvePublicOrigin(profile, env);
+  const publicOrigin = resolvePublicOrigin(profile, env, server);
   const httpsOrigin = publicOrigin.startsWith("https:");
-  const allowedOrigins = (env.FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
+  const rawOrigins = serverSetting<readonly string[]>("server.gateway.allowedOrigins", server) ?? [];
+  const allowedOrigins = rawOrigins.map((entry) => entry.trim()).filter((entry) => entry !== "");
+  const rawLogFormat = serverSetting<string>("server.logFormat", server);
   return {
     profile,
     public: isPublicClientGatewayBind({ profile, loopbackBind }),
     publicOrigin,
     gateway: {
-      enabled: env.FLUXIQ_CLIENT_GATEWAY_ENABLED !== "false",
+      enabled: serverSetting<boolean>("server.gateway.enabled", server) !== false,
       host,
       port,
       path,
       loopbackBind,
-      publicUrl: resolveGatewayPublicUrl({ profile, override: env.FLUXIQ_PUBLIC_CLIENT_WS_URL, host, port, path, publicOrigin }),
+      publicUrl: resolveGatewayPublicUrl({ profile, override: serverSetting<string>("server.gateway.publicUrl", server), host, port, path, publicOrigin }),
       allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : undefined,
-      limits: resolveGatewayLimits(profile, env)
+      limits: resolveGatewayLimits(profile, server)
     },
-    trustProxy: env.FLUXIQ_TRUST_PROXY === "true",
-    // "0" or "off" turns the drain off: SIGTERM closes at once, as today.
-    drainSeconds: parseIntegerSetting("FLUXIQ_DRAIN_SECONDS", env.FLUXIQ_DRAIN_SECONDS, profile === "local" ? 0 : 30, true) ?? 0,
+    trustProxy: serverSetting<boolean>("server.trustProxy", server) === true,
+    // 0 turns the drain off: SIGTERM closes at once.
+    drainSeconds: parseIntegerSetting("server.drainSeconds", serverSetting("server.drainSeconds", server), profile === "local" ? 0 : 30, true) ?? 0,
     session: httpsOrigin ? { name: "__Host-fluxiq_session", secure: true } : { name: "fluxiq_session", secure: env.NODE_ENV === "production" },
-    setupCodeFile: env.FLUXIQ_SETUP_CODE_FILE?.trim() || null,
-    signup: resolveSignupMode(profile, env),
-    logFormat: env.FLUXIQ_LOG_FORMAT === "json" || env.FLUXIQ_LOG_FORMAT === "text" ? env.FLUXIQ_LOG_FORMAT : profile === "local" ? "text" : "json"
+    setupCodeFile: serverSetting<string>("server.setupCodeFile", server)?.trim() || null,
+    signup: resolveSignupMode(profile, server),
+    logFormat: rawLogFormat === "json" || rawLogFormat === "text" ? rawLogFormat : profile === "local" ? "text" : "json"
   };
 }

@@ -1,14 +1,14 @@
 /**
- * Parses a non-negative integer setting. `nullable` settings read "0" or "off"
- * as null. Unset or empty gives the fallback; anything else non-numeric throws
- * (naming the variable, never its value).
+ * Validates a whole-number server setting. `nullable` settings read `0` as
+ * null (disabled). Unset gives the fallback; anything invalid throws, naming
+ * the setting key and never its value.
  */
-export function parseIntegerSetting(name: string, raw: string | undefined, fallback: number | null, nullable: boolean): number | null {
-  const text = raw?.trim() ?? "";
-  if (text === "") return fallback;
-  if (nullable && (text === "0" || text.toLowerCase() === "off")) return null;
-  if (!/^\d+$/u.test(text)) throw new Error(`${name} must be a non-negative integer${nullable ? " or off" : ""}.`);
-  const value = Number(text);
-  if (!Number.isSafeInteger(value) || (!nullable && value <= 0)) throw new Error(`${name} must be a positive integer.`);
-  return value;
+export function parseIntegerSetting(name: string, raw: unknown, fallback: number | null, nullable: boolean): number | null {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || !Number.isSafeInteger(raw) || raw < 0) {
+    throw new Error(`${name} must be a non-negative integer.`);
+  }
+  if (nullable && raw === 0) return null;
+  if (!nullable && raw <= 0) throw new Error(`${name} must be a positive integer.`);
+  return raw;
 }

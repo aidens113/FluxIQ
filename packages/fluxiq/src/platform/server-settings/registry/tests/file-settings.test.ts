@@ -10,7 +10,28 @@ const VALUES: Record<string, unknown> = {
   "models.explore": "claude-sonnet-5-5", "models.judge": "claude-sonnet-5-5", "models.repair": "claude-sonnet-5-5",
   "deadlines.llmCallMs": 30_000, "deadlines.judgeMs": 30_000, "deadlines.personWaitMs": 60_000, "deadlines.modelSilence.baseMs": 2_000, "deadlines.modelSilence.capMs": 30_000,
   "retryWaits.backoffMs": [100, 200], "retryWaits.perNodeMs": 10_000, "retryWaits.perRunMs": 100_000, "pace.minStepGapMs": 500, "assistant.allowanceUsd": 1,
-  "permissions.askAtStart": "always", "server.signup": "open", "server.profile": "self-hosted", "server.modelProvidersEnabled": false, "server.gatewayTrace": true
+  "permissions.askAtStart": "always", "server.signup": "open", "server.profile": "self-hosted", "server.modelProvidersEnabled": false, "server.gatewayTrace": true,
+  "server.llmStepLogDir": "/tmp/fluxiq-steps",
+  "server.publicOrigin": "https://app.example.org", "server.trustProxy": true, "server.drainSeconds": 12, "server.setupCodeFile": "/run/fluxiq/setup-code", "server.logFormat": "json",
+  "server.gateway.enabled": false, "server.gateway.host": "0.0.0.0", "server.gateway.port": 5000, "server.gateway.path": "/gw",
+  "server.gateway.publicUrl": "wss://app.example.org/gw", "server.gateway.allowedOrigins": ["https://a.example", "https://b.example"],
+  "server.gateway.limits.maxFrameBytes": 1024, "server.gateway.limits.helloDeadlineMs": 5_000, "server.gateway.limits.messagesPerSecond": 25,
+  "server.gateway.limits.messageBurst": 100, "server.gateway.limits.pendingPairingsPerAddress": 3, "server.gateway.limits.pendingPairingsTotal": 500,
+  "server.storage.rootDir": "/srv/fluxiq", "server.storage.fluxiqDir": ".state", "server.storage.dataDir": "var/data", "server.storage.databasesDir": "var/db",
+  "server.storage.inputsDir": "var/inputs", "server.storage.outputsDir": "var/outputs", "server.storage.streamsDir": "var/streams",
+  "server.storage.domainsDir": "var/domains", "server.storage.domainProgramsDir": "dom/programs", "server.storage.domainInputsDir": "dom/inputs",
+  "server.storage.domainOutputsDir": "dom/outputs", "server.storage.domainConfigsDir": "dom/configs", "server.storage.domainDataDir": "dom/data",
+  "server.storage.domainDatabasesDir": "dom/db", "server.storage.recordingsDir": "var/recordings", "server.storage.policiesDir": "var/policies",
+  "server.storage.logsDir": "var/logs", "server.storage.tempDir": "var/tmp",
+  "server.workspaces.primaryId": "workspace-acme", "server.workspaces.idleMs": 120_000, "server.workspaces.cacheMax": 8,
+  "server.email.sender": "none", "server.email.from": "accounts@example.org", "server.email.apiKeyFile": "/run/secrets/email-key",
+  "server.email.smtpUsername": "mailer", "server.email.smtpPasswordFile": "/run/secrets/smtp-secret", "server.email.smtpCaFile": "/run/certs/relay-ca.pem",
+  "server.provisioning.tokenFile": "/run/secrets/provisioning-token", "server.provisioning.listen": "127.0.0.1:4780",
+  "server.provisioning.allowedCidrs": ["127.0.0.1/32", "10.0.0.0/8"],
+  "server.environments.driver": "docker", "server.environments.clientDomain": "custom-domain",
+  "server.environments.docker.project": "fluxiq-prod", "server.environments.docker.image": "fluxiq/runner:1.0.0", "server.environments.docker.network": "fluxiq_runners",
+  "server.environments.runner.authorityFile": "/run/certs/runner-ca.pem", "server.environments.runner.resolveTo": "127.0.0.1",
+  "server.environments.runner.memory": "2g", "server.environments.runner.cpus": "2", "server.environments.runner.pids": 256, "server.environments.runner.stopSeconds": 30
 };
 
 describe("the settings a settings file may hold", () => {
@@ -40,7 +61,7 @@ describe("the server's own settings", () => {
       expect(definition).toMatchObject({ kind: "server", layers: ["default", "server"], carrier: "none" });
       expect(definition.key).toMatch(/^server\./u);
       expect(contracts.has(definition.key)).toBe(false);
-      expect(definition.schema.safeParse(definition.default).success).toBe(true);
+      if (definition.default !== undefined) expect(definition.schema.safeParse(definition.default).success).toBe(true);
     }
   });
 });

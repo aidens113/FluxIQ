@@ -392,6 +392,377 @@
               "description": "Keep a trace of everything a client and this server say to each other in every build and run, for testing. Off on a server people use.",
               "default": false,
               "type": "boolean"
+            },
+            "llmStepLogDir": {
+              "description": "Absolute folder path where each model step log is written; omitted or relative turns step logging off. Default: off (no step logs written).",
+              "type": "string",
+              "minLength": 1
+            },
+            "publicOrigin": {
+              "description": "Canonical http(s) origin this server is reached at. Default: http://127.0.0.1:<PORT> on local; required on self-hosted and service (https on service).",
+              "type": "string",
+              "minLength": 1
+            },
+            "trustProxy": {
+              "description": "Whether the server sits behind a reverse proxy whose forwarded client headers should be trusted.",
+              "default": false,
+              "type": "boolean"
+            },
+            "drainSeconds": {
+              "description": "Seconds to wait for in-flight gateway sessions during shutdown before closing. Default: 0 on local; 30 on self-hosted and service. 0 turns shutdown draining off.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "setupCodeFile": {
+              "description": "File path where a hosted first-run setup code is written. Default: none.",
+              "type": "string",
+              "minLength": 1
+            },
+            "logFormat": {
+              "description": "Format of server log output. Default: text on local; json on self-hosted and service.",
+              "enum": [
+                "text",
+                "json"
+              ]
+            },
+            "gateway": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "description": "Whether the server opens the client gateway listener.",
+                  "default": true,
+                  "type": "boolean"
+                },
+                "host": {
+                  "description": "Network interface address the client gateway listens on.",
+                  "default": "127.0.0.1",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "port": {
+                  "description": "TCP port the client gateway listens on.",
+                  "default": 4777,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "path": {
+                  "description": "Socket path clients connect to on the gateway.",
+                  "default": "/client",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "publicUrl": {
+                  "description": "Override WebSocket address advertised to clients. Default: derived from server.gateway.host, port and path on local, or server.publicOrigin on hosted profiles.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "allowedOrigins": {
+                  "description": "Additional origins admitted by the client gateway. Default: none (same origin only).",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxFrameBytes": {
+                      "description": "Largest incoming frame in bytes accepted by the client gateway. Default: 268435456 on local; 16777216 on self-hosted and service.",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "helloDeadlineMs": {
+                      "description": "Milliseconds a new socket has to complete its handshake; 0 turns the deadline off. Default: 0 (off) on local; 10000 on self-hosted and service.",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "messagesPerSecond": {
+                      "description": "Sustained message rate per client socket; 0 turns the limit off. Default: 0 (off) on local; 50 on self-hosted and service.",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "messageBurst": {
+                      "description": "Burst allowance per client socket; 0 turns the limit off. Default: 0 (off) on local; 200 on self-hosted and service.",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pendingPairingsPerAddress": {
+                      "description": "Maximum open pairing requests from one client address; 0 turns the limit off. Default: 0 (off) on local; 5 on self-hosted and service.",
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pendingPairingsTotal": {
+                      "description": "Maximum total open pairing requests across all addresses.",
+                      "default": 1000,
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "rootDir": {
+                  "description": "Host root directory. Default: the current working directory.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fluxiqDir": {
+                  "description": "Directory under rootDir holding FluxIQ runtime state.",
+                  "default": ".fluxiq",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dataDir": {
+                  "description": "Directory for framework-managed data files. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "databasesDir": {
+                  "description": "Directory for framework-managed SQLite databases. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "inputsDir": {
+                  "description": "Directory for runtime input snapshots. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "outputsDir": {
+                  "description": "Directory for runtime output dispatch artifacts. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "streamsDir": {
+                  "description": "Directory for stream checkpoints and buffers. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainsDir": {
+                  "description": "Directory for host-project domain state. Default: derived from server.storage.fluxiqDir.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainProgramsDir": {
+                  "description": "Directory for domain-owned program modules. Default: domains/<domainId>/programs.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainInputsDir": {
+                  "description": "Directory for domain input definitions. Default: domains/<domainId>/inputs.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainOutputsDir": {
+                  "description": "Directory for domain output definitions. Default: domains/<domainId>/outputs.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainConfigsDir": {
+                  "description": "Directory for domain configuration files. Default: derived from the active domain root.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainDataDir": {
+                  "description": "Directory for domain-owned data files. Default: derived from the active domain root.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "domainDatabasesDir": {
+                  "description": "Directory for domain-owned database files. Default: derived from the active domain root.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "recordingsDir": {
+                  "description": "Directory for automation recordings. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "policiesDir": {
+                  "description": "Directory for generated policy artifacts. Default: derived from server.storage.fluxiqDir and the storage layout.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "logsDir": {
+                  "description": "Directory for framework log files. Default: <fluxiqDir>/logs.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "tempDir": {
+                  "description": "Directory for temporary working files. Default: <fluxiqDir>/tmp.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "workspaces": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "primaryId": {
+                  "description": "Identifier of the server's own primary workspace.",
+                  "default": "workspace-main",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "idleMs": {
+                  "description": "Milliseconds an idle tenant workspace stays open before eviction. Default: the workspace manager's built-in idle timeout.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cacheMax": {
+                  "description": "Maximum number of tenant workspaces kept open in memory at once. Default: the workspace manager's built-in cache limit.",
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "email": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sender": {
+                  "description": "Platform email delivery target: none, file, file:<dir>, resend, or smtp(s)/smtp+starttls://host:port.",
+                  "default": "file",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "from": {
+                  "description": "Sender address used on outgoing platform emails. Default: none; required for resend and SMTP delivery.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "apiKeyFile": {
+                  "description": "Path to the file holding the platform email provider API key. Default: none; falls back to the FLUXIQ_EMAIL_API_KEY environment variable.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "smtpUsername": {
+                  "description": "Sign-in username for an authenticated SMTP relay. Default: none.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "smtpPasswordFile": {
+                  "description": "Path to the file holding the SMTP relay credential. Default: none.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "smtpCaFile": {
+                  "description": "Path to the trusted certificate authority file for a private SMTP relay. Default: none.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "provisioning": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tokenFile": {
+                  "description": "Path to the file holding the private provisioning listener bearer token(s). Default: none (provisioning listener is off).",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "listen": {
+                  "description": "Private host:port address for the provisioning listener. Default: none; required when server.provisioning.tokenFile is set.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "allowedCidrs": {
+                  "description": "CIDR ranges permitted to reach the provisioning listener. Default: loopback and private network ranges.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "environments": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "driver": {
+                  "description": "Driver used to allocate hosted environments: docker or fake. Default: none (unset refuses hosted environment allocation).",
+                  "enum": [
+                    "docker",
+                    "fake"
+                  ]
+                },
+                "clientDomain": {
+                  "description": "Domain identifier declared by dedicated environment clients. Default: none; required when hosted environments are enabled.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "docker": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "project": {
+                      "description": "Docker project label applied to allocated runner containers. Default: none; required by the docker driver.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "image": {
+                      "description": "Container image run for each dedicated environment. Default: none; required by the docker driver.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "network": {
+                      "description": "Docker network attached to allocated runner containers. Default: none; required by the docker driver.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "runner": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorityFile": {
+                      "description": "Path to the TLS certificate authority file trusted by runner containers. Default: none.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "resolveTo": {
+                      "description": "Host address the public origin resolves to inside runner containers. Default: none.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "memory": {
+                      "description": "Memory limit applied to each runner container.",
+                      "default": "1g",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cpus": {
+                      "description": "CPU quota applied to each runner container.",
+                      "default": "1",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pids": {
+                      "description": "Process count limit applied to each runner container.",
+                      "default": 512,
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "stopSeconds": {
+                      "description": "Seconds to wait before force-stopping a runner container.",
+                      "default": 20,
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
             }
           }
         }

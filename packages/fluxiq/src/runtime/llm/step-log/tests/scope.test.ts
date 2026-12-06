@@ -5,18 +5,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmStepLogModelStep, automationStudioLlmStepLogScope, automationStudioLlmStepLogTool } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 let directory: string;
+let settingsEnv: { FLUXIQ_SETTINGS_FILE: string };
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-step-scope-"));
+  settingsEnv = stepLogSettingsEnv(directory);
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => settingsEnv;
 
 function modelStep(taskKind = "evidence_tool_decision") {
   return automationStudioLlmStepLogModelStep({ provider: "deepseek", model: "m", url: "https://api.example/chat", body: "{}", taskKind, requestId: `r.${Math.random()}` }, env());

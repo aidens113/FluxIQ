@@ -6,18 +6,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmStepLogAnswer, automationStudioLlmStepLogModelStep, automationStudioLlmStepLogScope, automationStudioLlmStepLogTool } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 let directory: string;
+let settingsEnv: { FLUXIQ_SETTINGS_FILE: string };
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-step-agent-"));
+  settingsEnv = stepLogSettingsEnv(directory);
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => settingsEnv;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
 function meta(folder: string): Record<string, unknown> {

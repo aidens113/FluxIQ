@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { GlobalProgramApiRegistry, IdentityAccessService, registerIdentityAccessApi, type FluxIQ, type ProgramApiActor } from "fluxiq";
+import { bindServerSettings, GlobalProgramApiRegistry, IdentityAccessService, registerIdentityAccessApi, type FluxIQ, type ProgramApiActor } from "fluxiq";
 import { createPlatformServices, MemoryEmailSender, MemoryIamAuditSink, type PlatformServices } from "fluxiq/platform";
 import { HeldKeys } from "fluxiq/secret-keys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ type Person = { actor: ProgramApiActor; proof: { authSessionId: string; authoriz
 type Tenant = { local: IdentityAccessService; call(who: Person, endpoint: string, payload?: unknown): Promise<{ ok: boolean; payload?: unknown; errorCode?: string }> };
 
 beforeEach(async () => {
-  vi.stubEnv("FLUXIQ_PROFILE", "service");
+  bindServerSettings({ values: { "server.profile": "service" }, from: "fluxiq.settings.json" });
   const repository = new MemoryRecordRepository();
   platform = new IdentityAccessService({ repository: new MemoryRecordRepository(), passwordKdf: WEAK_KDF });
   services = await createPlatformServices({ repository, iamRepository: repository, identity: platform, email: new MemoryEmailSender(), auditSink: new MemoryIamAuditSink(), publicOrigin: "https://app.example.test/", tenancy: { mode: "multi" }, entitlements: { organisation: true } });
@@ -43,6 +43,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  bindServerSettings({});
   vi.unstubAllEnvs();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });

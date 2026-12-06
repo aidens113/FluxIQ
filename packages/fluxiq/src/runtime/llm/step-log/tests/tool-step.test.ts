@@ -7,23 +7,27 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { automationStudioLlmEvidenceLoopProgressTrace } from "../../evidence-progress/index.ts";
 import { automationStudioLlmStepLogScope, automationStudioLlmStepLogTool } from "../index.ts";
+import { cleanupStepLogSettingsEnvs, stepLogSettingsEnv } from "./settings-env.ts";
 
 const PAGE = "page https://shop.example/cart\n[b1] button \"Checkout\"\n[t2] text \"Kettle 42.99\"";
 
 let directory: string;
+let settingsEnv: { FLUXIQ_SETTINGS_FILE: string };
 
 // A domain's reading, as Core receives one: Core only writes what it answers.
 const pageText = (evidence: unknown): string | undefined => JSON.stringify(evidence).includes("Kettle 42.99") ? PAGE : undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-tool-step-"));
+  settingsEnv = stepLogSettingsEnv(directory);
 });
 
 afterEach(() => {
+  cleanupStepLogSettingsEnvs();
   rmSync(directory, { recursive: true, force: true });
 });
 
-const env = () => ({ FLUXIQ_LLM_STEP_LOG_DIR: directory });
+const env = () => settingsEnv;
 
 function execution(evidence: unknown) {
   return { kind: "llm_evidence_tool_execution" as const, evidence, effectApplied: true, resultCode: "web.action.succeeded", resultReason: "clicked" };
@@ -106,7 +110,7 @@ describe("a tool step", () => {
   it("is the same function, writing nothing, when the directory is unset or relative", async () => {
     const tool = async (_request: { callId: string; toolId: string }) => execution({ ok: true });
     expect(automationStudioLlmStepLogTool(tool, {})).toBe(tool);
-    expect(automationStudioLlmStepLogTool(tool, { FLUXIQ_LLM_STEP_LOG_DIR: "steps" })).toBe(tool);
+    expect(automationStudioLlmStepLogTool(tool, stepLogSettingsEnv("steps"))).toBe(tool);
     await automationStudioLlmStepLogTool(tool, {})({ callId: "c1", toolId: "web.look" });
     expect(readdirSync(directory)).toEqual([]);
   });
@@ -199,7 +203,7 @@ describe("a tool step", () => {
         decide: async (_request: { iteration: number }) => ({ kind: "complete" }),
         executeTool: async (_request: { callId: string; toolId: string }) => execution(evidence),
         stepLogPageText: reader
-      }, { FLUXIQ_LLM_STEP_LOG_DIR: dir }, () => undefined);
+      }, stepLogSettingsEnv(dir), () => undefined);
       const first = make(directory, () => "reading of run A");
       const second = make(one, () => "reading of run B");
       await Promise.all([first.executeTool({ callId: "c1", toolId: "web.look" }), second.executeTool({ callId: "c1", toolId: "web.look" })]);

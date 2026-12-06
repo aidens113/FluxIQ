@@ -41,6 +41,7 @@ vi.mock("fluxiq/platform", async (importOriginal) => ({
   }
 }));
 
+import { bindServerSettings } from "fluxiq";
 import { closePlatformServices, getPlatformServices } from "../platform-services";
 
 type Primary = Parameters<typeof closePlatformServices>[0];
@@ -50,12 +51,12 @@ beforeEach(async () => {
   runtime.fluxiq = { paths: { fluxiq: runtime.root, config: path.join(runtime.root, "config.json"), databases: path.join(runtime.root, "databases"), root: runtime.root }, programs: { identityAccess: {}, clientGateway: {} } };
   runtime.options = null;
   runtime.sweeps = 0;
-  vi.stubEnv("FLUXIQ_PROFILE", "service");
-  vi.stubEnv("FLUXIQ_PUBLIC_ORIGIN", "https://app.example.test");
+  bindServerSettings({ values: { "server.profile": "service", "server.publicOrigin": "https://app.example.test" }, from: "fluxiq.settings.json" });
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 });
 
 afterEach(async () => {
+  bindServerSettings({});
   vi.useRealTimers();
   vi.unstubAllEnvs();
   await rm(runtime.root, { recursive: true, force: true });
