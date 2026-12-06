@@ -17,7 +17,7 @@ export function automationStudioLlmPageViewOf(value: JsonValue | undefined): Aut
   for (const line of lines) {
     if (typeof line !== "object" || line === null || Array.isArray(line)) return undefined;
     if (typeof line.key !== "string" || typeof line.text !== "string") return undefined;
-    read.push({ key: line.key, text: line.text, ...(line.extra === true ? { extra: true as const } : {}) });
+    read.push({ key: line.key, text: line.text });
   }
   return { key, lines: read };
 }

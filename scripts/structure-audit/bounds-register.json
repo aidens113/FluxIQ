@@ -6132,12 +6132,6 @@
         "reason": "A row and a column name in the defects schema must hold at least one character; a value's own range."
       }
     },
-    "packages/fluxiq/src/runtime/llm/view-channel/tool.ts": {
-      "minimum": {
-        "class": "numeric",
-        "reason": "The view-channel tool's part number starts at one; a value's own range."
-      }
-    },
     "packages/fluxiq/src/runtime/loop-limits/evidence-loop.ts": {
       "AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS": {
         "class": "threshold",

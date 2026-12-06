@@ -36,7 +36,7 @@ export type AutomationStudioAnswerFirstOfflineChecked =
     kind: "ran";
     report: AutomationStudioAnswerFirstOfflineReport;
     recordings: readonly AutomationStudioFlowRecording[];
-    /** The current view's budget the report is shown within (`./presented.ts`): the domain's own where it declared one. */
+    /** Optional view character cap for rendering (`./presented.ts`); undefined uses Core's default. */
     viewChars: number | undefined;
   }
   | { kind: "nothing"; note: string }
@@ -111,5 +111,5 @@ export async function automationStudioAnswerFirstOfflineCheck(run: Run, offline:
     range: options.range,
     asksRows: run.result.processingDeclaration()?.task !== null
   });
-  return { kind: "ran", report, recordings, viewChars: run.options.pageChannel?.budgetChars };
+  return { kind: "ran", report, recordings, viewChars: undefined };
 }

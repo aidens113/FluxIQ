@@ -24,7 +24,6 @@ import type { AutomationStudioFlowDraftDryRunGateInput, AutomationStudioFlowDraf
 import type { AutomationStudioRunEnvironment } from "../../framework/automation-service/environment/index.ts";
 import type { AutomationStudioLlmEvidenceLoopResume } from "./evidence-loop/index.ts";
 import { automationStudioLlmEvidenceLoopConfigurationIssue as issue, type AutomationStudioLlmEvidenceLoopConfigurationIssue } from "./configuration-issue/index.ts";
-import type { AutomationStudioLlmPageChannel } from "./view-channel/index.ts";
 import type {
   AutomationStudioLlmEvidenceCompletionCheck,
   AutomationStudioLlmEvidenceLoopAccounting,
@@ -114,15 +113,6 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    * empty, every result is shown whole.
    */
   observedStateKeys?: readonly string[] | undefined;
-  /**
-   * The bound domain's page channel, from the registry's loop binding
-   * (`AutomationStudioLlmEvidenceRuntimeBinding.pageChannel`). Given, each
-   * result keeps a fixed note of its page's delivery and the deliveries, whole
-   * once and as changes after, sit in one trailing `core.page_window` entry
-   * within the page budget per request (`./view-channel/`). Absent, the window is as
-   * `observedStateKeys` alone makes it.
-   */
-  pageChannel?: AutomationStudioLlmPageChannel | undefined;
   /** Where a list read's answer holds its kept records, as the bound domain declared it (`AutomationStudioLlmEvidenceRuntimeBinding.readRowsKey`). */
   readRowsKey?: string | undefined;
   /** Explicit bound-domain screening authority for authored rerun path diagnostics. Absent, omit paths. */

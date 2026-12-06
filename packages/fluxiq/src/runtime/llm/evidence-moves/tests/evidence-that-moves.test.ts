@@ -13,7 +13,6 @@ import { AUTOMATION_STUDIO_LLM_EVIDENCE_BUDGET_TOOL_ID } from "../../loop-budget
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID } from "../../repeat-guard/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_DECISION_FEEDBACK_TOOL_ID } from "../../unusable-decision.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_HISTORY_TOOL_ID } from "../../decision-context/index.ts";
-import { AUTOMATION_STUDIO_LLM_PAGE_WINDOW_TOOL_ID } from "../../view-channel/index.ts";
 import { AUTOMATION_STUDIO_LLM_PASSING_NOTE_TOOL_IDS, automationStudioLlmEvidenceEntryMoves } from "../index.ts";
 
 const moves = (toolId: string, callId = toolId) => automationStudioLlmEvidenceEntryMoves({ callId, toolId });

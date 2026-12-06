@@ -17,7 +17,7 @@ import { environmentNames, type EnvironmentNames } from "../names/index.ts";
 import { environmentNodeRuntime } from "../nodes/index.ts";
 import { environmentOfflineEngineActs, environmentTraceStateDomain } from "../offline/index.ts";
 import { environmentRecordingDomain } from "../recording/index.ts";
-import type { EnvironmentViewStore } from "../views/index.ts";
+import { environmentClientSession, type EnvironmentViewStore } from "../views/index.ts";
 import { EnvironmentRegistrationError } from "./registration-error.ts";
 
 /**
@@ -64,7 +64,19 @@ export function registerEnvironment(fluxiq: FluxIQ, given: Environment): void {
   const traceState = environmentTraceStateDomain(environment, names);
   nodes.bindTraceStateDomain(names.domainId, traceState);
   AutomationStudioOfflineEngineActsRegistry.bind(traceState, environmentOfflineEngineActs(environment, rules, names, captures));
-  fluxiq.runtimeBundles.register({ runtime: environment.runtime, domainId: names.domainId, evidence, host, nodes, nodesIdentity: null, environment });
+  fluxiq.runtimeBundles.register({
+    runtime: environment.runtime,
+    domainId: names.domainId,
+    evidence,
+    host,
+    nodes,
+    nodesIdentity: null,
+    environment,
+    latestView: () => {
+      const session = environmentClientSession(environment, store);
+      return session.ok ? session.view : undefined;
+    }
+  });
   fluxiq.registerDomain(environmentDomainRegistration(environment, names));
   fluxiq.registerDomainIo(environmentDomainIo({ environment, rules, names, store, dispatch: settled }));
   if (recording) fluxiq.programs.automationStudio.registerRecordingDomain(recording);

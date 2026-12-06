@@ -29,40 +29,31 @@
 //   card says "Look · the “Search results” list" rather than "the repeating
 //   list on the page" (R2-U-9, `run-muwansvz-a2b4a987`). Read by shape, kept
 //   only as a short plain label.
-// - **What control a handle names.** A call that acts on a handle the page
-//   view printed (`t12 link "Friends"`) names that control by the words the
-//   view printed for it, the latest view first. Lane D's exploration "Click"
-//   cards named no control (t378, `run-mv0fuual-f9e6f089`): the call carries
-//   only `target: { handle }`, never the `element` a resolved node keeps, and
-//   the candidate build's loop then had no domain `describeCall` (it has one
-//   since t378 W15, `../service.ts`). Only a name the evidence printed in quotes
-//   is used; the domain's own words, when it gives them, still come first
-//   (`./observer.ts`).
+// - **What control an id names.** A call that acts on an id an environment
+//   view printed (`[nq3vx] link "Friends"`) names that control by the words the
+//   view printed for it, the latest view first. Only a name the evidence printed
+//   in quotes is used; the domain's own words, when it gives them, still come
+//   first (`./observer.ts`).
 // - **What the view said a control is.** The word a view printed between the
-//   handle and its name (`t940 clickable "Space Grey"`, `t12 checkbox "Gift
+//   id and its name (`[nq3vx] clickable "Space Grey"`, `[nk7ab] checkbox "Gift
 //   wrap"`), kept as the role the wording reads a "check" by
 //   (`./wording/action.ts`): a box (`checkbox`, `switch`) is ticked, one
 //   option of several (`radio`, `option`, `tab`) is chosen, and any other
-//   word, or none, says neither, as an element a resolved node keeps with no
-//   role or input type does. A model's exploration calls carry only the
-//   handle, so its colour swatches read "Ticking “Spain”" while the same steps
-//   in a test of the Flow, which carry the saved element, read "Choose" (R4a
-//   attempt 2, `run-mv2pgqkj-f3552c70`, steps 0020-0024, moment 04). The
-//   word itself is kept as the control's kind, which names a control the view
-//   printed no words for ("Clicking a button", t753).
+//   word, or none, says neither. The word itself is kept as the control's kind,
+//   which names a control the view printed no words for ("Clicking a button", t753).
 // - **Only the words in the name's place.** A view line prints a control's
-//   words right after its handle, its heading tag and its kind; a wordless
-//   icon control prints its class later, after `icon` (`t50 button icon
-//   class="css-0732x7m"`), and taking the first quoted text on the line read
-//   "Reading the details of “css-0732x7m”" (t753, round-5 UI review).
-// - **Two spellings of a line, until the cutover.** An environment's view
+//   words right after its id and its kind; a wordless icon control prints no
+//   name before attributes (`[nq3vx] button icon class="css-0732x7m"`), and
+//   taking the first quoted text on the line read "Reading the details of
+//   “css-0732x7m”" (t753, round-5 UI review).
+// - **Environment view lines.** An environment's view
 //   (`../environment-nodes/view/line-text.ts`) writes `[<id>] <attributes> ·
 //   <actions>`, its id Core's (`n` and four or more base32 characters), each
 //   line indented two spaces per depth: `[nq3vx] button "Pay" · press`. Its
 //   kind is the bare word right after the id, as an attribute in the `value`
 //   format writes it, and its words the JSON-quoted text right after that, an
 //   attribute in the `quoted` format; a `name="value"` attribute is neither.
-//   A call names that id bare or in its brackets. The web still prints `tN`
+//   A call names that id bare or in its brackets.
 //   lines until it moves onto environment ids, so both are read.
 //
 // Reads only: a call and its result pass through the observer unchanged.
@@ -91,33 +82,19 @@ const MAX_LIST_NAME = 60;
 /** The most of a control's name a title carries, as `./wording/action.ts` holds a target. */
 const MAX_TARGET_NAME = 60;
 /**
- * A line of a page view as the web domain writes it, `<handle> [<heading
- * tag>] [<kind>] ["<words>"] ...`: the handle (a lower-case letter, then
- * digits), the word it prints for what the element is when it prints one
- * (`t940 clickable "Space Grey"`, `t872 field[search] ...`; `t880 "Welcome
- * back"` prints none), and the words in double quotes right after it, an
- * inner quote written `\"` (`t12 link "Friends" ~/friends/`). A quoted value
- * after an attribute's name (`class="..."`, `use="..."`) is never the words.
- * This `tN` spelling goes at the phase 2 cutover, when the web prints environment ids.
- */
-const VIEW_LINE = /^([a-z]\d{1,7})(?: h[1-6])?(?: ([a-z][a-z0-9]*)(?:\[[^\]\n]*\])?)?(?: "((?:[^"\\\n]|\\.){1,300})")?(?=[\s:]|$)/gmu;
-/**
- * A line of an environment's view (header), `[<id>] [<kind>] ["<words>"] ...`,
- * indented two spaces per depth, its words JSON-quoted.
+ * A line of an environment's view (`../environment-nodes/view/line-text.ts`),
+ * `[<id>] [<kind>] ["<words>"] ...`, indented two spaces per depth, its words JSON-quoted.
  */
 const ENVIRONMENT_LINE = /^ *\[(n[a-z2-7]{4,52})\](?: ([a-z][a-z0-9]*))?(?: "((?:[^"\\\n]|\\.){1,300})")?(?= |$)/gmu;
 /** The words a view prints for a role the wording reads a "check" by; any other word says neither. */
 const ROLE_WORDS: ReadonlySet<string> = new Set(["checkbox", "switch", "radio", "option", "tab"]);
 /** How deep into an evidence value its printed text is looked for. */
 const MAX_DEPTH = 4;
-/** A handle as a call names it. This `tN` spelling goes at the phase 2 cutover, when the web prints environment ids. */
-const HANDLE = /^[a-z]\d{1,7}$/u;
 /** An environment node id as a call names it, bare or in the brackets its view line prints (header). */
 const ENVIRONMENT_ID = /^\[?(n[a-z2-7]{4,52})\]?$/u;
 
-/** The handle or environment id `token` names, as views and calls key it (an environment id without its brackets), or nothing. */
+/** The environment id `token` names, bare without its brackets, or nothing. */
 function handleIn(token: string): string | undefined {
-  if (HANDLE.test(token)) return token;
   return ENVIRONMENT_ID.exec(token)?.[1];
 }
 
@@ -189,11 +166,7 @@ const nothingPrinted = (): Printed => ({ names: new Map(), roles: new Map(), kin
 function printedNames(value: unknown, into: Printed, depth = 0): void {
   if (typeof value === "string") {
     if (!value.includes("\n") && handleIn(value.trimStart().split(" ")[0] ?? "") === undefined) return;
-    // One view is written in one spelling, so each spelling's lines are read in the order printed.
-    const lines = [
-      ...[...value.matchAll(VIEW_LINE)].map((found) => ({ found, words: found[3]?.replace(/\\(.)/gu, "$1") })),
-      ...[...value.matchAll(ENVIRONMENT_LINE)].map((found) => ({ found, words: jsonQuoted(found[3]) }))
-    ];
+    const lines = [...value.matchAll(ENVIRONMENT_LINE)].map((found) => ({ found, words: jsonQuoted(found[3]) }));
     for (const { found, words } of lines) {
       const handle = found[1]!;
       const word = found[2] ?? "";

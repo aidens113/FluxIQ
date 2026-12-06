@@ -44,7 +44,9 @@ export function resolveEnvironmentSavedTargets(rules: EnvironmentNodeRules, acti
     const row = above ? undefined : environmentRowNodeRecord(value);
     const saved = row ?? (above ? undefined : environmentSavedNode(value));
     if (!saved) return { ok: false, code: "environment.target_unsaved", parameter: path, message: `Parameter ${path} holds no saved target, nor a node of a row.` };
-    const match = row ? matchEnvironmentNode(rules, row, couldBe(rules, row, candidates)) : matchEnvironmentNode(environmentTargetRules(rules, action), saved, candidates);
+    const targetRules = row ? rules : environmentTargetRules(rules, action);
+    const allowed = row ? couldBe(targetRules, row, candidates) : couldBeSaved(targetRules, saved, candidates);
+    const match = matchEnvironmentNode(targetRules, saved, allowed);
     if (match.status === "ambiguous") return { ok: false, code: "environment.target_ambiguous", parameter: path, message: `${match.nodes.length} candidates match the target of ${path} equally well.` };
     if (match.status === "none") return { ok: false, code: "environment.target_not_found", parameter: path, message: row ? `The row's own node, the target of ${path}, is gone.` : `No candidate matches the target of ${path}.` };
     if (!environmentOffered.on(actionName, action, view, match.node)) return { ok: false, code: "environment.action_not_offered", parameter: path, message: `The target of ${path} does not offer ${actionName}.` };
@@ -53,6 +55,12 @@ export function resolveEnvironmentSavedTargets(rules: EnvironmentNodeRules, acti
     ref ??= match.node.ref;
   }
   return { ok: true, parameters: environmentParamsWith(parameters, refs), ...(ref === undefined ? {} : { ref }), nodes };
+}
+
+/** The candidates a standalone saved node could be: never a contradicting node. */
+function couldBeSaved(rules: EnvironmentNodeRules, saved: EnvironmentNodeIdentityRecord, candidates: readonly EnvironmentNode[]): EnvironmentNode[] {
+  const evidence = environmentNodeEvidence(rules, saved);
+  return candidates.filter((candidate) => !environmentNodesContradict(evidence, environmentNodeEvidence(rules, candidate)));
 }
 
 /** The candidates a row's node could be (see above). */

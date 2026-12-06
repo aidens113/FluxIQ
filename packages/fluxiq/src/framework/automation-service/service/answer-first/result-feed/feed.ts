@@ -132,6 +132,8 @@ export type AutomationStudioAnswerFirstResultFeed = {
   /** Canonical saved configuration, retaining only explicit input value bindings. */
   storedProcessing(): JsonObject | undefined;
   amendProcessing(process: JsonValue, why: string | undefined): { ok: true; changed: boolean } | { ok: false; reason: string };
+  /** Promote an undeclared task declaration to action-only (`task: null`, next revision) after judged confirmation. */
+  acceptActionOnly(): boolean;
   /** Where the rows hold the request's columns, said to the model (`./column-names.ts`, t1074); absent where nothing needs saying. */
   columnNames(): string | undefined;
 };
@@ -386,6 +388,9 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       const group = port.outputGroup();
       const naming = { rows: group.flatMap((step) => step.pages).flatMap((page) => page.kept), asked: port.ledger().contract.sure ? port.ledger().contract.columns : undefined, renamed: renamedOf(group) };
       return stage.amend(process, why, schema.ok ? schema.schema : undefined, naming);
+    },
+    acceptActionOnly() {
+      return stage.acceptActionOnly();
     },
     setProcessing(declared) {
       held = declared;
