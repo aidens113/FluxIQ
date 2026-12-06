@@ -35,7 +35,7 @@ export function buildResumeRequest(resumeHandle: string, options: ResumeOptions)
   const given = (options as RunOptions).overrides;
   if (given !== undefined) {
     const split = splitRunOverrides(given);
-    if (split.options !== undefined) throw new SdkError("run_request.options_on_resume", "A resumed run keeps its first options; do not pass options (retries, judge, budgetUsd, model, mode, timeoutMs) to resume.");
+    if (split.options !== undefined) throw new SdkError("run_request.options_on_resume", "A resumed run keeps its first options; do not pass run options to resume.");
     throw new SdkError("run_request.overrides_on_resume", "A resumed run keeps its first overrides; do not pass overrides to resume.");
   }
   if ((options as RunOptions).context !== undefined) throw new SdkError("run_request.context_on_resume", "A resumed run keeps its first context; do not pass context to resume.");
