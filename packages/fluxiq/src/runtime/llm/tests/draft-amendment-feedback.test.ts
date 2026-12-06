@@ -620,7 +620,7 @@ describe("run musp4h2f: a refused amendment says what is still to do, and a move
     expect(feedback.instruction).toContain("next, beside a refusal");
   });
 
-  it("names the step an act moved off, says it now does no act, and that it is pressed in every run unless dropped", () => {
+  it("names the step an act moved off, says it now does no act, and tells the model to keep setup/paging/navigation steps and only drop wrong tries or detours", () => {
     const feedback = told({ applied: 1, moved: [{ act: "a3", from: 16, to: 24 }] });
     expect(feedback.ok).toBe(true);
     expect(feedback.code).toBe("llm_evidence_loop.draft_act_moved");
@@ -629,7 +629,8 @@ describe("run musp4h2f: a refused amendment says what is still to do, and a move
     expect(moved).toMatchObject([{ step: 16, act: "a3", to: 24 }]);
     expect(moved[0]!.note).toContain("Step 16 no longer does a3: step 24 does it now.");
     expect(moved[0]!.note).toContain("Step 16 now does no act");
-    expect(moved[0]!.note).toContain("pressed in every run unless you drop it");
+    expect(moved[0]!.note).toContain("setup, paging, or navigation step that later steps depend on");
+    expect(moved[0]!.note).toContain("only drop it if it was a wrong try or detour");
     expect(moved[0]!.note).toContain(`{"step": 16, "change": "drop"}`);
     expect(feedback.instruction).not.toContain("changed nothing");
     // Beside refusals, the move is told too, under the refusal code.

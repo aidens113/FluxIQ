@@ -260,6 +260,12 @@ function fallbackSummaryFromText(text: string): string {
   return compact.match(/^.+?[.!?](?:\s|$)/u)?.[0]?.trim() ?? compact;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /**
  * A continuing judge's answer, read from its call of the check's answer tool and from nothing else (t1065): the input is
  * the judge's reply, held to the judge's own unchanged schema as every answer is (`./task-answer.ts`). A call of a
@@ -269,6 +275,9 @@ function parseJudgeAnswer(call: AutomationStudioAnthropicToolCall, usage: Automa
   const contentChars = JSON.stringify(call.input ?? null).length;
   if (call.name !== AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL.name) throw automationStudioAnthropicPaidFailure("llm.provider_output_invalid", usage, { case: "tool_call_not_answer", finishReason: "tool_use", contentChars, usage });
   if (usage.inputTokens! > request.tokenLimits.maxInputTokens || usage.totalTokens! > request.tokenLimits.maxTotalTokens) throw automationStudioAnthropicPaidFailure("llm.provider_usage_limit_exceeded", usage);
+  const input = isPlainObject(call.input) && call.input.summary === undefined && call.precedingText && fallbackSummaryFromText(call.precedingText).length > 0
+    ? { ...call.input, summary: fallbackSummaryFromText(call.precedingText) }
+    : call.input;
   // A `null` the strict answer lets through for an optional member is the member left out (`../../models/providers/anthropic/strict-answer-schema.ts`, t1087); nothing else is read differently.
-  return automationStudioAnthropicTaskAnswer(automationStudioAnthropicAnswerNullsAbsent(call.input, automationStudioLlmTaskOutputSchema(request)), request, usage, contentChars, "tool_use");
+  return automationStudioAnthropicTaskAnswer(automationStudioAnthropicAnswerNullsAbsent(input, automationStudioLlmTaskOutputSchema(request)), request, usage, contentChars, "tool_use");
 }

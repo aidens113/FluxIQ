@@ -34,7 +34,7 @@ import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEviden
 import { automationStudioLlmProviderUnanswered, automationStudioLlmUnusableDecisionError } from "../../../../../runtime/llm/index.ts";
 import { AutomationStudioLlmProviderError, type AutomationStudioLlmProviderErrorCode } from "../../../../../runtime/models/failures/index.ts";
 import type { JsonObject } from "../../../../../core/index.ts";
-import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA } from "../completion/index.ts";
+import { AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA, automationStudioAnswerFirstUnboundInputs } from "../completion/index.ts";
 import { automationStudioAnswerFirstResultIntermediate, type AutomationStudioAnswerFirstResultIntent } from "../result-feed/index.ts";
 import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioAnswerFirstInputsEntry } from "./inputs-entry.ts";
@@ -63,7 +63,8 @@ export function automationStudioAnswerFirstDecide(run: AutomationStudioAnswerFir
     input.creation.endIfReadingRefused();
     run.decidedAt = iteration;
     run.result.draft(run.steps);
-    const slot = { callId: RESULT_TOOL_ID, toolId: RESULT_TOOL_ID, value: { result: run.result.slot(), processingMode: run.result.processingDeclaration() === undefined ? "legacy" : "automatic" } };
+    const unboundInputs = automationStudioAnswerFirstUnboundInputs(run);
+    const slot = { callId: RESULT_TOOL_ID, toolId: RESULT_TOOL_ID, value: { result: run.result.slot(), processingMode: run.result.processingDeclaration() === undefined ? "legacy" : "automatic", ...(unboundInputs === undefined ? {} : { unboundInputs }) } };
     const window = [...(inputs ? [inputs] : []), ...(round.note ? [{ callId: `${NOTE_TOOL_ID}.${round.ordinal}`, toolId: NOTE_TOOL_ID, value: round.note }] : []), ...(round.earlier ? [round.earlier] : []), ...evidence, slot];
     const shown = input.routing.shown(window, denied);
     for (;;) {

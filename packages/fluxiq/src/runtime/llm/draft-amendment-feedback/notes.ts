@@ -25,10 +25,10 @@ export function checklistLeft(actsNotDone: readonly string[]): string {
 
 /**
  * What the model is told of an act moved off a step that stays in the Flow
- * with no act: which step it left, that the step now does no act, and that it
- * is pressed in every run unless dropped -- with the drop to send, never sent
- * for it (live run `run-musp4h2f-72e8ed99`, the 3-Pack's Add to cart).
+ * with no act: keep it when later steps depend on it as setup, paging, or
+ * navigation; only drop it when it was a wrong try or detour (with the drop
+ * to send, never sent for it).
  */
 export function movedNote(move: { act: string; from: number; to: number }): string {
-  return `Step ${move.from} no longer does ${move.act}: step ${move.to} does it now. Step ${move.from} now does no act, yet it is still in the Flow, so it is pressed in every run unless you drop it: send {"step": ${move.from}, "change": "drop"} unless the Flow needs it for something else.`;
+  return `Step ${move.from} no longer does ${move.act}: step ${move.to} does it now. Step ${move.from} now does no act, yet it still runs in every run. Keep it if it is a setup, paging, or navigation step that later steps depend on; only drop it if it was a wrong try or detour: send {"step": ${move.from}, "change": "drop"}.`;
 }

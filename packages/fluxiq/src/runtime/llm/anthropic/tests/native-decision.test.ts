@@ -231,4 +231,21 @@ describe("a judge continuing a decider sent as tools", () => {
     expect(result.response.summary).toBe("I will inspect the north shelf first.");
     expect(result.response.decision).toEqual(DECISION.decision);
   });
+
+  it("derives summary from the assistant's preceding text when a judge answer omits summary", async () => {
+    const { summary: _omit, ...verdictWithoutSummary } = VERDICT;
+    const { provider } = adapter([
+      () => toolUseStreamReply([decisionCall(DECISION)]),
+      () => toolUseStreamReply(
+        [{ name: "core_check_answer", input: verdictWithoutSummary }],
+        "tool_use",
+        undefined,
+        "The shelf lists the book with no gaps. Ready to confirm."
+      )
+    ]);
+    await provider.runTask(decider());
+    const answer = await provider.runTask(judge()) as { response: { summary?: string; diagnosis: { answersRequest: string } } };
+    expect(answer.response.summary).toBe("The shelf lists the book with no gaps.");
+    expect(answer.response.diagnosis.answersRequest).toBe("yes");
+  });
 });
