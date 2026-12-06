@@ -21,7 +21,7 @@
 // **One purse per Flow creation, and the only cost authority (t234).** Its
 // ceiling is the run's budget ($0.25 per task unless the run sets its own,
 // `FLUXNODE_DEFAULT_BUDGET_USD`), lowered only by a Flow limit a person chose
-// or the Lab-only scoped FLUXIQ_LLM_RUN_COST_CEILING_USD when testing (t1146);
+// or `budgetCeilingUsd` from the settings registry (t1146, E5);
 // the model setup names no money of its own. Two counts used to stop a build -- this purse and the loop's own
 // count of decisions left (`../loop-budget.ts`), which held back an extra
 // average decision and stopped `run-muqbzu32-8691a65e` with $0.026 unspent and

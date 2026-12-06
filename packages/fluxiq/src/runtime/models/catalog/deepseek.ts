@@ -82,14 +82,13 @@ export function automationStudioDeepSeekModelRefusal(value: unknown): string {
  * fault.
  */
 export function resolveAutomationStudioDeepSeekModel(value: unknown): AutomationStudioDeepSeekModel {
-  if (value === undefined || value === null) return AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL;
+  if (value === undefined || value === null) return automationStudioLlmProviderDefaultModel("deepseek") as AutomationStudioDeepSeekModel;
   if (!isAutomationStudioDeepSeekModel(value)) throw new Error(automationStudioDeepSeekModelRefusal(value));
   return value;
 }
 
 // The global default may name either provider. Importing DeepSeek for a Claude
 // run must remain safe, and an explicit DeepSeek call keeps a DeepSeek default.
-export { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_ENV, resolveAutomationStudioLlmDefaultModel } from "./default-model.ts";
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL } from "./default-model.ts";
-export const AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL: AutomationStudioDeepSeekModel = isAutomationStudioDeepSeekModel(AUTOMATION_STUDIO_LLM_DEFAULT_MODEL)
-  ? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL : AUTOMATION_STUDIO_DEEPSEEK_BUILT_IN_DEFAULT_MODEL;
+export { automationStudioLlmNamedDefaultModel, resolveAutomationStudioLlmDefaultModel } from "./default-model.ts";
+import { automationStudioLlmProviderDefaultModel } from "./default-model.ts";
+export const AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL: AutomationStudioDeepSeekModel = AUTOMATION_STUDIO_DEEPSEEK_BUILT_IN_DEFAULT_MODEL;

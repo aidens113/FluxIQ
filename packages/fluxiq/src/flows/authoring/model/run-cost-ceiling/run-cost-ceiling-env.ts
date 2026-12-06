@@ -1,42 +1,34 @@
-// The Lab's test ceiling on a run's purse, read from the environment only when the host marks this
-// runtime as a test (`FLUXIQ_LLM_RUN_COST_CEILING_SCOPE=test`). It is one of the two things that may
-// hold a run's purse below its budget (the settings plan's `budgetCeilingUsd`: a Flow's chosen limit
-// and this); it never raises one. An ordinary runtime has no environment ceiling at all: its purse is
-// its budget (`FLUXNODE_DEFAULT_BUDGET_USD`, $0.25 per task, unless the run sets its own).
+// The ceiling on a run's purse, read from the settings registry (`budgetCeilingUsd`, from the
+// server/file layer, panel, client, FluxNode or run). It is one of the things that may hold a run's
+// purse below its budget (`min(budgetUsd, budgetCeilingUsd)`); it never raises a purse. With no
+// `budgetCeilingUsd` set, the run's budget (`budgetUsd`, defaulting to `FLUXNODE_DEFAULT_BUDGET_USD`,
+// $0.25 per task) stands.
 
 import { FLUXNODE_DEFAULT_BUDGET_USD } from "@fluxiq/contracts/fluxnode";
+import { automationStudioSetting } from "../../../../runtime/run-settings/read-only/index.ts";
 
-export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_USD";
-export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV = "FLUXIQ_LLM_RUN_COST_CEILING_SCOPE";
 export const AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD = 10;
 
-type Environment = Readonly<Record<string, string | undefined>>;
-
-function processEnvironment(): Environment {
-  return (globalThis as { process?: { env?: Environment } }).process?.env ?? {};
-}
-
 /**
- * An environment ceiling exists only when the host explicitly marks this runtime as test and sets a value.
- * Marked as test with no value there is no test ceiling: the run's budget (the one default, $0.25 per task) applies.
+ * The configured cost ceiling (`budgetCeilingUsd`) from the current run's settings frame or the
+ * bound server layer outside a run, or `undefined` when unset.
  */
-export function resolveAutomationStudioLlmTestRunCostCeilingUsd(env: Environment = processEnvironment()): number | undefined {
-  if (env[AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_SCOPE_ENV] !== "test") return undefined;
-  const raw = env[AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV];
-  if (raw === undefined || raw.trim() === "") return undefined;
-  const text = raw.trim();
-  const value = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isFinite(value) || value <= 0 || value > AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD) {
-    throw new Error(`${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_ENV} must be a positive number of US dollars no larger than ${AUTOMATION_STUDIO_LLM_RUN_COST_CEILING_MAX_USD}, such as 0.10. Unset it to use the run's own budget.`);
+export function resolveAutomationStudioLlmTestRunCostCeilingUsd(): number | undefined {
+  const value = automationStudioSetting<number>("budgetCeilingUsd");
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Setting "budgetCeilingUsd" must be a non-negative number of US dollars; received ${JSON.stringify(value)}.`);
   }
   return value;
 }
 
 /**
- * The Lab's reading of a run's purse when it sets no budget (`fluxiq/automation`, read by the web
- * Lab with the test scope always set): the test ceiling, or outside a test the one default budget.
- * Core's own runs never read it; a run's purse is its budget, held lower only by the ceilings above.
+ * The configured run cost ceiling (`budgetCeilingUsd`), or when unset the configured `budgetUsd`
+ * (defaulting to `FLUXNODE_DEFAULT_BUDGET_USD`, $0.25 per task).
  */
-export function resolveAutomationStudioLlmRunCostCeilingUsd(env: Environment = processEnvironment()): number {
-  return resolveAutomationStudioLlmTestRunCostCeilingUsd(env) ?? FLUXNODE_DEFAULT_BUDGET_USD;
+export function resolveAutomationStudioLlmRunCostCeilingUsd(): number {
+  const ceiling = resolveAutomationStudioLlmTestRunCostCeilingUsd();
+  if (ceiling !== undefined) return ceiling;
+  const budget = automationStudioSetting<number>("budgetUsd");
+  return typeof budget === "number" && Number.isFinite(budget) && budget >= 0 ? budget : FLUXNODE_DEFAULT_BUDGET_USD;
 }

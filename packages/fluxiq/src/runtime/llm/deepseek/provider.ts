@@ -16,6 +16,7 @@ import {
   AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
   automationStudioDeepSeekModelRefusal,
   isAutomationStudioDeepSeekModel,
+  resolveAutomationStudioDeepSeekModel,
   type AutomationStudioDeepSeekModel
 } from "./models.ts";
 import {
@@ -65,7 +66,7 @@ export function createAutomationStudioDeepSeekProvider(options: AutomationStudio
   // A model Core is not configured for is refused here, with the id it was
   // given and the ones it would have taken, rather than sent: DeepSeek answers
   // an unknown model with a bare 400 that reads like a transport fault.
-  const model = options.model ?? AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL;
+  const model = options.model ?? resolveAutomationStudioDeepSeekModel(undefined);
   if (!isAutomationStudioDeepSeekModel(model)) throw new AutomationStudioLlmProviderError("llm.provider_model_unsupported", automationStudioDeepSeekModelRefusal(model));
   const fetchImpl = options.fetchImpl ?? fetch;
   const maxResponseBytes = options.maxResponseBytes ?? AUTOMATION_STUDIO_LLM_DEFAULT_MAX_RESPONSE_BYTES;

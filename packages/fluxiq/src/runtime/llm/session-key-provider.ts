@@ -33,7 +33,7 @@
 // a key itself uses as well; this resolver adds only whose key it is.
 
 import { releaseAutomationStudioSessionProviderKey, type AutomationStudioSessionKeyPorts } from "../models/secrets/index.ts";
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, automationStudioLlmModelProvider, automationStudioLlmProviderDefaultModel, assertAutomationStudioLlmModelBinding } from "./models/index.ts";
+import { resolveAutomationStudioLlmDefaultModel, automationStudioLlmModelProvider, automationStudioLlmProviderDefaultModel, assertAutomationStudioLlmModelBinding } from "./models/index.ts";
 import type { JsonObject } from "../../core/index.ts";
 // Read at module evaluation, so from the leaf that imports no value rather than
 // through the barrel, where an import cycle could leave them undefined.
@@ -96,7 +96,7 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
     const metadataProvider = typeof input.metadata?.llmProvider === "string" && input.metadata.llmProvider !== "host" ? input.metadata.llmProvider : undefined;
     const selectedProvider = explicitProvider ?? metadataProvider;
     assertAutomationStudioLlmModelBinding(selectedProvider, selectedModel);
-    const providerId = selectedProvider as "anthropic" | "deepseek" | undefined ?? automationStudioLlmModelProvider(selectedModel ?? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL)!;
+    const providerId = selectedProvider as "anthropic" | "deepseek" | undefined ?? automationStudioLlmModelProvider(selectedModel ?? resolveAutomationStudioLlmDefaultModel())!;
     const model = selectedModel ?? automationStudioLlmProviderDefaultModel(providerId);
     // The adapter reports any failed secret resolution as `llm.provider_secret_unavailable`;
     // an unavailable saved key is remembered per request so the call fails with its own error instead.

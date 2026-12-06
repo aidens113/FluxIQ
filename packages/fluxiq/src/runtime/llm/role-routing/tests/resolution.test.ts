@@ -1,7 +1,7 @@
 // Fixed starting-model selection and compatibility with historical role overrides.
 import { describe, expect, it } from "vitest";
 import { runWithAutomationStudioRunOverrides } from "../../../run-overrides/index.ts";
-import { AUTOMATION_STUDIO_LLM_DEFAULT_MODEL, AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED } from "../../../models/catalog/index.ts";
+import { automationStudioLlmNamedDefaultModel } from "../../../models/catalog/index.ts";
 import type { AutomationStudioLlmProviderResolverInput } from "../../resolver-contract.ts";
 import { automationStudioLlmRoleRoutedResolution } from "../index.ts";
 
@@ -29,16 +29,16 @@ describe("one automation model", () => {
     expect(result?.provider.metadata.model).toBe("selected");
   });
 
-  it("defaults automation to Haiku unless the environment explicitly selected a model", async () => {
+  it("defaults automation to Haiku unless the server/run settings explicitly selected a model", async () => {
     const asked: AutomationStudioLlmProviderResolverInput[] = [];
     await automationStudioLlmRoleRoutedResolution(resolver(asked), { projectId: "p", flowId: "f" });
-    expect(asked[0]?.modelId).toBe(AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED ? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL : "claude-haiku-5-5");
+    expect(asked[0]?.modelId).toBe(automationStudioLlmNamedDefaultModel() ?? "claude-haiku-5-5");
   });
 
   it("retains an explicitly selected provider's compatible default", async () => {
     const asked: AutomationStudioLlmProviderResolverInput[] = [];
     await automationStudioLlmRoleRoutedResolution(resolver(asked), { projectId: "p", flowId: "f", providerId: "deepseek" });
-    expect(asked[0]?.modelId).toBe(AUTOMATION_STUDIO_LLM_DEFAULT_MODEL_NAMED ? AUTOMATION_STUDIO_LLM_DEFAULT_MODEL : "deepseek-flash");
+    expect(asked[0]?.modelId).toBe(automationStudioLlmNamedDefaultModel() ?? "deepseek-flash");
   });
 
   it("does not fall back when the selected model fails or is unavailable", async () => {
