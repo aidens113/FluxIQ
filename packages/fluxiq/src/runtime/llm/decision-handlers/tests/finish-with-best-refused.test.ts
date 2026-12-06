@@ -85,4 +85,32 @@ describe("any decision carried out", () => {
     expect(noteAt(decide, 3, "core.loop_check")).toBeUndefined();
     expect(noteAt(decide, 3, "core.loop_decision")).toMatchObject({ decision: "change_approach" });
   });
+
+  it("forwards finishWithBest: true to completion checks", async () => {
+    const decisions: ReadonlyArray<Awaited<ReturnType<AutomationStudioLlmEvidenceLoopInput["decide"]>>> = [
+      { kind: "tool_call", callId: "c1", toolId: "kiosk.read", input: {} },
+      { kind: "tool_call", callId: "c2", toolId: "core.loop_decision", input: { decision: "finish_with_best", result: { answer: "Best partial" } } },
+      { kind: "complete", result: { answer: "Fallback" } }
+    ];
+    let turn = 0;
+    const seenContexts: Array<{ finishWithBest?: boolean | undefined }> = [];
+    const out = await runAutomationStudioLlmEvidenceLoop({
+      tools: [{ toolId: "kiosk.read", description: "Read.", inputSchema: { type: "object" }, effect: "observe" as const }],
+      decide: async () => decisions[Math.min(turn++, decisions.length - 1)]!,
+      executeTool: async () => ({ kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: false }),
+      checkCompletion: async (_result, context) => {
+        seenContexts.push(context);
+        return seenContexts.length === 1
+          ? { ok: false as const, issueCodes: ["test.incomplete"], feedback: { ok: false, code: "incomplete" } }
+          : { ok: true as const };
+      },
+      dryRun: false,
+      propagateDecisionErrors: true,
+      unusableDecisions: { stalled: () => new Error("stalled") },
+      loopSignal: () => "end",
+      attemptRecord: automationStudioLlmLoopAttemptRecord()
+    });
+    expect(out.ok).toBe(true);
+    expect(seenContexts[0]).toMatchObject({ finishWithBest: true });
+  });
 });

@@ -31,6 +31,11 @@ export class EnvironmentRunData {
     return this.#scopes.get(keyOf(scope))?.tables.get(id);
   }
 
+  /** Valid row handles currently held for `scope`. */
+  handles(scope: Scope): string[] {
+    return [...(this.#scopes.get(keyOf(scope))?.tables.keys() ?? [])];
+  }
+
   /** How many reads' rows the run has been given ids for. */
   given(scope: Scope): number {
     return (this.#scopes.get(keyOf(scope))?.next ?? 1) - 1;

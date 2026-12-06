@@ -119,6 +119,8 @@ export type AutomationStudioLlmLoopDetector = {
   moved(): void;
   /** The model tried to complete: what replays were for has been tried, so a replay again counts from nothing (header). */
   completionTried(): void;
+  /** Clears recorded loop state for one tool id after row/approach resets. */
+  clearTool?(toolId: string): void;
 };
 
 /**
@@ -331,6 +333,10 @@ export function automationStudioLlmLoopDetector(options: {
       if (call.judges === true && call.refused && call.effectApplied && lastSubmission !== undefined) record.failed(lastSubmission);
       if (progressed) {
         near.delete(here);
+        if (newRows) {
+          for (const [entryKey, entry] of near) if (entry.toolId === "core.set_result_processing") near.delete(entryKey);
+          for (const [entryKey, entry] of successes) if (entry.toolId === "core.set_result_processing") successes.delete(entryKey);
+        }
         progress();
         tokens.push({ key, state: state ?? "", toolId: call.toolId, progressed: true, callId: call.callId, look });
         tokens = tokens.slice(-AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD * 3);
@@ -450,6 +456,11 @@ export function automationStudioLlmLoopDetector(options: {
     },
     completionTried() {
       replays = undefined;
+    },
+    clearTool(toolId) {
+      for (const [entryKey, entry] of near) if (entry.toolId === toolId) near.delete(entryKey);
+      for (const [entryKey, entry] of successes) if (entry.toolId === toolId) successes.delete(entryKey);
+      if (cycleKeys?.finding.toolIds.includes(toolId)) cycleKeys = undefined;
     }
   };
 }

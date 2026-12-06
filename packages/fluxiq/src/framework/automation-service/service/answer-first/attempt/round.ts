@@ -54,6 +54,7 @@ const STALLED: AutomationStudioAnswerFirstRoundEnd = { kind: "loop", result: { o
 export async function automationStudioAnswerFirstRound(run: AutomationStudioAnswerFirstAttemptRun, round: { ordinal: number; note: JsonObject | undefined }): Promise<AutomationStudioAnswerFirstRoundEnd> {
   const { input } = run;
   run.refusalEndedRound = false;
+  run.finishWithBestEnded = false;
   const options = run.arrived ? input.continuingOptions() : input.harnessOptions;
   run.options = options;
   // The attempt's recall store, shared by every round's binding: what this round's calls get back is remembered as
@@ -161,12 +162,16 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     }
   });
   try {
-    const loopInput = { ...observeAutomationStudioEvidenceLoop(loop), ...signalled, checkCompletion: (result: JsonObject, context: { processing?: JsonObject | undefined }) => checked(run, result, context.processing) };
+    const loopInput = { ...observeAutomationStudioEvidenceLoop(loop), ...signalled, checkCompletion: (result: JsonObject, context: { processing?: JsonObject | undefined; finishWithBest?: boolean | undefined }) => checked(run, result, context.processing, context.finishWithBest) };
     // A round repairing the saved Flow calls the repair model: after its run broke (the path says so until a fresh round replaces it, `./rounds.ts`), or as the first round of a repair route, whose saved steps did not assemble (`../route/`). A fresh exploration stays on the explore model.
     const repairing = run.path === "run_flow_then_repair" || (run.route.kind === "repair" && round.ordinal === 1);
     const result = await (repairing ? runWithAutomationStudioLlmModelRole("repair", () => runAutomationStudioLlmEvidenceLoop(loopInput)) : runAutomationStudioLlmEvidenceLoop(loopInput));
     run.steps = result.steps.map((step) => automationStudioFlowDraftStepCopy(step));
     automationStudioAnswerFirstAddLoopsCaught(run.loopsCaught, result.trace);
+    if (run.finishWithBestEnded) {
+      run.finishWithBestEnded = false;
+      return { kind: "finish_with_best", result };
+    }
     if (run.refusalEndedRound) {
       run.refusalEndedRound = false;
       return STALLED;
@@ -199,11 +204,11 @@ function completionEvidenceKey(run: AutomationStudioAnswerFirstAttemptRun): stri
   });
 }
 
-async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject, processing?: JsonObject): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
+async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject, processing?: JsonObject, finishWithBest?: boolean): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
   const evidenceKey = completionEvidenceKey(run);
   // The declaration the completion carries is applied first, as the tool would apply it (`../result-processing/completion.ts`).
   const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing);
-  if (declared) {
+  if (declared && finishWithBest !== true) {
     const { state } = run.completion;
     const sameEvidence = declaredRefusals.get(run) === evidenceKey;
     if (!sameEvidence) {
@@ -229,11 +234,19 @@ async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonO
     }
     return { ok: true };
   }
-  const answer = await run.completion.check(result);
+  const answer = await run.completion.check(result, finishWithBest ? { finishWithBest: true } : undefined);
   const { state } = run.completion;
   if (answer.ok) {
     declaredRefusals.delete(run);
     return answer;
+  }
+  if (finishWithBest === true) {
+    run.finishWithBestEnded = true;
+    run.finishWithBestReason = (typeof answer.feedback?.instruction === "string" ? answer.feedback.instruction : undefined)
+      ?? (typeof declared?.feedback?.instruction === "string" ? declared.feedback.instruction : undefined)
+      ?? state.refused?.reason
+      ?? "Ended after finish_with_best with best available evidence.";
+    return { ok: true };
   }
   declaredRefusals.set(run, evidenceKey);
   const rung = answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)

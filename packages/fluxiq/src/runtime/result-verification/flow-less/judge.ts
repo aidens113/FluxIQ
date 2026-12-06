@@ -72,8 +72,9 @@
 // handle, and says the citation rule beside them (`../request-rows/summary/with/row-handles.ts`,
 // `../cited-yes/citation-rule.ts`); before, a judge learned the handles only from Core's refusal on a re-ask.
 //
-// **A yes that also advises a change is a yes.** Its `patchNeeded` is about a Flow, and
-// there is none here to change.
+// **A yes that also advises a change is contradictory, so it stays unsure.** Even with
+// `defects: []`, `patchNeeded: true` alongside `answersRequest: "yes"` means a change is
+// still needed and cannot confirm the result as answered.
 //
 // **A no that names no contradiction is unknown (t1072).** The question allows a no only on a concrete contradiction,
 // said in `observed`. Run `run-mwyfoz8o-507c92f6` (0101) said no over right rows in the right order, its own summary
@@ -337,7 +338,13 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   // A cut yes its whole fields do not carry was cut off before it could be read, and is asked again as any unreadable reply is (t979).
   if (cut && response.diagnosis?.answersRequest === "yes" && verdict.verdict !== "answers") return { judgement: unanswered(read, "llm.provider_output_truncated"), unread: automationStudioLlmUnreadableReplySaid({ issueCodes: ["llm.provider_output_truncated"] }) };
   if (!cut) emitAutomationStudioActivityThought({ phase: "verifying", title: "Checking the result", text: response.summary, max: 600 });
-  if (verdict.verdict === "answers") return { judgement: { verdict: "yes", reason: "It was judged to be what was asked for.", checkedWhat: checked(summary) } };
+  if (verdict.verdict === "answers") {
+    if (verdict.code === AUTOMATION_STUDIO_RESULT_VERDICT_CODES.answersWithChangeAdvised) {
+      const reading = readingWords(verdict.answeredReading);
+      return { judgement: { verdict: "unsure", reason: reading ? `The check answered yes while also reporting a change is needed: ${reading}` : "The check answered yes while also reporting a change is needed, so it stays unconfirmed.", checkedWhat: meantToCheck(summary) } };
+    }
+    return { judgement: { verdict: "yes", reason: "It was judged to be what was asked for.", checkedWhat: checked(summary) } };
+  }
   if (verdict.verdict === "does_not_answer") {
     const said = readingWords(verdict.repair?.judgement);
     // A no that names no contradiction is read as the unknown its question asks for (header, `./named-contradiction.ts`, t1072).

@@ -230,7 +230,7 @@ export type AutomationStudioLlmEvidenceLoopInput = {
      * and the decisions the loop may still make after this one (`turnsLeft`,
      * t743), so a check that would ask for more work knows whether there is
      * room for it. */
-    context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined; processing?: JsonObject | undefined }
+    context: { steps: readonly AutomationStudioFlowDraftStep[]; turnsLeft?: number | undefined; processing?: JsonObject | undefined; finishWithBest?: boolean | undefined }
   ): AutomationStudioLlmEvidenceCompletionCheck | Promise<AutomationStudioLlmEvidenceCompletionCheck>;
   /**
    * What a tool call that throws, or returns what is not a result, does.

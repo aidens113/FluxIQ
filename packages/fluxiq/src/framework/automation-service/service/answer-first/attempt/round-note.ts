@@ -35,6 +35,7 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
   const told = broughtWith(run);
   if (base === undefined && Object.keys(told).length === 0 && run.record.acts().length === 0) return undefined;
   const rows = run.result.rows();
+  const handles = typeof run.result.rowHandles === "function" ? run.result.rowHandles() : undefined;
   const refused = run.completion.state.refused;
   return {
     ...base,
@@ -44,6 +45,7 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
     rowsKept: {
       totalRows: rows.totalRows,
       columns: rows.columns.map((column) => column.id),
+      ...(handles === undefined ? {} : { handles: handles.length ? handles : "none" }),
       ...(rows.startedOver ? { startedOver: STARTED_OVER } : {}),
       ...(rows.fewerThanEarlier ? { fewerThanEarlier: { earlierRows: rows.fewerThanEarlier.earlierRows, words: FEWER } } : {})
     },

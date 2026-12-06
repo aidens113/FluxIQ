@@ -11,7 +11,7 @@ import { environmentClientHeldValues, environmentGivenSecrets, screenEnvironment
 import { ENVIRONMENT_RECORDS_PATH, environmentDataAccount, environmentOtherData, environmentParametersWithoutRecordOutput, readEnvironmentAnswerData, type EnvironmentAnswerReading, type EnvironmentDataCapture, type EnvironmentDataCaptures, type EnvironmentReadData } from "../data/index.ts";
 import type { EnvironmentNames } from "../names/index.ts";
 import { environmentActConsequences, environmentCallConsequences, EnvironmentInvalidLastingActError } from "../permission/index.ts";
-import { environmentActionCommand, environmentRowNodeRecord, environmentSavedNode, resolveEnvironmentSavedTargets } from "../targets/index.ts";
+import { environmentActionCommand, environmentAllowsUnsettled, environmentRowNodeRecord, environmentSavedNode, resolveEnvironmentSavedTargets } from "../targets/index.ts";
 import { environmentActionReply, environmentClientSession, type EnvironmentViewStore } from "../views/index.ts";
 import { environmentDispatchProject } from "./dispatch-project.ts";
 import { environmentSameIdentity } from "./same-identity.ts";
@@ -101,7 +101,7 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
       return refuse(session.code, failure, session.message);
     }
     const { sessionId, view } = session;
-    if (!view.settled) return refuse("environment.view_not_settled", { ...unacted("unexpected_state", true), transient: true }, `The ${environment.words.view} has not settled yet.`);
+    if (!view.settled && !environmentAllowsUnsettled(actionName, action)) return refuse("environment.view_not_settled", { ...unacted("unexpected_state", true), transient: true }, `The ${environment.words.view} has not settled yet.`);
     const resolved = resolveEnvironmentSavedTargets(rules, actionName, action, view, request.parameters);
     if (!resolved.ok) {
       const category = resolved.code === "environment.target_ambiguous" ? "target_ambiguous" : resolved.code === "environment.target_not_found" ? "target_not_found" : resolved.code === "environment.action_not_offered" ? "unexpected_state" : "graph_validation_or_unknown_node";

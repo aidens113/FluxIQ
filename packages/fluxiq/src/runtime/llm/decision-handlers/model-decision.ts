@@ -57,10 +57,12 @@ export { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID } from "../loop-decision/in
 
 /** What ends a round, handed in by the loop: a completion as the completion handler takes it, the stall now, and refusal-run tracking. */
 export type AutomationStudioLlmEvidenceModelDecisionSteps = {
-  complete(result: JsonObject): Promise<Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }>>;
+  complete(result: JsonObject, options?: { finishWithBest?: boolean }): Promise<Exclude<AutomationStudioLlmEvidenceDecisionNext, { kind: "rerun" }>>;
   stall(issueCode: string): AutomationStudioLlmEvidenceLoopResult;
   refusedOfAKind?(kind: string, issueCode: string): AutomationStudioLlmEvidenceLoopResult | undefined;
 };
+
+const RESULT_PROCESSING_TOOL_ID = "core.set_result_processing";
 
 type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>;
 
@@ -128,6 +130,10 @@ export async function automationStudioLlmEvidenceHandleLoopDecision(context: Aut
   recorded(context, iteration, read, about, options);
   if (read.decision === "finish_with_best") return await finished(context, iteration, call, read.result, steps);
   context.loops.decided(read.decision);
+  if (read.decision === "change_approach") {
+    context.repeats.clearTool?.(RESULT_PROCESSING_TOOL_ID);
+    context.loops.clearTool?.(RESULT_PROCESSING_TOOL_ID);
+  }
   answered(context, iteration, call, { ok: true, code: CODES.carried, decision: read.decision, instruction: read.decision === "continue" && about?.pattern === "exact_repeat" ? CONTINUE_EXACT : CARRIED[read.decision] });
   return undefined;
 }
@@ -138,9 +144,9 @@ export async function automationStudioLlmEvidenceHandleLoopDecision(context: Aut
  */
 async function finished(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, call: ToolCall, result: JsonObject, steps: AutomationStudioLlmEvidenceModelDecisionSteps): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> {
   answered(context, iteration, call, { ok: true, code: CODES.carried, decision: "finish_with_best", instruction: CARRIED.finish_with_best });
-  const next = await steps.complete(result);
+  const next = await steps.complete(result, { finishWithBest: true });
   if (next.kind === "end") return next.result;
-  context.loops.decided("change_approach");
+  context.loops.decided("finish_with_best");
   // The answer given while it was being checked is no longer true: it is replaced, after the check's own reasons.
   for (let index = context.evidence.length - 1; index >= 0; index -= 1) {
     const entry = context.evidence[index]!;

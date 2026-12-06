@@ -18,6 +18,7 @@
 // A thinking block that arrived without a signature cannot be sent back, and is left out.
 
 import { AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL } from "./judge-answer-tool.ts";
+import { automationStudioAnthropicToolAnswerNote } from "./tool-answer-note.ts";
 
 /** A continuing judge's request as it was sent, and the reply to it that could not be read. */
 export type AutomationStudioAnthropicJudgeOpenTurn = { wire: Record<string, unknown>; reply: ReadonlyArray<Record<string, unknown>> };
@@ -36,7 +37,7 @@ const ANSWER_NOW = `Answer the check now by calling ${ANSWER} once, with the JSO
  * carries of what could not be read, and any steer of a repeat, where it carries one. Nothing before the reply changes.
  * `undefined` where nothing of the reply can go back, or the request holds no messages to go on from.
  */
-export function automationStudioAnthropicJudgeCallAnswered(open: AutomationStudioAnthropicJudgeOpenTurn, judgeUser: string): Record<string, unknown> | undefined {
+export function automationStudioAnthropicJudgeCallAnswered(open: AutomationStudioAnthropicJudgeOpenTurn, judgeUser: string, options: { keepAutoToolChoice?: boolean } = {}): Record<string, unknown> | undefined {
   const messages = open.wire.messages;
   if (!Array.isArray(messages) || messages.length === 0) return undefined;
   const turn = open.reply.flatMap(echoed);
@@ -44,8 +45,18 @@ export function automationStudioAnthropicJudgeCallAnswered(open: AutomationStudi
   const results = turn.filter((block): block is { type: "tool_use"; id: string; name: string } => block.type === "tool_use")
     .map((call) => ({ type: "tool_result", tool_use_id: call.id, is_error: true, content: call.name === ANSWER ? NOT_READ : NO_TOOL_RUNS }));
   const note = noteOf(judgeUser);
-  const ask = note ? `${ANSWER_NOW}\n\n${note}` : ANSWER_NOW;
-  return { ...open.wire, messages: [...messages, { role: "assistant", content: turn }, { role: "user", content: [...results, { type: "text", text: ask }] }] };
+  const alignedNote = note ? automationStudioAnthropicToolAnswerNote(note) : undefined;
+  const ask = alignedNote ? `${ANSWER_NOW}\n\n${alignedNote}` : ANSWER_NOW;
+  const disabledThinking = isObject(open.wire.thinking) && open.wire.thinking.type === "disabled";
+  const hasAnswerTool = Array.isArray(open.wire.tools) && open.wire.tools.some((tool) => isObject(tool) && tool.name === ANSWER);
+  const forcedToolChoice = disabledThinking && hasAnswerTool && options.keepAutoToolChoice !== true
+    ? { type: "tool", name: ANSWER, disable_parallel_tool_use: true }
+    : undefined;
+  return {
+    ...open.wire,
+    ...(forcedToolChoice ? { tool_choice: forcedToolChoice } : {}),
+    messages: [...messages, { role: "assistant", content: turn }, { role: "user", content: [...results, { type: "text", text: ask }] }]
+  };
 }
 
 /** A reply block as it goes back: text and calls as they came, thinking with its signature unchanged; anything else left out. */

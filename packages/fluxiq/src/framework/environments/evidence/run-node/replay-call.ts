@@ -10,7 +10,7 @@ import { environmentParametersWithoutRecordOutput } from "../../data/index.ts";
 import { environmentUnfitCall, type EnvironmentDispatchOutcome } from "../../dispatch/index.ts";
 import { environmentRouteState } from "../../host-runtime/index.ts";
 import { environmentActionDeclaration, environmentCallConsequences, environmentCallRefusal, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
-import { resolveEnvironmentSavedTargets } from "../../targets/index.ts";
+import { environmentAllowsUnsettled, resolveEnvironmentSavedTargets } from "../../targets/index.ts";
 import { environmentClientSession } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
 import type { EnvironmentNodeCallScope } from "./call-scope.ts";
@@ -72,6 +72,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
   const actionName = names.actionOf(node);
   const action = actionName === undefined ? undefined : environment.actions[actionName];
   if (actionName === undefined || action === undefined) return answer(CODES.failed, { ok: false, code: "environment.node_not_runnable", message: `${node || "That node"} is not a node of ${environment.id}.` });
+  const resolvedActionName = actionName;
   const given = input.value.consequences;
   if (kind === "step" && given !== undefined && given !== null && (!Array.isArray(given) || !given.every(isAutomationStudioActionConsequence))) {
     return answer(CODES.failed, { ok: false, code: "environment.consequences_unreadable", message: `The consequences of ${node} must be a list of Core's consequence classes.` });
@@ -127,7 +128,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     origin ??= { sessionId, view };
     const late = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
     if (late !== undefined) return late;
-    if (!view.settled) {
+    if (!view.settled && !environmentAllowsUnsettled(name, action!)) {
       const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, store.latest(sessionId) ?? view);
       return refused("environment.view_not_settled", `The ${environment.words.view} has not settled yet.`, { view: rendering.text, settled: rendering.settled }, () => store.latest(sessionId)?.settled === true);
     }
@@ -136,7 +137,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
       const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, store.latest(sessionId) ?? view);
       return refused(resolved.code, resolved.message, { parameter: resolved.parameter, view: rendering.text, settled: rendering.settled }, () => {
         const now = store.latest(sessionId);
-        return now !== undefined && now !== view && now.settled && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
+        return now !== undefined && now !== view && (now.settled || environmentAllowsUnsettled(name, action!)) && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
       });
     }
     if (kind === "verify") return { came: { kind: "refused", answer: answer(CODES.verified, { ok: true, node, status: "verified" }) }, ok: true };
@@ -188,7 +189,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
       return { came, ok: false, failure: onlyReads() ? environmentLostReadFailure(outcome.failure) : environmentUncertainFailure(outcome.failure) };
     }
     if (outcome.status !== "succeeded") return act.lasting && outcome.did === "acted" ? { came: { ...sent, unread: true }, ok: true } : unmade(sent);
-    if (action!.returns === "data") return { came: sent, ok: true };
+    if (action!.returns === "data" || (!act.lasting && environmentAllowsUnsettled(resolvedActionName, action!))) return { came: sent, ok: true };
     const effect = await environmentActEffect(context, act, input.signal);
     if (effect === "unknown") return { came: { ...sent, note: CANNOT_SHOW }, ok: true };
     if (act.lasting || effect === "changed") return { came: sent, ok: true };

@@ -109,6 +109,8 @@ export type AutomationStudioLlmLoopWatch = {
   cameBack(finding: AutomationStudioLlmLoopFinding): AutomationStudioLlmLoopCameBack[];
   /** The model decided how to go on (`../../decision-handlers/loop-decision.ts`): `change_approach` keeps the repeat refused; `finish_with_best` keeps it refused until the completion check accepts the result (t1011); `continue` ends the incident. */
   decided(decision: "continue" | "change_approach" | "finish_with_best"): void;
+  /** Clears repeat memory for one tool id after a reset or change of approach. */
+  clearTool?(toolId: string): void;
   tally(): AutomationStudioLlmLoopTally;
   readonly record: AutomationStudioLlmLoopAttemptRecord;
 };
@@ -271,10 +273,18 @@ export function automationStudioLlmLoopWatch(options: {
     standing: () => standing,
     cameBack: (finding) => came.filter((call) => finding.toolIds.includes(call.toolId)).slice(-Math.max(1, finding.repeats)).map((call) => ({ ...call })),
     decided(decision) {
-      if (decision !== "change_approach") return cleared();
+      if (decision === "continue") return cleared();
       rung = "refusing";
       strikes = 0;
-      looksOnly = sinceProgress.size > 0 && !sinceProgress.has("mutate");
+      if (decision === "change_approach") {
+        looksOnly = sinceProgress.size > 0 && !sinceProgress.has("mutate");
+        detector.clearTool?.("core.set_result_processing");
+      }
+    },
+    clearTool(toolId) {
+      detector.clearTool?.(toolId);
+      if (standing?.toolIds.includes(toolId)) standing = undefined;
+      if (owed?.toolIds.includes(toolId)) owed = undefined;
     },
     tally: () => ({ caught: { ...caught }, ...tally })
   };

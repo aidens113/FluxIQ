@@ -157,6 +157,15 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       cached = undefined;
       bound = undefined;
       return { ok: true, changed: true };
+    },
+    clear(): void {
+      if (declaration === undefined || declaration.task?.process === undefined || !Number.isSafeInteger(declaration.revision + 1)) return;
+      declaration = { ...declaration, revision: declaration.revision + 1, task: {} };
+      cached = undefined;
+      bound = undefined;
+      stored = undefined;
+      named = undefined;
+      readiness = { state: "missing-evidence", code: "answer_first.processing_declaration_missing", reason: MISSING_DECLARATION_REASON, ...(requiresData ? {} : { undeclared: true as const }) };
     }
   };
 }

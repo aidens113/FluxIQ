@@ -37,6 +37,8 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
   if (!Number.isInteger(maxResponseBytes) || maxResponseBytes <= 0 || maxResponseBytes > AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_RESPONSE_BYTES) throw new AutomationStudioLlmProviderError("llm.provider_response_limit_invalid", "Anthropic response-byte limit is invalid.");
   // The latest decider request of each Flow this model served, for a judge that continues it (`continued`, t965).
   const deciders = new Map<string, AutomationStudioAnthropicDeciderPrefix>();
+  // Attempts whose `core.current_view` block has been pinned at the prefix start across turns.
+  const pinnedViews = new Map<string, boolean>();
   // A continuing judge's request whose reply was not read, by its attempt, for the ask that answers it (t1065).
   const judges = new Map<string, AutomationStudioAnthropicJudgeOpenTurn>();
   return {
@@ -46,8 +48,10 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
     // harness prices the purse's hold on this measure, so each ask, the in-conversation re-asks included, is held at the
     // size it is sent at (t1065: a continuation was held at its standalone size, a fraction of what it sends).
     measureInput: (request) => {
+      const attemptKey = automationStudioLlmAttemptKey() ?? (typeof request.metadata?.attemptKey === "string" ? request.metadata.attemptKey : undefined);
+      const pinned = attemptKey !== undefined && pinnedViews.get(attemptKey) === true;
       const prepared = automationStudioAnthropicRequest(request, model, { decisionTools });
-      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared) : prepared, model, deciders, judges, true);
+      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared, { pinView: pinned }) : prepared, model, deciders, judges, true);
       return { estimatedInputTokens, estimatedInputBytes };
     },
     // Cache writes can cost more than a cold input; hold the all-write case,
@@ -58,11 +62,17 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
       ? estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, 0, model, inputTokens)
       : estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, Math.min(cacheHitInputTokens, inputTokens), model),
     runTask: async (request, execution) => {
+      let keepAutoToolChoice = false;
       for (;;) {
         // A judge marked as continuing is held to the window by what is sent (t1089): the request it was built as carries
         // page views that a continuation leaves out, so its size refuses only the judge sent on that request.
         const marked = request.taskKind === "loop_verification" && request.metadata?.continuesDecider === true;
-        const { continuation, judgeTurn, ...prepared } = continued(request, prepare(request, model, decisionTools, !marked), model, deciders, judges);
+        const attemptKey = automationStudioLlmAttemptKey() ?? (typeof request.metadata?.attemptKey === "string" ? request.metadata.attemptKey : undefined);
+        const pinView = attemptKey !== undefined && pinnedViews.get(attemptKey) === true;
+        const { continuation, judgeTurn, ...prepared } = continued(request, prepare(request, model, decisionTools, !marked, {
+          pinView,
+          ...(attemptKey === undefined ? {} : { recordPinned: () => held(pinnedViews, attemptKey, true) })
+        }), model, deciders, judges, false, keepAutoToolChoice);
         if (marked && continuation?.used !== true) withinWindow(request, prepared, model);
         const tools = prepared.decisionTools;
         // A continuing judge's reply as it arrived, held where it is then not read: the next ask answers it in this conversation (t1065).
@@ -85,6 +95,10 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
           });
         } catch (error) {
           if (judgeTurn && arrived) held(judges, judgeTurn.key, { wire: judgeTurn.wire, reply: arrived });
+          if (!keepAutoToolChoice && forcedToolChoiceRefused(error, prepared.body)) {
+            keepAutoToolChoice = true;
+            continue;
+          }
           // Refused for the strict tools' compiled grammar (t1093), or for one strict tool's schema, named by its place
           // (t1100): one strict tool -- the named one, where the refusal names one -- is demoted for this offer and the
           // request is built and sent again (`../../models/providers/anthropic/strict-fit/`). Each pass removes one strict
@@ -135,7 +149,15 @@ type JudgeTurn = { key: string; wire: Record<string, unknown>; answerTool: boole
 type Prepared = AutomationStudioAnthropicPreparedRequest & { continuation?: { used: boolean; reason: string }; judgeTurn?: JudgeTurn };
 
 /** `peek`: what would be sent, for its measure, with nothing held, dropped or recorded (t1065). */
-function continued(request: AutomationStudioLlmTaskRequest, prepared: AutomationStudioAnthropicPreparedRequest, model: AutomationStudioAnthropicModel, deciders: Map<string, AutomationStudioAnthropicDeciderPrefix>, judges: Map<string, AutomationStudioAnthropicJudgeOpenTurn>, peek = false): Prepared {
+function continued(
+  request: AutomationStudioLlmTaskRequest,
+  prepared: AutomationStudioAnthropicPreparedRequest,
+  model: AutomationStudioAnthropicModel,
+  deciders: Map<string, AutomationStudioAnthropicDeciderPrefix>,
+  judges: Map<string, AutomationStudioAnthropicJudgeOpenTurn>,
+  peek = false,
+  keepAutoToolChoice = false
+): Prepared {
   const key = automationStudioLlmAttemptKey() ?? (typeof request.metadata?.attemptKey === "string" ? request.metadata.attemptKey : undefined);
   if (request.context.evidenceLoop) {
     if (peek) return prepared;
@@ -163,10 +185,10 @@ function continued(request: AutomationStudioLlmTaskRequest, prepared: Automation
   if (prefix.afterTools === true && prefix.answerTool !== true) return own("decider_offered_no_check_answer_tool");
   const [system, user] = automationStudioLlmTaskMessages(request);
   // The reply that could not be read, answered in its conversation; with none held (it never arrived), the judging again from the decider.
-  const answered = again && open ? automationStudioAnthropicJudgeCallAnswered(open, user!.content) : undefined;
-  // Its page views are left out wherever it continues `prefix` (`continues_the_decider` or `continues_the_decider_again`):
-  // it reads the pages in the decider's conversation above (t1089). Every `own(...)` sends the views as built.
-  const wire = answered ?? automationStudioAnthropicJudgeContinuation(prefix, system!.content, user!.content);
+  const answered = again && open ? automationStudioAnthropicJudgeCallAnswered(open, user!.content, { keepAutoToolChoice }) : undefined;
+  // Its view captures are left out wherever it continues `prefix` (`continues_the_decider` or `continues_the_decider_again`):
+  // it reads them in the decider's conversation above (t1089). Every `own(...)` sends the views as built.
+  const wire = answered ?? automationStudioAnthropicJudgeContinuation(prefix, system!.content, user!.content, { again, keepAutoToolChoice });
   const body = JSON.stringify(wire);
   const estimatedInputBytes = Buffer.byteLength(JSON.stringify({ tools: wire.tools, tool_choice: wire.tool_choice, system: wire.system, messages: wire.messages, output_config: wire.output_config }), "utf8");
   const estimatedInputTokens = estimateAutomationStudioLlmTokensFromUtf8Bytes(estimatedInputBytes) + 16;
@@ -208,12 +230,26 @@ function strictToolDemoted(error: unknown, prepared: AutomationStudioAnthropicPr
   return automationStudioAnthropicDemoteStrictTool(prepared.strictOffer, tools, named) !== undefined;
 }
 
+function forcedToolChoiceRefused(error: unknown, body: string): boolean {
+  if (!(error instanceof AutomationStudioLlmProviderError) || error.status !== 400) return false;
+  const toolChoice = (JSON.parse(body) as { tool_choice?: unknown }).tool_choice;
+  if (!isPlainObject(toolChoice) || toolChoice.type !== "tool") return false;
+  const message = `${error.message} ${JSON.stringify(error.refusal?.error ?? {})}`.toLowerCase();
+  return message.includes("tool_choice") || message.includes("thinking");
+}
+
 /** `sized`: refuse the request here if it exceeds the window; a judge marked as continuing is refused after the adapter decides (`runTask`, t1089). */
-function prepare(request: AutomationStudioLlmTaskRequest, model: AutomationStudioAnthropicModel, decisionTools: boolean, sized = true): AutomationStudioAnthropicPreparedRequest {
+function prepare(
+  request: AutomationStudioLlmTaskRequest,
+  model: AutomationStudioAnthropicModel,
+  decisionTools: boolean,
+  sized = true,
+  tailOptions: { pinView?: boolean; recordPinned?: () => void } = {}
+): AutomationStudioAnthropicPreparedRequest {
   try {
     validateAutomationStudioLlmTaskRequest(request);
     const base = automationStudioAnthropicRequest(request, model, { decisionTools });
-    const prepared = request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(base) : base;
+    const prepared = request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(base, tailOptions) : base;
     if (sized) withinWindow(request, prepared, model);
     return prepared;
   } catch (error) {

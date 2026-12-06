@@ -124,6 +124,10 @@ export type AutomationStudioAnswerFirstResultFeed = {
   idOf(step: AutomationStudioFlowDraftStep): string;
   /** The result processing `core.set_result_processing` holds (header); `undefined` clears it. */
   setProcessing(declared: AutomationStudioRecordProcessing | undefined): void;
+  /** Clears stale processing bindings (for example after a row reset or `change_approach`). */
+  clearProcessing?(): void;
+  /** Valid read row handles currently recorded in this attempt. */
+  rowHandles?(): string[];
   /** The rows the answer is made from, before any processing, with their schema: what the result processing reads (header). */
   collected(): { datasetId: string; schema: AutomationStudioRecordSchema; rows: JsonObject[]; completeCoverage?: boolean } | undefined;
   readiness(): AutomationStudioAnswerFirstResultReadiness;
@@ -160,6 +164,8 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
   const places = automationStudioAnswerFirstReadPlaces();
   const carriedLeftOut = new Map<string, AutomationStudioResultEvidencePage["leftOut"]>();
   const carriedVersions = new Map<string, number>();
+  const workingOnlySteps = new Set<string>();
+  const rowHandles = new Set<string>();
   /** A draft step's chain (its own id, or the step it stands for) to its ledger id. */
   const ids = new Map<string, string>();
   /** Each page's source to the dataset the sink stored it under, and the sources whose read was cut by the schema's limit. */
@@ -195,7 +201,44 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     if (step.id !== undefined) ids.set(step.id, id);
     return id;
   };
-  const refOf = (step: AutomationStudioFlowDraftStep): AutomationStudioAnswerFirstResultStepRef => withWrites({ id: idOf(step), position: step.position, intermediate: automationStudioAnswerFirstResultIntermediate(step.input) }, step.input);
+  const isWorkingStep = (step: AutomationStudioFlowDraftStep): boolean => {
+    const id = idOf(step);
+    return workingOnlySteps.has(id) || (step.callId !== undefined && workingOnlySteps.has(step.callId));
+  };
+  const refOf = (step: AutomationStudioFlowDraftStep): AutomationStudioAnswerFirstResultStepRef => withWrites({ id: idOf(step), position: step.position, intermediate: isWorkingStep(step) || automationStudioAnswerFirstResultIntermediate(step.input) }, step.input);
+  const clearProcessing = (): void => {
+    held = undefined;
+    account = undefined;
+    legacyRefusal = undefined;
+    stage.clear();
+  };
+  const isIncompatibleFollowUp = (now: Extract<AutomationStudioAnswerFirstResultIntent, { kind: "add" }>, call: AutomationStudioAnswerFirstRowCall, read: AutomationStudioAnswerFirstResultRead): boolean => {
+    if (now.intermediate || read.version.listKey === undefined) return false;
+    const priorGroup = port.outputGroup();
+    const priorOutput = priorGroup.at(-1);
+    const priorCaptures = priorGroup.flatMap((step) => step.pages);
+    if (!priorOutput || !priorCaptures.some((entry) => entry.kept.length > 0)) return false;
+    const incomingWrites = withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value).writes;
+    const sameOutput = (incomingWrites?.datasetId ?? undefined) === (priorOutput.writes?.datasetId ?? undefined);
+    if (!(sameOutput || incomingWrites?.append === true)) return false;
+    if (incomingWrites?.datasetId !== undefined && !incomingWrites.append) return false;
+    if (!priorGroup.some((step) => step.reads.listKey !== undefined)) return false;
+    if (priorGroup.some((step) => step.reads.listKey === read.version.listKey)) return false;
+    const priorCols = new Set([
+      ...priorGroup.flatMap((step) => Object.keys(step.reads.fields)),
+      ...priorCaptures.flatMap((entry) => entry.kept.flatMap((row) => Object.keys(row)))
+    ]);
+    const incomingCols = new Set([
+      ...Object.keys(read.version.fields),
+      ...read.kept.flatMap((row) => Object.keys(row))
+    ]);
+    const overlap = [...priorCols].some((col) => incomingCols.has(col));
+    const contractCols = port.ledger().contract.sure ? port.ledger().contract.columns : [];
+    const processingCols = stage.processing()?.columns ?? [];
+    const required = [...contractCols, ...processingCols].filter((col) => priorCols.has(col));
+    const missingRequired = required.some((col) => !incomingCols.has(col));
+    return !overlap || missingRequired || read.kept.length === 0;
+  };
   const isLook = (source: string | undefined): boolean => source !== undefined && port.ledger().looks.some((look) => look.source === source);
   /**
    * A kept step that reads a list: one the ledger met, one written with a read's columns, a look the draft took, one the
@@ -395,6 +438,10 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     setProcessing(declared) {
       held = declared;
     },
+    clearProcessing,
+    rowHandles() {
+      return [...rowHandles];
+    },
     collected() {
       const group = port.outputGroup();
       const output = group.at(-1);
@@ -409,8 +456,14 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     },
     called(call, answer, storedRows) {
       const before = rows().totalRows;
+      const beforeOutput = port.outputGroup().at(-1);
       const read = storedRows && !storedRows.failure ? automationStudioAnswerFirstResultReadOfCall(call, answer, storedRows.rows, input.readRowsKey, undefined, storedRows.invalidCount) : undefined;
-      if (read) stored(call.callId, storedRows?.datasetId, storedRows?.truncated === true, storedRows?.schema);
+      if (read) {
+        stored(call.callId, storedRows?.datasetId, storedRows?.truncated === true, storedRows?.schema);
+        if (isObject(answer.evidence) && isObject(answer.evidence.data) && typeof answer.evidence.data.run === "string") {
+          rowHandles.add(answer.evidence.data.run);
+        }
+      }
       if (typeof call.value.replay === "string") {
         if (call.value.replay !== "reset") pass = read ? { read, call } : {};
         return undefined;
@@ -425,10 +478,29 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       }
       const now = intent;
       intent = undefined;
-      if (now?.kind === "rerun") refreshed(idOf(now.step), read);
-      if (now?.kind === "add") declare(call.callId, call.value);
+      if (now?.kind === "rerun") {
+        workingOnlySteps.delete(idOf(now.step));
+        if (now.step.callId !== undefined) workingOnlySteps.delete(now.step.callId);
+        refreshed(idOf(now.step), read);
+      }
+      if (now?.kind === "add") {
+        if (isIncompatibleFollowUp(now, call, read)) {
+          workingOnlySteps.add(call.callId);
+          told(`Incompatible list read ${call.callId} (${read.version.listKey}) did not match prior result columns; preserved prior accumulated rows and kept this read as working only.`);
+          return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: true }, call.value), read: places.spotted(read, call.callId) }], before, call);
+        }
+        declare(call.callId, call.value);
+        const line = record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(read, call.callId) }], before, call);
+        const afterOutput = port.outputGroup().at(-1);
+        const outputReset = beforeOutput !== undefined && (afterOutput === undefined || afterOutput.id !== beforeOutput.id || afterOutput.version !== beforeOutput.version);
+        if (outputReset && stage.active()) {
+          rows();
+          const readiness = stage.readiness();
+          if (readiness.state === "missing-evidence" && readiness.code === "answer_first.processing_binding_missing") clearProcessing();
+        }
+        return line;
+      }
       if (now?.kind === "rerun") declare(idOf(now.step), call.value);
-      if (now?.kind === "add") return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(read, call.callId) }], before, call);
       if (now?.kind === "rerun") return record([{ kind: "page", step: refOf(now.step), read: places.spotted(read, idOf(now.step)) }], before, call);
       return record([{ kind: "look", read }], before);
     },

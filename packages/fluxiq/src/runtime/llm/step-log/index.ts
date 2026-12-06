@@ -53,6 +53,7 @@
 // step log; every text is still screened for credential shapes. Every write is
 // best-effort: a step log that cannot write never changes or fails a call.
 export * from "./answer-step.ts";
+export * from "./checkpoint.ts";
 export * from "./directory.ts";
 export * from "./event-step.ts";
 export * from "./flow-step.ts";

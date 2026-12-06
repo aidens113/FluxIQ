@@ -149,6 +149,7 @@ export function automationStudioResultJudgeSummary(summary: AutomationStudioRunR
     } else entries.push([key, value]);
   }
   if (!entries.some(([key]) => key === "trail") && trail.trail) entries.push(["trail", trail.trail]);
+  deduplicateEndWitness(entries);
   const insert = entries.findIndex(([key]) => key === "earlierAdvice" || key === "unreadableReply");
   const uniqueGaps = gaps.filter((gap, at) => gaps.findIndex((other) => other.source === gap.source && JSON.stringify(other.codes) === JSON.stringify(gap.codes)) === at);
   entries.splice(insert < 0 ? entries.length : insert, 0, ["evidenceProjection", { version: 1, missing: uniqueGaps }]);
@@ -169,4 +170,19 @@ function statedViews(shown: JsonObject): (JsonValue | undefined)[] {
 
 function object(value: JsonValue | undefined): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+}
+
+/** Replaces an identical `witnesses.after` semantic view copy with `{ sameAs: "endView" }`. */
+function deduplicateEndWitness(entries: Array<[string, unknown]>): void {
+  const endEntry = entries.find(([key]) => key === "endView")?.[1] as JsonValue | undefined;
+  const witnessEntry = entries.find(([key]) => key === "witnesses")?.[1] as JsonValue | undefined;
+  const endObj = object(endEntry);
+  const witnessObj = object(witnessEntry);
+  if (!endObj || !witnessObj) return;
+  const endHolder = object(endObj.view) ?? endObj;
+  const afterHolder = object(witnessObj.after);
+  if (!afterHolder || endHolder.evidence === undefined || afterHolder.evidence === undefined) return;
+  if (JSON.stringify(endHolder.evidence) === JSON.stringify(afterHolder.evidence)) {
+    afterHolder.evidence = { sameAs: "endView" };
+  }
 }

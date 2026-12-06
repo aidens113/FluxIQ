@@ -38,6 +38,7 @@
 // same answer if run again on its own output, so it can run after every append and every edit, and a
 // later, better read moves the result while the earlier pick goes back out.
 import { automationStudioFlowDraftSecondCopy } from "../second-copy.ts";
+import { automationStudioFlowDraftStepCarried } from "../carried-step/index.ts";
 import { automationStudioFlowDraftStepIsAction, automationStudioFlowDraftStepIsProposable, type AutomationStudioFlowDraftStep } from "../step.ts";
 import { automationStudioFlowDraftMarkAfterResult } from "./after-result.ts";
 import { automationStudioFlowDraftMarkDeadEnds } from "./dead-end.ts";
@@ -135,6 +136,7 @@ function markRepeats(ordered: readonly Step[], framework: ReadonlySet<Step>): vo
       automationStudioFlowDraftMark(copy, "repeat");
       copy = automationStudioFlowDraftSecondCopy(ordered.slice(0, index), later);
     }
-    if (copy !== undefined && framework.has(later)) automationStudioFlowDraftMark(later, "repeat");
+    const carriedCopy = copy !== undefined && (automationStudioFlowDraftStepCarried(copy) || automationStudioFlowDraftStepCarried({ id: copy.standsFor }));
+    if (copy !== undefined && !carriedCopy && framework.has(later)) automationStudioFlowDraftMark(later, "repeat");
   }
 }
