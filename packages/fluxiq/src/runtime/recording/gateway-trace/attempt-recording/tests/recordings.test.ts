@@ -94,4 +94,60 @@ describe("an attempt recorded with the Lab's tracing on", () => {
     expect(copy.refusal).toBeNull();
     expect(copy.operations).toHaveLength(2);
   });
+
+  it("flushes uploaded trace artifacts into the open and closed trace snapshot so no missing_artifact arises", async () => {
+    const recordings = new AutomationStudioGatewayTraceAttemptRecordings({ newTraceId: () => "trace.artifact-1" });
+    const bytes = new TextEncoder().encode("<html><body>artifact</body></html>");
+    const { clientGatewayTraceArtifactDigest, CLIENT_GATEWAY_TRACE_TAP_STREAMS } = await import("../../../../../client-gateway/index.ts");
+    const { CLIENT_GATEWAY_TRACE_TAP_SCHEMAS } = await import("../../../../../client-gateway/service/trace-tap/index.ts");
+    const sha256 = clientGatewayTraceArtifactDigest(bytes);
+    let openAdmitted: Awaited<ReturnType<typeof admitted>> | undefined;
+    let closedAdmitted: Awaited<ReturnType<typeof admitted>> | undefined;
+    let held: AutomationStudioGatewayTraceAttemptRecording | undefined;
+    await recordings.record(target("build.artifact-1"), async (recording) => {
+      held = recording;
+      const openEpisode = (recording as unknown as { episode: { sink: { recordArtifact: Function; record: Function } } }).episode;
+      openEpisode.sink.recordArtifact({
+        stream: CLIENT_GATEWAY_TRACE_TAP_STREAMS.artifact,
+        messageType: null,
+        mediaType: "text/html",
+        bytes,
+        resourceKey: sha256,
+        session: "session-1",
+        source: { id: null, sequence: null, timestamp: null },
+        correlation: { commandId: null, recordingId: null, causationEventId: null, owner: null, observationRevision: null, baseRevision: null }
+      });
+      openEpisode.sink.record({
+        stream: CLIENT_GATEWAY_TRACE_TAP_STREAMS.gateway,
+        kind: "outbound",
+        messageType: "server.execute_action",
+        session: "session-1",
+        source: { id: "srv-1", sequence: null, timestamp: 1 },
+        correlation: { commandId: "cmd-1", recordingId: null, causationEventId: null, owner: null, observationRevision: null, baseRevision: null },
+        payloadSchema: CLIENT_GATEWAY_TRACE_TAP_SCHEMAS.envelope,
+        payload: { encoding: "json", value: { id: "srv-1", type: "server.execute_action", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 1, payload: { commandId: "cmd-1", actionType: SCRIPTED_ACTION, lasting: false, parameters: {} } } },
+        artifactIds: [],
+        referencedDigests: [],
+        redactions: []
+      });
+      openEpisode.sink.record({
+        stream: CLIENT_GATEWAY_TRACE_TAP_STREAMS.gateway,
+        kind: "inbound",
+        messageType: "client.action_result",
+        session: "session-1",
+        source: { id: "msg-1", sequence: null, timestamp: 2 },
+        correlation: { commandId: "cmd-1", recordingId: null, causationEventId: null, owner: null, observationRevision: null, baseRevision: null },
+        payloadSchema: CLIENT_GATEWAY_TRACE_TAP_SCHEMAS.envelope,
+        payload: { encoding: "text", text: JSON.stringify({ id: "msg-1", type: "client.action_result", protocolVersion: CLIENT_GATEWAY_PROTOCOL_VERSION, timestamp: 2, payload: { commandId: "cmd-1", status: "succeeded" } }) },
+        artifactIds: [],
+        referencedDigests: [sha256],
+        redactions: []
+      });
+      openAdmitted = await admitted(await recording!.snapshot());
+      return {};
+    });
+    closedAdmitted = await admitted(await held!.snapshot());
+    expect(openAdmitted?.refusal).toBeNull();
+    expect(closedAdmitted?.refusal).toBeNull();
+  });
 });

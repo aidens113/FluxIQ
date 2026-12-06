@@ -1,5 +1,6 @@
 import { environmentNodeIdTree } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../../../../core/index.ts";
+import { AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY } from "../../../../../engine/automation/index.ts";
 import { environmentActionCommand, environmentAllowsUnsettled } from "../../../targets/index.ts";
 import { environmentActionReply } from "../../../views/index.ts";
 import type { EnvironmentCallContext } from "../../call-context.ts";
@@ -53,21 +54,54 @@ function findViewRefreshProbe(context: EnvironmentCallContext): { actionName: st
 }
 
 /**
- * Actively requests a fresh view from the client after waiting on an unsettled view saw no update push.
+ * Actively requests a fresh view from the client at most once per call after waiting on an unsettled view saw no
+ * update push, resolving immediately if the store receives a settled view while the bounded probe is in flight.
  */
 export async function refreshEnvironmentUnsettledView(
   context: EnvironmentCallContext,
   sessionId: string,
-  seen: unknown[]
+  seen: unknown[],
+  signal?: AbortSignal
 ): Promise<void> {
+  if (context.store.latest(sessionId)?.settled || signal?.aborted) return;
   const probe = findViewRefreshProbe(context);
   if (!probe) return;
-  const outcome = await context.port.execute(
-    sessionId,
-    environmentActionCommand(context.names.action(probe.actionName), probe.parameters, undefined, false)
-  );
-  if (outcome.status !== "answered") return;
-  const result = context.environment.result(environmentActionReply(outcome.result));
-  if (result.view !== undefined) context.store.accept(sessionId, result.view);
-  seen.push(context.store.latest(sessionId), outcome.result.payload, result.view);
+  // Bound the probe to one default retry window so a slow target never stalls three consecutive 35 s timeouts.
+  const probeTimeoutMs = AUTOMATION_STUDIO_DEFAULT_NODE_RETRY_POLICY.backoffMs.reduce((sum, ms) => sum + ms, 0);
+  let stopKept: (() => void) | undefined;
+  let stopLeft: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const settledOrClosed = new Promise<{ status: "store_settled" } | { status: "probe_aborted" }>((resolve) => {
+    stopKept = context.store.onKept((keptSessionId, view) => {
+      if (keptSessionId === sessionId && view.settled) resolve({ status: "store_settled" });
+    });
+    stopLeft = context.store.onLeft((leftSessionId) => {
+      if (leftSessionId === sessionId) resolve({ status: "probe_aborted" });
+    });
+    timer = setTimeout(() => resolve({ status: "probe_aborted" }), probeTimeoutMs);
+    timer.unref?.();
+    if (signal) {
+      onAbort = () => resolve({ status: "probe_aborted" });
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+  try {
+    const race = await Promise.race([
+      context.port.execute(
+        sessionId,
+        environmentActionCommand(context.names.action(probe.actionName), probe.parameters, undefined, false, probeTimeoutMs)
+      ),
+      settledOrClosed
+    ]);
+    if (race.status !== "answered") return;
+    const result = context.environment.result(environmentActionReply(race.result));
+    if (result.view !== undefined) context.store.accept(sessionId, result.view);
+    seen.push(context.store.latest(sessionId), race.result.payload, result.view);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
+    stopKept?.();
+    stopLeft?.();
+  }
 }

@@ -119,4 +119,57 @@ describe("the data stage names fields by evidence (t1074)", () => {
     expect(result.summary?.rows).toEqual([{ title: "Camera A", price: "£64.00", "2_3_2": null }]);
     expect(stage.naming()?.text).toContain("price is 2_3_1_price");
   });
+
+  it("disambiguates primary _price against approx. conversion and postage _price columns (Wave 7 Auction)", () => {
+    const schema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "div_2_a_div_span", label: "div:2 > a > div > span", valueType: "string" },
+        { id: "2_3_1_price", label: "div:2 > div:3 > span:1 (price)", valueType: "string" },
+        { id: "2_3_2_price", label: "div:2 > div:3 > span:2 (price)", valueType: "string" },
+        { id: "2_6_2_price", label: "div:2 > div:6 > span:2 (price)", valueType: "string" }
+      ]
+    };
+    const stage = automationStudioAnswerFirstDataStage(
+      declaration({ columns: ["div_2_a_div_span", "price"] } as unknown as JsonObject),
+      NOW
+    );
+    const result = stage.evaluate({
+      schema,
+      rows: collected([
+        { div_2_a_div_span: "Kestrel 35", "2_3_1_price": "£88.00", "2_3_2_price": null, "2_6_2_price": null },
+        { div_2_a_div_span: "Kestrel 35 EUR", "2_3_1_price": "EUR 109,00", "2_3_2_price": "approx. £94.60", "2_6_2_price": "approx. £15.62" }
+      ], ["div_2_a_div_span", "2_3_1_price", "2_3_2_price", "2_6_2_price"]),
+      columns: [],
+      askedColumns: ["title", "price"]
+    });
+    expect(result.readiness).toEqual({ state: "ready" });
+    expect(result.summary?.rows).toEqual([
+      { title: "Kestrel 35", price: "£88.00", "2_3_2_price": null, "2_6_2_price": null },
+      { title: "Kestrel 35 EUR", price: "EUR 109,00", "2_3_2_price": "approx. £94.60", "2_6_2_price": "approx. £15.62" }
+    ]);
+    expect(stage.naming()?.text).toContain("price is 2_3_1_price");
+  });
+
+  it("keeps genuinely ambiguous semantic price columns unheld", () => {
+    const schema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "title", label: "Title", valueType: "string" },
+        { id: "min_price", label: "Minimum (price)", valueType: "string" },
+        { id: "max_price", label: "Maximum (price)", valueType: "string" }
+      ]
+    };
+    const stage = automationStudioAnswerFirstDataStage(
+      declaration({ where: [{ field: "price", matches: "^\\$" }] } as unknown as JsonObject),
+      NOW
+    );
+    const result = stage.evaluate({
+      schema,
+      rows: collected([{ title: "Cam", min_price: "$10", max_price: "$50" }], ["title", "min_price", "max_price"]),
+      columns: [],
+      askedColumns: ["title", "price"]
+    });
+    expect(result.readiness).toMatchObject({ state: "missing-evidence", code: "answer_first.processing_binding_missing" });
+  });
 });

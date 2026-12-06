@@ -10,7 +10,7 @@
 // beside this note as evidence, not in it (`../earlier-rounds/`, t1014): this note stays Core's own
 // words and counts. A carried-on attempt is told so, and what stands (`../carry-on/`).
 
-import type { JsonObject } from "../../../../../core/index.ts";
+import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { modelViewAllowance } from "../../../../../runtime/model-presentation/index.ts";
 import { automationStudioAnswerFirstToldTried } from "../loop-signal/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
@@ -36,6 +36,17 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
   if (base === undefined && Object.keys(told).length === 0 && run.record.acts().length === 0) return undefined;
   const rows = run.result.rows();
   const handles = typeof run.result.rowHandles === "function" ? run.result.rowHandles() : undefined;
+  const activeDeclaration = typeof run.result.processingDeclaration === "function" ? run.result.processingDeclaration() : undefined;
+  const activeBound = typeof run.result.boundProcessing === "function" ? run.result.boundProcessing() : undefined;
+  const activeProcessing: JsonObject | undefined = activeDeclaration !== undefined || run.resultProcessing !== undefined ? {
+    ...(activeDeclaration !== undefined ? {
+      revision: activeDeclaration.revision,
+      declaration: JSON.parse(JSON.stringify(activeDeclaration.task?.process ?? null)) as JsonValue
+    } : { process: JSON.parse(JSON.stringify(run.resultProcessing ?? null)) as JsonValue }),
+    ...(activeBound !== undefined ? { bound: JSON.parse(JSON.stringify(activeBound)) as JsonValue } : {}),
+    keptRows: rows.totalRows,
+    note: "Active result processing remains in effect from earlier work; keep it, update it with core.set_result_processing, or clear only what changed instead of passing process: null."
+  } : undefined;
   const refused = run.completion.state.refused;
   return {
     ...base,
@@ -49,6 +60,7 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
       ...(rows.startedOver ? { startedOver: STARTED_OVER } : {}),
       ...(rows.fewerThanEarlier ? { fewerThanEarlier: { earlierRows: rows.fewerThanEarlier.earlierRows, words: FEWER } } : {})
     },
+    ...(activeProcessing ? { resultProcessing: activeProcessing } : {}),
     ...(refused ? { lastCheck: { verdict: refused.verdict, reason: refused.reason, ...(refused.found?.defects?.length ? { defects: refused.found.defects } : {}) } } : {}),
     ...(run.personSaid?.length ? { personSaid: { whose: PERSON_SAID, words: [...run.personSaid] } } : {})
   };

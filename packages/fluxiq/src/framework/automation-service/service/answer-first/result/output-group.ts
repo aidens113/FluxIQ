@@ -52,8 +52,26 @@ export function automationStudioAnswerFirstResultOutputGroup(ledger: AutomationS
   const sameList = listKey === undefined || state === undefined
     ? []
     : ledger.steps.filter((step) => !appended.includes(step) && !step.intermediate && step.reads.listKey === listKey && (filled === undefined || step.writes?.datasetId !== filled)
-      && step.pages.length > 0 && step.pages.every((page) => page.where === state));
+      && step.pages.length > 0 && step.pages.every((page) => sameGroupWhere(ledger, page.where, state)));
   return [...appended, ...sameList].sort((one, other) => at(one) - at(other));
+}
+
+function sameGroupWhere(ledger: AutomationStudioAnswerFirstResultLedger, pageWhere: string | undefined, state: string): boolean {
+  if (pageWhere === state) return true;
+  if (pageWhere === undefined || !ledger.whereLinks?.length) return false;
+  const visited = new Set<string>([state]);
+  const queue = [state];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const link of ledger.whereLinks) {
+      const next = link.from === current ? link.to : link.to === current ? link.from : undefined;
+      if (next === undefined || visited.has(next)) continue;
+      if (next === pageWhere) return true;
+      visited.add(next);
+      queue.push(next);
+    }
+  }
+  return false;
 }
 
 /** The output step, after the steps appending to its named output before it, back to the last that started it over. */

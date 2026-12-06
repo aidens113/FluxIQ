@@ -73,4 +73,21 @@ describe("the shared judge evidence screen", () => {
     expect(JSON.stringify(screened)).not.toContain("forbidden source value");
     expect(screened.value.coverage).toEqual(original.coverage);
   });
+
+  it("preserves non-zero sourcePreview count and read stage when screened again after JSON serialization", () => {
+    const fixture = captureFixture(['{"value":"RAW_ONE"}', '{"value":"RAW_TWO"}']);
+    const page = {
+      ...bundle().pages[0]!,
+      rows: [{ title: "RAW_ONE" }, { title: "RAW_TWO" }],
+      kept: 2,
+      sourceCapture: { recordsCapture: fixture.ref, datasetCaptures: [fixture.receipt], sourceState: "complete" as const },
+      sourceStage: "read" as const
+    };
+    automationStudioDatasetCaptureData.stage(page, "read");
+    const first = automationStudioResultEvidenceScreen({ ...bundle(), pages: [page] }, []);
+    expect(first.value.pages).toMatchObject([{ rows: [], sourceStage: "read", sourcePreview: { totalCount: 2, shownCount: 0, omittedCount: 2, requiresInspection: true, stage: "read" } }]);
+    const second = automationStudioResultEvidenceScreen(JSON.parse(JSON.stringify(first.value)) as AutomationStudioResultEvidenceBundle, []);
+    expect(second.value.pages).toMatchObject([{ rows: [], sourceStage: "read", sourcePreview: { totalCount: 2, shownCount: 0, omittedCount: 2, requiresInspection: true, stage: "read" } }]);
+    expect(JSON.stringify(second)).not.toContain("RAW_ONE");
+  });
 });

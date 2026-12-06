@@ -66,4 +66,37 @@ describe("paging settled per list by a move the model ran", () => {
     expect(automationStudioAnswerFirstListMoveOf({ listMove: { listKey: "x".repeat(201), verdict: "moved" } })).toBeUndefined();
     expect(automationStudioAnswerFirstListMoveOf({ route: "ended" })).toBeUndefined();
   });
+
+  it("keeps paginated rows together when next_page changes listKey/where flags with matching column schema, while isolating incompatible schemas", async () => {
+    const p = resultPipeline();
+    await p.read({
+      source: "read.p1",
+      rows: rows(3),
+      place: "page=1",
+      listKey: "list:sacat",
+      extra: { pageUrl: "http://example.test/sch?_nkw=kestrel&_sacat=0" }
+    });
+    p.feed.called(nextCall("next.1"), moved({ listKey: "list:sacat", verdict: "moved", place: "page=2" }), undefined);
+    await p.read({
+      source: "read.p2",
+      rows: rows(2, 3),
+      place: "page=2",
+      position: 2,
+      listKey: "list:pgn2",
+      extra: { pageUrl: "http://example.test/sch?_nkw=kestrel&_pgn=2" }
+    });
+    expect(p.feed.rows().totalRows).toBe(5);
+    expect(p.feed.rows().rows.map((row) => row.title)).toEqual(["Item 1", "Item 2", "Item 3", "Item 4", "Item 5"]);
+
+    await p.read({
+      source: "read.unrelated",
+      rows: [{ banner: "Promo" }],
+      place: "page=3",
+      position: 3,
+      listKey: "list:unrelated",
+      value: p.input([], { banner: ".promo" }),
+      extra: { pageUrl: "http://example.test/banner" }
+    });
+    expect(p.feed.rows().totalRows).toBe(5);
+  });
 });

@@ -59,6 +59,8 @@ export type AutomationStudioAnswerFirstOfflineStageResult = {
   simulation?: AutomationStudioTaskAttemptSimulation | undefined;
   /** Why the attempt fails: recordings exist and the engine could not run the Flow on them. */
   failure?: string | undefined;
+  /** True when the Flow's own recording was refused (`not_run`), so the attempt cannot end `achieved` or promote `way: "whole"`. */
+  refusedRecording?: true | undefined;
   report?: AutomationStudioAnswerFirstOfflineReport | undefined;
 };
 
@@ -96,7 +98,13 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
     if (checked.kind === "nothing") return notRun(checked.note);
     if (checked.kind === "failed") return failed(checked.cause);
     const { report } = checked;
-    if (report.notRun > 0) return failed(`The offline engine could not run the Flow on ${report.notRun} of its recordings: ${report.recordings.filter((each) => each.status === "not_run").map((each) => `${each.recordingId}: ${each.why ?? "no reason given"}`).join(" ")}`);
+    if (report.notRun > 0) {
+      const reasons = report.recordings.filter((each) => each.status === "not_run").map((each) => {
+        const why = each.why ?? "no reason given";
+        return `${each.recordingId}: ${/[.!?]$/u.test(why) ? why : `${why}.`}`;
+      });
+      return failed(`The offline engine could not run the Flow on ${report.notRun} of its recordings: ${reasons.join(" ")}`, true);
+    }
     automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "after_draft", report });
     const simulation = { verdict: report.verdict, flags: report.flags };
     if (report.failed === 0) return { simulation, report };
@@ -135,9 +143,9 @@ function notRun(note: string, slot = true): AutomationStudioAnswerFirstOfflineSt
   return slot ? { simulation: NOT_RUN } : {};
 }
 
-function failed(cause: string): AutomationStudioAnswerFirstOfflineStageResult {
+function failed(cause: string, refusedRecording?: true): AutomationStudioAnswerFirstOfflineStageResult {
   automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "after_draft", note: cause, failed: true });
-  return { simulation: NOT_RUN, failure: cause };
+  return { simulation: NOT_RUN, failure: cause, ...(refusedRecording ? { refusedRecording: true } : {}) };
 }
 
 function said(result: AutomationStudioAnswerFirstOfflineStageResult, note: string): AutomationStudioAnswerFirstOfflineStageResult {

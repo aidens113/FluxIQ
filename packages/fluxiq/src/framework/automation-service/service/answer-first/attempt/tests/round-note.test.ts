@@ -177,4 +177,23 @@ describe("failing step identity in core.attempt_note", () => {
       stoppedTarget: "Next slice"
     });
   });
+
+  it("carries active resultProcessing declaration summary across round resets without web words", () => {
+    const run = {
+      ...runThatFailed(undefined),
+      result: {
+        rows: () => ({ totalRows: 9, columns: [{ id: "name", label: "name" }, { id: "price", label: "price" }] }),
+        processingDeclaration: () => ({ version: 1, revision: 5, source: "s".repeat(64), task: { process: { where: [{ field: "div_4_div_1", equals: "Pickup today" }], columns: ["name", "price"] } } }),
+        boundProcessing: () => ({ where: [{ field: "div_4_div_1", equals: "Pickup today" }], columns: ["name", "price"] })
+      }
+    } as unknown as AutomationStudioAnswerFirstAttemptRun;
+    const note = automationStudioAnswerFirstRoundNote(run, undefined);
+    expect(note?.resultProcessing).toMatchObject({
+      revision: 5,
+      declaration: { where: [{ field: "div_4_div_1", equals: "Pickup today" }], columns: ["name", "price"] },
+      bound: { where: [{ field: "div_4_div_1", equals: "Pickup today" }], columns: ["name", "price"] },
+      keptRows: 9
+    });
+    expect(JSON.stringify(note?.resultProcessing)).not.toMatch(/\b(page|site|browser|click|url)\b/iu);
+  });
 });

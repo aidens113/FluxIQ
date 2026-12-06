@@ -127,6 +127,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   let idle: Sent | undefined;
   let dispatched: Sent | undefined;
   let waitedUnsettled = false;
+  let refreshedUnsettled = false;
 
   try {
     const ran = await runEnvironmentCallWithRetries<Came>({
@@ -167,8 +168,9 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     if (late !== undefined) return late;
     if (approved !== undefined && approved.sessionId !== sessionId) return refused(environmentRefusal("environment.client_changed", `The ${environment.title} client changed while permission was asked. Nothing was done.`));
     if (!view.settled && !environmentAllowsUnsettled(call.actionName, action)) {
-      if (waitedUnsettled) {
-        await refreshEnvironmentUnsettledView(context, sessionId, seen);
+      if (waitedUnsettled && !refreshedUnsettled) {
+        refreshedUnsettled = true;
+        await refreshEnvironmentUnsettledView(context, sessionId, seen, input.signal);
         const refreshed = environmentClientSession(environment, store);
         if (!refreshed.ok) return refused(environmentRefusal(refreshed.code, refreshed.message), () => environmentClientSession(environment, store).ok);
         sessionId = refreshed.sessionId;

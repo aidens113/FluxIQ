@@ -105,6 +105,17 @@ describe("the offline engine after the draft", () => {
     expect(cannot.rows.at(-1)?.detail).toMatchObject({ kind: "offline", status: "failed", offline: { phase: "ended", scope: "after_draft", note: "The Flow's recordings could not be read." } });
     const refused = await staged({ check: async () => ran(recording("recording.one", "passed"), recording("recording.two", "not_run")) });
     expect(refused.result.failure).toBe("The offline engine could not run the Flow on 1 of its recordings: recording.two: The engine refused its recording.");
+    expect(refused.result.refusedRecording).toBe(true);
+    expect(cannot.result.refusedRecording).toBeUndefined();
+
+    const unpunctuated = await staged({
+      check: async () => ran({
+        ...recording("recording.two", "not_run"),
+        why: "the engine refused its recording (missing_artifact): event trace#7 references sha256 abc, which this trace never captured"
+      })
+    });
+    expect(unpunctuated.result.failure).toMatch(/which this trace never captured\.$/u);
+    expect(unpunctuated.result.refusedRecording).toBe(true);
   });
 
   it("repairs a failure, told the gaps, until every recording passes", async () => {
