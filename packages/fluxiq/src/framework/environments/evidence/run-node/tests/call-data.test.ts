@@ -81,4 +81,28 @@ describe("a read's rows", () => {
     kiosk.answers(() => done(undefined, { columns: [{ key: 7 }], rows: "none" } as unknown as JsonObject));
     expect(await kiosk.run("kiosk.read", {})).toMatchObject({ resultCode: "environment.data_malformed", effectApplied: false, evidence: { ok: false }, draft: { proposes: false } });
   });
+
+  it("honors explicit recordOutput (datasetId + writeMode append) on scalar data actions without sending recordOutput to the client", async () => {
+    const sentParams: JsonObject[] = [];
+    const { kiosk } = reading(true);
+    const prevExecute = kiosk.client.execute;
+    kiosk.client.execute = async (sessionId, command) => {
+      sentParams.push(command.parameters as JsonObject);
+      return await prevExecute(sessionId, command);
+    };
+    const recordOutput = { datasetId: "mdn_reduce", writeMode: "append" };
+    const answer = await kiosk.run("kiosk.read", { recordOutput });
+    expect(answer.resultCode).toBe("kiosk.read.done");
+    expect(sentParams).toEqual([{}]);
+    expect(answer.draft?.input).toEqual({ node: "kiosk.read", parameters: { recordOutput }, consequences: [] });
+    expect((answer.draft?.ranWith?.parameters as JsonObject).recordOutput).toMatchObject({
+      datasetId: "mdn_reduce",
+      writeMode: "append",
+      recordsPath: "records"
+    });
+    expect(await kiosk.run("kiosk.read", { recordOutput: { datasetId: "", writeMode: "append" } })).toMatchObject({
+      resultCode: "environment.invalid_params",
+      effectApplied: false
+    });
+  });
 });

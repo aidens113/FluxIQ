@@ -108,14 +108,39 @@ function markReads(ordered: readonly Step[], framework: ReadonlySet<Step>, tests
   // The model's own pick, even on a step it ruled on, outranks the framework's choice.
   const named = ordered.filter((step) => !framework.has(step) && step.result === true && step.disposition === "kept");
   // Except a pick carried from an earlier attempt over a read of the same list made here (header, rule 2).
+  // Preserve non-loop sibling reads sharing the same list or recordOutput dataset as an amended result read,
+  // while still restricting repeated/loop anchors (`routing !== undefined`) unless opted in.
   const holding = named.filter((step) => !(ruled?.(step) === true && step.reads !== undefined && reads.some((read) => read.reads === step.reads)));
+  const anchors = holding.filter((step) => step.routing === undefined);
   const chosen = isResult ? reads.filter((step) => step.result === true || isResult(step)) : automationStudioFlowDraftResultReads(reads, isAskedTable);
-  const results = new Set(holding.length > 0 ? reads.filter((step) => step.result === true) : chosen);
+  const results = new Set(holding.length > 0
+    ? reads.filter((step) => step.result === true || ((isResult?.(step) ?? true) && anchors.some((anchor) => sharesDatasetWithAnchor(anchor, step))))
+    : chosen);
   for (const step of named) results.add(step);
   for (const step of reads) {
     if (!results.has(step)) automationStudioFlowDraftMark(step, "not_the_result");
   }
   return results;
+}
+
+function sharesDatasetWithAnchor(anchor: Step, read: Step): boolean {
+  if (anchor.reads !== undefined && read.reads === anchor.reads) return true;
+  const aDataset = stepDatasetId(anchor);
+  return aDataset !== undefined && aDataset === stepDatasetId(read);
+}
+
+function stepDatasetId(step: Step): string | undefined {
+  const input = step.input as Record<string, unknown> | undefined;
+  const params = input?.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
+    ? (input.parameters as Record<string, unknown>)
+    : undefined;
+  const ro = (params?.recordOutput && typeof params.recordOutput === "object" && !Array.isArray(params.recordOutput)
+    ? params.recordOutput
+    : input?.recordOutput && typeof input.recordOutput === "object" && !Array.isArray(input.recordOutput)
+      ? input.recordOutput
+      : undefined) as Record<string, unknown> | undefined;
+  const id = ro?.datasetId;
+  return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
 /**

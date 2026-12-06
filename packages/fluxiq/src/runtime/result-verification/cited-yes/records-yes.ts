@@ -43,18 +43,20 @@ export function automationStudioResultRecordsYesRefuted(
   summary: Pick<AutomationStudioRunResultSummary, "reads" | "recordSets">,
   diagnosis: Pick<AutomationStudioLlmDiagnosisFields, "checked" | "answerRecords" | "observed" | "changed"> | undefined,
   summaryText?: string,
-  askedColumns?: readonly string[]
+  askedColumns?: readonly string[],
+  proseAnswer?: boolean
 ): string[] {
   const held = automationStudioResultHeldRowCount(summary);
   const records = diagnosis?.answerRecords;
-  const table = held > 0 ? askedTable(summary, askedColumns) : [];
+  const prose = Boolean(proseAnswer && !askedColumns?.length);
+  const table = held > 0 && !prose ? askedTable(summary, askedColumns) : [];
   const cited = diagnosis?.checked?.length ?? 0;
   const said: string[] = [];
-  if (held > 0 && !cited) said.push(`The yes cites no stored row, though the result holds ${rows(held)}: a yes on rows cites in checked each stored row that answers the request.`);
+  if (held > 0 && !cited && !prose) said.push(`The yes cites no stored row, though the result holds ${rows(held)}: a yes on rows cites in checked each stored row that answers the request.`);
   if (held === 0 && cited) said.push(`The yes cites ${rows(cited)}, but the result holds none. ${FIND_THEM}`);
-  if (records === undefined) said.push(held > 0 ? `The yes does not say in answerRecords whether the request asks for records, nor how many the site shows as its answer, though the result holds ${rows(held)}.` : `The result holds no rows, and the yes does not say in answerRecords whether the request asks for records. ${FIND_THEM}`);
-  if (records?.asked && records.siteShows === undefined) said.push(`The yes says the request asks for records but not how many the site shows as its answer, so they cannot be compared with the ${rows(held)} the result holds.${held === 0 ? ` ${FIND_THEM}` : ""}`);
-  if (records?.asked && records.siteShows !== undefined && records.siteShows !== held) {
+  if (records === undefined && !prose) said.push(held > 0 ? `The yes does not say in answerRecords whether the request asks for records, nor how many the site shows as its answer, though the result holds ${rows(held)}.` : `The result holds no rows, and the yes does not say in answerRecords whether the request asks for records. ${FIND_THEM}`);
+  if (records?.asked && records.siteShows === undefined && !prose) said.push(`The yes says the request asks for records but not how many the site shows as its answer, so they cannot be compared with the ${rows(held)} the result holds.${held === 0 ? ` ${FIND_THEM}` : ""}`);
+  if (records?.asked && records.siteShows !== undefined && records.siteShows !== held && !(prose && records.siteShows === 0)) {
     said.push(`The judgement counts ${records.siteShows} ${records.siteShows === 1 ? "record" : "records"} the site shows as the answer, but the result holds ${rows(held)}. The answer is the list the request names, as the site shows it: read that list itself and hold exactly the records of it the request asks for.`);
   }
   if (automationStudioResultYesSaysUnjudged({ observed: diagnosis?.observed, changed: diagnosis?.changed, summaryText })) {

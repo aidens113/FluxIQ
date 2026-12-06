@@ -41,6 +41,8 @@ export type AutomationStudioFlowLessSummary = {
   trail?: readonly AutomationStudioResultTrailStep[];
   /** The person asked for it to be done once more (a Run again): the judge is told so (`./asked-again.ts`). Only a route sets it, never a model. */
   askedAgain?: true;
+  /** The completion provided prose `answerText` with explicit `processing: { process: null }` and no asked table columns. */
+  proseAnswer?: true;
 };
 
 export type AutomationStudioFlowLessJudgeInput = {

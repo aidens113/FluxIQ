@@ -41,3 +41,23 @@ it("explicit action-only N/A remains eligible for its normal success check", asy
   });
   expect(await check.check({ answer: "Renewed." })).toEqual({ ok: true });
 });
+
+it("marks proseAnswer on judge summary when processing is null (not-applicable) with non-empty answer and no named table columns", async () => {
+  const summaries: unknown[] = [];
+  const check = automationStudioAnswerFirstCompletionCheck({
+    instructions: "What does the reduce method accept and return?",
+    rows: async () => ({ datasetId: "scalar", totalRows: 1, truncated: false, columns: [{ id: "value", label: "value" }], rows: [{ value: "Returns accumulated result." }] }),
+    acts: () => [],
+    processingReadiness: () => ({ state: "not-applicable" }),
+    endView: async () => undefined,
+    witnesses: () => ({}),
+    purse: { keepBackForJudging: () => undefined },
+    say: () => undefined,
+    judge: async (summary) => {
+      summaries.push(summary);
+      return { verdict: "yes", reason: "Grounded.", checkedWhat: "Answer." };
+    }
+  });
+  expect(await check.check({ answer: "Takes callbackFn and initialValue; returns the final value." })).toEqual({ ok: true });
+  expect(summaries[0]).toMatchObject({ proseAnswer: true });
+});

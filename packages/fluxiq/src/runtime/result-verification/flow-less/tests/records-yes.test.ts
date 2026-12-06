@@ -140,4 +140,29 @@ describe("a yes on a records request stands on the rows held (t875)", () => {
     expect(judged.reason).toContain("does not say in answerRecords");
     expect(seen).toHaveLength(2);
   });
+
+  it("accepts a grounded prose-answer yes without tabular citationsNotMatched over an incidental scalar read row", async () => {
+    const scalar: AutomationStudioFlowLessSummary["rows"] = {
+      totalRows: 1,
+      truncated: false,
+      columns: [{ id: "value", label: "value" }],
+      rows: [{ value: "Returns accumulated result." }]
+    };
+    const proseSummary: AutomationStudioFlowLessSummary = {
+      instructions: "What is the syntax, parameters, and return value of Array.prototype.reduce?",
+      rows: scalar,
+      acts: [],
+      answerText: "Syntax: reduce(callbackFn, initialValue). Parameters: callbackFn, initialValue. Returns accumulated result.",
+      proseAnswer: true
+    };
+    const { provider, seen } = scriptedInOrder([{
+      answersRequest: "yes",
+      defects: [],
+      checked: [{ row: "step5 syntax read", column: "value", value: "reduce(callbackFn)" }],
+      answerRecords: { asked: true, siteShows: 0 }
+    }]);
+    const judged = await judge(provider, proseSummary);
+    expect(judged).toMatchObject({ verdict: "yes" });
+    expect(seen).toHaveLength(1);
+  });
 });

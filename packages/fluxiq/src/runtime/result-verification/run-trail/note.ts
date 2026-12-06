@@ -22,5 +22,6 @@ export const AUTOMATION_STUDIO_RESULT_TRAIL_NOTE = [
   "A condition the person asked for is met where the trail shows it held for the rows kept, whether on the page a row was read from, by a filter the site applied, or by a condition the read kept rows by. Never require a row to carry a field the person did not ask for as a column of the answer.",
   "An order the person asked for is met where the rows keep the order of a site list the trail shows the site had sorted that way, and of the pages in the order they were read.",
   "Every page of a list was read where the trail shows the reads going on through the list's next-page control until the site answered that there is no further page.",
+  "Where the request asks only for the front or initial view or a bounded leading count already satisfied from the start, continuing past that scope is not required.",
   "Answer no only on a concrete contradiction: a row, a value or an act that the trail or the final data show is wrong, or an item or a condition asked for that nothing in the whole trail supports, naming it. Answer unknown only where nothing in the trail or the final data bears on a part of the request, naming that part. A doubt that the trail answers is neither."
 ].join(" ");

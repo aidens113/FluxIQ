@@ -65,4 +65,20 @@ describe("a yes that cites what it checked", () => {
     expect(verification.verdict).toBe("does_not_answer");
     expect(verification.yesCitations).toBeUndefined();
   });
+
+  it("does not reject a grounded prose-answer yes via tabular yesCitationRefuted over incidental scalar read rows", () => {
+    const verification = automationStudioResultVerdict({
+      summary,
+      basis: "model",
+      yesOnRows: true,
+      proseAnswer: true,
+      diagnosis: {
+        answersRequest: "yes",
+        checked: [{ row: "step5 syntax read", column: "value", value: "syntax" }],
+        answerRecords: { asked: true, siteShows: 0 }
+      }
+    });
+    expect(verification.verdict).toBe("answers");
+    expect(verification.code).toBe(AUTOMATION_STUDIO_RESULT_VERDICT_CODES.answers);
+  });
 });

@@ -33,6 +33,7 @@
 // put last by `shown`: the Flow-less judge that continues no decider (`../flow-less/judge.ts`), the Flow judge, which never
 // does (`../verify.ts`), and any ask after an unreadable reply (`../unreadable-asks/note.ts`).
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import { automationStudioWithoutLocators } from "../../llm/index.ts";
 import type { AutomationStudioLlmPageView } from "../../llm/view-channel/index.ts";
 import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../model-presentation/index.ts";
 import type { AutomationStudioResultTrailShownStep } from "../contracts/index.ts";
@@ -43,9 +44,11 @@ import { AutomationStudioJudgeWitnessPages } from "./witness-pages.ts";
 
 /** The node id Core prints first on a line of an environment's view (`runtime/environment-nodes/view/line-text.ts`). */
 const LINE_NODE_ID = /^( *)\[n[a-z2-7]{4,52}\] ?/u;
+const COVERED_BY_NODE = /\bcoveredBy \[n[a-z2-7]{4,52}\]/gu;
 
 /** What the views are told under: Core's words, generic. */
 const NOTE = "The page text of each view named here, as the model working on the target read it: one line per element, in page order. endView is the page the work ended on; witnesses.before the page before its first lasting act; trail.<n> the page trail entry n answered with: the page a lasting act was pressed on, or a page a step landed on. It is evidence, as the rows and the trail are. Where a view says linesNotShown, that many of its lines did not fit this request's page budget and are not shown.";
+const OVERLAP_NOTE = "Where an entry carries sameAs, lines already shown in that named view are omitted and text lists only the remaining lines.";
 
 export class AutomationStudioJudgePageViews {
   private static readonly kept = new WeakMap<object, JsonObject>();
@@ -65,6 +68,7 @@ export class AutomationStudioJudgePageViews {
     ];
     let left = allowanceTokens;
     const shown: JsonObject = {};
+    const emitted: Array<{ name: string; lines: ReadonlySet<string> }> = [];
     const texts = new Set<string>((views.stated ?? []).flatMap((value) => {
       const page = automationStudioJudgePageOf(value);
       return page === undefined ? [] : [comparedText(page)];
@@ -75,12 +79,25 @@ export class AutomationStudioJudgePageViews {
       const compared = comparedText(page);
       if (texts.has(compared)) continue;
       texts.add(compared);
+      const normalized = lines.map(normalizedLine);
+      const best = bestOverlap(emitted, normalized);
+      if (best !== undefined) {
+        const delta = lines.filter((_, at) => normalized[at] !== "" && !best.lines.has(normalized[at]!));
+        if (delta.length === 0) continue;
+        if (delta.length < lines.length * 0.7) {
+          const fit = fitting(delta, left);
+          left -= fit.size;
+          shown[name] = { sameAs: best.name, text: delta.slice(0, fit.lines).join("\n"), ...(fit.lines < delta.length ? { linesNotShown: delta.length - fit.lines } : {}) };
+          continue;
+        }
+      }
       const fit = fitting(lines, left);
       left -= fit.size;
       shown[name] = { text: lines.slice(0, fit.lines).join("\n"), ...(fit.lines < lines.length ? { linesNotShown: lines.length - fit.lines } : {}) };
+      emitted.push({ name, lines: new Set(normalized.filter(Boolean)) });
     }
     if (!Object.keys(shown).length) return undefined;
-    const screened = automationStudioResultEvidenceScreen({ note: NOTE, ...shown }, deniedKeys);
+    const screened = automationStudioResultEvidenceScreen({ note: [NOTE, OVERLAP_NOTE].join(" "), ...shown }, deniedKeys);
     return screened.withheld ? { ...screened.value, withheld: true } : screened.value;
   }
 
@@ -111,9 +128,28 @@ export class AutomationStudioJudgePageViews {
   }
 }
 
+/** A page's line normalized so node ids, coveredBy ids, and withheld locators compare identically. */
+function normalizedLine(text: string): string {
+  return automationStudioWithoutLocators(text.replace(LINE_NODE_ID, "$1").replace(COVERED_BY_NODE, "coveredBy [n]").trimEnd());
+}
+
 /** A page's text as one is told from another by (header). */
 function comparedText(page: AutomationStudioLlmPageView): string {
-  return page.lines.map((line) => line.text.replace(LINE_NODE_ID, "$1")).join("\n");
+  return page.lines.map((line) => normalizedLine(line.text)).join("\n");
+}
+
+function bestOverlap(emitted: readonly { name: string; lines: ReadonlySet<string> }[], normalized: readonly string[]) {
+  const nonEmpty = normalized.filter(Boolean);
+  if (nonEmpty.length < 8) return undefined;
+  let winner: { name: string; lines: ReadonlySet<string>; shared: number } | undefined;
+  for (const prior of emitted) {
+    let shared = 0;
+    for (const line of nonEmpty) if (prior.lines.has(line)) shared += 1;
+    if (shared >= 8 && shared >= nonEmpty.length * 0.5 && (winner === undefined || shared > winner.shared)) {
+      winner = { ...prior, shared };
+    }
+  }
+  return winner;
 }
 
 /** How many of `lines` fit `left` estimated tokens whole, in order, and their estimated size joined by "\n". */

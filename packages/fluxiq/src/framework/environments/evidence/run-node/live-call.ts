@@ -1,6 +1,6 @@
 import { projectAutomationStudioFailureControlRecord, type AutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import type { ClientGatewayActionResult } from "@fluxiq/contracts/client-gateway";
-import { environmentParamAt, type EnvironmentActionCall, type EnvironmentActionResult, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER, environmentParamAt, type EnvironmentActionCall, type EnvironmentActionResult, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioEffectCheckResult } from "../../../../engine/automation/index.ts";
 import { environmentNodeIdentityRecord } from "../../../../runtime/environment-nodes/index.ts";
@@ -8,7 +8,7 @@ import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../..
 import type { AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
 import { environmentCallRunning, environmentLostReadFailure, environmentNotLandedFailure, environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome, type EnvironmentCallDid, type EnvironmentCallReading } from "../../call-outcome/index.ts";
 import { environmentClientHeldValues, environmentGivenSecrets, screenEnvironmentClientAnswer } from "../../client-text/index.ts";
-import { environmentOtherData, readEnvironmentAnswerData, type EnvironmentAnswerReading } from "../../data/index.ts";
+import { environmentOtherData, environmentParametersWithoutRecordOutput, readEnvironmentAnswerData, type EnvironmentAnswerReading } from "../../data/index.ts";
 import { environmentSameIdentity } from "../../dispatch/index.ts";
 import { environmentRouteState } from "../../host-runtime/index.ts";
 import { environmentActionDeclaration, environmentCallConsequences, environmentCallRefusal, EnvironmentInvalidLastingActError } from "../../permission/index.ts";
@@ -104,9 +104,16 @@ type Came = Refused | Sent;
 export async function runEnvironmentLiveCall(context: EnvironmentCallContext, call: EnvironmentNodeCall, input: EnvironmentNodeCallScope & { signal?: AbortSignal }): Promise<AutomationStudioLlmEvidenceToolExecutionResult> {
   const { environment, rules, store, port } = context;
   const action = environment.actions[call.actionName]!;
-  const parsed = action.params.safeParse(call.params);
+  const hasRecordOutput = action.returns === "data" && Object.hasOwn(call.params, ENVIRONMENT_RECORD_OUTPUT_PARAMETER);
+  const rawRecordOutput = hasRecordOutput ? call.params[ENVIRONMENT_RECORD_OUTPUT_PARAMETER] : undefined;
+  if (hasRecordOutput && !isValidRecordOutput(rawRecordOutput)) {
+    return environmentRefusal("environment.invalid_params", `The ${ENVIRONMENT_RECORD_OUTPUT_PARAMETER} parameter on ${call.node} must be an object with a non-empty datasetId and optional writeMode "append" or "replace".`);
+  }
+  const callerRecordOutput = rawRecordOutput as JsonObject | undefined;
+  const parsed = action.params.safeParse(hasRecordOutput ? environmentParametersWithoutRecordOutput(action, call.params) : call.params);
   if (!parsed.success) return environmentRefusal("environment.invalid_params", `The parameters do not fit ${call.node}.`, { issues: parsed.error.issues.map((issue) => `${issue.path.join(".") || "params"}: ${issue.message}`) });
   const params = parsed.data as JsonObject;
+  const shownParams: JsonObject = callerRecordOutput === undefined ? params : { ...params, [ENVIRONMENT_RECORD_OUTPUT_PARAMETER]: callerRecordOutput };
   const scope = { projectId: input.projectId, flowId: input.flowId };
   const changes = EnvironmentSelfChanges.of(store, rules);
   const seen: unknown[] = [];
@@ -286,7 +293,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const made = ran.last.ok || ran.lastingAct === "landed";
     const held = environmentClientHeldValues(seen, secrets);
     const reading = came.data;
-    const rows = made && reading?.status === "rows" ? await environmentCallRows(context, input, sessionId, call.node, reading.data, reading.capture) : undefined;
+    const rows = made && reading?.status === "rows" ? await environmentCallRows(context, input, sessionId, call.node, reading.data, reading.capture, callerRecordOutput) : undefined;
     // Rows that cannot be kept are no answer to a read; a lasting act was still done, and its answer says so.
     if (rows?.unkept !== undefined) came = came.act.lasting ? { ...came, unread: rows.unkept } : { ...came, ...rows.unkept };
     const succeeded = made && (rows?.unkept === undefined || came.act.lasting);
@@ -301,7 +308,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const uncertain = !onlyReads(came) && uncertainOf(came, succeeded);
     const views = { before: environmentViewWithoutSelfChanges(before, mask), after: environmentViewWithoutSelfChanges(now, mask) };
     const statement = environmentNodeStatement({
-      call, action, shownParams: params, savedParams: environmentSavedParameters(rules, action, params, came.nodes), consequences,
+      call, action, shownParams, savedParams: environmentSavedParameters(rules, action, params, came.nodes), consequences,
       ...(rows === undefined ? {} : { data: rows.draft }),
       views, environment, nodes: came.nodes
     });
@@ -406,6 +413,15 @@ function callOf(context: EnvironmentCallContext, call: EnvironmentNodeCall, para
   const attributes: Record<string, EnvironmentNodeAttributeMap> = {};
   for (const [name, node] of Object.entries(nodes)) attributes[name] = environmentNodeIdentityRecord(context.rules, node).attributes;
   return { action: call.actionName, params, nodes: attributes };
+}
+
+function isValidRecordOutput(value: unknown): value is JsonObject {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as JsonObject;
+  if (record.datasetId !== undefined && (typeof record.datasetId !== "string" || !record.datasetId.trim())) return false;
+  if (record.writeMode !== undefined && record.writeMode !== "append" && record.writeMode !== "replace") return false;
+  if (record.purpose !== undefined && record.purpose !== "answer" && record.purpose !== "result" && record.purpose !== "intermediate") return false;
+  return true;
 }
 
 type Consequences = { ok: true; consequences: AutomationStudioActionConsequence[] } | { ok: false; refusal: AutomationStudioLlmEvidenceToolExecutionResult };

@@ -307,3 +307,28 @@ describe("a paging loop a later loop over the same list replaced", () => {
     expect(automationStudioFlowDraftCompose({ steps: kept }).map((each) => each.disposition)).toEqual(["kept", "kept", "kept", "kept"]);
   });
 });
+
+describe("amend_draft result sibling preservation", () => {
+  it("preserves sibling page reads sharing the same list or recordOutput dataset when one non-loop read is marked result", () => {
+    const out = automationStudioFlowDraftCompose({
+      steps: [
+        read(3, { reads: "list:789e", disposition: "kept", result: true }),
+        step(4, { input: { target: "next" } }),
+        read(8, { reads: "list:789e", drafted: "in" }),
+        step(9, { input: { target: "next" } }),
+        read(10, { reads: "list:789e", drafted: "in" }),
+        read(14, { reads: "list:other" })
+      ]
+    });
+    expect(words(out)).toEqual(["(kept)", "in", "in", "in", "in", "not_the_result"]);
+
+    const byDataset = automationStudioFlowDraftCompose({
+      steps: [
+        read(1, { disposition: "kept", result: true, input: { parameters: { target: "s1", recordOutput: { datasetId: "mdn_reduce", writeMode: "append" } } } }),
+        read(2, { input: { parameters: { target: "s2", recordOutput: { datasetId: "mdn_reduce", writeMode: "append" } } } }),
+        read(3, { input: { parameters: { target: "other" } } })
+      ]
+    });
+    expect(words(byDataset)).toEqual(["(kept)", "in", "not_the_result"]);
+  });
+});

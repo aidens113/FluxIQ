@@ -49,40 +49,88 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Wave 3 Anthropic prompt cache pinning & judge continuation fixes", () => {
-  it("pins unchanged core.current_view ahead of growing settled history over 25 turns within <= 4 breakpoints", async () => {
-    useFixtureModel("claude-sonnet-5-5");
-    const { provider, sent } = makeAdapter(() => toolUseStreamReply([decisionCall(DECISION)]), "claude-sonnet-5-5");
-    const settled: Array<{ callId: string; toolId: string; value: JsonObject }> = [];
-    let pinnedViewBlock: string | undefined;
+function cachedPrefixBytesOnTurn(previous: Wire, current: Wire): number {
+  const prevBlocks = previous.messages[0]!.content as Block[];
+  const currBlocks = current.messages[0]!.content as Block[];
+  const lastSettledIndex = prevBlocks
+    .map((block, index) => (index > 0 && block.cache_control !== undefined && !block.text.includes('"toolId":"core.current_view"')))
+    .lastIndexOf(true);
+  if (lastSettledIndex < 1 || currBlocks.length <= lastSettledIndex) return 0;
+  if (JSON.stringify(previous.tools) !== JSON.stringify(current.tools)) return 0;
+  if (JSON.stringify(previous.system) !== JSON.stringify(current.system)) return 0;
+  for (let index = 0; index <= lastSettledIndex; index += 1) {
+    if (prevBlocks[index]!.text !== currBlocks[index]!.text) return 0;
+  }
+  return Buffer.byteLength(
+    JSON.stringify({
+      tools: previous.tools,
+      system: previous.system,
+      messages: [{ role: previous.messages[0]!.role, content: prevBlocks.slice(0, lastSettledIndex + 1) }]
+    }),
+    "utf8"
+  );
+}
 
-    for (let turn = 1; turn <= 25; turn += 1) {
-      settled.push({ callId: `step.${turn}`, toolId: "core.inspect_values", value: { ok: true, step: turn, note: `settled entry ${turn}` } });
-      const task = decisionRequest();
-      task.metadata = { ...task.metadata, attemptKey: "attempt.pin.25" };
-      task.deniedEvidenceKeys = [];
-      task.context.evidenceLoop!.iteration = turn;
-      task.context.evidenceLoop!.evidence = [
-        ...settled,
-        {
-          callId: "core.current_view",
-          toolId: "core.current_view",
-          value: { groups: [{ group: "top", callId: "step.1", value: { view: LARGE_VIEW, settled: true } }] } as unknown as JsonObject
-        }
-      ];
-      await provider.runTask(task);
-      const wire = sent[turn - 1]!;
-      expect(breakpointCount(wire)).toBeLessThanOrEqual(4);
-      const blocks = wire.messages[0]!.content as Block[];
-      expect(blocks[1]!.text).toContain('"toolId":"core.current_view"');
-      expect(blocks[1]!.text).toContain("Item 79");
-      expect(blocks[1]!.cache_control).toEqual({ type: "ephemeral" });
-      if (pinnedViewBlock === undefined) {
-        pinnedViewBlock = blocks[1]!.text;
-      } else {
-        expect(blocks[1]!.text).toBe(pinnedViewBlock);
-        expect(blocks[0]!.text).toBe((sent[0]!.messages[0]!.content as Block[])[0]!.text);
+describe("Wave 3 Anthropic prompt cache & judge continuation fixes", () => {
+  it("keeps append-only settled history before core.current_view and preserves >85% prefix cache stability on both same-view and multi-page view-change turns", async () => {
+    useFixtureModel("claude-sonnet-5-5");
+    const staticEnvInstruction = {
+      instructionId: "env-guidance",
+      scopeKind: "project",
+      title: "Environment guidance",
+      body: "Environment guidance line.\n".repeat(1500),
+      priority: 100,
+      requirement: "required" as const,
+      tags: []
+    };
+
+    for (const mode of ["same_view", "changing_views"] as const) {
+      const { provider, sent } = makeAdapter(() => toolUseStreamReply([decisionCall(DECISION)]), "claude-sonnet-5-5");
+      const settled: Array<{ callId: string; toolId: string; value: JsonObject }> = [];
+      let totalInputBytes = 0;
+      let totalCachedBytes = 0;
+
+      for (let turn = 1; turn <= 22; turn += 1) {
+        settled.push({
+          callId: `step.${turn}`,
+          toolId: "core.run_node",
+          value: { ok: true, step: turn, action: mode === "changing_views" ? `visit.slice.${turn}` : "inspect.value", payload: `settled-entry-${turn}-${"x".repeat(1200)}` }
+        });
+        const viewText = mode === "changing_views" ? `${LARGE_VIEW}\n[n900] heading "Slice ${turn}"` : LARGE_VIEW;
+        const viewCallId = mode === "changing_views" ? `step.${turn}` : "step.1";
+        const task = decisionRequest();
+        task.metadata = { ...task.metadata, attemptKey: `attempt.${mode}.22` };
+        task.deniedEvidenceKeys = [];
+        task.context.instructions = {
+          ...task.context.instructions,
+          instructions: [...task.context.instructions.instructions, staticEnvInstruction]
+        };
+        task.context.evidenceLoop!.iteration = turn;
+        task.context.evidenceLoop!.evidence = [
+          ...settled,
+          {
+            callId: "core.current_view",
+            toolId: "core.current_view",
+            value: { groups: [{ group: "top", callId: viewCallId, value: { view: viewText, settled: true } }] } as unknown as JsonObject
+          }
+        ];
+        await provider.runTask(task);
+        const wire = sent[turn - 1]!;
+        expect(breakpointCount(wire)).toBeLessThanOrEqual(4);
+        const blocks = wire.messages[0]!.content as Block[];
+        const viewIndex = blocks.findIndex((block) => block.text.includes('"toolId":"core.current_view"'));
+        // core.current_view never moves ahead of append-only settled history (settled occupies blocks[1..turn]).
+        expect(viewIndex).toBeGreaterThan(turn);
+        expect(blocks[1]!.text).toContain('"callId":"step.1"');
+        const bodyBytes = Buffer.byteLength(JSON.stringify({ tools: wire.tools, system: wire.system, messages: wire.messages }), "utf8");
+        totalInputBytes += bodyBytes;
+        if (turn > 1) totalCachedBytes += cachedPrefixBytesOnTurn(sent[turn - 2]!, wire);
       }
+
+      // Excluding cold turn 1 cache write, steady-state prefix stability exceeds 85% for both same-view and multi-page runs.
+      const turn1Bytes = Buffer.byteLength(JSON.stringify({ tools: sent[0]!.tools, system: sent[0]!.system, messages: sent[0]!.messages }), "utf8");
+      const warmCacheRate = totalCachedBytes / (totalInputBytes - turn1Bytes);
+      expect(warmCacheRate, `${mode} warm prefix cache hit ratio`).toBeGreaterThan(0.85);
     }
   });
 

@@ -69,6 +69,8 @@ const SENTENCES = [
   "never require a row to carry a field the request did not ask for as a column",
   "An order is met where the rows keep the order of a list the trail shows the target had sorted that way",
   "until the target answered that there is no further part",
+  "Where the request scopes to only the initial or front view or a bounded leading count already satisfied from the start, reading further parts past that scope is not required.",
+  "Differing verbatim unit or rate formats printed by the source across items (such as per single unit versus per package or count) are valid verbatim source values, not defects, unless the request explicitly asks to convert or normalize to one unit.",
   "Answer no only on a concrete contradiction"
 ];
 

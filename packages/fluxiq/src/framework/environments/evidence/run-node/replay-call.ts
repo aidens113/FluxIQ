@@ -21,6 +21,7 @@ import { environmentNotReadyFailure, runEnvironmentCallWithRetries, type Environ
 import { environmentShownParameters } from "./shown-parameters.ts";
 
 const CODES = AUTOMATION_STUDIO_NODE_REPLAY_RESULT_CODES;
+const CANNOT_SHOW = "The views cannot show whether it took effect.";
 
 /** A step that was not sent, with its answer. */
 type Refused = { kind: "refused"; answer: AutomationStudioLlmEvidenceToolExecutionResult };
@@ -89,6 +90,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
   let approved: { sessionId: string; targets: Record<string, EnvironmentNodeAttributeMap> } | undefined;
   let admitted = input.admitAct === undefined;
   let idle: Sent | undefined;
+  let dispatched: Sent | undefined;
   const CANNOT_SHOW = `The client says ${node} was done, and the ${environment.words.view} cannot show whether it did anything.`;
   const unfit = kind === "step" ? environmentUnfitCall(environment, actionName, parameters, { declared: given }) : undefined;
 
@@ -134,11 +136,20 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     }
     const resolved = resolveEnvironmentSavedTargets(rules, name, action!, view, parameters);
     if (!resolved.ok) {
+      if (dispatched !== undefined && (resolved.code === "environment.target_not_found" || resolved.code === "environment.action_not_offered")) {
+        const lateDispatched = lateAnswer(dispatched, sessionId, view);
+        if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && lateDispatched.came.note !== CANNOT_SHOW) return lateDispatched;
+      }
       const rendering = views.present({ projectId: input.projectId, flowId: input.flowId }, store.latest(sessionId) ?? view);
       return refused(resolved.code, resolved.message, { parameter: resolved.parameter, view: rendering.text, settled: rendering.settled }, () => {
         const now = store.latest(sessionId);
         return now !== undefined && now !== view && (now.settled || environmentAllowsUnsettled(name, action!)) && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
       });
+    }
+    // If a non-data, non-lasting retry follows a dispatch whose effect was ambiguous/unknown and the settled view already changed, accept once instead of clicking/toggling again.
+    if (dispatched !== undefined && !onlyReads() && !dispatched.act.lasting && dispatched.outcome.failure?.effect !== "unacted") {
+      const lateDispatched = lateAnswer(dispatched, sessionId, view);
+      if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && lateDispatched.came.note !== CANNOT_SHOW) return lateDispatched;
     }
     if (kind === "verify") return { came: { kind: "refused", answer: answer(CODES.verified, { ok: true, node, status: "verified" }) }, ok: true };
     if (unfit !== undefined) return refused(unfit.code, unfit.message);
@@ -177,7 +188,9 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
       const ref = environmentParamAt(resolved.parameters, path);
       return typeof ref === "string" ? [ref] : [];
     }));
-    return await answered({ kind: "sent", act: { sessionId, before: view, targets: resolved.nodes, lasting: consequences.length > 0 }, refs, outcome });
+    const sent: Sent = { kind: "sent", act: { sessionId, before: view, targets: resolved.nodes, lasting: consequences.length > 0 }, refs, outcome };
+    dispatched = outcome.did === undefined || outcome.did === "nothing" ? undefined : sent;
+    return await answered(sent);
   }
 
   /** What the dispatch answered of the step. A dispatch that sent nothing says so in its failure, as Core reads any. */

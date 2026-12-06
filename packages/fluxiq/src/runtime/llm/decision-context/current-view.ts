@@ -44,6 +44,8 @@ export function automationStudioLlmEvidenceCurrentView(
   if (groups.length) groups.push({ members: ["restored"], toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID, group: `tool:${AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID}:restored` });
   /** Each shown group's latest view by its name, in the order the group first appeared, with the declared group it is one of. */
   const latest = new Map<string, { declared: ViewGroup; entry: JsonObject; recalledCallId?: string }>();
+  /** Backward-only digest of large tabular row payloads already emitted in history, so prior entries stay byte-stable. */
+  const seenRowPayloads = new Map<string, string>();
   const history = records.map(({ callId, toolId, value }) => {
     const replacements = new Map<string, Map<string, JsonValue>>();
     const present: Array<{ group: ViewGroup; name: string; payload: JsonObject }> = [];
@@ -73,13 +75,17 @@ export function automationStudioLlmEvidenceCurrentView(
     const recalledCallId = toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID && isObject(value) && typeof value.recalled === "string" ? value.recalled : undefined;
     for (const { group, name, payload } of present) {
       const shown = group.group === "top" ? project(payload, nested) : payload;
+      const previous = group.group === "top" && recalledCallId === undefined ? latest.get(name) : undefined;
+      const stableCallId = previous && previous.declared === group && typeof previous.entry.callId === "string" && JSON.stringify(previous.entry.value) === JSON.stringify(shown)
+        ? previous.entry.callId
+        : callId;
       latest.set(name, {
         declared: group,
-        entry: { group: name, callId, ...(group.holder === undefined ? {} : { holder: group.holder }), value: shown },
+        entry: { group: name, callId: stableCallId, ...(group.holder === undefined ? {} : { holder: group.holder }), value: shown },
         ...(recalledCallId !== undefined && group.toolId === AUTOMATION_STUDIO_LLM_EVIDENCE_RECALL_TOOL_ID ? { recalledCallId } : {})
       });
     }
-    return { callId, toolId, value: project(value, replacements) };
+    return { callId, toolId, value: deduplicatedRowPayloads(project(value, replacements), callId, toolId, seenRowPayloads) };
   });
   if (!latest.size) return { history };
   const toolId = "core.current_view";
@@ -229,6 +235,39 @@ function project(value: JsonValue, replacements: ReadonlyMap<string, ReadonlyMap
     projected[key] = holder;
   }
   return projected;
+}
+
+const DUPLICATE_ROW_BYTES = 512;
+
+/** Deduplicates repeated large row matrices in `history` against strictly earlier entries so history remains append-only and prefix-stable. */
+function deduplicatedRowPayloads(value: JsonValue, callId: string, toolId: string, seen: Map<string, string>): JsonValue {
+  if (!isObject(value)) return value;
+  if (isObject(value.data)) {
+    const compacted = compactRowContainer(value.data, callId, seen);
+    return compacted === value.data ? value : { ...value, data: compacted };
+  }
+  if (toolId === "core.show_more") return compactRowContainer(value, callId, seen);
+  return value;
+}
+
+function compactRowContainer(container: JsonObject, callId: string, seen: Map<string, string>): JsonObject {
+  if (!Array.isArray(container.rows) || !Array.isArray(container.columns) || container.rows.length === 0) return container;
+  if (Buffer.byteLength(JSON.stringify(container.rows), "utf8") < DUPLICATE_ROW_BYTES) return container;
+  const columns = container.columns.map((column) => (isObject(column) && typeof column.name === "string" ? column.name : column));
+  const digest = createHash("sha256").update(JSON.stringify({ columns, rows: container.rows })).digest("hex");
+  const earlier = seen.get(digest);
+  if (earlier === undefined) {
+    seen.set(digest, callId);
+    return container;
+  }
+  const compacted: JsonObject = {};
+  for (const [key, entry] of Object.entries(container)) {
+    if (key === "rows" || key === "columns") continue;
+    compacted[key] = entry;
+  }
+  compacted.rowsSameAs = earlier;
+  compacted.sameRowCount = container.rows.length;
+  return compacted;
 }
 
 function isObject(value: JsonValue | undefined): value is JsonObject {

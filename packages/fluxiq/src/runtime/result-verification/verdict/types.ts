@@ -43,4 +43,9 @@ export type AutomationStudioResultVerdictInput = {
    * (`../cited-yes/records-yes.ts`, t1032). Absent, nothing is asked of the rows' columns.
    */
   askedColumns?: readonly string[] | undefined;
+  /**
+   * The completion gave a prose `answerText` with explicit `processing: { process: null }` and no named table
+   * columns, so an incidental scalar read row must not reject a grounded judge "yes" via tabular `citationsNotMatched`.
+   */
+  proseAnswer?: true | undefined;
 };
