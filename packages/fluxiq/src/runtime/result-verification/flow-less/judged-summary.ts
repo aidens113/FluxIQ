@@ -54,7 +54,8 @@ export function automationStudioFlowLessJudgedSummary(summary: AutomationStudioF
   const looked = lookedShown(summary.looked ?? []);
   const readPages = automationStudioFlowLessReadPagesShown(summary, words, deniedEvidenceKeys);
   // The declared result's own pages, coverage, working reads and looks (`../result-evidence/`, t905): the final data's provenance, screened value by value.
-  const resultEvidence = summary.resultEvidence ? withScreenedPagePreviews(automationStudioResultEvidenceScreen(summary.resultEvidence, deniedEvidenceKeys), readPages.pages) : undefined;
+  const compactedEvidence = summary.resultEvidence ? summarizeSupersededWorkingReads(summary.resultEvidence) : undefined;
+  const resultEvidence = compactedEvidence ? withScreenedPagePreviews(automationStudioResultEvidenceScreen(compactedEvidence, deniedEvidenceKeys), readPages.pages, readPages.rowMarkers) : undefined;
   // Everything the attempt did, each step with what the site answered, screened member by member (`../run-trail/`, t963).
   const trail = automationStudioResultRunTrail(summary.trail, deniedEvidenceKeys);
   const withheld = (rows?.withheld ?? false) || ended.withheld || before.withheld || after.withheld || answer.withheld || acts.some((act) => act.what.withheld || act.where.withheld) || looked.withheld || readPages.withheld || resultEvidence?.withheld === true || trail.withheld;
@@ -194,9 +195,55 @@ function screenedSet(rows: NonNullable<AutomationStudioFlowLessSummary["rows"]>,
   return { set, ...(named.length ? { columnLabels: Object.fromEntries(named.map((column) => [column.id, column.label])) } : {}), withheld };
 }
 
+function summarizeSupersededWorkingReads(
+  evidence: NonNullable<AutomationStudioFlowLessSummary["resultEvidence"]>
+): NonNullable<AutomationStudioFlowLessSummary["resultEvidence"]> {
+  if (!evidence.pages.length || !evidence.working.length) return evidence;
+  const hasNonCarriedActive = evidence.pages.some((page) => !page.carried);
+  const replacedSources = new Set<string>();
+  const replacedSteps = new Set<string>();
+  const replacedDatasets = new Set<string>();
+  if (evidence.sourceReplacements && typeof evidence.sourceReplacements === "object") {
+    for (const receipt of evidence.sourceReplacements.receipts) {
+      for (const prior of receipt.from) {
+        replacedSources.add(prior.source);
+        replacedSteps.add(prior.step);
+        if (prior.datasetId) replacedDatasets.add(prior.datasetId);
+      }
+    }
+  }
+  const activeDatasetIds = new Set(evidence.pages.flatMap((page) => (page.datasetId === undefined ? [] : [page.datasetId])));
+  const activeSources = new Set(evidence.pages.map((page) => page.source));
+  let changed = false;
+  const working = evidence.working.map((entry) => {
+    if (!("rows" in entry) || !Array.isArray(entry.rows) || entry.rows.length === 0) return entry;
+    const page = entry;
+    const isReplaced = replacedSources.has(page.source) || replacedSteps.has(page.step) || (page.datasetId !== undefined && replacedDatasets.has(page.datasetId));
+    const isStaleCarried = page.carried === true && hasNonCarriedActive;
+    const isOlderSameStep = evidence.pages.some((active) => active.step === page.step && active.version > page.version)
+      || evidence.working.some((other) => "rows" in other && other.step === page.step && other.version > page.version);
+    const isSupersededDataset = page.datasetId !== undefined && activeDatasetIds.has(page.datasetId) && !activeSources.has(page.source);
+    if (!isReplaced && !isStaleCarried && !isOlderSameStep && !isSupersededDataset) return entry;
+    changed = true;
+    return {
+      step: page.step,
+      ...(page.position === undefined ? {} : { position: page.position }),
+      ...(page.listKey === undefined ? {} : { listKey: page.listKey }),
+      ...(page.place === undefined ? {} : { place: page.place }),
+      ...(page.where === undefined ? {} : { where: page.where }),
+      kept: page.kept,
+      ...(page.carried ? { carried: true } : {}),
+      superseded: true as const,
+      rowsOmitted: page.rows.length
+    };
+  });
+  return changed ? { ...evidence, working } : evidence;
+}
+
 function withScreenedPagePreviews(
   screened: { value: JsonObject; withheld: boolean },
-  readPages: readonly { where?: string; place?: string; kept: number; keptRows?: string[] }[]
+  readPages: readonly { where?: string; place?: string; kept: number; keptRows?: string[] }[],
+  rowMarkers?: readonly (Record<string, JsonValue> | undefined)[][]
 ): { value: JsonObject; withheld: boolean } {
   const pages = Array.isArray(screened.value.pages) ? screened.value.pages : undefined;
   if (!pages?.length || !readPages.length) return screened;
@@ -211,11 +258,15 @@ function withScreenedPagePreviews(
     const matchIndex = findMatchingReadPage(readPages, used, page, pageIndex);
     const keptRows = matchIndex >= 0 ? readPages[matchIndex]?.keptRows : undefined;
     if (!keptRows?.length) return raw;
+    const markersForPage = matchIndex >= 0 ? rowMarkers?.[matchIndex] : undefined;
     if (matchIndex >= 0) used.add(matchIndex);
     changed = true;
     return {
       ...page,
-      rowPreviews: keptRows.map((label, index) => ({ index: index + 1, label }))
+      rowPreviews: keptRows.map((label, index) => {
+        const markers = markersForPage?.[index];
+        return { index: index + 1, label, ...(markers && Object.keys(markers).length ? { markers } : {}) };
+      })
     };
   });
   return changed ? { value: { ...screened.value, pages: enriched }, withheld: screened.withheld } : screened;

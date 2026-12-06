@@ -28,6 +28,11 @@ describe("a judge's evidence of an environment", () => {
     const told = finding({ source: "call", definitionId: "kiosk.read", evidence: { evidence: { view: VIEW, settled: true, data: preview, listKey: "tickets", readRows: { rows: [{ title: "Harbour tour" }] } }, source: { callId: "c2" } } });
     expect(told).toEqual({ role: "data", evidence: { source: { callId: "c2" }, data: { captured: 40, coverage: { complete: true }, columns: ["title"], asked: ["title"], leftOutByConditions: 3 }, listKey: "tickets", viewOmitted: true }, missing: [], withheld: false });
     expect(environmentDataFacts([{ title: "Night ferry" }])).toEqual({ captured: 1 });
+    expect(environmentDataFacts({ captured: 1, columns: [{ name: "value", type: "string" }], rows: [["best_match"]] })).toEqual({
+      captured: 1,
+      columns: [{ name: "value", type: "string" }],
+      rows: [["best_match"]]
+    });
     expect(environmentDataFacts("12.50")).toBe("12.50");
     expect(environmentDataFacts(["a", "b"])).toEqual(["a", "b"]);
   });

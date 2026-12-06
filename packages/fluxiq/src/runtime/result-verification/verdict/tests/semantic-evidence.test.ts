@@ -52,4 +52,14 @@ describe("a model yes with semantic evidence", () => {
     summary.evidenceProjection = { version: 1, missing: [{ source: "legacy", codes: ["judge_evidence.projector_missing"] }] };
     expect(automationStudioResultVerdict({ summary, basis: "model", diagnosis: { answersRequest: "no" } }).verdict).toBe("does_not_answer");
   });
+
+  it("normalizes contradictory no with zero defects and explorationNeeded/patchNeeded false to unsure", () => {
+    const summary = result();
+    const out = automationStudioResultVerdict({
+      summary,
+      basis: "model",
+      diagnosis: { answersRequest: "no", defects: [], explorationNeeded: false, patchNeeded: false }
+    });
+    expect(out.verdict).toBe("unsure");
+  });
 });

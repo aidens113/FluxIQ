@@ -129,6 +129,8 @@ export type AutomationStudioAnswerFirstResultFeed = {
   clearProcessing?(): void;
   /** Valid read row handles currently recorded in this attempt. */
   rowHandles?(): string[];
+  /** Clears recorded row handles across round resets or run-scope release so stale handles are never advertised. */
+  clearRowHandles?(): void;
   /** The rows the answer is made from, before any processing, with their schema: what the result processing reads (header). */
   collected(): { datasetId: string; schema: AutomationStudioRecordSchema; rows: JsonObject[]; completeCoverage?: boolean } | undefined;
   readiness(): AutomationStudioAnswerFirstResultReadiness;
@@ -136,9 +138,13 @@ export type AutomationStudioAnswerFirstResultFeed = {
   boundProcessing(): AutomationStudioRecordProcessing | undefined;
   /** Canonical saved configuration, retaining only explicit input value bindings. */
   storedProcessing(): JsonObject | undefined;
-  amendProcessing(process: JsonValue, why: string | undefined): { ok: true; changed: boolean } | { ok: false; reason: string };
+  amendProcessing(process: JsonValue, why: string | undefined, options?: { allowClearToActionOnly?: boolean | undefined }): { ok: true; changed: boolean } | { ok: false; reason: string };
   /** Promote an undeclared task declaration to action-only (`task: null`, next revision) after judged confirmation. */
   acceptActionOnly(): boolean;
+  /** Whether the task explicitly requires data/records output rather than a prose answer. */
+  requiresDataOutput?(): boolean;
+  /** Output-column alias mappings (`asked` != stored `field`) from the latest evaluation. */
+  columnAliases?(): ReadonlyArray<{ asked: string; field: string }>;
   /** Where the rows hold the request's columns, said to the model (`./column-names.ts`, t1074); absent where nothing needs saying. */
   columnNames(): string | undefined;
 };
@@ -403,6 +409,8 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     port: { ...port, header: (answerRows, answerColumns) => (answerColumns === undefined ? answerHeader(answerRows) : port.header(answerRows, answerColumns)) },
     idOf,
     processingDeclaration: stage.declaration,
+    requiresDataOutput: () => input.requiresDataOutput === true,
+    columnAliases: () => (stage.naming()?.asked?.held ?? []).filter(({ asked, field }) => asked !== field).map(({ asked, field }) => ({ asked, field })),
     columnNames: () => stage.naming()?.text,
     sourceUnavailable(reason, originalEvidence) {
       const current = baseEvidence();
@@ -454,11 +462,11 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       const missing = sourceState.reason();
       return input.publicationTrackingComplete === false ? { state: "missing-evidence", code: "answer_first.publication_tracking_missing", reason: PUBLICATION_TRACKING_MISSING } : missing !== undefined && stage.active() ? { state: "missing-evidence", code: "answer_first.processing_source_missing", reason: missing } : legacyRefusal === undefined ? stage.readiness() : { state: "missing-evidence", code: "answer_first.processing_invalid", reason: legacyRefusal };
     },
-    amendProcessing(process, why) {
+    amendProcessing(process, why, options) {
       const schema = retainedSchema();
       const group = port.outputGroup();
       const naming = { rows: group.flatMap((step) => step.pages).flatMap((page) => page.kept), asked: port.ledger().contract.sure ? port.ledger().contract.columns : undefined, renamed: renamedOf(group) };
-      return stage.amend(process, why, schema.ok ? schema.schema : undefined, naming);
+      return stage.amend(process, why, schema.ok ? schema.schema : undefined, naming, options);
     },
     acceptActionOnly() {
       return stage.acceptActionOnly();
@@ -469,6 +477,9 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     clearProcessing,
     rowHandles() {
       return [...rowHandles];
+    },
+    clearRowHandles() {
+      rowHandles.clear();
     },
     collected() {
       const group = port.outputGroup();

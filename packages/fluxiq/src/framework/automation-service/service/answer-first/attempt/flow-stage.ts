@@ -169,6 +169,7 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
     return "waiting_for_client";
   }
   run.path = flowRun.wentOut ? "run_flow_then_repair" : "explore";
+  run.result.clearRowHandles?.();
   await automationStudioAnswerFirstKeep(run);
   return undefined;
 }

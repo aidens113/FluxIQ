@@ -501,4 +501,18 @@ describe("what is screened", () => {
     await judge(provider, { summary: summary({ rows: { totalRows: 900, truncated: true, columns: [{ id: "date", label: "date" }], rows: [{ date: "6 May" }] } }) });
     expect(seen[0]?.context.resultSummary).toMatchObject({ withheld: true, totalRecordCount: 900, recordSets: [{ truncated: true, recordCount: 900 }] });
   });
+
+  it("clarifies inclusive clauses and re-asks once then normalizes contradictory empty no to unsure", async () => {
+    expect(AUTOMATION_STUDIO_FLOW_LESS_QUESTION).toContain("items that also offer X count");
+    const contradictory = { answersRequest: "no", defects: [], explorationNeeded: false, patchNeeded: false, observed: "Looks right." };
+    const retryYes = scriptedThen({ answer: contradictory }, YES);
+    expect((await judge(retryYes.provider)).verdict).toBe("yes");
+    expect(retryYes.seen).toHaveLength(2);
+    expect(retryYes.seen[1]!.context.resultSummary).toHaveProperty("contradictoryVerdict");
+
+    const stillContradictory = scriptedThen({ answer: contradictory }, { answer: contradictory });
+    const settled = await judge(stillContradictory.provider);
+    expect(settled.verdict).toBe("unsure");
+    expect(stillContradictory.seen).toHaveLength(2);
+  });
 });

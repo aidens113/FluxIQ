@@ -103,6 +103,7 @@ export async function automationStudioAnswerFirstRounds(run: AutomationStudioAns
     // Keep run-scoped data/views alive across rounds until the entire attempt finishes.
     return await automationStudioLlmWithinRun(() => AutomationStudioLlmModelPacing.within(run.pacing, () => rounds(run, run.pacing, asking, firstNote)));
   } finally {
+    run.result.clearRowHandles?.();
     await asking.close();
   }
 }
@@ -185,6 +186,7 @@ async function rounds(run: AutomationStudioAnswerFirstAttemptRun, pacing: Automa
       run.result.clearProcessing?.();
       run.resultProcessing = undefined;
     }
+    run.result.clearRowHandles?.();
     note = automationStudioAnswerFirstRoundNote(run, { ...next.note, ...refusedAgainNote(run), ...(steer ? { loopStopped: steer } : {}) });
   }
 }

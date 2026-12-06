@@ -86,4 +86,61 @@ describe("the pages a result's rows were read from", () => {
       { place: "page=2", kept: 1, keptRows: ["Gamma Towel"] }
     ]);
   });
+
+  it("prefers declared processing column and dense non-identifier fallback over sparse/locator columns and includes where markers (Bigbox Wave 8)", () => {
+    const fixture = captureFixture(['{"a_span":"Alpha"}']);
+    const p1 = { source: "read.1", step: "reader", position: 1, version: 1, conditions: [], fields: {}, listKey: "list.bb", place: "page=1", kept: 3, rows: [{ span_1: "Best seller", a_url: "https://example.invalid/ip/1", a_span: "Item One", div_badge: "Sponsored" }, { span_1: null, a_url: "https://example.invalid/ip/2", a_span: "Item Two", div_badge: null }, { span_1: null, a_url: "https://example.invalid/ip/3", a_span: "Item Three", div_badge: "Sponsored" }], sourceCapture: { recordsCapture: fixture.ref, datasetCaptures: [fixture.receipt], sourceState: "complete" as const }, sourceStage: "read" as const };
+    automationStudioDatasetCaptureData.stage(p1, "read");
+    const sent = sentOf(summary({
+      rows: { totalRows: 2, truncated: false, columns: [{ id: "title", label: "Title" }], rows: [{ title: "Item One" }, { title: "Item Two" }] },
+      readPages: [
+        { where: "https://example.invalid/s", place: "page=1", kept: 3, rows: p1.rows }
+      ],
+      resultEvidence: {
+        pages: [p1],
+        coverage: [],
+        working: [],
+        looks: [],
+        processing: {
+          declared: { columns: ["title"], where: [{ field: "div_badge", is: "absent" }], declaration: { version: 1, revision: 1, source: "s".repeat(64), bindings: { title: "a_span" } } },
+          collected: 3, leftOut: 1, repeats: 0, cut: 0, kept: 2, filters: []
+        }
+      }
+    }));
+    const pages = (sent.resultEvidence as { pages: Array<Record<string, unknown>> }).pages;
+    expect(pages[0]!.rowPreviews).toEqual([
+      { index: 1, label: "Item One", markers: { div_badge: "Sponsored" } },
+      { index: 2, label: "Item Two" },
+      { index: 3, label: "Item Three", markers: { div_badge: "Sponsored" } }
+    ]);
+    // Fallback without declared binding also skips sparse span_1 (1/3) and raw locator a_url in favor of dense a_span:
+    const noBinding = sentOf(summary({
+      rows: { totalRows: 2, truncated: false, columns: [{ id: "name", label: "name" }], rows: [{ name: "Item One" }, { name: "Item Two" }] },
+      readPages: [{ where: "https://example.invalid/s", place: "page=1", kept: 3, rows: p1.rows }]
+    }));
+    expect((noBinding.readPages as Array<{ keptRows: string[] }>)[0]!.keptRows).toEqual(["Item One", "Item Two", "Item Three"]);
+  });
+
+  it("summarizes superseded carried and replaced working reads while retaining active metadata (Auction Wave 8)", () => {
+    const hugeRows = Array.from({ length: 30 }, (_, index) => ({ title: `Old Item ${index}`, desc: "raw ".repeat(40) }));
+    const oldWorking = { source: "old.read", step: "old_reader", position: 2, version: 1, conditions: [], fields: {}, listKey: "list.old", place: "page=1", kept: 30, rows: hugeRows, carried: true };
+    const replacedWorking = { source: "prev.read", step: "prev_reader", position: 3, version: 1, conditions: [], fields: {}, listKey: "list.prev", place: "page=1", kept: 30, rows: hugeRows };
+    const activePage = { source: "new.read", step: "new_reader", position: 8, version: 1, conditions: [], fields: {}, listKey: "list.new", place: "page=1", kept: 5, rows: [{ title: "Auction 1" }] };
+    const sent = sentOf(summary({
+      rows: { totalRows: 1, truncated: false, columns: [{ id: "title", label: "Title" }], rows: [{ title: "Auction 1" }] },
+      resultEvidence: {
+        pages: [activePage],
+        coverage: [],
+        working: [oldWorking, replacedWorking],
+        looks: [],
+        sourceReplacements: { version: 1, receipts: [{ kind: "collection", from: [{ source: "prev.read", step: "prev_reader", version: 1 }], to: [{ source: "new.read", step: "new_reader", version: 1 }] }] }
+      }
+    }));
+    const working = (sent.resultEvidence as { working: Array<Record<string, unknown>> }).working;
+    expect(working).toHaveLength(2);
+    expect(working[0]).toMatchObject({ step: "old_reader", listKey: "list.old", kept: 30, carried: true, superseded: true, rowsOmitted: 30 });
+    expect(working[0]).not.toHaveProperty("rows");
+    expect(working[1]).toMatchObject({ step: "prev_reader", listKey: "list.prev", kept: 30, superseded: true, rowsOmitted: 30 });
+    expect(working[1]).not.toHaveProperty("rows");
+  });
 });

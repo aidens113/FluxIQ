@@ -47,9 +47,10 @@ describe("run-mwohvt8n-a57cad8a's judge 0022 as a continuation of decider 0021",
     expect(JSON.stringify(blocks.slice(0, deciderBlocks.length))).toBe(JSON.stringify(deciderBlocks));
   });
 
-  it("then appends the judge's message without the calls the decider's evidence shows, and its instructions as a system message, last", () => {
+  it("then appends the judge's message without the calls the decider's evidence shows, without ephemeral cache_control on the one-shot judgeBlock, and its instructions as a system message, last", () => {
     const blocks = wire.messages[0]!.content as Block[];
     expect(blocks).toHaveLength(deciderBlocks.length + 1);
+    expect(blocks.at(-1)!.cache_control).toBeUndefined();
     const appended = JSON.parse(blocks.at(-1)!.text) as { expectedOutput: string; context: { resultSummary: { trail: { entries: { callId?: string }[]; shownAbove?: string } } } };
     expect(appended.expectedOutput).toBe("diagnosis");
     // Held means held whole (t1044): a call whose page or rows above are a reference the decider's current view no longer holds stays in the trail.

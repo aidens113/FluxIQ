@@ -27,6 +27,7 @@
 // never marked.
 
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import { screenAutomationStudioLlmEvidence } from "../../llm/index.ts";
 import { automationStudioResultConditionName, automationStudioResultReadAloneRows, automationStudioResultReadConditionText } from "../read-account/index.ts";
 import type { AutomationStudioFlowLessReadLeftOut } from "./read-left-out.ts";
 import type { AutomationStudioFlowLessSummary } from "./types.ts";
@@ -34,7 +35,7 @@ import type { AutomationStudioFlowLessSummary } from "./types.ts";
 type ShownLeftOut = { by: string; rows: string[]; sameLabelKept?: string[] };
 type ShownPage = { where?: string; place?: string; kept: number; keptRows?: string[]; leftOut?: ShownLeftOut[] };
 
-export type AutomationStudioFlowLessReadPagesShown = { pages: ShownPage[]; withheld: boolean };
+export type AutomationStudioFlowLessReadPagesShown = { pages: ShownPage[]; rowMarkers?: (Record<string, JsonValue> | undefined)[][]; withheld: boolean };
 
 /** The reads of a result made of rows, each as one entry; none for a result with no rows or no read that said where. */
 export function automationStudioFlowLessReadPagesShown(
@@ -53,13 +54,20 @@ export function automationStudioFlowLessReadPagesShown(
     withheld = true;
   };
   const labelColumn = summary.rows?.columns[0]?.id;
+  const declared = isRecord(summary.resultEvidence?.processing?.declared) ? summary.resultEvidence.processing.declared : undefined;
+  const declaredFirst = Array.isArray(declared?.columns) && typeof declared.columns[0] === "string" ? declared.columns[0] : undefined;
+  const declaredBindings = isRecord(declared?.declaration) && isRecord(declared.declaration.bindings)
+    ? Object.fromEntries(Object.entries(declared.declaration.bindings).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+    : undefined;
   const evidencePages = summary.resultEvidence?.pages ?? [];
-  const labelColumns = reads.map((read, index) => resolvedLabelColumn(read, labelColumn, evidencePages[index]));
+  const labelColumns = reads.map((read, index) => resolvedLabelColumn(read, labelColumn, evidencePages[index], declaredFirst, declaredBindings));
   const keptByLabel = keptLabelTest(reads.flatMap((read) => read.rows ?? []), labelColumn, labelColumns);
+  const rowMarkers: (Record<string, JsonValue> | undefined)[][] = [];
   const shown = reads.map((read, index): ShownPage => {
     const column = labelColumns[index];
     const keptRows = read.rows && column !== undefined ? labels(read.rows, column, deniedKeys, onWithheld) : undefined;
     const leftOut = read.leftOut ? leftOutShown(read.leftOut, deniedKeys, line, onWithheld, keptByLabel) : undefined;
+    rowMarkers.push(extractRowMarkers(read, evidencePages[index], column, declared, declaredBindings, deniedKeys, onWithheld));
     return {
       ...(read.where ? { where: line(read.where) } : {}),
       ...(read.place ? { place: line(read.place) } : {}),
@@ -68,26 +76,126 @@ export function automationStudioFlowLessReadPagesShown(
       ...(leftOut?.length ? { leftOut } : {})
     };
   });
-  return { pages: shown, withheld };
+  return { pages: shown, rowMarkers, withheld };
 }
 
-/** Each kept row by its label, its value in the result's first column, screened as a left-out row's label is. */
+const REFERENCE_TOKEN = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/)\S+$/iu;
+
+/** Each kept row by its label, resolving from declared processing columns/bindings first, then dense non-identifier text columns. */
 function resolvedLabelColumn(
   read: NonNullable<AutomationStudioFlowLessSummary["readPages"]>[number],
   labelColumn: string | undefined,
-  evidencePage: { fields?: JsonObject } | undefined
+  evidencePage: { fields?: JsonObject } | undefined,
+  declaredFirst: string | undefined,
+  declaredBindings: Readonly<Record<string, string>> | undefined
 ): string | undefined {
   const rows = read.rows;
-  if (!rows?.length) return labelColumn;
-  const hasCell = (key: string): boolean => rows.some((row) => typeof row[key] === "string" || typeof row[key] === "number");
-  if (labelColumn !== undefined && hasCell(labelColumn)) return labelColumn;
-  if (labelColumn !== undefined && evidencePage?.fields && isRecord(evidencePage.fields)) {
-    const mapped = evidencePage.fields[labelColumn];
-    if (typeof mapped === "string" && hasCell(mapped)) return mapped;
+  if (!rows?.length) return labelColumn ?? declaredFirst;
+  const hasCell = (key: string): boolean => rows.some((row) => (typeof row[key] === "string" && row[key].trim().length > 0) || (typeof row[key] === "number" && Number.isFinite(row[key])));
+  const pageFields = evidencePage?.fields && isRecord(evidencePage.fields) ? evidencePage.fields : undefined;
+  const preferred: (string | undefined)[] = [
+    declaredFirst,
+    declaredFirst ? declaredBindings?.[declaredFirst] : undefined,
+    declaredFirst && pageFields && typeof pageFields[declaredFirst] === "string" ? pageFields[declaredFirst] : undefined,
+    labelColumn,
+    labelColumn ? declaredBindings?.[labelColumn] : undefined,
+    labelColumn && pageFields && typeof pageFields[labelColumn] === "string" ? pageFields[labelColumn] : undefined
+  ];
+  for (const candidate of preferred) {
+    if (candidate !== undefined && hasCell(candidate)) return candidate;
   }
   const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  return keys.find((key) => rows.some((row) => typeof row[key] === "string" && row[key].trim().length > 0))
-    ?? keys.find((key) => hasCell(key));
+  const scored = keys.flatMap((key, index) => {
+    const values = rows.flatMap((row): (string | number)[] => {
+      const value = row[key];
+      if (typeof value === "string" && value.trim().length > 0) return [value.trim()];
+      if (typeof value === "number" && Number.isFinite(value)) return [value];
+      return [];
+    });
+    if (!values.length) return [];
+    const nonRef = values.filter((value) => typeof value !== "string" || !REFERENCE_TOKEN.test(value)).length;
+    const descriptive = values.filter((value) => typeof value === "string" && /\s/u.test(value) && !REFERENCE_TOKEN.test(value)).length;
+    const distinct = new Set(values.map(String)).size;
+    return [{
+      key,
+      index,
+      dense: values.length * 2 >= rows.length ? 1 : 0,
+      nonRefMajority: nonRef > 0 && nonRef * 2 >= values.length ? 1 : 0,
+      nonEmpty: values.length,
+      descriptive: descriptive > 0 ? 1 : 0,
+      distinct
+    }];
+  });
+  if (!scored.length) return keys.find((key) => rows.some((row) => typeof row[key] === "string" || typeof row[key] === "number"));
+  scored.sort((a, b) =>
+    (b.dense - a.dense)
+    || (b.nonRefMajority - a.nonRefMajority)
+    || (b.nonEmpty - a.nonEmpty)
+    || (b.descriptive - a.descriptive)
+    || (b.distinct - a.distinct)
+    || (a.index - b.index)
+  );
+  return scored[0]!.key;
+}
+
+function collectConditionFields(clauses: unknown): string[] {
+  if (!Array.isArray(clauses)) return [];
+  const fields: string[] = [];
+  for (const clause of clauses) {
+    if (Array.isArray(clause)) fields.push(...collectConditionFields(clause));
+    else if (isRecord(clause) && typeof clause.field === "string" && clause.field.trim()) fields.push(clause.field);
+  }
+  return fields;
+}
+
+function extractRowMarkers(
+  read: NonNullable<AutomationStudioFlowLessSummary["readPages"]>[number],
+  evidencePage: { fields?: JsonObject; conditions?: readonly JsonValue[] } | undefined,
+  labelColumn: string | undefined,
+  declared: JsonObject | undefined,
+  declaredBindings: Readonly<Record<string, string>> | undefined,
+  deniedKeys: readonly string[],
+  onWithheld: () => void
+): (Record<string, JsonValue> | undefined)[] {
+  const rows = read.rows;
+  if (!rows?.length) return [];
+  const fields = new Set<string>([
+    ...collectConditionFields(declared?.where),
+    ...collectConditionFields(declared?.anyOf),
+    ...collectConditionFields(read.leftOut?.where),
+    ...collectConditionFields(evidencePage?.conditions)
+  ]);
+  if (!fields.size) return rows.map(() => undefined);
+  const pageFields = evidencePage?.fields && isRecord(evidencePage.fields) ? evidencePage.fields : undefined;
+  const targets: { display: string; rawKey: string }[] = [];
+  const seenKeys = new Set<string>();
+  for (const field of fields) {
+    const rawCandidates = [
+      pageFields && typeof pageFields[field] === "string" ? pageFields[field] : undefined,
+      declaredBindings?.[field],
+      field
+    ].filter((key): key is string => typeof key === "string" && key.length > 0 && key !== labelColumn);
+    const rawKey = rawCandidates.find((key) => rows.some((row) => row[key] !== undefined && row[key] !== null && (typeof row[key] !== "string" || row[key].trim().length > 0))) ?? rawCandidates[0];
+    if (!rawKey || rawKey === labelColumn || seenKeys.has(rawKey)) continue;
+    seenKeys.add(rawKey);
+    targets.push({ display: rawKey, rawKey });
+  }
+  if (!targets.length) return rows.map(() => undefined);
+  return rows.map((row) => {
+    const markers: Record<string, JsonValue> = {};
+    for (const { display, rawKey } of targets) {
+      const value = row[rawKey];
+      if (value === undefined || value === null || (typeof value === "string" && value.trim().length === 0)) continue;
+      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
+      const screened = screenAutomationStudioLlmEvidence({ [display]: value }, deniedKeys);
+      if (screened.deniedKey || screened.secretShaped) {
+        onWithheld();
+        continue;
+      }
+      markers[display] = value;
+    }
+    return Object.keys(markers).length ? markers : undefined;
+  });
 }
 
 function labels(rows: readonly JsonObject[], column: string, deniedKeys: readonly string[], onWithheld: () => void): string[] | undefined {

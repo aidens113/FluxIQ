@@ -268,7 +268,9 @@ export async function automationStudioFlowLessJudge(input: AutomationStudioFlowL
       tried.add(key);
       sentNow = got.refutedKind === "asked_missing"
         ? automationStudioFlowLessAskedMissingNotice(sent, got.refuted)
-        : automationStudioFlowLessCitationNotice(sent, got.refuted);
+        : got.refutedKind === "contradictory_no"
+          ? automationStudioFlowLessContradictoryNoNotice(sent, got.refuted)
+          : automationStudioFlowLessCitationNotice(sent, got.refuted);
       forms = formsOf(sentNow);
       form = formFor(sentNow, forms);
     }
@@ -292,7 +294,7 @@ function refusedForSize(result: AutomationStudioLlmTaskResult): boolean {
  * A judgement, and where it is an unsure for citations Core refuted, Core's sentences for them (the re-ask's grounds);
  * where the reply arrived and could not be read, what could not be read (`unread`, header, t979); where none arrived and one may yet, `silent` (t1131).
  */
-type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; refutedKind?: "citation" | "asked_missing"; unread?: string; silent?: true };
+type Reading = { judgement: AutomationStudioFlowLessJudgement; refuted?: readonly string[]; refutedKind?: "citation" | "asked_missing" | "contradictory_no"; unread?: string; silent?: true };
 
 /** A check asked again after an unreadable reply, said in the run's step log: Core's words only, never the reply. */
 function automationStudioFlowLessUnreadableNoted(step: AutomationStudioResultUnreadableStep, said: string): void {
@@ -394,6 +396,19 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   }
   // A yes Core held for its own reason says that reason, never only that the check could not tell (t1032).
   if (response.diagnosis?.answersRequest === "yes") return { judgement: { verdict: "unsure", reason: automationStudioFlowLessHeldYesReason(verdict.reason, read), checkedWhat: meantToCheck(summary) } };
+  if (
+    response.diagnosis?.answersRequest === "no"
+    && Array.isArray(response.diagnosis.defects)
+    && response.diagnosis.defects.length === 0
+    && response.diagnosis.explorationNeeded === false
+    && response.diagnosis.patchNeeded === false
+  ) {
+    return {
+      judgement: { verdict: "unsure", reason: "The check returned answersRequest: \"no\" while listing zero defects and needing neither exploration nor patch, which is contradictory.", checkedWhat: meantToCheck(summary) },
+      refuted: ['Your previous response returned answersRequest: "no" with defects: [], explorationNeeded: false, and patchNeeded: false.'],
+      refutedKind: "contradictory_no"
+    };
+  }
   return { judgement: { verdict: "unsure", reason: readingWords(verdict.unsureReading) ?? "The check could not tell whether this is what was asked for.", checkedWhat: meantToCheck(summary) } };
 }
 
@@ -425,6 +440,11 @@ function automationStudioFlowLessCitationNotice(sent: AutomationStudioRunResultS
 function automationStudioFlowLessAskedMissingNotice(sent: AutomationStudioRunResultSummary, refuted: readonly string[]): AutomationStudioRunResultSummary {
   const sentences = refuted.map((sentence) => automationStudioFlowLessScreenedWords(sentence).text ?? WITHHELD_SENTENCE);
   return { ...sent, askedMissingNotVerified: { note: "Core found that the rows cited as asked_missing are already present in the stored result rows (recordSets). Verify each row in recordSets and keptRows before answering: do not report rows already held in recordSets as asked_missing.", alreadyInResult: sentences, onRows: RECORDS_RULE } } as unknown as AutomationStudioRunResultSummary;
+}
+
+function automationStudioFlowLessContradictoryNoNotice(sent: AutomationStudioRunResultSummary, refuted: readonly string[]): AutomationStudioRunResultSummary {
+  const details = refuted.map((sentence) => automationStudioFlowLessScreenedWords(sentence).text ?? WITHHELD_SENTENCE);
+  return { ...sent, contradictoryVerdict: { note: "Do not answer \"no\" without concrete defects. If the kept result satisfies every requirement in the request, answer \"yes\" and cite the verified cells; if something concrete is wrong or missing, name it in defects and explain it in observed.", details, onRows: RECORDS_RULE } } as unknown as AutomationStudioRunResultSummary;
 }
 
 /**

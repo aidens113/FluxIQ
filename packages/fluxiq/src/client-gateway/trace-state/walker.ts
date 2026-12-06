@@ -83,6 +83,8 @@ export class ClientGatewayTraceStateWalker {
   private reached = -1;
   private lastUsedAct: number | null = null;
   private offRecording = false;
+  /** True only when `offRecording` began from `argument_mismatch` on an optional/one-time layer dismissal so a subsequent self-contained absolute place transition can still realign on the recording. */
+  private recoverableByPlaceTransition = false;
   private positionLost = false;
   private rowsChanged = false;
   private beyondChangedRows = false;
@@ -128,8 +130,8 @@ export class ClientGatewayTraceStateWalker {
   }
 
   /** The answer to `sent`, sent on `sight`: what the run showed then, for a domain that reads it. */
-  answer(sent: ClientGatewayTraceOperation, sight: ClientGatewayTraceStateSight | null = null): ClientGatewayTraceStateAnswer {
-    const command = { operation: this.handles(sent), sight };
+  answer(sent: ClientGatewayTraceOperation, sight: ClientGatewayTraceStateSight | null = null, options?: { optional?: boolean | undefined }): ClientGatewayTraceStateAnswer {
+    const command: ClientGatewayTraceStateCommand = { operation: this.handles(sent), sight, ...(options?.optional ? { optional: true } : {}) };
     const kind = this.domain.labelCall(command.operation, sight);
     const beforeUnseen = this.standsBeforeUnseen && !this.hasLeftRecording;
     const answer = kind === "read" ? this.read(command) : kind === "page_move" ? this.move(command) : this.act(command);
@@ -191,8 +193,8 @@ export class ClientGatewayTraceStateWalker {
     const { operation, sight } = command;
     const recorded = this.placed.of("page_move", command);
     const is = this.same(command);
-    if (this.offRecording) return gap("after_unrecorded_act", clientGatewayTraceStateLastOf(recorded, is)?.index ?? null, null);
     const absolute = this.domain.pageMoveForm(operation, sight) === "absolute";
+    if (this.offRecording && !(absolute && this.recoverableByPlaceTransition)) return gap("after_unrecorded_act", clientGatewayTraceStateLastOf(recorded, is)?.index ?? null, null);
     const placedHere = (entry: ClientGatewayTraceStateEntry): boolean => absolute || this.isHere(entry);
     const inState = absolute || !this.positionLost ? recorded.filter((entry) => this.doneActs.areThoseOf(entry) && placedHere(entry)) : [];
     const answers = (entry: ClientGatewayTraceStateEntry): boolean => is(entry) && this.fits(command, entry);
@@ -201,6 +203,7 @@ export class ClientGatewayTraceStateWalker {
       const same = recorded.filter(is);
       if (same.length > 0 && !absolute && this.positionLost) return gap("after_unrecorded_move", same.at(-1)!.index, null);
       this.positionLost = true;
+      this.recoverableByPlaceTransition = false;
       if (same.length === 0) return gap("missing_transition", null, this.placed.nearest(command, "page_move"));
       const unfit = clientGatewayTraceStateLastOf(inState, is);
       if (unfit !== undefined) return gap("argument_mismatch", unfit.index, null);
@@ -210,6 +213,7 @@ export class ClientGatewayTraceStateWalker {
     const blocked = answerGap(entry, this.domain.waitMs(operation, sight), this.domain);
     if (blocked !== null) {
       this.positionLost = true;
+      this.recoverableByPlaceTransition = false;
       return gap(blocked, entry.index, null);
     }
     this.servedMoves.add(entry.index);
@@ -217,6 +221,8 @@ export class ClientGatewayTraceStateWalker {
     this.cursor = entry.index;
     this.node = entry.nodeAfter;
     this.positionLost = false;
+    this.offRecording = false;
+    this.recoverableByPlaceTransition = false;
     return answered("page_move", entry, false, this.doneActs.missingOf(entry));
   }
 
@@ -262,7 +268,10 @@ export class ClientGatewayTraceStateWalker {
       const same = recorded.filter(is);
       if (same.length === 0) return this.leave(this.placed.hasLandedSibling(this.domain.siblingKey(operation, sight)) ? "other_row" : "missing_transition", null, this.placed.nearest(command, "act"));
       const fitting = same.filter((entry) => this.fits(command, entry));
-      if (fitting.length === 0) return this.leave("argument_mismatch", same.at(-1)!.index);
+      if (fitting.length === 0) {
+        const recoverable = command.optional === true || same.some((entry) => entry.oneTimeLayer);
+        return this.leave("argument_mismatch", same.at(-1)!.index, null, recoverable);
+      }
       const here = fitting.filter((entry) => this.isHere(entry));
       return this.leave(here.length === 0 ? "other_position" : "state_changed_by_act", (here.at(-1) ?? fitting.at(-1))!.index);
     }
@@ -273,8 +282,9 @@ export class ClientGatewayTraceStateWalker {
   }
 
   /** A gap that puts the run off the recording. */
-  private leave(code: ClientGatewayTraceStateGapCode, refusedEntry: number | null, nearest: ClientGatewayTraceStateNearest | null = null): ClientGatewayTraceStateAnswer {
+  private leave(code: ClientGatewayTraceStateGapCode, refusedEntry: number | null, nearest: ClientGatewayTraceStateNearest | null = null, recoverableByPlaceTransition = false): ClientGatewayTraceStateAnswer {
     this.offRecording = true;
+    this.recoverableByPlaceTransition = recoverableByPlaceTransition;
     return gap(code, refusedEntry, nearest);
   }
 

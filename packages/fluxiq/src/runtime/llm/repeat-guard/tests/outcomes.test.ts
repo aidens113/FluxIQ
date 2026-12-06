@@ -340,4 +340,18 @@ describe("what a call did on the page it found", () => {
     // The next refusal, though the decision right after the last, starts a new run.
     expect(guard.refusedAgain(6)).toBe(1);
   });
+
+  it("allows retrying a failed action on the same beforeViewDigest after an intervening step clears a mid-action overlay view change (Company Website Wave 8)", () => {
+    const guard = automationStudioLlmEvidenceRepeatGuard();
+    // Action starts on s_clean, fails when a mid-action overlay appears (s_with_overlay !== s_clean):
+    guard.recorded(call({ callId: "c1", stateBefore: "s_clean", stateAfter: "s_with_overlay", refused: true, effectApplied: false }));
+    // Dismissing the overlay restores s_clean:
+    guard.recorded(call({ callId: "c2", input: { node: "web.click", parameters: { target: "close_chat" } }, stateBefore: "s_with_overlay", stateAfter: "s_clean", refused: false, effectApplied: true, resultCode: "web.action.succeeded" }));
+    // Retrying the original action on s_clean is permitted once the interruption was cleared:
+    expect(guard.blocks("core.run_node", call().input, "s_clean")).toBeUndefined();
+
+    // A subsequent stationary failure (s_clean -> s_clean) still blocks repeats normally:
+    guard.recorded(call({ callId: "c3", stateBefore: "s_clean", stateAfter: "s_clean", refused: true, effectApplied: false }));
+    expect(guard.blocks("core.run_node", call().input, "s_clean")).toMatchObject({ callId: "c3", outcome: "failed" });
+  });
 });

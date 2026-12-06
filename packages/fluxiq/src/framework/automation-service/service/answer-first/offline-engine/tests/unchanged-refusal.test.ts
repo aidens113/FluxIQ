@@ -60,16 +60,28 @@ describe("refusing completion on the same unedited offline-failing draft", () =>
     expect(second).toMatchObject({ ok: false, issueCodes: ["answer_first.offline_failed_unchanged"] });
     expect(run.completion.state.refusedAgain).toBe(1);
 
-    // Explicit finishWithBest bypasses the unchanged guard:
-    expect(automationStudioAnswerFirstOfflineFailedUnchanged({
+    // Explicit finishWithBest does NOT bypass the unchanged guard when the draft still matches offlineFailedDraft:
+    const best = automationStudioAnswerFirstOfflineFailedUnchanged({
       run,
-      evidenceKey: "ev.1",
+      evidenceKey: "ev.best",
       declaredRefusals: refusals,
       finishWithBest: true,
       resultHolds: () => ({ rows: 0 }),
       sentAgain: () => "Sent again.",
       say: () => undefined
-    })).toBeUndefined();
+    });
+    expect(best).toMatchObject({ ok: false, issueCodes: ["answer_first.offline_failed_unchanged"] });
+    // Repeating on the same evidenceKey climbs the refusal ladder and ends the round:
+    expect(automationStudioAnswerFirstOfflineFailedUnchanged({
+      run,
+      evidenceKey: "ev.best",
+      declaredRefusals: refusals,
+      finishWithBest: true,
+      resultHolds: () => ({ rows: 0 }),
+      sentAgain: () => "Sent again.",
+      say: () => undefined
+    })).toEqual({ ok: true });
+    expect(run.refusalEndedRound).toBe(true);
 
     // Editing the draft (dropping/fixing step 2) changes the signature and allows complete:
     run.steps = [step(1, "Search")];

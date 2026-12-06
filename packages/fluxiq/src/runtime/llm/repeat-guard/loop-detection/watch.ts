@@ -177,6 +177,7 @@ export function automationStudioLlmLoopWatch(options: {
     return finding;
   };
   const cleared = (): void => {
+    if (rung !== "clear") record.clearAwaiting?.();
     rung = "clear";
     strikes = 0;
     standing = undefined;

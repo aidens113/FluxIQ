@@ -48,11 +48,13 @@ function run(decide: ReturnType<typeof vi.fn>, extra: Partial<AutomationStudioLl
 }
 
 describe("a caught repeat asks the model to decide", () => {
-  it("offers core.loop_decision from the first decision, and the steer names the repeat, how often, and what each came back with", async () => {
-    const decide = script([]);
+  it("exposes core.loop_decision only while a loop check is waiting, and the steer names the repeat, how often, and what each came back with", async () => {
+    const decide = script([decided(3, { decision: "continue", why: "waiting for page update" })]);
     await run(decide).ran;
-    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
+    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
     const steer = noteAt(decide, 2, "core.loop_check");
+    expect((decide.mock.calls[2]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
+    expect((decide.mock.calls[3]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
     expect(steer).toMatchObject({ pattern: "near_repeat", repeats: 2, toolIds: ["press"] });
     expect(String(steer?.instruction)).toContain("same call to press on the same view 2 times");
     expect(String(steer?.instruction)).toContain("your next decision is a call to core.loop_decision");
@@ -64,10 +66,11 @@ describe("a caught repeat asks the model to decide", () => {
 
   // Every loop is offered its own decision now (t1056): no count ends a loop with no loop signal either, so it is
   // steered and decides how to go on. Only asking the person, which nobody can carry out from there, is left out.
-  it("is offered where nobody can carry an ask_person out, without ask_person", async () => {
+  it("is offered when caught where nobody can carry an ask_person out, without ask_person", async () => {
     const decide = script([]);
     await run(decide, { loopSignal: undefined }).ran.catch(() => undefined);
-    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
+    expect((decide.mock.calls[0]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).not.toContain("core.loop_decision");
+    expect((decide.mock.calls[2]![0] as { tools: { toolId: string }[] }).tools.map((tool) => tool.toolId)).toContain("core.loop_decision");
     const ask = noteAt(decide, 2, "core.loop_check")?.decide as { offered?: unknown; instruction?: unknown } | undefined;
     expect(ask?.offered).not.toContain("ask_person");
     expect(String(ask?.instruction)).toContain("No person can be asked from here");

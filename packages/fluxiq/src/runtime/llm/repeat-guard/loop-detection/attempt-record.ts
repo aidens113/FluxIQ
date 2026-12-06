@@ -80,6 +80,8 @@ export type AutomationStudioLlmLoopAttemptRecord = {
   readonly lastNoted: AutomationStudioLlmLoopFinding | undefined;
   /** True after a repeat is noted until a carried-out loop decision answers it. */
   readonly awaitingDecision: boolean;
+  /** Clears `awaitingDecision` when the loop progresses out of an engaged incident without a loop decision call. */
+  clearAwaiting?(): void;
   /**
    * A repeat was caught (`noted`) after the latest change of approach, the model's `change_approach` or a fresh
    * approach (`approachChanged`): the loop persists. What `ask_person` waits for (`../../loop-decision/options.ts`).
@@ -128,6 +130,7 @@ export function automationStudioLlmLoopAttemptRecord(seed?: AutomationStudioLlmL
     },
     get lastNoted() { return lastNoted; },
     get awaitingDecision() { return awaitingDecision; },
+    clearAwaiting() { awaitingDecision = false; },
     get persisting() { return persisting; },
     decided(decided) {
       decisions.push({ ...decided });

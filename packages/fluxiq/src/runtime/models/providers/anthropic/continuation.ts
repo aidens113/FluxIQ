@@ -184,8 +184,7 @@ export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStu
   const retryFeedback = extractRetryFeedback(summary);
   const judgeBlock: TextBlock = {
     type: "text",
-    text: `\n\n${JSON.stringify(payload)}`,
-    ...(countMarks(prefix) < 4 ? { cache_control: { type: "ephemeral" } } : {})
+    text: `\n\n${JSON.stringify(payload)}`
   };
   const feedbackBlock: TextBlock | undefined = retryFeedback
     ? { type: "text", text: `\n\n${JSON.stringify({ retryFeedback })}` }
@@ -207,11 +206,11 @@ export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStu
 }
 
 function extractRetryFeedback(
-  summary: { citationsNotMatched?: unknown; askedMissingNotVerified?: unknown; unreadableReply?: unknown } | undefined
+  summary: { citationsNotMatched?: unknown; askedMissingNotVerified?: unknown; contradictoryVerdict?: unknown; unreadableReply?: unknown } | undefined
 ): Record<string, unknown> | undefined {
   if (!summary) return undefined;
   const feedback: Record<string, unknown> = {};
-  for (const key of ["citationsNotMatched", "askedMissingNotVerified", "unreadableReply"] as const) {
+  for (const key of ["citationsNotMatched", "askedMissingNotVerified", "contradictoryVerdict", "unreadableReply"] as const) {
     if (summary[key] === undefined) continue;
     feedback[key] = summary[key];
     delete summary[key];

@@ -302,3 +302,39 @@ describe("rule 7: a different wait", () => {
     expect(walker(own).answer(operation("scan", { waitMs: 50 }))).toMatchObject({ status: "gap", code: "wait_shorter_than_recorded" });
   });
 });
+
+describe("optional interruption dismissal argument_mismatch recovery", () => {
+  const skipping = { ...fakeDomain, recordedAnswerFits: (_operation: unknown, answer: { readonly skipped?: unknown } | null) => answer?.skipped !== true };
+
+  it("does not permanently poison offRecording for subsequent absolute place transitions", () => {
+    const items = calls(
+      ["pick", { part: "cover" }, { ...ok("a"), skipped: true }],
+      ["goto", { to: "b" }, ok("b")],
+      ["scan", {}, ok("b")]
+    );
+    const walk = new ClientGatewayTraceStateWalker(clientGatewayTraceStateRecording({ calls: items, domain: skipping }), skipping, { skippedActs: "tolerate" });
+    expect(walk.answer(operation("pick", { part: "cover" }), null, { optional: true })).toMatchObject({ status: "gap", code: "argument_mismatch" });
+    expect(walk.answer(operation("goto", { to: "b" }))).toMatchObject({ status: "answered", rule: "page_move", entry: 1 });
+    expect(walk.hasLeftRecording).toBe(false);
+    expect(walk.answer(operation("scan"))).toMatchObject({ status: "answered", rule: "read_same_state", entry: 2 });
+  });
+
+  it("still recovers when a one-time layer act fails argument_mismatch before an absolute place move", () => {
+    const mismatchedLayer = {
+      ...fakeDomain,
+      recordedAnswerFits: (_operation: unknown, answer: { readonly mismatch?: unknown } | null) => answer?.mismatch !== true
+    };
+    const items = calls(
+      ["scan", {}, ok("a")],
+      ["pick", { part: "cover" }, { ...ok("a"), mismatch: true }],
+      ["goto", { to: "b" }, ok("b")],
+      ["scan", {}, ok("b")]
+    );
+    const recording = clientGatewayTraceStateRecording({ calls: items, domain: mismatchedLayer, layerActsAreReceipted: true });
+    expect(recording.entries[1]!.oneTimeLayer).toBe(true);
+    const walk = new ClientGatewayTraceStateWalker(recording, mismatchedLayer);
+    expect(walk.answer(operation("pick", { part: "cover" }))).toMatchObject({ status: "gap", code: "argument_mismatch" });
+    expect(walk.answer(operation("goto", { to: "b" }))).toMatchObject({ status: "answered", rule: "page_move", entry: 2 });
+    expect(walk.answer(operation("scan"))).toMatchObject({ status: "answered", entry: 3 });
+  });
+});
