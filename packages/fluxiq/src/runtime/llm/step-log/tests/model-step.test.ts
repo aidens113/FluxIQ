@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { bindServerSettings, parseServerSettingsFile } from "../../../../platform/server-settings/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL, buildAutomationStudioLlmEvidenceLoopDecisionSchema, createAutomationStudioDeepSeekPanelCommandModel, createAutomationStudioDeepSeekProvider } from "../../index.ts";
 import { automationStudioLlmStepLogModelStep, automationStudioLlmStepLogScope } from "../index.ts";
@@ -14,17 +15,18 @@ import { AutomationStudioLlmProviderError } from "../../../models/failures/index
 const SECRET = "resolved-secret-value-7f3a9c";
 
 let directory: string;
-let saved: string | undefined;
+
+function bindStepDir(dir: string | undefined): void {
+  bindServerSettings(dir === undefined ? {} : parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { llmStepLogDir: dir } } }), "fluxiq.settings.json").layer);
+}
 
 beforeEach(() => {
-  saved = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-step-log-"));
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  bindStepDir(directory);
 });
 
 afterEach(() => {
-  if (saved === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  else process.env.FLUXIQ_LLM_STEP_LOG_DIR = saved;
+  bindServerSettings({});
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -146,10 +148,10 @@ describe("a model step through the DeepSeek adapter", () => {
 
   it("writes nothing when the directory is unset or relative", async () => {
     const transport = fakeFetch(() => new Response(envelope(completeDecision()), { status: 200, headers: { "content-type": "application/json" } }));
-    delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
+    bindStepDir(undefined);
     await provider(transport.fetch).runTask(decisionRequest("request.off"));
     const relative = `relative-step-log-${process.pid}`;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = relative;
+    bindStepDir(relative);
     await provider(transport.fetch).runTask(decisionRequest("request.relative"));
     expect(readdirSync(directory)).toEqual([]);
     expect(existsSync(relative)).toBe(false);
@@ -159,7 +161,7 @@ describe("a model step through the DeepSeek adapter", () => {
   it("never fails the call when the disk refuses the directory", async () => {
     const blocked = path.join(directory, "a-file");
     writeFileSync(blocked, "not a directory");
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = blocked;
+    bindStepDir(blocked);
     const transport = fakeFetch(() => new Response(envelope(completeDecision()), { status: 200, headers: { "content-type": "application/json" } }));
     await expect(provider(transport.fetch).runTask(decisionRequest("request.blocked"))).resolves.toMatchObject({ response: { kind: "evidence_tool_decision" } });
     expect(readdirSync(directory)).toEqual(["a-file"]);

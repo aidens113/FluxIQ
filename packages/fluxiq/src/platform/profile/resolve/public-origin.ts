@@ -1,19 +1,20 @@
 import type { FluxIQProfile } from "@fluxiq/contracts/platform";
+import { serverSetting, type ServerSettingsLayer } from "../../server-settings/layer/index.ts";
 
-/** The canonical public origin (`FLUXIQ_PUBLIC_ORIGIN`): required off `local`, https on `service`. */
-export function resolvePublicOrigin(profile: FluxIQProfile, env: Readonly<Record<string, string | undefined>>): string {
-  const raw = env.FLUXIQ_PUBLIC_ORIGIN?.trim() ?? "";
+/** The canonical public origin (`server.publicOrigin`): required off `local`, https on `service`. */
+export function resolvePublicOrigin(profile: FluxIQProfile, env: Readonly<Record<string, string | undefined>>, server?: ServerSettingsLayer): string {
+  const raw = serverSetting<string>("server.publicOrigin", server)?.trim() ?? "";
   if (raw === "") {
-    if (profile !== "local") throw new Error(`FLUXIQ_PUBLIC_ORIGIN is required on the ${profile} profile.`);
+    if (profile !== "local") throw new Error(`server.publicOrigin is required on the ${profile} profile.`);
     return `http://127.0.0.1:${env.PORT?.trim() || 3000}`;
   }
-  let url: URL;
+  let originUrl: URL;
   try {
-    url = new URL(raw);
+    originUrl = new URL(raw);
   } catch {
-    throw new Error("FLUXIQ_PUBLIC_ORIGIN must be an absolute http(s) origin.");
+    throw new Error("server.publicOrigin must be an absolute http(s) origin.");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("FLUXIQ_PUBLIC_ORIGIN must be an http(s) origin.");
-  if (profile === "service" && url.protocol !== "https:") throw new Error("FLUXIQ_PUBLIC_ORIGIN must be https on the service profile.");
-  return url.origin;
+  if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") throw new Error("server.publicOrigin must be an http(s) origin.");
+  if (profile === "service" && originUrl.protocol !== "https:") throw new Error("server.publicOrigin must be https on the service profile.");
+  return originUrl.origin;
 }

@@ -1,16 +1,17 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { fluxiqLayoutV3Paths, fluxiqWorkspaceRootDir, initializeFluxIQLayoutV3, inspectFluxIQLayoutV3, type FluxIQ, type FluxIQOptions } from "fluxiq";
+import { activeServerSettings, fluxiqLayoutV3Paths, fluxiqWorkspaceRootDir, initializeFluxIQLayoutV3, inspectFluxIQLayoutV3, serverSetting, type FluxIQ, type FluxIQOptions, type ServerSettingsLayer } from "fluxiq";
 import type { IdentityAccessService } from "fluxiq";
 import type { HeldKeys } from "fluxiq/secret-keys";
 import { initializeFluxIQWebStorage } from "./initialize-storage";
 
-/** The environment settings that place an instance's storage; any of them pointing outside a tenant's root would share it between tenants. */
+/** The server storage settings that place an instance's storage; any of them pointing outside a tenant's root would share it between tenants. */
 const STORAGE_DIRECTORY_SETTINGS = [
-  "FLUXIQ_DIR", "FLUXIQ_DATA_DIR", "FLUXIQ_DATABASES_DIR", "FLUXIQ_INPUTS_DIR", "FLUXIQ_OUTPUTS_DIR", "FLUXIQ_STREAMS_DIR",
-  "FLUXIQ_DOMAINS_DIR", "FLUXIQ_DOMAIN_PROGRAMS_DIR", "FLUXIQ_DOMAIN_INPUTS_DIR", "FLUXIQ_DOMAIN_OUTPUTS_DIR",
-  "FLUXIQ_DOMAIN_CONFIGS_DIR", "FLUXIQ_DOMAIN_DATA_DIR", "FLUXIQ_DOMAIN_DATABASES_DIR", "FLUXIQ_RECORDINGS_DIR",
-  "FLUXIQ_POLICIES_DIR", "FLUXIQ_LOGS_DIR", "FLUXIQ_TEMP_DIR"
+  "server.storage.fluxiqDir", "server.storage.dataDir", "server.storage.databasesDir", "server.storage.inputsDir",
+  "server.storage.outputsDir", "server.storage.streamsDir", "server.storage.domainsDir", "server.storage.domainProgramsDir",
+  "server.storage.domainInputsDir", "server.storage.domainOutputsDir", "server.storage.domainConfigsDir",
+  "server.storage.domainDataDir", "server.storage.domainDatabasesDir", "server.storage.recordingsDir",
+  "server.storage.policiesDir", "server.storage.logsDir", "server.storage.tempDir"
 ] as const;
 
 /**
@@ -46,6 +47,7 @@ type TenantInput = {
   identityDirectory?: () => Promise<IdentityAccessService>;
   instantiate: (options: FluxIQOptions) => Promise<FluxIQ> | FluxIQ;
   env?: Readonly<Record<string, string | undefined>>;
+  serverSettings?: ServerSettingsLayer;
 };
 
 export function createTenantFluxIQ(input: TenantInput & { existingOnly: true; beforeOpen(): boolean }): Promise<FluxIQ | null>;
@@ -54,7 +56,7 @@ export async function createTenantFluxIQ(input: TenantInput & { existingOnly?: b
   const paths = fluxiqLayoutV3Paths(input.dataRoot);
   const layout = input.existingOnly ? paths : await initializeFluxIQLayoutV3(paths);
   const rootDir = fluxiqWorkspaceRootDir(layout, input.workspaceId);
-  refuseSharedStorageSettings(rootDir, input.env ?? process.env);
+  refuseSharedStorageSettings(rootDir, activeServerSettings(input.env ?? process.env, input.serverSettings));
   if (input.existingOnly) {
     if (input.beforeOpen?.() !== true) return null;
     const inspection = inspectFluxIQLayoutV3(paths);
@@ -98,9 +100,9 @@ export async function createTenantFluxIQ(input: TenantInput & { existingOnly?: b
   return fluxiq;
 }
 
-function refuseSharedStorageSettings(rootDir: string, env: Readonly<Record<string, string | undefined>>): void {
+function refuseSharedStorageSettings(rootDir: string, server: ServerSettingsLayer): void {
   for (const name of STORAGE_DIRECTORY_SETTINGS) {
-    const value = env[name]?.trim();
+    const value = serverSetting<string>(name, server)?.trim();
     if (!value) continue;
     const relative = path.relative(rootDir, path.resolve(rootDir, value));
     if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {

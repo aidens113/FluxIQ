@@ -1,24 +1,29 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { bindServerSettings, parseServerSettingsFile } from "../../server-settings/index.ts";
 import { resolveFluxIQDeploymentSettings } from "../index.ts";
 
-const HOSTED = { FLUXIQ_PUBLIC_ORIGIN: "https://app.example.com" };
+const HOSTED = { publicOrigin: "https://app.example.com" };
+const fileLayer = (server: Record<string, unknown>) =>
+  parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server } }), "fluxiq.settings.json").layer;
 
-describe("FLUXIQ_SIGNUP", () => {
-  it("is off by default on every profile, and when empty or off", () => {
+afterEach(() => bindServerSettings({}));
+
+describe("server.signup", () => {
+  it("is off by default on every profile and ignores legacy FLUXIQ_SIGNUP", () => {
     expect(resolveFluxIQDeploymentSettings({}).signup).toBe("off");
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", ...HOSTED }).signup).toBe("off");
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", ...HOSTED, FLUXIQ_SIGNUP: " " }).signup).toBe("off");
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", ...HOSTED, FLUXIQ_SIGNUP: "off" }).signup).toBe("off");
+    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", FLUXIQ_SIGNUP: "open" }).signup).toBe("off");
+    expect(resolveFluxIQDeploymentSettings(fileLayer({ profile: "service", ...HOSTED })).signup).toBe("off");
+    expect(resolveFluxIQDeploymentSettings(fileLayer({ profile: "service", ...HOSTED, signup: "off" })).signup).toBe("off");
   });
 
-  it("opens only on the service profile", () => {
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", ...HOSTED, FLUXIQ_SIGNUP: " open " }).signup).toBe("open");
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "self-hosted", ...HOSTED, FLUXIQ_SIGNUP: "open" }).signup).toBe("off");
-    expect(resolveFluxIQDeploymentSettings({ FLUXIQ_SIGNUP: "open" }).signup).toBe("off");
+  it("opens from the settings file layer only on the service profile", () => {
+    expect(resolveFluxIQDeploymentSettings(fileLayer({ profile: "service", ...HOSTED, signup: "open" })).signup).toBe("open");
+    expect(resolveFluxIQDeploymentSettings(fileLayer({ profile: "self-hosted", ...HOSTED, signup: "open" })).signup).toBe("off");
+    expect(resolveFluxIQDeploymentSettings(fileLayer({ signup: "open" })).signup).toBe("off");
   });
 
-  it("refuses any other value, naming the variable only", () => {
-    expect(() => resolveFluxIQDeploymentSettings({ FLUXIQ_PROFILE: "service", ...HOSTED, FLUXIQ_SIGNUP: "on" })).toThrow(/^FLUXIQ_SIGNUP must be off or open\.$/u);
-    expect(() => resolveFluxIQDeploymentSettings({ FLUXIQ_SIGNUP: "Open" })).toThrow(/FLUXIQ_SIGNUP/u);
+  it("refuses any other value in a raw server layer, naming the setting only", () => {
+    expect(() => resolveFluxIQDeploymentSettings({ values: { "server.profile": "service", "server.publicOrigin": HOSTED.publicOrigin, "server.signup": "on" } })).toThrow(/^server\.signup must be off or open\.$/u);
+    expect(() => resolveFluxIQDeploymentSettings({ values: { "server.signup": "Open" } })).toThrow(/server\.signup/u);
   });
 });

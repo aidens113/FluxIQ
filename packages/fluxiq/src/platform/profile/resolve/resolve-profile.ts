@@ -1,9 +1,12 @@
 import { isFluxIQProfile, type FluxIQProfile } from "@fluxiq/contracts/platform";
+import { activeServerSettings, serverSetting, type ServerSettingsLayer } from "../../server-settings/layer/index.ts";
 
-/** The deployment profile `FLUXIQ_PROFILE` names: empty or unset is `local`; any other unknown value throws. */
-export function resolveFluxIQProfile(env: Readonly<Record<string, string | undefined>>): FluxIQProfile {
-  const raw = env.FLUXIQ_PROFILE?.trim() ?? "";
-  if (raw === "") return "local";
-  if (!isFluxIQProfile(raw)) throw new Error("FLUXIQ_PROFILE must be local, self-hosted or service.");
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** The deployment profile `server.profile` names: unset is `local`; any unknown value throws. */
+export function resolveFluxIQProfile(input?: Env | ServerSettingsLayer, server?: ServerSettingsLayer): FluxIQProfile {
+  const raw = serverSetting<unknown>("server.profile", activeServerSettings(input, server));
+  if (raw === undefined) return "local";
+  if (!isFluxIQProfile(raw)) throw new Error("server.profile must be local, self-hosted or service.");
   return raw;
 }

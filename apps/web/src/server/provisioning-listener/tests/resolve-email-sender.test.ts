@@ -2,34 +2,48 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { createServer, type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { bindServerSettings, parseServerSettingsFile } from "fluxiq";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveEmailSender } from "../resolve-email-sender";
 
 const roots: string[] = [];
-afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => {
+  bindServerSettings({});
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 function tempDir(): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "fluxiq-email-sender-"));
   roots.push(dir);
   return dir;
 }
+const emailLayer = (email: Record<string, unknown>) =>
+  parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { email } } }), "fluxiq.settings.json").layer;
 const welcome = { template: "welcome", to: "a@example.test", variables: { displayName: "Ada", welcomeUrl: "https://app.example.test/welcome#token=t", expiresInHours: "24" } } as const;
 
 describe("resolveEmailSender", () => {
-  it("configures production delivery only when explicitly selected and complete", () => {
-    expect(resolveEmailSender("resend", "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key", FLUXIQ_EMAIL_FROM: "mail@example.test" }).kind).toBe("resend");
-    expect(() => resolveEmailSender("resend", "/unused", "/", {})).toThrow("API key");
-    expect(() => resolveEmailSender("resend", "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key" })).toThrow("sender address");
-    expect(resolveEmailSender(undefined, "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key", FLUXIQ_EMAIL_FROM: "mail@example.test" }).kind).toBe("file");
+  it("configures production delivery only when explicitly selected and complete (FLUXIQ_EMAIL_API_KEY stays env-only)", () => {
+    expect(resolveEmailSender("resend", "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key" }, emailLayer({ from: "mail@example.test" })).kind).toBe("resend");
+    expect(() => resolveEmailSender("resend", "/unused", "/", {}, emailLayer({}))).toThrow("API key");
+    expect(() => resolveEmailSender("resend", "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key" }, emailLayer({}))).toThrow("sender address");
+    expect(resolveEmailSender(undefined, "/unused", "/", { FLUXIQ_EMAIL_API_KEY: "test-key", FLUXIQ_EMAIL_SENDER: "none", FLUXIQ_EMAIL_FROM: "mail@example.test" }).kind).toBe("file");
+  });
+
+  it("reads sender and credentials from the settings file layer over default", () => {
+    const dir = tempDir();
+    const settingsPath = path.join(dir, "fluxiq.settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ version: 1, settings: { server: { email: { sender: "none" } } } }));
+    expect(resolveEmailSender(undefined, path.join(dir, "outbox"), dir, { FLUXIQ_SETTINGS_FILE: settingsPath }).kind).toBe("none");
   });
 
   it("reads a mounted key relative to cwd and refuses ambiguous or unreadable sources", () => {
     const dir = tempDir();
     writeFileSync(path.join(dir, "mail-key"), "test-key\n");
-    const env = { FLUXIQ_EMAIL_API_KEY_FILE: "mail-key", FLUXIQ_EMAIL_FROM: "mail@example.test" };
-    expect(resolveEmailSender("resend", "/unused", dir, env).kind).toBe("resend");
-    expect(() => resolveEmailSender("resend", "/unused", dir, { ...env, FLUXIQ_EMAIL_API_KEY: "other-key" })).toThrow("only one");
-    expect(() => resolveEmailSender("resend", "/unused", dir, { ...env, FLUXIQ_EMAIL_API_KEY_FILE: "missing" })).toThrow("could not be read");
+    const layer = emailLayer({ apiKeyFile: "mail-key", from: "mail@example.test" });
+    expect(resolveEmailSender("resend", "/unused", dir, {}, layer).kind).toBe("resend");
+    expect(() => resolveEmailSender("resend", "/unused", dir, { FLUXIQ_EMAIL_API_KEY: "other-key" }, layer)).toThrow("only one");
+    expect(() => resolveEmailSender("resend", "/unused", dir, {}, emailLayer({ apiKeyFile: "missing", from: "mail@example.test" }))).toThrow("could not be read");
   });
+
   it("answers the none sender for none", () => expect(resolveEmailSender("none", "/unused").kind).toBe("none"));
 
   it.each([undefined, "", "file"])("writes to the default directory for %j", async (value) => {
@@ -58,7 +72,7 @@ describe("resolveEmailSender", () => {
   it("delivers over SMTP to a mail sink named by smtp://host:port", async () => {
     const sink = await startMailSink();
     try {
-      const sender = resolveEmailSender(`smtp://127.0.0.1:${sink.port}`, "/unused", "/", { FLUXIQ_EMAIL_FROM: "FluxIQ <accounts@example.test>" });
+      const sender = resolveEmailSender(`smtp://127.0.0.1:${sink.port}`, "/unused", "/", emailLayer({ from: "FluxIQ <accounts@example.test>" }));
       expect(sender.kind).toBe("smtp");
       await sender.send(welcome);
       expect(sink.recipients).toEqual(["<a@example.test>"]);
@@ -69,14 +83,14 @@ describe("resolveEmailSender", () => {
     const dir = tempDir();
     writeFileSync(path.join(dir, "smtp-secret"), "relay-secret\n");
     writeFileSync(path.join(dir, "relay-ca.pem"), "-----BEGIN CERTIFICATE-----\n");
-    const env = { FLUXIQ_EMAIL_FROM: "mail@example.test", FLUXIQ_EMAIL_SMTP_USERNAME: "mailer", FLUXIQ_EMAIL_SMTP_PASSWORD_FILE: "smtp-secret" };
-    expect(resolveEmailSender("smtp+starttls://smtp.example.test:587", "/unused", dir, env).kind).toBe("smtp");
-    expect(resolveEmailSender("smtps://smtp.example.test", "/unused", dir, { ...env, FLUXIQ_EMAIL_SMTP_CA_FILE: "relay-ca.pem" }).kind).toBe("smtp");
-    expect(() => resolveEmailSender("smtp://smtp.example.test:25", "/unused", dir, env)).toThrow("never sent unencrypted");
-    expect(() => resolveEmailSender("smtps://smtp.example.test", "/unused", dir, { FLUXIQ_EMAIL_FROM: "mail@example.test", FLUXIQ_EMAIL_SMTP_USERNAME: "mailer" })).toThrow("needs both");
-    expect(() => resolveEmailSender("smtps://smtp.example.test", "/unused", dir, { ...env, FLUXIQ_EMAIL_SMTP_PASSWORD_FILE: "missing" })).toThrow("could not be read");
+    const smtp = { from: "mail@example.test", smtpUsername: "mailer", smtpPasswordFile: "smtp-secret" };
+    expect(resolveEmailSender("smtp+starttls://smtp.example.test:587", "/unused", dir, emailLayer(smtp)).kind).toBe("smtp");
+    expect(resolveEmailSender("smtps://smtp.example.test", "/unused", dir, emailLayer({ ...smtp, smtpCaFile: "relay-ca.pem" })).kind).toBe("smtp");
+    expect(() => resolveEmailSender("smtp://smtp.example.test:25", "/unused", dir, emailLayer(smtp))).toThrow("never sent unencrypted");
+    expect(() => resolveEmailSender("smtps://smtp.example.test", "/unused", dir, emailLayer({ from: "mail@example.test", smtpUsername: "mailer" }))).toThrow("needs both");
+    expect(() => resolveEmailSender("smtps://smtp.example.test", "/unused", dir, emailLayer({ ...smtp, smtpPasswordFile: "missing" }))).toThrow("could not be read");
     expect(() => resolveEmailSender("smtp://mailpit:1025", "/unused", dir, {})).toThrow("sender address");
-    expect(() => resolveEmailSender("smtp://user:secret@mailpit:1025", "/unused", dir, { FLUXIQ_EMAIL_FROM: "mail@example.test" })).toThrow("credentials");
+    expect(() => resolveEmailSender("smtp://user:secret@mailpit:1025", "/unused", dir, emailLayer({ from: "mail@example.test" }))).toThrow("credentials");
   });
 
   it("refuses an empty directory and unknown values", () => {

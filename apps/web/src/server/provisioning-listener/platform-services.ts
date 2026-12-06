@@ -180,7 +180,7 @@ async function composePlatformServices(fluxiq: Awaited<ReturnType<typeof getFlux
     repository: new SQLiteRepository({ rootDir: fluxiq.paths.databases, kind: "platform.store", layoutVersion, connections }),
     iamRepository: new SQLiteRepository({ rootDir: fluxiq.paths.databases, kind: "platform.iam", layoutVersion, connections }),
     identity: fluxiq.programs.identityAccess,
-    email: resolveEmailSender(process.env.FLUXIQ_EMAIL_SENDER, path.join(platformDir, "outbox")),
+    email: resolveEmailSender(undefined, path.join(platformDir, "outbox")),
     auditSink,
     publicOrigin: resolveFluxIQDeploymentSettings(process.env).publicOrigin,
     tenancy: getFluxIQWorkspaces().tenancy === "multi" ? { mode: "multi" } : { mode: "single", workspaceId: primaryWorkspaceId() }

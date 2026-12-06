@@ -2,13 +2,14 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FluxIQ, type FluxIQOptions } from "fluxiq";
+import { bindServerSettings, FluxIQ, parseServerSettingsFile, type FluxIQOptions } from "fluxiq";
 import { IamAuditStore } from "fluxiq/platform";
 import { fluxIQDataRootOwnerFile } from "fluxiq/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeFluxIQWebRuntime, getFluxIQ, getFluxIQWorkspaces, getWorkspaceWebPresentation, initializeFluxIQWebRuntime, isCurrentFluxIQPrimary, reloadFluxIQWebInstance } from "../../fluxiq";
 import { FLUXIQ_SESSION_COOKIE } from "../../session-cookie";
 import { workspaceManagerLimits } from "../manager-limits";
+import { primaryWorkspaceId } from "../primary-workspace-id";
 import { sessionIdOf } from "../session-id-of";
 import { webDataRootHold } from "../data-root-hold";
 import { workspaceFluxIQ } from "../workspace-fluxiq";
@@ -25,17 +26,18 @@ const ownerClaim = vi.hoisted(() => ({
 vi.mock("../../../server/owner-claim", () => ({ prepareOwnerClaim: ownerClaim.prepare, prepareLocalFirstRun: ownerClaim.prepareLocalFirstRun }));
 
 const ENV_KEYS = [
-  "FLUXIQ_IMPORTER_ROOT", "FLUXIQ_CLIENT_GATEWAY_ENABLED", "FLUXIQ_PROFILE", "FLUXIQ_PUBLIC_ORIGIN", "FLUXIQ_PROVISIONING_LISTEN",
-  "FLUXIQ_PROVISIONING_TOKEN_FILE", "FLUXIQ_WORKSPACE_ID", "FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN"
+  "FLUXIQ_IMPORTER_ROOT", "FLUXIQ_SETTINGS_FILE", "FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN"
 ] as const;
 const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
-const globalState = globalThis as typeof globalThis & { __fluxiqWebRuntime?: unknown; __fluxiqWebHostModule?: unknown };
+const globalState = globalThis as typeof globalThis & { __fluxiqWebRuntime?: unknown; __fluxiqWebHostModule?: unknown; __fluxiqWebSettingsFile?: unknown };
 const roots: string[] = [];
 
 afterEach(async () => {
   await closeFluxIQWebRuntime();
+  bindServerSettings({});
   delete globalState.__fluxiqWebRuntime;
   delete globalState.__fluxiqWebHostModule;
+  delete globalState.__fluxiqWebSettingsFile;
   vi.restoreAllMocks();
   for (const [key, value] of Object.entries(originalEnv)) {
     if (value === undefined) delete process.env[key];
@@ -44,19 +46,24 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function runtimeEnv(profile: string | undefined, extra: Record<string, string> = {}): string {
+function runtimeEnv(profile: string | undefined, extra: Record<string, string> = {}, serverOverrides: Record<string, unknown> = {}): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "fluxiq-web-workspaces-"));
   roots.push(root);
+  const settingsFile = path.join(root, "fluxiq.settings.json");
+  const server: Record<string, unknown> = {
+    ...(profile === undefined ? {} : { profile }),
+    publicOrigin: "https://panel.example.test",
+    gateway: { enabled: false },
+    ...serverOverrides
+  };
+  writeFileSync(settingsFile, JSON.stringify({ version: 1, settings: { server } }));
   process.env.FLUXIQ_IMPORTER_ROOT = root;
-  process.env.FLUXIQ_CLIENT_GATEWAY_ENABLED = "false";
-  process.env.FLUXIQ_PUBLIC_ORIGIN = "https://panel.example.test";
-  process.env.FLUXIQ_PROVISIONING_LISTEN = "";
-  process.env.FLUXIQ_PROVISIONING_TOKEN_FILE = "";
-  for (const key of ["FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN", "FLUXIQ_WORKSPACE_ID"] as const) delete process.env[key];
-  if (profile === undefined) delete process.env.FLUXIQ_PROFILE;
-  else process.env.FLUXIQ_PROFILE = profile;
+  process.env.FLUXIQ_SETTINGS_FILE = settingsFile;
+  for (const key of ["FLUXIQ_HOST_MODULE", "FLUXIQ_DOMAIN_ID", "FLUXIQ_HOST_DOMAIN"] as const) delete process.env[key];
   for (const [key, value] of Object.entries(extra)) process.env[key] = value;
+  bindServerSettings({});
   delete globalState.__fluxiqWebRuntime;
+  delete globalState.__fluxiqWebSettingsFile;
   return root;
 }
 
@@ -173,7 +180,7 @@ describe("the web runtime's workspaces", () => {
     expect(manager.primary().heldKeys).toBeNull();
     // As before (the importer root and the provider admission), plus the decision audit: its workspace and
     // its sink, and no profile or policy source, so decisions stay the runtime profile's, by permission. The keys' session store came with t1114.
-    expect(create.mock.calls.map(([options]) => Object.keys(options ?? {}).sort())).toEqual([["iam", "modelProvidersEnabled", "rootDir", "secretKeySessions"]]);
+    expect(create.mock.calls.map(([options]) => Object.keys(options ?? {}).sort())).toEqual([["iam", "modelProvidersEnabled", "rootDir", "secretKeySessions", "settingsFile"]]);
     expect(Object.keys((create.mock.calls[0]![0] as FluxIQOptions).iam!).sort()).toEqual(["audit", "workspaceId"]);
 
     const person = await signIn(fluxiq, "single-owner");
@@ -193,8 +200,10 @@ describe("the web runtime's workspaces", () => {
     expect(await workspaceFluxIQ(requestWith("not-a-session"))).toBeNull();
   });
 
-  it("names the primary workspace from FLUXIQ_WORKSPACE_ID", async () => {
-    runtimeEnv("local", { FLUXIQ_WORKSPACE_ID: "workspace-acme" });
+  it("names the primary workspace from server.workspaces.primaryId over default and ignores legacy FLUXIQ_WORKSPACE_ID", async () => {
+    expect(primaryWorkspaceId({})).toBe("workspace-main");
+    expect(primaryWorkspaceId({ FLUXIQ_WORKSPACE_ID: "ignored-env" })).toBe("workspace-main");
+    runtimeEnv("local", {}, { workspaces: { primaryId: "workspace-acme" } });
     const fluxiq = await initializeFluxIQWebRuntime();
     const person = await signIn(fluxiq, "acme-owner");
     const lease = await workspaceFluxIQ({ cookies: { get: (name: string) => (name === FLUXIQ_SESSION_COOKIE ? { value: person.sessionId } : undefined) } });
@@ -553,11 +562,13 @@ describe("workspace request helpers", () => {
     expect(sessionIdOf({}, "s")).toBeNull();
   });
 
-  it("reads the manager's bounds from the environment and refuses a value that is not a positive whole number", () => {
+  it("reads the manager's bounds from the settings file layer over defaults, ignores legacy env vars, and refuses non-positive values", () => {
     expect(workspaceManagerLimits({})).toEqual({});
-    expect(workspaceManagerLimits({ FLUXIQ_WORKSPACE_IDLE_MS: "120000", FLUXIQ_WORKSPACE_CACHE_MAX: "5" })).toEqual({ idleMs: 120_000, cacheMax: 5 });
-    for (const bad of ["0", "-1", "1.5", "ten", "1e3"]) {
-      expect(() => workspaceManagerLimits({ FLUXIQ_WORKSPACE_CACHE_MAX: bad }), bad).toThrow("FLUXIQ_WORKSPACE_CACHE_MAX must be a positive whole number");
+    expect(workspaceManagerLimits({ FLUXIQ_WORKSPACE_IDLE_MS: "120000", FLUXIQ_WORKSPACE_CACHE_MAX: "5" })).toEqual({});
+    const layer = parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { workspaces: { idleMs: 120_000, cacheMax: 5 } } } }), "fluxiq.settings.json").layer;
+    expect(workspaceManagerLimits(layer)).toEqual({ idleMs: 120_000, cacheMax: 5 });
+    for (const bad of [0, -1, 1.5, "ten"]) {
+      expect(() => workspaceManagerLimits({ values: { "server.workspaces.cacheMax": bad } }), String(bad)).toThrow("server.workspaces.cacheMax must be a positive whole number");
     }
   });
 });
