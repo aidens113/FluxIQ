@@ -37,7 +37,7 @@ import type { AutomationStudioAnswerFirstFlowRunOutcome, AutomationStudioAnswerF
 
 type Ran = Extract<AutomationStudioAnswerFirstFlowRunOutcome, { kind: "ran" }>;
 /** `interruption`: the saved step answered something that stood in front of the page, and does none of the person's acts (`AutomationStudioFlowDraftStep.interruption`). */
-type Placed = { position: number; label?: string; nodeKey: string; nodeId?: string; interruption?: true };
+type Placed = { position: number; label?: string; actionId?: string; target?: string; nodeKey: string; nodeId?: string; interruption?: true };
 type Failing = NonNullable<Ran["failing"]>;
 type Watch = Pick<AutomationStudioAnswerFirstFlowRunWatch, "order" | "sentCount" | "askedCount" | "succeededCount">;
 
@@ -108,6 +108,8 @@ export function automationStudioAnswerFirstFlowRunStepsRan(input: Input): Ran {
   const steps = placed.map((place): AutomationStudioAnswerFirstFlowRunStep => ({
     position: place.position,
     ...(place.label ? { label: place.label } : {}),
+    ...(place.actionId ? { actionId: place.actionId } : {}),
+    ...(place.target ? { target: place.target } : {}),
     ...ranOf(attempts.filter((entry) => entry.attempt.nodeId === place.nodeId).map((entry) => entry.attempt), place, watch),
     ...(ended.resumedPast !== undefined && place.nodeId === ended.resumedPast ? { happened: SAID.lateEffect } : {}),
     ...deviationsOf(raw, place.nodeId)
@@ -160,10 +162,14 @@ function placedSteps(input: Input): Placed[] {
       const nodeId = nodeIdOf.get(node.key);
       const position = (place.draftStepId !== undefined ? positionById.get(place.draftStepId) : undefined) ?? place.draftStep;
       const step = (place.draftStepId !== undefined ? input.saved.find((each) => each.id === place.draftStepId) : undefined) ?? input.saved.find((each) => each.position === position);
+      const target = draftStepTarget(step);
+      const label = node.label ?? draftStepLabel(step, target);
       placed.push({
         position,
         nodeKey: node.key,
-        ...(node.label ? { label: node.label } : {}),
+        ...(label ? { label } : {}),
+        ...(step?.actionId ? { actionId: step.actionId } : {}),
+        ...(target ? { target } : {}),
         ...(nodeId ? { nodeId } : {}),
         ...(step?.interruption === true && !step.acts?.length ? { interruption: true as const } : {})
       });
@@ -274,7 +280,36 @@ function failingOf(input: Input, placed: readonly Placed[], steps: readonly Auto
   const happened = bound ?? (failed ? attemptSaid(failed) : traceSaid(trace, ended.code, ended.askedNobody === true));
   // A Flow with no written step does not assemble, so `placed` holds at least one.
   const at = place ?? placed[0]!;
-  return { position: at.position, ...(at.label ? { label: at.label } : {}), happened, ...(code ? { code } : {}), ...(ended.pageNow && failed?.failure?.code === AUTOMATION_STUDIO_RECORDED_EFFECT_UNSEEN_FAILURE.code ? { pageNow: ended.pageNow } : {}) };
+  return {
+    position: at.position,
+    ...(at.label ? { label: at.label } : {}),
+    ...(at.actionId ? { actionId: at.actionId } : {}),
+    ...(at.target ? { target: at.target } : {}),
+    happened,
+    ...(code ? { code } : {}),
+    ...(ended.pageNow && failed?.failure?.code === AUTOMATION_STUDIO_RECORDED_EFFECT_UNSEEN_FAILURE.code ? { pageNow: ended.pageNow } : {})
+  };
+}
+
+function draftStepTarget(step: AutomationStudioFlowDraftStep | undefined): string | undefined {
+  if (!step) return undefined;
+  const words = step.words?.target ?? step.control ?? step.words?.text;
+  const params = step.input?.parameters;
+  const rawParam = params && typeof params === "object" && !Array.isArray(params)
+    ? (params as Record<string, unknown>).target ?? (params as Record<string, unknown>).control ?? (params as Record<string, unknown>).list
+    : undefined;
+  const param = typeof rawParam === "string" && rawParam.trim()
+    ? rawParam.trim()
+    : rawParam && typeof rawParam === "object" && !Array.isArray(rawParam) && typeof (rawParam as Record<string, unknown>).handle === "string"
+      ? String((rawParam as Record<string, unknown>).handle).trim()
+      : undefined;
+  if (words && param && words !== param) return `${param}: ${words}`;
+  return words ?? param;
+}
+
+function draftStepLabel(step: AutomationStudioFlowDraftStep | undefined, target: string | undefined): string | undefined {
+  if (!step?.actionId) return undefined;
+  return target ? `${step.actionId} (${target})` : step.actionId;
 }
 
 function attemptSaid(attempt: AutomationStudioNodeAttemptTrace): string {

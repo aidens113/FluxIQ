@@ -59,7 +59,12 @@ function addressIn(answer: AutomationStudioLlmEvidenceToolExecutionResult, readR
   const holder = readRowsKey?.split(".")[0];
   const read = holder === undefined ? undefined : evidence[holder];
   const from = answer.draft?.replay?.from;
-  for (const said of [isObject(read) ? read.url : undefined, evidence.location, from?.location]) if (typeof said === "string" && said) return said;
+  const route = isObject(answer.routeState) ? answer.routeState : undefined;
+  const routePage = isObject(route?.page) ? route.page : undefined;
+  const routeContext = isObject(route?.context) ? route.context : undefined;
+  for (const said of [isObject(read) ? read.url : undefined, evidence.location, from?.location, routePage?.location, routeContext?.url, routeContext?.location]) {
+    if (typeof said === "string" && said) return said;
+  }
   return undefined;
 }
 

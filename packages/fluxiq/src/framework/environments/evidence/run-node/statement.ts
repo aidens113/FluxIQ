@@ -41,13 +41,15 @@ export function environmentNodeStatement(input: {
 } & ({ views?: undefined } | { views: { before: EnvironmentView; after: EnvironmentView }; environment: Environment; nodes: Readonly<Record<string, EnvironmentNode>> })): EnvironmentNodeStatement {
   const { call, action, consequences } = input;
   const effect = action.returns === "data" && consequences.length === 0 ? "observe" as const : "mutate" as const;
+  const facts = input.views === undefined ? undefined : environmentDraftFacts({ environment: input.environment, action, shownParams: input.shownParams, nodes: input.nodes, views: input.views, effect });
+  const scopedFacts = facts && consequences.length > 0 && facts.interruption ? (({ interruption: _ignored, ...rest }) => rest)(facts) : facts;
   return {
     actionId: call.node,
     input: { node: call.node, parameters: input.shownParams, consequences: [...consequences] },
     ranWith: { node: call.node, parameters: input.savedParams, consequences: [...consequences] },
     effect,
     replay: {},
-    ...(input.views === undefined ? {} : { ...environmentDraftFacts({ environment: input.environment, action, shownParams: input.shownParams, nodes: input.nodes, views: input.views, effect }) }),
+    ...(scopedFacts ?? {}),
     ...(effect === "observe" ? input.data ?? {} : {})
   };
 }

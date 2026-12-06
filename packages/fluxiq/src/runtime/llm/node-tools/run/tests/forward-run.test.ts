@@ -231,4 +231,58 @@ describe("forwardRun in an evidence loop", () => {
     await runAutomationStudioLlmEvidenceLoop({ tools, decide, executeTool: store(), propagateDecisionErrors: true, dryRun: false });
     expect(offeredAt(decide, 1)).toEqual(["press"]);
   });
+
+  it("never dispatches empty core.run_node {} as an internal .look and prefers observe initialObservation (Auction 0041->0042)", async () => {
+    const emptyLookDirect = host();
+    const directResult = await runAutomationStudioFlowDraftPart({
+      steps: [step(1, "node.list")],
+      value: { from: 1 },
+      callId: "fw",
+      executeTool: emptyLookDirect.executeTool,
+      nodeOf,
+      forward: { rowDone: () => false, stepDone: () => false },
+      look: { toolId: "core.run_node", input: {}, observedStateKeys: ["view"] }
+    });
+    expect(emptyLookDirect.calls.map((c) => c.callId)).toEqual(["fw.1"]);
+    expect(directResult.evidence).toMatchObject({ pageNotRead: true });
+
+    const seenWithBoth: Call[] = [];
+    const bound = automationStudioLlmRunFlowBinding({
+      tools: [
+        { toolId: "core.run_node", description: "Run node.", inputSchema: { type: "object" }, effect: "mutate", initialObservation: { input: {} } },
+        { toolId: "domain.look", description: "Look.", inputSchema: { type: "object" }, effect: "observe", initialObservation: { input: { viewOnly: true } } }
+      ],
+      executeTool: async (call) => {
+        seenWithBoth.push(call);
+        return call.toolId === "domain.look"
+          ? { kind: "llm_evidence_tool_execution", evidence: { view: "now" }, effectApplied: false }
+          : { kind: "llm_evidence_tool_execution", evidence: { readRows: { rows: ROWS } }, effectApplied: false, outputs: { records: ROWS }, resultCode: REPLAYED };
+      },
+      steps: [step(1, "node.list")],
+      enabled: true,
+      nodeOf,
+      forward: { rowDone: () => false, stepDone: () => false },
+      observedStateKeys: ["view"]
+    });
+    await bound.executeTool({ callId: "fw", toolId: "core.run_flow", value: { from: 1 } });
+    expect(seenWithBoth.find((c) => c.callId === "fw.look")?.toolId).toBe("domain.look");
+
+    const seenOnlyRunNode: Call[] = [];
+    const boundOnlyRunNode = automationStudioLlmRunFlowBinding({
+      tools: [
+        { toolId: "core.run_node", description: "Run node.", inputSchema: { type: "object" }, effect: "mutate", initialObservation: { input: {} } }
+      ],
+      executeTool: async (call) => {
+        seenOnlyRunNode.push(call);
+        return { kind: "llm_evidence_tool_execution", evidence: { readRows: { rows: ROWS } }, effectApplied: false, outputs: { records: ROWS }, resultCode: REPLAYED };
+      },
+      steps: [step(1, "node.list")],
+      enabled: true,
+      nodeOf,
+      forward: { rowDone: () => false, stepDone: () => false },
+      observedStateKeys: ["view"]
+    });
+    await boundOnlyRunNode.executeTool({ callId: "fw", toolId: "core.run_flow", value: { from: 1 } });
+    expect(seenOnlyRunNode.some((c) => c.callId === "fw.look")).toBe(false);
+  });
 });

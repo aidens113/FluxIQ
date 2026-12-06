@@ -14,4 +14,5 @@ export * from "./row-digests.ts";
 export * from "./step-folder.ts";
 export * from "./types.ts";
 export * from "./unreadable/index.ts";
+export * from "./view-lines.ts";
 export * from "./watch.ts";

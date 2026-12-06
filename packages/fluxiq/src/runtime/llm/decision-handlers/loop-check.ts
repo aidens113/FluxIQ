@@ -9,7 +9,7 @@ import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEviden
 import { automationStudioLlmEvidenceCallWritten, automationStudioLlmEvidenceRetriesLater, type AutomationStudioLlmEvidenceRepeatedOutcome } from "../repeat-guard/index.ts";
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_STEERED_CODE,
-  automationStudioLlmLoopChatWords, automationStudioLlmLoopDigest, automationStudioLlmLoopMeaningfulInput, automationStudioLlmLoopRowBound, automationStudioLlmLoopRowDigests, automationStudioLlmLoopSteerNote, automationStudioLlmLoopStepFolder,
+  automationStudioLlmLoopChatWords, automationStudioLlmLoopDigest, automationStudioLlmLoopMeaningfulInput, automationStudioLlmLoopRowBound, automationStudioLlmLoopRowDigests, automationStudioLlmLoopSteerNote, automationStudioLlmLoopStepFolder, automationStudioLlmLoopViewLineDigests,
   type AutomationStudioLlmLoopAmendment, type AutomationStudioLlmLoopCall, type AutomationStudioLlmLoopFinding
 } from "../repeat-guard/loop-detection/index.ts";
 import { automationStudioLlmEvidenceReplayFacts } from "./replay-facts.ts";
@@ -88,12 +88,16 @@ export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmE
   const { readRowsKey } = context.input;
   const rows = automationStudioLlmLoopRowDigests(execution, readRowsKey);
   if (rows && execution.effectApplied) context.repeats.clearTool?.("core.set_result_processing");
+  const explicitLasting = automationStudioFlowDraftDeclaresLasting(decision.input.consequences);
+  const view = execution.evidence && typeof execution.evidence === "object" && !Array.isArray(execution.evidence) ? execution.evidence.view : undefined;
+  const viewLines = automationStudioLlmLoopViewLineDigests(view);
   const call: AutomationStudioLlmLoopCall = {
     callId: decision.callId, toolId: decision.toolId, input: decision.input, context: context.contextOf(decision.toolId), stateBefore, stateAfter, effect,
-    effectApplied: execution.effectApplied, refused, ...(execution.resultCode ? { resultCode: execution.resultCode } : {}), ...(rows ? { rows } : {}), answer: automationStudioLlmLoopDigest(answer),
+    effectApplied: execution.effectApplied, refused, ...(execution.resultCode ? { resultCode: execution.resultCode } : {}), ...(rows ? { rows } : {}), ...(viewLines ? { viewLines } : {}), answer: automationStudioLlmLoopDigest(answer),
     ...(ranWith ? { ranAs: ranWith } : {}), ...(targetWords !== undefined ? { targetWords } : {}), ...placeOf(returned),
     // Stated lasting: what the call declared it would lastingly do, or an act of the instruction it says it does.
-    ...(automationStudioFlowDraftDeclaresLasting(decision.input.consequences) || decision.act !== undefined ? { lasting: true } : {}),
+    ...(explicitLasting || decision.act !== undefined ? { lasting: true } : {}),
+    ...(explicitLasting ? { explicitLasting: true } : {}),
     ...(decision.act !== undefined ? { act: decision.act } : {}), ...(decision.input.undoes !== undefined ? { undo: true } : {}), ...(automationStudioLlmLoopRowBound(decision.input) ? { rowBound: true } : {}),
     // A replay of the Flow's own steps, from whichever step: whether it changed the result or reached the end (t973).
     ...automationStudioLlmEvidenceReplayFacts(decision.toolId, decision.input, answer, refused),

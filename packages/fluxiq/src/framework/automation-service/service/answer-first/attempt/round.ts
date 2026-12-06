@@ -33,7 +33,7 @@ import { automationStudioAnswerFirstEarlierRounds } from "../earlier-rounds/inde
 import { automationStudioAnswerFirstKeep } from "./keep.ts";
 import { automationStudioAnswerFirstApplyCompletionProcessing, automationStudioAnswerFirstCompletionProcessing, automationStudioAnswerFirstResultProcessingExecutor, automationStudioAnswerFirstResultProcessingTools } from "../result-processing/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
-import { automationStudioAnswerFirstOfflineExecutor, automationStudioAnswerFirstOfflineTools } from "../offline-engine/index.ts";
+import { automationStudioAnswerFirstOfflineExecutor, automationStudioAnswerFirstOfflineFailedUnchanged, automationStudioAnswerFirstOfflineTools } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstSay } from "./say.ts";
 import { automationStudioAnswerFirstResultIntermediate } from "../result-feed/index.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
@@ -206,6 +206,16 @@ function completionEvidenceKey(run: AutomationStudioAnswerFirstAttemptRun): stri
 
 async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonObject, processing?: JsonObject, finishWithBest?: boolean): ReturnType<AutomationStudioAnswerFirstAttemptRun["completion"]["check"]> {
   const evidenceKey = completionEvidenceKey(run);
+  const offlineUnchanged = automationStudioAnswerFirstOfflineFailedUnchanged({
+    run,
+    evidenceKey,
+    declaredRefusals,
+    finishWithBest,
+    resultHolds: () => resultHolds(run),
+    sentAgain,
+    say: automationStudioAnswerFirstSay
+  });
+  if (offlineUnchanged !== undefined) return offlineUnchanged;
   // The declaration the completion carries is applied first, as the tool would apply it (`../result-processing/completion.ts`).
   const declared = automationStudioAnswerFirstApplyCompletionProcessing(run, `core.completion_processing.${run.decidedAt ?? 0}`, processing);
   if (declared && finishWithBest !== true) {

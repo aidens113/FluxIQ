@@ -9,6 +9,8 @@ export type AutomationStudioAnswerFirstOfflineStep = {
   /** The step's number in the draft. */
   step: number;
   label?: string | undefined;
+  actionId?: string | undefined;
+  target?: string | undefined;
   /** `not_covered`: the run never reached the step on this recording, so the recording says nothing of it. */
   status: "passed" | "failed" | "not_covered";
   /** Core's own words for why it failed or was not covered; never a recorded value. */

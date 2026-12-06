@@ -17,7 +17,7 @@
 import type { ClientGatewayTraceStateDomain, ClientGatewayTraceStateEngineReport, ClientGatewayTraceStateRecordedCall, ClientGatewayTraceStateReceipt } from "../../../../../client-gateway/index.ts";
 import { ClientGatewayTraceStateEngine, type ClientGatewayTraceMatcherSessionView } from "../../../../../client-gateway/index.ts";
 import type { JsonValue } from "../../../../../core/index.ts";
-import type { AutomationStudioTrialEvidenceResult } from "../../../../../flows/authoring/model/index.ts";
+import type { AutomationStudioFlowArtifact, AutomationStudioTrialEvidenceResult } from "../../../../../flows/authoring/model/index.ts";
 import { automationStudioGatewayTraceSecretInputsBound, AutomationStudioGatewayTraceRecordingInputs } from "../../../../../runtime/recording/gateway-trace/index.ts";
 import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioTrialExecutedSteps, runAutomationStudioCandidateTrial, type AutomationStudioCandidateTrialOutcome } from "../../candidate-trial/index.ts";
@@ -46,6 +46,8 @@ export type AutomationStudioOfflineStateTrialInput = Omit<AutomationStudioOfflin
   inputs?: Readonly<Record<string, unknown>> | undefined;
   /** Non-secret Flow inputs of the calling run, used only when the recording carries none. */
   fallbackInputs?: Readonly<Record<string, unknown>> | undefined;
+  /** Plan symbolic keys of optional interruption steps (no instructed acts) whose absent target may be skipped without recording a gap. */
+  excuseAbsentOptionalKeys?: ReadonlySet<string> | undefined;
 };
 
 export type AutomationStudioOfflineStateTrialRan = {
@@ -75,9 +77,11 @@ export async function runAutomationStudioOfflineStateTrial(given: AutomationStud
   const resolvedInputs = recordedInputs ?? AutomationStudioGatewayTraceRecordingInputs.withoutRunSecrets(input.fallbackInputs);
   const trialPorts = resolvedInputs === undefined ? ports : withRecordingInputs(ports, resolvedInputs);
   let executed: AutomationStudioGraphExecutionTrace | undefined;
+  let executedGraph: AutomationStudioFlowArtifact | undefined;
   const execute: typeof runAutomationStudioDetachedCandidate = async (run) => {
     const result = await (ports.execute ?? runAutomationStudioDetachedCandidate)(run);
     executed = result.trace;
+    executedGraph = result.graph;
     return result;
   };
   const session = await automationStudioOfflineTrialTraceSession(input, (clock, contractVersions) => ClientGatewayTraceStateEngine.load({
@@ -94,16 +98,39 @@ export async function runAutomationStudioOfflineStateTrial(given: AutomationStud
   }), (environment) => runAutomationStudioCandidateTrial(request, { ...trialPorts, execute, environment, now: environment.now }));
   if (session.status === "refused") return session;
   const { trial, report: engine, sessionView, normalizations, sourceEpisodeId } = session;
+  const declared = domain.normalisations.map((normalisation) => ({ field: normalisation.id, reason: normalisation.why }));
+  const executedSteps = automationStudioTrialExecutedSteps(executed?.attempts ?? []);
+  const rawStepGaps = automationStudioStateTrialStepGaps({ steps: executedSteps, commands: engine.commandActions, gaps: engine.gaps });
+  const excusedStepNumbers = excusedOptionalSteps(executedSteps, executedGraph, input.excuseAbsentOptionalKeys);
+  const keepIndices = rawStepGaps.flatMap((gap, index) => (gap.reason === "missing_transition" && gap.step !== null && excusedStepNumbers.has(gap.step) ? [] : [index]));
+  const stepGaps = keepIndices.map((index) => rawStepGaps[index]!);
+  const filteredEngine = keepIndices.length === engine.gaps.length
+    ? engine
+    : { ...engine, gaps: keepIndices.flatMap((index) => (engine.gaps[index] ? [engine.gaps[index]!] : [])) };
   const evidence = automationStudioStateTrialEvidenceResult({
     trial,
-    engine,
+    engine: filteredEngine,
     sourceEpisodeId,
     reference: input.reference,
     goalContractVersion: input.goalContractVersion ?? request.candidate.originalInstructionsDigest ?? UNBOUND_GOAL
   });
-  const declared = domain.normalisations.map((normalisation) => ({ field: normalisation.id, reason: normalisation.why }));
-  const stepGaps = automationStudioStateTrialStepGaps({ steps: automationStudioTrialExecutedSteps(executed?.attempts ?? []), commands: engine.commandActions, gaps: engine.gaps });
-  return { status: "ran", trial, evidence, engine, stepGaps, sessionView, normalizations: [...normalizations, ...declared] };
+  return { status: "ran", trial, evidence, engine: filteredEngine, stepGaps, sessionView, normalizations: [...normalizations, ...declared] };
+}
+
+function excusedOptionalSteps(
+  executedSteps: ReturnType<typeof automationStudioTrialExecutedSteps>,
+  graph: AutomationStudioFlowArtifact | undefined,
+  keys: ReadonlySet<string> | undefined
+): Set<number> {
+  const out = new Set<number>();
+  if (!keys?.size || !graph) return out;
+  const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
+  for (const [index, entry] of executedSteps.entries()) {
+    if (entry.attempt.skipped?.reason !== "target_absent") continue;
+    const key = nodesById.get(entry.attempt.nodeId)?.metadata?.bootstrapSymbolicKey;
+    if (typeof key === "string" && keys.has(key)) out.add(index + 1);
+  }
+  return out;
 }
 
 function withRecordingInputs(

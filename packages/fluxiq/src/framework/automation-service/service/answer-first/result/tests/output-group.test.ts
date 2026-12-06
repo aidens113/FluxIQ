@@ -116,7 +116,7 @@ describe("result reads of one list", () => {
     const line = port.record([page(step(5), "c5", seats("S", 3).map(({ seat, price }) => ({ seat: seat!, price: price! })), { version: narrow, place: "page=1", where: `${SHOW}&sort=price` })]);
     expect(port.outputGroup().map((each) => each.id)).toEqual(["s5"]);
     expect(seatsOf(port)).toEqual(["S1", "S2", "S3"]);
-    expect(line).toBe("result 4 → 3 rows: step 5 is a new read step and read page=1 (3); the result is now step 5's (it was step 3's).");
+    expect(line).toBe("result 4 → 3 rows: step 5 is a new read step and read page=1 (3); the result is now step 5's (it was step 3's; to combine separate reads into one result, pass recordOutput with the same datasetId and writeMode \"append\").");
     expect(port.header()).toContain("Working reads, not the answer: step 3 (1 part, 4 rows).");
   });
 

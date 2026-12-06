@@ -39,8 +39,8 @@ function countAllMarks(wire: Wire): number {
   return sys + msg;
 }
 
-describe("provider-level cache breakpoint on large core.current_view tail", () => {
-  it("uses the spare 4th breakpoint on a large core.current_view so a continuing judge receives it inside the cached prefix", async () => {
+describe("provider-level cache breakpoint handling for shifting core.current_view tail", () => {
+  it("does not put cache_control on a shifting tail core.current_view block while keeping the continuing judge prefix identical", async () => {
     const sent: Wire[] = [];
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
       sent.push(JSON.parse(String(init.body)) as Wire);
@@ -58,14 +58,14 @@ describe("provider-level cache breakpoint on large core.current_view tail", () =
     await provider.runTask(judge());
 
     const [decided, judged] = sent as [Wire, Wire];
-    expect(countAllMarks(decided)).toBe(4);
+    expect(countAllMarks(decided)).toBe(3);
     const deciderBlocks = decided.messages[0]!.content as Block[];
     const judgeBlocks = judged.messages[0]!.content as Block[];
     const viewIndex = deciderBlocks.findIndex((block) => block.text.includes('"toolId":"core.current_view"'));
     expect(viewIndex).toBeGreaterThan(0);
     expect(viewIndex).toBeLessThan(deciderBlocks.length - 1);
-    expect(deciderBlocks[viewIndex]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(judgeBlocks[viewIndex]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(deciderBlocks[viewIndex]!.cache_control).toBeUndefined();
+    expect(judgeBlocks[viewIndex]!.cache_control).toBeUndefined();
     expect(JSON.stringify(judgeBlocks.slice(0, deciderBlocks.length))).toBe(JSON.stringify(deciderBlocks));
   });
 

@@ -48,6 +48,7 @@
 // Lines said away from a call (a run's passes, the draft's own changes) are told once, with the header, in the next
 // request's fixed slot (`slot`). Nothing here caps or cuts: every page holds every row its read kept.
 import { automationStudioRecordCapturedFields, automationStudioRecordRowIdentity, parseAutomationStudioRecordProcessing, type AutomationStudioRecordProcessing, type AutomationStudioRecordProcessingAccount, type AutomationStudioRecordSchema } from "@fluxiq/contracts/automation";
+import { lowerDerivedColumnsForContract, projectDerivedColumnRows, resolveRequestedDerivedColumns } from "../../../../../runtime/flow-authoring/bootstrap/authoring/result-processing/index.ts";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { stableJson } from "../../stable-json.ts";
 import type { AutomationStudioRecordBatch } from "../../../../../engine/automation/contracts.ts";
@@ -185,6 +186,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
   /** What the latest processing of the answer did, for the judge (header); absent where nothing was declared. */
   let account: ProcessedAccount | undefined;
   let intent: AutomationStudioAnswerFirstResultIntent | undefined;
+  let nonPagingMutated = false;
   /** The latest pass's read, for the forward run's report of it (`passed`). */
   let pass: { read?: AutomationStudioAnswerFirstResultRead; call?: AutomationStudioAnswerFirstRowCall } | undefined;
   const said: string[] = [];
@@ -473,11 +475,16 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
         // whether it shows a pager at all (`./list-pager.ts`); any other call that read nothing changes nothing.
         const move = automationStudioAnswerFirstListMoveOf(answer.evidence);
         if (move?.verdict === "moved") places.moved(move.listKey);
+        else if (!move && answer.effectApplied === true && answer.draft?.effect !== "observe") nonPagingMutated = true;
         const paging = [...(move ? automationStudioAnswerFirstListMovePaging(port.ledger(), move) : []), ...automationStudioAnswerFirstListPagerEvents(answer.evidence)];
         return paging.length ? record(paging, before) : undefined;
       }
       const now = intent;
       intent = undefined;
+      const appliesToDraft = now?.kind === "rerun" || (now?.kind === "add" && !now.intermediate);
+      const resetPriorSlices = appliesToDraft && nonPagingMutated;
+      if (appliesToDraft) nonPagingMutated = false;
+      const scopedRead = resetPriorSlices ? { ...read, resetPriorSlices: true } : read;
       if (now?.kind === "rerun") {
         workingOnlySteps.delete(idOf(now.step));
         if (now.step.callId !== undefined) workingOnlySteps.delete(now.step.callId);
@@ -490,7 +497,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
           return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: true }, call.value), read: places.spotted(read, call.callId) }], before, call);
         }
         declare(call.callId, call.value);
-        const line = record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(read, call.callId) }], before, call);
+        const line = record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value), read: places.spotted(scopedRead, call.callId) }], before, call);
         const afterOutput = port.outputGroup().at(-1);
         const outputReset = beforeOutput !== undefined && (afterOutput === undefined || afterOutput.id !== beforeOutput.id || afterOutput.version !== beforeOutput.version);
         if (outputReset && stage.active()) {
@@ -501,7 +508,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
         return line;
       }
       if (now?.kind === "rerun") declare(idOf(now.step), call.value);
-      if (now?.kind === "rerun") return record([{ kind: "page", step: refOf(now.step), read: places.spotted(read, idOf(now.step)) }], before, call);
+      if (now?.kind === "rerun") return record([{ kind: "page", step: refOf(now.step), read: places.spotted(scopedRead, idOf(now.step)) }], before, call);
       return record([{ kind: "look", read }], before);
     },
     passed(step, steps, answer) {
@@ -645,7 +652,8 @@ function renamedOf(group: readonly { reads: { fields: JsonObject } }[]): Record<
 
 function processed(rows: readonly JsonObject[], columns: readonly string[], declared: unknown, retainedSchema: AutomationStudioRecordSchema | undefined, now: number, identity?: readonly string[]): { rows: JsonObject[]; columns: { id: string; label: string }[]; account?: ProcessedAccount; refusal?: string } {
   const schema = retainedSchema ?? automationStudioAnswerFirstReadSchema(rows);
-  const parsed = schema ? parseAutomationStudioRecordProcessing(declared, schema) : undefined;
+  const lowered = declared === undefined ? undefined : lowerDerivedColumnsForContract(declared);
+  const parsed = schema && lowered ? parseAutomationStudioRecordProcessing(lowered.process, schema) : undefined;
   if (declared !== undefined && (!schema || !parsed?.ok)) return { rows: [], columns: [], refusal: `The saved data processing cannot be applied to the retained schema: ${parsed && !parsed.ok ? parsed.issues.join(", ") : "captured schema missing"}. Repair the field binding or capture the missing evidence; no unfiltered answer has been substituted.` };
   // Rows read by several extractions of one list are one row on the fields they share, or the asked columns among them
   // (`./shared-fields.ts`, t1091), where no dedupe was declared; the declaration as the judge is shown it stays the model's.
@@ -655,17 +663,21 @@ function processed(rows: readonly JsonObject[], columns: readonly string[], decl
     return { ...process, dedupe: { by: [...by] } };
   };
   const made = declared !== undefined && schema && parsed?.ok ? automationStudioAnswerFirstProcessedRows(rows, schema, keyed(parsed.processing), now) : undefined;
-  const shaped = made ? made.rows : identity?.length ? onceBy(rows, columns.length && columns.every((id) => identity.includes(id)) ? columns : identity) : wholeOnce(rows);
-  const asked = made && parsed?.ok && parsed.processing.columns ? parsed.processing.columns : undefined;
+  const effectiveColumns = parsed?.ok && schema ? resolveRequestedDerivedColumns(lowered?.requestedColumns, parsed.processing, schema) : undefined;
+  const effectiveProcessing = parsed?.ok && effectiveColumns ? { ...parsed.processing, columns: [...effectiveColumns] } : parsed?.ok ? parsed.processing : undefined;
+  const shaped = made
+    ? (effectiveColumns ? projectDerivedColumnRows({ rows: made.rows, retainedRows: made.retainedRows, derive: parsed!.ok ? parsed!.processing.derive : undefined, columns: effectiveColumns, now }) : made.rows)
+    : identity?.length ? onceBy(rows, columns.length && columns.every((id) => identity.includes(id)) ? columns : identity) : wholeOnce(rows);
+  const asked = effectiveColumns ?? (made && parsed?.ok && parsed.processing.columns ? parsed.processing.columns : undefined);
   const shown = asked ?? columns;
   // Dedupe compares the original whole rows before narrowing the answer. Two listings differing in an unasked
   // column remain two listings; a declared dedupe (including false) and sort run against those full rows too.
   // The kept rows' own values that processing read stay beside the asked columns for the judge (`./kept-key-rows.ts`, t1072).
-  const keptRows = made && parsed?.ok ? automationStudioAnswerFirstKeptKeyRows(made.retainedRows, parsed.processing, shown, now) : undefined;
+  const keptRows = made && effectiveProcessing ? automationStudioAnswerFirstKeptKeyRows(made.retainedRows, effectiveProcessing, shown, now) : undefined;
   return {
     rows: shaped.map((row) => Object.fromEntries(shown.filter((column) => Object.hasOwn(row, column)).map((column) => [column, row[column]!]))),
     columns: shown.map((id) => ({ id, label: id })),
-    ...(made && parsed?.ok ? { account: { declared: parsed.processing, account: made.account, ...(keptRows ? { keptRows } : {}) } } : {})
+    ...(made && effectiveProcessing ? { account: { declared: effectiveProcessing, account: made.account, ...(keptRows ? { keptRows } : {}) } } : {})
   };
 }
 

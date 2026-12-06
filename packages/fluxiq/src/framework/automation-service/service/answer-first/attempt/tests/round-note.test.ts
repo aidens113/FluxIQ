@@ -141,3 +141,40 @@ describe("the notes a round is told", () => {
     expect(words[0]?.worked?.length).toBeLessThan(400_000);
   });
 });
+
+describe("failing step identity in core.attempt_note", () => {
+  it("carries stoppedLabel, stoppedActionId, and stoppedTarget alongside stoppedAt for saved flow failures", () => {
+    const run = {
+      ...runThatFailed({
+        position: 4,
+        happened: "That step's control was not found.",
+        label: "example.press (Next slice)",
+        actionId: "example.press",
+        target: "Next slice"
+      } as unknown as { position: number; happened: string })
+    } as unknown as AutomationStudioAnswerFirstAttemptRun;
+    run.flowRun = {
+      outcome: {
+        kind: "ran",
+        steps: [
+          { position: 1, ran: true, label: "example.read (Items)" },
+          { position: 4, ran: "failed", label: "example.press (Next slice)", actionId: "example.press", target: "Next slice" }
+        ],
+        failing: {
+          position: 4,
+          happened: "That step's control was not found.",
+          label: "example.press (Next slice)",
+          actionId: "example.press",
+          target: "Next slice"
+        }
+      }
+    } as unknown as AutomationStudioAnswerFirstAttemptRun["flowRun"];
+    const note = automationStudioAnswerFirstRoundNote(run, undefined);
+    expect(note?.flowRun).toMatchObject({
+      stoppedAt: 4,
+      stoppedLabel: "example.press (Next slice)",
+      stoppedActionId: "example.press",
+      stoppedTarget: "Next slice"
+    });
+  });
+});

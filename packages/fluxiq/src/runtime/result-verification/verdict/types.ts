@@ -4,6 +4,8 @@ import type { AutomationStudioRequestWording } from "../request-rows/index.ts";
 
 export type AutomationStudioResultVerdictInput = {
   summary: AutomationStudioRunResultSummary;
+  /** Optional full summary (carrying `columnLabels`, `reads`, `resultEvidence`) used to resolve derived/aliased yes citations. */
+  citationSummary?: (AutomationStudioRunResultSummary & { columnLabels?: Record<string, string> | undefined }) | undefined;
   /** The diagnosis fields the verification call returned, when it returned any. */
   diagnosis?: AutomationStudioLlmDiagnosisFields | undefined;
   /**

@@ -122,7 +122,10 @@ export function automationStudioLlmRunFlowBinding(loop: RunFlowLoop): {
     && !tools.some((tool) => tool.toolId === AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID);
   const executeTool = loop.executeTool;
   // The loop's own free look, which a forward run takes again when it ends (`./flow-part.ts`).
-  const opening = Array.isArray(tools) ? tools.find((tool) => tool.initialObservation !== undefined) : undefined;
+  const opening = Array.isArray(tools)
+    ? tools.find((tool) => tool.effect === "observe" && tool.initialObservation !== undefined)
+      ?? tools.find((tool) => tool.initialObservation !== undefined && (tool.toolId !== "core.run_node" || typeof tool.initialObservation.input.node === "string"))
+    : undefined;
   const look = loop.forward && opening?.initialObservation && loop.observedStateKeys?.length ? { toolId: opening.toolId, input: opening.initialObservation.input, observedStateKeys: loop.observedStateKeys } : undefined;
   return {
     tools: adds ? [...tools, automationStudioLlmRunFlowTool(loop.forward !== undefined)] : tools,

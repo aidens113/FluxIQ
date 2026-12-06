@@ -55,7 +55,15 @@ function folded(step: AutomationStudioAnswerFirstOfflineStep, fold: Fold): boole
 }
 
 function stepView(step: AutomationStudioAnswerFirstOfflineStep): JsonObject {
-  return { step: step.step, ...(step.label ? { label: step.label } : {}), status: step.status, ...(step.why ? { why: step.why } : {}), ...(step.rowsOut === undefined ? {} : { rowsOut: step.rowsOut }) };
+  return {
+    step: step.step,
+    ...(step.label ? { label: step.label } : {}),
+    ...(step.actionId && step.status === "failed" ? { actionId: step.actionId } : {}),
+    ...(step.target && step.status === "failed" ? { target: step.target } : {}),
+    status: step.status,
+    ...(step.why ? { why: step.why } : {}),
+    ...(step.rowsOut === undefined ? {} : { rowsOut: step.rowsOut })
+  };
 }
 
 function charactersOf(view: JsonObject): number {

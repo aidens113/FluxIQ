@@ -117,4 +117,44 @@ describe("core.set_result_processing", () => {
     expect(evidence.coverage).toEqual({ complete: true, allPartsCaptured: true });
     expect(String(evidence.note)).toContain("All source rows across all parts were captured (coverage.complete: true); no paging call is needed.");
   });
+
+  it("allows columns to project derived columns declared in the same set_result_processing spec", () => {
+    const scoreSchema: AutomationStudioRecordSchema = {
+      schemaVersion: "0.1",
+      fields: [
+        { id: "title", label: "Title", valueType: "string" },
+        { id: "raw_score_cell", label: "Score", valueType: "string" }
+      ]
+    };
+    const scoreRows: JsonObject[] = [
+      { title: "First item", raw_score_cell: "42 points" },
+      { title: "Top item", raw_score_cell: "180 points" }
+    ];
+    const call = automationStudioLlmSetResultProcessing({
+      value: {
+        process: {
+          derive: [{ id: "points_num", from: "raw_score_cell", as: "number" }],
+          sort: [{ field: "points_num", order: "desc" }],
+          columns: ["title", "points_num"]
+        }
+      },
+      held: undefined,
+      rowsOf: () => ({ datasetId: "scored", schema: scoreSchema, rows: scoreRows })
+    });
+    expect(call.answer.evidence).toMatchObject({
+      ok: true,
+      kept: 2,
+      rows: [
+        { title: "Top item", points_num: 180 },
+        { title: "First item", points_num: 42 }
+      ]
+    });
+    expect(call.held).toEqual({
+      [AUTOMATION_STUDIO_FLOW_DRAFT_RESULT_KEY]: {
+        derive: [{ id: "points_num", from: "raw_score_cell", as: "number" }],
+        sort: [{ field: "points_num", order: "desc" }],
+        columns: ["title", "points_num"]
+      }
+    });
+  });
 });

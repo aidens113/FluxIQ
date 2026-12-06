@@ -2,11 +2,12 @@ import { environmentNodeParamSites } from "@fluxiq/contracts/environment-nodes";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../runtime/llm/index.ts";
 import { environmentChangedLines } from "./changed-lines.ts";
 import { environmentChosen } from "./chosen.ts";
+import { environmentDismissedInterruption } from "./interruption.ts";
 import { environmentLine } from "./line.ts";
 import type { EnvironmentDraftFactsCall } from "./of-call.ts";
 
 /** What a call's two views say of it, as Core's draft statement carries it. */
-export type EnvironmentDraftFacts = Pick<NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]>, "control" | "changed" | "toggle" | "chosen">;
+export type EnvironmentDraftFacts = Pick<NonNullable<AutomationStudioLlmEvidenceToolExecutionResult["draft"]>, "control" | "changed" | "toggle" | "chosen" | "interruption">;
 
 /**
  * The facts of one call, from the view it found and the one it left, both
@@ -26,5 +27,6 @@ export function environmentDraftFacts(input: EnvironmentDraftFactsCall): Environ
   const changed = environmentChangedLines(environment, views, Object.values(nodes));
   const toggle = environmentChosen.toggle(environment, views, target, typeof first?.value === "string" ? first.value : undefined);
   const chosen = environmentChosen.standing(environment, views.before);
-  return { ...said, ...(changed === undefined ? {} : { changed }), ...(toggle === undefined ? {} : { toggle }), ...(chosen === undefined ? {} : { chosen }) };
+  const interruption = environmentDismissedInterruption({ environment, views, target, changed, toggle });
+  return { ...said, ...(changed === undefined ? {} : { changed }), ...(toggle === undefined ? {} : { toggle }), ...(chosen === undefined ? {} : { chosen }), ...(interruption ? { interruption } : {}) };
 }

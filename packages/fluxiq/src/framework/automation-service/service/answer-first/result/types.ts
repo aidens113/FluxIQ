@@ -42,6 +42,8 @@ export type AutomationStudioAnswerFirstResultRead = {
   completeCoverage?: boolean | undefined;
   /** Copied from an earlier attempt's result by a carry-on, not read in this attempt. */
   carried?: boolean;
+  /** True when a non-paging state mutation preceded this fresh first-slice read, clearing stale prior slices. */
+  resetPriorSlices?: boolean | undefined;
 };
 
 /**

@@ -3,12 +3,13 @@ import type { JsonObject, JsonValue } from "../../core/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/index.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID,
-  automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftSettleLoopCovered,
+  automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftDeclaresLasting, automationStudioFlowDraftSettleLoopCovered,
   automationStudioFlowDraftReplaySignature, automationStudioFlowDraftStepCopy,
   automationStudioFlowDraftStepIsAction,
   automationStudioFlowDraftStepIsProposable, automationStudioFlowDraftStepWordsOf, automationStudioFlowDraftSetRoutePlaces, automationStudioFlowDraftStepId,
   type AutomationStudioFlowDraftStep
 } from "../flow-authoring/draft/index.ts";
+import { automationStudioLlmLoopViewLineDigests } from "./repeat-guard/index.ts";
 import {
   AutomationStudioLlmDecisionContextRecorder,
   automationStudioLlmDecisionContextShown,
@@ -437,6 +438,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     accounting.evidenceBytes += evidenceBytes;
     // A call that ran with the values its bindings resolved to keeps the bindings on its step (`./evidence-loop/bound-record.ts`, t1144).
     const record = decision.bound ? automationStudioLlmEvidenceBoundRecord(callRecord(tool, decision.input, execution), decision.bound) : callRecord(tool, decision.input, execution);
+    // A call ran, wait on its view lines and repeat accounting:
+    const outcomeViewLines = automationStudioLlmLoopViewLineDigests(typeof value === "object" && value !== null && !Array.isArray(value) ? value.view : undefined);
+    const explicitLasting = automationStudioFlowDraftDeclaresLasting(decision.input.consequences);
     // A refused look looked at nothing, so its identical retry is not answered from it (`repeat-policy.ts`); the repeat guard refuses it on an unchanged page instead
     // (`repeat-guard/outcomes.ts`). Both doors open: the signature and the tool's latest observation. A refused action is held until the next call (`./refused-action-retest.ts`).
     const lookRefused = automationStudioLlmEvidenceLookWasRefused({ evidence: value, effect: record.effect, effectApplied });
@@ -446,7 +450,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // An action this build saw only look and propose nothing: what withdrawal withholds.
     if (record.effect === "mutate") { counters.attemptEpoch += 1; if (effectApplied) counters.mutationEpoch += 1; }
     // What this call did on the page it found: a call that failed or changed nothing is not made again there; a rerun sent as a check, or one whose place was unreachable, is no attempt of its input (`repeat-guard/outcomes.ts`).
-    handling.repeats.recorded({ callId, toolId: decision.toolId, input: decision.input, stateBefore, stateAfter, effect: record.effect, proposes: record.proposes ?? record.effect === "mutate", effectApplied, refused: typeof value === "object" && value !== null && !Array.isArray(value) && value.ok === false, resultCode, resultReason: execution.resultReason, failure: execution.failure, personNeeded: execution.personNeeded, ownRetestBound: execution.ownRetestBound, answer: JSON.stringify(value), ...(rerunChecked ? { checked: true } : {}), ...(rerunAt?.kind === "unreachable" ? { unrun: true } : {}) });
+    handling.repeats.recorded({ callId, toolId: decision.toolId, input: decision.input, stateBefore, stateAfter, effect: record.effect, proposes: record.proposes ?? record.effect === "mutate", effectApplied, refused: typeof value === "object" && value !== null && !Array.isArray(value) && value.ok === false, resultCode, resultReason: execution.resultReason, failure: execution.failure, personNeeded: execution.personNeeded, ownRetestBound: execution.ownRetestBound, answer: JSON.stringify(value), ...(outcomeViewLines ? { viewLines: outcomeViewLines } : {}), ...(explicitLasting ? { explicitLasting: true } : {}), ...(rerunChecked ? { checked: true } : {}), ...(rerunAt?.kind === "unreachable" ? { unrun: true } : {}) });
     if (!lookRefused && automationStudioLlmEvidenceLookNeedsAttempt(tool, mutableTools)) {
       observationEpochs.set(tool.toolId, counters.attemptEpoch);
       latestObservations.set(tool.toolId, callId);

@@ -44,6 +44,7 @@ import { automationStudioFlowDraftMarkAfterResult } from "./after-result.ts";
 import { automationStudioFlowDraftMarkDeadEnds } from "./dead-end.ts";
 import { automationStudioFlowDraftIsFrameworkStep } from "./framework-step.ts";
 import { automationStudioFlowDraftMark } from "./mark.ts";
+import { automationStudioFlowDraftMarkOrphanedDismissals } from "./orphaned-dismiss.ts";
 import { automationStudioFlowDraftMarkSupersededLoops } from "./superseded-loop.ts";
 import { automationStudioFlowDraftResultReads } from "./result-reads.ts";
 import { automationStudioFlowDraftComposeUndone } from "./undone.ts";
@@ -84,6 +85,7 @@ export function automationStudioFlowDraftCompose(input: {
     const reason = leftOutBeforeReads(step);
     automationStudioFlowDraftMark(step, reason ?? "in");
   }
+  automationStudioFlowDraftMarkOrphanedDismissals(ordered, framework);
   const resultReads = markReads(ordered, framework, input, ruled);
   automationStudioFlowDraftComposeUndone(ordered, framework);
   automationStudioFlowDraftMarkDeadEnds(ordered, framework, resultReads);

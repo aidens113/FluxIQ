@@ -59,8 +59,9 @@ export function automationStudioResultVerdict(input: AutomationStudioResultVerdi
     // What the yes cited it checked, held to Core's record of the stored rows (`../cited-yes/`, t810); nothing where it cited none.
     // And where the caller asks, the yes stands on the rows held: cited, and counted as the site shows the answer (`../cited-yes/records-yes.ts`, t875). Its sentences lead.
     const prose = input.proseAnswer === true && !input.askedColumns?.length;
-    const onRows = input.yesOnRows ? automationStudioResultRecordsYesRefuted(input.summary, input.diagnosis, input.summaryText, input.askedColumns, prose) : [];
-    const cited = prose && !onRows.length ? undefined : automationStudioResultYesCitations(input.summary, input.diagnosis?.checked);
+    const citationSource = input.citationSummary ?? input.summary;
+    const onRows = input.yesOnRows ? automationStudioResultRecordsYesRefuted(citationSource, input.diagnosis, input.summaryText, input.askedColumns, prose) : [];
+    const cited = prose && !onRows.length ? undefined : automationStudioResultYesCitations(citationSource, input.diagnosis?.checked);
     const citations = onRows.length ? { cited: cited?.cited ?? 0, refuted: [...onRows, ...(cited?.refuted ?? [])] } : cited;
     const yesCitations = citations ? { yesCitations: citations } : {};
     const advised = input.diagnosis?.patchNeeded === true;

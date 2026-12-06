@@ -99,4 +99,53 @@ describe("automationStudioResultYesCitations", () => {
       expect(automationStudioResultYesCitations(four, [{ row: "Fish Pie", column: "minutes", value: "70" }])?.refuted).toEqual([]);
     });
   });
+
+  it("matches cited column names against aliased, labelled, and derived columns (Wave 5 HN Attempt 2)", () => {
+    const derivedSummary = {
+      schemaVersion: "automation-studio.run-result-summary.v1",
+      totalRecordCount: 2,
+      totalRefusedCount: 0,
+      totalRowsMissingRequired: 0,
+      recordSetCount: 1,
+      recordSets: [{
+        datasetId: "d1",
+        recordCount: 2,
+        refusedCount: 0,
+        missingRequiredColumns: [],
+        truncated: false,
+        columns: ["title", "td_subtext_subline_score"],
+        sampleRows: [
+          { title: "Show Tool A", td_subtext_subline_score: "142 points" },
+          { title: "Show Tool B", td_subtext_subline_score: "85 points" }
+        ]
+      }],
+      columnLabels: { td_subtext_subline_score: "points" },
+      resultEvidence: {
+        processing: {
+          declared: {
+            derive: [{ id: "points_num", from: "td_subtext_subline_score", transform: "number" }]
+          },
+          keptRows: [
+            { title: "Show Tool A", points_num: 142 },
+            { title: "Show Tool B", points_num: 85 }
+          ]
+        }
+      },
+      flowShape: [{ nodeId: "n1", definitionId: "extract" }],
+      withheld: false
+    } as unknown as AutomationStudioRunResultSummary;
+
+    const matched = automationStudioResultYesCitations(derivedSummary, [
+      { row: "Show Tool A", column: "points", value: "142 points" },
+      { row: "Show Tool B", column: "points_num", value: "85" },
+      { row: "Show Tool A", column: "points", value: "142" }
+    ]);
+    expect(matched).toEqual({ cited: 3, refuted: [] });
+
+    const wrongValue = automationStudioResultYesCitations(derivedSummary, [
+      { row: "Show Tool A", column: "points", value: "999" }
+    ]);
+    expect(wrongValue?.refuted).toHaveLength(1);
+    expect(wrongValue?.refuted[0]).toContain("does not hold the value cited");
+  });
 });

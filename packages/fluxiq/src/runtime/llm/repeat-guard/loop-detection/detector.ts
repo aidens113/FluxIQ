@@ -143,12 +143,15 @@ export function automationStudioLlmLoopDetector(options: {
   const visited = new Set<string>();
   const landed = new Set<string>();
   const rowsSeen = new Set<string>();
+  const viewLinesSeen = new Set<string>();
+  let lastViewLineCount: number | undefined;
+  let viewProgressCount = 0;
   const draftsStoodAt = new Set<string>();
   const contextsSeen = new Map<string, Set<string>>();
   const near = new Map<string, NearEntry>();
   const amendmentsLed = new Map<string, string>();
   // Each call that succeeded, by how it was asked: how often with the same result, where the rows and drafts stood, and when it last ran.
-  const successes = new Map<string, { runs: number; answer: string | undefined; code: string | undefined; after: string | undefined; place: string | undefined; rowsAt: number; draftsAt: number; tick: number; toolId: string; callId: string }>();
+  const successes = new Map<string, { runs: number; answer: string | undefined; code: string | undefined; after: string | undefined; place: string | undefined; rowsAt: number; viewAt: number; draftsAt: number; tick: number; toolId: string; callId: string }>();
   let tick = 0;
   // Replays of the Flow's own steps since the result last changed or a completion was tried, from any step; and whether one has reached the end since (header, "A replay again").
   let replays: { runs: number; ended: boolean; toolId: string; callId: string } | undefined;
@@ -156,7 +159,7 @@ export function automationStudioLlmLoopDetector(options: {
   const ranAsHere = new Map<string, string>();
   /** Calls that did nothing and said which act they stand for, by act, whatever page they came from: a page that moves by itself is no way round one (header). */
   const heldActs = new Map<string, { runs: number; rowsAt: number }>();
-  const acts = new Map<string, { times: number; rowsAt: number; toolId: string; callId: string; asked: number | undefined }>();
+  const acts = new Map<string, { times: number; rowsAt: number; viewAt: number; toolId: string; callId: string; asked: number | undefined }>();
   const actsWritten = new Map<string, { act: string; targetWords: string | undefined; place: string | undefined }>();
   // Where the work stands, as the last call that said left it.
   let place: string | undefined;
@@ -226,7 +229,7 @@ export function automationStudioLlmLoopDetector(options: {
     actRepeats(toolId, input, context, targetWords) {
       const written = actsWritten.get(callKey(toolId, input, context));
       const act = written ? acts.get(written.act) : undefined;
-      if (!written || !act || act.times < Math.max(AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT, act.asked ?? 0) || act.rowsAt !== rowsSeen.size) return undefined;
+      if (!written || !act || act.times < Math.max(AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT, act.asked ?? 0) || act.rowsAt !== rowsSeen.size || act.viewAt !== viewProgressCount) return undefined;
       // This is another place, or the domain now names something else under this handle: another target.
       if (place !== written.place) return undefined;
       const named = written.targetWords === undefined ? undefined : targetWords();
@@ -238,7 +241,7 @@ export function automationStudioLlmLoopDetector(options: {
       const written = callKey(toolId, input, context);
       const key = ranAsHere.get(at(written, page)) ?? written;
       const succeeded = successes.get(key);
-      if (succeeded && succeeded.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT && succeeded.rowsAt === rowsSeen.size && succeeded.draftsAt === draftsStoodAt.size && tick - succeeded.tick < AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW) return successFinding(succeeded);
+      if (succeeded && succeeded.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT && succeeded.rowsAt === rowsSeen.size && succeeded.viewAt === viewProgressCount && succeeded.draftsAt === draftsStoodAt.size && tick - succeeded.tick < AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW) return successFinding(succeeded);
       // Another replay, from whichever step, while replays have stood still: the finding it would continue.
       if (replays && replays.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_REPLAY_AT && toolId === replays.toolId) return replayFinding(replays);
       if (lifted(key, page, toolId)) return undefined;
@@ -264,6 +267,16 @@ export function automationStudioLlmLoopDetector(options: {
       if (call.stateAfter !== undefined) visited.add(call.stateAfter);
       const newRows = (call.rows ?? []).filter((row) => !rowsSeen.has(row)).length > 0;
       for (const row of call.rows ?? []) rowsSeen.add(row);
+      const incomingViewLines = call.viewLines ?? [];
+      const unseenViewLines = !call.refused && call.effectApplied ? incomingViewLines.filter((line) => !viewLinesSeen.has(line)).length : 0;
+      const viewGrew = !call.refused && call.effectApplied && incomingViewLines.length > 0 && lastViewLineCount !== undefined
+        && (unseenViewLines >= 2 || (incomingViewLines.length > lastViewLineCount && unseenViewLines >= 1));
+      const viewAdvanceProgress = viewGrew && call.explicitLasting !== true;
+      if (viewAdvanceProgress) viewProgressCount += 1;
+      if (!call.refused && incomingViewLines.length > 0) {
+        for (const line of incomingViewLines) viewLinesSeen.add(line);
+        lastViewLineCount = incomingViewLines.length;
+      }
       const newDraft = call.draftKey !== undefined && !draftsStoodAt.has(call.draftKey) && draftsStoodAt.size > 0;
       if (call.draftKey !== undefined) {
         startingDraft ??= call.draftKey;
@@ -285,14 +298,19 @@ export function automationStudioLlmLoopDetector(options: {
         actsWritten.clear();
       } else if (call.lasting === true && call.effectApplied && !call.refused && call.exempt !== true && call.rowBound !== true) {
         const act = automationStudioLlmLoopDigest([key, place ?? written]);
-        const earlier = acts.get(act);
-        const again = earlier !== undefined && earlier.rowsAt === rowsSeen.size;
-        const times = again ? earlier.times + 1 : 1;
-        // Read at the target's first landing and kept: a later call naming another act does not raise it.
-        const asked = earlier ? earlier.asked : wholeCount(askedRepeats?.({ toolId: call.toolId, input: call.input, ...(call.act !== undefined ? { act: call.act } : {}) }));
-        acts.set(act, { times, rowsAt: rowsSeen.size, toolId: call.toolId, callId: call.callId, asked });
-        actsWritten.set(written, { act, targetWords: call.targetWords, place });
-        if (times >= AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT && times > (asked ?? 0)) sameAct = { pattern: "same_act", repeats: times, toolIds: [call.toolId], unchanged: ["rows"], callId: call.callId };
+        if (viewAdvanceProgress) {
+          acts.delete(act);
+          actsWritten.delete(written);
+        } else {
+          const earlier = acts.get(act);
+          const again = earlier !== undefined && earlier.rowsAt === rowsSeen.size && earlier.viewAt === viewProgressCount;
+          const times = again ? earlier.times + 1 : 1;
+          // Read at the target's first landing and kept: a later call naming another act does not raise it.
+          const asked = earlier ? earlier.asked : wholeCount(askedRepeats?.({ toolId: call.toolId, input: call.input, ...(call.act !== undefined ? { act: call.act } : {}) }));
+          acts.set(act, { times, rowsAt: rowsSeen.size, viewAt: viewProgressCount, toolId: call.toolId, callId: call.callId, asked });
+          actsWritten.set(written, { act, targetWords: call.targetWords, place });
+          if (times >= AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT && times > (asked ?? 0)) sameAct = { pattern: "same_act", repeats: times, toolIds: [call.toolId], unchanged: ["rows"], callId: call.callId };
+        }
       }
       if (call.placeAfter !== undefined) place = call.placeAfter;
       // A success again: counted over every call that went through, progress or not, because what makes it work look like progress is the very act or page it landed (header).
@@ -302,9 +320,9 @@ export function automationStudioLlmLoopDetector(options: {
       if (call.refused || call.exempt === true || look || call.fix === true || call.answer === undefined) successes.delete(key);
       else {
         const before = successes.get(key);
-        const same = before !== undefined && !newRows && before.rowsAt === rowsSeen.size && before.draftsAt === draftsStoodAt.size && before.place === call.placeAfter
+        const same = before !== undefined && !newRows && !viewAdvanceProgress && before.rowsAt === rowsSeen.size && before.viewAt === viewProgressCount && before.draftsAt === draftsStoodAt.size && before.place === call.placeAfter
           && (before.answer === call.answer || (call.stateAfter !== undefined && before.after === call.stateAfter && before.code === call.resultCode));
-        const entry = { runs: same ? before.runs + 1 : 1, answer: call.answer, code: call.resultCode, after: call.stateAfter, place: call.placeAfter, rowsAt: rowsSeen.size, draftsAt: draftsStoodAt.size, tick, toolId: call.toolId, callId: call.callId };
+        const entry = { runs: same ? before.runs + 1 : 1, answer: call.answer, code: call.resultCode, after: call.stateAfter, place: call.placeAfter, rowsAt: rowsSeen.size, viewAt: viewProgressCount, draftsAt: draftsStoodAt.size, tick, toolId: call.toolId, callId: call.callId };
         successes.set(key, entry);
         if (entry.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT) sameSuccess = successFinding(entry);
       }
@@ -321,7 +339,7 @@ export function automationStudioLlmLoopDetector(options: {
       }
       // A success again of the same replay is the same finding, told once.
       if (replayAgain) sameSuccess = undefined;
-      const progressed = !sameAct && !sameSuccess && !replayAgain && (newState || newRows || newDraft || newContext || newAct);
+      const progressed = !sameAct && !sameSuccess && !replayAgain && (newState || newRows || viewAdvanceProgress || newDraft || newContext || newAct);
       let sameFix: AutomationStudioLlmLoopFinding | undefined;
       if (call.fix === true) {
         // Only a submission known not to have worked: one accepted and never judged may well come back.

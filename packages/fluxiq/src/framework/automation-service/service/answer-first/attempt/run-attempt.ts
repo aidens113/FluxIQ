@@ -66,7 +66,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { AutomationStudioAttemptActRecord } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import { automationStudioAnswerFirstKeepBackJudge } from "../../../../../runtime/answer-first/attempt-purse/index.ts";
-import { automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioFlowDraftFlowSignature, automationStudioFlowDraftStepIsProposed, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { automationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import { AUTOMATION_STUDIO_PERMISSION_ASK_TIMEOUT_MS } from "../../../../../runtime/automation-parking/index.ts";
 import { automationStudioFlowBootstrapActionPermissions, automationStudioFlowBootstrapGenerationCatch, flowBootstrapPhaseFailure } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
@@ -298,7 +298,18 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
       return automationStudioAnswerFirstOfflineCheck(run, input.offline!, { confirmed: ending === "achieved", started });
     },
     // A turn that ended on what would end the next one the same way has said so (`./rounds.ts`).
-    repair: async (note) => run.repairEnded ? undefined : await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note)),
+    repair: async (note) => {
+      if (run.repairEnded) return undefined;
+      run.offlineFailedDraft = {
+        signature: automationStudioFlowDraftFlowSignature(run.steps),
+        failingSummary: offlineFailureSummary(note)
+      };
+      try {
+        return await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note));
+      } finally {
+        run.offlineFailedDraft = undefined;
+      }
+    },
     // The Flow as it would run, and nothing a round leaves beside it: every round's opening look is a step of the draft that is no part
     // of the Flow, so a key over them all was never the same twice and the same repair was never seen to repeat (t1131 finding 5).
     draftKey: () => createHash("sha256").update(JSON.stringify([run.steps.filter(automationStudioFlowDraftStepIsProposed).map(asRun), run.resultProcessing ?? null])).digest("hex")
@@ -309,6 +320,26 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
 function asRun(step: AutomationStudioFlowDraftStep): Partial<AutomationStudioFlowDraftStep> {
   const { position: _position, iteration: _iteration, callId: _callId, resultCode: _resultCode, effectApplied: _effectApplied, stateBefore: _before, stateAfter: _after, replayed: _replayed, rerunPlace: _rerun, priorExecution: _prior, checkedCandidate: _checked, ...made } = step;
   return made;
+}
+
+function offlineFailureSummary(note: JsonObject): string {
+  const check = note.offlineCheck as JsonObject | undefined;
+  const result = check?.result as JsonObject | undefined;
+  const recordings = Array.isArray(result?.recordings) ? result.recordings : [];
+  const parts: string[] = [];
+  for (const rec of recordings) {
+    if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
+    const steps = Array.isArray((rec as JsonObject).steps) ? ((rec as JsonObject).steps as JsonObject[]) : [];
+    for (const step of steps) {
+      if (step?.status !== "failed") continue;
+      const num = typeof step.step === "number" ? `step ${step.step}` : "a step";
+      const label = typeof step.label === "string" && step.label ? ` (${step.label})` : typeof step.actionId === "string" && step.actionId ? ` (${step.actionId})` : "";
+      const target = typeof step.target === "string" && step.target && !label.includes(step.target) ? ` [${step.target}]` : "";
+      const text = `${num}${label}${target}`;
+      if (!parts.includes(text)) parts.push(text);
+    }
+  }
+  return parts.length > 0 ? parts.join(", ") : "a failing step";
 }
 
 /** Nothing was tried, so nothing is kept of it but the session it opened, which says so. A session not written costs that record, and the person is still told what to do. A carry-on tried nothing either: its press hands the row back as it was (`../carry-on/carry-on.ts`). */

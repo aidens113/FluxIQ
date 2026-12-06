@@ -10,7 +10,7 @@
 //   tell a re-read from a next page, and none is guessed from the rows.
 import type { AutomationStudioAnswerFirstResultPage } from "./types.ts";
 
-const NUMBERED_PLACE = /^(page|offset)=(\d+)$/u;
+const NUMBERED_PLACE = /^(page|offset|_?pgn)=(\d+)$/u;
 
 export function automationStudioAnswerFirstResultPlacePage(pages: readonly AutomationStudioAnswerFirstResultPage[], page: AutomationStudioAnswerFirstResultPage): AutomationStudioAnswerFirstResultPage[] {
   // The same spot is the same page read again, unless the pager named two places for it: it stands where that page stood, with the place that page had.

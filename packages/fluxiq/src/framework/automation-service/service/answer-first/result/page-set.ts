@@ -41,15 +41,32 @@ export function automationStudioAnswerFirstResultPageSet(ledger: AutomationStudi
     page.sourceStage = stage;
     automationStudioDatasetCaptureData.stage(page, stage);
   }
-  const pages = automationStudioAnswerFirstResultPlacePage(step.pages, page);
+  const firstSlice = page.place === "page=1" || page.place === "offset=0" || page.place === "_pgn=1" || page.place === "pgn=1";
+  const basePages = read.resetPriorSlices === true && firstSlice
+    ? step.pages.filter((existing) => existing.place === page.place)
+    : firstSlice && page.where !== undefined
+      ? step.pages.filter((existing) => existing.where === undefined || existing.where === page.where || !sameBasePath(existing.where, page.where!))
+      : step.pages;
+  const pages = automationStudioAnswerFirstResultPlacePage(basePages, page);
   const placed = automationStudioAnswerFirstResultWithStep(set.ledger, { ...step, pages });
-  return { ...superseded(placed, step, page), seq: set.ledger.seq + 1 };
+  return { ...superseded(placed, step, page, read.resetPriorSlices), seq: set.ledger.seq + 1 };
+}
+
+function sameBasePath(one: string, other: string): boolean {
+  const pathOf = (addr: string): string => {
+    const q = addr.indexOf("?");
+    return q >= 0 ? addr.slice(0, q) : addr;
+  };
+  return pathOf(one) === pathOf(other);
 }
 
 /** The ledger with every other step's page of the same list at the same address left out (header, t1074). */
-function superseded(ledger: AutomationStudioAnswerFirstResultLedger, holder: AutomationStudioAnswerFirstResultStep, page: AutomationStudioAnswerFirstResultPage): AutomationStudioAnswerFirstResultLedger {
+function superseded(ledger: AutomationStudioAnswerFirstResultLedger, holder: AutomationStudioAnswerFirstResultStep, page: AutomationStudioAnswerFirstResultPage, resetPriorSlices?: boolean): AutomationStudioAnswerFirstResultLedger {
   const listKey = holder.reads.listKey;
   if (listKey === undefined || page.where === undefined) return ledger;
-  const same = (other: AutomationStudioAnswerFirstResultPage): boolean => other.where === page.where && (other.place === undefined || page.place === undefined || other.place === page.place);
+  const firstSlice = page.place === "page=1" || page.place === "offset=0" || page.place === "_pgn=1" || page.place === "pgn=1";
+  const dropAllAtScope = resetPriorSlices === true && firstSlice;
+  const same = (other: AutomationStudioAnswerFirstResultPage): boolean =>
+    other.where === page.where && (dropAllAtScope || other.place === undefined || page.place === undefined || other.place === page.place);
   return { ...ledger, steps: ledger.steps.map((each) => (each.id === holder.id || each.reads.listKey !== listKey || !each.pages.some(same) ? each : { ...each, pages: each.pages.filter((other) => !same(other)) })) };
 }
