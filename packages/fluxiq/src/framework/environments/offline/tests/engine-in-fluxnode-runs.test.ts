@@ -161,6 +161,26 @@ describe("the offline engine for an environment, inside FluxNode runs", () => {
     expect(second.asked).toHaveLength(second.decisions.length + second.judgeCalls.length);
   });
 
+  it("does not end achieved when its final offline proof fails (Wave 6 MDN)", async () => {
+    const lane = await kioskLane(cleanups, redesigned());
+    await lane.run({ spec: kioskSpec() }, { script: BUY_FERRY });
+
+    // Explore the notice screen with a tight budget so post-draft offline proof finds the older recording failing (1 failed) and budget runs out before repair.
+    const unfixed = await lane.run({ name: "kiosk.night-ferry", options: { mode: "explore", budgetUsd: 0.007 } }, { script: [
+      NO_DATA,
+      (request) => kioskAction("open-ferry-2", "tap", { target: shownId(request, "Night ferry") }),
+      (request) => kioskAction("continue-2", "tap", { target: shownId(request, "Continue") }),
+      (request) => kioskAction("pay-2", "pay", { target: shownId(request, "Pay"), amount: 18 }, ["move_money"]),
+      (request) => kioskAction("done-2", "tap", { target: shownId(request, "Done") }),
+      kioskComplete("Bought one Night ferry ticket.")
+    ] });
+
+    expect(unfixed.result.offline).toMatchObject({ ran: true, verdict: "failed", passed: 0, failed: 1 });
+    expect(unfixed.result.status).toBe("budget_out");
+    expect(unfixed.result.status).not.toBe("achieved");
+    expect(unfixed.result.verdict).toEqual({ label: "unverified" });
+  });
+
   it("answers core.run_offline with no call beyond the one that asks for it", async () => {
     const lane = await kioskLane(cleanups, { screens: ticketScreens(), on: TICKET_TRANSITIONS });
     const run = await lane.run({ spec: kioskSpec() }, { script: [NO_DATA, ...buy("1"), { kind: "tool_call", callId: "check-offline", toolId: "core.run_offline", input: {} }, kioskComplete("Bought one Night ferry ticket.")] });

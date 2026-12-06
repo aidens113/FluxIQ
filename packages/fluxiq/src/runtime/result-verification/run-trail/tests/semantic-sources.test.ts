@@ -83,4 +83,21 @@ describe.each(["call", "flow"] as const)("semantic findings through the %s adapt
     expect(automationStudioResultVerdict({ summary: shown, basis: "model", diagnosis: { answersRequest: "yes" } }).verdict).toBe("unsure");
     expect(JSON.stringify(shown)).not.toContain("PRIVATE_RAW_CAPTURE");
   });
+
+  it("deduplicates repeated identical large read findings across trail entries as sameAs references (Wave 6 Social Feed)", () => {
+    const projector: AutomationStudioJudgeEvidenceProjector = (input) => {
+      const env = (input.evidence as JsonObject).evidence as JsonObject;
+      return { role: "data", evidence: { records: env.records! } };
+    };
+    const bigPayload = { records: Array.from({ length: 10 }, (_, i) => ({ title: `Feed item ${i + 1}`, body: "B".repeat(40) })) };
+    const step1 = adapted(source, bigPayload, projector);
+    const step2 = { ...adapted(source, bigPayload, projector), n: 2, callId: `${ID}.2` };
+    const privateTrail = automationStudioResultRunTrail([step1, step2], []).trail;
+    const shown = automationStudioResultSemanticTrail(privateTrail, { projectJudgeEvidence: projector, deniedEvidenceKeys: [] });
+    expect(shown.trail?.entries).toHaveLength(2);
+    const firstEvidence = (shown.trail!.entries[0]!.found as JsonObject).evidence as JsonObject;
+    const secondFound = shown.trail!.entries[1]!.found as JsonObject;
+    expect(firstEvidence.records).toEqual(bigPayload.records);
+    expect(secondFound.evidence).toEqual({ sameAs: source === "call" ? ID : "n:1" });
+  });
 });

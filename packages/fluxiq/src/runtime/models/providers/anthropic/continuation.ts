@@ -158,6 +158,8 @@ export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStu
         startView?: unknown;
         endView?: unknown;
         witnesses?: unknown;
+        citationsNotMatched?: unknown;
+        askedMissingNotVerified?: unknown;
         unreadableReply?: unknown;
       };
     };
@@ -178,23 +180,43 @@ export function automationStudioAnthropicJudgeContinuation(prefix: AutomationStu
     if (shown.length < trail.entries.length) trail.shownAbove = `${trail.entries.length - shown.length} of the attempt's calls are in its evidence above, each by the callId this trail gives, and are not repeated here.`;
     trail.entries = withLeftOutValuesRestored(trail.entries, shown);
   }
+  // Keep retry feedback out of the cached judgeBlock so repeated citation/schema checks reuse block[N] verbatim.
+  const retryFeedback = extractRetryFeedback(summary);
   const judgeBlock: TextBlock = {
     type: "text",
     text: `\n\n${JSON.stringify(payload)}`,
     ...(countMarks(prefix) < 4 ? { cache_control: { type: "ephemeral" } } : {})
   };
+  const feedbackBlock: TextBlock | undefined = retryFeedback
+    ? { type: "text", text: `\n\n${JSON.stringify({ retryFeedback })}` }
+    : undefined;
   const messages: Message[] = [
-    { role: "user", content: [...prefix.blocks, judgeBlock] },
+    { role: "user", content: feedbackBlock ? [...prefix.blocks, judgeBlock, feedbackBlock] : [...prefix.blocks, judgeBlock] },
     { role: "system", content: `${prefix.afterTools ? JUDGE_TURN_AFTER_TOOLS : JUDGE_TURN}\n\n${judgeSystem}` }
   ];
   const answer = AUTOMATION_STUDIO_ANTHROPIC_JUDGE_ANSWER_TOOL.name;
   const disabledThinking = isObject(prefix.wire.thinking) && prefix.wire.thinking.type === "disabled";
   const tools = Array.isArray(prefix.wire.tools) ? prefix.wire.tools : undefined;
   const hasAnswerTool = tools?.some((tool) => isObject(tool) && tool.name === answer) === true;
-  const forcedToolChoice = options.again === true && prefix.answerTool === true && disabledThinking && hasAnswerTool && options.keepAutoToolChoice !== true
-    ? { type: "tool", name: answer, disable_parallel_tool_use: true }
+  const toolChoice = prefix.answerTool === true && disabledThinking && hasAnswerTool
+    ? options.keepAutoToolChoice === true
+      ? { type: "auto", disable_parallel_tool_use: true }
+      : { type: "tool", name: answer, disable_parallel_tool_use: true }
     : undefined;
-  return { ...prefix.wire, ...(forcedToolChoice ? { tool_choice: forcedToolChoice } : {}), messages };
+  return { ...prefix.wire, ...(toolChoice ? { tool_choice: toolChoice } : {}), messages };
+}
+
+function extractRetryFeedback(
+  summary: { citationsNotMatched?: unknown; askedMissingNotVerified?: unknown; unreadableReply?: unknown } | undefined
+): Record<string, unknown> | undefined {
+  if (!summary) return undefined;
+  const feedback: Record<string, unknown> = {};
+  for (const key of ["citationsNotMatched", "askedMissingNotVerified", "unreadableReply"] as const) {
+    if (summary[key] === undefined) continue;
+    feedback[key] = summary[key];
+    delete summary[key];
+  }
+  return Object.keys(feedback).length > 0 ? feedback : undefined;
 }
 
 type TrailEntry = { callId?: unknown; n?: unknown; found?: unknown };

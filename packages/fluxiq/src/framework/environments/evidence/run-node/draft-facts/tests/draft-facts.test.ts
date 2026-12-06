@@ -174,4 +174,28 @@ describe("dismissing a covering layer (interruption)", () => {
     });
     expect(fact.interruption).toBeUndefined();
   });
+
+  it("marks interruption: true when dismissing a sibling dialog modal clears the main covering backdrop even if another minor overlay stays (Wave 6 Bigbox)", () => {
+    const acceptAll = lockerNode("r-accept", { kind: "button", label: "Accept all" }, ["press"]);
+    const consentDialog = lockerNode("r-dialog", { role: "dialog", label: "Your privacy choices", modal: true }, [], { children: [acceptAll] });
+    const backdrop = lockerNode("r-backdrop", { kind: "layer", label: "Overlay", covers: 26 }, []);
+    const chatWidget = lockerNode("r-chat", { kind: "layer", label: "Chat with us", covers: 1 }, []);
+    const beforeScreen = lockerScreen({ extra: [backdrop, consentDialog, chatWidget] });
+    beforeScreen.nodes[0] = { ...beforeScreen.nodes[0]!, attributes: { ...beforeScreen.nodes[0]!.attributes, coveredBy: "r-backdrop" } };
+    const before = { ...beforeScreen, context: { ...beforeScreen.context, covering: "2 layers covering 27 controls" } };
+    const after = { ...lockerScreen({ extra: [chatWidget] }), context: { ...lockerScreen().context, covering: "1 layer covering 1 control" } };
+
+    const fact = environmentNodeStatement({
+      call: { actionName: "press", node: "lockers.press", params: { target: "n-accept" }, declared: [] },
+      action: environment.actions.press!,
+      shownParams: { target: "n-accept" },
+      savedParams: {},
+      consequences: [],
+      views: { before, after },
+      environment,
+      nodes: { target: acceptAll },
+      data: { reads: "never" }
+    });
+    expect(fact.interruption).toBe(true);
+  });
 });

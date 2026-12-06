@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { bindServerSettings, parseServerSettingsFile } from "../../../../platform/server-settings/index.ts";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { automationStudioAnthropicRequest } from "../request.ts";
@@ -138,8 +139,7 @@ describe("an evidence decision sent as tools", () => {
 
   it("is written readably in the step log: the tool call by name with its input, and the decision read", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t1038-step-log-"));
-    const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    bindServerSettings(parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { llmStepLogDir: directory } } }), "fluxiq.settings.json").layer);
     try {
       await adapter([() => toolUseStreamReply([decisionCall(DECISION)])]).provider.runTask(decider());
       const folder = readdirSync(directory).find((name) => name.endsWith("-decide"))!;
@@ -150,22 +150,21 @@ describe("an evidence decision sent as tools", () => {
       expect(JSON.parse(readFileSync(join(directory, folder, "decision.json"), "utf8")).response).toEqual(DECISION);
       expect(JSON.parse(readFileSync(join(directory, folder, "meta.json"), "utf8")).finishReason).toBe("tool_use");
     } finally {
-      if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-      else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+      bindServerSettings({});
       rmSync(directory, { recursive: true, force: true });
     }
   });
 });
 
 describe("a judge continuing a decider sent as tools", () => {
-  it("sends the decider's tools, tool choice and system unchanged, no format of its own, and reads its answer from the check's answer tool", async () => {
+  it("sends the decider's tools and system unchanged, forces core_check_answer when thinking is disabled, and reads its answer from the check's answer tool", async () => {
     const { provider, sent } = adapter([() => toolUseStreamReply([decisionCall(DECISION)]), () => toolUseStreamReply([{ name: "core_check_answer", input: VERDICT }], "tool_use", undefined, "The shelf read lists the book.")]);
     await provider.runTask(decider());
     const answer = await provider.runTask(judge()) as { response: unknown };
     expect(answer.response).toMatchObject({ kind: "diagnosis", diagnosis: { answersRequest: "yes" } });
     const [decided, judged] = sent as [Wire, Wire];
     expect(JSON.stringify(judged.tools)).toBe(JSON.stringify(decided.tools));
-    expect(JSON.stringify(judged.tool_choice)).toBe(JSON.stringify(decided.tool_choice));
+    expect(judged.tool_choice).toEqual({ type: "tool", name: "core_check_answer", disable_parallel_tool_use: true });
     expect(JSON.stringify(judged.system)).toBe(JSON.stringify(decided.system));
     expect(judged.output_config).toEqual(decided.output_config);
     expect(Object.keys(judged)).toEqual(Object.keys(decided));

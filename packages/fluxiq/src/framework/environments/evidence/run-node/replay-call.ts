@@ -15,6 +15,7 @@ import { environmentClientSession } from "../../views/index.ts";
 import type { EnvironmentCallContext } from "../call-context.ts";
 import type { EnvironmentNodeCallScope } from "./call-scope.ts";
 import { environmentCallRows } from "./data-evidence.ts";
+import { environmentMovedView } from "./draft-facts/index.ts";
 import { environmentActEffect, environmentActLanded, EnvironmentSelfChanges, environmentStateDigest, environmentViewsDiffer, type EnvironmentMadeAct } from "./effect/index.ts";
 import { environmentNeedsPerson, environmentPersonCall } from "./person/index.ts";
 import { environmentNotReadyFailure, runEnvironmentCallWithRetries, type EnvironmentCallAttempt } from "./retries/index.ts";
@@ -136,7 +137,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     }
     const resolved = resolveEnvironmentSavedTargets(rules, name, action!, view, parameters);
     if (!resolved.ok) {
-      if (dispatched !== undefined && (resolved.code === "environment.target_not_found" || resolved.code === "environment.action_not_offered")) {
+      if (dispatched !== undefined && (resolved.code === "environment.target_not_found" || resolved.code === "environment.action_not_offered" || resolved.code === "environment.target_ambiguous")) {
         const lateDispatched = lateAnswer(dispatched, sessionId, view);
         if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && lateDispatched.came.note !== CANNOT_SHOW) return lateDispatched;
       }
@@ -146,8 +147,11 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
         return now !== undefined && now !== view && (now.settled || environmentAllowsUnsettled(name, action!)) && resolveEnvironmentSavedTargets(rules, name, action!, now, parameters).ok;
       });
     }
-    // If a non-data, non-lasting retry follows a dispatch whose effect was ambiguous/unknown and the settled view already changed, accept once instead of clicking/toggling again.
-    if (dispatched !== undefined && !onlyReads() && !dispatched.act.lasting && dispatched.outcome.failure?.effect !== "unacted") {
+    // If a non-data, non-lasting retry follows a dispatch whose effect was ambiguous/unknown or a target miss after a real view transition, accept once instead of acting again.
+    const transitionAfterTargetMiss = dispatched !== undefined
+      && (dispatched.outcome.failure?.category === "target_not_found" || dispatched.outcome.failure?.category === "target_ambiguous")
+      && (environmentMovedView(environment, dispatched.act.before, view) || environmentViewsDiffer(rules, changes.mask(sessionId), dispatched.act.before, view, dispatched.refs) === "changed");
+    if (dispatched !== undefined && !onlyReads() && !dispatched.act.lasting && (dispatched.outcome.failure?.effect !== "unacted" || transitionAfterTargetMiss)) {
       const lateDispatched = lateAnswer(dispatched, sessionId, view);
       if (lateDispatched !== undefined && lateDispatched.ok && lateDispatched.came.kind === "sent" && lateDispatched.came.note !== CANNOT_SHOW) return lateDispatched;
     }
@@ -201,7 +205,17 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
       const came: Sent = environmentCallRunning(outcome.failure) ? { ...sent, act: { ...act, running: true } } : sent;
       return { came, ok: false, failure: onlyReads() ? environmentLostReadFailure(outcome.failure) : environmentUncertainFailure(outcome.failure) };
     }
-    if (outcome.status !== "succeeded") return act.lasting && outcome.did === "acted" ? { came: { ...sent, unread: true }, ok: true } : unmade(sent);
+    if (outcome.status !== "succeeded") {
+      if (act.lasting && outcome.did === "acted") return { came: { ...sent, unread: true }, ok: true };
+      if (!onlyReads() && !act.lasting && (outcome.failure?.category === "target_not_found" || outcome.failure?.category === "target_ambiguous")) {
+        const current = store.latest(act.sessionId);
+        if (current !== undefined && (environmentMovedView(environment, act.before, current) || environmentViewsDiffer(rules, changes.mask(act.sessionId), act.before, current, sent.refs) === "changed")) {
+          const transitioned = lateAnswer(sent, act.sessionId, current);
+          if (transitioned !== undefined && transitioned.ok) return transitioned;
+        }
+      }
+      return unmade(sent);
+    }
     if (action!.returns === "data" || (!act.lasting && environmentAllowsUnsettled(resolvedActionName, action!))) return { came: sent, ok: true };
     const effect = await environmentActEffect(context, act, input.signal);
     if (effect === "unknown") return { came: { ...sent, note: CANNOT_SHOW }, ok: true };

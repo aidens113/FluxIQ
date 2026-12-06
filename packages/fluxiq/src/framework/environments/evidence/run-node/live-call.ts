@@ -24,7 +24,7 @@ import { environmentCallRows } from "./data-evidence.ts";
 import { environmentActEffect, environmentActLanded, environmentMaskBesides, EnvironmentSelfChanges, environmentStateDigest, environmentViewsDiffer, environmentViewWithoutSelfChanges, type EnvironmentMadeAct } from "./effect/index.ts";
 import { environmentNeedsPerson, environmentPersonCall } from "./person/index.ts";
 import { resolveEnvironmentCallTargets } from "./resolve-targets.ts";
-import { environmentNotReadyFailure, runEnvironmentCallWithRetries, type EnvironmentCallAttempt, type EnvironmentRetriedCall } from "./retries/index.ts";
+import { environmentNotReadyFailure, refreshEnvironmentUnsettledView, runEnvironmentCallWithRetries, type EnvironmentCallAttempt, type EnvironmentRetriedCall } from "./retries/index.ts";
 import { screenEnvironmentActionFacts } from "./screen-facts.ts";
 import { environmentNodeStatement } from "./statement.ts";
 
@@ -126,6 +126,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   let admitted = input.admitAct === undefined;
   let idle: Sent | undefined;
   let dispatched: Sent | undefined;
+  let waitedUnsettled = false;
 
   try {
     const ran = await runEnvironmentCallWithRetries<Came>({
@@ -156,20 +157,35 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
   }
 
   async function attempt(): Promise<EnvironmentCallAttempt<Came>> {
-    const session = environmentClientSession(environment, store);
-    if (!session.ok) return refused(environmentRefusal(session.code, session.message), () => environmentClientSession(environment, store).ok);
-    const { sessionId, view } = session;
+    const initial = environmentClientSession(environment, store);
+    if (!initial.ok) return refused(environmentRefusal(initial.code, initial.message), () => environmentClientSession(environment, store).ok);
+    let { sessionId, view } = initial;
     seen.push(view);
     origin ??= { sessionId, view };
     // The act before this one may have answered late, in which case it is not made again.
     const late = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
     if (late !== undefined) return late;
     if (approved !== undefined && approved.sessionId !== sessionId) return refused(environmentRefusal("environment.client_changed", `The ${environment.title} client changed while permission was asked. Nothing was done.`));
-    if (!view.settled && !environmentAllowsUnsettled(call.actionName, action)) return refusedLazy("environment.view_not_settled", () => {
-      const current = store.latest(sessionId) ?? view;
-      const rendering = context.views.present(scope, current);
-      return environmentRefusal("environment.view_not_settled", `The ${environment.words.view} has not settled yet. Nothing was done.`, { view: rendering.text, settled: rendering.settled });
-    }, () => store.latest(sessionId)?.settled === true);
+    if (!view.settled && !environmentAllowsUnsettled(call.actionName, action)) {
+      if (waitedUnsettled) {
+        await refreshEnvironmentUnsettledView(context, sessionId, seen);
+        const refreshed = environmentClientSession(environment, store);
+        if (!refreshed.ok) return refused(environmentRefusal(refreshed.code, refreshed.message), () => environmentClientSession(environment, store).ok);
+        sessionId = refreshed.sessionId;
+        view = refreshed.view;
+        const lateAfterRefresh = idle === undefined ? undefined : lateAnswer(idle, sessionId, view);
+        if (lateAfterRefresh !== undefined) return lateAfterRefresh;
+        if (approved !== undefined && approved.sessionId !== sessionId) return refused(environmentRefusal("environment.client_changed", `The ${environment.title} client changed while permission was asked. Nothing was done.`));
+      }
+      if (!view.settled) {
+        waitedUnsettled = true;
+        return refusedLazy("environment.view_not_settled", () => {
+          const current = store.latest(sessionId) ?? view;
+          const rendering = context.views.present(scope, current);
+          return environmentRefusal("environment.view_not_settled", `The ${environment.words.view} has not settled yet. Nothing was done.`, { view: rendering.text, settled: rendering.settled });
+        }, () => store.latest(sessionId)?.settled === true);
+      }
+    }
     const targets = resolveEnvironmentCallTargets(context, scope, action, call, params, view);
     if (!targets.ok) {
       const targetCode = targets.refusal.resultCode ?? "";

@@ -79,4 +79,21 @@ describe("a yes on the rows held", () => {
     expect(automationStudioResultRecordsYesRefuted(held(1), { checked: [], answerRecords: { asked: false } }, undefined, undefined, true)).toEqual([]);
     expect(automationStudioResultRecordsYesRefuted(held(1), { checked: [], answerRecords: { asked: true, siteShows: 3 } }, undefined, undefined, true)[0]).toContain("counts 3 records");
   });
+
+  it("accepts siteShows equal to the source capture total when filtered kept rows are accurately cited, while rejecting bogus counts or unverified citations (Wave 6 HN)", () => {
+    const filtered = {
+      recordSets: [{
+        ...held(21).recordSets[0]!,
+        processing: { collected: 30, duplicates: 0, filteredOut: 9, cut: 0, kept: 21, passes: [{ node: "read-list", pass: 1, rows: 30, newRows: 30 }] }
+      }],
+      reads: [{ nodeId: "read-list", definitionId: "extract_list", pagesRead: 1, truncated: false, itemsSeen: 30, kept: 21 }]
+    } as unknown as Pick<AutomationStudioRunResultSummary, "reads" | "recordSets">;
+
+    expect(automationStudioResultRecordsYesRefuted(filtered, { checked: cited, answerRecords: { asked: true, siteShows: 30 } })).toEqual([]);
+    expect(automationStudioResultRecordsYesRefuted(filtered, { checked: cited, answerRecords: { asked: true, siteShows: 21 } })).toEqual([]);
+
+    const wrongCitation = [{ row: "Anthem 1", column: "title", value: "Fabricated Story" }];
+    expect(automationStudioResultRecordsYesRefuted(filtered, { checked: wrongCitation, answerRecords: { asked: true, siteShows: 30 } })[0]).toContain("counts 30 records");
+    expect(automationStudioResultRecordsYesRefuted(filtered, { checked: cited, answerRecords: { asked: true, siteShows: 25 } })[0]).toContain("counts 25 records");
+  });
 });

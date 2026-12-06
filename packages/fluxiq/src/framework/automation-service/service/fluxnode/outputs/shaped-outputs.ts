@@ -33,6 +33,8 @@ export type FluxNodeOutputSources = {
   flowId: string;
   rows?: { datasetId: string; columns: readonly { id: string; label: string }[]; rows: readonly JsonObject[] } | undefined;
   acts: readonly AutomationStudioAttemptAct[];
+  answerText?: string | undefined;
+  proseAnswer?: boolean | undefined;
   inputs: JsonObject;
 };
 
@@ -55,9 +57,12 @@ class Shaper {
   }
 
   undeclared(): JsonValue | undefined {
+    const stood = this.sources.acts.filter((act) => act.state === "landed" || act.state === "may_have_landed");
+    if (this.sources.proseAnswer && this.sources.answerText && !stood.length) {
+      return this.sources.answerText;
+    }
     const outputs: JsonObject = {};
     if (this.sources.rows && this.rows.length) outputs.records = this.records(undefined, "/records");
-    const stood = this.sources.acts.filter((act) => act.state === "landed" || act.state === "may_have_landed");
     if (stood.length) outputs.acts = stood.map((act, index) => this.act(act, `/acts/${index}`));
     return Object.keys(outputs).length ? outputs : undefined;
   }

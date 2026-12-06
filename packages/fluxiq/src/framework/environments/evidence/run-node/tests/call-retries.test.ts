@@ -58,6 +58,74 @@ describe("an environment call's retries", () => {
     expect(replayed.client.commands).toHaveLength(2);
   }, SLOW);
 
+  it("requests a fresh view from the client when waiting on view_not_settled sees no push (Wave 6 Wikipedia)", async () => {
+    const { defineEnvironment, environmentNodeId } = await import("@fluxiq/contracts/environment-nodes");
+    const { z } = await import("@fluxiq/sdk");
+    const { readClientGatewayActionResult } = await import("../../../../../client-gateway/service/index.ts");
+    const { environmentNodeRules } = await import("../../../../../runtime/environment-nodes/index.ts");
+    const { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID } = await import("../../../../../runtime/llm/index.ts");
+    const { createEnvironmentDispatcher } = await import("../../../dispatch/index.ts");
+    const { environmentNames } = await import("../../../names/index.ts");
+    const { fakeKioskClient } = await import("../../../tests/fake-client.ts");
+    const { EnvironmentRunViews, environmentEvidenceRuntime, environmentSystemInstructions } = await import("../../index.ts");
+    const { EnvironmentViewStore } = await import("../../../views/index.ts");
+
+    const env = defineEnvironment({
+      id: "wiki",
+      title: "Wiki",
+      runtime: "kiosk",
+      attributes: { role: { weight: 10, showToModel: true }, text: { weight: 20, showToModel: true, modelFormat: "quoted" } },
+      identity: { idFrom: ["role", "text"] },
+      actions: {
+        tap: { description: "Tap control.", params: z.object({ target: environmentNodeId() }) },
+        wait_for_text: { description: "Wait for text.", params: z.object({ text: z.string().min(1), timeoutMs: z.number().int().positive().optional() }) }
+      },
+      guidance: { instructions: "Use the box." }
+    });
+    const settledView = { settled: true, nodes: [{ ref: "r-btn", attributes: { role: "button", text: "Search" }, actions: ["tap"] }] };
+    const afterTapView = { settled: true, nodes: [{ ref: "r-done", attributes: { role: "note", text: "Results ready" } }] };
+    const unsettledView = { settled: false, nodes: settledView.nodes };
+    const client = fakeKioskClient("wiki");
+    const commands: Array<{ actionType: string; parameters?: Record<string, unknown> | undefined }> = [];
+    client.execute = async (_sessionId, command) => {
+      commands.push({ actionType: command.actionType, parameters: command.parameters });
+      return {
+        status: "answered",
+        result: readClientGatewayActionResult({
+          commandId: "cmd",
+          status: command.actionType === "wiki.wait_for_text" ? "failed" : "succeeded",
+          payload: { view: command.actionType === "wiki.wait_for_text" ? settledView : afterTapView }
+        }).result
+      };
+    };
+    const names = environmentNames(env);
+    const rules = environmentNodeRules(env);
+    const store = new EnvironmentViewStore(env, names, client);
+    store.listen();
+    const views = new EnvironmentRunViews(rules);
+    const runtime = environmentEvidenceRuntime(
+      { environment: env, names, rules, store, port: client, views, dispatch: createEnvironmentDispatcher({ environment: env, rules, names, store, port: client }) },
+      environmentSystemInstructions(env)
+    );
+    client.sendView(unsettledView);
+    const rendered = views.present({ projectId: "p.wiki", flowId: "f.wiki" }, unsettledView).text;
+    const targetId = /\[(n[a-z0-9]+)\].*"Search"/u.exec(rendered)?.[1];
+    expect(targetId).toBeDefined();
+    const out = await runtime.executeTool({
+      projectId: "p.wiki",
+      flowId: "f.wiki",
+      callId: "call.tap.1",
+      toolId: AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID,
+      value: { node: "wiki.tap", parameters: { target: targetId! }, consequences: [] },
+      permission: async () => ({ permitted: true }),
+      admitAct: async () => ({ admitted: true })
+    }) as { resultCode: string; effectApplied?: boolean };
+    expect(out.resultCode).toBe("wiki.tap.done");
+    expect(out.effectApplied).toBe(true);
+    expect(commands.map((entry) => entry.actionType)).toEqual(["wiki.wait_for_text", "wiki.tap"]);
+    expect(commands[0]!.parameters).toEqual({ text: ".", timeoutMs: 1 });
+  }, SLOW);
+
   it("asks a lasting act's permission once and makes it again only where the client says nothing was done", async () => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());

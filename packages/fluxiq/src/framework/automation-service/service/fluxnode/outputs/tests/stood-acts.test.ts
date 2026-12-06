@@ -20,4 +20,17 @@ describe("the acts a FluxNode's outputs list", () => {
   it("is nothing where no act stood and nothing was read", () => {
     expect(shaped([act("f2", "undone")]).outputs).toBeUndefined();
   });
+
+  it("emits prose answerText as string output when proseAnswer is true even alongside an incidental 1-row scalar read (Wave 6 MDN)", () => {
+    const out = fluxNodeShapedOutputs(undefined, {
+      runId: "run",
+      flowId: "flow",
+      inputs: {},
+      acts: [],
+      rows: { datasetId: "d1", columns: [{ id: "value", label: "value" }], rows: [{ value: "reduce(callbackFn, initialValue)" }] },
+      answerText: "Syntax: Array.prototype.reduce(callbackFn, initialValue). Returns the accumulated result.",
+      proseAnswer: true
+    });
+    expect(out.outputs).toBe("Syntax: Array.prototype.reduce(callbackFn, initialValue). Returns the accumulated result.");
+  });
 });

@@ -39,6 +39,8 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
   const deciders = new Map<string, AutomationStudioAnthropicDeciderPrefix>();
   // A continuing judge's request whose reply was not read, by its attempt, for the ask that answers it (t1065).
   const judges = new Map<string, AutomationStudioAnthropicJudgeOpenTurn>();
+  // Once a disabled-thinking model rejects forced tool_choice via HTTP 400, stay on auto across subsequent calls.
+  let forcedToolChoiceUnsupported = false;
   return {
     metadata: { provider: "anthropic", model },
     // The request `runTask` would send, measured without changing what is held (`peek`): for a judge continuing its
@@ -47,7 +49,7 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
     // size it is sent at (t1065: a continuation was held at its standalone size, a fraction of what it sends).
     measureInput: (request) => {
       const prepared = automationStudioAnthropicRequest(request, model, { decisionTools });
-      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared) : prepared, model, deciders, judges, true);
+      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared) : prepared, model, deciders, judges, true, forcedToolChoiceUnsupported);
       return { estimatedInputTokens, estimatedInputBytes };
     },
     // Cache writes can cost more than a cold input; hold the all-write case,
@@ -58,7 +60,7 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
       ? estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, 0, model, inputTokens)
       : estimateAutomationStudioAnthropicCostUsd(inputTokens, outputTokens, Math.min(cacheHitInputTokens, inputTokens), model),
     runTask: async (request, execution) => {
-      let keepAutoToolChoice = false;
+      let keepAutoToolChoice = forcedToolChoiceUnsupported;
       for (;;) {
         // A judge marked as continuing is held to the window by what is sent (t1089): the request it was built as carries
         // page views that a continuation leaves out, so its size refuses only the judge sent on that request.
@@ -88,6 +90,7 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
           if (judgeTurn && arrived) held(judges, judgeTurn.key, { wire: judgeTurn.wire, reply: arrived });
           if (!keepAutoToolChoice && forcedToolChoiceRefused(error, prepared.body)) {
             keepAutoToolChoice = true;
+            forcedToolChoiceUnsupported = true;
             continue;
           }
           // Refused for the strict tools' compiled grammar (t1093), or for one strict tool's schema, named by its place

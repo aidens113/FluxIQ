@@ -152,7 +152,17 @@ async function outputsOf(input: FluxNodeResultInput, status: FluxNodeRunStatus):
   if (passed) return { ...(passed.outputs === undefined ? {} : { outputs: passed.outputs }), lineage: storedId ? passed.lineage.map((entry) => named(entry, storedId)) : passed.lineage };
   const shown = answered?.result?.rows;
   const rows = shown ? await fluxNodeStoredRows(input.owner, run.target.projectId, shown) : undefined;
-  const shaped = fluxNodeShapedOutputs(input.spec.outputs, { runId: run.runId, flowId: run.target.flowId, rows, acts: answered?.result?.acts ?? [], inputs: input.inputs });
+  const answerText = answered?.result?.answerText?.text;
+  const proseAnswer = answered?.result?.kind === "plain_answer";
+  const shaped = fluxNodeShapedOutputs(input.spec.outputs, {
+    runId: run.runId,
+    flowId: run.target.flowId,
+    rows,
+    acts: answered?.result?.acts ?? [],
+    ...(answerText !== undefined ? { answerText } : {}),
+    ...(proseAnswer ? { proseAnswer: true } : {}),
+    inputs: input.inputs
+  });
   const fits = input.spec.outputs === undefined || (shaped.outputs !== undefined && validateJsonValue(input.spec.outputs, shaped.outputs).length === 0);
   return fits ? shaped : { lineage: [] };
 }

@@ -9,6 +9,7 @@ import type { AutomationStudioResultTrailSemanticOptions } from "./options.ts";
 import { AutomationStudioJudgeEvidenceRetry } from "../../judge-evidence/retry.ts";
 import { automationStudioJudgeEvidenceReplacement } from "../../judge-evidence/replacement.ts";
 import type { AutomationStudioJudgeEvidenceHistory } from "../../judge-evidence/index.ts";
+import { automationStudioResultTrailRepeatsOnce } from "../repeats.ts";
 
 const NOTE = "Core's ordered record of every call, read and act. found contains the domain's semantic finding, with raw captures deliberately omitted. framework contains actual execution status, failure and effect facts; a successful command alone does not prove its lasting effect. Data rows, source pages and processing/comparison/removal accounts are supplied separately in full. missing names unavailable semantic evidence; intentional omission of a capture is not a gap. Judge from these findings and the final data together, and name a concrete contradiction or the requested part for which evidence is missing.";
 
@@ -54,5 +55,6 @@ export function automationStudioResultSemanticTrail(trail: AutomationStudioResul
     if (finding?.history !== undefined) found.history = finding.history.map((entry) => ({ codes: [...entry.codes], by: entry.by }));
     return { ...(identity.value as JsonObject), n: step.n, did: typeof (identity.value as JsonObject)?.did === "string" ? (identity.value as JsonObject).did as string : "(withheld)", ...(Object.keys(found).length ? { found } : {}), ...(facts === undefined || Object.keys(facts.value).length === 0 ? {} : { framework: facts.value }), ...(step.judgeSources === undefined ? {} : { judgeSources: structuredClone(step.judgeSources) }), ...(step.judgeAct === undefined ? {} : { judgeAct: { ...step.judgeAct } }) } as AutomationStudioResultTrailShownStep;
   });
-  return { ...(entries.length ? { trail: { note: NOTE, entries } } : {}), projection: { version: 1, missing }, withheld };
+  const deduped = entries.length ? automationStudioResultTrailRepeatsOnce(entries) : entries;
+  return { ...(deduped.length ? { trail: { note: NOTE, entries: deduped } } : {}), projection: { version: 1, missing }, withheld };
 }

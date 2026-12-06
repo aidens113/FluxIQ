@@ -49,12 +49,14 @@ export function automationStudioAnthropicJudgeCallAnswered(open: AutomationStudi
   const ask = alignedNote ? `${ANSWER_NOW}\n\n${alignedNote}` : ANSWER_NOW;
   const disabledThinking = isObject(open.wire.thinking) && open.wire.thinking.type === "disabled";
   const hasAnswerTool = Array.isArray(open.wire.tools) && open.wire.tools.some((tool) => isObject(tool) && tool.name === ANSWER);
-  const forcedToolChoice = disabledThinking && hasAnswerTool && options.keepAutoToolChoice !== true
-    ? { type: "tool", name: ANSWER, disable_parallel_tool_use: true }
+  const toolChoice = disabledThinking && hasAnswerTool
+    ? options.keepAutoToolChoice === true
+      ? { type: "auto", disable_parallel_tool_use: true }
+      : { type: "tool", name: ANSWER, disable_parallel_tool_use: true }
     : undefined;
   return {
     ...open.wire,
-    ...(forcedToolChoice ? { tool_choice: forcedToolChoice } : {}),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages: [...messages, { role: "assistant", content: turn }, { role: "user", content: [...results, { type: "text", text: ask }] }]
   };
 }

@@ -41,7 +41,15 @@ export function fluxNodeCheckBridge(run: FluxNodeRun, spec: Pick<FluxNodeSpec, "
   };
   const check = async (summary: AutomationStudioFlowLessSummary): Promise<boolean | string> => {
     const rows = summary.rows ? { datasetId: FLUXNODE_SUMMARY_ROWS, columns: summary.rows.columns, rows: summary.rows.rows } : undefined;
-    const shaped = fluxNodeShapedOutputs(spec.outputs, { runId: run.runId, flowId: run.target.flowId, rows, acts: summary.acts, inputs });
+    const shaped = fluxNodeShapedOutputs(spec.outputs, {
+      runId: run.runId,
+      flowId: run.target.flowId,
+      rows,
+      acts: summary.acts,
+      ...(summary.answerText !== undefined ? { answerText: summary.answerText } : {}),
+      ...(summary.proseAnswer ? { proseAnswer: true } : {}),
+      inputs
+    });
     if (spec.outputs !== undefined) {
       const errors = shaped.outputs === undefined ? [{ path: "", message: "nothing was found to make outputs from yet" }] : validateJsonValue(spec.outputs, shaped.outputs);
       if (errors.length) return no("type", `The outputs do not fit the type the program declared: ${errors.slice(0, ERRORS_SAID).map((error) => `${error.path || "the outputs"}: ${error.message}`).join("; ")}.`);

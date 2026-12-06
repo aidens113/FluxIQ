@@ -131,11 +131,35 @@ function collectColumnAliases(
           rows: set.sampleRows as readonly Readonly<Record<string, unknown>>[],
           columns: set.columns
         });
+        const taken = new Set(placed.held.map((entry) => entry.field));
         for (const held of placed.held) add(held.asked, held.field);
+        for (const unheldName of placed.unheld) {
+          const matches = schema.fields.filter((field) => !taken.has(field.id) && matchesFieldTagOrSuffix(field, unheldName));
+          if (matches.length === 1) {
+            add(unheldName, matches[0]!.id);
+            taken.add(matches[0]!.id);
+          }
+        }
       }
     }
   }
   return new Map([...aliases].map(([k, v]) => [k, [...v]]));
+}
+
+function matchesFieldTagOrSuffix(field: { id: string; label: string }, askedName: string): boolean {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const target = words(askedName);
+  if (!target.length) return false;
+  for (const match of field.label.matchAll(/\(([^()]+)\)/gu)) {
+    const tag = words(match[1] ?? "");
+    if (tag.length === target.length && tag.every((w, i) => w === target[i])) return true;
+  }
+  const idParts = field.id.split(/[_-]+/u).filter(Boolean);
+  if (idParts.length > target.length) {
+    const tail = words(idParts.slice(-target.length).join(" "));
+    if (tail.length === target.length && tail.every((w, i) => w === target[i])) return true;
+  }
+  return false;
 }
 
 function collectDeriveSpecs(summary: Pick<AutomationStudioRunResultSummary, "resultEvidence">): DeriveSpec[] {

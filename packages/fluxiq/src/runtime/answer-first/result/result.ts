@@ -41,6 +41,7 @@ export type AutomationStudioAnswerFirstResultInput = {
   rows?: AutomationStudioTaskResultRows | undefined;
   acts: readonly AutomationStudioAttemptAct[];
   answerText?: string | undefined;
+  proseAnswer?: boolean | undefined;
   checkedWhat?: string | undefined;
   missingWhat?: string | undefined;
   /** Rows the act record held done and the attempt left alone. Said on the result only when at least one. */
@@ -59,7 +60,7 @@ export function automationStudioAnswerFirstResult(input: AutomationStudioAnswerF
   const rows = input.rows ? automationStudioAnswerFirstPreview(input.rows) : { notes: [] as string[] };
   const acts = automationStudioAnswerFirstCarriedActs(input.acts);
   const answer = screenedAnswer(input.answerText);
-  const kind = chosenKind({ label, rows: rows.rows, acts: acts.acts, answerGiven: answer.text !== undefined });
+  const kind = chosenKind({ label, rows: rows.rows, acts: acts.acts, answerGiven: answer.text !== undefined, proseAnswer: input.proseAnswer === true });
   const notes = [...rows.notes, ...answer.notes];
   const words = wordsOrNothing("checkedWhat", input.checkedWhat);
   const missing = missingWords(kind, input.missingWhat, notes);
@@ -91,11 +92,13 @@ function honestLabel(label: AutomationStudioTaskResultLabel, timesChecked: numbe
   return label !== "unverified" && timesChecked === 0 ? "unverified" : label;
 }
 
-/** Rows that hold something, then what it did, then what it said, then an empty set it was confirmed on (a request whose right answer is nothing). */
-function chosenKind(got: { label: AutomationStudioTaskResultLabel; rows: AutomationStudioTaskResultRows | undefined; acts: readonly AutomationStudioAttemptAct[]; answerGiven: boolean }): AutomationStudioTaskResultKind {
+/** Confirmed prose answer when no lasting act or tabular output is present, then rows that hold something, then what it did, then what it said, then an empty set it was confirmed on. */
+function chosenKind(got: { label: AutomationStudioTaskResultLabel; rows: AutomationStudioTaskResultRows | undefined; acts: readonly AutomationStudioAttemptAct[]; answerGiven: boolean; proseAnswer: boolean }): AutomationStudioTaskResultKind {
+  const landed = got.acts.some((act) => act.state === "landed" || act.state === "may_have_landed");
+  if (got.proseAnswer && got.label === "confirmed" && got.answerGiven && !landed) return "plain_answer";
   if (got.rows && got.rows.totalRows > 0) return "rows";
   if (got.label !== "confirmed") return "partial";
-  if (got.acts.some((act) => act.state === "landed" || act.state === "may_have_landed")) return "done_on_site";
+  if (landed) return "done_on_site";
   if (got.answerGiven) return "plain_answer";
   return got.rows ? "rows" : "partial";
 }

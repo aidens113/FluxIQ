@@ -215,17 +215,12 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
     stage.clear();
   };
   const isIncompatibleFollowUp = (now: Extract<AutomationStudioAnswerFirstResultIntent, { kind: "add" }>, call: AutomationStudioAnswerFirstRowCall, read: AutomationStudioAnswerFirstResultRead): boolean => {
-    if (now.intermediate || read.version.listKey === undefined) return false;
+    if (now.intermediate) return false;
     const priorGroup = port.outputGroup();
     const priorOutput = priorGroup.at(-1);
     const priorCaptures = priorGroup.flatMap((step) => step.pages);
     if (!priorOutput || !priorCaptures.some((entry) => entry.kept.length > 0)) return false;
     const incomingWrites = withWrites({ id: call.callId, position: now.position, intermediate: now.intermediate }, call.value).writes;
-    const sameOutput = (incomingWrites?.datasetId ?? undefined) === (priorOutput.writes?.datasetId ?? undefined);
-    if (!(sameOutput || incomingWrites?.append === true)) return false;
-    if (incomingWrites?.datasetId !== undefined && !incomingWrites.append) return false;
-    if (!priorGroup.some((step) => step.reads.listKey !== undefined)) return false;
-    if (priorGroup.some((step) => step.reads.listKey === read.version.listKey)) return false;
     const priorCols = new Set([
       ...priorGroup.flatMap((step) => Object.keys(step.reads.fields)),
       ...priorCaptures.flatMap((entry) => entry.kept.flatMap((row) => Object.keys(row)))
@@ -234,6 +229,17 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       ...Object.keys(read.version.fields),
       ...read.kept.flatMap((row) => Object.keys(row))
     ]);
+    if (read.version.listKey === undefined) {
+      if (incomingWrites !== undefined) return false;
+      const priorRowsCount = priorCaptures.reduce((sum, entry) => sum + entry.kept.length, 0);
+      const scalarIncoming = read.kept.length <= 1 && incomingCols.size <= 1;
+      return (priorRowsCount > 1 || priorCols.size > 1) && scalarIncoming;
+    }
+    const sameOutput = (incomingWrites?.datasetId ?? undefined) === (priorOutput.writes?.datasetId ?? undefined);
+    if (!(sameOutput || incomingWrites?.append === true)) return false;
+    if (incomingWrites?.datasetId !== undefined && !incomingWrites.append) return false;
+    if (!priorGroup.some((step) => step.reads.listKey !== undefined)) return false;
+    if (priorGroup.some((step) => step.reads.listKey === read.version.listKey)) return false;
     const overlap = [...priorCols].some((col) => incomingCols.has(col));
     const contractCols = port.ledger().contract.sure ? port.ledger().contract.columns : [];
     const processingCols = stage.processing()?.columns ?? [];
@@ -493,7 +499,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       if (now?.kind === "add") {
         if (isIncompatibleFollowUp(now, call, read)) {
           workingOnlySteps.add(call.callId);
-          told(`Incompatible list read ${call.callId} (${read.version.listKey}) did not match prior result columns; preserved prior accumulated rows and kept this read as working only.`);
+          told(`Incompatible read ${call.callId}${read.version.listKey ? ` (${read.version.listKey})` : ""} did not match prior result shape; preserved prior accumulated rows and kept this read as working only.`);
           return record([{ kind: "page", step: withWrites({ id: call.callId, position: now.position, intermediate: true }, call.value), read: places.spotted(read, call.callId) }], before, call);
         }
         declare(call.callId, call.value);
