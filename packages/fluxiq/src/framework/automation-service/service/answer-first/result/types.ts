@@ -105,12 +105,19 @@ export type AutomationStudioAnswerFirstResultStep = {
   pages: readonly AutomationStudioAnswerFirstResultPage[];
 };
 
+/** A request-stated scope bound that stops list paging once its initial slice or leading count is satisfied. */
+export type AutomationStudioAnswerFirstBoundedScope =
+  | { kind: "first_slice" }
+  | { kind: "item_limit"; limit: number };
+
 /** The request's named columns, in its order, and whether the reader was sure of them (`./answer-contract.ts`). */
 export type AutomationStudioAnswerFirstAnswerContract = {
   columns: readonly string[];
   sure: boolean;
   /** Where unsure: the leading words of the item that ran on, which may be one more column. Empty where sure. */
   maybe: readonly string[];
+  /** Present when the request explicitly scopes to only the initial/front view or a bounded top/first N count. */
+  scope?: AutomationStudioAnswerFirstBoundedScope;
 };
 
 /** The attempt's one result. Every statement about it is worked out from this, never stored beside it. */

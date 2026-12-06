@@ -310,7 +310,8 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       }
       if (!allowFinishWithBestBypass && empty !== undefined) return unreadyRefuse(EMPTY_RESULT, empty);
       if (!readyData && rows.totalRows === 0 && nothingDone && answerText === undefined) return unreadyRefuse(NOTHING, "You have nothing to check yet: no read has returned a row, no lasting act is on the record, and you gave no answer. Get the result first, and complete when you have it.");
-      const summary = await summaryOf(input, rows, acts, answerText);
+      const proseAnswer = answerText !== undefined && readiness?.state === "not-applicable" && !input.resultEvidence?.()?.answerContract?.columns?.length;
+      const summary = await summaryOf(input, rows, acts, answerText, proseAnswer);
       const { answerText: _omitted, ...evidenceSummary } = summary;
       const digest = automationStudioAnswerFirstDecidingDigest({ summary, shown: input.shown, draft: input.draft?.() });
       const evidenceDigest = automationStudioAnswerFirstDecidingDigest({ summary: evidenceSummary, shown: input.shown, draft: input.draft?.() });
@@ -410,22 +411,24 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
   };
 }
 
-async function summaryOf(input: Parameters<typeof automationStudioAnswerFirstCompletionCheck>[0], rows: AutomationStudioAnswerFirstRowsSummary, acts: readonly AutomationStudioAttemptAct[], answerText: string | undefined): Promise<AutomationStudioFlowLessSummary> {
+async function summaryOf(input: Parameters<typeof automationStudioAnswerFirstCompletionCheck>[0], rows: AutomationStudioAnswerFirstRowsSummary, acts: readonly AutomationStudioAttemptAct[], answerText: string | undefined, proseAnswer = false): Promise<AutomationStudioFlowLessSummary> {
   const endView = await input.endView();
   const witnesses = input.witnesses();
   const looked = shownLooks(input.looked?.() ?? []);
   const readPages = input.readPages?.() ?? [];
   const trail = input.trail?.() ?? [];
+  const resultEvidence = input.resultEvidence?.();
   return {
     instructions: input.instructions,
     ...(rows.datasetId !== undefined ? { rows: { totalRows: rows.totalRows, truncated: rows.truncated, columns: rows.columns, rows: rows.rows } } : {}),
     acts,
     ...(answerText !== undefined ? { answerText } : {}),
+    ...(proseAnswer && !resultEvidence?.answerContract?.columns?.length ? { proseAnswer: true as const } : {}),
     ...(endView ? { endView } : {}),
     ...(Object.keys(witnesses).length ? { witnesses } : {}),
     ...(looked.length ? { looked } : {}),
     ...(rows.datasetId !== undefined && readPages.length ? { readPages } : {}),
-    ...(input.resultEvidence ? { resultEvidence: input.resultEvidence() } : {}),
+    ...(resultEvidence ? { resultEvidence } : {}),
     ...(trail.length ? { trail: [...trail] } : {}),
     ...(input.askedAgain === true ? { askedAgain: true as const } : {})
   };

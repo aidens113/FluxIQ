@@ -11,9 +11,15 @@ const CURRENT_VIEW_TOKEN = "\"toolId\":\"core.current_view\"";
  * and marks it ephemeral so unchanged views stay cache-hit across decisions and judge continuations,
  * without ever exceeding Anthropic's four-breakpoint protocol limit.
  */
+/**
+ * Give `core.current_view` a spare breakpoint IN PLACE after append-only
+ * settled history so a large live view is still cached for a continuing judge
+ * (`./continuation.ts`), never moving `core.current_view` ahead of settled
+ * history (moving a mutating block to index 1 invalidated every following
+ * history block on every tool call) and never exceeding Anthropic's 4-breakpoint limit.
+ */
 export function automationStudioAnthropicCacheTailView(
-  prepared: AutomationStudioAnthropicPreparedRequest,
-  options: { pinView?: boolean; recordPinned?: () => void } = {}
+  prepared: AutomationStudioAnthropicPreparedRequest
 ): AutomationStudioAnthropicPreparedRequest {
   const wire = JSON.parse(prepared.body) as Record<string, unknown>;
   const messages = Array.isArray(wire.messages) ? wire.messages : undefined;
@@ -23,36 +29,11 @@ export function automationStudioAnthropicCacheTailView(
   if (blocks.length < 3) return prepared;
   const viewIndex = blocks.findIndex((block) => typeof block.text === "string" && block.text.includes(CURRENT_VIEW_TOKEN));
   if (viewIndex < 1 || viewIndex >= blocks.length - 1) return prepared;
-  const totalMarks = markedBreakpoints(wire);
-  // Preserve cold requests that already fill all 4 slots via >=20 settled entries unless this attempt already pinned `core.current_view`.
-  if (options.pinView !== true && totalMarks >= ANTHROPIC_CACHE_BREAKPOINTS) return prepared;
-  const head = blocks[0]!;
-  const entries = blocks.slice(1, -1);
-  const tail = blocks[blocks.length - 1]!;
-  const viewEntryIndex = viewIndex - 1;
-  const viewBlock = entries[viewEntryIndex]!;
-  if (typeof viewBlock.text !== "string") return prepared;
+  const viewBlock = blocks[viewIndex]!;
+  if (typeof viewBlock.text !== "string" || viewBlock.cache_control !== undefined) return prepared;
+  if (markedBreakpoints(wire) >= ANTHROPIC_CACHE_BREAKPOINTS) return prepared;
 
-  const entryMarksBefore = entries.filter((entry) => entry.cache_control !== undefined).length;
-  const outerMarks = totalMarks - entryMarksBefore;
-  const entrySlots = ANTHROPIC_CACHE_BREAKPOINTS - outerMarks;
-  if (entrySlots <= 0) return prepared;
-
-  const lastSettledEntry = entries.map((entry, index) => (index < viewEntryIndex && entry.cache_control !== undefined)).lastIndexOf(true);
-  const movedEntries = [viewBlock, ...entries.filter((_, index) => index !== viewEntryIndex)];
-  const settledIndexAfter = lastSettledEntry >= 0 ? lastSettledEntry + 1 : -1;
-
-  const markedEntries = movedEntries.map((entry, index) => {
-    const raw = typeof entry.text === "string" ? entry.text : "";
-    const stripped = raw.replace(/^,/u, "");
-    const text = index === 0 ? stripped : `,${stripped}`;
-    const { cache_control: _dropped, ...rest } = entry;
-    const mark = index === 0 || (settledIndexAfter > 0 && index === settledIndexAfter && entrySlots >= 2);
-    return { ...rest, text, ...(mark ? { cache_control: { type: "ephemeral" } } : {}) };
-  });
-
-  options.recordPinned?.();
-  const markedBlocks = [head, ...markedEntries, tail];
+  const markedBlocks = blocks.map((block, index) => (index === viewIndex ? { ...block, cache_control: { type: "ephemeral" } } : block));
   const updatedWire: Record<string, unknown> = { ...wire, messages: [{ ...first, content: markedBlocks }, ...messages!.slice(1)] };
   const estimatedInputBytes = Buffer.byteLength(JSON.stringify({
     tools: updatedWire.tools,

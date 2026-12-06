@@ -61,7 +61,10 @@ export function automationStudioResultReadListContinues(read: AutomationStudioRe
   if (fact.evidence === "unopened_replies") return unopened(read.nodeId, seen);
   return {
     said: `Step ${read.nodeId} read one part of a list that goes on past it (${shownBy(fact)}): it ${seen}, and no item after those was read.${grows(fact) ? ` ${PAST_THE_RANGE}` : ""}`,
-    fix: `To read past what step ${read.nodeId} read, move that same list on to its next part (${wayOn(fact.kind)}) and repeat the read after each move, in a loop, until the list ends or holds what the request asks for.${paused(fact) ? ` ${PAUSED_FIX}` : ""} Where the request asks only for what its first part shows, or what was read already reaches an end the page itself marks or the end of the range the request asks for, leave the read as it is.`
+    fix: [
+      `To read past what step ${read.nodeId} read, move that same list on to its next part (${wayOn(fact.kind)}) and repeat the read after each move, in a loop, until the list ends or holds what the request asks for.${paused(fact) ? ` ${PAUSED_FIX}` : ""} Where the request asks only for what its first part shows, or what was read already reaches an end the page itself marks or the end of the range the request asks for, leave the read as it is.`,
+      "Do not demand exhausting continuation past the front view or a bounded top-N count already satisfied from the start."
+    ].join(" ")
   };
 }
 

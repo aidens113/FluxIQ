@@ -177,4 +177,62 @@ describe("the reads the decider is shown", () => {
       value: { restored: { pageView: changedOldView } }
     });
   });
+
+  it("keeps top group callId stable when an intervening call leaves the shown view unchanged", () => {
+    const samePage = { page: "View A\n[n10] item \"Row 1\"" };
+    const first: AutomationStudioLlmEvidenceEntry[] = [{ callId: "step.1", toolId: "core.run_node", value: samePage }];
+    const later: AutomationStudioLlmEvidenceEntry[] = [
+      ...first,
+      { callId: "step.2", toolId: "core.run_node", value: { ok: false, ...samePage } }
+    ];
+    const firstView = automationStudioLlmEvidenceCurrentView(first, KEYS).currentView!;
+    const laterView = automationStudioLlmEvidenceCurrentView(later, KEYS).currentView!;
+    expect(JSON.stringify(laterView)).toBe(JSON.stringify(firstView));
+  });
+
+  it("compacts verbatim duplicate large data/show_more row payloads backward-only so history prefix stays byte-identical", () => {
+    const columns = [
+      { name: "url", type: "url" },
+      { name: "badge", type: "string" },
+      { name: "title", type: "string" }
+    ];
+    const bigRows = Array.from({ length: 4 }, (_, index) => [
+      `https://tracking.example.test/redirect/${index}/${"a".repeat(250)}`,
+      "Sponsored",
+      `Ad Card ${index + 1}`
+    ]);
+    const listRead = (callId: string): AutomationStudioLlmEvidenceEntry => ({
+      callId,
+      toolId: "core.run_node",
+      value: {
+        page: `page after ${callId}`,
+        data: { run: "rows-2", captured: 4, shown: 4, coverage: { complete: true }, columns, rows: bigRows, note: "preview" }
+      }
+    });
+    const showMore: AutomationStudioLlmEvidenceEntry = {
+      callId: "show.more.3",
+      toolId: "core.show_more",
+      value: { run: "rows-2", columns: ["url", "badge", "title"], rows: bigRows, range: { startIndex: 0, endIndexExclusive: 4 }, captured: 4 }
+    };
+
+    const records = [listRead("list.1"), listRead("list.2"), showMore, listRead("list.3"), listRead("list.4"), listRead("list.5")];
+    const projectedTwo = automationStudioLlmEvidenceCurrentView(records.slice(0, 2), KEYS);
+    const projectedSix = automationStudioLlmEvidenceCurrentView(records, KEYS);
+
+    // Earlier history entries remain byte-identical across turns (never rewritten forward).
+    expect(JSON.stringify(projectedSix.history.slice(0, 2))).toBe(JSON.stringify(projectedTwo.history));
+    // Full rows appear once on list.1; repeats point to rowsSameAs: "list.1".
+    expect(((projectedSix.history[0]!.value as JsonObject).data as JsonObject).rows).toEqual(bigRows);
+    for (const index of [1, 3, 4, 5]) {
+      const data = (projectedSix.history[index]!.value as JsonObject).data as JsonObject;
+      expect(data.rows).toBeUndefined();
+      expect(data.columns).toBeUndefined();
+      expect(data.rowsSameAs).toBe("list.1");
+      expect(data.sameRowCount).toBe(4);
+    }
+    const compactedMore = projectedSix.history[2]!.value as JsonObject;
+    expect(compactedMore.rows).toBeUndefined();
+    expect(compactedMore.rowsSameAs).toBe("list.1");
+    expect(compactedMore.sameRowCount).toBe(4);
+  });
 });

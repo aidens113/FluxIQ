@@ -110,6 +110,18 @@ describe("the page views, within the model-view allowance", () => {
     const shown = AutomationStudioJudgePageViews.read({ endView: { view: secret } }, false, [])!;
     expect(JSON.stringify(shown)).not.toContain("sk-ant-api03-0123456789");
   });
+
+  it("deduplicates non-continuation trail views against endView when differing only in node ids, coveredBy, or withheld locators, and compacts overlapping views", () => {
+    const letters = ["a", "b", "c", "d", "e", "f", "g", "h", "j", "k", "m", "n", "p", "q"];
+    const sharedLines = letters.map((ch, at) => `[naaa${ch}] item "Section ${at + 1}"`);
+    const rawEnd = { view: { view: `[nabcd] link "Skip" #start-of-content coveredBy [nzzzz]\n${sharedLines.join("\n")}` } };
+    const identicalTrail = { n: 5, did: "kiosk.read_list", found: { view: `[nxyzv] link "Skip" [locator withheld] coveredBy [nyyyy]\n${letters.map((ch, at) => `[nbbb${ch}] item "Section ${at + 1}"`).join("\n")}` } };
+    const overlappingTrail = { n: 2, did: "kiosk.type", found: { view: `${letters.map((ch, at) => `[nccc${ch}] item "Section ${at + 1}"`).join("\n")}\n[nqqqq] status "Unique modal open"` } };
+    const shown = AutomationStudioJudgePageViews.read({ endView: rawEnd, trail: [overlappingTrail, identicalTrail] }, false, [])!;
+    expect(shown.endView).toBeDefined();
+    expect(shown["trail.5"]).toBeUndefined();
+    expect(shown["trail.2"]).toEqual({ sameAs: "endView", text: '[nqqqq] status "Unique modal open"' });
+  });
 });
 
 const BASKET_TEXT = ['PAGE "Basket - Garden"', 't20 "Watering Can, 5 L"', 't21 "Seed Tray, 24 Cells"', 't22 "$2.15 each"', 't23 select "Qty" ="1"'].join("\n");

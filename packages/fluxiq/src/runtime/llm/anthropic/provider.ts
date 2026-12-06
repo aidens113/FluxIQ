@@ -37,8 +37,6 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
   if (!Number.isInteger(maxResponseBytes) || maxResponseBytes <= 0 || maxResponseBytes > AUTOMATION_STUDIO_LLM_ABSOLUTE_MAX_RESPONSE_BYTES) throw new AutomationStudioLlmProviderError("llm.provider_response_limit_invalid", "Anthropic response-byte limit is invalid.");
   // The latest decider request of each Flow this model served, for a judge that continues it (`continued`, t965).
   const deciders = new Map<string, AutomationStudioAnthropicDeciderPrefix>();
-  // Attempts whose `core.current_view` block has been pinned at the prefix start across turns.
-  const pinnedViews = new Map<string, boolean>();
   // A continuing judge's request whose reply was not read, by its attempt, for the ask that answers it (t1065).
   const judges = new Map<string, AutomationStudioAnthropicJudgeOpenTurn>();
   return {
@@ -48,10 +46,8 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
     // harness prices the purse's hold on this measure, so each ask, the in-conversation re-asks included, is held at the
     // size it is sent at (t1065: a continuation was held at its standalone size, a fraction of what it sends).
     measureInput: (request) => {
-      const attemptKey = automationStudioLlmAttemptKey() ?? (typeof request.metadata?.attemptKey === "string" ? request.metadata.attemptKey : undefined);
-      const pinned = attemptKey !== undefined && pinnedViews.get(attemptKey) === true;
       const prepared = automationStudioAnthropicRequest(request, model, { decisionTools });
-      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared, { pinView: pinned }) : prepared, model, deciders, judges, true);
+      const { estimatedInputTokens, estimatedInputBytes } = continued(request, request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(prepared) : prepared, model, deciders, judges, true);
       return { estimatedInputTokens, estimatedInputBytes };
     },
     // Cache writes can cost more than a cold input; hold the all-write case,
@@ -67,12 +63,7 @@ export function createAutomationStudioAnthropicProvider(options: AutomationStudi
         // A judge marked as continuing is held to the window by what is sent (t1089): the request it was built as carries
         // page views that a continuation leaves out, so its size refuses only the judge sent on that request.
         const marked = request.taskKind === "loop_verification" && request.metadata?.continuesDecider === true;
-        const attemptKey = automationStudioLlmAttemptKey() ?? (typeof request.metadata?.attemptKey === "string" ? request.metadata.attemptKey : undefined);
-        const pinView = attemptKey !== undefined && pinnedViews.get(attemptKey) === true;
-        const { continuation, judgeTurn, ...prepared } = continued(request, prepare(request, model, decisionTools, !marked, {
-          pinView,
-          ...(attemptKey === undefined ? {} : { recordPinned: () => held(pinnedViews, attemptKey, true) })
-        }), model, deciders, judges, false, keepAutoToolChoice);
+        const { continuation, judgeTurn, ...prepared } = continued(request, prepare(request, model, decisionTools, !marked), model, deciders, judges, false, keepAutoToolChoice);
         if (marked && continuation?.used !== true) withinWindow(request, prepared, model);
         const tools = prepared.decisionTools;
         // A continuing judge's reply as it arrived, held where it is then not read: the next ask answers it in this conversation (t1065).
@@ -243,13 +234,12 @@ function prepare(
   request: AutomationStudioLlmTaskRequest,
   model: AutomationStudioAnthropicModel,
   decisionTools: boolean,
-  sized = true,
-  tailOptions: { pinView?: boolean; recordPinned?: () => void } = {}
+  sized = true
 ): AutomationStudioAnthropicPreparedRequest {
   try {
     validateAutomationStudioLlmTaskRequest(request);
     const base = automationStudioAnthropicRequest(request, model, { decisionTools });
-    const prepared = request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(base, tailOptions) : base;
+    const prepared = request.context.evidenceLoop ? automationStudioAnthropicCacheTailView(base) : base;
     if (sized) withinWindow(request, prepared, model);
     return prepared;
   } catch (error) {

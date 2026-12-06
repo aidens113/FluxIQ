@@ -326,13 +326,15 @@ function reading(result: AutomationStudioLlmTaskResult, read: AutomationStudioRu
   const cut = response.truncatedAfterVerdict === true;
   // The table the request names, where the result's own contract says it (sure): a yes must stand on rows that are it (t1032).
   const askedColumns = summary.resultEvidence?.answerContract?.columns;
+  const proseAnswer = summary.proseAnswer === true && !askedColumns?.length;
   const verdict = automationStudioResultVerdict({
     summary: read,
     ...(response.diagnosis ? { diagnosis: response.diagnosis } : {}),
     ...(response.summary && !cut ? { summaryText: response.summary } : {}),
     basis: "model",
     yesOnRows: true,
-    ...(askedColumns?.length ? { askedColumns } : {})
+    ...(askedColumns?.length ? { askedColumns } : {}),
+    ...(proseAnswer ? { proseAnswer: true as const } : {})
   });
   if (verdict.basis === "model_silent") return { judgement: { verdict: "not_judged", reason: NO_ANSWER, unanswered: true } };
   // A cut yes its whole fields do not carry was cut off before it could be read, and is asked again as any unreadable reply is (t979).

@@ -73,4 +73,10 @@ describe("a yes on the rows held", () => {
     expect(automationStudioResultHeldRowCount(held(2))).toBe(2);
     expect(automationStudioResultHeldRowCount(summary)).toBe(2);
   });
+
+  it("allows a prose-answer yes over incidental scalar rows when no table is asked, while still flagging non-zero missed record counts", () => {
+    expect(automationStudioResultRecordsYesRefuted(held(1), { checked: [{ row: "step5 read", column: "value", value: "syntax" }], answerRecords: { asked: true, siteShows: 0 } }, undefined, undefined, true)).toEqual([]);
+    expect(automationStudioResultRecordsYesRefuted(held(1), { checked: [], answerRecords: { asked: false } }, undefined, undefined, true)).toEqual([]);
+    expect(automationStudioResultRecordsYesRefuted(held(1), { checked: [], answerRecords: { asked: true, siteShows: 3 } }, undefined, undefined, true)[0]).toContain("counts 3 records");
+  });
 });

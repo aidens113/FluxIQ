@@ -58,7 +58,7 @@ function resultWords(ledger: AutomationStudioAnswerFirstResultLedger, group: rea
   const covered = together.length > 1 ? [together, ...group.filter((step) => !together.includes(step))] : group;
   for (const read of covered) {
     const steps = Array.isArray(read) ? read : [read as AutomationStudioAnswerFirstResultStep];
-    const coverage = coverageWords(steps, ledger.pagers);
+    const coverage = coverageWords(ledger, steps, answerRows);
     if (coverage) parts.push(steps.length === group.length ? coverage : `${steps.map((step) => words.step(step)).join(", ")}: ${coverage}`);
   }
   return parts.join("; ");
@@ -89,7 +89,7 @@ function columnWords(ledger: AutomationStudioAnswerFirstResultLedger, group: rea
 }
 
 /** What the steps (one, or the result reads of one list) have read of their list, in words. */
-function coverageWords(steps: readonly AutomationStudioAnswerFirstResultStep[], pagers: AutomationStudioAnswerFirstResultLedger["pagers"]): string | undefined {
+function coverageWords(ledger: AutomationStudioAnswerFirstResultLedger, steps: readonly AutomationStudioAnswerFirstResultStep[], answerRows?: number): string | undefined {
   const output = steps.at(-1)!;
   const coverage = automationStudioAnswerFirstResultCoverage(steps);
   if (!coverage.last) return undefined;
@@ -98,11 +98,26 @@ function coverageWords(steps: readonly AutomationStudioAnswerFirstResultStep[], 
   // The list's paging, plainly: a page follows, the end was reached, or not yet checked (t1013). A run's pass or a move
   // the model ran on the list's own page settles it (`../result-feed/list-move.ts`); an observed end is never unsettled.
   // A list the domain declared to show no way to another page holds one page, and nothing is left to check (header, t1032).
+  // A request scoped to the initial/front slice or a bounded leading count already met from the start needs no further paging.
   const paging = coverage.last.paging;
   const listKey = output.reads.listKey;
-  const pagerless = listKey !== undefined && pagers?.[listKey] === false;
-  if (!paging) parts.push(pagerless ? "the list shows no next-part control, so it holds one part" : `paging after ${coverage.last.place} not yet checked`);
+  const pagerless = listKey !== undefined && ledger.pagers?.[listKey] === false;
+  const kept = steps.reduce((sum, step) => sum + words.keptCount(step), 0);
+  const scope = boundedScopeSatisfied(ledger.contract.scope, coverage.first, steps, answerRows ?? kept);
+  if (!paging) parts.push(pagerless ? "the list shows no next-part control, so it holds one part" : scope ?? `paging after ${coverage.last.place} not yet checked`);
   else if (paging.verdict === "ended") parts.push(`the list ended after ${coverage.last.place} (${paging.reason})`);
-  else parts.push(`a part follows ${coverage.last.place} (the list moved on), not read yet`);
+  else parts.push(scope ?? `a part follows ${coverage.last.place} (the list moved on), not read yet`);
   return parts.join("; ");
+}
+
+function boundedScopeSatisfied(
+  scope: AutomationStudioAnswerFirstResultLedger["contract"]["scope"],
+  first: "read" | "not read" | "unknown",
+  steps: readonly AutomationStudioAnswerFirstResultStep[],
+  rowsHeld: number
+): string | undefined {
+  if (!scope || first === "not read" || !steps.some((step) => step.pages.length > 0)) return undefined;
+  if (scope.kind === "first_slice") return "the requested initial slice is already read";
+  if (rowsHeld >= scope.limit) return `the requested count (${scope.limit}) is already satisfied over what was read`;
+  return undefined;
 }

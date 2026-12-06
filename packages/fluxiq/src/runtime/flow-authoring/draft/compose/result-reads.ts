@@ -16,8 +16,31 @@ export function automationStudioFlowDraftResultReads(
 ): AutomationStudioFlowDraftStep[] {
   if (candidates.length === 0) return [];
   const named = candidates.filter((step) => step.result === true);
-  if (named.length > 0) return named;
+  if (named.length > 0) {
+    const anchors = named.filter((step) => step.routing === undefined);
+    return candidates.filter((step) => step.result === true || anchors.some((anchor) => sharesDatasetRead(anchor, step)));
+  }
   const asked = isAskedTable ? candidates.filter((step) => isAskedTable(step)) : [];
   const chosen = (asked.length > 0 ? asked : candidates).at(-1)!;
-  return candidates.filter((step) => step === chosen || (chosen.reads !== undefined && step.reads === chosen.reads));
+  return candidates.filter((step) => step === chosen || sharesDatasetRead(chosen, step));
+}
+
+function sharesDatasetRead(anchor: AutomationStudioFlowDraftStep, step: AutomationStudioFlowDraftStep): boolean {
+  if (anchor.reads !== undefined && step.reads === anchor.reads) return true;
+  const anchorDataset = datasetIdOf(anchor);
+  return anchorDataset !== undefined && anchorDataset === datasetIdOf(step);
+}
+
+function datasetIdOf(step: AutomationStudioFlowDraftStep): string | undefined {
+  const input = step.input as Record<string, unknown> | undefined;
+  const params = input?.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
+    ? (input.parameters as Record<string, unknown>)
+    : undefined;
+  const recordOutput = (params?.recordOutput && typeof params.recordOutput === "object" && !Array.isArray(params.recordOutput)
+    ? params.recordOutput
+    : input?.recordOutput && typeof input.recordOutput === "object" && !Array.isArray(input.recordOutput)
+      ? input.recordOutput
+      : undefined) as Record<string, unknown> | undefined;
+  const datasetId = recordOutput?.datasetId;
+  return typeof datasetId === "string" && datasetId.trim() ? datasetId.trim() : undefined;
 }

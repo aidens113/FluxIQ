@@ -58,4 +58,21 @@ describe("the header's paging, by what the domain declared of the list", () => {
     port.record([{ kind: "paging", stepId: "s6", paging: { verdict: "ended", reason: "no next page" } }]);
     expect(port.header()).toContain("the list ended after page=1 (no next page)");
   });
+
+  it("stops demanding unbounded paging checks when the request scopes to the front view or a satisfied top-N count, and treats an unplaced initial slice before page 2 as read", () => {
+    const front = automationStudioAnswerFirstResultPort("On the bulletin, extract the front-page stories and return all stories with more than 100 points.");
+    front.record([page(step(2), "c1", seats("A", 19), { paging: { verdict: "moved" } })]);
+    expect(front.header()).toContain("the requested initial slice is already read");
+    expect(front.header()).not.toContain("not yet checked");
+    expect(front.header()).not.toContain("not read yet");
+    front.record([page(step(2), "c2", seats("B", 5), { place: "page=2", paging: { verdict: "moved" } })]);
+    expect(front.header()).not.toContain("the first place is not among them");
+
+    const topN = automationStudioAnswerFirstResultPort("Search for tutorials and return the first 5 video results.");
+    topN.record([page(step(3), "c1", seats("A", 2), { place: "page=1" })]);
+    expect(topN.header(2)).toContain("paging after page=1 not yet checked");
+    topN.record([page(step(3), "c2", seats("B", 5), { place: "page=1" })]);
+    expect(topN.header(5)).toContain("the requested count (5) is already satisfied");
+    expect(topN.header(5)).not.toContain("not yet checked");
+  });
 });

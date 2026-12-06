@@ -30,7 +30,14 @@ export function automationStudioAnswerFirstResultCoverage(read: AutomationStudio
     return numbered ? [numbered] : [];
   });
   const complete = pages.some((page) => page.completeCoverage === true);
-  const first = numbers.length ? (numbers.some((place) => place.value === 0 || (place.name === "page" && place.value === 1)) ? "read" : "not read") : complete ? "read" : "unknown";
+  const firstNumberedIndex = pages.findIndex((page) => automationStudioAnswerFirstResultNumberedPlace(page.place) !== undefined);
+  const unplacedBeforeNumbered = firstNumberedIndex > 0 && pages.slice(0, firstNumberedIndex).some((page) => page.place === undefined);
+  const minPageNumber = numbers.filter((place) => place.name === "page").reduce((min, place) => Math.min(min, place.value), Infinity);
+  const first = numbers.length
+    ? (numbers.some((place) => place.value === 0 || (place.name === "page" && place.value === 1))
+      ? "read"
+      : (unplacedBeforeNumbered ? (minPageNumber === 2 && pages[0]?.place === undefined ? "read" : "unknown") : "not read"))
+    : complete ? "read" : "unknown";
   const lastPage = pages[pages.length - 1];
   const last = lastPage ? { place: places[places.length - 1]!, paging: lastPage.paging } : undefined;
   return { places, first, last };
