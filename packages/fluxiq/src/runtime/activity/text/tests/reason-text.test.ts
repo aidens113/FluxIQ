@@ -1,5 +1,5 @@
 // t1134 (G12): a model's reason names environment node ids as their view lines print them (`[nq3vx]`), and
-// the person is never shown one. The web's `tN` handles are screened beside them until the phase 2 cutover.
+// the person is never shown one.
 import { describe, expect, it } from "vitest";
 import { automationStudioActivityReasonText } from "../index.ts";
 
@@ -14,9 +14,5 @@ describe("an environment node id in a model's reason", () => {
     expect(automationStudioActivityReasonText("Pressing nq3vx to pay.")).toBe("Pressing to pay.");
     expect(automationStudioActivityReasonText("Nothing new; never mind the notes.")).toBe("Nothing new; never mind the notes.");
     expect(automationStudioActivityReasonText("nothing to do here")).toBe("nothing to do here");
-  });
-
-  it("still leaves out a web handle until the cutover", () => {
-    expect(automationStudioActivityReasonText("Pressing t12 to pay.")).toBe("Pressing to pay.");
   });
 });

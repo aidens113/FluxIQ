@@ -145,26 +145,22 @@ describe("a build's own list read says how many rows it kept, and from how many 
   });
 });
 
-// Lane D (t378, `run-mv0fuual-f9e6f089`): the candidate build's exploration
-// "Click" cards named no control. Its calls carry only `target: { handle }`,
-// and its loop has no domain `describeCall`; the page view it was shown named
-// each handle.
-describe("an exploration press names the control the page view printed for its handle", () => {
-  const view = (lines: string[]) => ({ callId: "initial.core.run_node", toolId: "core.run_node", value: { evidence: { page: `PAGE "Circleway"\nURL ~/\n\n[banner]\n${lines.join("\n")}` } } });
+describe("an exploration press names the control the environment view printed for its id", () => {
+  const view = (lines: string[]) => ({ callId: "initial.core.run_node", toolId: "core.run_node", value: { evidence: { view: `View\n${lines.join("\n")}` } } });
   const click = (callId: string, handle: string) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "web.output.dom-click", parameters: { target: { handle } }, consequences: [] } });
 
-  it("names it by the latest view, and says the plain words for a handle no view printed", async () => {
-    let next = click("nav-friends-2", "t12");
+  it("names it by the latest view, and says the plain words for an id no view printed", async () => {
+    let next = click("nav-friends-2", "nq3vx");
     const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => next });
-    const first = view(["t9 link \"Home\" current marked ~/", "t12 link \"Friends\" ~/friends/", "t857 button \"Close chat\"", "t106 \"Privacy · Terms\""]);
+    const first = view(["[naaaa2] link \"Home\" · press", "[nq3vx] link \"Friends\" · press", "[nk7ab] button \"Close chat\" · press", "[ncccc2] \"Privacy · Terms\""]);
     await inScope(async () => {
       await observed.decide({ iteration: 1, tools: [], evidence: [first], decisionSchema: {}, canComplete: false });
       await observed.executeTool({ callId: next.callId, toolId: next.toolId, value: next.input });
-      next = click("close-chat-1", "t857");
-      const later = { ...view(["t857 button \"Close the chat\""]), callId: "nav-friends-2" };
+      next = click("close-chat-1", "nk7ab");
+      const later = { ...view(["[nk7ab] button \"Close the chat\" · press"]), callId: "nav-friends-2" };
       await observed.decide({ iteration: 2, tools: [], evidence: [first, later], decisionSchema: {}, canComplete: false });
       await observed.executeTool({ callId: next.callId, toolId: next.toolId, value: next.input });
-      next = click("nav-requests-1", "t542");
+      next = click("nav-requests-1", "nzzzz4");
       await observed.decide({ iteration: 3, tools: [], evidence: [first], decisionSchema: {}, canComplete: false });
       await observed.executeTool({ callId: next.callId, toolId: next.toolId, value: next.input });
     });
@@ -173,37 +169,32 @@ describe("an exploration press names the control the page view printed for its h
   });
 
   it("keeps the domain's own words first", async () => {
-    const call = click("nav-friends-2", "t12");
+    const call = click("nav-friends-2", "nq3vx");
     const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => call, describeCall: () => ({ target: "Friends tab" }) });
     await inScope(async () => {
-      await observed.decide({ iteration: 1, tools: [], evidence: [view(["t12 link \"Friends\" ~/friends/"])], decisionSchema: {}, canComplete: false });
+      await observed.decide({ iteration: 1, tools: [], evidence: [view(["[nq3vx] link \"Friends\" · press"])], decisionSchema: {}, canComplete: false });
       await observed.executeTool({ callId: call.callId, toolId: call.toolId, value: call.input });
     });
     expect(ended().at(-1)?.detail?.title).toBe("Clicking “Friends tab”");
   });
 });
 
-// R4a attempt 2, `run-mv2pgqkj-f3552c70`, steps 0020-0024 and moment 04: the
-// model's own exploration calls carry only a handle, and its colour, version
-// and ship-from swatches read "Tick · Space Grey" and "Ticking “Spain”" while
-// the same steps in a test, which carry the saved element, read "Choose".
-// The view lines and calls below are that run's.
-describe("an exploration check is read by what the page view printed its control as", () => {
+describe("an exploration check is read by what the environment view printed its control as", () => {
   const VIEW = [
-    "t940 clickable \"Space Grey\" marked",
-    "t942 clickable \"Silver\"",
-    "t951 clickable \"7-in-1\"",
-    "t957 clickable \"China\" marked",
-    "t958 clickable \"Spain\"",
-    "t961 \"Quantity\"",
-    "t964 field \"Quantity\" =\"1\""
+    "[nq3vx] clickable \"Space Grey\" · press",
+    "[ndddd2] clickable \"Silver\" · press",
+    "[nk7ab] clickable \"7-in-1\" · press",
+    "[neeee2] clickable \"China\" · press",
+    "[nmmmm2] clickable \"Spain\" · press",
+    "[nffff2] \"Quantity\"",
+    "[ngggg2] field \"Quantity\" · type"
   ];
-  const view = (lines: string[]) => ({ callId: "get.coupons", toolId: "core.run_node", value: { page: `PAGE "Voltbay USB C Hub - Farbazaar"\nURL ~/item/1005008123450\n\n[main]\n${lines.join("\n")}` } });
+  const view = (lines: string[]) => ({ callId: "get.coupons", toolId: "core.run_node", value: { view: lines.join("\n") } });
   const check = (callId: string, handle: string) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "web.output.dom-check", parameters: { target: { handle }, checked: true }, consequences: [] } });
-  const names: Record<string, string> = { t940: "Space Grey", t951: "7-in-1", t958: "Spain", t970: "Gift wrap" };
+  const names: Record<string, string> = { nq3vx: "Space Grey", nk7ab: "7-in-1", nmmmm2: "Spain", npppp3: "Gift wrap" };
 
   it("says a swatch the view printed as clickable as Choosing, which its card reads as Choose, with the domain's words kept", async () => {
-    const calls = [check("pick.spacegrey", "t940"), check("pick.7in1", "t951"), check("pick.spain", "t958")];
+    const calls = [check("pick.spacegrey", "nq3vx"), check("pick.7in1", "nk7ab"), check("pick.spain", "nmmmm2")];
     let next = calls[0]!;
     const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => next, describeCall: (call) => ({ target: names[String((call.value.parameters as { target: { handle: string } }).target.handle)] }) });
     await inScope(async () => {
@@ -217,14 +208,14 @@ describe("an exploration check is read by what the page view printed its control
     expect(ended().map((event) => activityActionOf(event)?.name)).toEqual(["Choose", "Choose", "Choose"]);
   });
 
-  it("still says a box the view printed as a checkbox, or a handle no view printed, as Ticking", async () => {
-    const calls = [check("gift.wrap", "t970"), check("unseen", "t999")];
+  it("still says a box the view printed as a checkbox, or an id no view printed, as Ticking", async () => {
+    const calls = [check("gift.wrap", "npppp3"), check("unseen", "nzzzz4")];
     let next = calls[0]!;
     const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => next });
     await inScope(async () => {
       for (const [index, call] of calls.entries()) {
         next = call;
-        await observed.decide({ iteration: index + 1, tools: [], evidence: [view([...VIEW, "t970 checkbox \"Gift wrap\""])], decisionSchema: {}, canComplete: false });
+        await observed.decide({ iteration: index + 1, tools: [], evidence: [view([...VIEW, "[npppp3] checkbox \"Gift wrap\" · press"])], decisionSchema: {}, canComplete: false });
         await observed.executeTool({ callId: call.callId, toolId: call.toolId, value: call.input });
       }
     });
@@ -234,16 +225,16 @@ describe("an exploration check is read by what the page view printed its control
 });
 
 // t753 (round-5 UI review): a wordless icon control's view line prints its
-// class after its kind (`t50 button icon class="css-0732x7m"`), and that class
+// attributes after its kind (`[nq3vx] button class="css-0732x7m"`), and that class
 // was read as its name: "Reading the details of “css-0732x7m”". Only the words
 // in the name's place name a control; one with none is said by its kind.
-describe("a control the page view printed with no words is said by its kind", () => {
-  const view = (lines: string[]) => ({ callId: "initial.core.run_node", toolId: "core.run_node", value: { evidence: { page: `PAGE "Example"\nURL ~/\n\n[main]\n${lines.join("\n")}` } } });
+describe("a control the environment view printed with no words is said by its kind", () => {
+  const view = (lines: string[]) => ({ callId: "initial.core.run_node", toolId: "core.run_node", value: { evidence: { view: lines.join("\n") } } });
   const call = (callId: string, node: string, handle: string) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node, parameters: { target: { handle } }, consequences: [] } });
-  const VIEW = ["t50 button icon class=\"css-0732x7m\"", "t51 link icon class=\"css-1q2w3e4\" use=\"#arrow\"", "t52 h2 button \"Say \\\"hi\\\" now\"", "t53 clickable icon class=\"sc-AxjAm\""];
+  const VIEW = ["[nq3vx] button class=\"css-0732x7m\"", "[nk7ab] link use=\"#arrow\"", "[nmmmm2] button \"Say \\\"hi\\\" now\"", "[npppp3] clickable class=\"sc-AxjAm\""];
 
   it("never reads a class as the name, says the kind, and still reads the words in the name's place", async () => {
-    const calls = [call("c1", "web.output.dom-click", "t50"), call("c2", "web.describe_element", "t50"), call("c3", "web.output.dom-click", "t51"), call("c4", "web.output.dom-click", "t52"), call("c5", "web.output.dom-click", "t53")];
+    const calls = [call("c1", "web.output.dom-click", "nq3vx"), call("c2", "web.describe_element", "nq3vx"), call("c3", "web.output.dom-click", "nk7ab"), call("c4", "web.output.dom-click", "nmmmm2"), call("c5", "web.output.dom-click", "npppp3")];
     let next = calls[0]!;
     const observed = observeAutomationStudioEvidenceLoop({ ...loopInput(), decide: async () => next });
     await inScope(async () => {
@@ -260,8 +251,7 @@ describe("a control the page view printed with no words is said by its kind", ()
 });
 
 // t1134 (G12): an environment's view writes `[<id>] <kind> "<words>" · <actions>`, indented by depth
-// (`../../environment-nodes/view/line-text.ts`), and a call names the id bare or in brackets. The web's
-// `tN` lines are still read beside them until the phase 2 cutover.
+// (`../../environment-nodes/view/line-text.ts`), and a call names the id bare or in brackets.
 describe("a call on an environment node is named by the words its view line printed", () => {
   const view = (lines: string[]) => ({ callId: "initial.core.show_more", toolId: "core.show_more", value: { evidence: { view: lines.join("\n") } } });
   const press = (callId: string, target: string | { handle: string }) => ({ kind: "tool_call", callId, toolId: "core.run_node", input: { node: "web.output.dom-click", parameters: { target }, consequences: [] } });

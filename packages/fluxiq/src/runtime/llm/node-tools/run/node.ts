@@ -182,7 +182,7 @@ export function automationStudioLlmRunNodeTool(input: {
         [AUTOMATION_STUDIO_NODE_WRITE_KEY]: { type: "boolean", description: WRITE_DESCRIPTION }
       }
     },
-    ...(input.initial ? { initialObservation: { input: input.initial, ...arrivalFor(input.arrival, nodeIds) } } : {})
+    ...(input.initial || arrivalFor(input.arrival, nodeIds).arrival ? { initialObservation: { input: input.initial ?? {}, ...arrivalFor(input.arrival, nodeIds) } } : {})
   };
 }
 

@@ -236,6 +236,7 @@ export class FluxIQ {
       // governed by it; the fallback domain (no environment definition registered) is not.
       fluxNodeEnvironments: {
         environmentOf: (runtime) => this.runtimeBundles.forRuntime(runtime)?.environment,
+        viewOf: (runtime) => this.runtimeBundles.forRuntime(runtime)?.latestView?.(),
         governs: (runtime) => runtime !== undefined && this.runtimeBundles.forRuntime(runtime) !== this.runtimeBundles.fallback
       },
       ...(options.iam ? { iam: options.iam } : {}),

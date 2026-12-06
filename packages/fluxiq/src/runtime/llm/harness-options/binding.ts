@@ -15,12 +15,8 @@ import type { AutomationStudioLlmActionContinuation } from "../action-continuati
 import type { AutomationStudioAttemptActTargets } from "../../answer-first/act-record/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
 import type { AutomationStudioDomainBuildEndedPort } from "../../flow-authoring/domain-build-state/index.ts";
-import type { AutomationStudioExplorationRefusalClassifier, AutomationStudioExplorationStateDigestPhase } from "../../adaptation/recovery/index.ts";
 import type { AutomationStudioLlmDomainSystemInstructions } from "../domain-instructions/index.ts";
-import type { AutomationStudioFlowScriptExamples } from "../../flow-authoring/bootstrap/script-examples/index.ts";
-import type { AutomationStudioFlowScriptGuidance } from "../../flow-authoring/bootstrap/script-guidance/index.ts";
 import type { AutomationStudioLlmModelProjection } from "../model-projection/index.ts";
-import type { AutomationStudioLlmPageChannelDeclaration } from "../view-channel/index.ts";
 import type { AutomationStudioLlmActAdmission } from "../act-admission/index.ts";
 import type { AutomationStudioLlmEvidenceTool, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop.ts";
 import {
@@ -72,45 +68,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * created, and only such an item may be removed by an undo without asking.
    * A domain also leaves out of `lines` what it knows is not state, such as
    * which element has focus. `effect` (CC4, P4) is the client's own record of
-   * what the call just before this read did -- the places it changed with
-   * their before and after tokens, and the call that reverses it -- which Core
-   * parses tolerantly (`../../flow-bootstrap/site-reset/act-places.ts`) to pair
-   * an undo with its act; absent, Core pairs from `controls` alone.
-   */
-  startState?(input: {
-    projectId: string;
-    flowId: string;
-    callId: string;
-    start?: JsonObject;
-    permission: AutomationStudioActionPermissionCheck;
-    signal?: AbortSignal;
-  }): Promise<{ state: JsonObject; differs: string[]; location?: string; lines?: { gone: string[]; added: string[] }; items?: string[]; subjects?: string[]; scope?: string; resource?: string; collections?: Array<{ scope: string; group: string; subjects: string[]; states: Record<string, string> }>; controls?: Record<string, Record<string, number>>; values?: Record<string, string>; effect?: unknown } | undefined>;
-  observeResult?(input: {
-    projectId: string;
-    flowId: string;
-    callId: string;
-    permission: AutomationStudioActionPermissionCheck;
-    signal?: AbortSignal;
-  }): Promise<JsonObject | undefined>;
-  /**
-   * The handle the model can name each pressed way out by (t470). A trial's
-   * run may close a layer the page put in the way -- a slow-down notice, a
-   * promotion -- by its way out, and the client reports each layer with the
-   * domain's opaque `wayOut` reference to the control it pressed
-   * (`../../executor/contracts.ts` `AutomationStudioClearedLayer`). Core hands
-   * those references back here, for the Flow being built, and names each
-   * answered handle in the trial's feedback, so a step that dismisses the layer
-   * is written against the control that actually closed it, never a look-alike.
-   * The domain makes the handle resolvable for this Flow before it answers. A
-   * reference it does not know, or cannot give a handle for, is left out.
-   * Absent, the feedback names no handle and asks for no dismissing step.
-   */
-  clearedControlHandles?(input: {
-    projectId: string;
-    flowId: string;
-    wayOuts: readonly string[];
-  }): Promise<Readonly<Record<string, string>>>;
-  /**
    * What this domain tells the model on every request made for its work, in
    * its own words: how its pages, controls and evidence read, and the habits
    * that work on its medium.
@@ -141,10 +98,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * is exactly what it was.
    */
   systemInstructions?: AutomationStudioLlmDomainSystemInstructions;
-  /** Optional authored example tails; validated, copied and frozen at bind. */
-  flowScriptExamples?: AutomationStudioFlowScriptExamples;
-  /** Optional operation advice in fixed positions; validated, copied and frozen at bind. */
-  flowScriptGuidance?: AutomationStudioFlowScriptGuidance;
   /** What the domain says of the nodes a Flow's acts are on, so a lasting act is known again when its node moved (`../../answer-first/act-record/targets/`). */
   actTargets?(scope: { projectId: string; flowId: string }): AutomationStudioAttemptActTargets;
   /**
@@ -231,37 +184,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    */
   observedStateKeys?: readonly string[];
   /**
-   * The page channel (page-diff D1, D5, D6): where a tool result carries this
-   * domain's page as keyed lines (`member`, a page view of
-   * `../view-channel/view.ts`), the most page text one delivery carries
-   * (`budgetChars`, default `AUTOMATION_STUDIO_LLM_PAGE_BUDGET_CHARS`), and a
-   * full capture of the page the work is on (`fullPage`, hidden elements and
-   * attributes as `extra` lines; input shaped like `observeResult`'s).
-   *
-   * Declared, each decision is shown every result's page in place: whole the
-   * first time the window meets its page key, and only what changed on it
-   * after; the member takes no view reference and no current-view tail, so it
-   * need not be among `observedStateKeys` for the window (other readers of
-   * those keys still see it there if the domain lists it). With `fullPage`,
-   * `core.full_page` is offered from the first decision on. Core diffs keys
-   * and texts for equality and never parses page words. Nothing of it is kept
-   * past the run. Absent, the window is as it was.
-   */
-  pageChannel?: AutomationStudioLlmPageChannelDeclaration;
-  /**
-   * The keys under which this domain's step arguments carry the row a control
-   * was found in -- for the web domain, a press's `element.context.record`.
-   *
-   * A step repeated over another step's rows is given each kept row in turn,
-   * which replaces that row, so the judge of a build's test is not told the row
-   * the step was built on as if it were the one it acts on
-   * (`../../result-verification/build-test/summary.ts`, live run
-   * `run-murwcaj0-40e56557`). Only the domain knows which keys hold a row, so
-   * the domain declares them, as it declares `deniedEvidenceKeys`. Absent,
-   * nothing is left out.
-   */
-  rowContextKeys?: readonly string[];
-  /**
    * Where a list read's answer holds the records it kept, written `holder.member`
    * as in `observedStateKeys` -- for the web domain, `read.extracted`. A repair
    * compares a rerun of the read a judged test blamed with the rows Core's check
@@ -346,12 +268,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * runtime-only option never reaches Flow authoring.
    */
   harnessOptions?: AutomationStudioHarnessOptionBundle;
-  /**
-   * How this domain reads a tool result code that means "the harness declined
-   * to act", so the exploration runner can stop on a refusal without Core
-   * knowing any of the domain's result codes.
-   */
-  classifyRefusal?: AutomationStudioExplorationRefusalClassifier;
   executeTool(input: {
     projectId: string;
     flowId: string;
@@ -387,51 +303,6 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
      */
     admitAct?: AutomationStudioLlmActAdmission;
   }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
-  /**
-   * What the state was at one moment, as an opaque digest Core only ever
-   * compares for equality.
-   *
-   * Asked once before each exploration action and once after it, and it is the
-   * one input a reduction of that exploration cannot be computed without: Core
-   * knows which action ran and what it returned, and nothing at all about
-   * whether the world changed. The contract the answer must satisfy -- stable
-   * across a step that changed nothing the automation depends on, different
-   * after a step that did -- is stated in full beside the type, in
-   * `runtime/recovery/exploration-state/digest-source.ts`.
-   *
-   * Optional, because a domain that has no way to observe its own state should
-   * say nothing rather than invent a digest: an exploration with no digests is
-   * simply not reduced, and says so. What it must never be is a digest of the
-   * evidence the step returned, which is what the step said rather than what
-   * the world was.
-   */
-  captureStateDigest?(input: {
-    projectId: string;
-    flowId: string;
-    callId: string;
-    toolId: string;
-    phase: AutomationStudioExplorationStateDigestPhase;
-    /**
-     * Where the Flow being built starts, when the build was told
-     * (`../../flow-bootstrap/start-location.ts`). Present, nothing was opened
-     * for this build, so the state before its first step is *no state*: a
-     * domain that says nothing then leaves the step undigested, which the
-     * reduction reports, rather than throwing and making the first step of
-     * every such build a recorded failure.
-     */
-    startLocation?: string;
-    signal?: AbortSignal;
-  }): Promise<string | undefined>;
-  /**
-   * True when every execution result this binding returns reports the state it
-   * found and left on `stateDigests`, digested from the captures the call
-   * itself took (`../evidence-loop/tool-execution.ts`). A build loop then never
-   * asks `captureStateDigest` around a call: that question used to cost the web
-   * domain a whole extra page capture on each side of every step.
-   * `captureStateDigest` stays for the callers that ask about a moment no call
-   * brackets.
-   */
-  stateDigestsOnCalls?: true;
   /** Host-owned authority to continue ordered actions against the newly observed target. */
   validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
   /** Hears that a build ended, once per build, to let go of what it held for it (`../../flow-authoring/domain-build-state/build-ended.ts`). */
@@ -636,7 +507,6 @@ export function automationStudioHarnessOptionRegistry(input: {
     const runImplementation = bundle.implementations[AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID];
     if (memory && runImplementation) bundle.implementations[AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID] = automationStudioLlmRunNodeDescribingFailures(runImplementation, memory);
     registry.register(bundle);
-    registry.declarePageChannel(input.binding.pageChannel);
     registry.declareActionContinuation(input.binding.validateActionContinuation);
     if (memory) registry.register(automationStudioLlmDescribeNodesBundle(memory));
     if (runNode && input.runPart) registry.register(input.runPart);
@@ -676,7 +546,10 @@ export function automationStudioHarnessOptionBundleFromBinding(
   startLocation?: string
 ): AutomationStudioHarnessOptionBundle {
   const implementations: Record<string, AutomationStudioHarnessOptionImplementation> = {};
-  const options = [...binding.tools, ...(runNode ? [runNode] : [])].map((tool) => {
+  const bindingTools = runNode?.initialObservation === undefined
+    ? binding.tools
+    : binding.tools.map(({ initialObservation: _initial, ...tool }) => tool);
+  const options = [...bindingTools, ...(runNode ? [runNode] : [])].map((tool) => {
     implementations[tool.toolId] = executionFor(binding, tool.toolId, startLocation);
     return scopedOption(tool, binding.domainId);
   });

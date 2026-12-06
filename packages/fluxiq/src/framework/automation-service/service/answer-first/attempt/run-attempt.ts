@@ -415,6 +415,15 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
       }
       return readiness;
     },
+    readsRan: () => {
+      if (sink.readsAnswered() > 0 || result.collected() !== undefined || result.readPages().length > 0) return true;
+      const ev = result.evidence();
+      if (ev.pages.length > 0 || ev.working.length > 0 || ev.looks.length > 0) return true;
+      return [...carriedTrail(), ...trail].some((step) => step.judgeEvidence?.role === "data");
+    },
+    acceptActionOnly: () => {
+      result.acceptActionOnly();
+    },
     acts: () => record.acts(),
     endView: async () => (await automationStudioAnswerFirstEndViewRead(async () => {
       const read = await witnesses.atEnd(true);

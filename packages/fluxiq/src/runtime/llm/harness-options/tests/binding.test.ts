@@ -323,25 +323,6 @@ describe("the arrival a domain declares", () => {
   });
 });
 
-describe("a bound page channel (page-diff D1, D5)", () => {
-  it("maps a legacy channel member to generic view keys without offering its old capture tool", async () => {
-    const fullPage = vi.fn(async () => undefined);
-    const registry = automationStudioHarnessOptionRegistry({ binding: { ...slot(), pageChannel: { member: "pageView", budgetChars: 1, fullPage } } });
-    const binding = registry.evidenceLoopBinding({ projectId: "project.one", flowId: "flow.one" }, { ...SCOPE, allowSideEffectsWithoutPolicy: true });
-    expect(binding.pageChannel).toBeUndefined();
-    expect(binding.observedStateKeys).toContain("pageView");
-    expect(binding.tools.map((tool) => tool.toolId)).toEqual(["erp.inspect", "erp.advance"]);
-    await expect(binding.executeTool({ callId: "c1", toolId: "core.full_page", value: {} })).rejects.toThrow(/not offered/u);
-    expect(fullPage).not.toHaveBeenCalled();
-  });
-
-  it("leaves the loop binding as it was when the domain declares none", () => {
-    const binding = automationStudioHarnessOptionRegistry({ binding: slot() }).evidenceLoopBinding({ projectId: "project.one", flowId: "flow.one" }, { ...SCOPE, allowSideEffectsWithoutPolicy: true });
-    expect(binding.pageChannel).toBeUndefined();
-    expect(binding.tools.map((tool) => tool.toolId)).toEqual(["erp.inspect", "erp.advance"]);
-  });
-});
-
 describe("the attempt's recall store on the loop binding (t1036, D10)", () => {
   it("is the store the caller gave, shared by every binding made with it, and a fresh one otherwise", () => {
     const store = automationStudioLlmEvidenceRecallStore();

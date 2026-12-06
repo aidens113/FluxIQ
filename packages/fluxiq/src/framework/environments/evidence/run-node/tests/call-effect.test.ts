@@ -148,6 +148,22 @@ describe("an act that changed nothing", () => {
     expect(kiosk.client.commands).toHaveLength(1);
   }, SLOW);
 
+  it("is done once when the screen goes unsettled right after it succeeds and then settles on a new screen", async () => {
+    const kiosk = busyKiosk();
+    kiosk.client.sendView(busyScreen());
+    const amount = idOn(await kiosk.open(), '"Amount"');
+    kiosk.answers(() => {
+      setTimeout(() => kiosk.client.sendView(busyScreen({ settled: false })), 15);
+      setTimeout(() => kiosk.client.sendView(receiptScreen()), 60);
+      return done(busyScreen());
+    });
+    const answer = await kiosk.run("kiosk.tap", { target: amount });
+    expect(answer).toMatchObject({ resultCode: "kiosk.tap.done", effectApplied: true, draft: { proposes: true } });
+    expect(String(answer.evidence.view)).toContain("Receipt");
+    expect(answer.evidence.note).toBeUndefined();
+    expect(kiosk.client.commands).toHaveLength(1);
+  }, SLOW);
+
   it.each([["live", false], ["live", true], ["replay", false], ["replay", true]] as const)("is not known, and not made again, when only what ticks by itself moved after it: %s, its answer lost %s", async (path, lost) => {
     const kiosk = busyKiosk();
     kiosk.client.sendView(busyScreen());

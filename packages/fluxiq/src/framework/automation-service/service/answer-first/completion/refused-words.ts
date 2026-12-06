@@ -1,8 +1,8 @@
-// What a refused completion says, to the model and to the person. Generic: nothing here mirrors a
-// site or a task, and the only words not Core's are the check's own screened reason.
+// What a refused completion says, to the model and to the person. Generic: nothing here mirrors an
+// environment or a task, and the only words not Core's are the check's own screened reason.
 //
 // **Every sentence is about what the check really reads** (`./check.ts`, `summaryOf`): the rows in
-// their order, the acts on the record, the model's `answer`, the page, the witnesses and what looks
+// their order, the acts on the record, the model's `answer`, the end view, the witnesses and what looks
 // found after the first lasting act. So a draft
 // edit, a reworded summary and a note are not evidence, and it says so: a run was told the opposite
 // (run-mw37vz9n-a77a02c2, steps 117 to 121, the draft's words on a check that never reads a draft),
@@ -10,7 +10,7 @@
 //
 // **A look is named as the way out, and nothing invites a wait (lane B, run-mw4dsh8i-3fb9dc39).**
 // The check reads what looks found after the first lasting act (`./check.ts`, `looked`). That run's
-// model was told new evidence was only an act, different rows or a changed site, so a look that
+// model was told new evidence was only an act, different rows or a changed state, so a look that
 // found what the check could not see read as nothing; and "you need not keep trying" told it it
 // could stop. A task ends only with its result or its budget, so a refusal says where the evidence
 // is got, never that the trying may end.

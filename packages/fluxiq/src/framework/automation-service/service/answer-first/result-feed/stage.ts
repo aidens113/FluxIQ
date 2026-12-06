@@ -11,6 +11,8 @@ import { automationStudioAnswerFirstAskedRenames, automationStudioAnswerFirstAsk
 /** What the stage names fields by beside their ids (`./column-names.ts`, t1074): the rows they are read from, the request's sure columns and the output reads' renamed keys. */
 export type AutomationStudioAnswerFirstNaming = { rows: readonly Readonly<Record<string, unknown>>[]; asked?: readonly string[] | undefined; renamed?: Readonly<Record<string, string>> | undefined };
 
+const MISSING_DECLARATION_REASON = "The task's semantic processing declaration is missing. Complete again with processing {process, why}: for data, capture the actual retained source schema and give the requested conditions/order/columns (process: {} when no extra criteria); only an action-only task with no explicit data requirement may first declare process: null. Omission is not legacy/N/A.";
+
 /** One instruction declaration, bound from actual capture schema and applied through the shared evaluator. */
 export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAnswerFirstProcessingDeclaration | undefined, referenceTimeMs: number | null | undefined, requiresData = false, inputs?: Readonly<Record<string, JsonValue>>) {
   let declaration = initial === undefined ? undefined : structuredClone(initial);
@@ -19,9 +21,9 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
   let stored: JsonObject | undefined;
   /** The latest naming of the result's fields, for the tool's answer (`./column-names.ts`). */
   let named: AutomationStudioAnswerFirstColumnNames | undefined;
-  let readiness: AutomationStudioAnswerFirstResultReadiness = declaration === undefined ? { state: "legacy" } : declaration.task === null ? { state: "not-applicable" } : { state: "missing-evidence", code: "answer_first.processing_not_ready", reason: "The data declaration has not yet been applied to captured evidence." };
-  const missing = (code: string, reason: string) => {
-    readiness = { state: "missing-evidence", code, reason };
+  let readiness: AutomationStudioAnswerFirstResultReadiness = declaration === undefined ? { state: "legacy" } : declaration.task === null ? { state: "not-applicable" } : declaration.task.process === undefined ? { state: "missing-evidence", code: "answer_first.processing_declaration_missing", reason: MISSING_DECLARATION_REASON, ...(requiresData ? {} : { undeclared: true as const }) } : { state: "missing-evidence", code: "answer_first.processing_not_ready", reason: "The data declaration has not yet been applied to captured evidence." };
+  const missing = (code: string, reason: string, extra?: { undeclared?: true }) => {
+    readiness = { state: "missing-evidence", code, reason, ...extra };
     return { readiness };
   };
   /** A process as written, its explicit inputs resolved, bound to `schema` and stamped with this declaration. */
@@ -56,6 +58,14 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
     /** How the latest evaluation named the result's fields (`./column-names.ts`, t1074); absent before one. */
     naming: () => named,
     active: () => declaration !== undefined && (declaration.task !== null || requiresData),
+    acceptActionOnly(): boolean {
+      if (declaration === undefined || requiresData || declaration.task === null || declaration.task.process !== undefined || !Number.isSafeInteger(declaration.revision + 1)) return false;
+      declaration = { ...declaration, revision: declaration.revision + 1, task: null };
+      cached = undefined;
+      bound = undefined;
+      readiness = { state: "not-applicable" };
+      return true;
+    },
     evaluate(input: { schema?: AutomationStudioRecordSchema; schemaIssues?: readonly string[]; rows: readonly AutomationStudioRecordCollectedRow[]; columns: readonly string[]; askedColumns?: readonly string[] | undefined; own?: unknown; renamed?: Readonly<Record<string, string>> | undefined; identity?: readonly string[] | undefined }): { readiness: AutomationStudioAnswerFirstResultReadiness; summary?: Pick<AutomationStudioAnswerFirstRowsSummary, "rows" | "columns" | "schema">; processing?: AutomationStudioRecordProcessing; account?: AutomationStudioRecordProcessingAccount; renames?: ReadonlyMap<string, { id: string; label: string }>; storedRows?: JsonObject[] } {
       bound = undefined;
       stored = undefined;
@@ -69,7 +79,7 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
         readiness = { state: declaration === undefined ? "legacy" : "not-applicable" };
         return { readiness };
       }
-      if (declaration.task.process === undefined) return missing("answer_first.processing_declaration_missing", "The task's semantic processing declaration is missing. Complete again with processing {process, why}: for data, capture the actual retained source schema and give the requested conditions/order/columns (process: {} when no extra criteria); only an action-only task with no explicit data requirement may first declare process: null. Omission is not legacy/N/A.");
+      if (declaration.task.process === undefined) return missing("answer_first.processing_declaration_missing", MISSING_DECLARATION_REASON, requiresData ? undefined : { undeclared: true });
       const currentInputs = automationStudioAnswerFirstProcessingInputs(declaration.task.process, inputs);
       if (!currentInputs.ok) return missing("answer_first.processing_inputs_unavailable", currentInputs.issues.join(" "));
       if (!Number.isSafeInteger(referenceTimeMs) || (referenceTimeMs as number) < 0) return missing("answer_first.processing_reference_missing", "The original processing reference time is unavailable. Recover the validated original attempt reference or collect fresh evidence in a new logical attempt; the current clock cannot reinterpret old relative dates.");

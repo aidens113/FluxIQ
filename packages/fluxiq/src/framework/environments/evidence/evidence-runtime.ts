@@ -1,7 +1,8 @@
+import { environmentActionInputSchema, environmentActionNodeParams, type Environment } from "@fluxiq/contracts/environment-nodes";
 import { CORE_SHOW_MORE_TOOL_ID } from "../../../runtime/environment-nodes/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, automationStudioLlmAtRunEnd, type AutomationStudioLlmEvidenceRuntimeBinding, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../runtime/llm/index.ts";
 import type { AutomationRuntimeClientsCarrier } from "../../automation-service/service/answer-first/client-wait/index.ts";
-import { environmentClientSession, environmentViewDigest } from "../views/index.ts";
+import { environmentClientSession } from "../views/index.ts";
 import { environmentActTargets } from "./act-targets/index.ts";
 import type { EnvironmentCallContext } from "./call-context.ts";
 import { describeEnvironmentCall, environmentCoreLook, environmentJudgeEvidence, validateEnvironmentContinuation } from "./hooks/index.ts";
@@ -99,6 +100,7 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
       settle();
     }
   };
+  const arrival = environmentArrivalNode(environment, names);
   return {
     domainId: names.domainId,
     clients: environmentClients(environment, store),
@@ -116,15 +118,14 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
     }),
     validateActionContinuation: (input) => askedOnViews(input, (shown) => validateEnvironmentContinuation(context, input, shown)),
     tools: [environmentShowMoreTool(environment)],
-    runsNodes: { runnable: Object.keys(environment.actions).map((name) => names.action(name)) },
+    runsNodes: {
+      runnable: Object.keys(environment.actions).map((name) => names.action(name)),
+      ...(arrival === undefined ? {} : { arrival })
+    },
     executeTool: (input) => onViews(input, async () => {
       const answer = await run(input);
       return environmentUnsavedDiagnostic(answer, await views.unsaved({ projectId: input.projectId, flowId: input.flowId }));
     }),
-    async captureStateDigest() {
-      const session = environmentClientSession(environment, store);
-      return session.ok ? environmentViewDigest(session.view) : undefined;
-    },
     admitsActsAtSend: ({ toolId, value }) => toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && typeof value.node === "string" && names.actionOf(value.node) !== undefined,
     actTargets: (scope) => environmentActTargets(context, (ask) => askedOnViews(scope, (shown) => (shown ? ask() : undefined)), scope),
     resolvePlanNodeParameters: (input) => onViews(input, () => resolveEnvironmentPlanParameters(context, input)),
@@ -197,4 +198,26 @@ function viewHolds(context: EnvironmentCallContext, letGo: (key: string) => void
 
 function flowKey({ projectId, flowId }: FlowScope): string {
   return JSON.stringify([projectId, flowId]);
+}
+
+/** The single non-lasting, node-free absolute move that reaches a start location, when the environment declares `scope.atStart` and `trace.viewMove`. */
+function environmentArrivalNode(environment: Environment, names: EnvironmentCallContext["names"]): { node: string; parameter: string } | undefined {
+  if (environment.scope?.atStart === undefined || environment.trace?.viewMove === undefined) return undefined;
+  const matches: Array<{ node: string; parameter: string }> = [];
+  for (const [name, action] of Object.entries(environment.actions)) {
+    if (action.returns === "data" || action.lasting !== undefined || action.consequences !== undefined) continue;
+    if (environmentActionNodeParams(action).length > 0) continue;
+    const schema = environmentActionInputSchema(action);
+    const required = Array.isArray(schema.required) ? schema.required.filter((entry): entry is string => typeof entry === "string") : [];
+    if (required.length !== 1) continue;
+    const parameter = required[0]!;
+    const properties = schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) ? schema.properties as Record<string, unknown> : undefined;
+    const field = properties?.[parameter];
+    if (!field || typeof field !== "object" || Array.isArray(field)) continue;
+    const prop = field as { type?: unknown; enum?: unknown; const?: unknown };
+    if (prop.type !== "string" || prop.enum !== undefined || prop.const !== undefined) continue;
+    if (environment.trace.viewMove({ action: name, params: { [parameter]: "" }, nodes: {} }) !== "absolute") continue;
+    matches.push({ node: names.action(name), parameter });
+  }
+  return matches.length === 1 ? matches[0] : undefined;
 }
