@@ -319,12 +319,15 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
       const draftBefore = automationStudioFlowDraftFlowSignature(run.steps);
       run.offlineFailedDraft = {
         signature: draftBefore,
-        failingSummary: offlineFailureSummary(note)
+        failingSummary: offlineFailureSummary(note),
+        failures: offlineFailureDetails(note),
+        said: offlineFailureSaid(note)
       };
       try {
         run.result.clearRowHandles?.();
         const ending = await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note));
-        if (automationStudioFlowDraftFlowSignature(run.steps) === draftBefore) {
+        const unchangedSignature = run.offlineFailedDraft?.signature ?? draftBefore;
+        if (automationStudioFlowDraftFlowSignature(run.steps) === unchangedSignature) {
           run.repairEnded = true;
           return { unchangedStop: true };
         }
@@ -345,22 +348,47 @@ function asRun(step: AutomationStudioFlowDraftStep): Partial<AutomationStudioFlo
   return made;
 }
 
-function offlineFailureSummary(note: JsonObject): string {
+function offlineFailureDetails(note: JsonObject): JsonObject[] {
   const check = note.offlineCheck as JsonObject | undefined;
+  if (Array.isArray(check?.failingSteps)) {
+    return check.failingSteps.filter((item): item is JsonObject => Boolean(item) && typeof item === "object" && !Array.isArray(item));
+  }
   const result = check?.result as JsonObject | undefined;
   const recordings = Array.isArray(result?.recordings) ? result.recordings : [];
-  const parts: string[] = [];
+  const details: JsonObject[] = [];
   for (const rec of recordings) {
     if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
     const steps = Array.isArray((rec as JsonObject).steps) ? ((rec as JsonObject).steps as JsonObject[]) : [];
     for (const step of steps) {
       if (step?.status !== "failed") continue;
-      const num = typeof step.step === "number" ? `step ${step.step}` : "a step";
-      const label = typeof step.label === "string" && step.label ? ` (${step.label})` : typeof step.actionId === "string" && step.actionId ? ` (${step.actionId})` : "";
-      const target = typeof step.target === "string" && step.target && !label.includes(step.target) ? ` [${step.target}]` : "";
-      const text = `${num}${label}${target}`;
-      if (!parts.includes(text)) parts.push(text);
+      details.push({
+        ...(typeof step.step === "number" ? { step: step.step } : {}),
+        ...(typeof step.label === "string" && step.label ? { label: step.label } : {}),
+        ...(typeof step.actionId === "string" && step.actionId ? { actionId: step.actionId } : {}),
+        ...(typeof step.target === "string" && step.target ? { target: step.target } : {}),
+        ...(typeof step.code === "string" && step.code ? { code: step.code } : {}),
+        ...(typeof step.why === "string" && step.why ? { why: step.why } : {})
+      });
     }
+  }
+  return details;
+}
+
+function offlineFailureSaid(note: JsonObject): string | undefined {
+  const check = note.offlineCheck as JsonObject | undefined;
+  return typeof check?.said === "string" && check.said ? check.said : undefined;
+}
+
+function offlineFailureSummary(note: JsonObject): string {
+  const details = offlineFailureDetails(note);
+  const parts: string[] = [];
+  for (const step of details) {
+    const num = typeof step.step === "number" ? `step ${step.step}` : "a step";
+    const label = typeof step.label === "string" && step.label ? ` (${step.label})` : typeof step.actionId === "string" && step.actionId ? ` (${step.actionId})` : "";
+    const target = typeof step.target === "string" && step.target && !label.includes(step.target) ? ` [${step.target}]` : "";
+    const code = typeof step.code === "string" && step.code ? `: ${step.code}` : "";
+    const text = `${num}${label}${target}${code}`;
+    if (!parts.includes(text)) parts.push(text);
   }
   return parts.length > 0 ? parts.join(", ") : "a failing step";
 }

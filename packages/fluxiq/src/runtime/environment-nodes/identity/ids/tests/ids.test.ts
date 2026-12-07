@@ -148,6 +148,30 @@ describe("EnvironmentNodeIds", () => {
     }
   });
 
+  it("keeps active handles short (5 chars) instead of growing 5->8 chars when retired nodes from prior SPA views contradict", () => {
+    const rules: EnvironmentNodeRules = {
+      environmentId: "kiosk",
+      attributes: {
+        text: { weight: 24, showToModel: true },
+        place: { weight: 30, compare: "exact", showToModel: false }
+      },
+      identity: { idFrom: ["text"] }
+    };
+    const run = fresh(rules);
+    const seen = new Set<string>();
+    for (let visit = 0; visit < 6; visit += 1) {
+      const node = { ref: `v-${visit}`, attributes: { text: "1 day ago", place: `route-${visit}` }, actions: ["press"] };
+      const assigned = run.assign(view(node));
+      const assignedId = idOf(assigned, node) ?? "";
+      expect(assignedId).toHaveLength(5);
+      expect(seen.has(assignedId)).toBe(false);
+      seen.add(assignedId);
+      // Intermediate empty shell view forces retirement between routes (crates.io SPA shell behavior):
+      run.assign(view());
+      expect(run.lookup(assignedId)).toEqual({ status: "retired" });
+    }
+  });
+
   it("keeps every id when the view is reordered", () => {
     const run = fresh();
     const nodes = menu();

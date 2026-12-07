@@ -68,7 +68,10 @@ export class EnvironmentNodeIds {
       if (id === undefined) {
         id = mintEnvironmentNodeId(
           entry.parts,
-          { has: (candidate) => liveUsed.has(candidate) || this.#conflictsWithRetired(candidate, entry) },
+          {
+            live: liveUsed,
+            retired: { has: (candidate) => this.#conflictsWithRetired(candidate, entry) }
+          },
           this.#key
         );
         liveUsed.add(id);

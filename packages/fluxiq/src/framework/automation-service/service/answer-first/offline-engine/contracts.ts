@@ -13,6 +13,8 @@ export type AutomationStudioAnswerFirstOfflineStep = {
   target?: string | undefined;
   /** `not_covered`: the run never reached the step on this recording, so the recording says nothing of it. */
   status: "passed" | "failed" | "not_covered";
+  /** The failure code when this step failed. */
+  code?: string | undefined;
   /** Core's own words for why it failed or was not covered; never a recorded value. */
   why?: string | undefined;
   /** The rows the step put out in the simulated run, where it puts out rows. */

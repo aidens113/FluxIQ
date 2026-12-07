@@ -65,13 +65,23 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
   const ran = automationStudioAnswerFirstFlowRunStepsRan({ buildPlan: assembly.buildPlan, locator: assembly.locator, saved: input.steps, ended: { reachedEnd: record.execution === "succeeded", code: record.code, trace: executed?.trace, graph: executed?.graph } });
   const executedSteps = automationStudioTrialExecutedSteps(executed?.trace?.attempts ?? []);
   const gapsAt = new Map<number, string[]>();
+  const failureCodeAt = new Map<number, string>();
+  for (const attempt of executed?.trace?.attempts ?? []) {
+    if (!attempt.failure?.code) continue;
+    const position = positionOf.get(attempt.nodeId);
+    if (position !== undefined) failureCodeAt.set(position, attempt.failure.code);
+  }
+  const ranFailing = ran.kind === "ran" && !ran.reachedEnd ? ran.failing : undefined;
   const loose: string[] = [];
   const { covered, uncovered } = automationStudioStateTrialCoveredGaps(outcome.stepGaps);
   for (const gap of covered) {
     const nodeId = gap.step === null ? undefined : executedSteps[gap.step - 1]?.attempt.nodeId;
     const position = nodeId === undefined ? undefined : positionOf.get(nodeId);
     if (position === undefined) loose.push(gapWords(gap));
-    else gapsAt.set(position, [...(gapsAt.get(position) ?? []), gapWords(gap)]);
+    else {
+      gapsAt.set(position, [...(gapsAt.get(position) ?? []), gapWords(gap)]);
+      if (!failureCodeAt.has(position)) failureCodeAt.set(position, gap.reason);
+    }
   }
   const rowsAt = new Map<number, number>();
   for (const [nodeId, rows] of seen.rowsByNode) {
@@ -81,15 +91,16 @@ export function automationStudioAnswerFirstOfflineRecordingResult(input: Input):
   const byPosition = new Map(input.steps.map((step) => [step.position, step]));
   const steps = ran.steps.filter((step) => inRange(step.position, input.range)).map((step): AutomationStudioAnswerFirstOfflineStep => {
     const gaps = gapsAt.get(step.position);
+    const stepCode = failureCodeAt.get(step.position) ?? (ranFailing?.position === step.position ? ranFailing.code : undefined);
     const rowsOut = rowsAt.get(step.position);
     const saved = byPosition.get(step.position);
     const target = step.target ?? stepTarget(saved);
     const actionId = step.actionId ?? saved?.actionId;
     const label = step.label ?? (actionId ? (target ? `${actionId} (${target})` : actionId) : undefined);
     const common = { step: step.position, ...(label ? { label } : {}), ...(actionId ? { actionId } : {}), ...(target ? { target } : {}), ...(rowsOut === undefined ? {} : { rowsOut }) };
-    if (gaps?.length) return { ...common, status: "failed", why: sentence(gaps) };
+    if (gaps?.length) return { ...common, status: "failed", ...(stepCode ? { code: stepCode } : {}), why: sentence(gaps) };
     if (step.ran === "failed" && uncovered !== undefined) return { ...common, status: "not_covered", why: sentence([uncoveredWords(uncovered.reason)]) };
-    if (step.ran === "failed") return { ...common, status: "failed", why: step.happened ?? "The step failed on this recording." };
+    if (step.ran === "failed") return { ...common, status: "failed", ...(stepCode ? { code: stepCode } : {}), why: step.happened ?? "The step failed on this recording." };
     if (step.ran === "passed" || (step.ran === "skipped" && step.skipped !== "absent_not_done")) return { ...common, status: "passed" };
     return { ...common, status: "not_covered", why: step.happened ?? NOT_REACHED };
   });

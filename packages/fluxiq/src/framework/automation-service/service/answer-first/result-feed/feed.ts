@@ -279,6 +279,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       account = undefined;
       legacyRefusal = undefined;
       if (input.publicationTrackingComplete === false) return EMPTY;
+      if (stage.active()) sourceState.validate(baseEvidence(false), datasets);
       if (sourceState.reason() !== undefined && stage.active()) return EMPTY;
       // The output step, after the steps appending to its output before it (`../result/output-group.ts`).
       const group = port.outputGroup();
@@ -302,7 +303,6 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       // unless their schemas declare a primary key, which is the identity they already agree on.
       const identity = schema.ok && schema.schema.primaryKey?.length ? undefined : automationStudioAnswerFirstSharedFields(pages.map((page) => schemas.get(page.source)));
       if (stage.active()) {
-        sourceState.validate(baseEvidence(false), datasets);
         if (sourceState.reason() !== undefined) return EMPTY;
         const evaluated = stage.evaluate({ ...(schema.ok ? { schema: schema.schema } : { schemaIssues: schema.issues }), rows: group.flatMap((step) => step.pages.flatMap((page) => {
           // What this page's own read captured, from its own schema: a captured field the item does not show is a definite
@@ -324,8 +324,17 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       legacyRefusal = shaped.refusal;
       return { datasetId, totalRows: shaped.rows.length, truncated: sources.some((source) => truncated.has(source)), columns: shaped.columns, rows: shaped.rows };
   };
-  const record = (events: readonly AutomationStudioAnswerFirstResultEvent[], before = rows().totalRows, call?: AutomationStudioAnswerFirstRowCall): string | undefined => {
-    const line = port.record(events, { before, after: () => rows().totalRows });
+  const needsProcessingDeclaration = (): boolean => {
+    const readiness = stage.readiness();
+    return stage.active() && readiness.state === "missing-evidence" && readiness.code === "answer_first.processing_declaration_missing" && sourceState.reason() === undefined;
+  };
+  const keptRowCount = (): number => port.outputGroup().reduce((sum, step) => sum + step.pages.reduce((total, page) => total + page.kept.length, 0), 0);
+  const displayedRowCount = (): number => {
+    const now = rows();
+    return needsProcessingDeclaration() ? keptRowCount() : now.totalRows;
+  };
+  const record = (events: readonly AutomationStudioAnswerFirstResultEvent[], before = displayedRowCount(), call?: AutomationStudioAnswerFirstRowCall): string | undefined => {
+    const line = port.record(events, { before, after: displayedRowCount });
     const current = baseEvidence(false);
     replacements.observed(current, schemas);
     const sources = new Set(events.flatMap((event) => event.kind === "page" ? [event.read.source] : []));
@@ -379,7 +388,8 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
    */
   const answerHeader = (answerRows?: number): string => {
     const now = rows();
-    return port.header(answerRows ?? now.totalRows, now.totalRows > 0 && now.columns.length ? now.columns.map((column) => column.id) : undefined);
+    const effectiveRows = answerRows ?? (needsProcessingDeclaration() ? undefined : now.totalRows);
+    return port.header(effectiveRows, now.totalRows > 0 && now.columns.length ? now.columns.map((column) => column.id) : undefined);
   };
 
   return {
@@ -472,7 +482,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       intent = next;
     },
     called(call, answer, storedRows) {
-      const before = rows().totalRows;
+      const before = displayedRowCount();
       const beforeOutput = port.outputGroup().at(-1);
       const read = storedRows && !storedRows.failure ? automationStudioAnswerFirstResultReadOfCall(call, answer, storedRows.rows, input.readRowsKey, undefined, storedRows.invalidCount) : undefined;
       if (read) {
@@ -576,7 +586,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       }
     },
     batches(entries) {
-      const before = rows().totalRows;
+      const before = displayedRowCount();
       const events: AutomationStudioAnswerFirstResultEvent[] = [];
       for (const { batch, step } of entries) {
         if (!step) continue;
@@ -609,7 +619,7 @@ export function automationStudioAnswerFirstResultFeed(input: { instructionText: 
       if (events.length) told(record(events));
     },
     draft(steps) {
-      const before = rows().totalRows;
+      const before = displayedRowCount();
       const ledger = port.ledger();
       const reads = steps.filter(isReadStep);
       const live = new Set(reads.map(idOf));

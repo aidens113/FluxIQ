@@ -185,3 +185,34 @@ it("signals all parts captured when coverage.complete is true in read evidence d
     note: expect.stringContaining("All source rows across all parts were captured")
   });
 });
+
+it("reports actual accumulated row counts on core.result and resultNote before core.set_result_processing on record tables (crates.io & GitHub Wave 10)", () => {
+  const feed = automationStudioAnswerFirstResultFeed({
+    instructionText: "Extract first 3 items with name and version.",
+    readRowsKey: "read.extracted",
+    processing: automationStudioTaskProcessingFixture(),
+    processingReferenceTimeMs: REFERENCE
+  });
+  const stepOneInput = { node: "fixture.read", parameters: { recordOutput: { datasetId: "item.1", writeMode: "replace" } } };
+  feed.expect({ kind: "add", position: 9, intermediate: false });
+  const note1 = feed.called(
+    { callId: "r9", toolId: "core.run_node", value: stepOneInput },
+    { kind: "llm_evidence_tool_execution", effectApplied: false, evidence: { read: { extracted: [{ name: "alpha", version: "1.0" }], listKey: "list:detail", place: "detail=1" } } },
+    { datasetId: "item.1", rows: [{ name: "alpha", version: "1.0" }], invalidCount: 0, truncated: false, schema: SCHEMA }
+  );
+  feed.expect({ kind: "add", position: 15, intermediate: false });
+  const note2 = feed.called(
+    { callId: "r15", toolId: "core.run_node", value: stepOneInput },
+    { kind: "llm_evidence_tool_execution", effectApplied: false, evidence: { read: { extracted: [{ name: "beta", version: "2.0" }], listKey: "list:detail", place: "detail=2" } } },
+    { datasetId: "item.1", rows: [{ name: "beta", version: "2.0" }], invalidCount: 0, truncated: false, schema: SCHEMA }
+  );
+  expect(note1).toContain("result 0 → 1 row:");
+  expect(note2).toContain("result 1 → 2 rows:");
+  expect(feed.slot()).toContain("2 rows over 2 parts");
+  expect(feed.slot()).not.toContain("0 rows over 2 parts");
+  expect(feed.rows()).toMatchObject({ totalRows: 0, rows: [] });
+});
+
+function automationStudioTaskProcessingFixture() {
+  return automationStudioAnswerFirstTaskProcessing({ instructionText: "Extract first 3 items with name and version.", declared: {}, kept: undefined, legacy: false })!;
+}
