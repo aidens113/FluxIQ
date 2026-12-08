@@ -145,6 +145,7 @@ Global program internals use the layout described in
   directories, `tests/` mirroring, size budgets, and how to divide a file
 - [Package Boundaries And Distribution](package-boundaries.md)
 - [UI Theme](ui-theme.md)
+- [Panel Page Kit](panel-kit.md)
 - [Migration Plan](migration-plan.md)
 - [Roadmap](roadmap.md)
 
