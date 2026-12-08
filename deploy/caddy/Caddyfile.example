@@ -1,21 +1,24 @@
 # Caddy in front of FluxIQ Core: TLS, the client gateway's WebSocket, and the
-# client address. Used as-is by deploy/compose/*.compose.yml; the two values
-# below come from the operator's env file:
+# client address. Used as-is by deploy/compose/*.compose.yml; the values
+# below come from the operator's env file, and FLUXIQ_HTTPS_PORT from the
+# compose file:
 #
 #   FLUXIQ_SITE_ADDRESS  the panel's host name, e.g. fluxiq.example.org
-#                        (the host of FLUXIQ_PUBLIC_ORIGIN)
+#                        (the host of the settings file's server.publicOrigin)
 #   ACME_EMAIL           the address the certificate authority writes to
 #   FLUXIQ_SITE_TLS      optional: a whole `tls` directive for the site.
 #                        Unset, Caddy gets a public certificate by ACME.
 #                        `tls internal` uses Caddy's own local authority
 #                        (a local rehearsal, docs/architecture/cloud-platform.md).
+#   FLUXIQ_HTTPS_PORT    the host port Caddy's https is published on (443
+#                        when unset), for the http-to-https redirect.
 #
 # Validate a copy with `caddy validate --config Caddyfile --adapter caddyfile`
 # (docs/operations/self-hosting.md).
 #
 # Client address (hosted production plan, "Gateway Transport Over The
-# Internet"): FluxIQ trusts X-Forwarded-For only with FLUXIQ_TRUST_PROXY=true
-# and reads its rightmost entry. Caddy sets the header itself from the TCP
+# Internet"): FluxIQ trusts X-Forwarded-For only with server.trustProxy true
+# in its settings file, and reads its rightmost entry. Caddy sets the header itself from the TCP
 # peer and, with no `trusted_proxies` configured, never forwards what a client
 # sent, so a client cannot choose the address its session and audit record.
 # The explicit `header_up` below states that replacement. If another proxy or
@@ -24,6 +27,15 @@
 
 {
 	email {$ACME_EMAIL}
+}
+
+# Plain http: one redirect to the site on https, keeping the host port its
+# https is published on. Caddy's own automatic redirect always names port 443,
+# which sends a deployment published elsewhere (a rehearsal on 18443) to a
+# port nothing listens on. This block replaces that redirect for the site;
+# Caddy still answers ACME's HTTP challenge on this port before any site.
+http://{$FLUXIQ_SITE_ADDRESS} {
+	redir https://{$FLUXIQ_SITE_ADDRESS}:{$FLUXIQ_HTTPS_PORT:443}{uri} 308
 }
 
 {$FLUXIQ_SITE_ADDRESS} {

@@ -6,15 +6,10 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { buildRelease } from '../build.mjs';
+import { manifest } from './manifest-fixture.mjs';
 
 const run = promisify(execFile);
 const standalone = process.env.FLUXIQ_COMPOSE_TEST_BINARY;
-const manifest = {
-  schema: 1, release: 'fixture', platform: 'linux/amd64',
-  coreImage: `ghcr.io/example/fluxiq-core@sha256:${'0123456789abcdef'.repeat(4)}`,
-  caddyImage: `caddy@sha256:${'abcdef0123456789'.repeat(4)}`,
-};
-
 for (const profile of ['self-hosted', 'service']) {
   test(`${profile} actual Compose merge preserves private ports, hardened runtime, secrets and retained state`, async (context) => {
     if (!standalone) {
@@ -49,8 +44,8 @@ for (const profile of ['self-hosted', 'service']) {
       });
       const config = JSON.parse(stdout);
       const core = config.services.fluxiq;
-      assert.equal(core.image, manifest.coreImage);
-      assert.equal(config.services.caddy.image, manifest.caddyImage);
+      assert.equal(core.image, manifest.images.core);
+      assert.equal(config.services.caddy.image, manifest.images.caddy);
       assert.equal(core.platform, 'linux/amd64');
       assert.equal(core.environment.FLUXIQ_PROFILE, profile);
       assert.equal(core.environment.FLUXIQ_ROOT, '/data');

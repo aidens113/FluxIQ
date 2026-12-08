@@ -1,4 +1,5 @@
-# Operators' env files never enter the repository; only the examples do.
+# Operators' env and settings files never enter the repository; only the examples do.
 *
 !.gitignore
 !*.example
+!*.example.json

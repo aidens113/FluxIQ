@@ -30,7 +30,8 @@ describe("fluxiq-cloud", () => {
     expect(result.out).toContain("(profile production)");
     expect(result.out).toContain("Nothing was deployed.");
     expect(readdirSync(out).sort()).toEqual(["caddy", "compose", "deployment.json", "env"]);
-    expect(readFileSync(path.join(out, "env", "service.env"), "utf8")).toContain("FLUXIQ_PUBLIC_ORIGIN=https://app.example.org\n");
+    expect(readFileSync(path.join(out, "env", "service.env"), "utf8")).toContain("FLUXIQ_SETTINGS_FILE=/run/secrets/fluxiq_settings\n");
+    expect(JSON.parse(readFileSync(path.join(out, "env", "fluxiq.settings.json"), "utf8"))).toMatchObject({ settings: { server: { profile: "service", publicOrigin: "https://app.example.org" } } });
   });
 
   it("refuses a --profile that is not the config's", async () => {
@@ -58,10 +59,10 @@ describe("fluxiq-cloud", () => {
   it("refuses an unbuilt driver before touching anything", async () => {
     const root = tempDir();
     const config = JSON.parse(readFileSync(path.join(examples, "production.config.json"), "utf8")) as Record<string, unknown>;
-    writeFileSync(path.join(root, "fluxiq-cloud.config.json"), JSON.stringify({ ...config, driver: "vm" }));
+    writeFileSync(path.join(root, "fluxiq-cloud.config.json"), JSON.stringify({ ...config, driver: "aws" }));
     const result = await cli(["up"], root);
     expect(result.code).toBe(1);
-    expect(result.err).toContain('The "vm" driver is not built yet');
+    expect(result.err).toContain('The "aws" driver is not built yet');
   });
 
   it("answers wrong command lines with exit 2 and the help", async () => {

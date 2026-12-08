@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { DriverContext, PlatformDriver } from "../../drivers/index.ts";
 import type { CloudPlan } from "../../plan/index.ts";
-import { checkReady, checkRestart, checkTeardown } from "../check/index.ts";
+import { checkHttpsRedirect, checkReady, checkRestart, checkTeardown } from "../check/index.ts";
 import { ensureUp } from "../ensure-up.ts";
 import { expectStatus } from "../expect-status.ts";
 import { pinnedHttps } from "../pinned-https.ts";
@@ -13,27 +13,29 @@ const WEBHOOK_PATH = "/api/platform/v1/commerce/webhook";
  * The check of a self-hosted server (one company's own, the full base
  * product, no billing and no provisioning), from outside as a client would
  * see it: Core is healthy and ready over TLS pinned to the exported local
- * root; discovery names the self-hosted profile and the wss gateway; billing
+ * root; discovery names the self-hosted profile and the wss gateway; plain
+ * http redirects to the public origin with its port; billing
  * is off (the commerce webhook is not there); the stack goes down with its
  * data kept and comes back healthy and still self-hosted; and a final `down`
  * leaves no labelled container, network, volume or image. Any failed check
  * throws with what it observed; the stack is then left up for a look.
  */
 export async function runSelfHostedSmoke(plan: CloudPlan, driver: PlatformDriver, context: DriverContext): Promise<SmokeStep[]> {
-  if (plan.exportedCa === null) throw new Error("smoke runs against a local rehearsal: it needs tls.mode \"internal\".");
+  if (plan.exportedCa === null) throw new Error("smoke runs against a rehearsal: it needs a root it can pin (tls.mode \"internal\", or sinks.acme).");
   const steps: SmokeStep[] = [];
   const pass = (name: string, detail: string) => {
     steps.push({ name, detail });
     context.log(`  ok  ${name}: ${detail}`);
   };
   await ensureUp(plan, driver, context);
-  const https = pinnedHttps(plan.publicOrigin, await readFile(plan.exportedCa, "utf8"));
+  const https = pinnedHttps(plan.publicOrigin, await readFile(plan.exportedCa, "utf8"), plan.connectHost);
   expectStatus(await https({ method: "GET", path: "/api/health" }), 200, "GET /api/health over TLS");
   await checkReady(https, plan, context);
   pass("tls", `${plan.publicOrigin} answered /api/health and /api/ready with 200, the certificate pinned to the exported local root`);
 
   await expectDiscovery(https, plan);
   pass("discovery", "/.well-known/fluxiq names the self-hosted profile and the wss gateway on the public origin");
+  pass("redirect", await checkHttpsRedirect(plan));
 
   expectStatus(await https({ method: "POST", path: WEBHOOK_PATH, body: "{}", withOrigin: false }), 404, `POST ${WEBHOOK_PATH} on a self-hosted server`);
   pass("no-billing", "the commerce webhook answers 404: this server bills nothing");

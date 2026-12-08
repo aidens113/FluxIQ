@@ -94,7 +94,30 @@ export default function nextConfig(phase: string): NextConfig {
  * other build, and `next dev`, are unchanged. Next compiles this file as
  * CommonJS from `apps/web` (`next/dist/build/next-config-ts`), so `__dirname`
  * is `apps/web`.
+ *
+ * The operator's `fluxiq` command runs inside the image too (`fluxiq storage`,
+ * `fluxiq backup`, `fluxiq export`; docs/operations/backup-and-restore.md),
+ * but no route imports it, so the trace alone would leave it out. Its files,
+ * the backup, restore and export modules, and the SDK's command table it
+ * dispatches through (with the rest of the small SDK it imports) are added to every API route's trace; Next copies them
+ * as they are, without tracing them further, so the image build runs
+ * `deploy/docker/cli-check.mjs`, which fails when either command cannot load.
+ * Globs are relative to `apps/web`.
  */
-function standaloneOutput(): Pick<NextConfig, "output" | "outputFileTracingRoot"> {
-  return { output: "standalone", outputFileTracingRoot: path.join(__dirname, "..", "..") };
+function standaloneOutput(): Pick<NextConfig, "output" | "outputFileTracingRoot" | "outputFileTracingIncludes"> {
+  return {
+    output: "standalone",
+    outputFileTracingRoot: path.join(__dirname, "..", ".."),
+    outputFileTracingIncludes: {
+      "/api/**": [
+        "../../packages/fluxiq/package.json",
+        "../../packages/fluxiq/dist/server/cli/**/*.js",
+        "../../packages/fluxiq/dist/platform/backup/**/*.js",
+        "../../packages/fluxiq/dist/platform/restore/**/*.js",
+        "../../packages/fluxiq/dist/platform/export/**/*.js",
+        "../../packages/sdk/package.json",
+        "../../packages/sdk/dist/**/*.js"
+      ]
+    }
+  };
 }

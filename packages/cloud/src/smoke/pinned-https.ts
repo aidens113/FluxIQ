@@ -14,12 +14,16 @@ export type PinnedCall = { method: "GET" | "POST" | "DELETE"; path: string; body
 /**
  * An HTTPS client for the smoke that trusts only the deployment's exported
  * root certificate (no system authorities, no verification turned off), and
- * reaches a `.localhost` name on the loopback address, as RFC 6761 says it
- * resolves, without asking DNS. Requests carry the public origin as their
- * Origin, as the panel's same-site checks expect of its own pages.
+ * reaches the public origin's name at `connectHost` (loopback for a
+ * rehearsal on this machine, the rehearsal host for a remote one) without
+ * asking DNS: a rehearsal's name (.localhost, .test) is in no DNS. The name is
+ * still what TLS checks the certificate against. Requests carry the public
+ * origin as their Origin, as the panel's same-site checks expect of its own
+ * pages.
  */
-export function pinnedHttps(publicOrigin: string, authority: string) {
+export function pinnedHttps(publicOrigin: string, authority: string, connectHost = "127.0.0.1") {
   const origin = new URL(publicOrigin);
+  const lookup = (hostname: string, options: LookupOptions, callback: LookupCallback) => dnsLookup(hostname === origin.hostname ? connectHost : hostname, options, callback);
   return async (call: PinnedCall): Promise<PinnedAnswer> => {
     const body = call.body;
     const headers = new Map<string, string>([["accept", "application/json"]]);
@@ -36,7 +40,7 @@ export function pinnedHttps(publicOrigin: string, authority: string) {
         method: call.method,
         headers: Object.fromEntries(headers),
         ca: authority,
-        lookup: loopbackForLocalhost
+        lookup
       }, (incoming) => {
         let text = "";
         incoming.setEncoding("utf8");
@@ -61,12 +65,3 @@ function sessionPairsOf(rawHeaders: readonly string[]): string[] {
 }
 
 type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
-
-function loopbackForLocalhost(hostname: string, options: LookupOptions, callback: LookupCallback): void {
-  if (hostname === "localhost" || hostname.endsWith(".localhost")) {
-    if (options.all) callback(null, [{ address: "127.0.0.1", family: 4 }]);
-    else callback(null, "127.0.0.1", 4);
-    return;
-  }
-  dnsLookup(hostname, options, callback);
-}

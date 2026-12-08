@@ -1,8 +1,7 @@
 import { buildCloudPlan } from "../../plan/index.ts";
+import { downComposeDeployment, statusComposeDeployment, upComposeDeployment } from "../compose/index.ts";
 import type { DriverContext, PlatformDriver } from "../types.ts";
-import { downLocalDocker } from "./down-local-docker.ts";
-import { statusLocalDocker } from "./status-local-docker.ts";
-import { upLocalDocker } from "./up-local-docker.ts";
+import { localHost } from "./local-host.ts";
 
 /**
  * The `local-docker` driver: Docker Compose on the machine `fluxiq-cloud`
@@ -10,11 +9,13 @@ import { upLocalDocker } from "./up-local-docker.ts";
  * itself, with the same files and a production config.
  */
 export function localDockerDriver(context: DriverContext, packageVersion: string): PlatformDriver {
+  const host = localHost(context);
   return {
     name: "local-docker",
+    engine: host.engine,
     plan: (config) => buildCloudPlan(config, packageVersion),
-    up: (plan, options) => upLocalDocker(plan, options, context),
-    down: (state, options) => downLocalDocker(state, options, context),
-    status: (state) => statusLocalDocker(state, context)
+    up: (plan, options) => upComposeDeployment(plan, options, context, host),
+    down: (state, options) => downComposeDeployment(state, options, context, host),
+    status: (state) => statusComposeDeployment(state, host)
   };
 }

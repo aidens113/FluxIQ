@@ -10,7 +10,7 @@ import type { pinnedHttps } from "../pinned-https.ts";
  */
 export async function checkReady(https: ReturnType<typeof pinnedHttps>, plan: CloudPlan, context: DriverContext): Promise<void> {
   const docker = new DockerCli(context.runner);
-  const target = { bundleDir: plan.bundleDir, project: plan.project, composeEnvFile: plan.composeEnvFile, composeFiles: plan.composeFiles };
+  const target = { bundleDir: plan.composeDir, project: plan.project, composeEnvFile: plan.composeEnvFile, composeFiles: plan.composeFiles };
   for (;;) {
     const answer = await https({ method: "GET", path: "/api/ready" });
     if (answer.status === 200) return;

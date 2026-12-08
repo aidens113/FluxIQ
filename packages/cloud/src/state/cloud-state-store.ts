@@ -32,9 +32,9 @@ export const cloudStateStore = {
   empty(plan: CloudPlan): CloudState {
     return {
       version: 1, project: plan.project, profile: plan.config.profile, driver: plan.config.driver, phase: "absent",
-      stateFile: plan.stateFile, bundleDir: plan.bundleDir, composeFiles: plan.composeFiles, composeEnvFile: plan.composeEnvFile,
+      stateFile: plan.stateFile, bundleDir: plan.bundleDir, composeDir: plan.composeDir, composeFiles: plan.composeFiles, composeEnvFile: plan.composeEnvFile,
       coreImage: plan.coreImage, publicOrigin: plan.publicOrigin, mailUi: plan.mailUi,
-      generatedSecrets: [], pulledImages: [], networks: [], exportedCa: null, trustedCa: null
+      generatedSecrets: [], pulledImages: [], buildPulledImages: [], sentImages: [], networks: [], exportedCa: null, trustedCa: null
     };
   }
 };

@@ -65,10 +65,33 @@ tested Core image to an operator-owned public registry and obtain its actual
 digest. Obtain the Caddy digest for the same platform. This package does not
 publish images, select a registry or add a production CI deployment target.
 
-Copy `deploy/cloud/release/manifest.example.json` to a private release working
-directory and replace its invalid placeholders. Select `service` or
-`self-hosted` explicitly. The manifest validator rejects mutable image tags,
-placeholder digests, local profile, unsupported platform and unknown fields.
+A release is one tested version set. Copy `deploy/cloud/release/inputs.example.json`
+to a private release working directory and replace every placeholder: the
+`core`, `caddy` and `runner` images by `@sha256:` digest, the 40-hex Core,
+extension and website commits, the sha256 of the extension and website
+artifacts, and the paths of the Core and extension checkouts. Select `service`
+or `self-hosted` explicitly. Compose the manifest, which reads the package
+versions, the browser-host version, discovery's protocol and minimum-client
+values, the runtime build identity (`packages/fluxiq/dist/runtime-build-identity.json`,
+written by `scripts/runtime-build-identity.mjs`) and the schema migration
+revisions from those checkouts:
+
+```sh
+node deploy/cloud/release/compose-manifest.mjs /secure/release-inputs.json /secure/release-manifest.json
+```
+
+The composer refuses, each with a named error: a mutable tag, missing or
+placeholder image digest (`image-not-pinned`, `image-digest-missing`,
+`image-digest-placeholder`); a commit that is not 40 hex (`commit-not-full-sha`);
+an artifact hash that is not sha256 (`artifact-hash-not-sha256`); a version that
+is a `link:`, `file:`, `workspace:` or path specifier, in a recorded version or
+in a manifest listed under `shippedManifests` (`version-local-link`); an
+extension built against a Core commit other than the release's
+(`extension-core-mismatch`); and any secret-looking field or value
+(`secret-field`, `secret-value`). The manifest is schema 2; there is no reader
+for schema 1. Core has no single migration registry, so the revisions are the
+`NNNN_name` ids found in `packages/fluxiq/src`, listed with a digest.
+
 Build a new output directory from the repository root:
 
 ```sh

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateReadiness } from "../index";
+import { evaluateReadiness } from "../../index";
 
 const ok = { initialized: true, draining: false, gatewayEnabled: true, gatewayListening: true };
 

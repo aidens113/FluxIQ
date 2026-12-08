@@ -24,11 +24,15 @@ def extract_release(archive_path, destination):
         if "manifest.json" not in files:
             raise ValueError("Missing release manifest")
         manifest = json.load(archive.extractfile(files["manifest.json"]))
-        if (type(manifest.get("schema")) is not int or manifest.get("schema") != 1
+        if (type(manifest.get("schema")) is not int or manifest.get("schema") != 2
                 or manifest.get("profile") not in ("self-hosted", "service") or manifest.get("platform") != "linux/amd64"):
             raise ValueError("Unsupported release contract")
-        for key in ("coreImage", "caddyImage"):
-            if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}", manifest.get(key, "")):
+        images = manifest.get("images")
+        if not isinstance(images, dict):
+            raise ValueError("Release image is not pinned")
+        for key in ("core", "caddy", "runner"):
+            value = images.get(key)
+            if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}", value):
                 raise ValueError("Release image is not pinned")
         expected = {"manifest.json", "launch.sh", "cloud.compose.json", "deploy/caddy/Caddyfile.example",
                     "deploy/compose/" + manifest["profile"] + ".compose.yml"}

@@ -64,12 +64,12 @@ async function run(args: CloudArguments, io: CliIo, deps: CliDeps): Promise<void
     sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     platform: io.platform
   };
-  const driver = createPlatformDriver(config.driver, context, version);
+  const driver = createPlatformDriver(config, context, version);
   const plan = driver.plan(config);
   const state = (await cloudStateStore.read(plan.stateFile)) ?? cloudStateStore.empty(plan);
   if (args.command === "up") {
     const done = await driver.up(plan, { build: args.build });
-    io.out(`${plan.project} is up.\nPanel: ${done.publicOrigin}\n${done.mailUi === null ? "" : `Mail (Mailpit): ${done.mailUi}\n`}${done.exportedCa === null ? "" : `Local root certificate (pin it): ${done.exportedCa}\n`}`);
+    io.out(`${plan.project} is up.\nPanel: ${done.publicOrigin}\n${done.mailUi === null ? "" : `Mail (Mailpit): ${done.mailUi}${config.driver === "remote" ? " (on that host's loopback)" : ""}\n`}${done.exportedCa === null ? "" : `Local root certificate (pin it): ${done.exportedCa}\n`}`);
   } else if (args.command === "down") {
     const report = await driver.down(state, { keepData: args.keepData, keepImages: args.keepImages });
     const { containers, networks, volumes, images, files } = report.removed;

@@ -3,9 +3,11 @@
 #
 #   deploy/docker/smoke.sh <image> <self-hosted|service>
 #
-# Starts the image the way the compose files do (read-only root, tmpfs at
-# /tmp and Next's cache, a fresh /data volume, non-root), waits until Docker
-# reports it healthy, then checks:
+# First checks that the image refuses to start on a settings file naming the
+# local profile (and on one naming none). Then starts the image the way the
+# compose files do (read-only root, tmpfs at /tmp and Next's cache, a fresh
+# /data volume, non-root, a settings file at FLUXIQ_SETTINGS_FILE naming the
+# profile), waits until Docker reports it healthy, then checks:
 #   - /api/health and /api/ready answer 200;
 #   - discovery (/.well-known/fluxiq) names the profile and the wss gateway URL
 #     derived from the public origin;
@@ -19,7 +21,8 @@
 # (docker arguments are kept from MSYS path conversion, and the secrets folder
 # is handed to Docker as a Windows path). Every secret it uses is generated
 # here, lives in a temporary directory, and is removed on exit; nothing is
-# printed.
+# printed. SMOKE_LABEL (key=value), when set, labels the container and the
+# volume it creates.
 
 set -euo pipefail
 
@@ -58,21 +61,53 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+label_args=()
+if [ -n "${SMOKE_LABEL:-}" ]; then label_args=(--label "$SMOKE_LABEL"); fi
+
 # Secrets the container reads as uid 1000 (the image's `node` user).
 openssl rand -hex 32 > "$secrets/provisioning-token"
 openssl rand -hex 24 > "$secrets/setup-code"
 chmod 0444 "$secrets/provisioning-token" "$secrets/setup-code"
 
+# The settings file: Core reads every server setting from it, never from the
+# environment. A service also opens its provisioning listener.
+provisioning=""
+if [ "$profile" = "service" ]; then
+  provisioning=', "provisioning": { "tokenFile": "/run/secrets/provisioning_token", "listen": "0.0.0.0:4780" }'
+fi
+cat > "$secrets/settings.json" <<SETTINGS
+{ "version": 1, "settings": { "server": {
+  "profile": "${profile}", "publicOrigin": "${origin}", "setupCodeFile": "/run/secrets/setup_code",
+  "gateway": { "host": "0.0.0.0", "port": 4777, "allowedOrigins": ["moz-extension://*"] }${provisioning}
+} } }
+SETTINGS
+printf '{ "version": 1, "settings": { "server": { "profile": "local" } } }\n' > "$secrets/local.json"
+printf '{ "version": 1, "settings": { "budgetUsd": 1 } }\n' > "$secrets/unset.json"
+chmod 0444 "$secrets/settings.json" "$secrets/local.json" "$secrets/unset.json"
+
+# The image refuses to serve the local profile: a settings file naming it, or
+# naming no profile (unset is local), stops the container before the server.
+for refused in local unset; do
+  if output="$(docker run --rm "${label_args[@]}" --read-only --tmpfs /tmp \
+      --env FLUXIQ_SETTINGS_FILE=/run/secrets/fluxiq_settings \
+      --volume "$secrets_host/${refused}.json:/run/secrets/fluxiq_settings:ro" "$image" 2>&1)"; then
+    fail "the image started with server.profile ${refused}"
+  fi
+  case "$output" in
+    *"FluxIQ will not start"*) echo "Refused server.profile ${refused}" ;;
+    *) fail "the image stopped on server.profile ${refused} without its refusal" ;;
+  esac
+done
+
+docker volume create "${label_args[@]}" "$volume" >/dev/null
 run_args=(
-  --detach --name "$name"
+  --detach --name "$name" "${label_args[@]}"
   --read-only --tmpfs /tmp --tmpfs /app/apps/web/.next/cache
   --volume "$volume:/data"
   --publish "127.0.0.1:${panel_port}:3000"
   --publish "127.0.0.1:${gateway_port}:4777"
-  --env "FLUXIQ_PROFILE=${profile}"
-  --env "FLUXIQ_PUBLIC_ORIGIN=${origin}"
-  --env "FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS=moz-extension://*"
-  --env "FLUXIQ_SETUP_CODE_FILE=/run/secrets/setup_code"
+  --env "FLUXIQ_SETTINGS_FILE=/run/secrets/fluxiq_settings"
+  --volume "$secrets_host/settings.json:/run/secrets/fluxiq_settings:ro"
   --volume "$secrets_host/setup-code:/run/secrets/setup_code:ro"
   # Check health every few seconds here instead of the image's 30, so the
   # smoke does not idle; the command itself is the image's.
@@ -82,8 +117,6 @@ if [ "$profile" = "service" ]; then
   run_args+=(
     # A service names its instance; its discovery document refuses to answer without one.
     --env "FLUXIQ_INSTANCE_ID=fluxiq-image-smoke"
-    --env "FLUXIQ_PROVISIONING_LISTEN=0.0.0.0:4780"
-    --env "FLUXIQ_PROVISIONING_TOKEN_FILE=/run/secrets/provisioning_token"
     --volume "$secrets_host/provisioning-token:/run/secrets/provisioning_token:ro"
   )
 fi
@@ -142,7 +175,9 @@ upgrade="$(curl --silent --http1.1 --max-time 10 --output /dev/null --write-out 
 echo "Gateway refused a foreign Origin (${upgrade})"
 
 if [ "$profile" = "service" ]; then
-  cli=(docker exec "$name" node /app/packages/fluxiq/dist/platform/provisioning/cli/main.js accounts)
+  # The accounts command finds the listener from its own environment, not the settings file.
+  cli=(docker exec --env FLUXIQ_PROVISIONING_LISTEN=0.0.0.0:4780 --env FLUXIQ_PROVISIONING_TOKEN_FILE=/run/secrets/provisioning_token
+    "$name" node /app/packages/fluxiq/dist/platform/provisioning/cli/main.js accounts)
   "${cli[@]}" createAccount --email smoke@example.org --display-name "Image smoke" --policy FluxIQUserAccess --workspace new >/dev/null \
     || fail "createAccount over the provisioning listener failed"
   "${cli[@]}" getAccount --email smoke@example.org >/dev/null \

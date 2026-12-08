@@ -9,9 +9,10 @@ import unittest
 spec = importlib.util.spec_from_file_location("extract_release", Path(__file__).resolve().parents[1] / "extract-release.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-MANIFEST = {"schema": 1, "release": "fixture", "profile": "service", "platform": "linux/amd64",
-            "coreImage": "fluxiq-core@sha256:" + "0123456789abcdef" * 4,
-            "caddyImage": "caddy@sha256:" + "abcdef0123456789" * 4}
+MANIFEST = {"schema": 2, "release": "fixture", "profile": "service", "platform": "linux/amd64",
+            "images": {"core": "fluxiq-core@sha256:" + "0123456789abcdef" * 4,
+                       "caddy": "caddy@sha256:" + "abcdef0123456789" * 4,
+                       "runner": "fluxiq-runner@sha256:" + "fedcba9876543210" * 4}}
 
 
 def archive(path, extra=None, manifest=None):
@@ -34,7 +35,7 @@ class ArchiveTests(unittest.TestCase):
             source, destination = Path(temp) / "release.tar.gz", Path(temp) / "release"
             archive(source)
             result = module.extract_release(source, destination)
-            self.assertEqual(result["coreImage"], MANIFEST["coreImage"])
+            self.assertEqual(result["images"]["core"], MANIFEST["images"]["core"])
             self.assertEqual(len(list(destination.rglob("*.*"))), 5)
             with self.assertRaises(FileExistsError):
                 module.extract_release(source, destination)
@@ -58,7 +59,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_refuses_mutable_images_and_unsupported_runtime_contract(self):
         with tempfile.TemporaryDirectory() as temp:
-            for change in ({"schema": 2}, {"schema": True}, {"platform": "linux/arm64"}, {"profile": "local"}, {"coreImage": "fluxiq:latest"}):
+            for change in ({"schema": 1}, {"schema": True}, {"platform": "linux/arm64"}, {"profile": "local"}, {"images": {**MANIFEST["images"], "core": "fluxiq:latest"}}, {"images": {**MANIFEST["images"], "runner": "runner:latest"}}, {"images": {"core": MANIFEST["images"]["core"]}}):
                 source = Path(temp) / "bad.tar.gz"
                 archive(source, manifest={**MANIFEST, **change})
                 with self.assertRaises(ValueError):

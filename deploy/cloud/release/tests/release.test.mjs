@@ -5,20 +5,21 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { buildRelease } from '../build.mjs';
 import { validateManifest } from '../validate-manifest.mjs';
+import { OTHER_COMMIT, manifest } from './manifest-fixture.mjs';
 
-const manifest = {
-  schema: 1, release: 'test-1.0.0', profile: 'service', platform: 'linux/amd64',
-  coreImage: `ghcr.io/example/fluxiq-core@sha256:${'0123456789abcdef'.repeat(4)}`,
-  caddyImage: `caddy@sha256:${'abcdef0123456789'.repeat(4)}`,
-};
+const mutate = (changes) => ({ ...manifest, ...changes });
 
-test('rejects mutable releases, credentials, placeholders, unsupported targets and unknown fields', () => {
+test('rejects mutable releases, credentials, placeholders, unsupported targets, unknown fields and schema 1', () => {
   for (const changes of [
-    { coreImage: 'fluxiq-core:latest' }, { caddyImage: 'user:password@registry.example/image:tag' },
-    { coreImage: `fluxiq-core@sha256:${'0'.repeat(64)}` }, { release: '../escape' },
-    { profile: 'local' }, { platform: 'linux/arm64' }, { schema: 2 }, { secret: 'not-allowed' },
-  ]) assert.throws(() => validateManifest({ ...manifest, ...changes }));
-  assert.equal(validateManifest(manifest).coreImage, manifest.coreImage);
+    { images: { ...manifest.images, core: 'fluxiq-core:latest' } },
+    { images: { ...manifest.images, caddy: 'user:password@registry.example/image:tag' } },
+    { images: { ...manifest.images, runner: `fluxiq-runner@sha256:${'0'.repeat(64)}` } },
+    { images: { core: manifest.images.core, caddy: manifest.images.caddy } },
+    { release: '../escape' }, { profile: 'local' }, { platform: 'linux/arm64' }, { schema: 1 }, { secret: 'not-allowed' },
+    { extension: { ...manifest.extension, builtAgainstCoreCommit: OTHER_COMMIT } },
+    { core: { ...manifest.core, versions: { ...manifest.core.versions, fluxiq: 'link:../fluxiq' } } },
+  ]) assert.throws(() => validateManifest(mutate(changes)), { name: 'ReleaseError' });
+  assert.equal(validateManifest(manifest).images.core, manifest.images.core);
 });
 
 for (const profile of ['self-hosted', 'service']) {
@@ -30,8 +31,8 @@ for (const profile of ['self-hosted', 'service']) {
       await writeFile(source, JSON.stringify({ ...manifest, profile }));
       await buildRelease(source, output);
       const overlay = JSON.parse(await readFile(resolve(output, 'cloud.compose.json'), 'utf8'));
-      assert.equal(overlay.services.fluxiq.image, manifest.coreImage);
-      assert.equal(overlay.services.caddy.image, manifest.caddyImage);
+      assert.equal(overlay.services.fluxiq.image, manifest.images.core);
+      assert.equal(overlay.services.caddy.image, manifest.images.caddy);
       assert.equal(overlay.services.fluxiq.volumes[0].source, '/srv/fluxiq/core');
       assert.equal(overlay.services.fluxiq.volumes[0].target, '/data');
       assert.equal(overlay.services.fluxiq.network_mode, undefined);

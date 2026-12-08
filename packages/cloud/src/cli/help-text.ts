@@ -15,10 +15,12 @@ Commands
             --keep-images keeps the built and pulled images.
   status    Each service's state, health and ports, and the URLs. --json for JSON.
   smoke     The end-to-end check of a local rehearsal. A service (mode "service"):
-            two sign-ups, their emails, TLS sign-in, workspace isolation, the payments
-            API and billing webhook, a restart, and a final down. A self-hosted server
-            (mode "self-hosted"): health, readiness, discovery, no billing, a restart,
-            and a final down.
+            discovery naming the service profile, the http-to-https redirect, two
+            sign-ups through the provisioning listener, their emails, TLS sign-in,
+            workspace isolation, the payments API and billing webhook, a restart, and
+            a final down. A self-hosted server (mode "self-hosted"): health, readiness,
+            discovery naming the self-hosted profile, the redirect, no billing, a
+            restart, and a final down.
   render    Validate the config and write the files a server would run, without
             deploying: --out <dir> (required), --profile <local|production> to
             check the config is the one you mean.
